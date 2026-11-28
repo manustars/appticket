@@ -1292,7 +1292,7 @@ dependencies = [
 
 [[package]]
 name = "hd-assistant"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -1310,7 +1310,7 @@ dependencies = [
 
 [[package]]
 name = "hd-core"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -1353,7 +1353,7 @@ dependencies = [
 
 [[package]]
 name = "hd-zabbix"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "axum",
