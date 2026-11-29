@@ -147,7 +147,8 @@ impl Syncer {
             // The asset of a host in conflict, of whichever customer.
             in_conflict: &|reference| in_conflict.contains(host_of(reference)),
             unseen: coverage.unseen(),
-            conflicts: conflicts::report(coverage.unseen(), &found, &customers),
+            terms: &conflicts::TERMS,
+            conflicts: conflicts::report(&found, &customers),
         };
         let summary = catalog.run(&self.core).await?;
         log(&summary.refused, &catalog.assets);

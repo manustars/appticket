@@ -24,8 +24,13 @@ device deleted from another group of the same customer meanwhile is retired only
 is settled. That delay happens only while a conflict is on show, and it costs less than
 remembering each asset's name across restarts.
 
-The MeshCentral add-on is the first to follow this rule. The Zabbix add-on, written before it,
-still retires everything it no longer finds, and is brought in line separately.
+The Rust SDK's catalog round applies this rule for every add-on that supplies assets: the Zabbix
+add-on follows it, and the MeshCentral add-on will once it supplies assets. The add-on knows a
+name it no longer sees only when an external reference has that name itself. A name only nested
+in one, such as a Zabbix host group inside a customer's group, that the add-on no longer sees
+cannot be told from one whose things all left the system, since the add-on keeps no record of
+the names it saw before: the assets of its things are retired, holders and all, like any asset
+that left the system.
 
 ## Considered options
 

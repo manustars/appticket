@@ -4,10 +4,10 @@
 //! and those who manage add-ons read the latest one in the add-on's state.
 //!
 //! [`between_customers`] writes the conflicts between customers, in English and Italian, within
-//! the limits of the add-on contract, and [`report`] the same after those of the names the add-on
-//! no longer sees ([`UnseenName::to_conflict`], ADR 0011). For conflicts of its own, an add-on
-//! keeps names within a sentence with [`shown`] and the list within [`MAX_CONFLICTS`] with
-//! [`capped`].
+//! the limits of the add-on contract. The catalog round writes those of the names the add-on no
+//! longer sees itself ([`UnseenName::to_conflict`], ADR 0011), before the add-on's own. For
+//! conflicts of its own, an add-on keeps names within a sentence with [`shown`] and the list
+//! within [`MAX_CONFLICTS`] with [`capped`].
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -82,30 +82,45 @@ pub struct English {
 
 /// The Italian terms: "{the_thing} db-03 è in {names} di clienti diversi: … Non viene né
 /// importato né aggiornato: lasciarlo {in_the_names_again} di un solo cliente.", "Altri 201
-/// {things} sono in {names} di clienti diversi …", the words around them agreeing with `gender`.
+/// {things} sono in {names} di clienti diversi …", the words around them agreeing with the
+/// genders of `the_thing` and `the_name`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Italian {
-    /// One thing with its article, capitalized, such as `L'host`.
-    pub the_thing: &'static str,
+    /// One thing, such as `L'host`, masculine.
+    pub the_thing: Noun,
     /// Several, such as `host`.
     pub things: &'static str,
-    /// The things' gender.
-    pub gender: Gender,
-    /// One of the names things are in with its article, capitalized, such as `Il gruppo di host`.
-    pub the_name: &'static str,
-    /// That name's gender.
-    pub name_gender: Gender,
+    /// One of the names things are in, such as `Il gruppo di host`, masculine.
+    pub the_name: Noun,
     /// The names things are in, such as `gruppi di host`.
     pub names: &'static str,
     /// The same, said again after "in" and its article, such as `nei gruppi`.
     pub in_the_names_again: &'static str,
 }
 
-/// The grammatical gender of the things in Italian.
+/// An Italian noun with its article, capitalized, such as `Il gruppo di host`, and its gender.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Noun {
+    pub with_article: &'static str,
+    pub gender: Gender,
+}
+
+/// A grammatical gender in Italian.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Gender {
     Masculine,
     Feminine,
+}
+
+impl Gender {
+    /// The endings of the words agreeing with one noun of this gender and with several, and the
+    /// article of several: `("o", "i", "i")` as in `importato`, `importati`, `i primi`.
+    pub fn endings(self) -> (&'static str, &'static str, &'static str) {
+        match self {
+            Gender::Masculine => ("o", "i", "i"),
+            Gender::Feminine => ("a", "e", "le"),
+        }
+    }
 }
 
 /// A thing of the add-on's system, such as a host, that it neither imports nor updates because
@@ -195,45 +210,33 @@ const LANGUAGES: [Language; 2] = [
                 the_thing,
                 names: in_names,
                 in_the_names_again,
-                gender,
                 ..
             } = terms.italian;
-            let (o, lo) = match gender {
-                Gender::Masculine => ("o", "lo"),
-                Gender::Feminine => ("a", "la"),
-            };
+            let (o, _, _) = the_thing.gender.endings();
+            let the_thing = the_thing.with_article;
             format!(
                 "{the_thing} {thing} è in {in_names} di clienti diversi: {names}. Non viene né \
-                 importat{o} né aggiornat{o}: lasciar{lo} {in_the_names_again} di un solo \
+                 importat{o} né aggiornat{o}: lasciarl{o} {in_the_names_again} di un solo \
                  cliente."
             )
         },
         overflow: |terms, more, listed| {
             let Italian {
+                the_thing,
                 things,
                 names,
-                gender,
                 ..
             } = terms.italian;
-            let (i, first) = match gender {
-                Gender::Masculine => ("i", "i primi"),
-                Gender::Feminine => ("e", "le prime"),
-            };
+            let (_, i, the) = the_thing.gender.endings();
             format!(
                 "Altr{i} {more} {things} sono in {names} di clienti diversi e non vengono né \
-                 importat{i} né aggiornat{i}; l'elenco mostra {first} {listed}."
+                 importat{i} né aggiornat{i}; l'elenco mostra {the} prim{i} {listed}."
             )
         },
         unseen: |terms, name, customer| {
-            let Italian {
-                the_name,
-                name_gender,
-                ..
-            } = terms.italian;
-            let o = match name_gender {
-                Gender::Masculine => "o",
-                Gender::Feminine => "a",
-            };
+            let the_name = terms.italian.the_name;
+            let (o, _, _) = the_name.gender.endings();
+            let the_name = the_name.with_article;
             format!(
                 "{the_name} {name}, che {customer} ha come riferimento esterno, non è più \
                  visibile: è stat{o} eliminat{o}, oppure l'add-on non vi ha più accesso. Nel \
@@ -292,7 +295,8 @@ impl UnseenName {
     /// The conflict of a name the add-on no longer sees, as the core takes it, in the words of
     /// `terms`, naming its customer by name when it is among `customers` and by id otherwise: the
     /// name is no longer visible, deleted or out of the add-on's reach, none of the customer's
-    /// assets is retired meanwhile, and its external reference goes if it was deleted.
+    /// assets is retired meanwhile, and its external reference goes if it was deleted. The catalog
+    /// round reports it itself ([`crate::catalog::Round::unseen`]).
     pub fn to_conflict(&self, terms: &Terms, customers: &[Customer]) -> Conflict {
         self.sentences(terms, &by_id(customers))
     }
@@ -322,49 +326,47 @@ pub fn between_customers(
     terms: &Terms,
     customers: &[Customer],
 ) -> Vec<Conflict> {
-    report(&[], conflicts, terms, customers)
-}
-
-/// The list of conflicts as the core takes it, in the words of `terms`, naming the customers
-/// among `customers` by name and any other by id: first the names the add-on no longer sees,
-/// `unseen`, then the things between customers, `between`, each in the order given. At most
-/// [`MAX_CONFLICTS`]: when there are more, the last one counts the things left out of the list,
-/// or, when names it no longer sees are left out too, every conflict left out.
-pub fn report(
-    unseen: &[UnseenName],
-    between: &[ConflictBetweenCustomers],
-    terms: &Terms,
-    customers: &[Customer],
-) -> Vec<Conflict> {
-    enum Item<'a> {
-        Unseen(&'a UnseenName),
-        Between(&'a ConflictBetweenCustomers),
-    }
     let names = by_id(customers);
-    let items: Vec<Item> = unseen
-        .iter()
-        .map(Item::Unseen)
-        .chain(between.iter().map(Item::Between))
-        .collect();
     capped(
-        &items,
-        |item| match item {
-            Item::Unseen(name) => name.sentences(terms, &names),
-            Item::Between(thing) => thing.sentences(terms, &names),
-        },
+        conflicts,
+        |c| c.sentences(terms, &names),
         |more, listed| {
-            Conflict::new(LANGUAGES.iter().map(|language| {
-                let sentence = if listed >= unseen.len() {
-                    (language.overflow)(terms, more, listed)
-                } else {
-                    (language.overflow_any)(more, listed)
-                };
-                (language.tag, sentence)
-            }))
+            Conflict::new(
+                LANGUAGES
+                    .iter()
+                    .map(|language| (language.tag, (language.overflow)(terms, more, listed))),
+            )
         },
     )
 }
 
+/// The list of conflicts the catalog round reports: one for each name of `unseen`, in the words
+/// of `terms`, then the add-on's own, `others`, each in the order given. At most
+/// [`MAX_CONFLICTS`]: when there are more, the last one counts the conflicts left out.
+pub(crate) fn with_unseen(
+    unseen: &[UnseenName],
+    terms: &Terms,
+    customers: &[Customer],
+    others: Vec<Conflict>,
+) -> Vec<Conflict> {
+    let names = by_id(customers);
+    let all: Vec<Conflict> = unseen
+        .iter()
+        .map(|name| name.sentences(terms, &names))
+        .chain(others)
+        .collect();
+    if all.len() <= MAX_CONFLICTS {
+        return all;
+    }
+    let listed = MAX_CONFLICTS - 1;
+    let more = all.len() - listed;
+    let mut list = all;
+    list.truncate(listed);
+    list.push(Conflict::new(LANGUAGES.iter().map(|language| {
+        (language.tag, (language.overflow_any)(more, listed))
+    })));
+    list
+}
 /// The conflicts of `things`, each written by `conflict`, in the order given, as a list the core
 /// takes: at most [`MAX_CONFLICTS`]. When there are more, the last one is the one `more` writes
 /// from how many things it leaves out and how many the list shows, such as "201 more hosts …; the

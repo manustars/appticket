@@ -703,7 +703,7 @@
     "one": "{count} conflitto segnalato (inviato {time})",
     "other": "{count} conflitti segnalati (inviati {time})"
   },
-  "addons.conflictsHint": "L'add-on non importa ciò di cui tratta un conflitto finché il conflitto non è risolto.",
+  "addons.conflictsHint": "Finché un conflitto non è risolto, l'add-on non importa ciò di cui tratta oppure, per un nome che non vede più, lascia come sono gli asset del cliente che ha quel nome.",
   "addons.noConflicts": "Nessun conflitto segnalato (inviato {time}).",
   "addons.register": "Gli add-on si registrano dalla riga di comando del server, con <code>hd addon add …</code>, che ne crea anche il token e il segreto degli eventi (vedere docs/deploy.md).",
   "mail.hint": "Le impostazioni della posta e dell'accesso stanno nella configurazione del server e nei suoi Secret, non in questa schermata.",

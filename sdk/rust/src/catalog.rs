@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use crate::api::{Customer, Supplied, SuppliedAsset};
 use crate::client::{Client, Error};
-use crate::conflicts::Conflict;
+use crate::conflicts::{self, Conflict, Terms};
 use crate::coverage::UnseenName;
 
 /// One round of an add-on with the catalog: what it wants now. [`Summary`] is what it did.
@@ -33,10 +33,14 @@ pub struct Round<'a> {
     /// The names that external references of active customers have and that the add-on no longer
     /// sees, as [`crate::coverage::Coverage::unseen`] gives them (ADR 0011): since the add-on does
     /// not know which name each asset came from, none of those customers' assets that it no
-    /// longer wants is retired or unlinked, while the others are supplied as usual. The add-on
-    /// reports each among its `conflicts` ([`crate::conflicts::report`]).
+    /// longer wants is retired or unlinked, while the others are supplied as usual. The round
+    /// reports each as a conflict, first in the list, in the words of `terms`.
     pub unseen: &'a [UnseenName],
-    /// The whole list of conflicts the add-on reports, in the order given.
+    /// What the add-on's things and names are called, for the conflicts of `unseen`.
+    pub terms: &'a Terms,
+    /// The add-on's own conflicts, such as those [`crate::conflicts::between_customers`] writes,
+    /// in the order given, after those of `unseen`: the list keeps within
+    /// [`crate::conflicts::MAX_CONFLICTS`], the last one counting the conflicts left out.
     pub conflicts: Vec<Conflict>,
 }
 
@@ -188,7 +192,13 @@ impl Round<'_> {
             }
         }
 
-        if let Err(error) = core.replace_conflicts(&self.conflicts).await {
+        let reported = conflicts::with_unseen(
+            self.unseen,
+            self.terms,
+            self.customers,
+            self.conflicts.clone(),
+        );
+        if let Err(error) = core.replace_conflicts(&reported).await {
             summary.refused.push(Refusal::Conflicts { error });
         }
         Ok(summary)

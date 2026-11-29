@@ -1,12 +1,10 @@
-//! The sentences of the conflicts of names the add-on no longer sees, in English and Italian, and
-//! the list they share with the conflicts between customers, within the limits of the add-on
-//! contract (ADR 0011).
+//! The sentences of the conflicts of names the add-on no longer sees, in English and Italian,
+//! within the limits of the add-on contract (ADR 0011); the catalog round reports them
+//! (tests/catalog_round.rs).
 
 use hd_addon_sdk::api::Customer;
-use hd_addon_sdk::conflicts::{
-    self, ConflictBetweenCustomers, English, Gender, Italian, MAX_CONFLICTS, MAX_SENTENCE, Terms,
-};
-use hd_addon_sdk::coverage::{Cover, CoveredName, UnseenName};
+use hd_addon_sdk::conflicts::{English, Gender, Italian, MAX_SENTENCE, Noun, Terms};
+use hd_addon_sdk::coverage::UnseenName;
 use uuid::Uuid;
 
 const BRIGHTFIELD: Uuid = Uuid::from_u128(1);
@@ -22,11 +20,15 @@ const HOSTS: Terms = Terms {
         names_again: "groups",
     },
     italian: Italian {
-        the_thing: "L'host",
+        the_thing: Noun {
+            with_article: "L'host",
+            gender: Gender::Masculine,
+        },
         things: "host",
-        gender: Gender::Masculine,
-        the_name: "Il gruppo di host",
-        name_gender: Gender::Masculine,
+        the_name: Noun {
+            with_article: "Il gruppo di host",
+            gender: Gender::Masculine,
+        },
         names: "gruppi di host",
         in_the_names_again: "nei gruppi",
     },
@@ -42,11 +44,15 @@ const MACHINES: Terms = Terms {
         names_again: "folders",
     },
     italian: Italian {
-        the_thing: "La macchina virtuale",
+        the_thing: Noun {
+            with_article: "La macchina virtuale",
+            gender: Gender::Feminine,
+        },
         things: "macchine virtuali",
-        gender: Gender::Feminine,
-        the_name: "La cartella",
-        name_gender: Gender::Feminine,
+        the_name: Noun {
+            with_article: "La cartella",
+            gender: Gender::Feminine,
+        },
         names: "cartelle",
         in_the_names_again: "nelle cartelle",
     },
@@ -118,62 +124,4 @@ fn a_name_no_longer_seen_keeps_within_the_limit_without_control_characters() {
             "{text}"
         );
     }
-}
-
-fn between(i: usize) -> ConflictBetweenCustomers {
-    ConflictBetweenCustomers {
-        thing: format!("host-{i}"),
-        names: vec![
-            CoveredName::new("Brightfield", Cover::Customer(BRIGHTFIELD)),
-            CoveredName::new("Harbor Lane", Cover::Customer(HARBOR)),
-        ],
-    }
-}
-
-#[test]
-fn the_names_no_longer_seen_come_first_and_the_list_keeps_within_the_limit() {
-    let unseen = [
-        UnseenName::new("Brightfield/Offices", BRIGHTFIELD),
-        UnseenName::new("Harbor Lane", HARBOR),
-    ];
-    let found: Vec<ConflictBetweenCustomers> = (0..1200).map(between).collect();
-
-    let report = conflicts::report(&unseen, &found[..3], &HOSTS, &customers());
-    let english: Vec<&str> = report.iter().map(|c| c.sentence["en"].as_str()).collect();
-    assert_eq!(english.len(), 5);
-    assert!(english[0].starts_with("The host group Brightfield/Offices, "));
-    assert!(english[1].starts_with("The host group Harbor Lane, "));
-    assert!(english[2].starts_with("The host host-0 "));
-
-    // Past the limit, the hosts left out are counted as before.
-    let report = conflicts::report(&unseen, &found, &HOSTS, &customers());
-    assert_eq!(report.len(), MAX_CONFLICTS);
-    assert!(report[998].sentence["en"].starts_with("The host host-996 "));
-    assert_eq!(
-        report[999].sentence["en"],
-        "203 more hosts are in host groups of different customers and are neither imported \
-         nor updated; the list shows the first 999."
-    );
-
-    // Names no longer seen left out too are counted with them, as conflicts.
-    let many: Vec<UnseenName> = (0..1000)
-        .map(|i| UnseenName::new(format!("Group {i:04}"), BRIGHTFIELD))
-        .collect();
-    let report = conflicts::report(&many, &found[..5], &HOSTS, &customers());
-    assert_eq!(report.len(), MAX_CONFLICTS);
-    assert!(report[998].sentence["en"].starts_with("The host group Group 0998, "));
-    assert_eq!(
-        report[999].sentence["en"],
-        "6 more conflicts are left out; the list shows the first 999."
-    );
-    assert_eq!(
-        report[999].sentence["it"],
-        "Altri 6 conflitti sono esclusi; l'elenco mostra i primi 999."
-    );
-
-    // Without names no longer seen, the list is the one between customers.
-    assert_eq!(
-        conflicts::report(&[], &found, &HOSTS, &customers()),
-        conflicts::between_customers(&found, &HOSTS, &customers())
-    );
 }
