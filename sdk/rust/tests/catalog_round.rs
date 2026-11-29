@@ -364,16 +364,22 @@ async fn a_failed_read_stops_the_round_before_anything_is_supplied_or_retired() 
 #[tokio::test]
 async fn the_calls_the_core_refuses_are_counted_and_the_round_goes_on() {
     let unretirable = Uuid::from_u128(0xaa);
+    let unlinkable = Uuid::from_u128(0xab);
+    let refused_asset = Uuid::from_u128(0xac);
     let mut fake = Fake::default();
     fake.assets.insert(
         BRIGHTFIELD,
-        vec![asset(unretirable, BRIGHTFIELD, "50@b", Some(ME))],
+        vec![
+            asset(unretirable, BRIGHTFIELD, "50@b", Some(ME)),
+            asset(refused_asset, BRIGHTFIELD, "51@b", Some(ME)),
+            asset(unlinkable, BRIGHTFIELD, "53@b", Some("netscope")),
+        ],
     );
     fake.supplied.insert(
         "51@b".into(),
         refusal("The kind Toaster is not in the list."),
     );
-    fake.refused.insert(unretirable);
+    fake.refused.extend([unretirable, unlinkable]);
     fake.refuse_conflicts = true;
     let (core, fake) = fake.start().await;
     let customers = customers();
@@ -389,8 +395,8 @@ async fn the_calls_the_core_refuses_are_counted_and_the_round_goes_on() {
     .await
     .unwrap();
 
-    assert_eq!(counts(&summary), (1, 0, 0, 0, 0, 3), "{summary:?}");
-    let refused: Vec<(&str, &str)> = summary
+    assert_eq!(counts(&summary), (1, 0, 0, 0, 0, 4), "{summary:?}");
+    let mut refused: Vec<(&str, &str)> = summary
         .refused
         .iter()
         .map(|refusal| match refusal {
@@ -400,10 +406,11 @@ async fn the_calls_the_core_refuses_are_counted_and_the_round_goes_on() {
             Refusal::Conflicts { .. } => ("conflicts", ""),
         })
         .collect();
-    assert_eq!(
-        refused,
-        [("supply", "51@b"), ("retire", "50@b"), ("conflicts", "")]
-    );
+    assert_eq!(refused[0], ("supply", "51@b"));
+    assert_eq!(refused[3], ("conflicts", ""), "the conflicts last");
+    // The assets no longer wanted come in no order.
+    refused[1..3].sort();
+    assert_eq!(refused[1..3], [("retire", "50@b"), ("unlink", "53@b")]);
     let Refusal::Supply { error, .. } = &summary.refused[0] else {
         unreachable!()
     };
@@ -411,15 +418,18 @@ async fn the_calls_the_core_refuses_are_counted_and_the_round_goes_on() {
         error.to_string(),
         "the core answered 409: The kind Toaster is not in the list."
     );
+    let mut calls = calls(&fake);
+    calls[2..4].sort();
     assert_eq!(
-        calls(&fake),
+        calls,
         [
             "supply 51@b".to_owned(),
             "supply 52@b".to_owned(),
             format!("retire {unretirable}"),
+            format!("unlink {unlinkable}"),
             "conflicts []".to_owned()
         ],
-        "a refused asset still counts as wanted: it is not retired"
+        "an asset the core refused still counts as wanted: 51@b is not retired"
     );
 }
 
