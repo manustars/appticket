@@ -666,11 +666,18 @@ impl TestMeshCentral {
     /// agent of `dev/meshcentral/seed.jq` ([`SEEDED_GROUP`]), which every test may see at once
     /// and none removes; answers its id.
     pub async fn seeded_group(&mut self) -> String {
+        self.seeded_group_rights(DEVICE_DETAILS).await;
+        SEEDED_GROUP_ID.to_owned()
+    }
+
+    /// Links the add-on's account to the seeded group with `rights`, or gives its link those
+    /// rights.
+    pub async fn seeded_group_rights(&mut self, rights: u64) {
         let linked = command(
             &mut self.admin,
             json!({"action": "addmeshuser", "meshid": SEEDED_GROUP_ID,
                    "userids": [format!("user//{}", self.account)],
-                   "meshadmin": DEVICE_DETAILS}),
+                   "meshadmin": rights}),
         )
         .await;
         assert_eq!(
@@ -678,7 +685,6 @@ impl TestMeshCentral {
             "linking the seeded group, which compose.yaml's meshcentral-accounts adds to a new \
              volume: {linked}"
         );
-        SEEDED_GROUP_ID.to_owned()
     }
 
     /// Gives the add-on's account the MeshCentral server rights (`siteadmin`) `rights`.

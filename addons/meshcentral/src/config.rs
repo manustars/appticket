@@ -14,7 +14,7 @@ use serde::Deserialize;
 
 use crate::kinds::{KindRule, Kinds};
 use crate::meshcentral::LoginToken;
-use crate::serials::Placeholders;
+use crate::serials::IgnoredSerials;
 
 /// The add-on's settings.
 #[derive(Clone)]
@@ -39,9 +39,9 @@ pub struct Config {
     pub interval: Duration,
     /// The asset kind of each device, by the rules in their order, else the default.
     pub kinds: Kinds,
-    /// What is no serial number: the fixed placeholders and the values of
-    /// `assets.ignored_serials`.
-    pub placeholders: Placeholders,
+    /// The values of `assets.ignored_serials`, ignored as no serial number besides the fixed
+    /// placeholders.
+    pub ignored_serials: IgnoredSerials,
 }
 
 /// Everything but the secrets.
@@ -55,7 +55,7 @@ impl std::fmt::Debug for Config {
             .field("system", &self.system)
             .field("interval", &self.interval)
             .field("kinds", &self.kinds)
-            .field("placeholders", &self.placeholders)
+            .field("ignored_serials", &self.ignored_serials)
             .finish_non_exhaustive()
     }
 }
@@ -207,7 +207,7 @@ impl Config {
                 rules: file.assets.kinds,
                 default: default_kind,
             },
-            placeholders: Placeholders::new(&file.assets.ignored_serials),
+            ignored_serials: IgnoredSerials::new(&file.assets.ignored_serials),
         })
     }
 
@@ -290,7 +290,7 @@ fn meshcentral_url(raw: &str) -> anyhow::Result<String> {
 mod tests {
     use super::*;
     use crate::kinds::{KindRule, Os};
-    use crate::serials::Placeholders;
+    use crate::serials::IgnoredSerials;
     use std::collections::HashMap;
 
     const FULL: &str = r#"
@@ -382,8 +382,8 @@ url = "https://127.0.0.1:55443"
             }
         );
         assert_eq!(
-            config.placeholders,
-            Placeholders::new(&["Chassis Serial Number", "INVALID"])
+            config.ignored_serials,
+            IgnoredSerials::new(&["Chassis Serial Number", "INVALID"])
         );
     }
 
@@ -427,7 +427,7 @@ url = "https://127.0.0.1:55443"
         assert_eq!(config.system, "MeshCentral");
         assert_eq!(config.kinds.rules.len(), 3);
         assert_eq!(config.kinds.default, "Desktop");
-        assert!(config.placeholders.is_placeholder("chassis serial number"));
+        assert!(config.ignored_serials.ignores("chassis serial number"));
     }
 
     #[test]
@@ -440,7 +440,7 @@ url = "https://127.0.0.1:55443"
         assert_eq!(config.interval, Duration::from_secs(300));
         assert_eq!(config.kinds.rules, []);
         assert_eq!(config.kinds.default, "Workstation");
-        assert_eq!(config.placeholders, Placeholders::default());
+        assert_eq!(config.ignored_serials, IgnoredSerials::default());
     }
 
     #[test]
