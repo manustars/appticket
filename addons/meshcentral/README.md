@@ -206,8 +206,7 @@ hd addon add meshcentral --url http://127.0.0.1:8092 \
 `directory:read` reads the customers, their external references and the assets the add-on
 supplied; `catalog:write` supplies and retires assets; `names:write` and `conflicts:write` send
 the two lists. The add-on serves nothing to the core yet, so the URL is not called. The command
-prints the add-on's token, its `HD_MESHCENTRAL_TOKEN`. An add-on registered before it supplied
-assets needs `catalog:write` added.
+prints the add-on's token, its `HD_MESHCENTRAL_TOKEN`.
 
 ## Configuration
 

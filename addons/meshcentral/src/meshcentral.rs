@@ -534,13 +534,18 @@ impl Session {
                 "the devices of the group {group}: {result}"
             )));
         }
+        // MeshCentral always answers `nodes`, an empty object for an empty group: an answer
+        // without it is not read as a group without devices, whose assets would be retired.
+        let by_group = reply["nodes"].as_object().ok_or_else(|| {
+            Error::Answer(format!(
+                "the devices of the group {group}: nodes without a list: {reply}"
+            ))
+        })?;
         let mut devices = Vec::new();
-        if let Some(by_group) = reply["nodes"].as_object() {
-            for nodes in by_group.values() {
-                let nodes: Vec<Device> = serde_json::from_value(nodes.clone())
-                    .map_err(|e| Error::Answer(format!("the devices of the group {group}: {e}")))?;
-                devices.extend(nodes);
-            }
+        for nodes in by_group.values() {
+            let nodes: Vec<Device> = serde_json::from_value(nodes.clone())
+                .map_err(|e| Error::Answer(format!("the devices of the group {group}: {e}")))?;
+            devices.extend(nodes);
         }
         Ok(devices)
     }
