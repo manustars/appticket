@@ -417,6 +417,13 @@ impl Core {
         .await
     }
 
+    /// Takes the external reference `id` from its customer, as agents do.
+    pub async fn remove_reference(&self, id: Uuid) {
+        let path = format!("/api/external-references/{id}");
+        let (status, json) = self.call("DELETE", &path, None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "DELETE {path}: {json}");
+    }
+
     /// The names of the add-on's latest name list that start with `prefix`, with the one each
     /// is nested in, as agents pick them.
     pub async fn listed(&self, prefix: &str) -> Vec<(String, Option<String>)> {
@@ -769,6 +776,26 @@ impl TestMeshCentral {
             json!({"action": "editmesh", "meshid": group, "meshname": meshname}),
         )
         .await;
+    }
+
+    /// Removes the add-on's account's link to the group `group`, which it no longer sees.
+    pub async fn unlink(&mut self, group: &str) {
+        command(
+            &mut self.admin,
+            json!({"action": "removemeshuser", "meshid": group,
+                   "userid": format!("user//{}", self.account)}),
+        )
+        .await;
+    }
+
+    /// Deletes the test's group `group`, its devices with it.
+    pub async fn delete_group(&mut self, group: &str) {
+        command(
+            &mut self.admin,
+            json!({"action": "deletemesh", "meshid": group}),
+        )
+        .await;
+        self.groups.retain(|g| g != group);
     }
 
     /// Removes the test's groups, their devices with them, and its account.

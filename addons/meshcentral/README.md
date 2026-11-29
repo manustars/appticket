@@ -46,7 +46,11 @@ it fails* below), the add-on runs a round:
      MeshCentral (ADR 0011). The sentence says so, such as *The device group Lab, which
      Brightfield has as an external reference, is no longer visible: it was deleted, or the add-on
      lost access to it. Meanwhile no asset of Brightfield is retired; if it was deleted, remove its
-     external reference.*;
+     external reference.* A device removed meanwhile from another group of the same customer is
+     retired only then too, and the assets the add-on keeps without seeing their devices have
+     their live details unavailable. A group renamed in MeshCentral goes the same way: the old name
+     is reported, the new one is not covered until agents pick it, and the add-on then supplies the
+     same assets under it, with the same references and holders;
    - the devices of groups that share their name with another group, ignoring case. The one name
      it lists cannot tell those groups apart, so none of their devices is imported or updated, and
      their assets are left as they are, until the groups have different names: *The device nas-01
@@ -373,7 +377,9 @@ administrator `admin` (`HD_TEST_MESHCENTRAL_ADMIN_PASSWORD`, default the one of 
 the database server at `DATABASE_URL`. Each test makes its own account, login token, device groups
 and agentless devices, named after a prefix of its own, and removes them; the tests of serial
 numbers link their account to the device group of the seeded devices with an agent
-(`dev/meshcentral/seed.jq`), which only `compose.yaml` adds, and leave it as it is. The wait for a
+(`dev/meshcentral/seed.jq`), which only `compose.yaml` adds, and leave it as it is. The tests of a
+covered group the add-on no longer sees remove their account's link to a group of their own, or
+delete it, never a seeded one. The wait for a
 device's system info is tested at chosen times, the seeded device first connected on 1 January 2026.
 The tests of the domains the add-on refuses use the domains `paged`, `keyed` and `twofactor` of the
 test MeshCentral. Only one test tries a wrong login token: MeshCentral blocks an address after ten
