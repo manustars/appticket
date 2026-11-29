@@ -83,7 +83,10 @@ impl std::error::Error for ReadFailed {
 }
 
 impl Round<'_> {
-    /// Runs the round with the core.
+    /// Runs the round with the core: reads the assets of each customer first, and stops with
+    /// [`ReadFailed`] before changing anything when a read fails; then supplies, retires and
+    /// unlinks, counting each call the core refuses and going on, and replaces the conflicts
+    /// last. Scopes `directory:read`, `catalog:write` and `conflicts:write`.
     pub async fn run(&self, core: &Client) -> Result<Summary, ReadFailed> {
         let mut summary = Summary::default();
         // What the add-on supplied, or is linked to, of each customer it reads.
