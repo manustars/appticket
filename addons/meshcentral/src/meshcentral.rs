@@ -286,8 +286,7 @@ pub struct Device {
     /// device has one with the type of the OS it was added with.
     #[serde(default)]
     pub agent: Option<Agent>,
-    /// The type of its group when it was added: `2` for a device with a MeshAgent, `1` for one
-    /// of Intel AMT only, `3` for a local device, `4` for an IP-KVM port.
+    /// The type of its group when it was added, one of [`group_type`].
     #[serde(default)]
     pub mtype: Option<u64>,
     /// When its agent first connected, in milliseconds since the epoch by MeshCentral's clock;
@@ -295,6 +294,19 @@ pub struct Device {
     /// fails the read of its group.
     #[serde(default, deserialize_with = "millis")]
     pub firstconnect: Option<u64>,
+}
+
+/// The types of device group, MeshCentral's `mtype` (`docs/research/meshcentral.md`, section 3),
+/// which a device keeps as its own.
+pub mod group_type {
+    /// Devices of Intel AMT only, without an agent.
+    pub const AMT_ONLY: u64 = 1;
+    /// Devices with a MeshAgent.
+    pub const AGENTS: u64 = 2;
+    /// Local devices, without an agent.
+    pub const LOCAL: u64 = 3;
+    /// IP-KVM ports.
+    pub const IP_KVM: u64 = 4;
 }
 
 /// A time in milliseconds, if it is a number of them at all.
@@ -778,11 +790,11 @@ mod tests {
     }
 
     /// `getsysinfo` answers as MeshCentral 1.3.2 gave them for the seeded devices of
-    /// `dev/meshcentral/seed.jq`: one with system info, and one without.
+    /// `dev/meshcentral/seed.jq`: ws-02, with system info, and new-05, without.
     #[test]
     fn a_getsysinfo_answer_gives_the_system_info_or_none() {
-        let node = "node//HKGLv6080wBsd3Hayda";
-        let sent = json!({"hash": "seeded", "time": 1_767_225_600_000_u64,
+        let node = "node//HKGLv6080wBsd3HaydaPML5Oo4CV5$xjmZncIPVmHJ8U6qkin71BbLK@J8$P5UiA";
+        let sent = json!({"hash": format!("seeded-{node}"), "time": 1_767_225_600_000_u64,
             "hardware": {"identifiers": {"chassis_serial": "To be filled by O.E.M.",
                                          "bios_serial": "HD-SEED-0002"}},
             "action": "getsysinfo", "nodeid": node});
@@ -791,9 +803,10 @@ mod tests {
             info["hardware"]["identifiers"]["bios_serial"],
             "HD-SEED-0002"
         );
-        let none = json!({"action": "getsysinfo", "nodeid": node, "noinfo": true,
+        let new = "node//s@NvIEqqNI65ERERhsfExwMnyGuvoj3koA40nzZbNBTubU3ggFgQK3W@3OHRJ1gJ";
+        let none = json!({"action": "getsysinfo", "nodeid": new, "noinfo": true,
                           "result": "Invalid device id"});
-        assert_eq!(system_info_of(node, none).unwrap(), None);
+        assert_eq!(system_info_of(new, none).unwrap(), None);
         let other = json!({"action": "getsysinfo", "nodeid": "node//other", "noinfo": true});
         assert!(matches!(
             system_info_of(node, other).unwrap_err(),

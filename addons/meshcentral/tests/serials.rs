@@ -16,7 +16,7 @@ use common::{
     any_kind,
 };
 use hd_addon_sdk::api::{Supplied, SuppliedAsset, SuppliedDetails};
-use hd_meshcentral::serials::Placeholders;
+use hd_meshcentral::serials::IgnoredSerials;
 use hd_meshcentral::sync::{Round, Syncer};
 use uuid::Uuid;
 
@@ -100,13 +100,35 @@ async fn a_device_with_an_agent_has_the_serial_number_of_its_os_and_one_without_
 
     // A serial number of ignored_serials is none, whatever its case: the Mac's has no other.
     let ignoring = Syncer::new(core.addon(), mc.meshcentral(), SYSTEM, any_kind())
-        .with_placeholders(Placeholders::new(&["hd-seed-0003"]));
+        .with_ignored_serials(IgnoredSerials::new(&["hd-seed-0003"]));
     ignoring.run_at(after(31)).await.unwrap();
     let assets = core.assets(brightfield).await;
     assert_eq!(
         assets[0],
         Asset::supplied("mac-03", "Desktop", SEEDED[2].1, brightfield, false)
     );
+    mc.clean_up().await;
+}
+
+#[tokio::test]
+#[ignore = "needs the MeshCentral in a container and the test database"]
+async fn losing_device_details_keeps_the_serial_numbers_supplied_before() {
+    let (core, mut mc, brightfield) = covered().await;
+    let addon = Syncer::new(core.addon(), mc.meshcentral(), SYSTEM, any_kind());
+    addon.run_at(after(60)).await.unwrap();
+    let supplied =
+        ["mac-03", "nas-04", "new-05", "web-01", "ws-02"].map(|name| seeded(name, brightfield));
+    assert_eq!(core.assets(brightfield).await, supplied);
+
+    // MeshCentral then answers getsysinfo as if the devices had no system info.
+    mc.seeded_group_rights(0).await;
+    let round = addon.run_at(after(60)).await.unwrap();
+    assert_eq!(
+        (round.devices, round.updated, round.retired, round.refused),
+        (5, 5, 0, 0),
+        "{round:?}"
+    );
+    assert_eq!(core.assets(brightfield).await, supplied);
     mc.clean_up().await;
 }
 

@@ -10,7 +10,7 @@
 //! Nothing is sent unless MeshCentral answered every read, so that a failure retires nothing and
 //! never empties the lists.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::SystemTime;
 
 use anyhow::Context;
@@ -26,7 +26,7 @@ use crate::groups::DeviceGroups;
 use crate::kinds::{DeviceTraits, Kinds};
 use crate::meshcentral::{Device, MeshCentral, Session};
 use crate::rights::{self, Excess};
-use crate::serials::{self, Placeholders};
+use crate::serials::{self, IgnoredSerials};
 
 /// The add-on's own reference for the asset of a device of a customer, `<node id>@<customer id>`:
 /// a reference names one asset of one customer for good, so a device that moves to another
@@ -52,7 +52,7 @@ pub struct Syncer {
     system: String,
     kinds: Kinds,
     /// What is no serial number.
-    placeholders: Placeholders,
+    ignored_serials: IgnoredSerials,
 }
 
 /// What a round did.
@@ -133,15 +133,15 @@ impl Syncer {
             meshcentral,
             system: system.into(),
             kinds,
-            placeholders: Placeholders::default(),
+            ignored_serials: IgnoredSerials::default(),
         }
     }
 
     /// The syncer, with what is no serial number besides the fixed placeholders: the
     /// configuration's `assets.ignored_serials`.
-    pub fn with_placeholders(self, placeholders: Placeholders) -> Self {
+    pub fn with_ignored_serials(self, ignored_serials: IgnoredSerials) -> Self {
         Syncer {
-            placeholders,
+            ignored_serials,
             ..self
         }
     }
@@ -210,19 +210,25 @@ impl Syncer {
             devices.covered.iter().partition(|covered| {
                 serials::waits_for_system_info(&covered.device, covered.system_info.is_some(), now)
             });
+        let wait_minutes = serials::WAIT_FOR_SYSTEM_INFO.as_secs() / 60;
         for covered in &waiting {
             tracing::debug!(device = %covered.device.name, node = %covered.device.id,
                 "the device's agent has not sent its system info yet: it is left out of the \
-                 round until it does, or 30 minutes after its first connection");
+                 round until it does, or {wait_minutes} minutes after its first connection");
         }
         round.waiting = waiting.len();
         let waiting: HashSet<String> = waiting
             .iter()
             .map(|covered| reference(&covered.device.id, covered.customer))
             .collect();
+        let before = self.serials_before(&me.name, &supplied).await?;
         let assets: Vec<SuppliedAsset> = supplied
             .into_iter()
-            .map(|covered| self.asset(covered))
+            .map(|covered| {
+                let reference = reference(&covered.device.id, covered.customer);
+                let before = before.get(&reference).map(String::as_str);
+                self.asset(covered, before)
+            })
             .collect();
         round.devices = assets.len();
         let in_conflict = &devices.in_conflict;
@@ -261,15 +267,49 @@ impl Syncer {
         })
     }
 
+    /// The serial numbers the add-on `addon` supplied before, by reference, of the devices of
+    /// `supplied` whose system info MeshCentral does not give though it may hold one, which they
+    /// keep ([`serials::serial_to_supply`]): read from the assets of their customers alone, and
+    /// only when there are such devices, as when the add-on's account lost Device Details.
+    async fn serials_before(
+        &self,
+        addon: &str,
+        supplied: &[&Covered],
+    ) -> anyhow::Result<HashMap<String, String>> {
+        let customers: HashSet<Uuid> = supplied
+            .iter()
+            .filter(|c| c.system_info.is_none() && serials::may_have_serial_number(&c.device))
+            .map(|c| c.customer)
+            .collect();
+        let mut before = HashMap::new();
+        for customer in customers {
+            let assets = self.core.customer_assets(customer).await.with_context(|| {
+                format!(
+                    "reading the serial numbers the add-on supplied before of customer {customer}"
+                )
+            })?;
+            before.extend(
+                assets
+                    .into_iter()
+                    .filter(|a| a.source_addon.as_deref() == Some(addon))
+                    .filter_map(|a| Some((a.reference?, a.serial_number?))),
+            );
+        }
+        Ok(before)
+    }
+
     /// The asset of a device a customer covers: its name as MeshCentral shows it, the kind the
-    /// rules give, and the serial number of its system info for its OS, if any; no site.
-    fn asset(&self, covered: &Covered) -> SuppliedAsset {
+    /// rules give, and the serial number of its system info for its OS, if any, else the one it
+    /// was supplied with `before`, if any; no site.
+    fn asset(&self, covered: &Covered, before: Option<&str>) -> SuppliedAsset {
         let device = &covered.device;
         let traits = DeviceTraits::of(device, &covered.group);
-        let serial_number = covered
-            .system_info
-            .as_ref()
-            .and_then(|info| serials::serial_number(traits.os, info, &self.placeholders));
+        let serial_number = serials::serial_to_supply(
+            traits.os,
+            covered.system_info.as_ref(),
+            before,
+            &self.ignored_serials,
+        );
         SuppliedAsset {
             reference: reference(&device.id, covered.customer),
             customer_id: covered.customer,
@@ -301,8 +341,8 @@ pub async fn read(session: &mut Session) -> anyhow::Result<Read> {
         tracing::warn!(
             groups = ?without,
             "the add-on's account lacks the right Device Details on these device groups, so \
-             MeshCentral gives none of their devices' system info: their assets get no serial \
-             number. Give the account Device Details on them"
+             MeshCentral gives none of their devices' system info: their assets keep the serial \
+             number they have, and new ones get none. Give the account Device Details on them"
         );
     }
     Ok(Read {
@@ -350,8 +390,7 @@ async fn read_all(
             continue;
         };
         for device in session.devices(&group.id).await? {
-            // Only an agent sends system info.
-            let system_info = if serials::may_have_system_info(&device) {
+            let system_info = if serials::may_have_serial_number(&device) {
                 session.system_info(&device.id).await?
             } else {
                 None

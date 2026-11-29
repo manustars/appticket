@@ -47,7 +47,7 @@ async fn main() -> anyhow::Result<()> {
         config.system.clone(),
         config.kinds.clone(),
     )
-    .with_placeholders(config.placeholders.clone());
+    .with_ignored_serials(config.ignored_serials.clone());
     tracing::info!(
         url = %config.meshcentral_url,
         system = %config.system,
