@@ -51,24 +51,12 @@ async fn main() -> anyhow::Result<()> {
         interval_seconds = config.interval.as_secs(),
         "reading MeshCentral's device groups now and at each interval"
     );
-    let shutdown = shutdown_signal();
-    tokio::pin!(shutdown);
-    let rounds = schedule::run(
-        config.interval,
-        || sync.run(),
-        |wait| {
-            let sleep = tokio::time::sleep(wait);
-            async {
-                sleep.await;
-                true
-            }
-        },
-    );
-    // A signal ends the add-on during a round as well as between two.
-    tokio::select! {
-        _ = &mut shutdown => {}
-        _ = rounds => {}
-    }
+    // Listening from now on: a signal during a round ends the add-on once the round is done.
+    let shutdown = tokio::spawn(shutdown_signal());
+    schedule::run_until(config.interval, || sync.run(), async {
+        let _ = shutdown.await;
+    })
+    .await;
     Ok(())
 }
 

@@ -10,6 +10,8 @@
 use std::future::Future;
 use std::time::Duration;
 
+use futures_util::FutureExt;
+
 use crate::meshcentral::Error;
 use crate::sync::Round;
 
@@ -20,6 +22,27 @@ pub const FIRST_BACKOFF: Duration = Duration::from_secs(1);
 /// The longest wait after MeshCentral could not be reached.
 pub const LONGEST_BACKOFF: Duration = Duration::from_secs(5 * 60);
 
+/// Runs the rounds as [`run`] does until `shutdown` comes: a round in progress finishes, and the
+/// shutdown ends only the waits between rounds, the interval, the backoff and the wait after a
+/// refusal alike. The interval counts from the end of a round.
+pub async fn run_until<R, RF>(interval: Duration, round: R, shutdown: impl Future<Output = ()>)
+where
+    R: FnMut() -> RF,
+    RF: Future<Output = anyhow::Result<Round>>,
+{
+    let shutdown = shutdown.boxed_local().shared();
+    run(interval, round, |wait| {
+        let shutdown = shutdown.clone();
+        async move {
+            tokio::select! {
+                _ = tokio::time::sleep(wait) => true,
+                _ = shutdown => false,
+            }
+        }
+    })
+    .await;
+}
+
 /// Runs `round` now and again, logging how each ended, with the waits above in between, each
 /// through `sleep`, which answers whether to go on.
 pub async fn run<R, RF, S, SF>(interval: Duration, mut round: R, mut sleep: S)
@@ -29,24 +52,13 @@ where
     S: FnMut(Duration) -> SF,
     SF: Future<Output = bool>,
 {
+    let refusal_minutes = AFTER_REFUSAL.as_secs() / 60;
     let mut backoff: Option<Duration> = None;
     loop {
         let ended = round().await;
         let wait = match &ended {
             Ok(round) => {
                 backoff = None;
-                if !round.excess_rights.is_empty() {
-                    let excess: Vec<String> = round
-                        .excess_rights
-                        .iter()
-                        .map(ToString::to_string)
-                        .collect();
-                    tracing::warn!(
-                        excess = ?excess,
-                        "the add-on's account has more rights than it needs; a login token \
-                         holds every right of its account"
-                    );
-                }
                 tracing::info!(?round, "round done");
                 interval
             }
@@ -67,8 +79,8 @@ where
                     backoff = None;
                     tracing::error!(
                         error = format!("{e:#}"),
-                        retry_minutes = AFTER_REFUSAL.as_secs() / 60,
-                        "the MeshCentral domain is unsupported: no round runs until it changes"
+                        "the MeshCentral domain is unsupported: no round runs until it changes; \
+                         the add-on looks again in {refusal_minutes} minutes"
                     );
                     AFTER_REFUSAL
                 }
@@ -80,10 +92,9 @@ where
                     backoff = None;
                     tracing::error!(
                         error = format!("{e:#}"),
-                        retry_minutes = AFTER_REFUSAL.as_secs() / 60,
                         "MeshCentral refused the add-on: fix what the error says; it tries again \
-                         in 15 minutes, no sooner, since MeshCentral blocks an address after too \
-                         many failed logins"
+                         in {refusal_minutes} minutes, no sooner, since MeshCentral blocks an \
+                         address after too many failed logins"
                     );
                     AFTER_REFUSAL
                 }
@@ -105,7 +116,7 @@ where
 
 #[cfg(test)]
 mod tests {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::collections::VecDeque;
 
     use anyhow::Context;
@@ -220,5 +231,49 @@ mod tests {
             Ends::Unreachable,
         ];
         assert_eq!(waits(&script).await, [1, 2, 900, 1, 2, 300, 1]);
+    }
+
+    /// Runs rounds that each take `takes` and end as `ends`, until a shutdown `after` the start;
+    /// answers how many rounds started and finished, and when it returned.
+    async fn shut_down(takes: u64, ends: Ends, after: u64) -> (u32, u32, Duration) {
+        let started = Cell::new(0);
+        let finished = Cell::new(0);
+        let begun = tokio::time::Instant::now();
+        run_until(
+            INTERVAL,
+            || {
+                started.set(started.get() + 1);
+                let finished = &finished;
+                async move {
+                    tokio::time::sleep(Duration::from_secs(takes)).await;
+                    finished.set(finished.get() + 1);
+                    ended(ends)
+                }
+            },
+            tokio::time::sleep(Duration::from_secs(after)),
+        )
+        .await;
+        (started.get(), finished.get(), begun.elapsed())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_shutdown_lets_the_round_in_progress_finish_then_ends_the_wait() {
+        assert_eq!(
+            shut_down(10, Ends::Done, 5).await,
+            (1, 1, Duration::from_secs(10))
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_shutdown_ends_the_wait_after_a_refusal_or_a_network_error() {
+        assert_eq!(
+            shut_down(0, Ends::Refused("noauth"), 60).await,
+            (1, 1, Duration::from_secs(60))
+        );
+        // Waits of 1, 2 and 4 seconds after the first three; the shutdown comes in the fourth.
+        assert_eq!(
+            shut_down(0, Ends::Unreachable, 10).await,
+            (4, 4, Duration::from_secs(10))
+        );
     }
 }

@@ -35,16 +35,22 @@ the name list and the conflicts the core holds stay as they were, and the error 
 The core keeps the latest name list also while the add-on is switched off.
 
 **When it fails.** MeshCentral blocks the whole address range a client comes from after 10 failed
-logins in 10 minutes (`settings.maxInvalidLogin`), which would lock out every client at the
-add-on's address, so the add-on waits before trying again:
+logins in 10 minutes (`settings.maxInvalidLogin`; its `blocking` can make it the address alone,
+or the user name), which would lock out every client at the add-on's address, so the add-on
+waits before trying again:
 
 - **MeshCentral refuses the login** (`noauth` for a wrong, revoked or expired login token or a
-  locked account; `banned` while it blocks the address; `notools` for an account with the site
-  right *No Tools*; `expired`; or *Two-factor authentication required*, see below): the error in
-  the log says what to fix, and the add-on tries again after 15 minutes, never sooner.
+  locked account; `banned` while it blocks the address, `locked` while it blocks the user name;
+  `notools` for an account with the server right *No Tools*; `expired` for an expired web
+  session, which the add-on does not use; or *Two-factor authentication required*, see below):
+  the error in the log says what to fix, and the add-on tries again after 15 minutes, never
+  sooner.
 - **MeshCentral cannot be reached** (no connection, a failed TLS handshake, no answer in time):
   it tries again after 1 second, then twice as long each time, up to 5 minutes.
 - Anything else, such as an answer it cannot read: the next round comes after the interval.
+
+Each wait, the interval included, counts from the end of a round. A stop signal (Ctrl-C, or a
+container's SIGTERM) lets a round in progress finish, and ends any wait at once.
 
 **Domains it does not work on.** The add-on refuses a MeshCentral domain that sets
 `maxDeviceView`, whose paging hides devices and their events from a session, or `loginKey`,
@@ -52,9 +58,10 @@ which would put its shared key into every link to MeshCentral agents see. It say
 runs no round on it, and looks again every 15 minutes, so that it starts once the domain changes.
 
 **Rights beyond what it needs.** At each round the add-on warns in its log when its account has
-site rights, or rights beyond Device Details on a device group or a device: a login token holds
-every right of its account. Set up as below, it warns about nothing. Rights the account has
-through a user group are not checked.
+MeshCentral server rights (`siteadmin`), or rights beyond Device Details on a device group or a
+device: a login token holds every right of its account. Bits that only restrict, such as *No New
+Groups* among the server rights or *No Terminal* on a group, are no reason for a warning. Set up
+as below, it warns about nothing. Rights the account has through a user group are not checked.
 
 ## Setting up MeshCentral
 
@@ -62,15 +69,15 @@ The add-on needs MeshCentral **1.1.57** or later; it is tested against 1.3.2. It
 for reading only, so give it no more rights than below. The commands use MeshCentral's `meshctrl`
 (`node meshctrl.js` in MeshCentral's folder) as an administrator; the web UI does the same.
 
-1. **A dedicated account with no site rights.** Do not make it an administrator, nor give it any
-   server permission:
+1. **A dedicated account with no server rights.** Do not make it an administrator, nor give it
+   any server permission (`siteadmin`):
 
    ```sh
    node meshctrl.js --url wss://meshcentral.example.com --loginuser admin --loginpass … \
      AddUser --user hd-addon --pass …
    ```
 
-   An account with *No Tools* (site right `0x80`) is refused on the control channel, and a full
+   An account with *No Tools* (server right `0x80`) is refused on the control channel, and a full
    administrator sees every group, so leave both off.
 2. **The right Device Details alone on each device group customers are known by.** Visibility
    needs no right: a link to

@@ -95,7 +95,7 @@ services:
   # on host port 55443 (https://127.0.0.1:55443/), with a certificate of MeshCentral's own root,
   # which the server makes at its first start; copy the root out to verify TLS against it:
   # `podman compose exec meshcentral cat /opt/meshcentral/meshcentral-data/root-cert-public.crt`.
-  # Before the server starts, meshcentral-accounts creates the site administrator admin with the
+  # Before the server starts, meshcentral-accounts creates the server administrator admin with the
   # password meshcentral-dev-admin; the add-on's tests make their own accounts, device groups,
   # devices and login tokens through it. The settings are in dev/meshcentral/config.json: the
   # default domain has no paging (maxDeviceView) and no URL key (loginKey); the domains paged,

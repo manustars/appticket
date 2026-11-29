@@ -502,14 +502,15 @@ impl TestMeshCentral {
         id
     }
 
-    /// Gives the add-on's account the site rights `rights`.
-    pub async fn give_site_rights(&mut self, rights: u64) {
-        command(
+    /// Gives the add-on's account the MeshCentral server rights (`siteadmin`) `rights`.
+    pub async fn give_server_rights(&mut self, rights: u64) {
+        let edited = command(
             &mut self.admin,
             json!({"action": "edituser", "id": format!("user//{}", self.account),
                    "siteadmin": rights}),
         )
         .await;
+        assert_eq!(edited["result"], "ok", "{edited}");
     }
 
     /// An agentless device named `name` (not prefixed: groups are the test's own) at a

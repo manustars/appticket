@@ -47,13 +47,17 @@ podman compose --profile meshcentral exec meshcentral \
   cat /opt/meshcentral/meshcentral-data/root-cert-public.crt > target/meshcentral-root.pem
 ```
 
-Before the server starts, the one-shot container `meshcentral-accounts` creates its site
+Before the server starts, the one-shot container `meshcentral-accounts` creates its server
 administrator `admin`, with the password `meshcentral-dev-admin`; the settings are in
 `dev/meshcentral/config.json`. Besides the default domain, which the add-on works on, it has the
 domains the add-on refuses, `paged` (`maxDeviceView`), `keyed` (`loginKey`) and `twofactor`
 (`force2factor`), at `https://127.0.0.1:55443/<domain>/`, each with an account `hd-addon` of the
-same password and no second factor; a volume made before those domains lacks the accounts, so
-remove it as below and start again. The server makes its own root certificate at the first start, and
+same password and no second factor. `meshcentral-accounts` makes each set of accounts once, with
+a marker file on the volume for each, so on a volume made before those domains it adds their
+accounts the next time it runs with the server stopped:
+`podman compose --profile meshcentral stop meshcentral`, then
+`podman compose --profile meshcentral run --rm meshcentral-accounts` and `up -d meshcentral`.
+The server makes its own root certificate at the first start, and
 its HTTPS certificate names `127.0.0.1`: verify TLS against that root, copied out as above, never
 by turning verification off. Nothing is kept once the containers and the volume are removed with
 `podman compose --profile meshcentral rm -sfv meshcentral meshcentral-accounts` and
