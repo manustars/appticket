@@ -66,7 +66,10 @@ Apache-2.0, like the rest of `sdk/`.
   hosts in host groups, with their Italian article and gender. The list keeps within the core's
   limits (`MAX_SENTENCE`, `MAX_CONFLICTS`): names are cut, those that do not fit in a sentence
   are counted, control characters become spaces, and past the limit the last conflict counts the
-  things left out.
+  things left out. An add-on's conflicts of its own keep within the same limits with `shown`,
+  which cuts a name and turns its control characters into spaces, and `capped`, which writes a
+  conflict per thing and, past `MAX_CONFLICTS`, ends the list with the one it is given that
+  counts the things left out, such as the devices of MeshCentral's groups that share a name.
 - `catalog`: `Round`, the round with which an add-on brings the catalog in line with its system
   ([Supplying assets](../README.md#supplying-assets)). The add-on reads its whole system first,
   and gives the round its name (as `whoami` says it), the customers whose assets it reads, the

@@ -4,7 +4,8 @@
 //! and those who manage add-ons read the latest one in the add-on's state.
 //!
 //! [`between_customers`] writes the conflicts between customers, in English and Italian, within
-//! the limits of the add-on contract.
+//! the limits of the add-on contract. For conflicts of its own, an add-on keeps names within a
+//! sentence with [`shown`] and the list within [`MAX_CONFLICTS`] with [`capped`].
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -110,9 +111,9 @@ pub struct ConflictBetweenCustomers {
     pub names: Vec<CoveredName>,
 }
 
-/// `text` without control characters, each a space, cut to at most `max` characters, ending in
-/// `…` when cut.
-fn shown(text: &str, max: usize) -> String {
+/// `text` without control characters, each a space, cut to at most `max` characters (one or
+/// more), ending in `…` when cut: a name as a sentence of a conflict shows it.
+pub fn shown(text: &str, max: usize) -> String {
     let text: String = text
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })
@@ -120,7 +121,7 @@ fn shown(text: &str, max: usize) -> String {
     if text.chars().count() <= max {
         return text;
     }
-    let mut cut: String = text.chars().take(max - 1).collect();
+    let mut cut: String = text.chars().take(max.saturating_sub(1)).collect();
     cut.push('…');
     cut
 }
@@ -258,20 +259,33 @@ pub fn between_customers(
     customers: &[Customer],
 ) -> Vec<Conflict> {
     let names = by_id(customers);
-    if conflicts.len() <= MAX_CONFLICTS {
-        return conflicts
-            .iter()
-            .map(|c| c.sentences(terms, &names))
-            .collect();
+    capped(
+        conflicts,
+        |c| c.sentences(terms, &names),
+        |more, listed| {
+            Conflict::new(
+                LANGUAGES
+                    .iter()
+                    .map(|language| (language.tag, (language.overflow)(terms, more, listed))),
+            )
+        },
+    )
+}
+
+/// The conflicts of `things`, each written by `conflict`, in the order given, as a list the core
+/// takes: at most [`MAX_CONFLICTS`]. When there are more, the last one is the one `more` writes
+/// from how many things it leaves out and how many the list shows, such as "201 more hosts …; the
+/// list shows the first 999.", in each language the others are written in.
+pub fn capped<T>(
+    things: &[T],
+    conflict: impl Fn(&T) -> Conflict,
+    more: impl FnOnce(usize, usize) -> Conflict,
+) -> Vec<Conflict> {
+    if things.len() <= MAX_CONFLICTS {
+        return things.iter().map(conflict).collect();
     }
     let listed = MAX_CONFLICTS - 1;
-    let more = conflicts.len() - listed;
-    let mut report: Vec<Conflict> = conflicts[..listed]
-        .iter()
-        .map(|c| c.sentences(terms, &names))
-        .collect();
-    report.push(Conflict::new(LANGUAGES.iter().map(|language| {
-        (language.tag, (language.overflow)(terms, more, listed))
-    })));
-    report
+    let mut list: Vec<Conflict> = things[..listed].iter().map(conflict).collect();
+    list.push(more(things.len() - listed, listed));
+    list
 }

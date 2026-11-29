@@ -39,15 +39,9 @@ async fn main() -> anyhow::Result<()> {
         .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stdout()))
         .init();
 
-    let meshcentral = MeshCentral::new(
-        &config.meshcentral_url,
-        config.ca_file.as_deref(),
-        config.login_token.clone(),
-        config.meshcentral_timeout,
-    )?;
     let sync = Syncer::new(
         Client::new(&config.core_url, &config.core_token)?,
-        meshcentral,
+        MeshCentral::from_config(&config)?,
         config.system.clone(),
     );
     tracing::info!(

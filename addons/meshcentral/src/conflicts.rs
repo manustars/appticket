@@ -5,7 +5,7 @@
 //! "Conflicts").
 
 use hd_addon_sdk::Conflict;
-use hd_addon_sdk::conflicts::{MAX_CONFLICTS, MAX_SENTENCE};
+use hd_addon_sdk::conflicts::{MAX_SENTENCE, capped, shown};
 
 /// At most this many characters of a device's name in a sentence.
 const DEVICE_SHOWN: usize = 100;
@@ -26,34 +26,26 @@ pub struct InSharedName {
 /// The list of conflicts as the core takes it, in the order given: at most [`MAX_CONFLICTS`],
 /// the last one counting the devices left out of the list when there are more.
 pub fn report(found: &[InSharedName]) -> Vec<Conflict> {
-    if found.len() <= MAX_CONFLICTS {
-        return found.iter().map(InSharedName::to_conflict).collect();
-    }
-    let listed = MAX_CONFLICTS - 1;
-    let more = found.len() - listed;
-    let mut list: Vec<Conflict> = found[..listed]
-        .iter()
-        .map(InSharedName::to_conflict)
-        .collect();
-    list.push(Conflict::new([
-        (
-            "en",
-            format!(
-                "{more} more devices are in device groups that share their name with another, \
-                 ignoring case, and are neither imported nor updated; the list shows the first \
-                 {listed}."
+    capped(found, InSharedName::to_conflict, |more, listed| {
+        Conflict::new([
+            (
+                "en",
+                format!(
+                    "{more} more devices are in device groups that share their name with \
+                     another, ignoring case, and are neither imported nor updated; the list \
+                     shows the first {listed}."
+                ),
             ),
-        ),
-        (
-            "it",
-            format!(
-                "Altri {more} dispositivi sono in gruppi di dispositivi con lo stesso nome di un \
-                 altro, senza distinguere maiuscole e minuscole, e non vengono né importati né \
-                 aggiornati; l'elenco mostra i primi {listed}."
+            (
+                "it",
+                format!(
+                    "Altri {more} dispositivi sono in gruppi di dispositivi con lo stesso nome di \
+                     un altro, senza distinguere maiuscole e minuscole, e non vengono né \
+                     importati né aggiornati; l'elenco mostra i primi {listed}."
+                ),
             ),
-        ),
-    ]));
-    list
+        ])
+    })
 }
 
 impl InSharedName {
@@ -98,24 +90,10 @@ impl InSharedName {
     }
 }
 
-/// `text` without control characters, each a space, cut to at most `max` characters, ending in
-/// `…` when cut.
-fn shown(text: &str, max: usize) -> String {
-    let text: String = text
-        .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect();
-    if text.chars().count() <= max {
-        return text;
-    }
-    let mut cut: String = text.chars().take(max - 1).collect();
-    cut.push('…');
-    cut
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hd_addon_sdk::conflicts::MAX_CONFLICTS;
 
     fn sentence(
         device: &str,

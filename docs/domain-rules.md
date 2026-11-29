@@ -256,9 +256,7 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
   external reference of another customer, which then covers it and the names nested in it.
   Anything of the external system that no external reference covers, or that two cover, is not
   imported: the add-on reports it as a conflict, with a sentence that those who manage add-ons can
-  act on, replacing its whole list of conflicts. Two parts of the external system with the same
-  name, ignoring case, such as two MeshCentral device groups, are one name of the list, which
-  cannot tell them apart: nothing in them is imported, and it is reported as a conflict too. A name that an external reference of an active
+  act on, replacing its whole list of conflicts. A name that an external reference of an active
   customer covers and that the add-on no longer sees in its system, as when it lost access to it,
   is a conflict too. While it is, the add-on retires none of that customer's assets, and still
   updates those it sees; once no external reference covers the name, what it imported under it is
