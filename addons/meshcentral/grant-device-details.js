@@ -1,8 +1,9 @@
 // Links a MeshCentral account to device groups with the right Device Details (0x100000) and no
 // other, as the MeshCentral add-on's account needs: `meshctrl AddUserToDeviceGroup` cannot grant
 // that right without full rights. It sends MeshCentral's own `addmeshuser` command over its
-// control channel, signed in as an administrator of the groups, and verifies TLS (against MC_CA
-// too, when given, such as meshcentral-data/root-cert-public.crt).
+// control channel, signed in as an administrator of the groups, and verifies TLS: against Node's
+// public roots, or, when MC_CA names a file, against the certificates in it alone, such as
+// meshcentral-data/root-cert-public.crt.
 //
 //   MC_URL=wss://meshcentral.example.com/ MC_USER=admin MC_PASSWORD=… \
 //   NODE_PATH=<MeshCentral's folder>/node_modules node grant-device-details.js \

@@ -392,7 +392,8 @@ each with a sentence those who manage add-ons can act on:
 - A conflict that does not fit the above refuses the whole list (409) with a sentence naming it,
   and the list before stays.
 - The Rust SDK writes the conflicts of things in names of different customers in English and
-  Italian, within these limits (`conflicts::between_customers`, [`rust/README.md`](rust/README.md)).
+  Italian, within these limits (`conflicts::between_customers`, [`rust/README.md`](rust/README.md)),
+  and keeps an add-on's own conflicts within them (`conflicts::shown`, `conflicts::capped`).
 
 ### Proposals
 

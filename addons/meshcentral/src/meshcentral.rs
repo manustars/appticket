@@ -29,6 +29,8 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::{self, Message};
 
+use crate::config::Config;
+
 /// A login token of the add-on's MeshCentral account: the generated user (`~t:…`) and its
 /// password, made in MeshCentral under *My Account → Login Tokens*.
 #[derive(Clone)]
@@ -37,12 +39,10 @@ pub struct LoginToken {
     pub password: String,
 }
 
-/// The user alone: the password is never logged.
+/// Neither the user nor the password: both are secrets, and are never logged.
 impl std::fmt::Debug for LoginToken {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("LoginToken")
-            .field("user", &self.user)
-            .finish_non_exhaustive()
+        f.debug_struct("LoginToken").finish_non_exhaustive()
     }
 }
 
@@ -73,6 +73,8 @@ impl std::fmt::Debug for MeshCentral {
 pub enum Error {
     /// MeshCentral refused the login, such as with `noauth` for a wrong, revoked or expired token.
     Refused { cause: String, msg: String },
+    /// MeshCentral closed a session it had let in, saying why.
+    Closed { cause: String, msg: String },
     /// MeshCentral could not be reached, the TLS or WebSocket handshake failed, or it did not
     /// answer in time.
     Connection(anyhow::Error),
@@ -84,11 +86,12 @@ impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Error::Refused { cause, msg } => {
-                write!(f, "MeshCentral refused the login token ({cause}")?;
-                if !msg.is_empty() && msg != cause {
-                    write!(f, ": {msg}")?;
-                }
-                write!(f, ")")
+                write!(f, "MeshCentral refused the login token ")?;
+                why(f, cause, msg)
+            }
+            Error::Closed { cause, msg } => {
+                write!(f, "MeshCentral closed the session ")?;
+                why(f, cause, msg)
             }
             Error::Connection(e) => write!(f, "{e:#}"),
             Error::Answer(what) => write!(
@@ -97,6 +100,15 @@ impl std::fmt::Display for Error {
             ),
         }
     }
+}
+
+/// `(cause: msg)`, or `(cause)` when the message adds nothing.
+fn why(f: &mut std::fmt::Formatter<'_>, cause: &str, msg: &str) -> std::fmt::Result {
+    write!(f, "({cause}")?;
+    if !msg.is_empty() && msg != cause {
+        write!(f, ": {msg}")?;
+    }
+    write!(f, ")")
 }
 
 impl std::error::Error for Error {}
@@ -131,14 +143,29 @@ pub struct Device {
 pub struct Session {
     socket: WebSocketStream<TlsStream<TcpStream>>,
     timeout: Duration,
+    /// MeshCentral let it in: a `close` from then on ends the session rather than refusing the
+    /// login.
+    signed_in: bool,
     /// The account it is signed in as.
     pub account: Account,
 }
 
 impl MeshCentral {
+    /// The MeshCentral the configuration names, with its CA file, login token and timeout.
+    pub fn from_config(config: &Config) -> anyhow::Result<MeshCentral> {
+        MeshCentral::new(
+            &config.meshcentral_url,
+            config.ca_file.as_deref(),
+            config.login_token.clone(),
+            config.meshcentral_timeout,
+        )
+    }
+
     /// A MeshCentral at `url`, its domain's address such as `https://meshcentral.example.com/`
-    /// (or `…/<domain>/` for a domain without a name of its own), trusting the public roots and
-    /// the certificates in `ca_file`, signing in with `login`; each step waits at most `timeout`.
+    /// (or `…/<domain>/` for a domain without a name of its own), as the configuration checks it
+    /// (`meshcentral.url`): the session always goes over TLS, whatever the scheme says. It trusts
+    /// the public roots and the certificates in `ca_file`, signs in with `login`, and waits at
+    /// most `timeout` for each step.
     pub fn new(
         url: &str,
         ca_file: Option<&Path>,
@@ -146,9 +173,6 @@ impl MeshCentral {
         timeout: Duration,
     ) -> anyhow::Result<MeshCentral> {
         let mut control = url::Url::parse(url).with_context(|| format!("{url:?} is not a URL"))?;
-        if control.scheme() != "https" {
-            bail!("{url:?} does not use https: MeshCentral's control channel is read over TLS");
-        }
         if !control.path().ends_with('/') {
             let path = format!("{}/", control.path());
             control.set_path(&path);
@@ -225,6 +249,7 @@ impl MeshCentral {
         let mut session = Session {
             socket,
             timeout: self.timeout,
+            signed_in: false,
             account: Account {
                 id: String::new(),
                 name: String::new(),
@@ -237,6 +262,7 @@ impl MeshCentral {
             id: user["_id"].as_str().unwrap_or_default().to_owned(),
             name: user["name"].as_str().unwrap_or_default().to_owned(),
         };
+        session.signed_in = true;
         Ok(session)
     }
 }
@@ -265,8 +291,8 @@ impl Session {
             .unwrap_or_else(|_| Err(late(&action, timeout)))
     }
 
-    /// The next message whose `action` is `action`, ignoring case; a `close` is the refusal it
-    /// says.
+    /// The next message whose `action` is `action`, ignoring case; a `close` is the refusal of
+    /// the login it says, or once signed in the reason the session ends.
     async fn reply(&mut self, action: &str) -> Result<Value, Error> {
         loop {
             let message = match self.socket.next().await {
@@ -294,9 +320,12 @@ impl Session {
                 continue;
             };
             if got == "close" {
-                return Err(Error::Refused {
-                    cause: value["cause"].as_str().unwrap_or_default().to_owned(),
-                    msg: value["msg"].as_str().unwrap_or_default().to_owned(),
+                let cause = value["cause"].as_str().unwrap_or_default().to_owned();
+                let msg = value["msg"].as_str().unwrap_or_default().to_owned();
+                return Err(if self.signed_in {
+                    Error::Closed { cause, msg }
+                } else {
+                    Error::Refused { cause, msg }
                 });
             }
             if got.eq_ignore_ascii_case(action) {
@@ -376,4 +405,58 @@ fn tls_connector(ca_file: Option<&Path>) -> anyhow::Result<TlsConnector> {
             .with_root_certificates(roots)
             .with_no_client_auth();
     Ok(TlsConnector::from(Arc::new(config)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_login_token_as_logged_shows_neither_its_user_nor_its_password() {
+        let login = LoginToken {
+            user: "~t:SecretUser0001".into(),
+            password: "secret-password".into(),
+        };
+        let shown = format!("{login:?}");
+        assert!(
+            !shown.contains("SecretUser0001") && !shown.contains("secret-password"),
+            "{shown}"
+        );
+        let meshcentral = MeshCentral::new(
+            "https://meshcentral.example.com/",
+            None,
+            login,
+            Duration::from_secs(5),
+        )
+        .unwrap();
+        let shown = format!("{meshcentral:?}");
+        assert!(
+            shown.contains("wss://meshcentral.example.com/control.ashx"),
+            "{shown}"
+        );
+        assert!(
+            !shown.contains("SecretUser0001") && !shown.contains("secret-password"),
+            "{shown}"
+        );
+    }
+
+    #[test]
+    fn a_refused_login_and_a_session_closed_later_say_different_things() {
+        let refused = Error::Refused {
+            cause: "noauth".into(),
+            msg: "noauth-2d".into(),
+        };
+        assert_eq!(
+            refused.to_string(),
+            "MeshCentral refused the login token (noauth: noauth-2d)"
+        );
+        let closed = Error::Closed {
+            cause: "expired".into(),
+            msg: String::new(),
+        };
+        assert_eq!(
+            closed.to_string(),
+            "MeshCentral closed the session (expired)"
+        );
+    }
 }

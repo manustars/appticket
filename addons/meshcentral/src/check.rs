@@ -3,6 +3,8 @@
 //! references customers have, read from the core with the add-on's token as a round reads them;
 //! nothing is written anywhere.
 
+use std::collections::HashMap;
+
 use anyhow::Context;
 use hd_addon_sdk::Client;
 use hd_addon_sdk::api::Customer;
@@ -14,12 +16,7 @@ use crate::meshcentral::{Account, MeshCentral};
 
 /// Runs the check and answers what to print.
 pub async fn run(config: &Config) -> anyhow::Result<String> {
-    let meshcentral = MeshCentral::new(
-        &config.meshcentral_url,
-        config.ca_file.as_deref(),
-        config.login_token.clone(),
-        config.meshcentral_timeout,
-    )?;
+    let meshcentral = MeshCentral::from_config(config)?;
     let mut session = meshcentral.connect().await.with_context(|| {
         format!(
             "the add-on does not get into MeshCentral at {}",
@@ -85,13 +82,16 @@ pub fn report(
         plural(groups.len(), "device group", "device groups"),
         plural(names.len(), "name", "names"),
     ));
+    // How many groups share each shared name, by the spelling the list gives it: the first of
+    // its groups in name order, as for the list.
+    let shared: HashMap<String, usize> = groups
+        .shared_names()
+        .into_iter()
+        .map(|s| (s.groups[0].name.clone(), s.groups.len()))
+        .collect();
     for name in &names {
         let name = name.name.as_str();
-        let sharing = groups
-            .groups()
-            .iter()
-            .filter(|g| g.name.to_lowercase() == name.to_lowercase())
-            .count();
+        let sharing = shared.get(name).copied().unwrap_or(1);
         let covered = match coverage.of(name) {
             Some(Cover::Customer(id)) => {
                 let customer = customers
