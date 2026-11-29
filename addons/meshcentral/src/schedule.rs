@@ -82,7 +82,7 @@ where
                         error = format!("{e:#}"),
                         retry_minutes = AFTER_REFUSAL.as_secs() / 60,
                         "MeshCentral refused the add-on: fix what the error says; it tries again \
-                         only after retry_minutes, since MeshCentral blocks an address after too \
+                         in 15 minutes, no sooner, since MeshCentral blocks an address after too \
                          many failed logins"
                     );
                     AFTER_REFUSAL

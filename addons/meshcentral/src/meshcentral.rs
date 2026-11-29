@@ -138,8 +138,8 @@ impl std::fmt::Display for Error {
                         f,
                         ": it blocks the add-on's address after too many failed logins from it \
                          (settings.maxInvalidLogin, by default 10 in 10 minutes). Check the login \
-                         token; the block ends once those failures are older than MeshCentral's \
-                         window"
+                         token; MeshCentral lifts the block by itself, when settings.maxInvalidLogin \
+                         says"
                     ),
                     ("notools", _) => write!(
                         f,
@@ -606,8 +606,8 @@ mod tests {
             refused("banned", "banned-1"),
             "MeshCentral refused the login token (banned: banned-1): it blocks the add-on's \
              address after too many failed logins from it (settings.maxInvalidLogin, by default \
-             10 in 10 minutes). Check the login token; the block ends once those failures are \
-             older than MeshCentral's window"
+             10 in 10 minutes). Check the login token; MeshCentral lifts the block by itself, \
+             when settings.maxInvalidLogin says"
         );
         assert_eq!(
             refused("notools", "notools"),
