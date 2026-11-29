@@ -693,7 +693,7 @@
     "one": "{count} conflict reported (sent {time})",
     "other": "{count} conflicts reported (sent {time})"
   },
-  "addons.conflictsHint": "The add-on does not import what a conflict is about until the conflict is gone.",
+  "addons.conflictsHint": "Until a conflict is gone, the add-on does not import what it is about, or, for a name the add-on no longer sees, leaves the assets of that name's customer as they are.",
   "addons.noConflicts": "No conflicts reported (sent {time}).",
   "addons.register": "Add-ons are registered on the server's command line, with <code>hd addon add …</code>, which also makes their token and event secret (see docs/deploy.md).",
   "mail.hint": "Mail and sign-in settings live in the server's configuration and Secrets, not in this screen.",

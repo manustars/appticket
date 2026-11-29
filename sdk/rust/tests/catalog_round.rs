@@ -12,6 +12,7 @@ use axum::{
 };
 use hd_addon_sdk::api::{Customer, SuppliedAsset, SuppliedDetails};
 use hd_addon_sdk::catalog::{Refusal, Round, Summary};
+use hd_addon_sdk::conflicts::{English, Gender, Italian, MAX_CONFLICTS, Noun, Terms};
 use hd_addon_sdk::coverage::UnseenName;
 use hd_addon_sdk::{Client, Conflict};
 use serde_json::{Value, json};
@@ -189,6 +190,40 @@ fn calls(fake: &Shared) -> Vec<String> {
     fake.lock().unwrap().calls.clone()
 }
 
+/// The sentences of the conflicts a `conflicts <body>` call replaced the list with.
+fn reported(call: &str) -> Vec<Value> {
+    let list: Value = serde_json::from_str(call.strip_prefix("conflicts ").unwrap()).unwrap();
+    list.as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["sentence"].clone())
+        .collect()
+}
+
+/// A monitoring tool's hosts in host groups.
+const HOSTS: Terms = Terms {
+    english: English {
+        thing: "host",
+        things: "hosts",
+        name: "host group",
+        names: "host groups",
+        names_again: "groups",
+    },
+    italian: Italian {
+        the_thing: Noun {
+            with_article: "L'host",
+            gender: Gender::Masculine,
+        },
+        things: "host",
+        the_name: Noun {
+            with_article: "Il gruppo di host",
+            gender: Gender::Masculine,
+        },
+        names: "gruppi di host",
+        in_the_names_again: "nei gruppi",
+    },
+};
+
 #[tokio::test]
 async fn the_round_supplies_every_asset_the_addon_wants_and_counts_what_the_core_did() {
     let own = Uuid::from_u128(0xa1);
@@ -223,6 +258,7 @@ async fn the_round_supplies_every_asset_the_addon_wants_and_counts_what_the_core
         ],
         in_conflict: &|_| false,
         unseen: &[],
+        terms: &HOSTS,
         conflicts: vec![],
     }
     .run(&core)
@@ -258,6 +294,7 @@ async fn an_asset_the_addon_is_linked_to_is_left_as_it_is_until_its_source_retir
         assets: vec![wanted("20@b", BRIGHTFIELD), wanted("21@b", BRIGHTFIELD)],
         in_conflict: &|_| false,
         unseen: &[],
+        terms: &HOSTS,
         conflicts: vec![],
     }
     .run(&core)
@@ -320,6 +357,7 @@ async fn what_the_addon_no_longer_wants_is_retired_or_unlinked_and_what_is_in_co
             ["32", "34"].contains(&thing)
         },
         unseen: &[],
+        terms: &HOSTS,
         conflicts: vec![Conflict::in_english(
             "The host 32 is in groups of two customers.",
         )],
@@ -361,6 +399,7 @@ async fn a_failed_read_stops_the_round_before_anything_is_supplied_or_retired() 
         assets: vec![wanted("41@b", BRIGHTFIELD)],
         in_conflict: &|_| false,
         unseen: &[],
+        terms: &HOSTS,
         conflicts: vec![],
     }
     .run(&core)
@@ -408,6 +447,7 @@ async fn the_calls_the_core_refuses_are_counted_and_the_round_goes_on() {
         assets: vec![wanted("51@b", BRIGHTFIELD), wanted("52@b", BRIGHTFIELD)],
         in_conflict: &|_| false,
         unseen: &[],
+        terms: &HOSTS,
         conflicts: vec![],
     }
     .run(&core)
@@ -462,6 +502,7 @@ async fn an_asset_the_core_cannot_be_reached_for_counts_as_refused() {
         assets: vec![wanted("60@b", BRIGHTFIELD)],
         in_conflict: &|_| false,
         unseen: &[],
+        terms: &HOSTS,
         conflicts: vec![],
     }
     .run(&core)
@@ -506,7 +547,6 @@ async fn while_a_name_of_a_customer_is_unseen_none_of_its_assets_is_retired_unti
     };
     let customers = customers();
     let unseen = [UnseenName::new("Brightfield/Offices", BRIGHTFIELD)];
-    let conflict = Conflict::in_english("The host group Brightfield/Offices is no longer visible.");
 
     let (core, calls_made) = fake().start().await;
     let summary = Round {
@@ -515,7 +555,11 @@ async fn while_a_name_of_a_customer_is_unseen_none_of_its_assets_is_retired_unti
         assets: vec![wanted("72@b", BRIGHTFIELD), wanted("74@b", BRIGHTFIELD)],
         in_conflict: &|_| false,
         unseen: &unseen,
-        conflicts: vec![conflict.clone()],
+        terms: &HOSTS,
+        // A conflict of the add-on's own, such as a host in names of two customers.
+        conflicts: vec![Conflict::in_english(
+            "The host 75 is in groups of two customers.",
+        )],
     }
     .run(&core)
     .await
@@ -523,14 +567,31 @@ async fn while_a_name_of_a_customer_is_unseen_none_of_its_assets_is_retired_unti
     // Brightfield's assets are supplied and updated, none retired or unlinked; another
     // customer's are retired as before.
     assert_eq!(counts(&summary), (1, 1, 0, 1, 0, 0), "{summary:?}");
+    let made = calls(&calls_made);
     assert_eq!(
-        calls(&calls_made),
+        made[..3],
         [
             "supply 72@b".to_owned(),
             "supply 74@b".to_owned(),
             format!("retire {other_gone}"),
-            r#"conflicts [{"sentence":{"en":"The host group Brightfield/Offices is no longer visible."}}]"#
-                .to_owned(),
+        ]
+    );
+    // The round reports the name it was told it no longer sees, in English and Italian, before
+    // the add-on's own conflicts.
+    assert_eq!(
+        reported(&made[3]),
+        [
+            json!({
+                "en": "The host group Brightfield/Offices, which Brightfield has as an external \
+                       reference, is no longer visible: it was deleted, or the add-on lost access \
+                       to it. Meanwhile no asset of Brightfield is retired; if it was deleted, \
+                       remove its external reference.",
+                "it": "Il gruppo di host Brightfield/Offices, che Brightfield ha come riferimento \
+                       esterno, non è più visibile: è stato eliminato, oppure l'add-on non vi ha \
+                       più accesso. Nel frattempo nessun asset di Brightfield viene dismesso; se è \
+                       stato eliminato, rimuoverne il riferimento esterno."
+            }),
+            json!({"en": "The host 75 is in groups of two customers."}),
         ]
     );
 
@@ -542,6 +603,7 @@ async fn while_a_name_of_a_customer_is_unseen_none_of_its_assets_is_retired_unti
         assets: vec![wanted("72@b", BRIGHTFIELD)],
         in_conflict: &|_| false,
         unseen: &[],
+        terms: &HOSTS,
         conflicts: vec![],
     }
     .run(&core)
@@ -561,5 +623,67 @@ async fn while_a_name_of_a_customer_is_unseen_none_of_its_assets_is_retired_unti
                 format!("unlink {linked_gone}"),
             ]
         )
+    );
+}
+
+#[tokio::test]
+async fn the_names_no_longer_seen_and_the_addon_s_conflicts_keep_within_the_limit() {
+    let unseen = [
+        UnseenName::new("Brightfield/Offices", BRIGHTFIELD),
+        UnseenName::new("Harbor Lane", HARBOR),
+    ];
+    let own = |n: usize| -> Vec<Conflict> {
+        (0..n)
+            .map(|i| Conflict::in_english(format!("The host {i} is in groups of two customers.")))
+            .collect()
+    };
+    let round = |conflicts: Vec<Conflict>| {
+        let customers = customers();
+        let unseen = &unseen;
+        async move {
+            let (core, fake) = Fake::default().start().await;
+            Round {
+                addon: ME,
+                customers: &customers,
+                assets: vec![],
+                in_conflict: &|_| false,
+                unseen,
+                terms: &HOSTS,
+                conflicts,
+            }
+            .run(&core)
+            .await
+            .unwrap();
+            reported(&calls(&fake)[0])
+        }
+    };
+
+    // Up to the limit, every conflict is listed.
+    let listed = round(own(MAX_CONFLICTS - 2)).await;
+    assert_eq!(listed.len(), MAX_CONFLICTS);
+    assert_eq!(
+        listed[999],
+        json!({"en": "The host 997 is in groups of two customers."})
+    );
+
+    // Past it, the last one counts the conflicts left out.
+    let listed = round(own(MAX_CONFLICTS)).await;
+    assert_eq!(listed.len(), MAX_CONFLICTS);
+    assert!(
+        listed[1]["en"]
+            .as_str()
+            .unwrap()
+            .starts_with("The host group Harbor Lane, ")
+    );
+    assert_eq!(
+        listed[998],
+        json!({"en": "The host 996 is in groups of two customers."})
+    );
+    assert_eq!(
+        listed[999],
+        json!({
+            "en": "3 more conflicts are left out; the list shows the first 999.",
+            "it": "Altri 3 conflitti sono esclusi; l'elenco mostra i primi 999."
+        })
     );
 }

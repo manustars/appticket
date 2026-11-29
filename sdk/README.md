@@ -259,8 +259,10 @@ customer's asset list (`GET /api/addon/customers/{id}/assets`, telling the two a
   customer's assets, but still supplies and updates those it sees. It reports the name as a
   conflict, saying that it is no longer visible and that its external reference should be removed
   if it was deleted; once no external reference has the name, the next round retires what left
-  its system as usual. A renamed name behaves the same: the old one is no longer seen, and once
-  agents pick the new one the add-on supplies the same assets under it, holders included;
+  its system as usual. A renamed name behaves the same: the old one is no longer seen. When the
+  add-on's references for its assets do not contain the name, as a monitoring tool's host ids do
+  not, then once agents pick the new name the add-on supplies the same assets under it, holders
+  included; a reference that contains the name changes with it, and gives new assets;
 - replaces its list of conflicts at the end.
 
 When a read fails, of its system or of the core, the round stops before it supplies or retires
@@ -271,7 +273,8 @@ it: the add-on reads its whole system successfully before it supplies or retires
 Rust SDK runs such a round from the core's reads on (`catalog::Round`,
 [`rust/README.md`](rust/README.md)): it stops only when a read of the core fails, so the add-on
 reads its system before calling it, and finds the names it no longer sees with
-`coverage::Coverage::unseen`.
+`coverage::Coverage::unseen`. The round reports those names as conflicts itself, before the
+add-on's own.
 
 ### Link proposals
 
@@ -404,8 +407,9 @@ with a sentence those who manage add-ons can act on:
   and the list before stays.
 - The Rust SDK writes the conflicts of things in names of different customers in English and
   Italian, within these limits (`conflicts::between_customers`, [`rust/README.md`](rust/README.md)),
-  together with those of the names the add-on no longer sees (`conflicts::report`), and keeps an
-  add-on's own conflicts within them (`conflicts::shown`, `conflicts::capped`).
+  and keeps an add-on's own conflicts within them (`conflicts::shown`, `conflicts::capped`). Its
+  catalog round adds those of the names the add-on no longer sees, keeping the whole list within
+  them.
 
 ### Proposals
 

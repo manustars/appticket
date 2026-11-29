@@ -3,7 +3,8 @@
 
 use hd_addon_sdk::api::Customer;
 use hd_addon_sdk::conflicts::{
-    self, ConflictBetweenCustomers, English, Gender, Italian, MAX_CONFLICTS, MAX_SENTENCE, Terms,
+    self, ConflictBetweenCustomers, English, Gender, Italian, MAX_CONFLICTS, MAX_SENTENCE, Noun,
+    Terms,
 };
 use hd_addon_sdk::coverage::{Cover, CoveredName};
 use uuid::Uuid;
@@ -21,11 +22,15 @@ const HOSTS: Terms = Terms {
         names_again: "groups",
     },
     italian: Italian {
-        the_thing: "L'host",
+        the_thing: Noun {
+            with_article: "L'host",
+            gender: Gender::Masculine,
+        },
         things: "host",
-        gender: Gender::Masculine,
-        the_name: "Il gruppo di host",
-        name_gender: Gender::Masculine,
+        the_name: Noun {
+            with_article: "Il gruppo di host",
+            gender: Gender::Masculine,
+        },
         names: "gruppi di host",
         in_the_names_again: "nei gruppi",
     },
@@ -41,11 +46,15 @@ const MACHINES: Terms = Terms {
         names_again: "folders",
     },
     italian: Italian {
-        the_thing: "La macchina virtuale",
+        the_thing: Noun {
+            with_article: "La macchina virtuale",
+            gender: Gender::Feminine,
+        },
         things: "macchine virtuali",
-        gender: Gender::Feminine,
-        the_name: "La cartella",
-        name_gender: Gender::Feminine,
+        the_name: Noun {
+            with_article: "La cartella",
+            gender: Gender::Feminine,
+        },
         names: "cartelle",
         in_the_names_again: "nelle cartelle",
     },
