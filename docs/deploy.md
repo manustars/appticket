@@ -1,19 +1,20 @@
 # Deploying the help desk
 
-The help desk ships as three container images, a Helm chart and an archive for Compose:
+The help desk ships as four container images, a Helm chart and an archive for Compose:
 
 | | |
 |---|---|
 | `ghcr.io/manustars/hd-core` | The core: API, the agents' UI (served by the core itself), mail reading and sending, add-on events. Runs `hd serve`; any other `hd` command runs the same way. |
 | `ghcr.io/manustars/hd-assistant` | The Assistant add-on (optional). |
 | `ghcr.io/manustars/hd-zabbix` | The Zabbix add-on (optional). |
+| `ghcr.io/manustars/hd-meshcentral` | The MeshCentral add-on (optional). |
 | `oci://ghcr.io/manustars/charts/hd` | The Helm chart `hd` (its source is `deploy/chart`): the core and the add-ons, the database in one of three modes (a PostgreSQL the chart runs itself, a PostgreSQL cluster through CloudNativePG, or one of your own), backups, an optional test mail server for staging. |
 | `hd-compose-1.2.3.tar.gz` | The Compose install for a single host (its source is `deploy/compose`), attached to the GitHub release of each version with its SHA-256 checksum (`hd-compose-1.2.3.tar.gz.sha256`): it unpacks into `hd-compose-1.2.3/`, whose `compose.yaml` runs the images of that version. |
 
 The images are published by `.github/workflows/release.yml` when a version tag (`v1.2.3`) is
 pushed: tagged with the version and, for a final version, `latest`. They are built from
-`deploy/Dockerfile` (`--target core`, `--target assistant`, `--target zabbix`), run as the
-non-root user 10001 and
+`deploy/Dockerfile` (`--target core`, `--target assistant`, `--target zabbix`,
+`--target meshcentral`), run as the non-root user 10001 and
 stop cleanly on SIGTERM. The same workflow then publishes the chart with the tag's version
 (`1.2.3`, or `1.2.3-rc.1` for a pre-release), and last creates the tag's GitHub release, a
 pre-release for a pre-release version, with the Compose archive attached. It publishes nothing
@@ -552,3 +553,66 @@ the Secret mounted as files (the `_FILE` variables): its webhook's secret is rea
 file (`webhook.secret_file`), so the Secret is mounted anyway, and the other three come from the
 same mount.
 
+
+## The MeshCentral add-on
+
+The MeshCentral add-on brings the devices of MeshCentral's device groups into the catalog, with
+their live details and the links that open their remote desktop, terminal and files in
+MeshCentral; its README (`addons/meshcentral/README.md`) describes its settings and the account
+it signs in to MeshCentral with, by a login token of that account and never MeshCentral's server
+login key. As for the other add-ons, the order is: install (with `meshcentral.enabled=false`),
+register, create the Secret, enable.
+
+```sh
+kubectl -n helpdesk exec deploy/hd-core -- hd addon add meshcentral \
+  --url http://hd-meshcentral:8092 \
+  --scope directory:read --scope catalog:write --scope names:write --scope conflicts:write
+```
+
+The command prints a token and an event secret once. Put them in a Secret, with the user and
+password of the login token of the add-on's MeshCentral account:
+
+```sh
+kubectl -n helpdesk create secret generic hd-meshcentral \
+  --from-literal=token='…' --from-literal=event-secret='…' \
+  --from-literal=login-token-user='~t:…' --from-literal=login-token-password='…'
+```
+
+When MeshCentral's HTTPS certificate is its own, as it is unless given another, put its root
+certificate (`meshcentral-data/root-cert-public.crt` on its server) in a Secret of its own:
+
+```sh
+kubectl -n helpdesk create secret generic hd-meshcentral-ca --from-file=ca.crt=root-cert-public.crt
+```
+
+Then set the values and upgrade. `meshcentral.config` is the add-on's configuration file without
+the sections `[core]` and `[addon]`, which the chart writes from the other values; with
+`meshcentral.ca.existingSecret`, its `[meshcentral]` section names the certificate where the
+chart mounts it, and the chart refuses the one without the other:
+
+```yaml
+meshcentral:
+  enabled: true
+  secret:
+    existingSecret: hd-meshcentral
+  ca:
+    existingSecret: hd-meshcentral-ca
+  config: |
+    [meshcentral]
+    url = "https://meshcentral.example.com/"
+    public_url = "https://meshcentral.example.com/"
+    ca_file = "/run/secrets/hd-meshcentral-ca/ca.crt"
+
+    [assets]
+    default_kind = "Desktop"
+```
+
+The core reaches the add-on at its Service, `http://hd-meshcentral:8092`, the URL it is
+registered with; nothing else does, and the chart exposes it no other way. The add-on starts
+without a MeshCentral that answers, and tries again with a backoff. With
+`networkPolicy.enabled`, the add-on's NetworkPolicy lets in the core alone, and lets the add-on
+reach the name service, the core and MeshCentral (`networkPolicy.meshcentral.serverTo` on
+`serverPorts`, any address on 443 by default, so a MeshCentral on another port needs it in
+`serverPorts`). It reaches the core at the core's pods only: `meshcentral.coreUrl` must then be
+the core's Service, as it is when left empty, and the chart refuses another address. Like the
+Zabbix add-on, it reads its secrets from the Secret mounted as files (the `_FILE` variables).

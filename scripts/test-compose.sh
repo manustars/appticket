@@ -16,13 +16,17 @@
 #      the only secret; /api/health answers that the database is up, and the database takes the
 #      file's password and refuses another. After `down` and `up -d` the core reaches it again,
 #      with the same file, which running the command again keeps;
-#   3. the profiles greenmail, assistant and zabbix added, their secrets in files: a message sent
-#      to the test mail server's port on the host is read by the core, and the Assistant and the
-#      Zabbix add-on, registered on the core with `hd addon add` inside the core's container,
-#      reach the core with their tokens; the Zabbix add-on, with its zabbix.toml made from
-#      zabbix.example.toml and a Zabbix that does not exist, keeps running and answers on its
-#      published port, refusing the webhook without its secret and taking the secret of its
-#      file; neither `compose config` nor `inspect` of any container shows any secret's value;
+#   3. the profiles greenmail, assistant, zabbix and meshcentral added, their secrets in files: a
+#      message sent to the test mail server's port on the host is read by the core, and the
+#      Assistant and the Zabbix and MeshCentral add-ons, registered on the core with
+#      `hd addon add` inside the core's container, reach the core with their tokens; the Zabbix
+#      add-on, with its zabbix.toml made from zabbix.example.toml and a Zabbix that does not
+#      exist, keeps running and answers on its published port, refusing the webhook without its
+#      secret and taking the secret of its file; the MeshCentral add-on, with its
+#      meshcentral.toml made from meshcentral.example.toml, the CA certificate that .env names
+#      and a MeshCentral that does not exist, keeps running, publishes no port on the host, and
+#      answers the core at the URL it is registered with, refusing a read that the core did not
+#      sign; neither `compose config` nor `inspect` of any container shows any secret's value;
 #   4. without the profile db: the core starts on a PostgreSQL of the test's own, given to it
 #      through the HD_DATABASE_* parameters and secrets/db_password, with another database,
 #      user and password than the bundled one's; /api/health answers that the database is up,
@@ -82,11 +86,14 @@
 # Usage:
 #   bash scripts/test-compose.sh VERSION
 #
-# VERSION is the tag of ghcr.io/manustars/hd-core, ghcr.io/manustars/hd-assistant and
-# ghcr.io/manustars/hd-zabbix that the local engine holds, such as images built with
+# VERSION is the tag of ghcr.io/manustars/hd-core, ghcr.io/manustars/hd-assistant,
+# ghcr.io/manustars/hd-zabbix and ghcr.io/manustars/hd-meshcentral that the local engine holds,
+# such as images built with
 #   docker build -f deploy/Dockerfile --target core      -t ghcr.io/manustars/hd-core:VERSION .
 #   docker build -f deploy/Dockerfile --target assistant -t ghcr.io/manustars/hd-assistant:VERSION .
 #   docker build -f deploy/Dockerfile --target zabbix    -t ghcr.io/manustars/hd-zabbix:VERSION .
+#   docker build -f deploy/Dockerfile --target meshcentral \
+#     -t ghcr.io/manustars/hd-meshcentral:VERSION .
 # The repository's compose.yaml reads it from .env (HD_VERSION), where the test sets it. A
 # release's archive names its own version in its compose.yaml and reads none: the test sets none,
 # and VERSION must be the archive's, as CI tests it with
@@ -208,8 +215,8 @@ finish() {
     if [ "$status" -ne 0 ]; then
       diagnose
     fi
-    hd_compose --profile db --profile assistant --profile zabbix --profile greenmail \
-      --profile https down -v \
+    hd_compose --profile db --profile assistant --profile zabbix --profile meshcentral \
+      --profile greenmail --profile https down -v \
       --remove-orphans > /dev/null 2>&1 || true
   fi
   if [ -n "${proxy_started:-}" ]; then
@@ -433,6 +440,21 @@ zabbix_settings() {
   setting HD_ZABBIX_PORT "$zabbix_port"
 }
 
+# Writes the MeshCentral add-on's meshcentral.toml beside compose.yaml from
+# meshcentral.example.toml, as secrets/README.md says, with a MeshCentral that does not exist, so
+# that no MeshCentral is needed, and its ca_file, which the example shows commented out, naming
+# the CA certificate that .env names.
+meshcentral_settings() {
+  grep -qx 'url = "https://meshcentral.example.com/"' "$install/meshcentral.example.toml" \
+    || fail "meshcentral.example.toml names no MeshCentral at https://meshcentral.example.com/"
+  grep -qx '# ca_file = "/run/secrets/meshcentral_ca"' "$install/meshcentral.example.toml" \
+    || fail "meshcentral.example.toml shows no ca_file at /run/secrets/meshcentral_ca"
+  sed -e 's|^url = "https://meshcentral.example.com/"$|url = "https://meshcentral.invalid/"|' \
+    -e 's|^# ca_file = "/run/secrets/meshcentral_ca"$|ca_file = "/run/secrets/meshcentral_ca"|' \
+    "$install/meshcentral.example.toml" > "$install/meshcentral.toml"
+  chmod 644 "$install/meshcentral.toml"
+}
+
 # Posts an empty event to the Zabbix add-on's webhook at URL with the curl command given after
 # it, and leaves in $answer the status and the body it answered, such as `401 the webhook's
 # secret is wrong`. The add-on takes a few seconds to listen once started.
@@ -454,7 +476,7 @@ webhook() {
 step "Tools"
 "${compose_command[@]}" version
 curl --version | head -n 1
-for image in hd-core hd-assistant hd-zabbix; do
+for image in hd-core hd-assistant hd-zabbix hd-meshcentral; do
   "$engine" image inspect "ghcr.io/manustars/$image:$version" > /dev/null \
     || fail "the engine holds no ghcr.io/manustars/$image:$version: build it first (see the usage)"
   ok "the engine holds ghcr.io/manustars/$image:$version"
@@ -473,16 +495,20 @@ if grep -q HD_VERSION "$install/compose.yaml"; then
   version_from_env=yes
 fi
 settings
-setting COMPOSE_PROFILES db,greenmail,assistant,zabbix,https
+setting COMPOSE_PROFILES db,greenmail,assistant,zabbix,meshcentral,https
 for variable in $optional_secrets; do
   name_secret "$variable"
 done
 setting HD_DATABASE_CA ./secrets/database_ca
 setting HD_MAIL_CA ./secrets/mail_ca
+setting HD_MESHCENTRAL_CA ./secrets/meshcentral_ca
 # The secrets as variables, as .env set them before they were files: none may be passed on.
 secret_variables="HD_DATABASE_URL HD_DATABASE_PASSWORD $optional_secrets HD_ASSISTANT_TOKEN"
 secret_variables="$secret_variables HD_ASSISTANT_EVENT_SECRET HD_ZABBIX_TOKEN"
 secret_variables="$secret_variables HD_ZABBIX_EVENT_SECRET HD_ZABBIX_API_TOKEN POSTGRES_PASSWORD"
+secret_variables="$secret_variables HD_MESHCENTRAL_TOKEN HD_MESHCENTRAL_EVENT_SECRET"
+secret_variables="$secret_variables HD_MESHCENTRAL_LOGIN_TOKEN_USER"
+secret_variables="$secret_variables HD_MESHCENTRAL_LOGIN_TOKEN_PASSWORD"
 for variable in $secret_variables; do
   extra "$variable" "$(password)"
 done
@@ -491,6 +517,7 @@ service db < "$work/config.yaml" > "$work/db.yaml"
 service core < "$work/config.yaml" > "$work/core.yaml"
 service assistant < "$work/config.yaml" > "$work/assistant.yaml"
 service zabbix < "$work/config.yaml" > "$work/zabbix.yaml"
+service meshcentral < "$work/config.yaml" > "$work/meshcentral.yaml"
 service dumps-schedule < "$work/config.yaml" > "$work/dumps-schedule.yaml"
 [ -s "$work/db.yaml" ] || fail "the configuration has no service db: $(cat "$work/config.yaml")"
 [ -s "$work/core.yaml" ] || fail "the configuration has no service core: $(cat "$work/config.yaml")"
@@ -498,9 +525,11 @@ service dumps-schedule < "$work/config.yaml" > "$work/dumps-schedule.yaml"
   || fail "the configuration has no service assistant: $(cat "$work/config.yaml")"
 [ -s "$work/zabbix.yaml" ] \
   || fail "the configuration has no service zabbix: $(cat "$work/config.yaml")"
+[ -s "$work/meshcentral.yaml" ] \
+  || fail "the configuration has no service meshcentral: $(cat "$work/config.yaml")"
 [ -s "$work/dumps-schedule.yaml" ] \
   || fail "the configuration has no service dumps-schedule: $(cat "$work/config.yaml")"
-for image in core assistant zabbix; do
+for image in core assistant zabbix meshcentral; do
   grep -qxF "    image: ghcr.io/manustars/hd-$image:$version" "$work/$image.yaml" \
     || fail "the install runs $(sed -n 's/^    image: //p' "$work/$image.yaml")," \
       "not hd-$image:$version"
@@ -517,6 +546,11 @@ if grep -qE '^    (ports|network_mode):' "$work/db.yaml"; then
   fail "the bundled PostgreSQL is reachable from the host: $(cat "$work/db.yaml")"
 fi
 ok "the bundled PostgreSQL publishes no port on the host, and the core publishes $port"
+# Only the core reads it, inside the install: it has no webhook to publish.
+if grep -qE '^    (ports|network_mode):' "$work/meshcentral.yaml"; then
+  fail "the MeshCentral add-on is reachable from the host: $(cat "$work/meshcentral.yaml")"
+fi
+ok "the MeshCentral add-on publishes no port on the host"
 grep -A 2 -E '^      db:$' "$work/core.yaml" | grep -qE '^        condition: service_healthy$' \
   || fail "the core does not wait for the bundled PostgreSQL to be healthy: $(cat "$work/core.yaml")"
 ok "the core waits for the bundled PostgreSQL to be healthy"
@@ -533,6 +567,13 @@ given zabbix.yaml HD_ZABBIX_TOKEN_FILE /run/secrets/zabbix_token
 given zabbix.yaml HD_ZABBIX_EVENT_SECRET_FILE /run/secrets/zabbix_event_secret
 given zabbix.yaml HD_ZABBIX_API_TOKEN_FILE /run/secrets/zabbix_api_token
 given zabbix.yaml HD_ZABBIX_CONFIG /etc/hd/zabbix.toml
+given meshcentral.yaml HD_MESHCENTRAL_TOKEN_FILE /run/secrets/meshcentral_token
+given meshcentral.yaml HD_MESHCENTRAL_EVENT_SECRET_FILE /run/secrets/meshcentral_event_secret
+given meshcentral.yaml HD_MESHCENTRAL_LOGIN_TOKEN_USER_FILE \
+  /run/secrets/meshcentral_login_token_user
+given meshcentral.yaml HD_MESHCENTRAL_LOGIN_TOKEN_PASSWORD_FILE \
+  /run/secrets/meshcentral_login_token_password
+given meshcentral.yaml HD_MESHCENTRAL_CONFIG /etc/hd/meshcentral.toml
 ok "every secret is given to its services as a file, through its _FILE variable"
 given core.yaml HD_DATABASE_CA_FILE /run/secrets/database_ca
 given core.yaml HD_MAIL_CA_FILE /run/secrets/mail_ca
@@ -547,7 +588,7 @@ ok "no secret is given as a variable, even one that .env sets"
 
 # Without the optional secrets named in .env, no service is told of them.
 settings
-setting COMPOSE_PROFILES db,greenmail,assistant,zabbix,https
+setting COMPOSE_PROFILES db,greenmail,assistant,zabbix,meshcentral,https
 hd_compose config > "$work/config.yaml"
 if grep -E "^      (${optional_secrets// /|})_FILE:" "$work/config.yaml"; then
   fail "an optional secret that .env does not name is given"
@@ -599,7 +640,7 @@ db_password_command "secrets/db_password is there: kept"
 ok "running db-password again keeps secrets/db_password"
 
 # ---------------------------------------------------------------------------------------------
-step "3. Add the profiles greenmail, assistant and zabbix beside db, their secrets in files"
+step "3. Add the profiles greenmail, assistant, zabbix and meshcentral beside db, their secrets in files"
 imap_url="imap://helpdesk:helpdesk@127.0.0.1:3143/INBOX"
 smtp_url="smtp://127.0.0.1:3025"
 secret imap_url "$imap_url"
@@ -700,8 +741,55 @@ webhook "http://127.0.0.1:$zabbix_port/webhook" curl -sS -H "Authorization: Bear
   || fail "the webhook with the secret of secrets/zabbix_webhook_secret answered '$answer'"
 ok "the Zabbix add-on's webhook answers on the port published on the host: without its secret" \
   "refused, with that of secrets/zabbix_webhook_secret taken (an empty event: $answer)"
+
+# The MeshCentral add-on, as secrets/README.md registers it and writes its secrets, with its
+# meshcentral.toml made from meshcentral.example.toml, MeshCentral's root certificate in the file
+# .env names, and a MeshCentral that does not exist: it starts all the same, and tries again.
+hd_compose exec -T core hd addon add meshcentral --url http://meshcentral:8092 \
+  --scope directory:read --scope catalog:write --scope names:write \
+  --scope conflicts:write > "$work/addon.txt"
+meshcentral_token=$(sed -n 's/^token: //p' "$work/addon.txt")
+meshcentral_event_secret=$(sed -n 's/^event secret: //p' "$work/addon.txt")
+[ -n "$meshcentral_token" ] && [ -n "$meshcentral_event_secret" ] \
+  || fail "hd addon add meshcentral printed no token and event secret: $(cat "$work/addon.txt")"
+ok "the MeshCentral add-on is registered on the core"
+# A login token as MeshCentral prints one, made up.
+login_token_user="~t:$(password)"
+login_token_password=$(password)
+secret meshcentral_token "$meshcentral_token"
+secret meshcentral_event_secret "$meshcentral_event_secret"
+secret meshcentral_login_token_user "$login_token_user"
+secret meshcentral_login_token_password "$login_token_password"
+# The add-on stops at startup on a CA file that holds no certificate: it starts only with this
+# one mounted where its ca_file names it.
+authority meshcentral-root "The test MeshCentral's root"
+secret meshcentral_ca "$(cat "$tls/meshcentral-root.pem")"
+meshcentral_settings
+setting HD_MESHCENTRAL_CA ./secrets/meshcentral_ca
+setting COMPOSE_PROFILES db,greenmail,assistant,zabbix,meshcentral
+hd_compose up -d
+[ "$(hd_compose ps -q core)" = "$core_before" ] \
+  || fail "adding the MeshCentral add-on recreated the core"
+# Its round asks the core who it is, and reads the customers, before it asks MeshCentral:
+# MeshCentral's address in the round's error says the core took its token. The session that
+# keeps the devices' live state connects without the core, and its error says otherwise.
+expect_log meshcentral "reading MeshCentral's device groups: connecting to MeshCentral at wss://meshcentral.invalid/control.ashx"
+expect_log meshcentral "answering the core's reads of their live details"
+ok "the MeshCentral add-on reached the core with its token, trusts the CA file .env names," \
+  "and runs without MeshCentral"
+# From the core's own network, at the URL the add-on is registered with: a read the core did not
+# sign is refused, by the add-on itself.
+"$engine" run --rm --network "container:$(hd_compose ps -q core)" \
+  docker.io/library/busybox:1.37.0 wget -q -O /dev/null http://meshcentral:8092/assets/unsigned \
+  > "$work/wget.txt" 2>&1 || true
+grep -qF '401 Unauthorized' "$work/wget.txt" \
+  || fail "an unsigned read of http://meshcentral:8092 from the core's network got: $(cat "$work/wget.txt")"
+expect_log meshcentral "refused a read of live details"
+ok "the core's network reaches the MeshCentral add-on at http://meshcentral:8092, which refuses" \
+  "a read the core did not sign"
 no_secret_shown "$db_password" "$imap_url" "$smtp_url" "$token" "$event_secret" "$api_key" \
-  "$zabbix_token" "$zabbix_event_secret" "$zabbix_api_token" "$webhook_secret"
+  "$zabbix_token" "$zabbix_event_secret" "$zabbix_api_token" "$webhook_secret" \
+  "$meshcentral_token" "$meshcentral_event_secret" "$login_token_user" "$login_token_password"
 hd_compose down -v
 ok "stopped, with its volume removed"
 

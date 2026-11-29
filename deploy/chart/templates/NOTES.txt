@@ -84,6 +84,21 @@ To add the Zabbix add-on, register it first:
 then put the printed token and event secret, the Zabbix user's API token and a webhook secret in
 a Secret, write its configuration in zabbix.config and enable zabbix.* in the values.
 {{- end }}
+{{- if .Values.meshcentral.enabled }}
+
+The MeshCentral add-on answers the core at http://{{ include "hd.meshcentralName" . }}:8092, the URL it is registered with.
+{{- else }}
+
+To add the MeshCentral add-on, register it first:
+
+  kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "hd.coreName" . }} -- hd addon add meshcentral \
+    --url http://{{ include "hd.meshcentralName" . }}:8092 \
+    --scope directory:read --scope catalog:write --scope names:write --scope conflicts:write
+
+then put the printed token and event secret and the login token of the add-on's MeshCentral
+account in a Secret, write its configuration in meshcentral.config and enable meshcentral.* in
+the values (addons/meshcentral/README.md).
+{{- end }}
 {{- if .Values.greenmail.enabled }}
 
 Staging mail: GreenMail runs next to the core and keeps all mail in {{ .Values.greenmail.address }}.

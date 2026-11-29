@@ -21,19 +21,26 @@ secret.
 | `zabbix_event_secret` | The event secret `hd addon add zabbix` printed. | With the profile `zabbix`. |
 | `zabbix_api_token` | The API token of the Zabbix add-on's user in Zabbix. | With the profile `zabbix`. |
 | `zabbix_webhook_secret` | The webhook's secret, which Zabbix's media type sends. | With the profile `zabbix`. |
+| `meshcentral_token` | The token `hd addon add meshcentral` printed. | With the profile `meshcentral`. |
+| `meshcentral_event_secret` | The event secret `hd addon add meshcentral` printed. | With the profile `meshcentral`. |
+| `meshcentral_login_token_user` | The user (`~t:…`) of the login token of the MeshCentral add-on's account. | With the profile `meshcentral`. |
+| `meshcentral_login_token_password` | That login token's password. | With the profile `meshcentral`. |
+| `meshcentral_ca` | MeshCentral's own root certificate, in PEM. | For a MeshCentral whose HTTPS certificate is its own, with `HD_MESHCENTRAL_CA` in `.env` and `ca_file` in `meshcentral.toml`. |
 | `tls_certificate` | The certificate Caddy serves, followed by its chain, in PEM. | With the profile `https` and the certificate `files`, with `HD_SECRET_TLS_CERTIFICATE` in `.env` ([reverse-proxy.md](../reverse-proxy.md)). |
 | `tls_key` | Its private key, in PEM. | The same, with `HD_SECRET_TLS_KEY` in `.env`. |
 | `database_ca` | The certificate of the authority that issued the database's, in PEM. | For an existing database whose certificate comes from an authority of one's own, with `HD_DATABASE_CA` in `.env`. |
 | `mail_ca` | The certificate of the authority that issued the mail servers', in PEM. | For mail servers whose certificates come from an authority of one's own, with `HD_MAIL_CA` in `.env`. |
 
-The two certificates of authorities are not secrets, but are kept and mounted as the secrets are:
+The three certificates of authorities are not secrets, but are kept and mounted as the secrets are:
 the core is told of them in `HD_DATABASE_CA_FILE` and `HD_MAIL_CA_FILE`, and the dumps of the
 database's in `HD_DATABASE_CA_FILE`
-([A private authority](../../../docs/external-database.md#a-private-authority)).
+([A private authority](../../../docs/external-database.md#a-private-authority)); the MeshCentral
+add-on reads MeshCentral's at `/run/secrets/meshcentral_ca`, which `ca_file` in its
+`meshcentral.toml` names.
 
 A file holds the value alone; the surrounding whitespace, such as a final newline, is removed. The
 optional files are used only when `.env` names them (the `HD_SECRET_*` lines of `.env.example`,
-and `HD_DATABASE_CA` and `HD_MAIL_CA`):
+and `HD_DATABASE_CA`, `HD_MAIL_CA` and `HD_MESHCENTRAL_CA`):
 Compose cannot start a container whose secret's file is missing, so for a secret `.env` does
 not name `compose.yaml` mounts `/dev/null` instead and gives the service no `_FILE` variable.
 
@@ -61,7 +68,7 @@ printf '%s\n' 'imaps://helpdesk:password@mail.example.com/INBOX' > secrets/imap_
 ```
 
 A secret is read when its service starts. After changing one, recreate the service:
-`docker compose up -d --force-recreate core` (or `assistant`, or `zabbix`).
+`docker compose up -d --force-recreate core` (or `assistant`, `zabbix` or `meshcentral`).
 
 ## The database's password
 
@@ -115,3 +122,31 @@ Its settings are the file `zabbix.toml` beside `compose.yaml`, which is not a se
 [`zabbix.example.toml`](../zabbix.example.toml) to it, set the Zabbix frontend's URL, the help
 desk's address and an asset kind, and make it readable by every user (`chmod 644 zabbix.toml`).
 Then add `zabbix` to `COMPOSE_PROFILES` in `.env` and start it.
+
+## The MeshCentral add-on's secrets and configuration
+
+Registering the MeshCentral add-on on the core prints its token and event secret once; write them
+to their files, with the user and password of the login token of the add-on's own MeshCentral
+account ([the add-on's README](../../../addons/meshcentral/README.md#setting-up-meshcentral)),
+never MeshCentral's server login key:
+
+```sh
+docker compose exec -T core hd addon add meshcentral --url http://meshcentral:8092 \
+  --scope directory:read --scope catalog:write --scope names:write \
+  --scope conflicts:write > secrets/addon.txt
+sed -n 's/^token: //p' secrets/addon.txt > secrets/meshcentral_token
+sed -n 's/^event secret: //p' secrets/addon.txt > secrets/meshcentral_event_secret
+rm secrets/addon.txt
+printf '%s\n' '~t:LOGIN-TOKEN-USER' > secrets/meshcentral_login_token_user
+printf '%s\n' 'LOGIN-TOKEN-PASSWORD' > secrets/meshcentral_login_token_password
+```
+
+Its settings are the file `meshcentral.toml` beside `compose.yaml`, which is not a secret: copy
+[`meshcentral.example.toml`](../meshcentral.example.toml) to it, set MeshCentral's address as the
+add-on reaches it and as agents' browsers do, and an asset kind, and make it readable by every
+user (`chmod 644 meshcentral.toml`). When MeshCentral's HTTPS certificate is its own, as it is
+unless given another, copy its root certificate (`meshcentral-data/root-cert-public.crt` on its
+server) to `secrets/meshcentral_ca`, name it in `.env`
+(`HD_MESHCENTRAL_CA=./secrets/meshcentral_ca`) and uncomment `ca_file` in `meshcentral.toml`.
+Then add `meshcentral` to `COMPOSE_PROFILES` in `.env` and start it; only the core reaches it, at
+`http://meshcentral:8092`, and no port of it is published on the host.

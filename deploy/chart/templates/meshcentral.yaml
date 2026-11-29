@@ -1,0 +1,191 @@
+{{- if .Values.meshcentral.enabled }}
+{{- $m := .Values.meshcentral }}
+{{- if not $m.secret.existingSecret }}
+{{- fail "meshcentral.secret.existingSecret is required: a Secret with the token and event secret that `hd addon add` printed, and the user and password of the login token of the add-on's MeshCentral account" }}
+{{- end }}
+{{- if not (trim ($m.config | default "")) }}
+{{- fail "meshcentral.config is required: the add-on's configuration file with at least meshcentral.url, meshcentral.public_url and assets.default_kind (addons/meshcentral/README.md)" }}
+{{- end }}
+{{- if regexMatch "(?m)^[ \\t]*\\[[ \\t]*(core|addon)[ \\t]*\\]" $m.config }}
+{{- fail "meshcentral.config has a [core] or [addon] section, which the chart writes itself: set meshcentral.coreUrl instead" }}
+{{- end }}
+{{- /* MeshCentral's CA certificate is where the chart mounts it, which the configuration names:
+     the chart cannot write ca_file itself, into the [meshcentral] section of the configuration. */}}
+{{- $caDir := "/run/secrets/hd-meshcentral-ca" }}
+{{- $caFile := printf "%s/ca.crt" $caDir }}
+{{- $namesCa := regexMatch (printf `(?m)^[ \t]*ca_file[ \t]*=[ \t]*["']%s["'][ \t]*(#.*)?$` (regexQuoteMeta $caFile)) $m.config }}
+{{- if and $m.ca.existingSecret (not $namesCa) }}
+{{- fail (printf "meshcentral.ca.existingSecret needs ca_file = %q in the [meshcentral] section of meshcentral.config: the chart mounts the certificate there" $caFile) }}
+{{- end }}
+{{- if and (regexMatch "(?m)^[ \\t]*ca_file[ \\t]*=" $m.config) (not (and $m.ca.existingSecret $namesCa)) }}
+{{- fail (printf "meshcentral.config's ca_file names a file the add-on's pod does not have: give MeshCentral's root certificate in meshcentral.ca.existingSecret, which the chart mounts at %s, and name that file" $caFile) }}
+{{- end }}
+{{- /* The NetworkPolicy lets the add-on reach the core at its pods alone: through its Service. */}}
+{{- if and .Values.networkPolicy.enabled $m.coreUrl }}
+{{- $service := printf `^https?://%s(\.%s(\.svc(\.cluster\.local)?)?)?(:[0-9]+)?(/.*)?$` (regexQuoteMeta (include "hd.coreName" .)) (regexQuoteMeta .Release.Namespace) }}
+{{- if not (regexMatch $service $m.coreUrl) }}
+{{- fail (printf "with networkPolicy.enabled, meshcentral.coreUrl must be the core's Service, such as http://%s:%v (or leave it empty for that): the add-on's NetworkPolicy lets it reach the core's pods alone, not the core's Ingress or another address" (include "hd.coreName" .) .Values.service.port) }}
+{{- end }}
+{{- end }}
+{{- $name := include "hd.meshcentralName" . }}
+{{- $coreUrl := $m.coreUrl | default (printf "http://%s:%v" (include "hd.coreName" .) .Values.service.port) }}
+{{- $secrets := "/run/secrets/hd-meshcentral" }}
+# The add-on's configuration file: the chart's sections, then meshcentral.config.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "hd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: meshcentral
+data:
+  meshcentral.toml: |
+    # Written by the chart: meshcentral.coreUrl, and the port the Service reaches.
+    [core]
+    url = {{ $coreUrl | toJson }}
+
+    [addon]
+    listen = "0.0.0.0:8092"
+
+    # meshcentral.config
+    {{- $m.config | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "hd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: meshcentral
+spec:
+  replicas: 1
+  # One instance: it keeps a session open on MeshCentral's control channel and the devices' live
+  # state in memory, and two would supply the same assets at once.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "hd.selectorLabels" (dict "root" . "component" "meshcentral") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "hd.labels" . | nindent 8 }}
+        app.kubernetes.io/component: meshcentral
+      annotations:
+        # A changed configuration file starts a new pod, which reads it.
+        checksum/config: {{ printf "%s\n%s\n%s" $coreUrl (toJson $m.ca) $m.config | sha256sum }}
+        {{- with $m.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "hd.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: meshcentral
+          image: {{ include "hd.image" (dict "image" $m.image "root" .) }}
+          imagePullPolicy: {{ $m.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8092
+          env:
+            - name: HD_MESHCENTRAL_CONFIG
+              value: /etc/hd/meshcentral.toml
+            - name: HD_MESHCENTRAL_TOKEN_FILE
+              value: {{ printf "%s/%s" $secrets $m.secret.tokenKey | quote }}
+            - name: HD_MESHCENTRAL_EVENT_SECRET_FILE
+              value: {{ printf "%s/%s" $secrets $m.secret.eventSecretKey | quote }}
+            - name: HD_MESHCENTRAL_LOGIN_TOKEN_USER_FILE
+              value: {{ printf "%s/%s" $secrets $m.secret.loginTokenUserKey | quote }}
+            - name: HD_MESHCENTRAL_LOGIN_TOKEN_PASSWORD_FILE
+              value: {{ printf "%s/%s" $secrets $m.secret.loginTokenPasswordKey | quote }}
+            - name: HD_MESHCENTRAL_LOG
+              value: {{ $m.log | quote }}
+            {{- with $m.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/hd
+              readOnly: true
+            - name: secrets
+              mountPath: {{ $secrets }}
+              readOnly: true
+            {{- if $m.ca.existingSecret }}
+            - name: ca
+              mountPath: {{ $caDir }}
+              readOnly: true
+            {{- end }}
+          # It has no health endpoint: an open port is the sign of life.
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 20
+            failureThreshold: 3
+          resources:
+            {{- toYaml $m.resources | nindent 12 }}
+          securityContext:
+            {{- include "hd.containerSecurityContext" . | nindent 12 }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $name }}
+        - name: secrets
+          secret:
+            secretName: {{ $m.secret.existingSecret }}
+            items:
+              - key: {{ $m.secret.tokenKey }}
+                path: {{ $m.secret.tokenKey }}
+              - key: {{ $m.secret.eventSecretKey }}
+                path: {{ $m.secret.eventSecretKey }}
+              - key: {{ $m.secret.loginTokenUserKey }}
+                path: {{ $m.secret.loginTokenUserKey }}
+              - key: {{ $m.secret.loginTokenPasswordKey }}
+                path: {{ $m.secret.loginTokenPasswordKey }}
+        {{- if $m.ca.existingSecret }}
+        # Only the certificate, as ca.crt whatever its key.
+        - name: ca
+          secret:
+            secretName: {{ $m.ca.existingSecret }}
+            items:
+              - key: {{ $m.ca.secretKey }}
+                path: ca.crt
+        {{- end }}
+      {{- with $m.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $m.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $m.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+# The core reads live details here: register the add-on with --url http://<this service>:8092.
+# Nothing else reaches it: it has no webhook.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "hd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: meshcentral
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "hd.selectorLabels" (dict "root" . "component" "meshcentral") | nindent 4 }}
+  ports:
+    - name: http
+      port: 8092
+      targetPort: http
+{{- end }}

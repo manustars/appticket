@@ -234,6 +234,68 @@ whose system info it no longer gives keeps the serial number the add-on supplied
 that loses Device Details takes no serial number away, though a device first supplied without the
 right gets none.
 
+## Installing it
+
+The add-on is the image `ghcr.io/manustars/hd-meshcentral`, which each release publishes beside
+the core's (`deploy/Dockerfile`, `--target meshcentral`); it runs as the user 10001 and reads its
+configuration file at `/etc/hd/meshcentral.toml` (`HD_MESHCENTRAL_CONFIG`). As for every add-on,
+it is [registered on the core](#registering-it-on-the-core) first, which prints its credentials,
+and started once they and the login token of [its account in MeshCentral](#setting-up-meshcentral)
+are there.
+
+- **Kubernetes**: the chart's values `meshcentral.*`
+  ([docs/deploy.md](../../docs/deploy.md#the-meshcentral-add-on)). Its configuration file is
+  `meshcentral.config`, without the sections `[core]` and `[addon]`, which the chart writes; its
+  secrets come from an existing Secret, and MeshCentral's root certificate, when needed, from
+  another (`meshcentral.ca.existingSecret`), mounted at `/run/secrets/hd-meshcentral-ca/ca.crt`,
+  which `meshcentral.ca_file` names; the core reaches it at the Service `hd-meshcentral`, port
+  8092.
+- **Compose**: the profile `meshcentral`
+  ([secrets/README.md](../../deploy/compose/secrets/README.md#the-meshcentral-add-ons-secrets-and-configuration)).
+  Its configuration file is `meshcentral.toml` beside `compose.yaml`, made from
+  [`meshcentral.example.toml`](../../deploy/compose/meshcentral.example.toml); its secrets are
+  files of `secrets/`, and MeshCentral's root certificate, when needed, the file `.env` names in
+  `HD_MESHCENTRAL_CA`, mounted at `/run/secrets/meshcentral_ca`, which `meshcentral.ca_file`
+  names; the core reaches it at `http://meshcentral:8092`.
+
+Only the core reaches the add-on, for live details: it has no webhook, and its port is neither
+published by the Compose install nor exposed by the chart outside the cluster. The add-on reaches
+the core and MeshCentral's control channel at `meshcentral.url`; with the chart's NetworkPolicies
+on, it reaches MeshCentral at `networkPolicy.meshcentral.serverTo` on `serverPorts` (any address
+on 443 by default), and the core at its Service alone. Agents' browsers reach MeshCentral itself
+at `meshcentral.public_url` through the links, not through the add-on.
+
+For instance, a MeshCentral at `https://meshcentral.example.com/` on `198.51.100.30`, outside
+the cluster, with its own certificate, and the NetworkPolicies on:
+
+```yaml
+meshcentral:
+  enabled: true
+  secret:
+    existingSecret: hd-meshcentral
+  # A Secret with MeshCentral's meshcentral-data/root-cert-public.crt under the key ca.crt.
+  ca:
+    existingSecret: hd-meshcentral-ca
+  config: |
+    [meshcentral]
+    url = "https://meshcentral.example.com/"
+    public_url = "https://meshcentral.example.com/"
+    ca_file = "/run/secrets/hd-meshcentral-ca/ca.crt"
+
+    [assets]
+    default_kind = "Desktop"
+networkPolicy:
+  enabled: true
+  meshcentral:
+    serverTo:
+      - ipBlock:
+          cidr: 198.51.100.30/32
+```
+
+Without a MeshCentral that answers, the add-on starts all the same, saying so in its log, and
+tries again with a backoff; it stops at startup only for a configuration file, a secret or a CA
+file that does not fit.
+
 ## Setting up MeshCentral
 
 The add-on needs MeshCentral **1.1.57** or later; it is tested against 1.3.2. Its account is used
@@ -304,6 +366,11 @@ setting that turns verification off.
 hd addon add meshcentral --url http://127.0.0.1:8092 \
   --scope directory:read --scope catalog:write --scope names:write --scope conflicts:write
 ```
+
+Inside an install the add-on is at `http://hd-meshcentral:8092` (the chart's Service, for the
+release `hd`) or `http://meshcentral:8092` (Compose), and `hd` is run in the core's container:
+`kubectl -n helpdesk exec deploy/hd-core -- hd addon add …` or
+`docker compose exec -T core hd addon add …`.
 
 `directory:read` reads the customers, their external references and the assets the add-on
 supplied; `catalog:write` supplies and retires assets; `names:write` and `conflicts:write` send

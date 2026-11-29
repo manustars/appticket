@@ -44,6 +44,10 @@ app.kubernetes.io/component: {{ .component }}
 {{- printf "%s-zabbix" (include "hd.fullname" .) | trunc 63 | trimSuffix "-" }}
 {{- end }}
 
+{{- define "hd.meshcentralName" -}}
+{{- printf "%s-meshcentral" (include "hd.fullname" .) | trunc 63 | trimSuffix "-" }}
+{{- end }}
+
 {{- define "hd.dbName" -}}
 {{- printf "%s-db" (include "hd.fullname" .) | trunc 50 | trimSuffix "-" }}
 {{- end }}
