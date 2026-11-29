@@ -7,3 +7,5 @@ dist/
 *.local
 # The Zabbix add-on's local configuration (addons/zabbix/zabbix.example.toml is the example).
 /zabbix.toml
+# The MeshCentral add-on's (addons/meshcentral/meshcentral.example.toml is the example).
+/meshcentral.toml

@@ -82,8 +82,9 @@ jobs:
           docker logs keycloak
           exit 1
       # Includes the tests that need the test mail server, Keycloak and the TLS test database. The
-      # Zabbix add-on's tests run in the job zabbix, beside the Zabbix they need.
-      - run: cargo test --locked --workspace --exclude hd-zabbix -- --include-ignored
+      # Zabbix and MeshCentral add-ons' tests run in the jobs zabbix and meshcentral, beside the
+      # Zabbix and the MeshCentral they need.
+      - run: cargo test --locked --workspace --exclude hd-zabbix --exclude hd-meshcentral -- --include-ignored
       # Keycloak's log, with its sign-in events, to tell what it did when a test of signing in
       # through it failed.
       - name: Keycloak's log
@@ -136,6 +137,53 @@ jobs:
           docker compose --profile zabbix logs
           exit 1
       - run: cargo test --locked -p hd-zabbix -- --include-ignored
+
+  # The MeshCentral add-on, its tests included that run against the MeshCentral of compose.yaml
+  # (the profile meshcentral, on 127.0.0.1:55443, with TLS verified against MeshCentral's own
+  # root certificate, copied out of its container) and the real core, which the tests start from
+  # the binary built here on a database of their own on the service db.
+  meshcentral:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: docker.io/library/postgres:18
+        env:
+          POSTGRES_USER: hd
+          POSTGRES_PASSWORD: hd
+          POSTGRES_DB: hd
+        ports: ["55432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U hd -d hd" --health-interval 2s --health-retries 30
+    env:
+      DATABASE_URL: postgres://hd:hd@127.0.0.1:55432/hd
+      HD_TEST_MESHCENTRAL_URL: https://127.0.0.1:55443
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v5
+      # Its account is made first, then it makes its certificates while the code builds.
+      - name: Start MeshCentral
+        run: docker compose --profile meshcentral up -d meshcentral
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: meshcentral
+      - run: cargo build --locked -p hd-core
+      # Its root certificate, for the tests to verify TLS against, once it answers over TLS.
+      - name: Wait for MeshCentral
+        run: |
+          ca="$RUNNER_TEMP/meshcentral-root.pem"
+          for _ in $(seq 90); do
+            if docker compose --profile meshcentral exec -T meshcentral \
+                cat /opt/meshcentral/meshcentral-data/root-cert-public.crt > "$ca" 2> /dev/null &&
+              [ "$(curl -s --max-time 3 --cacert "$ca" https://127.0.0.1:55443/health.ashx)" = ok ]; then
+              echo "HD_TEST_MESHCENTRAL_CA_FILE=$ca" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose --profile meshcentral logs
+          exit 1
+      - run: cargo test --locked -p hd-meshcentral -- --include-ignored
 
   web:
     runs-on: ubuntu-latest
