@@ -13,7 +13,6 @@ use hd_meshcentral::sync::{Round, Syncer};
 use serde_json::{Value, json};
 
 /// How a covered group goes from the add-on's view.
-#[derive(Debug, Clone, Copy)]
 enum Gone {
     /// The add-on's account is no longer linked to it.
     Unlinked,
@@ -64,8 +63,8 @@ async fn a_covered_group_that_is_gone(gone: Gone) {
     }
     mc.remove_device(&scanner).await;
     let round = addon.run().await.unwrap();
-    // The workshop's printer is still supplied, and nothing of Brightfield is retired: neither
-    // the devices of the offices nor the scanner removed meanwhile.
+    // The workshop's printer is still supplied, and no asset of Brightfield is retired: neither
+    // those of the offices' devices nor that of the scanner removed meanwhile.
     assert_eq!(
         round,
         Round {
@@ -109,8 +108,8 @@ async fn a_covered_group_that_is_gone(gone: Gone) {
         })]
     );
 
-    // Once agents remove the group's external reference, the next round retires what left
-    // MeshCentral's view, and the conflict is gone.
+    // Once agents remove the group's external reference, the next round retires the assets of
+    // the devices that left the account's view, and the conflict is gone.
     core.remove_reference(offices_reference).await;
     let round = addon.run().await.unwrap();
     assert_eq!(
