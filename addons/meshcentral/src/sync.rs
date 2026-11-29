@@ -18,7 +18,7 @@ use uuid::Uuid;
 
 use crate::conflicts::{self, InSharedName};
 use crate::groups::DeviceGroups;
-use crate::kinds::{DeviceTraits, Kinds, Os};
+use crate::kinds::{DeviceTraits, Kinds};
 use crate::meshcentral::{Device, MeshCentral, Session};
 use crate::rights::{self, Excess};
 
@@ -99,6 +99,15 @@ struct Devices {
     in_conflict: HashSet<String>,
 }
 
+/// Everything a round reads of MeshCentral, before it writes anything.
+#[derive(Debug)]
+struct WholeRead {
+    groups: DeviceGroups,
+    /// Who covers each group's name.
+    coverage: Coverage,
+    devices: Devices,
+}
+
 impl Syncer {
     pub fn new(
         core: Client,
@@ -141,7 +150,11 @@ impl Syncer {
             .context("reading MeshCentral's device groups")?;
         let read = read_all(&mut session, &self.system, &customers, &offboarded).await;
         session.close().await;
-        let (groups, coverage, devices) = read.context("reading MeshCentral's device groups")?;
+        let WholeRead {
+            groups,
+            coverage,
+            devices,
+        } = read.context("reading MeshCentral's device groups")?;
 
         let list = coverage.name_list();
         let mut round = Round {
@@ -207,11 +220,7 @@ impl Syncer {
     /// the rules give; no site, and no serial number yet.
     fn asset(&self, covered: &Covered) -> SuppliedAsset {
         let device = &covered.device;
-        let traits = DeviceTraits {
-            os: Os::of_agent(device.agent_type()),
-            os_description: device.osdesc.clone(),
-            group: covered.group.clone(),
-        };
+        let traits = DeviceTraits::of(device, &covered.group);
         SuppliedAsset {
             reference: reference(&device.id, covered.customer),
             customer_id: covered.customer,
@@ -253,7 +262,7 @@ async fn read_all(
     system: &str,
     customers: &[Customer],
     offboarded: &[hd_addon_sdk::api::ExternalReference],
-) -> anyhow::Result<(DeviceGroups, Coverage, Devices)> {
+) -> anyhow::Result<WholeRead> {
     let Read { groups, .. } = read(session).await?;
     let coverage = groups.coverage(system, customers, offboarded);
     let mut devices = Devices::default();
@@ -293,7 +302,11 @@ async fn read_all(
     devices
         .found
         .sort_by(|a, b| (&a.device, &a.group).cmp(&(&b.device, &b.group)));
-    Ok((groups, coverage, devices))
+    Ok(WholeRead {
+        groups,
+        coverage,
+        devices,
+    })
 }
 
 /// Logs each call of the catalog round that the core refused, with its sentence.

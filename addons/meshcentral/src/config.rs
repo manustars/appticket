@@ -354,18 +354,8 @@ url = "https://127.0.0.1:55443"
             config.kinds,
             Kinds {
                 rules: vec![
-                    KindRule {
-                        os: Some(Os::Windows),
-                        os_description: Some("server".into()),
-                        group: None,
-                        kind: "Server".into(),
-                    },
-                    KindRule {
-                        os: None,
-                        os_description: None,
-                        group: Some("Brightfield printers".into()),
-                        kind: "Printer".into(),
-                    },
+                    KindRule::new(Some(Os::Windows), Some("server"), None, "Server").unwrap(),
+                    KindRule::new(None, None, Some("Brightfield printers"), "Printer").unwrap(),
                 ],
                 default: "Workstation".into(),
             }

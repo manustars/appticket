@@ -216,21 +216,28 @@ reaches, and import and set up the media type as the add-on's README says (*Aler
 ## The MeshCentral add-on
 
 The MeshCentral add-on (`addons/meshcentral`, details in its README) sends MeshCentral's device
-groups to the core as the name list of its system. With the test MeshCentral above, give it an
+groups to the core as the name list of its system, and makes the devices of the groups customers
+have into their assets, of the kind its rules give (`[[assets.kinds]]`, by OS, OS description and
+group, else `assets.default_kind`, which is required). With the test MeshCentral above, give it an
 account, link the account to a group and make a login token as the README says (*Setting up
 MeshCentral*), then:
 
 ```sh
 cargo run -p hd-core -- addon add meshcentral --url http://127.0.0.1:8092 \
-  --scope directory:read --scope names:write --scope conflicts:write
+  --scope directory:read --scope catalog:write --scope names:write --scope conflicts:write
 cp addons/meshcentral/meshcentral.example.toml meshcentral.toml
 # core.url http://127.0.0.1:8080, meshcentral.url https://127.0.0.1:55443/,
-# meshcentral.ca_file target/meshcentral-root.pem
+# meshcentral.ca_file target/meshcentral-root.pem; assets.default_kind and the kinds of the
+# rules are names of the help desk's list of asset kinds
 # in .env: HD_MESHCENTRAL_TOKEN=… (printed above), HD_MESHCENTRAL_LOGIN_TOKEN_USER=… and
 # HD_MESHCENTRAL_LOGIN_TOKEN_PASSWORD=… (the login token's)
 cargo run -p hd-meshcentral -- check
 cargo run -p hd-meshcentral
 ```
+
+Its device groups then appear on a customer's page among the names to pick an external reference
+in `MeshCentral` from, and once a customer has one, the devices of that group appear among the
+customer's assets.
 
 ## Tests
 

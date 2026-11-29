@@ -4,6 +4,8 @@
 
 use serde::Deserialize;
 
+use crate::meshcentral::Device;
+
 /// A device's operating system, as its agent's type tells it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -23,8 +25,8 @@ impl Os {
     /// and a device without an agent.
     pub fn of_agent(agent: Option<u64>) -> Os {
         match agent {
-            // Windows consoles, services, MinCore, ARM-64, unsigned services, the Assistant and
-            // MeshCmd.
+            // Windows consoles, services, MinCore, ARM-64, unsigned services, the MeshCentral
+            // Assistant and MeshCmd.
             Some(
                 1..=4 | 21 | 22 | 34 | 42 | 43 | 10003 | 10004 | 10006 | 10043 | 11000..=11002,
             ) => Os::Windows,
@@ -46,13 +48,13 @@ impl Os {
 #[serde(try_from = "RawRule")]
 pub struct KindRule {
     /// The device's OS is this one.
-    pub os: Option<Os>,
-    /// The device's OS description contains this, ignoring case.
-    pub os_description: Option<String>,
-    /// The device's group has this name, ignoring case.
-    pub group: Option<String>,
+    os: Option<Os>,
+    /// The device's OS description contains this, ignoring case: kept in lowercase.
+    os_description: Option<String>,
+    /// The device's group has this name, ignoring case: kept in lowercase.
+    group: Option<String>,
     /// The asset kind, by its name in the help desk's list.
-    pub kind: String,
+    kind: String,
 }
 
 /// A rule as the configuration file writes it: `os`, `os_description` and `group`, one or more of
@@ -73,23 +75,41 @@ impl TryFrom<RawRule> for KindRule {
     type Error = String;
 
     fn try_from(raw: RawRule) -> Result<Self, String> {
-        let filled = |s: Option<String>, what: &str| match s {
-            Some(s) if s.trim().is_empty() => Err(format!("a rule's {what} is blank")),
-            other => Ok(other.map(|s| s.trim().to_owned())),
+        KindRule::new(
+            raw.os,
+            raw.os_description.as_deref(),
+            raw.group.as_deref(),
+            &raw.kind,
+        )
+    }
+}
+
+impl KindRule {
+    /// A rule with these conditions, one or more, giving `kind`: each text trimmed, and refused
+    /// with a sentence when blank.
+    pub fn new(
+        os: Option<Os>,
+        os_description: Option<&str>,
+        group: Option<&str>,
+        kind: &str,
+    ) -> Result<KindRule, String> {
+        let filled = |s: Option<&str>, what: &str| match s.map(str::trim) {
+            Some("") => Err(format!("a rule's {what} is blank")),
+            other => Ok(other.map(str::to_owned)),
         };
-        let kind = filled(Some(raw.kind), "kind")?.unwrap_or_default();
-        let os_description = filled(raw.os_description, "os_description")?;
-        let group = filled(raw.group, "group")?;
-        if raw.os.is_none() && os_description.is_none() && group.is_none() {
+        let kind = filled(Some(kind), "kind")?.unwrap_or_default();
+        let os_description = filled(os_description, "os_description")?;
+        let group = filled(group, "group")?;
+        if os.is_none() && os_description.is_none() && group.is_none() {
             return Err(format!(
                 "the rule for {kind} has no condition: give os, os_description or group, or \
                  leave the kind to assets.default_kind"
             ));
         }
         Ok(KindRule {
-            os: raw.os,
-            os_description,
-            group,
+            os,
+            os_description: os_description.map(|s| s.to_lowercase()),
+            group: group.map(|s| s.to_lowercase()),
             kind,
         })
     }
@@ -106,6 +126,18 @@ pub struct DeviceTraits {
     pub group: String,
 }
 
+impl DeviceTraits {
+    /// What of `device`, in the group named `group`, decides its kind: its OS from its agent's
+    /// type, and its OS description.
+    pub fn of(device: &Device, group: &str) -> DeviceTraits {
+        DeviceTraits {
+            os: Os::of_agent(device.agent_type()),
+            os_description: device.osdesc.clone(),
+            group: group.to_owned(),
+        }
+    }
+}
+
 /// The rules in their order, with the kind of a device none of them matches.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Kinds {
@@ -117,14 +149,15 @@ impl KindRule {
     fn matches(&self, device: &DeviceTraits) -> bool {
         self.os.is_none_or(|os| os == device.os)
             && self.os_description.as_deref().is_none_or(|part| {
-                device.os_description.as_deref().is_some_and(|description| {
-                    description.to_lowercase().contains(&part.to_lowercase())
-                })
+                device
+                    .os_description
+                    .as_deref()
+                    .is_some_and(|description| description.to_lowercase().contains(part))
             })
             && self
                 .group
                 .as_deref()
-                .is_none_or(|group| group.to_lowercase() == device.group.to_lowercase())
+                .is_none_or(|group| group == device.group.to_lowercase())
     }
 }
 
@@ -141,6 +174,94 @@ impl Kinds {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::meshcentral::devices_of;
+
+    /// The kinds of the devices of a `nodes` answer shaped as MeshCentral 1.3.2 gives it for
+    /// devices with an agent (`docs/research/meshcentral.md`, section 3), by the rules.
+    #[test]
+    fn the_kind_of_a_device_as_meshcentral_lists_it_comes_from_its_agent_type_and_os_description() {
+        let group = "mesh//BrightfieldOffices";
+        let answer = serde_json::json!({
+            "action": "nodes",
+            "responseid": "hd",
+            "nodes": {group: [
+                {"_id": "node//srv@01$a", "name": "srv-01", "rname": "SRV-01",
+                 "osdesc": "Microsoft Windows Server 2022 Standard - 21H2/20348",
+                 "agent": {"ver": 0, "id": 4, "caps": 15, "core": "x", "root": true},
+                 "mtype": 2, "icon": 1, "ip": "192.0.2.11", "conn": 1, "pwr": 1},
+                {"_id": "node//pc@02$b", "name": "pc-02", "rname": "PC-02",
+                 "osdesc": "Microsoft Windows 11 Pro - 23H2/22631",
+                 "agent": {"ver": 0, "id": 3, "caps": 15}, "mtype": 2, "icon": 1},
+                {"_id": "node//mac@03$c", "name": "mac-03", "rname": "mac-03",
+                 "osdesc": "macOS 10.13 High Sierra", "agent": {"ver": 0, "id": 11, "caps": 15},
+                 "mtype": 2, "icon": 1},
+                {"_id": "node//tab@04$d", "name": "tablet-04", "rname": "tablet-04",
+                 "osdesc": "Android 9", "agent": {"ver": 0, "id": 12, "caps": 15},
+                 "mtype": 2, "icon": 1},
+                {"_id": "node//nas@05$e", "name": "nas-05", "rname": "nas-05",
+                 "host": "192.0.2.20", "agent": {"id": 6, "caps": 0}, "mtype": 3, "icon": 1},
+                {"_id": "node//amt@06$f", "name": "amt-06", "host": "192.0.2.21",
+                 "intelamt": {"user": "", "tls": 0}, "mtype": 1, "icon": 1},
+            ]},
+        });
+        let kinds = Kinds {
+            rules: vec![
+                KindRule::new(Some(Os::Windows), Some("SERVER"), None, "Server").unwrap(),
+                KindRule::new(Some(Os::Windows), None, None, "Desktop").unwrap(),
+                KindRule::new(Some(Os::Macos), None, None, "Laptop").unwrap(),
+                KindRule::new(None, Some("android"), None, "Tablet").unwrap(),
+            ],
+            default: "Network device".into(),
+        };
+        let seen: Vec<(String, Os, Option<String>, String)> = devices_of(group, &answer)
+            .unwrap()
+            .iter()
+            .map(|device| {
+                let traits = DeviceTraits::of(device, "Brightfield offices");
+                (
+                    device.name.clone(),
+                    traits.os,
+                    traits.os_description.clone(),
+                    kinds.kind_of(&traits).to_owned(),
+                )
+            })
+            .collect();
+        let expected = [
+            (
+                "srv-01",
+                Os::Windows,
+                Some("Microsoft Windows Server 2022 Standard - 21H2/20348"),
+                "Server",
+            ),
+            (
+                "pc-02",
+                Os::Windows,
+                Some("Microsoft Windows 11 Pro - 23H2/22631"),
+                "Desktop",
+            ),
+            (
+                "mac-03",
+                Os::Macos,
+                Some("macOS 10.13 High Sierra"),
+                "Laptop",
+            ),
+            // Android x86: other, which the OS description tells apart.
+            ("tablet-04", Os::Other, Some("Android 9"), "Tablet"),
+            // A local device: the agent type it was added with, no OS description.
+            ("nas-05", Os::Linux, None, "Network device"),
+            // Intel AMT only: no agent.
+            ("amt-06", Os::Other, None, "Network device"),
+        ]
+        .map(|(name, os, description, kind)| {
+            (
+                name.to_owned(),
+                os,
+                description.map(str::to_owned),
+                kind.to_owned(),
+            )
+        });
+        assert_eq!(seen, expected);
+    }
 
     fn rule(
         os: Option<Os>,
@@ -148,12 +269,7 @@ mod tests {
         group: Option<&str>,
         kind: &str,
     ) -> KindRule {
-        KindRule {
-            os,
-            os_description: os_description.map(Into::into),
-            group: group.map(Into::into),
-            kind: kind.into(),
-        }
+        KindRule::new(os, os_description, group, kind).unwrap()
     }
 
     fn device(os: Os, os_description: Option<&str>, group: &str) -> DeviceTraits {
