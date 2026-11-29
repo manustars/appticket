@@ -142,12 +142,16 @@ pub fn waits_for_system_info(device: &Device, has_system_info: bool, now: System
     {
         return false;
     }
-    let until = device.firstconnect.and_then(|first| {
-        UNIX_EPOCH
-            .checked_add(Duration::from_millis(first))?
-            .checked_add(WAIT_FOR_SYSTEM_INFO)
-    });
-    until.is_some_and(|until| now < until)
+    // In milliseconds since the epoch, as MeshCentral counts, so that a first connection too far
+    // in the future overflows the same on every platform, whatever range its clock has.
+    let wait = u64::try_from(WAIT_FOR_SYSTEM_INFO.as_millis()).unwrap_or(u64::MAX);
+    let until = device
+        .firstconnect
+        .and_then(|first| first.checked_add(wait));
+    let now = now
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_millis());
+    until.is_some_and(|until| now < u128::from(until))
 }
 
 #[cfg(test)]
