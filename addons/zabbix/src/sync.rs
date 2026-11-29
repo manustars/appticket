@@ -124,30 +124,36 @@ impl Syncer {
             })
             .collect();
         round.hosts = assets.len();
-        // The references a host in conflict may have, one per customer the round reads: the
-        // reference of an asset names its customer.
-        let in_conflict: HashSet<String> = in_conflict
-            .iter()
-            .flat_map(|host| customers.iter().map(|c| reference(host, c.id)))
-            .collect();
         found.sort_by(|a, b| a.thing.cmp(&b.thing));
         round.conflicts = found.len();
         let catalog = catalog::Round {
             addon: &me.name,
             customers: &customers,
             assets,
-            in_conflict,
+            // The asset of a host in conflict, of whichever customer.
+            in_conflict: &|reference| in_conflict.contains(host_of(reference)),
             conflicts: conflicts::report(&found, &customers),
         };
         let summary = catalog.run(&self.core).await?;
         log(&summary.refused, &catalog.assets);
-        round.created = summary.created;
-        round.updated = summary.updated;
-        round.proposed = summary.proposed;
-        round.retired = summary.retired;
-        round.unlinked = summary.unlinked;
-        round.refused += summary.refused.len();
-        Ok(round)
+        // The round's counts, flat beside the add-on's own, as its log and tests read them.
+        let catalog::Summary {
+            created,
+            updated,
+            proposed,
+            retired,
+            unlinked,
+            refused,
+        } = summary;
+        Ok(Round {
+            created,
+            updated,
+            proposed,
+            retired,
+            unlinked,
+            refused: round.refused + refused.len(),
+            ..round
+        })
     }
 }
 
