@@ -24,7 +24,8 @@ public_url = "https://meshcentral.example.com/"
 system = "MeshCentral"
 # A file of PEM certificates trusted besides the public roots, such as MeshCentral's own root
 # certificate (meshcentral-data/root-cert-public.crt) when its HTTPS certificate is its own; a
-# relative path is from the working directory.
+# relative path is from the working directory. HD_MESHCENTRAL_CA_FILE names one instead, as the
+# chart and the Compose install set it; not both.
 # ca_file = "/etc/hd/meshcentral-root.pem"
 # Seconds each step of a session with MeshCentral may take (default 30).
 timeout_seconds = 30

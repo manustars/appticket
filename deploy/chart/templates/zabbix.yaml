@@ -18,15 +18,8 @@
 {{- if and $z.ingress.enabled (not $z.webhook.enabled) }}
 {{- fail "zabbix.ingress.enabled needs zabbix.webhook.enabled: without the webhook there is nothing to expose" }}
 {{- end }}
-{{- /* The NetworkPolicy lets the add-on reach the core at its pods alone: through its Service. */}}
-{{- if and .Values.networkPolicy.enabled $z.coreUrl }}
-{{- $service := printf `^https?://%s(\.%s(\.svc(\.cluster\.local)?)?)?(:[0-9]+)?(/.*)?$` (regexQuoteMeta (include "hd.coreName" .)) (regexQuoteMeta .Release.Namespace) }}
-{{- if not (regexMatch $service $z.coreUrl) }}
-{{- fail (printf "with networkPolicy.enabled, zabbix.coreUrl must be the core's Service, such as http://%s:%v (or leave it empty for that): the add-on's NetworkPolicy lets it reach the core's pods alone, not the core's Ingress or another address" (include "hd.coreName" .) .Values.service.port) }}
-{{- end }}
-{{- end }}
 {{- $name := include "hd.zabbixName" . }}
-{{- $coreUrl := $z.coreUrl | default (printf "http://%s:%v" (include "hd.coreName" .) .Values.service.port) }}
+{{- $coreUrl := include "hd.addonCoreUrl" (dict "root" . "addon" "zabbix") }}
 {{- $uiUrl := $z.uiUrl | default .Values.core.publicUrl | default (ternary (printf "https://%s" .Values.ingress.host) "" .Values.ingress.enabled) }}
 {{- $secrets := "/run/secrets/hd-zabbix" }}
 # The add-on's configuration file: the chart's sections, then zabbix.config.

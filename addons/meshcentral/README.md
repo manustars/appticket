@@ -247,22 +247,27 @@ are there.
   ([docs/deploy.md](../../docs/deploy.md#the-meshcentral-add-on)). Its configuration file is
   `meshcentral.config`, without the sections `[core]` and `[addon]`, which the chart writes; its
   secrets come from an existing Secret, and MeshCentral's root certificate, when needed, from
-  another (`meshcentral.ca.existingSecret`), mounted at `/run/secrets/hd-meshcentral-ca/ca.crt`,
-  which `meshcentral.ca_file` names; the core reaches it at the Service `hd-meshcentral`, port
+  another (`meshcentral.ca.existingSecret`), mounted at `/etc/hd/meshcentral-ca/ca.crt` and
+  given in `HD_MESHCENTRAL_CA_FILE`; the core reaches it at the Service `hd-meshcentral`, port
   8092.
 - **Compose**: the profile `meshcentral`
   ([secrets/README.md](../../deploy/compose/secrets/README.md#the-meshcentral-add-ons-secrets-and-configuration)).
   Its configuration file is `meshcentral.toml` beside `compose.yaml`, made from
   [`meshcentral.example.toml`](../../deploy/compose/meshcentral.example.toml); its secrets are
   files of `secrets/`, and MeshCentral's root certificate, when needed, the file `.env` names in
-  `HD_MESHCENTRAL_CA`, mounted at `/run/secrets/meshcentral_ca`, which `meshcentral.ca_file`
-  names; the core reaches it at `http://meshcentral:8092`.
+  `HD_MESHCENTRAL_CA`, mounted at `/run/secrets/meshcentral_ca` and given in
+  `HD_MESHCENTRAL_CA_FILE`; the core reaches it at `http://meshcentral:8092`.
+
+Both installs thus name the CA file in `HD_MESHCENTRAL_CA_FILE`, as the core's authorities are
+named in `HD_DATABASE_CA_FILE` and `HD_MAIL_CA_FILE`, and the configuration then has no
+`meshcentral.ca_file`: the add-on refuses to start with both.
 
 Only the core reaches the add-on, for live details: it has no webhook, and its port is neither
 published by the Compose install nor exposed by the chart outside the cluster. The add-on reaches
 the core and MeshCentral's control channel at `meshcentral.url`; with the chart's NetworkPolicies
 on, it reaches MeshCentral at `networkPolicy.meshcentral.serverTo` on `serverPorts` (any address
-on 443 by default), and the core at its Service alone. Agents' browsers reach MeshCentral itself
+on 443 by default: for a MeshCentral inside the cluster, the port of its pods, not its Service's),
+and the core at its Service alone. Agents' browsers reach MeshCentral itself
 at `meshcentral.public_url` through the links, not through the add-on.
 
 For instance, a MeshCentral at `https://meshcentral.example.com/` on `198.51.100.30`, outside
@@ -280,7 +285,6 @@ meshcentral:
     [meshcentral]
     url = "https://meshcentral.example.com/"
     public_url = "https://meshcentral.example.com/"
-    ca_file = "/run/secrets/hd-meshcentral-ca/ca.crt"
 
     [assets]
     default_kind = "Desktop"
@@ -357,8 +361,9 @@ token and restart the add-on, or lock the account in MeshCentral.
 
 **TLS.** The add-on verifies MeshCentral's certificate against the public roots. When MeshCentral
 uses its own certificate, as it does unless given another, also trust its root certificate
-(`meshcentral-data/root-cert-public.crt` on the server) with `meshcentral.ca_file`. There is no
-setting that turns verification off.
+(`meshcentral-data/root-cert-public.crt` on the server) with `meshcentral.ca_file`, or with
+`HD_MESHCENTRAL_CA_FILE`, as the chart and the Compose install do. There is no setting that turns
+verification off.
 
 ## Registering it on the core
 
@@ -390,7 +395,7 @@ the add-on does not know refuses the file, so a misspelt one is never ignored.
 | `meshcentral.url` | The address of MeshCentral's domain, `https://` only: `https://<server>/` for the default domain, or `https://<server>/<domain>/`. |
 | `meshcentral.public_url` | The address of the same domain as agents' browsers reach it, `https://` only, for the links of the live details (required). |
 | `meshcentral.system` | The system's name as external references name it (default `MeshCentral`). |
-| `meshcentral.ca_file` | A file of PEM certificates trusted besides the public roots, such as MeshCentral's root certificate. |
+| `meshcentral.ca_file` | A file of PEM certificates trusted besides the public roots, such as MeshCentral's root certificate; or `HD_MESHCENTRAL_CA_FILE`, not both. |
 | `meshcentral.timeout_seconds` | How long each step of a session with MeshCentral may take (default 30). |
 | `sync.interval_minutes` | Minutes between two rounds, besides the one at startup (default 5). |
 | `addon.listen` | Where the add-on answers the core's reads of live details (default `127.0.0.1:8092`). |
@@ -408,6 +413,9 @@ directory or a parent is read too.
 | `HD_MESHCENTRAL_LOGIN_TOKEN_USER` | The login token's user, `~t:…`. |
 | `HD_MESHCENTRAL_LOGIN_TOKEN_PASSWORD` | The login token's password. |
 | `HD_MESHCENTRAL_EVENT_SECRET` | The add-on's event secret, printed by `hd addon add`, which the core signs its reads of live details with. |
+
+`HD_MESHCENTRAL_CA_FILE`, not a secret, names the CA file in place of `meshcentral.ca_file`, for an
+install that mounts the certificate where it chooses; the add-on refuses to start with both.
 
 `HD_MESHCENTRAL_LOG` sets what it logs (a `tracing` filter, default `info`).
 

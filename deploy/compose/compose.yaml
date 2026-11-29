@@ -411,8 +411,8 @@ services:
   # secrets/meshcentral_login_token_password (secrets/README.md), and its configuration file
   # meshcentral.toml beside this file, made from meshcentral.example.toml, so it is started after
   # that. MeshCentral's own root certificate, for a MeshCentral whose HTTPS certificate is its
-  # own, is the file that HD_MESHCENTRAL_CA names, mounted at /run/secrets/meshcentral_ca, which
-  # ca_file in meshcentral.toml names. Its settings are in addons/meshcentral/README.md.
+  # own, is the file that HD_MESHCENTRAL_CA names, mounted at /run/secrets/meshcentral_ca and
+  # given in HD_MESHCENTRAL_CA_FILE. Its settings are in addons/meshcentral/README.md.
   meshcentral:
     profiles: [meshcentral]
     image: ghcr.io/manustars/hd-meshcentral:${HD_VERSION:?set HD_VERSION in .env, such as 1.2.3}
@@ -423,6 +423,9 @@ services:
       - HD_MESHCENTRAL_EVENT_SECRET_FILE=/run/secrets/meshcentral_event_secret
       - HD_MESHCENTRAL_LOGIN_TOKEN_USER_FILE=/run/secrets/meshcentral_login_token_user
       - HD_MESHCENTRAL_LOGIN_TOKEN_PASSWORD_FILE=/run/secrets/meshcentral_login_token_password
+      # MeshCentral's root certificate, passed, as the core's authorities are, only when .env
+      # names its file (HD_MESHCENTRAL_CA).
+      - HD_MESHCENTRAL_CA_${HD_MESHCENTRAL_CA:+FILE=/run/secrets/meshcentral_ca}
       - HD_MESHCENTRAL_LOG
     configs:
       - source: meshcentral_config

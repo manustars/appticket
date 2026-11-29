@@ -1,7 +1,8 @@
 //! Settings: a configuration file in TOML, named by `HD_MESHCENTRAL_CONFIG` (`meshcentral.toml`
 //! in the working directory by default), and three secrets, each given in its variable or read
 //! from the file its `_FILE` variant names, as the Zabbix add-on reads its own (also from a
-//! `.env` file).
+//! `.env` file). `HD_MESHCENTRAL_CA_FILE` names the CA file in place of `meshcentral.ca_file`, as
+//! the installs set it, never beside it.
 //!
 //! There is no setting for MeshCentral's server login key, which signs in as any account, nor
 //! one that turns TLS verification off: an unknown setting refuses the file.
@@ -80,6 +81,9 @@ pub const SECRETS: [&str; 4] = [
     "HD_MESHCENTRAL_LOGIN_TOKEN_PASSWORD",
     "HD_MESHCENTRAL_EVENT_SECRET",
 ];
+
+/// The variable that names the CA file instead of `meshcentral.ca_file`, as the installs set it.
+pub const CA_FILE: &str = "HD_MESHCENTRAL_CA_FILE";
 
 /// The configuration file as written.
 #[derive(Deserialize)]
@@ -202,6 +206,14 @@ impl Config {
             ),
             Some(file) => Some(PathBuf::from(file)),
             None => None,
+        };
+        // As the core's HD_DATABASE_CA_FILE and HD_MAIL_CA_FILE: an install mounts the file
+        // where it chooses and names it here, without writing into the configuration file.
+        let ca_file = match (ca_file, get(CA_FILE).map(PathBuf::from)) {
+            (Some(_), Some(_)) => bail!(
+                "meshcentral.ca_file and {CA_FILE} both name a CA file: give it in one of them"
+            ),
+            (file, variable) => file.or(variable),
         };
         if meshcentral.timeout_seconds == 0 {
             bail!("meshcentral.timeout_seconds is 0: give 1 or more");
@@ -601,6 +613,30 @@ public_url = "https://127.0.0.1:55443"
         );
         let never = format!("{SMALLEST}\n[sync]\ninterval_minutes = 0\n");
         assert_eq!(error(&never), "sync.interval_minutes is 0: give 1 or more");
+    }
+
+    #[test]
+    fn the_ca_file_can_be_named_by_a_variable_but_not_by_both_it_and_the_file() {
+        let mut pairs = SECRET_VALUES.to_vec();
+        pairs.push(("HD_MESHCENTRAL_CA_FILE", "/etc/hd/meshcentral-ca/ca.crt"));
+        let named = Config::parse(Path::new("m.toml"), SMALLEST, vars(&pairs)).unwrap();
+        assert_eq!(
+            named.ca_file.as_deref(),
+            Some(Path::new("/etc/hd/meshcentral-ca/ca.crt"))
+        );
+
+        let both = format!("{SMALLEST}ca_file = \"/etc/ssl/meshcentral.pem\"\n");
+        let refused = Config::parse(Path::new("m.toml"), &both, vars(&pairs)).unwrap_err();
+        assert_eq!(
+            format!("{refused:#}"),
+            "meshcentral.ca_file and HD_MESHCENTRAL_CA_FILE both name a CA file: give it in one \
+             of them"
+        );
+
+        pairs.pop();
+        pairs.push(("HD_MESHCENTRAL_CA_FILE", " "));
+        let blank = Config::parse(Path::new("m.toml"), SMALLEST, vars(&pairs)).unwrap();
+        assert_eq!(blank.ca_file, None);
     }
 
     #[test]

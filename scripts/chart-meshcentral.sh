@@ -15,168 +15,22 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-chart=${CHART:-deploy/chart}
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
-
-cases=0
-failures=0
-problems=""
-
-problem() {
-  problems+="    $1"$'\n'
-}
-
-# Closes a case: prints its line, and what went wrong in it.
-finish() {
-  cases=$((cases + 1))
-  if [ -z "$problems" ]; then
-    echo "ok      $1"
-  else
-    failures=$((failures + 1))
-    echo "FAILED  $1"
-    printf '%s' "$problems"
-  fi
-  problems=""
-}
-
-# Renders the chart as release `hd` into $work/all.yaml, with the given helm arguments.
-render() {
-  if ! helm template hd "$chart" "$@" > "$work/raw.yaml" 2> "$work/error.txt"; then
-    problem "helm template failed: $(tr '\n' ' ' < "$work/error.txt")"
-    : > "$work/all.yaml"
-    return
-  fi
-  tr -d '\r' < "$work/raw.yaml" > "$work/all.yaml"
-}
-
-# The rendered documents of one template, such as `template zabbix.yaml`.
-template() {
-  awk -v source="# Source: hd/templates/$1" '
-    /^# Source: / { wanted = ($0 == source) }
-    wanted { print }
-  ' "$work/all.yaml"
-}
-
-# The rendered document of TEMPLATE whose metadata names NAME and whose kind is KIND.
-document() {
-  template "$1" | awk -v kind="kind: $2" -v name="  name: $3" '
-    /^---$/ { if (keep) printf "%s", doc; doc = ""; keep = 0; is_kind = 0; next }
-    { doc = doc $0 "\n" }
-    $0 == kind { is_kind = 1 }
-    is_kind && $0 == name { keep = 1 }
-    END { if (keep) printf "%s", doc }
-  '
-}
-
-# expect_line TEMPLATE LINE: a whole line of what a template rendered, indentation included.
-expect_line() {
-  if ! template "$1" | grep -qFx -- "$2"; then
-    problem "$1: no line '$2'"
-  fi
-}
-
-expect_no_line() {
-  if template "$1" | grep -qFx -- "$2"; then
-    problem "$1: unexpected line '$2'"
-  fi
-}
-
-# expect_lines TEMPLATE KIND NAME LINES: the document holds LINES (several, newline-separated) one
-# after the other, indentation included.
-expect_lines() {
-  local rendered
-  rendered=$(document "$1" "$2" "$3")
-  if ! awk -v want="$4" '
-      BEGIN { n = split(want, lines, "\n") }
-      { seen[NR] = $0 }
-      END {
-        for (start = 1; start <= NR - n + 1; start++) {
-          for (i = 1; i <= n && seen[start + i - 1] == lines[i]; i++) {}
-          if (i > n) exit 0
-        }
-        exit 1
-      }' <<< "$rendered"; then
-    problem "$1: the $2 $3 does not have, in a row: $(tr '\n' '|' <<< "$4")"
-  fi
-}
-
-# expect_kind KIND COUNT: how many resources of a kind the whole chart rendered.
-expect_kind() {
-  local count
-  count=$(grep -c "^kind: $1\$" "$work/all.yaml" || true)
-  if [ "$count" != "$2" ]; then
-    problem "$count resources of kind $1, expected $2"
-  fi
-}
-
-# expect_none TEXT: nothing the chart rendered holds this text.
-expect_none() {
-  if grep -qF -- "$1" "$work/all.yaml"; then
-    problem "unexpected '$1' in what the chart rendered"
-  fi
-}
-
-# refused NAME MESSAGE HELM_ARGUMENTS…: the chart does not render, and says why.
-refused() {
-  local name=$1 message=$2 output
-  shift 2
-  if output=$(helm template hd "$chart" "$@" 2>&1); then
-    problem "helm template succeeded, expected it to fail"
-  elif ! grep -qF -- "$message" <<< "$output"; then
-    problem "the message is not '$message' but: $(tr '\r\n' '  ' <<< "$output")"
-  fi
-  finish "$name"
-}
-
-# notes HELM_ARGUMENTS…: what the chart tells whoever installs it, into $work/notes.txt.
-notes() {
-  if ! helm install hd "$chart" --dry-run=client "$@" > "$work/raw.txt" 2> "$work/error.txt"; then
-    problem "helm install --dry-run=client failed: $(tr '\n' ' ' < "$work/error.txt")"
-    : > "$work/notes.txt"
-    return
-  fi
-  tr -d '\r' < "$work/raw.txt" | sed -n '/^NOTES:$/,$p' > "$work/notes.txt"
-}
-
-expect_note() {
-  if ! grep -qF -- "$1" "$work/notes.txt"; then
-    problem "the notes do not say '$1'"
-  fi
-}
-
-expect_no_note() {
-  if grep -qF -- "$1" "$work/notes.txt"; then
-    problem "the notes say '$1'"
-  fi
-}
-
-# lint NAME HELM_ARGUMENTS…
-lint() {
-  local name=$1 output
-  shift
-  if ! output=$(helm lint "$chart" "$@" 2>&1); then
-    problem "helm lint failed: $(tr '\r\n' '  ' <<< "$output")"
-  # helm lint passes a chart whose template refuses the values, saying so in a line of its own.
-  elif grep -qF 'funcMap fail' <<< "$output"; then
-    problem "the chart refused the values: $(tr '\r\n' '  ' <<< "$output")"
-  fi
-  finish "$name"
-}
+# shellcheck source=scripts/chart-checks.sh
+source scripts/chart-checks.sh
 
 # The add-on's own configuration, as an install writes it in meshcentral.config.
 printf '%s\n' '[meshcentral]' 'url = "https://meshcentral.example.com/"' \
   'public_url = "https://meshcentral.example.com/"' '' '[assets]' 'default_kind = "Desktop"' \
   > "$work/config.toml"
-# The same, trusting MeshCentral's own root certificate where the chart mounts it.
+# The same, naming a CA file itself, after a comment and a blank line in its table.
+printf '%s\n' '[meshcentral]' '# MeshCentral of the offices' \
+  'url = "https://meshcentral.example.com/"' '' 'public_url = "https://meshcentral.example.com/"' \
+  "  ca_file='/etc/ssl/meshcentral.pem'" '' '[assets]' 'default_kind = "Desktop"' \
+  > "$work/with-ca-file.toml"
+# The same with the CA file commented out.
 printf '%s\n' '[meshcentral]' 'url = "https://meshcentral.example.com/"' \
-  'public_url = "https://meshcentral.example.com/"' \
-  'ca_file = "/run/secrets/hd-meshcentral-ca/ca.crt"' '' '[assets]' \
-  'default_kind = "Desktop"' > "$work/with-ca.toml"
-# A CA file the add-on's pod does not have.
-printf '%s\n' '[meshcentral]' 'url = "https://meshcentral.example.com/"' \
-  'public_url = "https://meshcentral.example.com/"' 'ca_file = "/etc/ssl/meshcentral.pem"' '' \
-  '[assets]' 'default_kind = "Desktop"' > "$work/elsewhere-ca.toml"
+  'public_url = "https://meshcentral.example.com/"' '# ca_file = "/etc/ssl/meshcentral.pem"' '' \
+  '[assets]' 'default_kind = "Desktop"' > "$work/commented-ca-file.toml"
 printf '%s\n' '[core]' 'url = "http://core.example.com"' '' '[meshcentral]' \
   'url = "https://meshcentral.example.com/"' > "$work/with-core.toml"
 printf '%s\n' '[meshcentral]' 'url = "https://meshcentral.example.com/"' '' '[addon]' \
@@ -185,7 +39,7 @@ meshcentral=(--set meshcentral.enabled=true --set meshcentral.secret.existingSec
   --set-file "meshcentral.config=$work/config.toml")
 with_ca=(--set meshcentral.enabled=true --set meshcentral.secret.existingSecret=hd-meshcentral
   --set meshcentral.ca.existingSecret=meshcentral-root
-  --set-file "meshcentral.config=$work/with-ca.toml")
+  --set-file "meshcentral.config=$work/config.toml")
 
 # ---------------------------------------------------------------------------------------------
 # Off by default
@@ -260,7 +114,8 @@ expect_none 'HD_MESHCENTRAL_TOKEN:'
 expect_none 'HD_MESHCENTRAL_LOGIN_TOKEN_PASSWORD:'
 # Its configuration file has no setting for MeshCentral's server login key, nor does the chart.
 expect_none 'loginkey'
-expect_none 'hd-meshcentral-ca'
+expect_none 'path: meshcentral-ca/ca.crt'
+expect_none 'HD_MESHCENTRAL_CA_FILE'
 expect_kind Ingress 0
 expect_none 'kind: NetworkPolicy'
 finish "enabled: its configuration file, its secrets as files, its Service; no CA, no Ingress"
@@ -273,26 +128,36 @@ expect_lines meshcentral.yaml Deployment hd-meshcentral '            - name: HD_
 finish "meshcentral.coreUrl and meshcentral.log, when set, are the add-on's"
 
 render "${with_ca[@]}"
-expect_lines meshcentral.yaml ConfigMap hd-meshcentral '    [meshcentral]
-    url = "https://meshcentral.example.com/"
-    public_url = "https://meshcentral.example.com/"
-    ca_file = "/run/secrets/hd-meshcentral-ca/ca.crt"'
-expect_lines meshcentral.yaml Deployment hd-meshcentral '            - name: ca
-              mountPath: /run/secrets/hd-meshcentral-ca
-              readOnly: true'
-expect_lines meshcentral.yaml Deployment hd-meshcentral '        - name: ca
-          secret:
-            secretName: meshcentral-root
-            items:
-              - key: ca.crt
-                path: ca.crt'
-finish "meshcentral.ca: MeshCentral's CA certificate mounted where ca_file names it"
+expect_lines meshcentral.yaml Deployment hd-meshcentral '            - name: HD_MESHCENTRAL_CA_FILE
+              value: /etc/hd/meshcentral-ca/ca.crt'
+expect_lines meshcentral.yaml Deployment hd-meshcentral '        - name: config
+          projected:
+            sources:
+              - configMap:
+                  name: hd-meshcentral
+              - secret:
+                  name: meshcentral-root
+                  items:
+                    - key: ca.crt
+                      path: meshcentral-ca/ca.crt'
+expect_no_line meshcentral.yaml '    ca_file = "/etc/hd/meshcentral-ca/ca.crt"'
+finish "meshcentral.ca: MeshCentral's CA certificate beside the configuration, named by HD_MESHCENTRAL_CA_FILE"
 
 render "${with_ca[@]}" --set meshcentral.ca.secretKey=root-cert-public.crt
-expect_lines meshcentral.yaml Deployment hd-meshcentral '            items:
-              - key: root-cert-public.crt
-                path: ca.crt'
+expect_lines meshcentral.yaml Deployment hd-meshcentral '                  items:
+                    - key: root-cert-public.crt
+                      path: meshcentral-ca/ca.crt'
 finish "meshcentral.ca.secretKey: the Secret's key, mounted as ca.crt all the same"
+
+render "${meshcentral[@]}" --set-file "meshcentral.config=$work/with-ca-file.toml"
+expect_line meshcentral.yaml "      ca_file='/etc/ssl/meshcentral.pem'"
+expect_none 'HD_MESHCENTRAL_CA_FILE'
+finish "without meshcentral.ca, the configuration's own ca_file is the add-on's"
+
+render "${with_ca[@]}" --set-file "meshcentral.config=$work/commented-ca-file.toml"
+expect_lines meshcentral.yaml Deployment hd-meshcentral '            - name: HD_MESHCENTRAL_CA_FILE
+              value: /etc/hd/meshcentral-ca/ca.crt'
+finish "meshcentral.ca beside a ca_file commented out"
 
 # ---------------------------------------------------------------------------------------------
 # NetworkPolicies
@@ -388,17 +253,9 @@ refused "refused: the section [addon], which the chart writes" \
   "meshcentral.config has a [core] or [addon] section, which the chart writes itself" \
   --set meshcentral.enabled=true --set meshcentral.secret.existingSecret=hd-meshcentral \
   --set-file "meshcentral.config=$work/with-addon.toml"
-refused "refused: the CA's Secret without ca_file" \
-  'meshcentral.ca.existingSecret needs ca_file = "/run/secrets/hd-meshcentral-ca/ca.crt"' \
-  "${meshcentral[@]}" --set meshcentral.ca.existingSecret=meshcentral-root
-refused "refused: ca_file without the CA's Secret" \
-  "meshcentral.config's ca_file names a file the add-on's pod does not have" \
-  --set meshcentral.enabled=true --set meshcentral.secret.existingSecret=hd-meshcentral \
-  --set-file "meshcentral.config=$work/with-ca.toml"
-refused "refused: ca_file elsewhere than the CA's Secret is mounted" \
-  "meshcentral.config's ca_file names a file the add-on's pod does not have" \
-  --set meshcentral.enabled=true --set meshcentral.secret.existingSecret=hd-meshcentral \
-  --set-file "meshcentral.config=$work/elsewhere-ca.toml"
+refused "refused: the CA's Secret beside a ca_file of the configuration" \
+  "meshcentral.config names a ca_file in [meshcentral], and meshcentral.ca.existingSecret gives the CA file too" \
+  "${with_ca[@]}" --set-file "meshcentral.config=$work/with-ca-file.toml"
 refused "refused: with the NetworkPolicies, a core's URL other than its Service" \
   "with networkPolicy.enabled, meshcentral.coreUrl must be the core's Service" \
   "${meshcentral[@]}" --set networkPolicy.enabled=true \
@@ -412,9 +269,4 @@ lint "helm lint: the add-on enabled" "${with_ca[@]}" --set networkPolicy.enabled
 lint "helm lint: the staging example with the add-on enabled" \
   -f "$chart/values-staging.example.yaml" --set meshcentral.enabled=true
 
-echo
-if [ "$failures" -gt 0 ]; then
-  echo "$failures of $cases cases failed"
-  exit 1
-fi
-echo "all $cases cases passed"
+summary

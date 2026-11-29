@@ -315,9 +315,9 @@ meshcentral:
 
   # A Secret with MeshCentral's own root certificate, in PEM (meshcentral-data/root-cert-public.crt
   # on its server), for a MeshCentral whose HTTPS certificate is its own rather than from a public
-  # authority. The chart mounts it at /run/secrets/hd-meshcentral-ca/ca.crt, which
-  # meshcentral.ca_file in the configuration below must then name; the chart refuses one without
-  # the other.
+  # authority. The chart mounts it at /etc/hd/meshcentral-ca/ca.crt and gives the add-on its path
+  # in HD_MESHCENTRAL_CA_FILE; the configuration below then has no ca_file, which the chart
+  # refuses beside this Secret.
   ca:
     existingSecret: ""
     secretKey: ca.crt
@@ -606,5 +606,6 @@ networkPolicy:
     # Empty: any address, on serverPorts only.
     serverTo: []
     # The ports of MeshCentral's HTTPS, where its control channel is; a MeshCentral on another
-    # port than 443 needs it here.
+    # port than 443 needs it here. For a MeshCentral inside the cluster, the port of its pods,
+    # which a NetworkPolicy sees, not its Service's: such as 4430 behind a Service on 443.
     serverPorts: [443]
