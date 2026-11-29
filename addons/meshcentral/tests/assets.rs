@@ -16,11 +16,8 @@ use hd_meshcentral::sync::{Round, Syncer};
 /// Windows devices are desktops and macOS ones laptops, those of the printers' group printers,
 /// whatever their OS, and the others servers.
 fn kinds(mc: &TestMeshCentral) -> Kinds {
-    let rule = |os: Option<Os>, group: Option<String>, kind: &str| KindRule {
-        os,
-        os_description: None,
-        group,
-        kind: kind.into(),
+    let rule = |os: Option<Os>, group: Option<String>, kind: &str| {
+        KindRule::new(os, None, group.as_deref(), kind).unwrap()
     };
     Kinds {
         rules: vec![

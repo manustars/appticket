@@ -58,7 +58,11 @@ it fails* below), the add-on runs a round:
 When MeshCentral or the core cannot be read, or MeshCentral refuses the login token, the round
 stops before it supplies or retires anything: the assets and the conflicts the core holds stay as
 they were, and so does the name list unless only the core's read of the assets failed. The error
-is in the log. A call the core refuses, such as an
+is in the log. One failure the add-on cannot tell apart: MeshCentral 1.3.2 answers the devices of
+a group with what its database gave, ignoring a database error, so a group whose read failed
+there comes back with no devices
+([meshuser.js#L796-L800](https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/meshuser.js#L796-L800)).
+It looks like an empty group, and the assets of its devices are retired. A call the core refuses, such as an
 asset whose kind is not in the help desk's list, is logged with the core's sentence, and the
 round goes on. The core keeps the latest name list also while the add-on is switched off.
 

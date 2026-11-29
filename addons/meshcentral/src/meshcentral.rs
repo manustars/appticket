@@ -529,31 +529,37 @@ impl Session {
         let reply = self
             .request(json!({"action": "nodes", "meshid": group}))
             .await?;
-        if let Some(result) = reply["result"].as_str() {
-            return Err(Error::Answer(format!(
-                "the devices of the group {group}: {result}"
-            )));
-        }
-        // MeshCentral always answers `nodes`, an empty object for an empty group: an answer
-        // without it is not read as a group without devices, whose assets would be retired.
-        let by_group = reply["nodes"].as_object().ok_or_else(|| {
-            Error::Answer(format!(
-                "the devices of the group {group}: nodes without a list: {reply}"
-            ))
-        })?;
-        let mut devices = Vec::new();
-        for nodes in by_group.values() {
-            let nodes: Vec<Device> = serde_json::from_value(nodes.clone())
-                .map_err(|e| Error::Answer(format!("the devices of the group {group}: {e}")))?;
-            devices.extend(nodes);
-        }
-        Ok(devices)
+        devices_of(group, &reply)
     }
 
     /// Ends the session.
     pub async fn close(mut self) {
         let _ = tokio::time::timeout(self.timeout, self.socket.close(None)).await;
     }
+}
+
+/// The devices of the group `group` in MeshCentral's `reply` to `nodes`: `{"nodes": {<group id>:
+/// [device, …]}}`. MeshCentral always answers `nodes`, an empty object for an empty group, so an
+/// answer without it is a failed read, not a group without devices, whose assets would be
+/// retired; so is a refusal in `result`.
+pub fn devices_of(group: &str, reply: &Value) -> Result<Vec<Device>, Error> {
+    if let Some(result) = reply["result"].as_str() {
+        return Err(Error::Answer(format!(
+            "the devices of the group {group}: {result}"
+        )));
+    }
+    let by_group = reply["nodes"].as_object().ok_or_else(|| {
+        Error::Answer(format!(
+            "the devices of the group {group}: nodes without a list: {reply}"
+        ))
+    })?;
+    let mut devices = Vec::new();
+    for nodes in by_group.values() {
+        let nodes: Vec<Device> = serde_json::from_value(nodes.clone())
+            .map_err(|e| Error::Answer(format!("the devices of the group {group}: {e}")))?;
+        devices.extend(nodes);
+    }
+    Ok(devices)
 }
 
 fn lost(e: tungstenite::Error) -> Error {
@@ -705,6 +711,27 @@ mod tests {
              by everyone that would be in every link to MeshCentral agents see. Take loginKey \
              off the domain in MeshCentral's config.json, or give the add-on a domain without it"
         );
+    }
+
+    #[test]
+    fn a_nodes_answer_without_its_list_is_a_failed_read_not_an_empty_group() {
+        let group = "mesh//GroupOne";
+        let empty = json!({"action": "nodes", "responseid": "hd", "nodes": {}});
+        assert_eq!(devices_of(group, &empty).unwrap(), []);
+        for answer in [
+            json!({"action": "nodes", "responseid": "hd"}),
+            json!({"action": "nodes", "responseid": "hd", "nodes": null}),
+            json!({"action": "nodes", "responseid": "hd", "nodes": []}),
+        ] {
+            let failed = devices_of(group, &answer).unwrap_err();
+            assert!(matches!(failed, Error::Answer(_)), "{failed}");
+            assert!(failed.to_string().contains(group), "{failed}");
+        }
+        let refused = json!({"action": "nodes", "responseid": "hd", "result": "Invalid group id"});
+        assert!(matches!(
+            devices_of(group, &refused).unwrap_err(),
+            Error::Answer(_)
+        ));
     }
 
     #[test]
