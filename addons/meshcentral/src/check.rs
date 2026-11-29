@@ -69,7 +69,7 @@ pub fn report(
     if names.is_empty() {
         printed.push_str(
             "Its account sees no device group: give it the right Device Details alone on each \
-             group to map.\n",
+             device group customers are known by.\n",
         );
         return printed;
     }
@@ -213,7 +213,7 @@ mod tests {
             ),
             "The add-on gets into MeshCentral at https://meshcentral.example.com/ as hd-addon.\n\
              Its account sees no device group: give it the right Device Details alone on each \
-             group to map.\n"
+             device group customers are known by.\n"
         );
         let one = DeviceGroups::new(vec![group("1", "Lab")]);
         let coverage = one.coverage("MeshCentral", &[], &[]);
