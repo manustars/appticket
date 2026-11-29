@@ -49,7 +49,8 @@ for reading only, so give it no more rights than below. The commands use MeshCen
 
    An account with *No Tools* (site right `0x80`) is refused on the control channel, and a full
    administrator sees every group, so leave both off.
-2. **The right Device Details alone on each group to map.** Visibility needs no right: a link to
+2. **The right Device Details alone on each device group customers are known by.** Visibility
+   needs no right: a link to
    the group lists it and its devices. Device Details (`0x100000`) is what later reading a device's
    system information needs. `meshctrl AddUserToDeviceGroup` cannot grant it without full rights,
    so give it with MeshCentral's `addmeshuser` command, which `grant-device-details.js` (in this
