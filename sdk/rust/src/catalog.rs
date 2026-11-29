@@ -1,8 +1,10 @@
 //! The catalog round: how an add-on that supplies assets brings the help desk's catalog in line
 //! with its system, round after round (`sdk/README.md`, "Supplying assets" and "Linked add-ons").
 //! The add-on reads its whole system first and says which assets it wants, which of its
-//! references are in conflict and the conflicts it reports; [`Round::run`] does the rest with the
-//! core, and stops only on the core's reads: an asset missing from `assets` is retired.
+//! references are in conflict, the names it no longer sees and the conflicts it reports;
+//! [`Round::run`] does the rest with the core, and stops only on the core's reads: an asset
+//! missing from `assets` is retired, unless it is in conflict or its customer has a name the
+//! add-on no longer sees (ADR 0011).
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -12,6 +14,7 @@ use uuid::Uuid;
 use crate::api::{Customer, Supplied, SuppliedAsset};
 use crate::client::{Client, Error};
 use crate::conflicts::Conflict;
+use crate::coverage::UnseenName;
 
 /// One round of an add-on with the catalog: what it wants now. [`Summary`] is what it did.
 pub struct Round<'a> {
@@ -27,6 +30,12 @@ pub struct Round<'a> {
     /// host in groups of two customers, whatever the asset's customer: an asset in conflict that
     /// the add-on no longer wants is left as it is, neither retired nor unlinked.
     pub in_conflict: &'a (dyn Fn(&str) -> bool + Sync),
+    /// The names that external references of active customers have and that the add-on no longer
+    /// sees, as [`crate::coverage::Coverage::unseen`] gives them (ADR 0011): since the add-on does
+    /// not know which name each asset came from, none of those customers' assets that it no
+    /// longer wants is retired or unlinked, while the others are supplied as usual. The add-on
+    /// reports each among its `conflicts` ([`crate::conflicts::report`]).
+    pub unseen: &'a [UnseenName],
     /// The whole list of conflicts the add-on reports, in the order given.
     pub conflicts: Vec<Conflict>,
 }
@@ -37,6 +46,7 @@ impl fmt::Debug for Round<'_> {
             .field("addon", &self.addon)
             .field("customers", &self.customers)
             .field("assets", &self.assets)
+            .field("unseen", &self.unseen)
             .field("conflicts", &self.conflicts)
             .finish_non_exhaustive()
     }
@@ -120,6 +130,7 @@ impl Round<'_> {
                         reference,
                         Known {
                             id: asset.id,
+                            customer: customer.id,
                             linked,
                         },
                     );
@@ -155,8 +166,13 @@ impl Round<'_> {
         }
 
         let present: HashSet<&str> = self.assets.iter().map(|a| a.reference.as_str()).collect();
+        // The customers with a name the add-on no longer sees: their assets are left as they are.
+        let left_alone: HashSet<Uuid> = self.unseen.iter().map(|u| u.customer).collect();
         for (reference, asset) in &known {
-            if present.contains(reference.as_str()) || (self.in_conflict)(reference) {
+            if present.contains(reference.as_str())
+                || (self.in_conflict)(reference)
+                || left_alone.contains(&asset.customer)
+            {
                 continue;
             }
             if asset.linked {
@@ -182,6 +198,7 @@ impl Round<'_> {
 /// An asset of a customer the add-on is the source of or linked to, by its reference.
 struct Known {
     id: Uuid,
+    customer: Uuid,
     /// Linked to it, rather than its source.
     linked: bool,
 }

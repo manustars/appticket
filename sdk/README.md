@@ -252,6 +252,15 @@ customer's asset list (`GET /api/addon/customers/{id}/assets`, telling the two a
 - retires the assets it is the source of and no longer wants, and unlinks itself from the linked
   assets it no longer wants;
 - leaves as they are the assets of what is in conflict, such as a host in groups of two customers;
+- leaves as they are all the assets of a customer with an external reference to a name the
+  add-on no longer sees in its system, because it was deleted or the add-on lost access to it
+  ([ADR 0011](../docs/adr/0011-an-add-on-leaves-alone-what-it-no-longer-sees.md)). The add-on
+  does not know which name each asset came from, so it retires and unlinks none of that
+  customer's assets, but still supplies and updates those it sees. It reports the name as a
+  conflict, saying that it is no longer visible and that its external reference should be removed
+  if it was deleted; once no external reference has the name, the next round retires what left
+  its system as usual. A renamed name behaves the same: the old one is no longer seen, and once
+  agents pick the new one the add-on supplies the same assets under it, holders included;
 - replaces its list of conflicts at the end.
 
 When a read fails, of its system or of the core, the round stops before it supplies or retires
@@ -261,7 +270,8 @@ system that is partial, such as one that gave up half way, would retire everythi
 it: the add-on reads its whole system successfully before it supplies or retires anything. The
 Rust SDK runs such a round from the core's reads on (`catalog::Round`,
 [`rust/README.md`](rust/README.md)): it stops only when a read of the core fails, so the add-on
-reads its system before calling it.
+reads its system before calling it, and finds the names it no longer sees with
+`coverage::Coverage::unseen`.
 
 ### Link proposals
 
@@ -369,8 +379,9 @@ manage customers pick a customer's external references from them rather than typ
 ### Conflicts
 
 An add-on with `conflicts:write` reports what of its system it does not import because no
-external reference covers it or two do, such as a host in two groups that two customers have,
-each with a sentence those who manage add-ons can act on:
+external reference covers it or two do, such as a host in two groups that two customers have, or
+leaves as it is because it no longer sees it, such as a customer's group it lost access to, each
+with a sentence those who manage add-ons can act on:
 
 ```json
 { "conflicts": [
@@ -393,7 +404,8 @@ each with a sentence those who manage add-ons can act on:
   and the list before stays.
 - The Rust SDK writes the conflicts of things in names of different customers in English and
   Italian, within these limits (`conflicts::between_customers`, [`rust/README.md`](rust/README.md)),
-  and keeps an add-on's own conflicts within them (`conflicts::shown`, `conflicts::capped`).
+  together with those of the names the add-on no longer sees (`conflicts::report`), and keeps an
+  add-on's own conflicts within them (`conflicts::shown`, `conflicts::capped`).
 
 ### Proposals
 

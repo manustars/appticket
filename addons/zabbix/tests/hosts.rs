@@ -520,3 +520,271 @@ async fn a_host_matching_an_asset_the_customer_has_is_proposed_as_that_asset() {
     assert_eq!(own, [zabbix.name("nas-2"), zabbix.name("prn")]);
     zabbix.clean_up().await;
 }
+
+/// The customer's active assets, as `(id, name, holder's id)`, by name.
+async fn active(core: &Core, customer: uuid::Uuid) -> Vec<(String, String, Option<String>)> {
+    let assets = core.get(&format!("/api/customers/{customer}/assets")).await;
+    let mut listed: Vec<_> = assets
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|a| a["retired_at"].is_null())
+        .map(|a| {
+            (
+                a["id"].as_str().unwrap().to_owned(),
+                a["name"].as_str().unwrap().to_owned(),
+                a["holder"]["id"].as_str().map(str::to_owned),
+            )
+        })
+        .collect();
+    listed.sort_by(|a, b| a.1.cmp(&b.1));
+    listed
+}
+
+/// The English sentences of the add-on's conflicts.
+async fn conflicts_in_english(core: &Core) -> Vec<String> {
+    core.state().await["conflicts"]["conflicts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["sentence"]["en"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+fn unseen_sentence(group: &str, customer: &str) -> String {
+    format!(
+        "The host group {group}, which {customer} has as an external reference, is no longer \
+         visible: it was deleted, or the add-on lost access to it. Meanwhile no asset of \
+         {customer} is retired; if it was deleted, remove its external reference."
+    )
+}
+
+#[tokio::test]
+#[ignore = "needs the Zabbix in containers and the test database"]
+async fn a_group_the_addon_can_no_longer_read_retires_nothing_of_its_customer_until_its_reference_goes()
+ {
+    let core = Core::start().await;
+    let mut zabbix = TestZabbix::connect().await;
+    let brightfield = core.customer("Brightfield").await;
+    let harbor = core.customer("Harbor Lane").await;
+    core.asset_kind("Network device").await;
+    let bf = zabbix.group("Brightfield").await;
+    let offices = zabbix.group("Brightfield/Offices").await;
+    let hl = zabbix.group("Harbor Lane").await;
+    zabbix.host("srv-01", &[&offices], json!({})).await;
+    zabbix.host("pc-02", &[&bf], json!({})).await;
+    let leaving = zabbix.host("pc-03", &[&bf], json!({})).await;
+    let crane = zabbix.host("crane-04", &[&hl], json!({})).await;
+    // The add-on's own user, of the type User, reading the customers' groups alone.
+    let role = zabbix
+        .role_of_type(
+            "Catalog reader",
+            1,
+            json!({"api.access": 1, "api.mode": 1, "api": ["hostgroup.get", "host.get"]}),
+        )
+        .await;
+    let read = |groups: &[&str]| -> Value {
+        groups
+            .iter()
+            .map(|g| json!({"id": g, "permission": 2}))
+            .collect()
+    };
+    let readers = zabbix
+        .user_group("Catalog readers", read(&[&bf, &offices, &hl]))
+        .await;
+    let user = zabbix
+        .user(
+            "catalog",
+            json!({"roleid": role, "usrgrps": [{"usrgrpid": readers}]}),
+        )
+        .await;
+    let token = zabbix.token_of(&user).await;
+    let addon = zabbix.addon_with(&token, &core, kinds("none"));
+    addon.run().await.unwrap();
+    core.reference(brightfield, &zabbix.name("Brightfield"))
+        .await;
+    let offices_reference = core
+        .reference(brightfield, &zabbix.name("Brightfield/Offices"))
+        .await;
+    core.reference(harbor, &zabbix.name("Harbor Lane")).await;
+    let round = addon.run().await.unwrap();
+    assert_eq!((round.created, round.unseen), (4, 0), "{round:?}");
+    let prefix = zabbix.prefix.clone();
+    let named = |host: &str| format!("{prefix}-{host}");
+    let names = |assets: Vec<(String, String, Option<String>)>| -> Vec<String> {
+        assets.into_iter().map(|a| a.1).collect()
+    };
+
+    // The user loses read access to Brightfield's offices; meanwhile pc-03 and Harbor Lane's
+    // crane-04 leave Zabbix.
+    zabbix.set_rights(&readers, read(&[&bf, &hl])).await;
+    let as_addon = hd_zabbix::zabbix::Zabbix::new(
+        &common::zabbix_url(),
+        &token,
+        std::time::Duration::from_secs(30),
+    )
+    .unwrap();
+    let started = std::time::Instant::now();
+    while as_addon
+        .host_groups()
+        .await
+        .unwrap()
+        .iter()
+        .any(|g| g.id == offices)
+    {
+        assert!(started.elapsed() < std::time::Duration::from_secs(60));
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    zabbix.delete_host(&leaving).await;
+    zabbix.delete_host(&crane).await;
+
+    let round = addon.run().await.unwrap();
+    assert_eq!(
+        (
+            round.hosts,
+            round.updated,
+            round.retired,
+            round.unseen,
+            round.refused
+        ),
+        (1, 1, 1, 1, 0),
+        "{round:?}"
+    );
+    // Brightfield's assets stay active, those of hosts it no longer reads and gone hosts alike;
+    // Harbor Lane's gone host is retired as before.
+    assert_eq!(
+        names(active(&core, brightfield).await),
+        [named("pc-02"), named("pc-03"), named("srv-01")]
+    );
+    assert_eq!(names(active(&core, harbor).await), Vec::<String>::new());
+    let state = core.state().await;
+    assert_eq!(
+        state["conflicts"]["conflicts"],
+        json!([{"sentence": {
+            "en": unseen_sentence(&zabbix.name("Brightfield/Offices"), "Brightfield"),
+            "it": format!(
+                "Il gruppo di host {}, che Brightfield ha come riferimento esterno, non è più \
+                 visibile: è stato eliminato, oppure l'add-on non vi ha più accesso. Nel \
+                 frattempo nessun asset di Brightfield viene dismesso; se è stato eliminato, \
+                 rimuoverne il riferimento esterno.",
+                zabbix.name("Brightfield/Offices")
+            ),
+        }}])
+    );
+
+    // Once the external reference is removed, what the add-on no longer sees is retired.
+    let (status, json) = core
+        .call(
+            "DELETE",
+            &format!("/api/external-references/{offices_reference}"),
+            None,
+        )
+        .await;
+    assert!(status.is_success(), "{json}");
+    let round = addon.run().await.unwrap();
+    assert_eq!(
+        (round.updated, round.retired, round.unseen, round.refused),
+        (1, 2, 0, 0),
+        "{round:?}"
+    );
+    assert_eq!(names(active(&core, brightfield).await), [named("pc-02")]);
+    assert_eq!(conflicts_in_english(&core).await, Vec::<String>::new());
+    zabbix.clean_up().await;
+}
+
+#[tokio::test]
+#[ignore = "needs the Zabbix in containers and the test database"]
+async fn a_renamed_group_keeps_its_assets_and_their_holders_once_an_agent_picks_the_new_name() {
+    let core = Core::start().await;
+    let mut zabbix = TestZabbix::connect().await;
+    let brightfield = core.customer("Brightfield").await;
+    let kind = core.asset_kind("Network device").await;
+    let (status, json) = core
+        .call(
+            "POST",
+            &format!("/api/customers/{brightfield}/requesters"),
+            Some(json!({"email": "ada@brightfield.test", "name": "Ada"})),
+        )
+        .await;
+    assert!(status.is_success(), "{json}");
+    let ada = json["id"].as_str().unwrap().to_owned();
+    let bf = zabbix.group("Brightfield").await;
+    zabbix.host("srv-01", &[&bf], json!({})).await;
+    zabbix.host("pc-02", &[&bf], json!({})).await;
+    let addon = zabbix.addon(&core, kinds("none"));
+    addon.run().await.unwrap();
+    let old_reference = core
+        .reference(brightfield, &zabbix.name("Brightfield"))
+        .await;
+    let round = addon.run().await.unwrap();
+    assert_eq!(round.created, 2, "{round:?}");
+    // An agent gives srv-01's asset a holder.
+    let before = active(&core, brightfield).await;
+    let named = |host: &str| format!("{}-{host}", zabbix.prefix);
+    let srv = before.iter().find(|a| a.1 == named("srv-01")).unwrap();
+    let path = format!("/api/assets/{}", srv.0);
+    let (status, json) = core
+        .call(
+            "PUT",
+            &path,
+            Some(json!({"kind_id": kind, "name": srv.1, "serial_number": null, "holder_id": ada})),
+        )
+        .await;
+    assert!(status.is_success(), "PUT {path}: {json}");
+    let held = active(&core, brightfield).await;
+    assert_eq!(
+        held.iter().map(|a| a.2.clone()).collect::<Vec<_>>(),
+        [None, Some(ada.clone())],
+        "pc-02 and srv-01: {held:?}"
+    );
+
+    // Renamed, the group is no longer seen under its old name, and nothing is retired.
+    zabbix.rename_group(&bf, "Brightfield HQ").await;
+    let round = addon.run().await.unwrap();
+    assert_eq!(
+        (round.hosts, round.retired, round.unseen, round.refused),
+        (0, 0, 1, 0),
+        "{round:?}"
+    );
+    assert_eq!(active(&core, brightfield).await, held);
+    assert_eq!(
+        conflicts_in_english(&core).await,
+        [unseen_sentence(&zabbix.name("Brightfield"), "Brightfield")]
+    );
+
+    // An agent picks the new name: the add-on supplies the same assets under it.
+    core.reference(brightfield, &zabbix.name("Brightfield HQ"))
+        .await;
+    let round = addon.run().await.unwrap();
+    assert_eq!(
+        (
+            round.hosts,
+            round.created,
+            round.updated,
+            round.retired,
+            round.unseen
+        ),
+        (2, 0, 2, 0, 1),
+        "{round:?}"
+    );
+    assert_eq!(active(&core, brightfield).await, held);
+
+    // And removes the old one: the conflict goes, and the assets stay, holders included.
+    let (status, json) = core
+        .call(
+            "DELETE",
+            &format!("/api/external-references/{old_reference}"),
+            None,
+        )
+        .await;
+    assert!(status.is_success(), "{json}");
+    let round = addon.run().await.unwrap();
+    assert_eq!(
+        (round.updated, round.retired, round.unseen, round.refused),
+        (2, 0, 0, 0),
+        "{round:?}"
+    );
+    assert_eq!(active(&core, brightfield).await, held);
+    assert_eq!(conflicts_in_english(&core).await, Vec::<String>::new());
+    zabbix.clean_up().await;
+}

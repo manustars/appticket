@@ -37,7 +37,8 @@ At startup and every few minutes (`sync.interval_minutes`) the add-on:
    - no site, and no holder: agents give it one;
 3. retires the assets of hosts that left Zabbix or that no group of their customer covers any
    more, and reports the hosts whose groups are covered by two customers, as conflicts with a
-   sentence in English and Italian.
+   sentence in English and Italian. A customer with a host group the add-on no longer sees keeps
+   all its assets meanwhile (see below).
 
 Every host of those groups counts, disabled ones included, and so do hosts that discovery
 created: they come and go with discovery, and so do their assets. Renamed, given another serial
@@ -59,6 +60,20 @@ groups retires its asset at the old customer and becomes a new asset of the new 
   itself when the host leaves Zabbix or its customer, or when the asset's source (an agent, for
   one entered by hand) retires it; the host then becomes an asset of the add-on's own at the next
   round.
+- A host group that a customer has as an external reference and that the add-on's Zabbix user no
+  longer reads, because it was deleted or the user lost its *Read* permission on it, is reported
+  as a conflict, in English and Italian: the group is no longer visible, and if it was deleted its
+  external reference should be removed. Zabbix answers the same in both cases, so the add-on
+  cannot tell them apart, and since it does not know which group each asset came from, it
+  retires none of that customer's assets meanwhile, holders and all, while it still supplies and
+  updates the hosts it sees. A host deleted meanwhile from another group of the same customer is
+  retired only then. Once the permission is back the group is seen again; once agents remove the
+  external reference, the next round retires what left Zabbix as usual
+  ([ADR 0011](../../docs/adr/0011-an-add-on-leaves-alone-what-it-no-longer-sees.md)).
+- Renaming a host group a customer has works the same way: the old name is no longer seen and is
+  reported, and the new one shows among the names no customer covers. Once an agent picks the new
+  name for the customer, the add-on supplies the same assets, holders included, and once the old
+  external reference is removed the conflict goes.
 - Nothing is retired in a round where Zabbix or the core did not answer every read; the next
   round tries again.
 
@@ -238,7 +253,10 @@ groups*, the tab *Host permissions*) with
 
 - *Read* on the host groups customers have as external references, and the groups nested in
   them: the add-on sees only the groups and hosts its user can read, and acknowledging a problem
-  or commenting on it needs no more;
+  or commenting on it needs no more. Taking *Read* away from a group a customer has does not
+  retire its hosts' assets: the group is reported as no longer visible, and none of the
+  customer's assets is retired until it is visible again or its external reference is removed
+  ([What it does](#what-it-does));
 - *Read-write* on the host groups of the problems a rule closes (`close_in_zabbix = true`), since
   Zabbix closes an event only for a user with read-write rights on its trigger.
 

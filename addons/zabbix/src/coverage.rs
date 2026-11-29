@@ -9,7 +9,7 @@ use hd_addon_sdk::api::{Customer, ExternalReference};
 use hd_addon_sdk::coverage::{self, Nesting};
 use hd_addon_sdk::names::SystemNames;
 
-pub use hd_addon_sdk::coverage::{Cover, CoveredName, Placement};
+pub use hd_addon_sdk::coverage::{Cover, CoveredName, Placement, UnseenName};
 
 /// A host group of Zabbix, by id and name.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -118,6 +118,13 @@ impl Coverage {
     /// nearest group its name is nested in by `/`, or at the top.
     pub fn name_list(&self) -> SystemNames {
         self.names.name_list()
+    }
+
+    /// The host groups that customers have as external references and that the add-on's Zabbix
+    /// user no longer reads, because they were deleted or it lost access to them, with their
+    /// customers, in name order: nothing of those customers is retired meanwhile (ADR 0011).
+    pub fn unseen(&self) -> &[UnseenName] {
+        self.names.unseen()
     }
 
     /// Who covers the group with this id; none when no external reference covers it or the group
@@ -351,6 +358,24 @@ mod tests {
         assert_eq!(
             coverage.place(["999", &id(&groups, "Harbor Lane")]),
             Placement::Customer(HARBOR)
+        );
+    }
+
+    #[test]
+    fn a_group_a_customer_has_that_the_addon_does_not_read_is_unseen() {
+        let groups = groups(&["Brightfield", "Harbor Lane"]);
+        let customers = [
+            customer(
+                BRIGHTFIELD,
+                "Brightfield",
+                &[("Zabbix", "Brightfield"), ("Zabbix", "Brightfield/Offices")],
+            ),
+            customer(HARBOR, "Harbor Lane", &[("Zabbix", "harbor lane")]),
+        ];
+        let coverage = Coverage::new("Zabbix", &groups, &customers, &[]);
+        assert_eq!(
+            coverage.unseen(),
+            [UnseenName::new("Brightfield/Offices", BRIGHTFIELD)]
         );
     }
 
