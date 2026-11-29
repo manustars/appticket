@@ -9,10 +9,16 @@
 //! `ping` every 30 seconds, one at a time, tells a connection that no longer answers.
 //!
 //! When the session ends, the cache is down at once, so the live details are unavailable rather
-//! than stale, and the session opens again: after 1 second when MeshCentral cannot be reached,
-//! then twice as long each time up to 5 minutes, and after 15 minutes when it refuses the login
-//! or the domain is one the add-on does not work on, which every session of the add-on waits out
-//! together ([`crate::gate`]).
+//! than stale, and the session opens again:
+//!
+//! - after 1 second when MeshCentral cannot be reached or closes the session, then twice as long
+//!   each time up to 5 minutes;
+//! - when MeshCentral refuses the login, wants a second factor, or the domain is one the add-on
+//!   does not work on, once the 15 minutes every session of the add-on waits out together end,
+//!   or sooner when a round is let in ([`crate::gate`]);
+//! - after 5 minutes when it answers what the add-on cannot read.
+//!
+//! The cache is down too when the session stops for good, at shutdown or on a panic.
 
 use std::future::Future;
 use std::sync::Arc;
@@ -23,43 +29,53 @@ use tokio::time::Instant;
 
 use crate::details::{Cache, states_of};
 use crate::meshcentral::{Error, MeshCentral, Session};
-use crate::schedule::{AFTER_REFUSAL, FIRST_BACKOFF, LONGEST_BACKOFF};
+use crate::schedule::{Backoff, FIRST_BACKOFF, LONGEST_BACKOFF, Wait};
 
 /// Time between two pings; one not answered by the next means the connection is lost.
-pub const PING: Duration = Duration::from_secs(30);
+const PING: Duration = Duration::from_secs(30);
+
+/// The wait after MeshCentral answered what the add-on cannot read.
+const AFTER_ANSWER: Duration = LONGEST_BACKOFF;
 
 /// How a session ended.
 #[derive(Debug)]
-pub struct Ended {
+struct Ended {
     /// It read the devices' states and was up.
-    pub was_up: bool,
-    pub error: Error,
+    was_up: bool,
+    error: Error,
 }
 
-/// The wait before opening the session again after it ended with `error`, from `backoff`, the
-/// wait after MeshCentral could not be reached the time before, if it could not then either; a
-/// session that was up starts the backoff over.
-pub fn wait_after(ended: &Ended, backoff: &mut Option<Duration>) -> Duration {
+/// What to wait for before opening the session again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pause {
+    For(Duration),
+    /// Until a session may sign in, after a refusal ([`MeshCentral::login_allowed`]).
+    LoginAllowed,
+}
+
+/// The pause after the session ended as `ended`, from `backoff`; a session that was up starts
+/// the backoff over.
+fn pause_after(ended: &Ended, backoff: &mut Backoff) -> Pause {
     if ended.was_up {
-        *backoff = None;
+        backoff.reset();
     }
-    match ended.error {
-        Error::Connection(_) => {
-            let wait = backoff.map_or(FIRST_BACKOFF, |last| (last * 2).min(LONGEST_BACKOFF));
-            *backoff = Some(wait);
-            wait
-        }
-        Error::Refused { .. }
-        | Error::Unsupported(_)
-        | Error::SecondFactorRequired
-        | Error::Closed { .. } => {
-            *backoff = None;
-            AFTER_REFUSAL
-        }
-        Error::Answer(_) => {
-            *backoff = None;
-            LONGEST_BACKOFF
-        }
+    let wait = Wait::after(Some(&ended.error));
+    if wait != Wait::Backoff {
+        backoff.reset();
+    }
+    match wait {
+        Wait::Backoff => Pause::For(backoff.next()),
+        Wait::Refusal | Wait::HeldBack(_) => Pause::LoginAllowed,
+        Wait::Other => Pause::For(AFTER_ANSWER),
+    }
+}
+
+/// Takes the cache down when dropped: when the session stops, at shutdown or on a panic.
+struct DownWhenDropped(Arc<Cache>);
+
+impl Drop for DownWhenDropped {
+    fn drop(&mut self) {
+        self.0.down();
     }
 }
 
@@ -69,26 +85,41 @@ pub async fn run_until(
     cache: Arc<Cache>,
     shutdown: impl Future<Output = ()>,
 ) {
+    let _down = DownWhenDropped(cache.clone());
     tokio::pin!(shutdown);
-    let mut backoff = None;
+    let mut backoff = Backoff::default();
     loop {
         let ended = tokio::select! {
             ended = watch(&meshcentral, &cache) => ended,
-            _ = &mut shutdown => {
-                cache.down();
-                return;
-            }
+            _ = &mut shutdown => return,
         };
         cache.down();
-        let wait = wait_after(&ended, &mut backoff);
-        tracing::warn!(
-            error = format!("{:#}", ended.error),
-            retry_seconds = wait.as_secs(),
-            "the session that keeps the devices' live state ended: their live details are \
-             unavailable until it is open again"
-        );
+        let pause = pause_after(&ended, &mut backoff);
+        match pause {
+            Pause::For(wait) => tracing::warn!(
+                error = format!("{:#}", ended.error),
+                retry_seconds = wait.as_secs(),
+                "the session that keeps the devices' live state ended: their live details are \
+                 unavailable until it is open again"
+            ),
+            Pause::LoginAllowed => tracing::warn!(
+                error = format!("{:#}", ended.error),
+                "the session that keeps the devices' live state cannot sign in: their live \
+                 details are unavailable until it may sign in again and does"
+            ),
+        }
+        let waited = async {
+            match pause {
+                Pause::For(wait) => tokio::time::sleep(wait).await,
+                Pause::LoginAllowed => {
+                    // Never a busy loop, should the gate be open already.
+                    tokio::time::sleep(FIRST_BACKOFF).await;
+                    meshcentral.login_allowed().await;
+                }
+            }
+        };
         tokio::select! {
-            _ = tokio::time::sleep(wait) => {}
+            _ = waited => {}
             _ = &mut shutdown => return,
         }
     }
@@ -142,7 +173,7 @@ impl Watcher<'_> {
         loop {
             tokio::select! {
                 message = self.session.next() => match message {
-                    Ok(message) => self.take(&message),
+                    Ok(message) => take(self.cache, &mut self.ping_unanswered, &message),
                     Err(error) => return error,
                 },
                 _ = tokio::time::sleep_until(next_ping) => {
@@ -182,7 +213,8 @@ impl Watcher<'_> {
             })?;
         self.cache.states(states_of(&nodes).map_err(Error::Answer)?);
         // MeshCentral 1.3.2 does not answer `lastconnects` when its database fails: the states
-        // are then kept without since when the offline devices are.
+        // are then kept without since when the offline devices are, and a late answer is told
+        // apart from the next one by its id.
         match self.reply(json!({"action": "lastconnects"})).await? {
             Some(times) => self.cache.last_connections(&times),
             None => tracing::warn!(
@@ -193,36 +225,26 @@ impl Watcher<'_> {
         Ok(())
     }
 
-    /// Sends `command` and answers its reply, the next message with its `action`, taking the
-    /// events and pongs that come before it; none when it does not come within the session's
-    /// timeout.
-    async fn reply(&mut self, mut command: Value) -> Result<Option<Value>, Error> {
-        command["responseid"] = json!("hd-live");
-        let action = command["action"].as_str().unwrap_or_default().to_owned();
-        self.session.send(&command).await?;
-        let deadline = Instant::now() + self.session.timeout();
-        loop {
-            let Ok(message) = tokio::time::timeout_at(deadline, self.session.next()).await else {
-                return Ok(None);
-            };
-            let message = message?;
-            if message["action"]
-                .as_str()
-                .is_some_and(|got| got.eq_ignore_ascii_case(&action))
-            {
-                return Ok(Some(message));
-            }
-            self.take(&message);
-        }
+    /// Sends `command` and answers its reply, taking the events and pongs that come before it;
+    /// none when it does not come within the session's timeout.
+    async fn reply(&mut self, command: Value) -> Result<Option<Value>, Error> {
+        let Watcher {
+            session,
+            cache,
+            ping_unanswered,
+        } = self;
+        session
+            .request_taking(command, |message| take(cache, ping_unanswered, message))
+            .await
     }
+}
 
-    /// An event goes to the cache, a pong answers the ping; anything else is skipped.
-    fn take(&mut self, message: &Value) {
-        match message["action"].as_str() {
-            Some("event") => self.cache.event(&message["event"], now()),
-            Some("pong") => self.ping_unanswered = false,
-            _ => {}
-        }
+/// An event goes to the cache, a pong answers the ping; anything else is skipped.
+fn take(cache: &Cache, ping_unanswered: &mut bool, message: &Value) {
+    match message["action"].as_str() {
+        Some("event") => cache.event(&message["event"], now()),
+        Some("pong") => *ping_unanswered = false,
+        _ => {}
     }
 }
 
@@ -246,12 +268,16 @@ mod tests {
         Error::Connection(anyhow::anyhow!("connection refused"))
     }
 
-    fn waits(script: Vec<Ended>) -> Vec<u64> {
-        let mut backoff = None;
+    fn pauses(script: Vec<Ended>) -> Vec<Pause> {
+        let mut backoff = Backoff::default();
         script
             .iter()
-            .map(|e| wait_after(e, &mut backoff).as_secs())
+            .map(|e| pause_after(e, &mut backoff))
             .collect()
+    }
+
+    fn seconds(s: u64) -> Pause {
+        Pause::For(Duration::from_secs(s))
     }
 
     #[test]
@@ -259,11 +285,30 @@ mod tests {
         let mut script: Vec<Ended> = (0..10).map(|_| ended(false, unreachable())).collect();
         // Once up, a lost connection starts over.
         script.push(ended(true, unreachable()));
-        assert_eq!(waits(script), [1, 2, 4, 8, 16, 32, 64, 128, 256, 300, 1]);
+        assert_eq!(
+            pauses(script),
+            [1, 2, 4, 8, 16, 32, 64, 128, 256, 300, 1].map(seconds)
+        );
     }
 
     #[test]
-    fn a_refusal_or_an_unsupported_domain_waits_15_minutes() {
+    fn a_session_meshcentral_closes_opens_again_with_the_backoff() {
+        let closed = || Error::Closed {
+            cause: "expired".into(),
+            msg: String::new(),
+        };
+        assert_eq!(
+            pauses(vec![
+                ended(true, closed()),
+                ended(false, closed()),
+                ended(true, closed())
+            ]),
+            [1, 2, 1].map(seconds)
+        );
+    }
+
+    #[test]
+    fn after_a_refusal_it_waits_until_a_session_may_sign_in() {
         let script = vec![
             ended(false, unreachable()),
             ended(
@@ -274,27 +319,59 @@ mod tests {
                 },
             ),
             ended(false, Error::Unsupported(Unsupported::Paging { max: 1 })),
-            ended(false, Error::SecondFactorRequired),
+            ended(true, Error::SecondFactorRequired),
             ended(
-                true,
-                Error::Closed {
-                    cause: "noauth".into(),
-                    msg: String::new(),
+                false,
+                Error::HeldBack {
+                    until: Instant::now() + Duration::from_secs(60),
+                    refusal: Box::new(Error::SecondFactorRequired),
                 },
             ),
             ended(false, unreachable()),
         ];
-        assert_eq!(waits(script), [1, 900, 900, 900, 900, 1]);
+        assert_eq!(
+            pauses(script),
+            [
+                seconds(1),
+                Pause::LoginAllowed,
+                Pause::LoginAllowed,
+                Pause::LoginAllowed,
+                Pause::LoginAllowed,
+                seconds(1)
+            ]
+        );
     }
 
     #[test]
     fn an_answer_it_cannot_read_waits_5_minutes() {
         assert_eq!(
-            waits(vec![ended(
+            pauses(vec![ended(
                 false,
                 Error::Answer("nodes without a list".into())
             )]),
-            [300]
+            [seconds(300)]
         );
+    }
+
+    #[tokio::test]
+    async fn the_cache_goes_down_when_the_session_stops() {
+        let cache = Arc::new(Cache::new("https://remote.example.com/"));
+        cache.round(["node//x@y".to_owned()], []);
+        cache.states([("node//x".to_owned(), crate::details::DeviceState::default())].into());
+        cache.up();
+        assert!(cache.details("node//x@y").unwrap().is_some());
+        // Nothing answers there; the shutdown comes at once.
+        let meshcentral = MeshCentral::new(
+            "https://127.0.0.1:9/",
+            None,
+            crate::meshcentral::LoginToken {
+                user: "~t:nobody".into(),
+                password: "none".into(),
+            },
+            Duration::from_secs(1),
+        )
+        .unwrap();
+        run_until(meshcentral, cache.clone(), async {}).await;
+        assert!(cache.details("node//x@y").is_err());
     }
 }

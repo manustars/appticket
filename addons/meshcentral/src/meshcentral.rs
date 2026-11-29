@@ -100,6 +100,13 @@ pub enum Error {
     Connection(anyhow::Error),
     /// It answered something the add-on cannot read.
     Answer(String),
+    /// No session signs in until `until`, since MeshCentral answered `refusal`, a refused login,
+    /// a missing second factor or a domain the add-on does not work on, less than 15 minutes
+    /// before ([`LoginGate`]).
+    HeldBack {
+        until: tokio::time::Instant,
+        refusal: Box<Error>,
+    },
 }
 
 /// A domain setting the add-on does not work with.
@@ -220,6 +227,16 @@ impl std::fmt::Display for Error {
                 f,
                 "MeshCentral answered what the add-on cannot read: {what}"
             ),
+            Error::HeldBack { until, refusal } => {
+                let minutes = until
+                    .saturating_duration_since(tokio::time::Instant::now())
+                    .as_secs()
+                    .div_ceil(60);
+                write!(
+                    f,
+                    "{refusal} (the add-on signs in again in {minutes} minutes, no sooner)"
+                )
+            }
         }
     }
 }
@@ -347,6 +364,10 @@ pub struct Session {
     signed_in: bool,
     /// The account it is signed in as.
     pub account: Account,
+    /// Closed by a refusal MeshCentral answers once the session is open.
+    gate: LoginGate,
+    /// Commands sent, which number the ids of those sent without one.
+    sent: u64,
 }
 
 impl MeshCentral {
@@ -417,6 +438,12 @@ impl MeshCentral {
         opened
     }
 
+    /// Until a session may sign in: at once, or once the 15 minutes after a refusal end or
+    /// another session is let in ([`Error::HeldBack`]).
+    pub async fn login_allowed(&self) {
+        self.gate.open().await;
+    }
+
     async fn open(&self) -> Result<Session, Error> {
         let control = &self.control;
         let tcp = TcpStream::connect((self.host.as_str(), self.port))
@@ -457,6 +484,8 @@ impl MeshCentral {
             timeout: self.timeout,
             signed_in: false,
             account: Account::default(),
+            gate: self.gate.clone(),
+            sent: 0,
         };
         // `serverinfo` comes first, then `userinfo`, once signed in. `serverinfo` carries
         // `maxdeviceview` only when the domain pages the devices a session sees.
@@ -477,25 +506,58 @@ impl MeshCentral {
 }
 
 impl Session {
-    /// Sends `command`, an object with an `action`, and answers MeshCentral's reply, the next
-    /// message with the same `action` (ignoring case). The command gets a `responseid` when it
-    /// has none, since MeshCentral answers some refusals, such as a missing second factor, only
-    /// to commands that have one.
-    pub async fn request(&mut self, mut command: Value) -> Result<Value, Error> {
-        if command.get("responseid").is_none()
-            && let Some(object) = command.as_object_mut()
-        {
-            object.insert("responseid".into(), json!("hd"));
-        }
-        let action = command["action"]
-            .as_str()
-            .ok_or_else(|| Error::Answer("a command without an action".into()))?
-            .to_owned();
-        self.send(&command).await?;
+    /// Sends `command`, an object with an `action`, and answers MeshCentral's reply, skipping
+    /// whatever else comes before it, as [`Session::request_taking`] says.
+    pub async fn request(&mut self, command: Value) -> Result<Value, Error> {
+        let action = action_of(&command)?.to_owned();
         let timeout = self.timeout;
-        tokio::time::timeout(timeout, self.reply(&action))
-            .await
-            .unwrap_or_else(|_| Err(late(&action, timeout)))
+        self.request_taking(command, |_| {})
+            .await?
+            .ok_or_else(|| late(&action, timeout))
+    }
+
+    /// Sends `command`, an object with an `action`, and answers MeshCentral's reply, giving each
+    /// other message that comes before it to `other`, such as an event; none when the reply does
+    /// not come within the session's timeout. The command gets an id of its own when it has no
+    /// `responseid`, sent as `responseid` and as `tag`, since MeshCentral echoes one, the other,
+    /// both or neither, depending on the command, and answers some refusals, such as a missing
+    /// second factor, only to commands that have one ([`answers`]). A missing second factor
+    /// closes the gate for every session.
+    pub async fn request_taking(
+        &mut self,
+        mut command: Value,
+        mut other: impl FnMut(&Value),
+    ) -> Result<Option<Value>, Error> {
+        let action = action_of(&command)?.to_owned();
+        let id = match command["responseid"].as_str() {
+            Some(id) => id.to_owned(),
+            None => {
+                self.sent += 1;
+                format!("hd-{}", self.sent)
+            }
+        };
+        if let Some(object) = command.as_object_mut() {
+            object.insert("responseid".into(), json!(id));
+            object.entry("tag").or_insert_with(|| json!(id));
+        }
+        self.send(&command).await?;
+        let deadline = tokio::time::Instant::now() + self.timeout;
+        loop {
+            let Ok(message) = tokio::time::timeout_at(deadline, self.next()).await else {
+                return Ok(None);
+            };
+            let message = message?;
+            if !answers(&action, &id, &message) {
+                other(&message);
+                continue;
+            }
+            if message["result"].as_str() == Some(SECOND_FACTOR_REQUIRED) {
+                let refused = Error::SecondFactorRequired;
+                self.gate.refused(&refused);
+                return Err(refused);
+            }
+            return Ok(Some(message));
+        }
     }
 
     /// How long each step of the session may take.
@@ -506,9 +568,7 @@ impl Session {
     /// Sends `command`, an object with an `action`, without waiting for a reply: what comes back
     /// is read with [`Session::next`].
     pub async fn send(&mut self, command: &Value) -> Result<(), Error> {
-        let action = command["action"]
-            .as_str()
-            .ok_or_else(|| Error::Answer("a command without an action".into()))?;
+        let action = action_of(command)?;
         let sent = tokio::time::timeout(
             self.timeout,
             self.socket.send(Message::text(command.to_string())),
@@ -521,19 +581,13 @@ impl Session {
         }
     }
 
-    /// The next message whose `action` is `action`, ignoring case, skipping the others; a
-    /// `close` is the refusal of the login it says, or once signed in the reason the session
-    /// ends.
+    /// The next message whose `action` is `action`, ignoring case, skipping the others, as
+    /// `serverinfo` and `userinfo` come when a session opens; a `close` is the refusal of the
+    /// login it says.
     async fn reply(&mut self, action: &str) -> Result<Value, Error> {
         loop {
             let value = self.next().await?;
-            if value["action"]
-                .as_str()
-                .is_some_and(|got| got.eq_ignore_ascii_case(action))
-            {
-                if value["result"].as_str() == Some(SECOND_FACTOR_REQUIRED) {
-                    return Err(Error::SecondFactorRequired);
-                }
+            if answers(action, "", &value) {
                 return Ok(value);
             }
         }
@@ -656,6 +710,28 @@ pub fn system_info_of(node: &str, reply: Value) -> Result<Option<Value>, Error> 
         return Ok(None);
     }
     Ok(Some(reply))
+}
+
+/// The `action` of a command.
+fn action_of(command: &Value) -> Result<&str, Error> {
+    command["action"]
+        .as_str()
+        .ok_or_else(|| Error::Answer("a command without an action".into()))
+}
+
+/// Whether `message` is the reply to a command with `action` and the id `id`: it has the same
+/// action, ignoring case, and carries the id as `responseid` or `tag`, or neither, as some
+/// replies of MeshCentral do, such as `lastconnect` and `pong`. A reply to an earlier command
+/// with the same action, which came late, carries another id.
+pub fn answers(action: &str, id: &str, message: &Value) -> bool {
+    let same_action = message["action"]
+        .as_str()
+        .is_some_and(|got| got.eq_ignore_ascii_case(action));
+    let ids: Vec<&str> = ["responseid", "tag"]
+        .iter()
+        .filter_map(|key| message[*key].as_str())
+        .collect();
+    same_action && (ids.is_empty() || ids.contains(&id))
 }
 
 fn lost(e: tungstenite::Error) -> Error {
@@ -852,6 +928,36 @@ mod tests {
         assert!(matches!(
             system_info_of(node, other).unwrap_err(),
             Error::Answer(_)
+        ));
+    }
+
+    #[test]
+    fn a_reply_is_told_by_its_action_and_the_id_it_echoes() {
+        // `nodes` echoes `responseid` and `tag`, `meshes` and `lastconnects` only `tag`.
+        let ours = [
+            json!({"action": "nodes", "responseid": "hd-2", "tag": "hd-2", "nodes": {}}),
+            json!({"action": "lastconnects", "tag": "hd-2", "lastconnects": {}}),
+            json!({"action": "LastConnects", "tag": "hd-2", "lastconnects": {}}),
+            // `lastconnect` and `pong` echo neither.
+            json!({"action": "lastconnects", "lastconnects": {}}),
+        ];
+        for reply in ours {
+            let action = reply["action"].as_str().unwrap().to_lowercase();
+            assert!(answers(&action, "hd-2", &reply), "{reply}");
+        }
+        // A late reply to an earlier command, an event, another action.
+        for other in [
+            json!({"action": "lastconnects", "tag": "hd-1", "lastconnects": {}}),
+            json!({"action": "nodes", "responseid": "hd-1", "tag": "hd-1", "nodes": {}}),
+            json!({"action": "event", "event": {"action": "nodeconnect"}}),
+            json!({"action": "meshes", "tag": "hd-2", "meshes": []}),
+        ] {
+            assert!(!answers("lastconnects", "hd-2", &other), "{other}");
+        }
+        assert!(!answers(
+            "nodes",
+            "hd-2",
+            &json!({"action": "nodes", "responseid": "hd-1", "tag": "hd-1"})
         ));
     }
 

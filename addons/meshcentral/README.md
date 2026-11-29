@@ -82,7 +82,7 @@ tells a connection that no longer answers.
 | What | Shows |
 |---|---|
 | State | *ok* when the device is online, *warning* when it is offline; never *problem*: MeshCentral is not monitoring. A local device, which MeshCentral never connects to, is always a warning. |
-| Online since / Offline since | When its agent (or Intel AMT) connected, or since when it is offline, as `2026-11-27 17:45:16 UTC`; left out when MeshCentral does not say, as for a local device. |
+| Online since / Offline since | When its agent (or Intel AMT) connected, or since when it is offline, as `2026-11-27 17:45:16 UTC`. When MeshCentral gives no time, as for a local device, *Connection* says *Online* or *Offline* alone. |
 | Address of the last connection | The address its agent last connected from, as MeshCentral saw it (`ip`), without the port. |
 | OS | What its agent says of its OS (`osdesc`), such as *Debian GNU/Linux 12 (bookworm)*. |
 | Agent version | Its agent's version, when the agent gives one other than 0 (MeshCentral shows none then either). |
@@ -108,9 +108,11 @@ first round. A reference the add-on does not know, one the latest round did not 
 with another, which the rounds leave as it is, keeps its live details.
 
 When the session ends, the add-on opens it again after 1 second, then twice as long each time, up
-to 5 minutes, and after 15 minutes when MeshCentral refuses the login or the domain is one it does
-not work on. The rounds and the session wait out a refusal together: after one, neither signs in
-again for 15 minutes.
+to 5 minutes, when MeshCentral cannot be reached or closes the session, and after 5 minutes when
+it answers what the add-on cannot read. The rounds and the session wait out a refusal together:
+once MeshCentral refuses the login, wants a second factor, or the domain is one the add-on does
+not work on, neither signs in again for 15 minutes, and the session opens again as soon as a
+round is let in.
 
 ## Asset kinds
 
@@ -164,9 +166,10 @@ waits before trying again:
   `notools` for an account with the server right *No Tools*; `expired` for an expired web
   session, which the add-on does not use; or *Two-factor authentication required*, see below):
   the error in the log says what to fix, and the add-on tries again after 15 minutes, never
-  sooner.
-- **MeshCentral cannot be reached** (no connection, a failed TLS handshake, no answer in time):
-  it tries again after 1 second, then twice as long each time, up to 5 minutes.
+  sooner, whether the round or the session of live details met the refusal.
+- **MeshCentral cannot be reached** (no connection, a failed TLS handshake, no answer in time),
+  or closes a session it had let in: it tries again after 1 second, then twice as long each time,
+  up to 5 minutes.
 - Anything else, such as an answer it cannot read: the next round comes after the interval.
 
 Each wait, the interval included, counts from the end of a round. A stop signal (Ctrl-C, or a

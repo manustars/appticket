@@ -1,16 +1,21 @@
 //! When the add-on runs its rounds. After a round that ends well, or fails on something other
-//! than MeshCentral, the next comes after the interval. When MeshCentral cannot be reached, the
-//! add-on tries again after 1 second, then twice as long each time, up to 5 minutes. When it
-//! refuses the login, or the domain is one the add-on does not work on, the add-on tries again
-//! only after 15 minutes: MeshCentral blocks a whole address range after 10 failed logins in 10
-//! minutes (`docs/research/meshcentral.md`, section 1), which would lock out every client at the
-//! add-on's address. Each round opens its own session, which is where an unsupported domain is
-//! told apart, so no round of any kind runs against one.
+//! than MeshCentral, the next comes after the interval. When MeshCentral cannot be reached, or
+//! closes a session it had let in, the add-on tries again after 1 second, then twice as long each
+//! time, up to 5 minutes. When it refuses the login, lets the account in without the second
+//! factor the domain requires, or the domain is one the add-on does not work on, the add-on tries
+//! again only after 15 minutes: MeshCentral blocks a whole address range after 10 failed logins
+//! in 10 minutes (`docs/research/meshcentral.md`, section 1), which would lock out every client
+//! at the add-on's address. That wait is one for the rounds and the persistent session together
+//! ([`crate::gate`]): a round held back by a refusal the session met waits until it ends. Each
+//! round opens its own session, which is where an unsupported domain is told apart, so no round
+//! of any kind runs against one. [`Wait::after`] tells these waits apart for the rounds and the
+//! persistent session alike.
 
 use std::future::Future;
 use std::time::Duration;
 
 use futures_util::FutureExt;
+use tokio::time::Instant;
 
 use crate::meshcentral::Error;
 use crate::sync::Round;
@@ -21,6 +26,52 @@ pub const AFTER_REFUSAL: Duration = Duration::from_secs(15 * 60);
 pub const FIRST_BACKOFF: Duration = Duration::from_secs(1);
 /// The longest wait after MeshCentral could not be reached.
 pub const LONGEST_BACKOFF: Duration = Duration::from_secs(5 * 60);
+
+/// What a failure calls for before MeshCentral is tried again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Wait {
+    /// MeshCentral cannot be reached, or closed a session it had let in: the backoff.
+    Backoff,
+    /// It refused the login, wants a second factor, or the domain is unsupported: 15 minutes.
+    Refusal,
+    /// An earlier refusal holds every session back until then.
+    HeldBack(Instant),
+    /// It answered what the add-on cannot read, or the failure is not MeshCentral's.
+    Other,
+}
+
+impl Wait {
+    /// What `error`, of a round or of the persistent session, calls for.
+    pub(crate) fn after(error: Option<&Error>) -> Wait {
+        match error {
+            Some(Error::Connection(_) | Error::Closed { .. }) => Wait::Backoff,
+            Some(Error::Refused { .. } | Error::SecondFactorRequired | Error::Unsupported(_)) => {
+                Wait::Refusal
+            }
+            Some(Error::HeldBack { until, .. }) => Wait::HeldBack(*until),
+            Some(Error::Answer(_)) | None => Wait::Other,
+        }
+    }
+}
+
+/// The waits after MeshCentral could not be reached, one after the other: 1 second, then twice
+/// as long each time, up to 5 minutes, until [`Backoff::reset`].
+#[derive(Debug, Default)]
+pub(crate) struct Backoff(Option<Duration>);
+
+impl Backoff {
+    pub(crate) fn next(&mut self) -> Duration {
+        let wait = self
+            .0
+            .map_or(FIRST_BACKOFF, |last| (last * 2).min(LONGEST_BACKOFF));
+        self.0 = Some(wait);
+        wait
+    }
+
+    pub(crate) fn reset(&mut self) {
+        self.0 = None;
+    }
+}
 
 /// Runs the rounds as [`run`] does until `shutdown` comes: a round in progress finishes, and the
 /// shutdown ends only the waits between rounds, the interval, the backoff and the wait after a
@@ -53,60 +104,68 @@ where
     SF: Future<Output = bool>,
 {
     let refusal_minutes = AFTER_REFUSAL.as_secs() / 60;
-    let mut backoff: Option<Duration> = None;
+    let mut backoff = Backoff::default();
     loop {
         let ended = round().await;
         let wait = match &ended {
             Ok(round) => {
-                backoff = None;
+                backoff.reset();
                 tracing::info!(?round, "round done");
                 interval
             }
-            Err(e) => match e.downcast_ref::<Error>() {
-                Some(Error::Connection(_)) => {
-                    let wait =
-                        backoff.map_or(FIRST_BACKOFF, |last| (last * 2).min(LONGEST_BACKOFF));
-                    backoff = Some(wait);
-                    tracing::error!(
-                        error = format!("{e:#}"),
-                        retry_seconds = wait.as_secs(),
-                        "MeshCentral cannot be reached; the name list, the assets and the \
-                         conflicts stay as they were"
-                    );
-                    wait
+            Err(e) => {
+                let error = e.downcast_ref::<Error>();
+                let wait = Wait::after(error);
+                if wait != Wait::Backoff {
+                    backoff.reset();
                 }
-                Some(Error::Unsupported(_)) => {
-                    backoff = None;
-                    tracing::error!(
-                        error = format!("{e:#}"),
-                        "the MeshCentral domain is unsupported: no round runs until it changes; \
-                         the add-on looks again in {refusal_minutes} minutes"
-                    );
-                    AFTER_REFUSAL
+                match wait {
+                    Wait::Backoff => {
+                        let wait = backoff.next();
+                        tracing::error!(
+                            error = format!("{e:#}"),
+                            retry_seconds = wait.as_secs(),
+                            "MeshCentral cannot be reached; the name list, the assets and the \
+                             conflicts stay as they were"
+                        );
+                        wait
+                    }
+                    Wait::Refusal if matches!(error, Some(Error::Unsupported(_))) => {
+                        tracing::error!(
+                            error = format!("{e:#}"),
+                            "the MeshCentral domain is unsupported: no round runs until it \
+                             changes; the add-on looks again in {refusal_minutes} minutes"
+                        );
+                        AFTER_REFUSAL
+                    }
+                    Wait::Refusal => {
+                        tracing::error!(
+                            error = format!("{e:#}"),
+                            "MeshCentral refused the add-on: fix what the error says; it tries \
+                             again in {refusal_minutes} minutes, no sooner, since MeshCentral \
+                             blocks an address after too many failed logins"
+                        );
+                        AFTER_REFUSAL
+                    }
+                    Wait::HeldBack(until) => {
+                        let wait = until.saturating_duration_since(Instant::now());
+                        tracing::error!(
+                            error = format!("{e:#}"),
+                            retry_seconds = wait.as_secs(),
+                            "MeshCentral refused the add-on a short while ago: no round runs \
+                             until the add-on may sign in again"
+                        );
+                        wait
+                    }
+                    Wait::Other => {
+                        tracing::error!(
+                            error = format!("{e:#}"),
+                            "round stopped before retiring any asset"
+                        );
+                        interval
+                    }
                 }
-                // Every other answer of MeshCentral that ends the session, refusals it may add
-                // in later versions included, waits as long as a refused login.
-                Some(
-                    Error::Refused { .. } | Error::SecondFactorRequired | Error::Closed { .. },
-                ) => {
-                    backoff = None;
-                    tracing::error!(
-                        error = format!("{e:#}"),
-                        "MeshCentral refused the add-on: fix what the error says; it tries again \
-                         in {refusal_minutes} minutes, no sooner, since MeshCentral blocks an \
-                         address after too many failed logins"
-                    );
-                    AFTER_REFUSAL
-                }
-                Some(Error::Answer(_)) | None => {
-                    backoff = None;
-                    tracing::error!(
-                        error = format!("{e:#}"),
-                        "round stopped before retiring any asset"
-                    );
-                    interval
-                }
-            },
+            }
         };
         if !sleep(wait).await {
             return;
@@ -134,6 +193,8 @@ mod tests {
         SecondFactor,
         Unsupported,
         Closed,
+        /// Held back by a refusal, for another 10 minutes.
+        HeldBack,
         Unreachable,
         Unreadable,
     }
@@ -150,6 +211,13 @@ mod tests {
             Ends::Closed => Error::Closed {
                 cause: "noauth".into(),
                 msg: String::new(),
+            },
+            Ends::HeldBack => Error::HeldBack {
+                until: tokio::time::Instant::now() + Duration::from_secs(600),
+                refusal: Box::new(Error::Refused {
+                    cause: "noauth".into(),
+                    msg: String::new(),
+                }),
             },
             Ends::Unreachable => Error::Connection(anyhow::anyhow!("connection refused")),
             Ends::Unreadable => Error::Answer("meshes without a list".into()),
@@ -192,12 +260,21 @@ mod tests {
             Ends::Refused("expired"),
             Ends::Refused("a cause of a later version"),
             Ends::SecondFactor,
-            Ends::Closed,
             Ends::Done,
         ];
+        assert_eq!(waits(&refusals).await, [900, 900, 900, 900, 900, 900, 300]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_round_held_back_by_an_earlier_refusal_waits_only_until_it_ends() {
+        assert_eq!(waits(&[Ends::HeldBack, Ends::Done]).await, [600, 300]);
+    }
+
+    #[tokio::test]
+    async fn a_session_meshcentral_closed_is_tried_again_with_the_backoff() {
         assert_eq!(
-            waits(&refusals).await,
-            [900, 900, 900, 900, 900, 900, 900, 300]
+            waits(&[Ends::Closed, Ends::Closed, Ends::Done]).await,
+            [1, 2, 300]
         );
     }
 

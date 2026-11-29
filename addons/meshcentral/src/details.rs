@@ -15,6 +15,8 @@ use hd_addon_sdk::{DetailState, Field, Link, LiveDetails, Verifier};
 use serde_json::Value;
 use tokio::sync::Notify;
 
+use crate::meshcentral::group_type;
+
 /// What the add-on knows of a device now, as the cache keeps it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DeviceState {
@@ -31,10 +33,6 @@ pub struct DeviceState {
     /// Its agent's version, when the agent gives one.
     pub agent_version: Option<String>,
 }
-
-/// MeshCentral's group type of devices managed through a MeshAgent (`mtype`); a local device has
-/// `3`, and an agent of its own with the type of its OS but no version.
-const AGENT_DEVICES: u64 = 2;
 
 impl DeviceState {
     /// The state of a device as `nodes` lists it: its record, and the live state MeshCentral
@@ -64,7 +62,9 @@ impl DeviceState {
         };
         let version = &node["agent"]["ver"];
         self.with_agent = match node["mtype"].as_u64() {
-            Some(mtype) => mtype == AGENT_DEVICES,
+            // A local device has an agent of its own too, with the type of its OS but no
+            // version.
+            Some(mtype) => mtype == group_type::AGENTS,
             None => !version.is_null(),
         };
         self.address = text(&node["ip"]);
@@ -116,18 +116,17 @@ pub fn utc(ms: i64) -> String {
 
 /// The live details of the device `node` in `state`, with the links on `public_url`. The state is
 /// ok when the device is online and warning when it is offline, never problem: MeshCentral is not
-/// monitoring. The values are since when it is online or offline, when MeshCentral says, the
-/// address of its agent's last connection, its OS and its agent's version, each when known.
+/// monitoring. The values are since when it is online or offline, or only whether it is when
+/// MeshCentral gives no time, as for a local device; then the address of its agent's last
+/// connection, its OS and its agent's version, each when known.
 pub fn describe(public_url: &str, node: &str, state: &DeviceState) -> LiveDetails {
-    let mut fields = vec![];
-    if let Some(since) = state.since {
-        let label = if state.online {
-            label("Online since", "Online da")
-        } else {
-            label("Offline since", "Offline da")
-        };
-        fields.push(Field::new(label, utc(since)));
-    }
+    let mut fields = vec![match (state.since, state.online) {
+        (Some(since), true) => Field::new(label("Online since", "Online da"), utc(since)),
+        (Some(since), false) => Field::new(label("Offline since", "Offline da"), utc(since)),
+        // Italian says online and offline too.
+        (None, true) => Field::new(label("Connection", "Connessione"), "Online"),
+        (None, false) => Field::new(label("Connection", "Connessione"), "Offline"),
+    }];
     if let Some(address) = &state.address {
         fields.push(Field::new(
             label(
@@ -549,6 +548,7 @@ mod tests {
             (
                 DetailState::Warning,
                 vec![
+                    field("Connection", "Connessione", "Offline"),
                     field(
                         "Address of the last connection",
                         "Indirizzo dell'ultima connessione",
@@ -567,18 +567,28 @@ mod tests {
     }
 
     #[test]
-    fn a_local_device_is_a_warning_with_only_a_link_to_open_it() {
+    fn a_local_device_is_a_warning_offline_with_only_a_link_to_open_it() {
         let state = states_of(&nodes()).unwrap()["node//local"].clone();
         assert_eq!(
             seen(&describe(PUBLIC, NODE, &state)),
             (
                 DetailState::Warning,
-                vec![],
+                vec![field("Connection", "Connessione", "Offline")],
                 vec![(
                     "Open in MeshCentral".to_owned(),
                     format!("{PUBLIC}?gotonode={HEX}&viewmode=10")
                 )],
             )
+        );
+    }
+
+    #[test]
+    fn a_device_online_without_a_time_says_so() {
+        let mut state = states_of(&nodes()).unwrap()[NODE].clone();
+        state.since = None;
+        assert_eq!(
+            seen(&describe(PUBLIC, NODE, &state)).1[0],
+            field("Connection", "Connessione", "Online")
         );
     }
 
@@ -793,8 +803,8 @@ mod tests {
         cache.states(states_of(&nodes()).unwrap());
         cache.up();
         assert_eq!(
-            details(&cache, "node//offline").1[0].0,
-            "Address of the last connection"
+            details(&cache, "node//offline").1[0],
+            field("Connection", "Connessione", "Offline")
         );
     }
 }
