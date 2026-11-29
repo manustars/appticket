@@ -631,6 +631,11 @@ impl TestMeshCentral {
         }
     }
 
+    /// The add-on's account as MeshCentral's commands name it, `user//<account>`.
+    fn user_id(&self) -> String {
+        format!("user//{}", self.account)
+    }
+
     /// `name` with the test's prefix.
     pub fn name(&self, name: &str) -> String {
         format!("{} {name}", self.prefix)
@@ -672,10 +677,10 @@ impl TestMeshCentral {
     /// answers its id.
     pub async fn group_with_rights(&mut self, name: &str, kind: u64, rights: u64) -> String {
         let id = self.hidden_group(name, kind).await;
+        let user = self.user_id();
         let linked = command(
             &mut self.admin,
-            json!({"action": "addmeshuser", "meshid": id,
-                   "userids": [format!("user//{}", self.account)],
+            json!({"action": "addmeshuser", "meshid": id, "userids": [user],
                    "meshadmin": rights}),
         )
         .await;
@@ -694,10 +699,10 @@ impl TestMeshCentral {
     /// Links the add-on's account to the seeded group with `rights`, or gives its link those
     /// rights.
     pub async fn seeded_group_rights(&mut self, rights: u64) {
+        let user = self.user_id();
         let linked = command(
             &mut self.admin,
-            json!({"action": "addmeshuser", "meshid": SEEDED_GROUP_ID,
-                   "userids": [format!("user//{}", self.account)],
+            json!({"action": "addmeshuser", "meshid": SEEDED_GROUP_ID, "userids": [user],
                    "meshadmin": rights}),
         )
         .await;
@@ -710,10 +715,10 @@ impl TestMeshCentral {
 
     /// Gives the add-on's account the MeshCentral server rights (`siteadmin`) `rights`.
     pub async fn give_server_rights(&mut self, rights: u64) {
+        let user = self.user_id();
         let edited = command(
             &mut self.admin,
-            json!({"action": "edituser", "id": format!("user//{}", self.account),
-                   "siteadmin": rights}),
+            json!({"action": "edituser", "id": user, "siteadmin": rights}),
         )
         .await;
         assert_eq!(edited["result"], "ok", "{edited}");
@@ -780,10 +785,10 @@ impl TestMeshCentral {
 
     /// Removes the add-on's account's link to the group `group`, which it no longer sees.
     pub async fn unlink(&mut self, group: &str) {
+        let user = self.user_id();
         command(
             &mut self.admin,
-            json!({"action": "removemeshuser", "meshid": group,
-                   "userid": format!("user//{}", self.account)}),
+            json!({"action": "removemeshuser", "meshid": group, "userid": user}),
         )
         .await;
     }
@@ -800,16 +805,13 @@ impl TestMeshCentral {
 
     /// Removes the test's groups, their devices with them, and its account.
     pub async fn clean_up(mut self) {
-        for group in std::mem::take(&mut self.groups) {
-            command(
-                &mut self.admin,
-                json!({"action": "deletemesh", "meshid": group}),
-            )
-            .await;
+        for group in self.groups.clone() {
+            self.delete_group(&group).await;
         }
+        let user = self.user_id();
         command(
             &mut self.admin,
-            json!({"action": "deleteuser", "userid": format!("user//{}", self.account)}),
+            json!({"action": "deleteuser", "userid": user}),
         )
         .await;
         self.admin.close().await;

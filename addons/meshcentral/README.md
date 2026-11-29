@@ -42,15 +42,18 @@ it fails* below), the add-on runs a round:
    - a device group a customer has as an external reference that its account no longer sees,
      deleted or no longer linked to the account, which MeshCentral does not tell apart. While it
      is, none of that customer's assets is retired, though those the add-on sees are still
-     supplied: once the group's external reference is removed, the next round retires what left
-     MeshCentral (ADR 0011). The sentence says so, such as *The device group Lab, which
-     Brightfield has as an external reference, is no longer visible: it was deleted, or the add-on
-     lost access to it. Meanwhile no asset of Brightfield is retired; if it was deleted, remove its
-     external reference.* A device removed meanwhile from another group of the same customer is
-     retired only then too, and the assets the add-on keeps without seeing their devices have
-     their live details unavailable. A group renamed in MeshCentral goes the same way: the old name
-     is reported, the new one is not covered until agents pick it, and the add-on then supplies the
-     same assets under it, with the same references and holders;
+     supplied: once the group's external reference is removed, the next round retires the assets
+     of the devices that left the account's view (ADR 0011). The sentence says so, such as *The
+     device group Lab, which Brightfield has as an external reference, is no longer visible: it
+     was deleted, or the add-on lost access to it. Meanwhile no asset of Brightfield is retired;
+     if it was deleted, remove its external reference.* The asset of a device removed meanwhile
+     from another group of the same customer is retired only once that reference is removed, and
+     the assets the add-on keeps without seeing their devices have their live details
+     unavailable. A group renamed in MeshCentral goes the same way: the old name is reported, and
+     the new one is not covered until agents pick it. Agents pick the new name first, and the
+     add-on supplies the same assets under it, with the same references and holders; then they
+     remove the old reference, and the conflict goes with it. Removing the old reference first
+     retires the assets, and supplying them again does not give their holders back;
    - the devices of groups that share their name with another group, ignoring case. The one name
      it lists cannot tell those groups apart, so none of their devices is imported or updated, and
      their assets are left as they are, until the groups have different names: *The device nas-01
@@ -379,8 +382,8 @@ and agentless devices, named after a prefix of its own, and removes them; the te
 numbers link their account to the device group of the seeded devices with an agent
 (`dev/meshcentral/seed.jq`), which only `compose.yaml` adds, and leave it as it is. The tests of a
 covered group the add-on no longer sees remove their account's link to a group of their own, or
-delete it, never a seeded one. The wait for a
-device's system info is tested at chosen times, the seeded device first connected on 1 January 2026.
+delete it, never a seeded one. The wait for a device's system info is tested at chosen times, the
+seeded device first connected on 1 January 2026.
 The tests of the domains the add-on refuses use the domains `paged`, `keyed` and `twofactor` of the
 test MeshCentral. Only one test tries a wrong login token: MeshCentral blocks an address after ten
 failed logins in ten minutes. The waits after a refusal and the network backoff are tested without
