@@ -258,8 +258,9 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
   imported: the add-on reports it as a conflict, with a sentence that those who manage add-ons can
   act on, replacing its whole list of conflicts. A name that an external reference of an active
   customer covers and that the add-on no longer sees in its system, as when it lost access to it,
-  is a conflict too. What the add-on imported under that name stays as it is, neither updated nor
-  retired, until no external reference covers the name any more
+  is a conflict too. While it is, the add-on retires none of that customer's assets, and still
+  updates those it sees; once no external reference covers the name, what it imported under it is
+  retired like anything that left its system
   ([ADR 0011](adr/0011-an-add-on-leaves-alone-what-it-no-longer-sees.md)). The add-on's state,
   which only those who manage add-ons read, shows the latest list, also while the add-on is switched off, and the names of its
   latest name list that no external reference covers. A name an offboarded customer has is

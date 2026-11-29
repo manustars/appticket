@@ -17,6 +17,13 @@ too. The old name stops being visible and is reported, and the new name is uncov
 agent picks it. The add-on then supplies the same assets under it, with the same references,
 holders included.
 
+The add-on keeps no record of the name each asset came from, and a reference such as a
+MeshCentral device's names no group. So while any covered name of a customer is not visible, the
+add-on retires none of that customer's assets, but still supplies and updates the ones it sees. A
+device deleted from another group of the same customer meanwhile is retired only once the conflict
+is settled. That delay happens only while a conflict is on show, and it costs less than
+remembering each asset's name across restarts.
+
 The MeshCentral add-on is the first to follow this rule. The Zabbix add-on, written before it,
 still retires everything it no longer finds, and is brought in line separately.
 
