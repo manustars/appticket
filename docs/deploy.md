@@ -553,7 +553,6 @@ the Secret mounted as files (the `_FILE` variables): its webhook's secret is rea
 file (`webhook.secret_file`), so the Secret is mounted anyway, and the other three come from the
 same mount.
 
-
 ## The MeshCentral add-on
 
 The MeshCentral add-on brings the devices of MeshCentral's device groups into the catalog, with
@@ -586,9 +585,11 @@ kubectl -n helpdesk create secret generic hd-meshcentral-ca --from-file=ca.crt=r
 ```
 
 Then set the values and upgrade. `meshcentral.config` is the add-on's configuration file without
-the sections `[core]` and `[addon]`, which the chart writes from the other values; with
-`meshcentral.ca.existingSecret`, its `[meshcentral]` section names the certificate where the
-chart mounts it, and the chart refuses the one without the other:
+the sections `[core]` and `[addon]`, which the chart writes from the other values. The chart
+mounts the certificate of `meshcentral.ca.existingSecret` at `/etc/hd/meshcentral-ca/ca.crt` and
+names it in `HD_MESHCENTRAL_CA_FILE`, as it names the core's in `HD_DATABASE_CA_FILE` and
+`HD_MAIL_CA_FILE`: the configuration has no `ca_file` then, which the chart refuses beside the
+Secret:
 
 ```yaml
 meshcentral:
@@ -601,7 +602,6 @@ meshcentral:
     [meshcentral]
     url = "https://meshcentral.example.com/"
     public_url = "https://meshcentral.example.com/"
-    ca_file = "/run/secrets/hd-meshcentral-ca/ca.crt"
 
     [assets]
     default_kind = "Desktop"
@@ -613,6 +613,7 @@ without a MeshCentral that answers, and tries again with a backoff. With
 `networkPolicy.enabled`, the add-on's NetworkPolicy lets in the core alone, and lets the add-on
 reach the name service, the core and MeshCentral (`networkPolicy.meshcentral.serverTo` on
 `serverPorts`, any address on 443 by default, so a MeshCentral on another port needs it in
-`serverPorts`). It reaches the core at the core's pods only: `meshcentral.coreUrl` must then be
+`serverPorts`; for a MeshCentral inside the cluster, that is the port of its pods, which a
+NetworkPolicy sees, not its Service's). It reaches the core at the core's pods only: `meshcentral.coreUrl` must then be
 the core's Service, as it is when left empty, and the chart refuses another address. Like the
 Zabbix add-on, it reads its secrets from the Secret mounted as files (the `_FILE` variables).

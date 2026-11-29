@@ -16,10 +16,9 @@ url = "https://meshcentral.example.com/"
 # The same domain's address as agents' browsers reach it, for the links of a device's live
 # details.
 public_url = "https://meshcentral.example.com/"
-# For a MeshCentral whose HTTPS certificate is its own (as it is unless given another): its root
-# certificate (meshcentral-data/root-cert-public.crt on its server), the file that
-# HD_MESHCENTRAL_CA names in .env, which compose.yaml mounts here.
-# ca_file = "/run/secrets/meshcentral_ca"
+# No ca_file: for a MeshCentral whose HTTPS certificate is its own (as it is unless given
+# another), its root certificate is the file HD_MESHCENTRAL_CA names in .env, which compose.yaml
+# gives the add-on.
 
 [assets]
 # The asset kind of a device, from the help desk's list.

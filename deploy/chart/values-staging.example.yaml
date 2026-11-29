@@ -89,8 +89,7 @@ meshcentral:
   # Enable after registering the add-on and creating the Secret (docs/deploy.md).
   enabled: false
   secret:
-    # keys: token, event-secret, login-token-user, login-token-password
-    existingSecret: hd-meshcentral
+    existingSecret: hd-meshcentral         # keys: token, event-secret, login-token-user, login-token-password
   config: |
     [meshcentral]
     url = "https://meshcentral-staging.example.com/"          # your MeshCentral

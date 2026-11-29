@@ -180,7 +180,8 @@ alerts ([reverse-proxy.md](../deploy/compose/reverse-proxy.md#the-zabbix-add-ons
 MeshCentral add-on too, as
 [secrets/README.md](../deploy/compose/secrets/README.md#the-meshcentral-add-ons-secrets-and-configuration)
 says, with its settings in `meshcentral.toml` beside `compose.yaml` and, for a MeshCentral whose
-certificate is its own, MeshCentral's root certificate in the file `HD_MESHCENTRAL_CA` names, then
+certificate is its own, MeshCentral's root certificate in the file `HD_MESHCENTRAL_CA` names,
+which the add-on is given in `HD_MESHCENTRAL_CA_FILE`, then
 started with the profile `meshcentral`; only the core reaches it, inside the install, and the
 reverse proxy has nothing to pass on to it.
 

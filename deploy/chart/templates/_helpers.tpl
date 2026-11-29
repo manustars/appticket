@@ -48,6 +48,25 @@ app.kubernetes.io/component: {{ .component }}
 {{- printf "%s-meshcentral" (include "hd.fullname" .) | trunc 63 | trimSuffix "-" }}
 {{- end }}
 
+{{/*
+The core's URL as an add-on calls it (its core.url): pass (dict "root" . "addon" "zabbix"), the
+add-on's values being .Values.<addon>. Its coreUrl, else the core's Service in this release. With
+the NetworkPolicies, which let the add-on reach the core at its pods alone, so through its
+Service, the chart refuses any other address.
+*/}}
+{{- define "hd.addonCoreUrl" -}}
+{{- $root := .root }}
+{{- $coreUrl := (index $root.Values .addon).coreUrl }}
+{{- $coreName := include "hd.coreName" $root }}
+{{- if and $root.Values.networkPolicy.enabled $coreUrl }}
+{{- $service := printf `^https?://%s(\.%s(\.svc(\.cluster\.local)?)?)?(:[0-9]+)?(/.*)?$` (regexQuoteMeta $coreName) (regexQuoteMeta $root.Release.Namespace) }}
+{{- if not (regexMatch $service $coreUrl) }}
+{{- fail (printf "with networkPolicy.enabled, %s.coreUrl must be the core's Service, such as http://%s:%v (or leave it empty for that): the add-on's NetworkPolicy lets it reach the core's pods alone, not the core's Ingress or another address" .addon $coreName $root.Values.service.port) }}
+{{- end }}
+{{- end }}
+{{- $coreUrl | default (printf "http://%s:%v" $coreName $root.Values.service.port) }}
+{{- end }}
+
 {{- define "hd.dbName" -}}
 {{- printf "%s-db" (include "hd.fullname" .) | trunc 50 | trimSuffix "-" }}
 {{- end }}

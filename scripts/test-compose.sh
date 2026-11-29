@@ -8,8 +8,9 @@
 #      _FILE variable (POSTGRES_PASSWORD_FILE for PostgreSQL), none as a variable, even one set
 #      in .env, and an optional secret that .env does not name reaches no service; the
 #      certificates of private authorities that .env names reach the core as files named by
-#      HD_DATABASE_CA_FILE and HD_MAIL_CA_FILE, the database's the dumps too, and when .env names
-#      neither, no service is given either variable;
+#      HD_DATABASE_CA_FILE and HD_MAIL_CA_FILE, the database's the dumps too, and MeshCentral's
+#      the MeshCentral add-on as a file named by HD_MESHCENTRAL_CA_FILE, and when .env names
+#      none, no service is given any of these variables;
 #   2. with the profile db and no password in .env: `docker compose run --rm db-password`
 #      writes a password to secrets/db_password, a file the core and PostgreSQL can read, and
 #      the core starts on the bundled PostgreSQL, reached by its service name, with that file
@@ -442,15 +443,14 @@ zabbix_settings() {
 
 # Writes the MeshCentral add-on's meshcentral.toml beside compose.yaml from
 # meshcentral.example.toml, as secrets/README.md says, with a MeshCentral that does not exist, so
-# that no MeshCentral is needed, and its ca_file, which the example shows commented out, naming
-# the CA certificate that .env names.
+# that no MeshCentral is needed. It names no CA file, which compose.yaml gives the add-on in
+# HD_MESHCENTRAL_CA_FILE when .env names one.
 meshcentral_settings() {
   grep -qx 'url = "https://meshcentral.example.com/"' "$install/meshcentral.example.toml" \
     || fail "meshcentral.example.toml names no MeshCentral at https://meshcentral.example.com/"
-  grep -qx '# ca_file = "/run/secrets/meshcentral_ca"' "$install/meshcentral.example.toml" \
-    || fail "meshcentral.example.toml shows no ca_file at /run/secrets/meshcentral_ca"
+  ! grep -qE '^[[:space:]]*ca_file' "$install/meshcentral.example.toml" \
+    || fail "meshcentral.example.toml names a CA file, which HD_MESHCENTRAL_CA_FILE would also name"
   sed -e 's|^url = "https://meshcentral.example.com/"$|url = "https://meshcentral.invalid/"|' \
-    -e 's|^# ca_file = "/run/secrets/meshcentral_ca"$|ca_file = "/run/secrets/meshcentral_ca"|' \
     "$install/meshcentral.example.toml" > "$install/meshcentral.toml"
   chmod 644 "$install/meshcentral.toml"
 }
@@ -578,7 +578,9 @@ ok "every secret is given to its services as a file, through its _FILE variable"
 given core.yaml HD_DATABASE_CA_FILE /run/secrets/database_ca
 given core.yaml HD_MAIL_CA_FILE /run/secrets/mail_ca
 given dumps-schedule.yaml HD_DATABASE_CA_FILE /run/secrets/database_ca
-ok "the authorities' certificates that .env names are given to the core and the dumps as files"
+given meshcentral.yaml HD_MESHCENTRAL_CA_FILE /run/secrets/meshcentral_ca
+ok "the authorities' certificates that .env names are given to the core, the dumps and the" \
+  "MeshCentral add-on as files"
 for variable in $secret_variables; do
   if grep -qE "^      $variable:" "$work/config.yaml"; then
     fail "a service is given $variable as a variable"
@@ -594,7 +596,7 @@ if grep -E "^      (${optional_secrets// /|})_FILE:" "$work/config.yaml"; then
   fail "an optional secret that .env does not name is given"
 fi
 ok "an optional secret that .env does not name is given to no service"
-if grep -E "^      HD_(DATABASE|MAIL)_CA_FILE:" "$work/config.yaml"; then
+if grep -E "^      HD_(DATABASE|MAIL|MESHCENTRAL)_CA_FILE:" "$work/config.yaml"; then
   fail "an authority's certificate that .env does not name is given"
 fi
 ok "without an authority's certificate named in .env, no service is given one"
@@ -761,7 +763,7 @@ secret meshcentral_event_secret "$meshcentral_event_secret"
 secret meshcentral_login_token_user "$login_token_user"
 secret meshcentral_login_token_password "$login_token_password"
 # The add-on stops at startup on a CA file that holds no certificate: it starts only with this
-# one mounted where its ca_file names it.
+# one in the file .env names, which compose.yaml gives it in HD_MESHCENTRAL_CA_FILE.
 authority meshcentral-root "The test MeshCentral's root"
 secret meshcentral_ca "$(cat "$tls/meshcentral-root.pem")"
 meshcentral_settings

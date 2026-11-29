@@ -25,18 +25,17 @@ secret.
 | `meshcentral_event_secret` | The event secret `hd addon add meshcentral` printed. | With the profile `meshcentral`. |
 | `meshcentral_login_token_user` | The user (`~t:…`) of the login token of the MeshCentral add-on's account. | With the profile `meshcentral`. |
 | `meshcentral_login_token_password` | That login token's password. | With the profile `meshcentral`. |
-| `meshcentral_ca` | MeshCentral's own root certificate, in PEM. | For a MeshCentral whose HTTPS certificate is its own, with `HD_MESHCENTRAL_CA` in `.env` and `ca_file` in `meshcentral.toml`. |
+| `meshcentral_ca` | MeshCentral's own root certificate, in PEM. | For a MeshCentral whose HTTPS certificate is its own, with `HD_MESHCENTRAL_CA` in `.env`. |
 | `tls_certificate` | The certificate Caddy serves, followed by its chain, in PEM. | With the profile `https` and the certificate `files`, with `HD_SECRET_TLS_CERTIFICATE` in `.env` ([reverse-proxy.md](../reverse-proxy.md)). |
 | `tls_key` | Its private key, in PEM. | The same, with `HD_SECRET_TLS_KEY` in `.env`. |
 | `database_ca` | The certificate of the authority that issued the database's, in PEM. | For an existing database whose certificate comes from an authority of one's own, with `HD_DATABASE_CA` in `.env`. |
 | `mail_ca` | The certificate of the authority that issued the mail servers', in PEM. | For mail servers whose certificates come from an authority of one's own, with `HD_MAIL_CA` in `.env`. |
 
 The three certificates of authorities are not secrets, but are kept and mounted as the secrets are:
-the core is told of them in `HD_DATABASE_CA_FILE` and `HD_MAIL_CA_FILE`, and the dumps of the
+the core is told of them in `HD_DATABASE_CA_FILE` and `HD_MAIL_CA_FILE`, the dumps of the
 database's in `HD_DATABASE_CA_FILE`
-([A private authority](../../../docs/external-database.md#a-private-authority)); the MeshCentral
-add-on reads MeshCentral's at `/run/secrets/meshcentral_ca`, which `ca_file` in its
-`meshcentral.toml` names.
+([A private authority](../../../docs/external-database.md#a-private-authority)), and the
+MeshCentral add-on of MeshCentral's in `HD_MESHCENTRAL_CA_FILE`.
 
 A file holds the value alone; the surrounding whitespace, such as a final newline, is removed. The
 optional files are used only when `.env` names them (the `HD_SECRET_*` lines of `.env.example`,
@@ -146,7 +145,9 @@ Its settings are the file `meshcentral.toml` beside `compose.yaml`, which is not
 add-on reaches it and as agents' browsers do, and an asset kind, and make it readable by every
 user (`chmod 644 meshcentral.toml`). When MeshCentral's HTTPS certificate is its own, as it is
 unless given another, copy its root certificate (`meshcentral-data/root-cert-public.crt` on its
-server) to `secrets/meshcentral_ca`, name it in `.env`
-(`HD_MESHCENTRAL_CA=./secrets/meshcentral_ca`) and uncomment `ca_file` in `meshcentral.toml`.
+server) to `secrets/meshcentral_ca` and name it in `.env`
+(`HD_MESHCENTRAL_CA=./secrets/meshcentral_ca`), which gives it to the add-on in
+`HD_MESHCENTRAL_CA_FILE`; `meshcentral.toml` then has no `ca_file`, which the add-on refuses
+beside it.
 Then add `meshcentral` to `COMPOSE_PROFILES` in `.env` and start it; only the core reaches it, at
 `http://meshcentral:8092`, and no port of it is published on the host.
