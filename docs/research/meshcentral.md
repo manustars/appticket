@@ -10,8 +10,8 @@ The spike of issue #134 then ran `ghcr.io/ylianst/meshcentral:1.3.2-slim` (image
 `01f2d97`, which is tag `1.3.2`) under Podman 5.8.2. Claims it checked against that running server
 are marked **(run)**. The image's code differs from `f606944` in four files only
 (`agents/meshcore.js`, `meshcentral.js`, `views/default.handlebars`, `views/default3.handlebars`),
-and the one change in `meshcentral.js` keeps its line count, so the links still point at the code
-that ran. Section 8 holds the recipe that brings up the test MeshCentral; it was rerun from a clean
+and the one change in `meshcentral.js` keeps its line count. No **(run)** claim rests on the
+other three files, so the links behind those claims point at the code that ran. Section 8 holds the recipe that brings up the test MeshCentral; it was rerun from a clean
 state (no container, volume or network left) and passed.
 
 ## Answers in brief
@@ -85,8 +85,9 @@ Before it authenticates, the route checks two things:
   route closes with `nokey` ([webserver.js#L7656][ws-control]). This is a shared "3FA" URL
   secret, not a credential. **(run)** With `loginKey` set:
   - control.ashx without the key answers `{"action":"close","cause":"noauth","msg":"nokey"}` and
-    closes, before any authentication. That refusal does not count as a failed login (the branch
-    never calls `setbadLogin`). With `?key=<key>` the same login succeeds.
+    closes, before any authentication. With `?key=<key>` the same login succeeds. The refusal
+    does not count as a failed login, since the branch never calls `setbadLogin` **(source
+    only)**.
   - `serverinfo` says nothing about the key: its keys are the same as on a domain without one.
   - Web pages answer `404` without the key; `health.ashx` answers `ok` either way
     ([webserver.js#L7645][ws-health]).
@@ -163,8 +164,8 @@ header: the URL form puts the secret into proxy and access logs.
     answered `nodes` 80 seconds later;
   - has its expiry checked only when it connects: a new connection with the revoked or the
     expired token got `{"action":"close","cause":"noauth","msg":"noauth-2d"}`, the same refusal
-    as a wrong password, and counted as a failed login (`setbadLogin`,
-    [webserver.js#L9655-L9656][ws-wsauth-header]).
+    as a wrong password. That branch also counts a failed login (`setbadLogin`,
+    [webserver.js#L9655-L9656][ws-wsauth-header]) **(source only)**.
   Least privilege must come from the account, not from the token, and cutting a running add-on off
   takes revoking the token *and* closing its session, for example by restarting the add-on.
   Whether locking the account closes an open session was not checked.
@@ -554,8 +555,9 @@ key of its `links` (group ids, device ids, user groups), plus `*` for full admin
        ([meshuser.js#L7020][mu-getsysinfo], [#L7143][mu-lastconnect]): a system-info record of
        only `_id` and `hardware` was served, also inside `getDeviceDetails`.
      - The last-connection record needs `type: "lastconnect"` and `domain` to appear in
-       `lastconnects` and `getDeviceDetails` ([db.js#L3149][db-filtered]); without them only
-       `lastconnect` found it.
+       `lastconnects` and `getDeviceDetails`, which query on both ([db.js#L3149][db-filtered])
+       **(source only)**. A record of only `_id`, `time` and `addr` was still served by
+       `lastconnect` **(run)**.
      - `mtype`, `agent`, `osdesc` and the names are not needed by the server; they are what makes
        the device look like an agent device to the add-on.
    - That gives a deterministic serial for the link-proposal acceptance test, and an "agent"
@@ -852,9 +854,9 @@ echo "MeshCentral is ready on https://127.0.0.1:$PORT/ (secrets in $DIR/secrets.
   expiry and revocation are checked only at connect. Least privilege rests on the account. The
   README should say to revoke the token *and* restart the add-on to cut access at once.
 - **Wrong credentials can block the add-on's whole IP range** after 10 failures in 10 minutes. A
-  revoked or expired token is refused like a wrong password (`noauth-2d`) and counts the same
-  **(run)**. The reconnect backoff must treat `noauth` as permanent until the configuration
-  changes.
+  revoked or expired token is refused like a wrong password (`noauth-2d`) **(run)**, and counts
+  the same **(source only)**. The reconnect backoff must treat `noauth` as permanent until the
+  configuration changes.
 - **Serial coverage.** The issue's "`chassis_serial`, else `bios_serial`" misses macOS
   (`board_serial` only) and Windows before 1.1.57, and Linux has no `chassis_serial` in
   `identifiers`. Placeholder serials pass through and would produce false link proposals by
@@ -875,7 +877,7 @@ echo "MeshCentral is ready on https://127.0.0.1:$PORT/ (secrets in $DIR/secrets.
   would put a shared secret into the links agents see. Support it only in the WebSocket URL, or
   refuse such domains. `serverinfo` does not show it; a connection without the key is refused
   with `cause: "noauth"`, `msg: "nokey"` before authentication, which tells it apart from wrong
-  credentials and does not count as a failed login **(run)**.
+  credentials **(run)**, and does not count as a failed login **(source only)**.
 - **`force2factor`** domains (1.3.2) need a second factor set up once on the add-on's account.
 - **TLS.** MeshCentral usually runs with a self-signed certificate, which meshctrl simply does not
   verify. Offer a CA file or a pinned certificate hash (`serverinfo.tlshash` is SHA-384).
