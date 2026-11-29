@@ -1,0 +1,31 @@
+# The MeshCentral add-on's configuration in the Compose install, with the profile meshcentral:
+# copy this file to meshcentral.toml beside compose.yaml, set what is marked, and make it readable
+# by every user (chmod 644 meshcentral.toml), since the add-on reads it as a user of its own.
+# Every setting, the rules for asset kinds included, is in addons/meshcentral/README.md
+# ("Configuration"). Its secrets, the login token of its MeshCentral account among them, are not
+# here but in secrets/ (secrets/README.md).
+
+[core]
+# The core, as the add-on reaches it inside the install.
+url = "http://core:8080"
+
+[meshcentral]
+# The address of MeshCentral's domain, https:// only: https://<server>/ for the default domain,
+# or https://<server>/<domain>/.
+url = "https://meshcentral.example.com/"
+# The same domain's address as agents' browsers reach it, for the links of a device's live
+# details.
+public_url = "https://meshcentral.example.com/"
+# For a MeshCentral whose HTTPS certificate is its own (as it is unless given another): its root
+# certificate (meshcentral-data/root-cert-public.crt on its server), the file that
+# HD_MESHCENTRAL_CA names in .env, which compose.yaml mounts here.
+# ca_file = "/run/secrets/meshcentral_ca"
+
+[assets]
+# The asset kind of a device, from the help desk's list.
+default_kind = "Desktop"
+
+[addon]
+# Every address of the container: the core reaches it at http://meshcentral:8092, the URL it is
+# registered with.
+listen = "0.0.0.0:8092"

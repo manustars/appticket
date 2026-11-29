@@ -289,6 +289,74 @@ zabbix:
   affinity: {}
 
 # ---------------------------------------------------------------------------------------------
+# The MeshCentral add-on (optional): MeshCentral's devices as assets, with their live details and
+# the links to reach them remotely (addons/meshcentral/README.md). Register it on the core first
+# (`hd addon add meshcentral …`, see docs/deploy.md), put the printed token and event secret in a
+# Secret with the login token of the add-on's own MeshCentral account, write its configuration
+# below, then enable it. It takes a login token only, never MeshCentral's server login key.
+# ---------------------------------------------------------------------------------------------
+meshcentral:
+  enabled: false
+  image:
+    repository: ghcr.io/manustars/hd-meshcentral
+    tag: ""
+    pullPolicy: IfNotPresent
+
+  # A Secret with the add-on's credentials, mounted as files (the _FILE variables), as the Zabbix
+  # add-on's are.
+  secret:
+    existingSecret: ""
+    # The token and the event secret `hd addon add` printed.
+    tokenKey: token
+    eventSecretKey: event-secret
+    # The login token of the add-on's MeshCentral account: its user (~t:…) and its password.
+    loginTokenUserKey: login-token-user
+    loginTokenPasswordKey: login-token-password
+
+  # A Secret with MeshCentral's own root certificate, in PEM (meshcentral-data/root-cert-public.crt
+  # on its server), for a MeshCentral whose HTTPS certificate is its own rather than from a public
+  # authority. The chart mounts it at /run/secrets/hd-meshcentral-ca/ca.crt, which
+  # meshcentral.ca_file in the configuration below must then name; the chart refuses one without
+  # the other.
+  ca:
+    existingSecret: ""
+    secretKey: ca.crt
+
+  # The configuration file (meshcentral.toml) without the sections [core] and [addon], which the
+  # chart writes from the values below: [meshcentral] with url and public_url, [assets] with
+  # default_kind, and optionally [sync] and the kinds' rules (addons/meshcentral/README.md,
+  # "Configuration"). Required when enabled. Such as:
+  #   config: |
+  #     [meshcentral]
+  #     url = "https://meshcentral.example.com/"
+  #     public_url = "https://meshcentral.example.com/"
+  #
+  #     [assets]
+  #     default_kind = "Desktop"
+  config: ""
+
+  # The core's URL as the add-on calls it (core.url). Empty: the core's Service in this release.
+  # With networkPolicy.enabled it must be that Service (http://<release>-core, with the namespace
+  # and port or not), which the add-on's NetworkPolicy lets it reach; the chart refuses another.
+  coreUrl: ""
+
+  # HD_MESHCENTRAL_LOG
+  log: "info"
+  extraEnv: []
+
+  resources:
+    requests:
+      cpu: 20m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
+
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# ---------------------------------------------------------------------------------------------
 # The database. postgresql.mode says where it comes from:
 # - standalone, the default: PostgreSQL 18 run by the chart itself, with no operator: one
 #   instance on a volume that outlives the release, reached by the core inside the cluster
@@ -508,8 +576,9 @@ greenmail:
 # ---------------------------------------------------------------------------------------------
 # Optional NetworkPolicies: the core accepts traffic from the peers below and from the add-ons;
 # the Assistant accepts traffic only from the core. The Zabbix add-on accepts traffic from the
-# core and from zabbix.webhookFrom (and coreFrom with zabbix.ingress.enabled), and is the one
-# whose egress is limited too: to the name service, the core and zabbix.apiTo.
+# core and from zabbix.webhookFrom (and coreFrom with zabbix.ingress.enabled), and the MeshCentral
+# add-on from the core alone; the egress of these two is limited too: to the name service, the
+# core, and zabbix.apiTo or meshcentral.serverTo.
 # ---------------------------------------------------------------------------------------------
 networkPolicy:
   enabled: false
@@ -529,3 +598,13 @@ networkPolicy:
     apiTo: []
     # The ports of Zabbix's API.
     apiPorts: [443, 80]
+  meshcentral:
+    # Where the add-on reaches MeshCentral (meshcentral.url in meshcentral.config), as peers,
+    # such as an ipBlock:
+    #   - ipBlock:
+    #       cidr: 192.0.2.30/32
+    # Empty: any address, on serverPorts only.
+    serverTo: []
+    # The ports of MeshCentral's HTTPS, where its control channel is; a MeshCentral on another
+    # port than 443 needs it here.
+    serverPorts: [443]

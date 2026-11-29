@@ -166,6 +166,10 @@ gives the database as the separate parameters, its password in `secrets/db_passw
 | `HD_ZABBIX_TOKEN` | `HD_ZABBIX_TOKEN_FILE` | The Zabbix add-on. |
 | `HD_ZABBIX_EVENT_SECRET` | `HD_ZABBIX_EVENT_SECRET_FILE` | The Zabbix add-on. |
 | `HD_ZABBIX_API_TOKEN` | `HD_ZABBIX_API_TOKEN_FILE` | The Zabbix add-on. |
+| `HD_MESHCENTRAL_TOKEN` | `HD_MESHCENTRAL_TOKEN_FILE` | The MeshCentral add-on. |
+| `HD_MESHCENTRAL_EVENT_SECRET` | `HD_MESHCENTRAL_EVENT_SECRET_FILE` | The MeshCentral add-on. |
+| `HD_MESHCENTRAL_LOGIN_TOKEN_USER` | `HD_MESHCENTRAL_LOGIN_TOKEN_USER_FILE` | The MeshCentral add-on. |
+| `HD_MESHCENTRAL_LOGIN_TOKEN_PASSWORD` | `HD_MESHCENTRAL_LOGIN_TOKEN_PASSWORD_FILE` | The MeshCentral add-on. |
 
 The file's content is used with the surrounding whitespace (such as a final newline) removed.
 Setting a variable and its `_FILE` together, or naming a missing or empty file, stops the core or

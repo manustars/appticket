@@ -21,6 +21,8 @@
 #   assistant   the Assistant add-on, once registered on the core (secrets/README.md)
 #   zabbix      the Zabbix add-on, once registered on the core, with its zabbix.toml beside
 #               this file (secrets/README.md)
+#   meshcentral the MeshCentral add-on, once registered on the core, with its meshcentral.toml
+#               beside this file (secrets/README.md)
 #   greenmail   a test mail server, to try the help desk; not for production
 #   https       Caddy in front of the core, for a host with no reverse proxy of its own; without
 #               it the proxy the host has does HTTPS (reverse-proxy.md)
@@ -401,6 +403,41 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
 
+  # The MeshCentral add-on, which the core reaches at http://meshcentral:8092 for live details;
+  # nothing else reaches it, so its port is not published on the host. It needs the token and
+  # event secret that registering it on the core prints and the login token of its own
+  # MeshCentral account, never MeshCentral's server login key, in secrets/meshcentral_token,
+  # secrets/meshcentral_event_secret, secrets/meshcentral_login_token_user and
+  # secrets/meshcentral_login_token_password (secrets/README.md), and its configuration file
+  # meshcentral.toml beside this file, made from meshcentral.example.toml, so it is started after
+  # that. MeshCentral's own root certificate, for a MeshCentral whose HTTPS certificate is its
+  # own, is the file that HD_MESHCENTRAL_CA names, mounted at /run/secrets/meshcentral_ca, which
+  # ca_file in meshcentral.toml names. Its settings are in addons/meshcentral/README.md.
+  meshcentral:
+    profiles: [meshcentral]
+    image: ghcr.io/manustars/hd-meshcentral:${HD_VERSION:?set HD_VERSION in .env, such as 1.2.3}
+    restart: unless-stopped
+    environment:
+      - HD_MESHCENTRAL_CONFIG=/etc/hd/meshcentral.toml
+      - HD_MESHCENTRAL_TOKEN_FILE=/run/secrets/meshcentral_token
+      - HD_MESHCENTRAL_EVENT_SECRET_FILE=/run/secrets/meshcentral_event_secret
+      - HD_MESHCENTRAL_LOGIN_TOKEN_USER_FILE=/run/secrets/meshcentral_login_token_user
+      - HD_MESHCENTRAL_LOGIN_TOKEN_PASSWORD_FILE=/run/secrets/meshcentral_login_token_password
+      - HD_MESHCENTRAL_LOG
+    configs:
+      - source: meshcentral_config
+        target: /etc/hd/meshcentral.toml
+    secrets:
+      - meshcentral_token
+      - meshcentral_event_secret
+      - meshcentral_login_token_user
+      - meshcentral_login_token_password
+      - meshcentral_ca
+    depends_on: [core]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
   # A test mail server that accepts any message and keeps it in memory, in the mailbox
   # helpdesk@helpdesk.test (login helpdesk, password helpdesk); nothing leaves it. Its SMTP and
   # IMAP ports are published on the host's loopback address, for sending it messages and
@@ -473,7 +510,7 @@ services:
 # install may go without are files only when .env names them (HD_SECRET_*): Compose refuses to
 # create a container whose secret's file is missing, so an unused one is /dev/null, which the
 # service is not told about. The certificates of private authorities, which are not secrets, are
-# mounted the same way, from the files that HD_DATABASE_CA and HD_MAIL_CA name.
+# mounted the same way, from the files that HD_DATABASE_CA, HD_MAIL_CA and HD_MESHCENTRAL_CA name.
 secrets:
   db_password:
     file: ./secrets/db_password
@@ -497,6 +534,14 @@ secrets:
     file: ./secrets/zabbix_api_token
   zabbix_webhook_secret:
     file: ./secrets/zabbix_webhook_secret
+  meshcentral_token:
+    file: ./secrets/meshcentral_token
+  meshcentral_event_secret:
+    file: ./secrets/meshcentral_event_secret
+  meshcentral_login_token_user:
+    file: ./secrets/meshcentral_login_token_user
+  meshcentral_login_token_password:
+    file: ./secrets/meshcentral_login_token_password
   tls_certificate:
     file: ${HD_SECRET_TLS_CERTIFICATE:-/dev/null}
   tls_key:
@@ -505,12 +550,16 @@ secrets:
     file: ${HD_DATABASE_CA:-/dev/null}
   mail_ca:
     file: ${HD_MAIL_CA:-/dev/null}
+  meshcentral_ca:
+    file: ${HD_MESHCENTRAL_CA:-/dev/null}
 
-# The Zabbix add-on's configuration file, which the install writes beside this file from
-# zabbix.example.toml.
+# The configuration files of the Zabbix and MeshCentral add-ons, which the install writes beside
+# this file from zabbix.example.toml and meshcentral.example.toml.
 configs:
   zabbix_config:
     file: ./zabbix.toml
+  meshcentral_config:
+    file: ./meshcentral.toml
 
 volumes:
   db-data:

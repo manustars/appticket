@@ -1,8 +1,9 @@
 # The production images, from the repository root:
 #
-#   podman build -f deploy/Dockerfile --target core      -t hd-core .
-#   podman build -f deploy/Dockerfile --target assistant -t hd-assistant .
-#   podman build -f deploy/Dockerfile --target zabbix    -t hd-zabbix .
+#   podman build -f deploy/Dockerfile --target core        -t hd-core .
+#   podman build -f deploy/Dockerfile --target assistant   -t hd-assistant .
+#   podman build -f deploy/Dockerfile --target zabbix      -t hd-zabbix .
+#   podman build -f deploy/Dockerfile --target meshcentral -t hd-meshcentral .
 #
 # They share one Rust build stage, so the image built after the first reuses its work.
 
@@ -27,9 +28,10 @@ COPY addons addons
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
     if [ -n "$CARGO_BUILD_JOBS" ]; then export CARGO_BUILD_JOBS; else unset CARGO_BUILD_JOBS; fi \
- && cargo build --release --locked -p hd-core -p hd-assistant -p hd-zabbix \
+ && cargo build --release --locked -p hd-core -p hd-assistant -p hd-zabbix -p hd-meshcentral \
  && mkdir -p /out \
- && cp target/release/hd target/release/hd-assistant target/release/hd-zabbix /out/
+ && cp target/release/hd target/release/hd-assistant target/release/hd-zabbix \
+      target/release/hd-meshcentral /out/
 
 # The core: the API, the UI, mail reading and sending. `hd serve` by default; any other `hd`
 # command runs the same way (`hd customer add …`, `hd addon add …`).
@@ -83,3 +85,20 @@ ENV HD_ZABBIX_CONFIG=/etc/hd/zabbix.toml
 USER 10001:10001
 EXPOSE 8091
 ENTRYPOINT ["hd-zabbix"]
+
+# The MeshCentral add-on. Its configuration file is named by HD_MESHCENTRAL_CONFIG, which the chart
+# and the Compose install mount; addon.listen there is 0.0.0.0:8092 in a container.
+FROM docker.io/library/debian:13.7-slim AS meshcentral
+LABEL org.opencontainers.image.title="hd-meshcentral" \
+      org.opencontainers.image.description="Help desk MeshCentral add-on: devices as assets, links to reach them remotely" \
+      org.opencontainers.image.licenses="AGPL-3.0-only" \
+      org.opencontainers.image.source="https://github.com/manustars/appticket"
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+RUN groupadd --system --gid 10001 hd \
+ && useradd --system --uid 10001 --gid 10001 --home-dir /nonexistent --no-create-home \
+      --shell /usr/sbin/nologin hd
+COPY --from=build /out/hd-meshcentral /usr/local/bin/hd-meshcentral
+ENV HD_MESHCENTRAL_CONFIG=/etc/hd/meshcentral.toml
+USER 10001:10001
+EXPOSE 8092
+ENTRYPOINT ["hd-meshcentral"]

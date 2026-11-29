@@ -210,9 +210,9 @@ jobs:
         env:
           SCAN_DENYLIST: none
 
-  # The deployment artifacts: the Helm chart lints and renders, with and without the Zabbix
-  # add-on, the three images build (nothing is pushed; publishing happens in release.yml on
-  # version tags), and the chart installs with its
+  # The deployment artifacts: the Helm chart lints and renders, with and without the Zabbix and
+  # MeshCentral add-ons, the four images build (nothing is pushed; publishing happens in
+  # release.yml on version tags), and the chart installs with its
   # own PostgreSQL and the core's image built here, in a kind cluster, and in another one is
   # upgraded from the released chart on a CloudNativePG cluster.
   deploy:
@@ -227,6 +227,9 @@ jobs:
       # What the chart renders, lints and refuses for the Zabbix add-on (zabbix.*).
       - name: The chart's Zabbix add-on
         run: bash scripts/chart-zabbix.sh
+      # What the chart renders, lints and refuses for the MeshCentral add-on (meshcentral.*).
+      - name: The chart's MeshCentral add-on
+        run: bash scripts/chart-meshcentral.sh
       - uses: docker/setup-buildx-action@v4
       - uses: docker/build-push-action@v7
         with:
@@ -253,6 +256,13 @@ jobs:
           target: zabbix
           push: false
           cache-from: type=gha,scope=hd
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: deploy/Dockerfile
+          target: meshcentral
+          push: false
+          cache-from: type=gha,scope=hd
       # postgresql.mode=standalone in a kind cluster (the runner's own kind): install, upgrade to a
       # later chart with the same password, uninstall with the volume kept, install again.
       - name: Install, upgrade and uninstall the chart with its own PostgreSQL
@@ -268,10 +278,11 @@ jobs:
   # The Compose install as a release ships it: the release archive that release.yml attaches to
   # a GitHub release, built by the same script (scripts/package-compose.sh) under a test
   # version, which that script's own test checks first, and unpacked into a directory outside
-  # the checkout. From there, with the three images built here under that version, as the
+  # the checkout. From there, with the four images built here under that version, as the
   # archive names them: docker compose starts it with its own PostgreSQL (the profile db), then
-  # with the Assistant, the Zabbix add-on (without a Zabbix, which it does not need to start) and
-  # the test mail server beside it, and then without the profile db on a
+  # with the Assistant, the Zabbix and MeshCentral add-ons (without a Zabbix or a MeshCentral,
+  # which they do not need to start) and the test mail server beside it, and then without the
+  # profile db on a
   # PostgreSQL that the script starts itself and gives through HD_DATABASE_*; it dumps both
   # databases and restores a dump into a fresh install; and then it runs behind proxies: an
   # nginx that the script starts on the host's network with the documented example, and Caddy of
@@ -316,6 +327,15 @@ jobs:
           push: false
           load: true
           tags: ghcr.io/manustars/hd-zabbix:${{ env.TEST_VERSION }}
+          cache-from: type=gha,scope=hd
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: deploy/Dockerfile
+          target: meshcentral
+          push: false
+          load: true
+          tags: ghcr.io/manustars/hd-meshcentral:${{ env.TEST_VERSION }}
           cache-from: type=gha,scope=hd
       - name: Build the release archive and unpack it outside the checkout
         id: archive

@@ -34,7 +34,8 @@ expected_files() {
   local top="hd-compose-$1"
   printf '%s\n' "$top/" "$top/.env.example" "$top/Caddyfile" "$top/compose.yaml" \
     "$top/dumps.md" "$top/examples/" "$top/examples/Caddyfile" "$top/examples/nginx.conf" \
-    "$top/examples/traefik.yaml" "$top/reverse-proxy.md" "$top/secrets/" \
+    "$top/examples/traefik.yaml" "$top/meshcentral.example.toml" "$top/reverse-proxy.md" \
+    "$top/secrets/" \
     "$top/secrets/.gitignore" "$top/secrets/README.md" "$top/zabbix.example.toml"
 }
 
@@ -133,7 +134,8 @@ install="$unpacked/$top"
 images=$(grep -E '^ +image: ghcr\.io/manustars/' "$install/compose.yaml" || true)
 expected_images="    image: ghcr.io/manustars/hd-core:$version
     image: ghcr.io/manustars/hd-assistant:$version
-    image: ghcr.io/manustars/hd-zabbix:$version"
+    image: ghcr.io/manustars/hd-zabbix:$version
+    image: ghcr.io/manustars/hd-meshcentral:$version"
 [ "$images" = "$expected_images" ] || fail "the archive's compose.yaml names the images $images"
 ! grep -n HD_VERSION "$install/compose.yaml" \
   || fail "the archive's compose.yaml reads HD_VERSION"

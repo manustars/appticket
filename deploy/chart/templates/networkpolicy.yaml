@@ -1,6 +1,6 @@
 {{- if .Values.networkPolicy.enabled }}
-# Ingress only, but for the Zabbix add-on. Egress stays open: the core reaches the database, mail
-# servers and add-ons, the Assistant reaches the core and its model service.
+# Ingress only, but for the Zabbix and MeshCentral add-ons. Egress stays open: the core reaches
+# the database, mail servers and add-ons, the Assistant reaches the core and its model service.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -26,6 +26,9 @@ spec:
         - podSelector:
             matchLabels:
               {{- include "hd.selectorLabels" (dict "root" . "component" "zabbix") | nindent 14 }}
+        - podSelector:
+            matchLabels:
+              {{- include "hd.selectorLabels" (dict "root" . "component" "meshcentral") | nindent 14 }}
     {{- if .Values.greenmail.enabled }}
     # Staging: testers reach the test mail server from inside the namespace.
     - ports:
@@ -109,6 +112,54 @@ spec:
           protocol: TCP
         {{- end }}
       {{- with $np.apiTo }}
+      to:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}
+{{- if .Values.meshcentral.enabled }}
+{{- $np := .Values.networkPolicy.meshcentral }}
+---
+# The MeshCentral add-on: reached by the core alone (live details) on its one port; it reaches the
+# name service, the core and MeshCentral.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "hd.meshcentralName" . }}
+  labels:
+    {{- include "hd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: meshcentral
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "hd.selectorLabels" (dict "root" . "component" "meshcentral") | nindent 6 }}
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - ports:
+        - port: http
+      from:
+        - podSelector:
+            matchLabels:
+              {{- include "hd.selectorLabels" (dict "root" . "component" "core") | nindent 14 }}
+  egress:
+    # The cluster's name service, wherever it runs.
+    - ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    - ports:
+        - port: http
+      to:
+        - podSelector:
+            matchLabels:
+              {{- include "hd.selectorLabels" (dict "root" . "component" "core") | nindent 14 }}
+    # MeshCentral, its control channel.
+    - ports:
+        {{- range $np.serverPorts }}
+        - port: {{ . }}
+          protocol: TCP
+        {{- end }}
+      {{- with $np.serverTo }}
       to:
         {{- toYaml . | nindent 8 }}
       {{- end }}

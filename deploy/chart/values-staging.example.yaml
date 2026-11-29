@@ -1,6 +1,6 @@
 # An example of a staging install in a lab cluster: one small database, a test mail server, the
-# Assistant on a self-hosted model and the Zabbix add-on. Copy it, change what is marked, and
-# install with
+# Assistant on a self-hosted model, and the Zabbix and MeshCentral add-ons. Copy it, change what
+# is marked, and install with
 #
 #   helm install hd deploy/chart -n helpdesk-staging -f values-staging.yaml
 #
@@ -84,6 +84,20 @@ zabbix:
   # The media type in Zabbix sends to https://helpdesk-staging.example.com/webhook.
   ingress:
     enabled: true
+
+meshcentral:
+  # Enable after registering the add-on and creating the Secret (docs/deploy.md).
+  enabled: false
+  secret:
+    # keys: token, event-secret, login-token-user, login-token-password
+    existingSecret: hd-meshcentral
+  config: |
+    [meshcentral]
+    url = "https://meshcentral-staging.example.com/"          # your MeshCentral
+    public_url = "https://meshcentral-staging.example.com/"   # as agents' browsers reach it
+
+    [assets]
+    default_kind = "Desktop"
 
 networkPolicy:
   enabled: false
