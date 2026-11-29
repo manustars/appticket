@@ -286,6 +286,23 @@ pub struct Device {
     /// device has one with the type of the OS it was added with.
     #[serde(default)]
     pub agent: Option<Agent>,
+    /// The type of its group when it was added: `2` for a device with a MeshAgent, `1` for one
+    /// of Intel AMT only, `3` for a local device, `4` for an IP-KVM port.
+    #[serde(default)]
+    pub mtype: Option<u64>,
+    /// When its agent first connected, in milliseconds since the epoch by MeshCentral's clock;
+    /// a device without an agent has none. Anything but a number reads as none, so that it never
+    /// fails the read of its group.
+    #[serde(default, deserialize_with = "millis")]
+    pub firstconnect: Option<u64>,
+}
+
+/// A time in milliseconds, if it is a number of them at all.
+fn millis<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<u64>, D::Error> {
+    let value = Value::deserialize(deserializer)?;
+    Ok(value
+        .as_u64()
+        .or_else(|| value.as_f64().filter(|f| *f >= 0.0).map(|f| f as u64)))
 }
 
 /// A device's MeshAgent, as `nodes` lists it.
@@ -532,6 +549,15 @@ impl Session {
         devices_of(group, &reply)
     }
 
+    /// The system info the agent of the device with this id sent, or none (see
+    /// [`system_info_of`]).
+    pub async fn system_info(&mut self, node: &str) -> Result<Option<Value>, Error> {
+        let reply = self
+            .request(json!({"action": "getsysinfo", "nodeid": node}))
+            .await?;
+        system_info_of(node, reply)
+    }
+
     /// Ends the session.
     pub async fn close(mut self) {
         let _ = tokio::time::timeout(self.timeout, self.socket.close(None)).await;
@@ -560,6 +586,23 @@ pub fn devices_of(group: &str, reply: &Value) -> Result<Vec<Device>, Error> {
         devices.extend(nodes);
     }
     Ok(devices)
+}
+
+/// The system info of the device `node` in MeshCentral's `reply` to `getsysinfo`, the record its
+/// agent sent with `hardware` in it (`docs/research/meshcentral.md`, section 3), or none when
+/// the reply says `noinfo`: MeshCentral has none, as for a device whose agent has not sent it yet,
+/// or the account lacks Device Details on the device's group, which it answers the same way.
+/// A reply about another device is one the add-on cannot read.
+pub fn system_info_of(node: &str, reply: Value) -> Result<Option<Value>, Error> {
+    if reply["nodeid"].as_str() != Some(node) {
+        return Err(Error::Answer(format!(
+            "the system info of the device {node}: {reply}"
+        )));
+    }
+    if reply["noinfo"].as_bool() == Some(true) {
+        return Ok(None);
+    }
+    Ok(Some(reply))
 }
 
 fn lost(e: tungstenite::Error) -> Error {
@@ -730,6 +773,30 @@ mod tests {
         let refused = json!({"action": "nodes", "responseid": "hd", "result": "Invalid group id"});
         assert!(matches!(
             devices_of(group, &refused).unwrap_err(),
+            Error::Answer(_)
+        ));
+    }
+
+    /// `getsysinfo` answers as MeshCentral 1.3.2 gave them for the seeded devices of
+    /// `dev/meshcentral/seed.jq`: one with system info, and one without.
+    #[test]
+    fn a_getsysinfo_answer_gives_the_system_info_or_none() {
+        let node = "node//HKGLv6080wBsd3Hayda";
+        let sent = json!({"hash": "seeded", "time": 1_767_225_600_000_u64,
+            "hardware": {"identifiers": {"chassis_serial": "To be filled by O.E.M.",
+                                         "bios_serial": "HD-SEED-0002"}},
+            "action": "getsysinfo", "nodeid": node});
+        let info = system_info_of(node, sent).unwrap().unwrap();
+        assert_eq!(
+            info["hardware"]["identifiers"]["bios_serial"],
+            "HD-SEED-0002"
+        );
+        let none = json!({"action": "getsysinfo", "nodeid": node, "noinfo": true,
+                          "result": "Invalid device id"});
+        assert_eq!(system_info_of(node, none).unwrap(), None);
+        let other = json!({"action": "getsysinfo", "nodeid": "node//other", "noinfo": true});
+        assert!(matches!(
+            system_info_of(node, other).unwrap_err(),
             Error::Answer(_)
         ));
     }

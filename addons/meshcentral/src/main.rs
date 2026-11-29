@@ -46,7 +46,8 @@ async fn main() -> anyhow::Result<()> {
         MeshCentral::from_config(&config)?,
         config.system.clone(),
         config.kinds.clone(),
-    );
+    )
+    .with_placeholders(config.placeholders.clone());
     tracing::info!(
         url = %config.meshcentral_url,
         system = %config.system,

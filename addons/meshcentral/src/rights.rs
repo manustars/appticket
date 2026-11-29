@@ -106,6 +106,24 @@ pub fn excess(account: &Account, groups: &[Group]) -> Vec<Excess> {
         .collect()
 }
 
+/// The names of the device groups in `groups` that `account` has a link of its own to without
+/// Device Details, in name order: MeshCentral answers the system info of their devices, and so
+/// their serial numbers, as if they had none.
+pub fn without_device_details(account: &Account, groups: &[Group]) -> Vec<String> {
+    let mut names: Vec<String> = groups
+        .iter()
+        .filter(|g| {
+            account
+                .links
+                .get(&g.id)
+                .is_some_and(|rights| rights & DEVICE_DETAILS == 0)
+        })
+        .map(|g| g.name.clone())
+        .collect();
+    names.sort();
+    names
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -131,6 +149,31 @@ mod tests {
         let groups = [group("mesh//a", "Offices"), group("mesh//b", "Lab")];
         let set_up = account(0, &[("mesh//a", DEVICE_DETAILS), ("mesh//b", 0)]);
         assert_eq!(excess(&set_up, &groups), []);
+    }
+
+    #[test]
+    fn a_group_linked_without_device_details_is_named_since_its_serial_numbers_cannot_be_read() {
+        let groups = [
+            group("mesh//a", "Offices"),
+            group("mesh//b", "Lab"),
+            group("mesh//c", "Archive"),
+            group("mesh//d", "Shared"),
+        ];
+        let account = account(
+            0,
+            &[
+                ("mesh//a", DEVICE_DETAILS),
+                ("mesh//b", 0),
+                ("mesh//c", 0x8),
+                ("mesh//gone", 0),
+                ("node//n1", 0),
+            ],
+        );
+        // Shared's link comes through a user group, which the add-on does not see.
+        assert_eq!(
+            without_device_details(&account, &groups),
+            ["Archive", "Lab"]
+        );
     }
 
     #[test]

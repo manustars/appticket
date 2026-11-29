@@ -52,9 +52,13 @@ administrator `admin`, with the password `meshcentral-dev-admin`; the settings a
 `dev/meshcentral/config.json`. Besides the default domain, which the add-on works on, it has the
 domains the add-on refuses, `paged` (`maxDeviceView`), `keyed` (`loginKey`) and `twofactor`
 (`force2factor`), at `https://127.0.0.1:55443/<domain>/`, each with an account `hd-addon` of the
-same password and no second factor. `meshcentral-accounts` makes each set of accounts once, with
-a marker file on the volume for each, so on a volume made before those domains it adds their
-accounts the next time it runs with the server stopped:
+same password and no second factor. It also adds the devices with an agent that no command can
+add, since only a MeshAgent makes them: those of `dev/meshcentral/seed.jq`, with the system info
+their agents would have sent, such as serial numbers, in the device group *Seeded MeshAgent
+devices* of `admin`, by exporting the database, appending them and importing it again
+(`--dbexport`, `jq`, `--dbimport`). They are never online. `meshcentral-accounts` makes each set
+of accounts, and the seeded devices, once, with a marker file on the volume for each, so on a
+volume made before them it adds them the next time it runs with the server stopped:
 `podman compose --profile meshcentral stop meshcentral`, then
 `podman compose --profile meshcentral run --rm meshcentral-accounts` and `up -d meshcentral`.
 The server makes its own root certificate at the first start, and
@@ -237,7 +241,8 @@ cargo run -p hd-meshcentral
 
 Its device groups then appear on a customer's page among the names to pick an external reference
 in `MeshCentral` from, and once a customer has one, the devices of that group appear among the
-customer's assets.
+customer's assets. Link the account to *Seeded MeshAgent devices* too to see devices with serial
+numbers.
 
 ## Tests
 
@@ -260,7 +265,8 @@ against the root certificate in the file `HD_TEST_MESHCENTRAL_CA_FILE` names (co
 above), signed in as `admin` with `HD_TEST_MESHCENTRAL_ADMIN_PASSWORD` (default
 `meshcentral-dev-admin`). Each test makes its own account, login token, device groups and devices
 there, and removes them; the tests of the domains the add-on refuses sign in as `hd-addon` on
-them. CI runs them in the job `meshcentral`.
+them, and those of serial numbers link their account to the seeded group, which they leave as it
+is. CI runs them in the job `meshcentral`.
 
 The help desk supports PostgreSQL 16 and later: CI runs the core's tests on 16 and on 18, the
 version of `compose.yaml`. To run them on 16 locally, start a server of that version on a port of

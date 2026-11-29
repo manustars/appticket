@@ -31,6 +31,11 @@ interval_minutes = 5
 [assets]
 # The asset kind of a device no rule below matches: one of the help desk's list. Required.
 default_kind = "Desktop"
+# Values that are no serial number, besides those the add-on always ignores (such as "To be filled
+# by O.E.M.", "Default string" and values of one repeated character, such as zeros): a device
+# whose serial field holds one of them gets the next field's serial, or none. Compared ignoring
+# case (default none).
+ignored_serials = ["Chassis Serial Number"]
 
 # The first rule whose conditions all hold for a device decides its kind. A rule has one condition
 # or more: os, the device's OS as its agent's type tells it (windows, linux, macos or other, the

@@ -10,4 +10,5 @@ pub mod kinds;
 pub mod meshcentral;
 pub mod rights;
 pub mod schedule;
+pub mod serials;
 pub mod sync;

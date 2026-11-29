@@ -1,19 +1,24 @@
 //! One round of the add-on's work: MeshCentral's device groups go to the core as the name list of
 //! its system, and the devices of the groups customers cover become their assets through the
-//! SDK's catalog round, each of the kind the rules give; what left them is retired. The devices
-//! of groups that share a name, ignoring case, are reported as conflicts and left as they are. A
-//! group a customer has that the add-on's account no longer sees is reported as a conflict too,
-//! and none of that customer's assets is retired until no external reference has it (ADR 0011).
+//! SDK's catalog round, each of the kind the rules give and with the serial number of its system
+//! info; what left them is retired. A device with an agent whose system info has not come yet is
+//! left out of the round, and its asset as it is, for up to 30 minutes from its first connection
+//! (`crate::serials`). The devices of groups that share a name, ignoring case, are reported as
+//! conflicts and left as they are. A group a customer has that the add-on's account no longer
+//! sees is reported as a conflict too, and none of that customer's assets is retired until no
+//! external reference has it (ADR 0011).
 //! Nothing is sent unless MeshCentral answered every read, so that a failure retires nothing and
 //! never empties the lists.
 
 use std::collections::HashSet;
+use std::time::SystemTime;
 
 use anyhow::Context;
 use hd_addon_sdk::Client;
 use hd_addon_sdk::api::{Customer, SuppliedAsset, SuppliedDetails};
 use hd_addon_sdk::catalog::{self, Refusal};
 use hd_addon_sdk::coverage::{Coverage, Placement};
+use serde_json::Value;
 use uuid::Uuid;
 
 use crate::conflicts::{self, InSharedName};
@@ -21,6 +26,7 @@ use crate::groups::DeviceGroups;
 use crate::kinds::{DeviceTraits, Kinds};
 use crate::meshcentral::{Device, MeshCentral, Session};
 use crate::rights::{self, Excess};
+use crate::serials::{self, Placeholders};
 
 /// The add-on's own reference for the asset of a device of a customer, `<node id>@<customer id>`:
 /// a reference names one asset of one customer for good, so a device that moves to another
@@ -45,6 +51,8 @@ pub struct Syncer {
     /// The system's name as external references name it.
     system: String,
     kinds: Kinds,
+    /// What is no serial number.
+    placeholders: Placeholders,
 }
 
 /// What a round did.
@@ -61,6 +69,9 @@ pub struct Round {
     pub updated: usize,
     /// Devices whose asset waits as a link proposal for the agents.
     pub proposed: usize,
+    /// Devices with an agent left out of the round, their assets as they are, since their
+    /// system info has not come yet.
+    pub waiting: usize,
     pub retired: usize,
     pub unlinked: usize,
     /// Devices of groups that share a name, reported as conflicts.
@@ -80,12 +91,14 @@ pub struct Read {
     pub excess_rights: Vec<Excess>,
 }
 
-/// A device of a group a customer covers, with its group's name.
+/// A device of a group a customer covers, with its group's name and, for a device with an
+/// agent, the system info it sent, if any.
 #[derive(Debug)]
 struct Covered {
     customer: Uuid,
     device: Device,
     group: String,
+    system_info: Option<Value>,
 }
 
 /// What a round reads of the devices.
@@ -120,6 +133,16 @@ impl Syncer {
             meshcentral,
             system: system.into(),
             kinds,
+            placeholders: Placeholders::default(),
+        }
+    }
+
+    /// The syncer, with what is no serial number besides the fixed placeholders: the
+    /// configuration's `assets.ignored_serials`.
+    pub fn with_placeholders(self, placeholders: Placeholders) -> Self {
+        Syncer {
+            placeholders,
+            ..self
         }
     }
 
@@ -127,6 +150,12 @@ impl Syncer {
     /// Nothing is sent, and so nothing retired, unless both the core and MeshCentral answered
     /// every read.
     pub async fn run(&self) -> anyhow::Result<Round> {
+        self.run_at(SystemTime::now()).await
+    }
+
+    /// The round [`Syncer::run`] runs, at `now`: the time a device's wait for its system info is
+    /// counted to.
+    pub async fn run_at(&self, now: SystemTime) -> anyhow::Result<Round> {
         let me = self
             .core
             .whoami()
@@ -177,9 +206,22 @@ impl Syncer {
             round.refused += 1;
         }
 
-        let assets: Vec<SuppliedAsset> = devices
-            .covered
+        let (waiting, supplied): (Vec<&Covered>, Vec<&Covered>) =
+            devices.covered.iter().partition(|covered| {
+                serials::waits_for_system_info(&covered.device, covered.system_info.is_some(), now)
+            });
+        for covered in &waiting {
+            tracing::debug!(device = %covered.device.name, node = %covered.device.id,
+                "the device's agent has not sent its system info yet: it is left out of the \
+                 round until it does, or 30 minutes after its first connection");
+        }
+        round.waiting = waiting.len();
+        let waiting: HashSet<String> = waiting
             .iter()
+            .map(|covered| reference(&covered.device.id, covered.customer))
+            .collect();
+        let assets: Vec<SuppliedAsset> = supplied
+            .into_iter()
             .map(|covered| self.asset(covered))
             .collect();
         round.devices = assets.len();
@@ -188,8 +230,11 @@ impl Syncer {
             addon: &me.name,
             customers: &customers,
             assets,
-            // The asset of a device of a group that shares its name, of whichever customer.
-            in_conflict: &|reference| in_conflict.contains(node_of(reference)),
+            // The asset of a device of a group that shares its name, of whichever customer, and
+            // that of a device waiting for its system info, which the round leaves as it is too.
+            in_conflict: &|reference| {
+                in_conflict.contains(node_of(reference)) || waiting.contains(reference)
+            },
             unseen: coverage.unseen(),
             terms: &conflicts::TERMS,
             conflicts: conflicts::report(&devices.found),
@@ -216,18 +261,22 @@ impl Syncer {
         })
     }
 
-    /// The asset of a device a customer covers: its name as MeshCentral shows it, and the kind
-    /// the rules give; no site, and no serial number yet.
+    /// The asset of a device a customer covers: its name as MeshCentral shows it, the kind the
+    /// rules give, and the serial number of its system info for its OS, if any; no site.
     fn asset(&self, covered: &Covered) -> SuppliedAsset {
         let device = &covered.device;
         let traits = DeviceTraits::of(device, &covered.group);
+        let serial_number = covered
+            .system_info
+            .as_ref()
+            .and_then(|info| serials::serial_number(traits.os, info, &self.placeholders));
         SuppliedAsset {
             reference: reference(&device.id, covered.customer),
             customer_id: covered.customer,
             details: SuppliedDetails {
                 kind: self.kinds.kind_of(&traits).to_owned(),
                 name: device.name.clone(),
-                serial_number: None,
+                serial_number,
                 site: None,
             },
         }
@@ -245,6 +294,15 @@ pub async fn read(session: &mut Session) -> anyhow::Result<Read> {
             ?excess,
             "the add-on's account has more rights than it needs; a login token holds every \
              right of its account"
+        );
+    }
+    let without = rights::without_device_details(&session.account, &listed);
+    if !without.is_empty() {
+        tracing::warn!(
+            groups = ?without,
+            "the add-on's account lacks the right Device Details on these device groups, so \
+             MeshCentral gives none of their devices' system info: their assets get no serial \
+             number. Give the account Device Details on them"
         );
     }
     Ok(Read {
@@ -292,10 +350,17 @@ async fn read_all(
             continue;
         };
         for device in session.devices(&group.id).await? {
+            // Only an agent sends system info.
+            let system_info = if serials::may_have_system_info(&device) {
+                session.system_info(&device.id).await?
+            } else {
+                None
+            };
             devices.covered.push(Covered {
                 customer,
                 device,
                 group: group.name.clone(),
+                system_info,
             });
         }
     }

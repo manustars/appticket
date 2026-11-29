@@ -151,6 +151,7 @@ pub struct Asset {
     /// Its own site's name, and its holder's: the add-on gives neither.
     pub site: Option<String>,
     pub holder: Option<String>,
+    pub serial_number: Option<String>,
     pub retired: bool,
 }
 
@@ -165,7 +166,16 @@ impl Asset {
             source: Some(ADDON.to_owned()),
             site: None,
             holder: None,
+            serial_number: None,
             retired,
+        }
+    }
+
+    /// The asset with the serial number `serial`.
+    pub fn with_serial(self, serial: &str) -> Asset {
+        Asset {
+            serial_number: Some(serial.to_owned()),
+            ..self
         }
     }
 }
@@ -180,6 +190,8 @@ pub struct Core {
     cookie: String,
     process: Child,
     database: String,
+    database_url: String,
+    port: u16,
     dir: PathBuf,
 }
 
@@ -237,6 +249,8 @@ impl Core {
             cookie: String::new(),
             process,
             database,
+            database_url,
+            port,
             dir,
         };
         let started = Instant::now();
@@ -285,6 +299,35 @@ impl Core {
     /// The add-on's client of the core's API.
     pub fn addon(&self) -> Client {
         Client::new(&self.url, &self.token).unwrap()
+    }
+
+    /// Registers another add-on, `name`, that supplies assets, and answers its client of the
+    /// core's API.
+    pub fn other_addon(&self, name: &str) -> Client {
+        let command = hd_command(
+            &self.dir,
+            &self.database_url,
+            self.port,
+            &[
+                "addon",
+                "add",
+                name,
+                "--url",
+                "http://127.0.0.1:9",
+                "--scope",
+                "directory:read",
+                "--scope",
+                "catalog:write",
+            ],
+        );
+        let added = run_hd(command);
+        let token = added
+            .lines()
+            .find_map(|l| l.strip_prefix("token: "))
+            .expect("hd addon add prints the token")
+            .trim()
+            .to_owned();
+        Client::new(&self.url, &token).unwrap()
     }
 
     /// Calls the agents' API as the administrator.
@@ -343,6 +386,7 @@ impl Core {
                 source: a["source_addon"].as_str().map(str::to_owned),
                 site: a["site"]["name"].as_str().map(str::to_owned),
                 holder: a["holder"]["id"].as_str().map(str::to_owned),
+                serial_number: a["serial_number"].as_str().map(str::to_owned),
                 retired: !a["retired_at"].is_null(),
             })
             .collect();
@@ -448,6 +492,46 @@ pub const AGENT_DEVICES: u64 = 2;
 pub const WINDOWS: u64 = 4;
 pub const LINUX: u64 = 6;
 pub const MACOS: u64 = 29;
+
+/// The device group of the devices with an agent that `dev/meshcentral/seed.jq` adds to the test
+/// MeshCentral, with their system info, since no command adds them while it runs.
+pub const SEEDED_GROUP: &str = "Seeded MeshAgent devices";
+pub const SEEDED_GROUP_ID: &str =
+    "mesh//qQnu1xn1hE7oFEnPqAj3$DMleyxofXMu9iKo3tdUYrYfnKp3OSAkxH5wr3iCiqw4";
+/// Its devices, as seed.jq writes them: a name, a node id and the serial number the add-on
+/// should supply for each. web-01, Linux, has a BIOS serial; ws-02, Windows, the placeholder
+/// "To be filled by O.E.M." in its chassis serial and a BIOS serial; mac-03, macOS, a board
+/// serial; nas-04, Linux, zeros in its BIOS serial and a DMI chassis serial. Each has a board
+/// serial too, but the Mac. new-05, Linux, has no system info yet.
+pub const SEEDED: [(&str, &str, Option<&str>); 5] = [
+    (
+        "web-01",
+        "node//joIzLHIni5wwQ5YJ2Sv4SlYeFcXvr8C26ZWNDceifstyHxQoWmL3@hRqeYXmkhC9",
+        Some("HD-SEED-0001"),
+    ),
+    (
+        "ws-02",
+        "node//HKGLv6080wBsd3HaydaPML5Oo4CV5$xjmZncIPVmHJ8U6qkin71BbLK@J8$P5UiA",
+        Some("HD-SEED-0002"),
+    ),
+    (
+        "mac-03",
+        "node//$wvqsmyoP@TLDdZtw59Gm6CA2NJYadZR5IJWi2hDEYJieJTXNyAC9i$0iE0Q81DI",
+        Some("HD-SEED-0003"),
+    ),
+    (
+        "nas-04",
+        "node//pVDGhKnrb7DOorgtYbpMh0pcjqFAh0$VIOLmpZQATWz43lUgDhVxGVZWzQFp8KSy",
+        Some("HD-SEED-0004"),
+    ),
+    (
+        "new-05",
+        "node//s@NvIEqqNI65ERERhsfExwMnyGuvoj3koA40nzZbNBTubU3ggFgQK3W@3OHRJ1gJ",
+        None,
+    ),
+];
+/// When new-05's agent first connected, 2026-01-01T00:00:00Z, in milliseconds.
+pub const SEEDED_FIRST_CONNECT: u64 = 1_767_225_600_000;
 
 /// A session of the account `user` with `password`: the administrator's, or the add-on's account
 /// before it has its login token. The add-on itself signs in only with a login token.
@@ -576,6 +660,25 @@ impl TestMeshCentral {
         .await;
         assert_eq!(linked["success"], 1, "{linked}");
         id
+    }
+
+    /// Links the add-on's account, with Device Details alone, to the group of the devices with an
+    /// agent of `dev/meshcentral/seed.jq` ([`SEEDED_GROUP`]), which every test may see at once
+    /// and none removes; answers its id.
+    pub async fn seeded_group(&mut self) -> String {
+        let linked = command(
+            &mut self.admin,
+            json!({"action": "addmeshuser", "meshid": SEEDED_GROUP_ID,
+                   "userids": [format!("user//{}", self.account)],
+                   "meshadmin": DEVICE_DETAILS}),
+        )
+        .await;
+        assert_eq!(
+            linked["success"], 1,
+            "linking the seeded group, which compose.yaml's meshcentral-accounts adds to a new \
+             volume: {linked}"
+        );
+        SEEDED_GROUP_ID.to_owned()
     }
 
     /// Gives the add-on's account the MeshCentral server rights (`siteadmin`) `rights`.
