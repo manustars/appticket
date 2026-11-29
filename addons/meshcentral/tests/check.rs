@@ -13,11 +13,11 @@ use common::{AGENT_DEVICES, Core, LOCAL_DEVICES, TestMeshCentral, ca_file, meshc
 use uuid::Uuid;
 
 /// Runs `hd-meshcentral check` in `dir`, with only the configuration file naming `url` and the
-/// three secrets. Answers what it printed, or its error.
+/// four secrets. Answers what it printed, or its error.
 fn check(dir: &Path, core: &Core, mc: &TestMeshCentral, url: &str) -> Result<String, String> {
     let config = format!(
         "[core]\nurl = {:?}\n\n[assets]\ndefault_kind = \"Desktop\"\n\n[meshcentral]\n\
-         url = {url:?}\nca_file = {:?}\ntimeout_seconds = 10\n",
+         url = {url:?}\npublic_url = {url:?}\nca_file = {:?}\ntimeout_seconds = 10\n",
         core.url,
         ca_file().to_str().unwrap(),
     );
@@ -34,6 +34,7 @@ fn check(dir: &Path, core: &Core, mc: &TestMeshCentral, url: &str) -> Result<Str
         .env("HD_MESHCENTRAL_TOKEN", &core.token)
         .env("HD_MESHCENTRAL_LOGIN_TOKEN_USER", &mc.login.user)
         .env("HD_MESHCENTRAL_LOGIN_TOKEN_PASSWORD", &mc.login.password)
+        .env("HD_MESHCENTRAL_EVENT_SECRET", &core.event_secret)
         .output()
         .unwrap();
     let stdout = String::from_utf8(output.stdout).unwrap();

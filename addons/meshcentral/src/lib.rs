@@ -5,6 +5,8 @@
 pub mod check;
 pub mod config;
 pub mod conflicts;
+pub mod details;
+pub mod gate;
 pub mod groups;
 pub mod kinds;
 pub mod meshcentral;
@@ -12,3 +14,4 @@ pub mod rights;
 pub mod schedule;
 pub mod serials;
 pub mod sync;
+pub mod watch;

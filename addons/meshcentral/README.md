@@ -4,12 +4,11 @@ The MeshCentral add-on connects the help desk to a [MeshCentral](https://meshcen
 It reads MeshCentral's device groups and sends them to the core as the **name list** of its
 system, so that agents who manage customers pick a customer's external references from MeshCentral's
 groups rather than typing them, and it supplies the devices of the groups customers have to the
-catalog as their **assets**. It reads MeshCentral through its control channel (`control.ashx`),
-signed in with a login token of an account of its own, and never with the server login key. What
+catalog as their **assets**, whose **live details** it serves to agents with links to reach each
+device remotely. It reads MeshCentral through its control channel (`control.ashx`), signed in
+with a login token of an account of its own, and never with the server login key. What
 MeshCentral offers and how it behaves is in
 [docs/research/meshcentral.md](../../docs/research/meshcentral.md).
-
-It does not yet serve live details and links to reach a device remotely.
 
 ## What it does
 
@@ -66,6 +65,52 @@ there comes back with no devices
 It looks like an empty group, and the assets of its devices are retired. A call the core refuses, such as an
 asset whose kind is not in the help desk's list, is logged with the core's sentence, and the
 round goes on. The core keeps the latest name list also while the add-on is switched off.
+
+## Live details and links
+
+Whenever agents look at the asset of a device, on the customer's assets or on a ticket, the core
+asks the add-on for its **live details** (`GET <url>/assets/{reference}`, see the
+[add-on contract](../../sdk/README.md#live-details-core-to-add-on)). The add-on answers from what
+it already knows, never by asking MeshCentral within the core's 2 seconds: besides its rounds, it
+keeps a session of its own open on MeshCentral's control channel, which serves only a cache of
+each device's live state. When the session opens, and after each round, it reads the state of
+every device its account sees (`nodes`, and `lastconnects` for since when the offline ones are);
+in between, MeshCentral's `nodeconnect` events tell it when a device goes online or offline, and
+its `changenode` events when a device's address, OS or agent changes. A `ping` every 30 seconds
+tells a connection that no longer answers.
+
+| What | Shows |
+|---|---|
+| State | *ok* when the device is online, *warning* when it is offline; never *problem*: MeshCentral is not monitoring. A local device, which MeshCentral never connects to, is always a warning. |
+| Online since / Offline since | When its agent (or Intel AMT) connected, or since when it is offline, as `2026-11-27 17:45:16 UTC`; left out when MeshCentral does not say, as for a local device. |
+| Address of the last connection | The address its agent last connected from, as MeshCentral saw it (`ip`), without the port. |
+| OS | What its agent says of its OS (`osdesc`), such as *Debian GNU/Linux 12 (bookworm)*. |
+| Agent version | Its agent's version, when the agent gives one other than 0 (MeshCentral shows none then either). |
+
+Each label is in English and Italian. The **links** open the device in MeshCentral at
+`meshcentral.public_url`, the address of the domain as agents' browsers reach it, given apart from
+`meshcentral.url`, which the add-on connects to and which may be an address only it reaches:
+
+- a device with an agent (of a MeshAgent device group) has **Desktop**, **Terminal** and
+  **Files**, `<public_url>?gotonode=<id>&viewmode=11`, `12` and `13`, also while it is offline;
+- any other device, local, of Intel AMT only or an IP-KVM port, has **Open in MeshCentral**,
+  `<public_url>?gotonode=<id>&viewmode=10`, its General tab.
+
+`<id>` is the 96-character hex form of the device's id, which MeshCentral's page turns back into
+the id: the base64 id would need percent-encoding, which the page does not undo. The links carry no
+credential: they open with the agent's own MeshCentral session, or MeshCentral's sign-in page,
+which keeps the link's query, and what they show is up to that agent's rights in MeshCentral.
+
+The details are **unavailable** (the add-on answers 503) while that session is down, until it is
+open again and has read the states anew, rather than a state that may be stale; and before the
+first round. A reference the add-on does not know, one the latest round did not supply, answers
+404, which agents see as unavailable too. The asset of a device of a group that shares its name
+with another, which the rounds leave as it is, keeps its live details.
+
+When the session ends, the add-on opens it again after 1 second, then twice as long each time, up
+to 5 minutes, and after 15 minutes when MeshCentral refuses the login or the domain is one it does
+not work on. The rounds and the session wait out a refusal together: after one, neither signs in
+again for 15 minutes.
 
 ## Asset kinds
 
@@ -234,8 +279,9 @@ required*). Set up a second factor once on the add-on's account, such as an auth
 signed in as the account in the web UI; its login token then signs in without it.
 
 **Cutting the add-on off.** Revoking its login token, or the token expiring, does not end the
-session the add-on already has open: MeshCentral checks a token only when a session opens. To cut
-its access at once, revoke the token and restart the add-on, or lock the account in MeshCentral.
+session the add-on already has open: MeshCentral checks a token only when a session opens, and the
+add-on keeps one session open for the devices' live state. To cut its access at once, revoke the
+token and restart the add-on, or lock the account in MeshCentral.
 
 **TLS.** The add-on verifies MeshCentral's certificate against the public roots. When MeshCentral
 uses its own certificate, as it does unless given another, also trust its root certificate
@@ -251,8 +297,9 @@ hd addon add meshcentral --url http://127.0.0.1:8092 \
 
 `directory:read` reads the customers, their external references and the assets the add-on
 supplied; `catalog:write` supplies and retires assets; `names:write` and `conflicts:write` send
-the two lists. The add-on serves nothing to the core yet, so the URL is not called. The command
-prints the add-on's token, its `HD_MESHCENTRAL_TOKEN`.
+the two lists. The URL is where the core asks for live details, the add-on's `addon.listen`. The
+command prints the add-on's token, its `HD_MESHCENTRAL_TOKEN`, and its event secret, its
+`HD_MESHCENTRAL_EVENT_SECRET`, with which the core signs those reads.
 
 ## Configuration
 
@@ -264,10 +311,12 @@ the add-on does not know refuses the file, so a misspelt one is never ignored.
 |---|---|
 | `core.url` | The core's base URL. |
 | `meshcentral.url` | The address of MeshCentral's domain, `https://` only: `https://<server>/` for the default domain, or `https://<server>/<domain>/`. |
+| `meshcentral.public_url` | The address of the same domain as agents' browsers reach it, `https://` only, for the links of the live details (required). |
 | `meshcentral.system` | The system's name as external references name it (default `MeshCentral`). |
 | `meshcentral.ca_file` | A file of PEM certificates trusted besides the public roots, such as MeshCentral's root certificate. |
 | `meshcentral.timeout_seconds` | How long each step of a session with MeshCentral may take (default 30). |
 | `sync.interval_minutes` | Minutes between two rounds, besides the one at startup (default 5). |
+| `addon.listen` | Where the add-on answers the core's reads of live details (default `127.0.0.1:8092`). |
 | `assets.default_kind` | The asset kind of a device no rule matches, one of the help desk's list (required). |
 | `[[assets.kinds]]` | The rules that give a device's asset kind, in order: `os`, `os_description` and `group`, one or more, and `kind` (see *Asset kinds*). |
 | `assets.ignored_serials` | Values that are no serial number, besides the fixed ones, compared ignoring case (see *Serial numbers*; default none). |
@@ -281,6 +330,7 @@ directory or a parent is read too.
 | `HD_MESHCENTRAL_TOKEN` | The add-on's token on the core, printed by `hd addon add`. |
 | `HD_MESHCENTRAL_LOGIN_TOKEN_USER` | The login token's user, `~t:…`. |
 | `HD_MESHCENTRAL_LOGIN_TOKEN_PASSWORD` | The login token's password. |
+| `HD_MESHCENTRAL_EVENT_SECRET` | The add-on's event secret, printed by `hd addon add`, which the core signs its reads of live details with. |
 
 `HD_MESHCENTRAL_LOG` sets what it logs (a `tracing` filter, default `info`).
 
@@ -325,4 +375,8 @@ device's system info is tested at chosen times, the seeded device first connecte
 The tests of the domains the add-on refuses use the domains `paged`, `keyed` and `twofactor` of the
 test MeshCentral. Only one test tries a wrong login token: MeshCentral blocks an address after ten
 failed logins in ten minutes. The waits after a refusal and the network backoff are tested without
-MeshCentral, on the add-on's schedule alone.
+MeshCentral, on the add-on's schedule alone. The tests of live details serve them on a port of their
+own, where the core asks for them, and one cuts the add-on's connection to MeshCentral through a
+forwarder of its own. Since no device of the test MeshCentral is ever online, the online state and
+MeshCentral's `nodeconnect` and `changenode` events are tested without it, on answers shaped as
+MeshCentral 1.3.2 gives them.

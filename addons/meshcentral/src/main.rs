@@ -1,15 +1,19 @@
+use std::sync::Arc;
+
+use anyhow::Context;
 use clap::Parser;
-use hd_addon_sdk::Client;
-use hd_meshcentral::check;
+use futures_util::FutureExt;
+use hd_addon_sdk::{Client, Verifier};
 use hd_meshcentral::config::Config;
+use hd_meshcentral::details::{self, Cache};
 use hd_meshcentral::meshcentral::MeshCentral;
-use hd_meshcentral::schedule;
 use hd_meshcentral::sync::Syncer;
+use hd_meshcentral::{check, schedule, watch};
 use tracing_subscriber::EnvFilter;
 
 /// The MeshCentral add-on: without a command, it sends MeshCentral's device groups to the help
 /// desk as the name list of its system, and the devices of the groups customers cover as their
-/// assets, now and at each interval.
+/// assets, now and at each interval, and answers the core's reads of their live details.
 #[derive(Parser)]
 #[command(version)]
 struct Cli {
@@ -41,25 +45,59 @@ async fn main() -> anyhow::Result<()> {
         .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stdout()))
         .init();
 
+    // The devices' live state, kept by a session of its own and answered from memory.
+    let meshcentral = MeshCentral::from_config(&config)?;
+    let cache = Arc::new(Cache::new(&config.public_url));
     let sync = Syncer::new(
         Client::new(&config.core_url, &config.core_token)?,
-        MeshCentral::from_config(&config)?,
+        // A copy: a refused login holds back the rounds and the persistent session together.
+        meshcentral.clone(),
         config.system.clone(),
         config.kinds.clone(),
     )
-    .with_ignored_serials(config.ignored_serials.clone());
+    .with_ignored_serials(config.ignored_serials.clone())
+    .with_details(cache.clone());
+    let listener = tokio::net::TcpListener::bind(config.listen)
+        .await
+        .with_context(|| format!("listening on {}", config.listen))?;
     tracing::info!(
         url = %config.meshcentral_url,
         system = %config.system,
         interval_seconds = config.interval.as_secs(),
-        "reading MeshCentral's device groups and their devices now and at each interval"
+        listen = %config.listen,
+        "reading MeshCentral's device groups and their devices now and at each interval, and \
+         answering the core's reads of their live details"
     );
     // Listening from now on: a signal during a round ends the add-on once the round is done.
-    let shutdown = tokio::spawn(shutdown_signal());
-    schedule::run_until(config.interval, || sync.run(), async {
-        let _ = shutdown.await;
-    })
-    .await;
+    let shutdown = tokio::spawn(shutdown_signal()).map(|_| ()).boxed().shared();
+    let app = details::router(cache.clone(), Verifier::new(config.event_secret.clone()));
+    // The server stops when told to, after the rounds: ending before then is a failure.
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let mut server = tokio::spawn(
+        axum::serve(listener, app)
+            .with_graceful_shutdown(async {
+                let _ = stopped.await;
+            })
+            .into_future(),
+    );
+    let watcher = tokio::spawn(watch::run_until(meshcentral, cache, shutdown.clone()));
+    let rounds = schedule::run_until(config.interval, || sync.run(), shutdown.clone());
+    tokio::pin!(rounds);
+    tokio::select! {
+        _ = &mut rounds => {}
+        served = &mut server => {
+            served
+                .context("the server of live details failed")?
+                .context("answering the core's reads of live details")?;
+            anyhow::bail!("stopped answering the core's reads of live details");
+        }
+    }
+    let _ = stop.send(());
+    let _ = watcher.await;
+    server
+        .await
+        .context("the server of live details failed")?
+        .context("answering the core's reads of live details")?;
     Ok(())
 }
 

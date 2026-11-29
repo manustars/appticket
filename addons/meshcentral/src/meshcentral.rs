@@ -10,7 +10,9 @@
 //!
 //! A domain the add-on does not work on, with `maxDeviceView` or `loginKey`, is told apart as the
 //! session opens, which then fails with [`Error::Unsupported`]: every round opens its own session,
-//! so none runs on such a domain, whatever it reads.
+//! and so does the persistent session that keeps the devices' live state, so none runs on such a
+//! domain, whatever it reads. After a refusal, or on such a domain, no session of any copy of a
+//! [`MeshCentral`] signs in again for 15 minutes ([`LoginGate`]).
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -35,6 +37,7 @@ use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::{self, Message};
 
 use crate::config::Config;
+use crate::gate::LoginGate;
 
 /// A login token of the add-on's MeshCentral account: the generated user (`~t:…`) and its
 /// password, made in MeshCentral under *My Account → Login Tokens*.
@@ -61,6 +64,8 @@ pub struct MeshCentral {
     tls: TlsConnector,
     login: LoginToken,
     timeout: Duration,
+    /// Shared by its copies.
+    gate: LoginGate,
 }
 
 impl std::fmt::Debug for MeshCentral {
@@ -389,12 +394,17 @@ impl MeshCentral {
             tls: tls_connector(ca_file)?,
             login,
             timeout,
+            gate: LoginGate::default(),
         })
     }
 
-    /// Opens a session, signed in with the login token.
+    /// Opens a session, signed in with the login token; for 15 minutes after a refusal, or on a
+    /// domain the add-on does not work on, answers that again without signing in.
     pub async fn connect(&self) -> Result<Session, Error> {
-        tokio::time::timeout(self.timeout, self.open())
+        if let Some(refusal) = self.gate.closed() {
+            return Err(refusal);
+        }
+        let opened = tokio::time::timeout(self.timeout, self.open())
             .await
             .unwrap_or_else(|_| {
                 Err(Error::Connection(anyhow::anyhow!(
@@ -402,7 +412,9 @@ impl MeshCentral {
                     self.control,
                     self.timeout.as_secs()
                 )))
-            })
+            });
+        self.gate.attempted(&opened);
+        opened
     }
 
     async fn open(&self) -> Result<Session, Error> {
@@ -479,25 +491,59 @@ impl Session {
             .as_str()
             .ok_or_else(|| Error::Answer("a command without an action".into()))?
             .to_owned();
-        let sent = tokio::time::timeout(
-            self.timeout,
-            self.socket.send(Message::text(command.to_string())),
-        )
-        .await;
-        match sent {
-            Ok(Ok(())) => {}
-            Ok(Err(e)) => return Err(lost(e)),
-            Err(_) => return Err(late(&action, self.timeout)),
-        }
+        self.send(&command).await?;
         let timeout = self.timeout;
         tokio::time::timeout(timeout, self.reply(&action))
             .await
             .unwrap_or_else(|_| Err(late(&action, timeout)))
     }
 
-    /// The next message whose `action` is `action`, ignoring case; a `close` is the refusal of
-    /// the login it says, or once signed in the reason the session ends.
+    /// How long each step of the session may take.
+    pub fn timeout(&self) -> Duration {
+        self.timeout
+    }
+
+    /// Sends `command`, an object with an `action`, without waiting for a reply: what comes back
+    /// is read with [`Session::next`].
+    pub async fn send(&mut self, command: &Value) -> Result<(), Error> {
+        let action = command["action"]
+            .as_str()
+            .ok_or_else(|| Error::Answer("a command without an action".into()))?;
+        let sent = tokio::time::timeout(
+            self.timeout,
+            self.socket.send(Message::text(command.to_string())),
+        )
+        .await;
+        match sent {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(e)) => Err(lost(e)),
+            Err(_) => Err(late(action, self.timeout)),
+        }
+    }
+
+    /// The next message whose `action` is `action`, ignoring case, skipping the others; a
+    /// `close` is the refusal of the login it says, or once signed in the reason the session
+    /// ends.
     async fn reply(&mut self, action: &str) -> Result<Value, Error> {
+        loop {
+            let value = self.next().await?;
+            if value["action"]
+                .as_str()
+                .is_some_and(|got| got.eq_ignore_ascii_case(action))
+            {
+                if value["result"].as_str() == Some(SECOND_FACTOR_REQUIRED) {
+                    return Err(Error::SecondFactorRequired);
+                }
+                return Ok(value);
+            }
+        }
+    }
+
+    /// The next message MeshCentral sends with an `action`, whatever it is, such as a reply or
+    /// an event (`{"action": "event", "event": {…}}`), however long it takes; a `close` is the
+    /// refusal of the login it says, or once signed in the reason the session ends. Waiting for
+    /// it can be given up at any time without losing a message.
+    pub async fn next(&mut self) -> Result<Value, Error> {
         loop {
             let message = match self.socket.next().await {
                 Some(Ok(message)) => message,
@@ -534,12 +580,7 @@ impl Session {
                     Error::Refused { cause, msg }
                 });
             }
-            if got.eq_ignore_ascii_case(action) {
-                if value["result"].as_str() == Some(SECOND_FACTOR_REQUIRED) {
-                    return Err(Error::SecondFactorRequired);
-                }
-                return Ok(value);
-            }
+            return Ok(value);
         }
     }
 

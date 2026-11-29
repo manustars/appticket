@@ -186,6 +186,8 @@ pub struct Core {
     pub url: String,
     /// The add-on's token.
     pub token: String,
+    /// The add-on's event secret, which the core signs its reads of live details with.
+    pub event_secret: String,
     http: reqwest::Client,
     cookie: String,
     process: Child,
@@ -197,6 +199,11 @@ pub struct Core {
 
 impl Core {
     pub async fn start() -> Core {
+        Core::start_at("http://127.0.0.1:9").await
+    }
+
+    /// The core, with the add-on registered at `addon_url`, where it asks for live details.
+    pub async fn start_at(addon_url: &str) -> Core {
         let database = format!("hd_meshcentral_{}", Uuid::new_v4().simple());
         let mut admin = PgConnection::connect(&database_url()).await.unwrap();
         sqlx::raw_sql(AssertSqlSafe(format!(r#"CREATE DATABASE "{database}""#)))
@@ -218,7 +225,7 @@ impl Core {
             "add",
             ADDON,
             "--url",
-            "http://127.0.0.1:9",
+            addon_url,
             "--scope",
             "directory:read",
             "--scope",
@@ -234,6 +241,12 @@ impl Core {
             .expect("hd addon add prints the token")
             .trim()
             .to_owned();
+        let event_secret = added
+            .lines()
+            .find_map(|l| l.strip_prefix("event secret: "))
+            .expect("hd addon add prints the event secret")
+            .trim()
+            .to_owned();
         let http = hd_addon_sdk::http_client(Duration::from_secs(30)).unwrap();
         // Its log in a file, not in the test's output, whose pipe it would hold open.
         let log = dir.join("core.log");
@@ -245,6 +258,7 @@ impl Core {
         let mut core = Core {
             url: format!("http://127.0.0.1:{port}"),
             token,
+            event_secret,
             http,
             cookie: String::new(),
             process,
