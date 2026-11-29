@@ -105,15 +105,33 @@ async fn set_up_as_the_readme_says_the_account_has_no_right_too_many() {
 
 #[tokio::test]
 #[ignore = "needs the MeshCentral in a container"]
-async fn site_rights_and_group_rights_beyond_device_details_are_too_many() {
+async fn rights_that_only_restrict_are_not_too_many() {
+    let mut mc = TestMeshCentral::connect().await;
+    // No Terminal and No Files beside Device Details.
+    mc.group_with_rights("Offices", LOCAL_DEVICES, DEVICE_DETAILS | 0x200 | 0x400)
+        .await;
+    // No New Groups and No New Devices.
+    mc.give_server_rights(0x40 | 0x1000).await;
+
+    let mut session = mc.meshcentral().connect().await.unwrap();
+    assert_eq!(session.account.server_rights, 0x1040);
+    let read = sync::read(&mut session).await.unwrap();
+    session.close().await;
+    assert_eq!(read.excess_rights, []);
+    mc.clean_up().await;
+}
+
+#[tokio::test]
+#[ignore = "needs the MeshCentral in a container"]
+async fn server_rights_and_group_rights_beyond_device_details_are_too_many() {
     let mut mc = TestMeshCentral::connect().await;
     mc.group("Offices", LOCAL_DEVICES).await;
     mc.group_with_rights("Lab", LOCAL_DEVICES, 0xFFFF_FFFF)
         .await;
     mc.group_with_rights("Annex", LOCAL_DEVICES, DEVICE_DETAILS | 0x8)
         .await;
-    // All events (0x800): a site right that leaves the control channel open to the account.
-    mc.give_site_rights(0x800).await;
+    // All events (0x800): a server right that leaves the control channel open to the account.
+    mc.give_server_rights(0x800).await;
 
     let mut session = mc.meshcentral().connect().await.unwrap();
     let read = sync::read(&mut session).await.unwrap();
@@ -121,7 +139,7 @@ async fn site_rights_and_group_rights_beyond_device_details_are_too_many() {
     assert_eq!(
         read.excess_rights,
         [
-            Excess::Site { rights: 0x800 },
+            Excess::Server { rights: 0x800 },
             Excess::Group {
                 group: mc.name("Annex"),
                 rights: 0x0010_0008

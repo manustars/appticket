@@ -30,8 +30,6 @@ pub struct Round {
     pub conflicts: usize,
     /// Calls the core refused, each logged with its sentence.
     pub refused: usize,
-    /// The rights the add-on's account has beyond what it needs, which the add-on warns about.
-    pub excess_rights: Vec<Excess>,
 }
 
 /// What a round reads from MeshCentral.
@@ -40,7 +38,7 @@ pub struct Read {
     pub groups: DeviceGroups,
     /// The devices of groups that share a name, by device name.
     pub found: Vec<InSharedName>,
-    /// The rights the session's account has beyond what it needs.
+    /// The rights the session's account has beyond what it needs, already logged as a warning.
     pub excess_rights: Vec<Excess>,
 }
 
@@ -62,15 +60,10 @@ impl Syncer {
             .context("reading MeshCentral's device groups")?;
         let read = read(&mut session).await;
         session.close().await;
-        let Read {
-            groups,
-            found,
-            excess_rights,
-        } = read.context("reading MeshCentral's device groups")?;
+        let Read { groups, found, .. } = read.context("reading MeshCentral's device groups")?;
 
         let mut round = Round {
             groups: groups.len(),
-            excess_rights,
             ..Round::default()
         };
         let list = groups.coverage(&self.system, &[], &[]).name_list();
@@ -94,10 +87,19 @@ impl Syncer {
 }
 
 /// The device groups the session's account sees, the devices of those that share a name, by
-/// device name, and the account's rights beyond what it needs.
+/// device name, and the account's rights beyond what it needs, which it logs as a warning as soon
+/// as it knows them, whatever the rest of the round does.
 pub async fn read(session: &mut Session) -> anyhow::Result<Read> {
     let listed = session.groups().await?;
     let excess_rights = rights::excess(&session.account, &listed);
+    if !excess_rights.is_empty() {
+        let excess: Vec<String> = excess_rights.iter().map(ToString::to_string).collect();
+        tracing::warn!(
+            ?excess,
+            "the add-on's account has more rights than it needs; a login token holds every \
+             right of its account"
+        );
+    }
     let groups = DeviceGroups::new(listed);
     let mut found = Vec::new();
     for shared in groups.shared_names() {

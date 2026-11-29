@@ -218,7 +218,7 @@ mod tests {
         let groups = DeviceGroups::new(vec![group("1", "Lab")]);
         let coverage = groups.coverage("MeshCentral", &[], &[]);
         let excess = [
-            Excess::Site { rights: 0x800 },
+            Excess::Server { rights: 0x800 },
             Excess::Group {
                 group: "Lab".into(),
                 rights: 0xFFFF_FFFF,
@@ -237,8 +237,8 @@ mod tests {
             printed,
             "The add-on gets into MeshCentral at https://meshcentral.example.com/ as hd-addon.\n\
              Its account has more rights than it needs, and a login token holds them all:\n\
-             - the add-on's account has site rights (0x800), and needs none: take them off the \
-             account.\n\
+             - the add-on's account has MeshCentral server rights (siteadmin 0x800), and needs \
+             none: take them off the account.\n\
              - the add-on's account has rights 0xffffffff on the device group \"Lab\", more than \
              Device Details (0x100000): give it Device Details alone.\n\
              Its account sees 1 device group, listed as 1 name of the system MeshCentral:\n\

@@ -78,8 +78,9 @@ impl std::fmt::Debug for MeshCentral {
 pub enum Error {
     /// MeshCentral refused the login (`docs/research/meshcentral.md`, section 1): `noauth` for a
     /// wrong, revoked or expired token or a locked account, `banned` while it blocks the add-on's
-    /// address after too many failed logins, `notools` for an account with the site right No
-    /// Tools, `expired`.
+    /// address after too many failed logins (`locked` when it blocks by user name instead),
+    /// `notools` for an account with the server right No Tools, `expired` for an expired web
+    /// session.
     Refused { cause: String, msg: String },
     /// The domain requires a second factor (`passwordRequirements.force2factor`) and the account
     /// has none: MeshCentral lets it in, then answers every command with `result: "Two-factor
@@ -111,6 +112,10 @@ pub enum Unsupported {
 /// What `Two-factor authentication required` answers come with, in a command's `result`.
 const SECOND_FACTOR_REQUIRED: &str = "Two-factor authentication required";
 
+/// What to do while MeshCentral blocks failed logins.
+const BLOCK_LIFTS: &str = "Check the login token; MeshCentral lifts the block by itself, as \
+                           settings.maxInvalidLogin says";
+
 /// The sentence that tells how to set a new login token.
 const NEW_LOGIN_TOKEN: &str = "Make a new login token of the add-on's account and give its user \
                                and password in HD_MESHCENTRAL_LOGIN_TOKEN_USER and \
@@ -137,18 +142,29 @@ impl std::fmt::Display for Error {
                     ("banned", _) => write!(
                         f,
                         ": it blocks the add-on's address after too many failed logins from it \
-                         (settings.maxInvalidLogin, by default 10 in 10 minutes). Check the login \
-                         token; MeshCentral lifts the block by itself, when settings.maxInvalidLogin \
-                         says"
+                         (settings.maxInvalidLogin: by default 10 in 10 minutes, blocking the \
+                         address range, or with blocking set to ip the address alone). \
+                         {BLOCK_LIFTS}"
+                    ),
+                    ("locked", _) => write!(
+                        f,
+                        ": it blocks the login token's user after too many failed logins with it \
+                         (settings.maxInvalidLogin with blocking set to username). {BLOCK_LIFTS}"
                     ),
                     ("notools", _) => write!(
                         f,
-                        ": the add-on's account has the site right No Tools (0x80), which keeps \
+                        ": the add-on's account has the server right No Tools (0x80), which keeps \
                          tools off MeshCentral's control channel. Take it off the account"
                     ),
+                    // `req.session.expire`, set only by the web sign-in (webserver.js, the
+                    // start of PerformWSSessionAuth): an expired login token is `noauth`.
                     ("expired", _) => write!(
                         f,
-                        ": MeshCentral says the session expired. {NEW_LOGIN_TOKEN}"
+                        ": MeshCentral says the web session the connection came with has expired. \
+                         The add-on uses no web session, since it sends its login token with \
+                         each connection, so the token is not the cause: check that nothing \
+                         between the add-on and MeshCentral, such as a proxy, adds a MeshCentral \
+                         session cookie to its connections"
                     ),
                     _ => Ok(()),
                 }
@@ -220,8 +236,8 @@ pub struct Account {
     /// Such as `user//hd-addon`.
     pub id: String,
     pub name: String,
-    /// Its site rights (`siteadmin`), `0` when it has none.
-    pub site_rights: u64,
+    /// Its MeshCentral server rights (`siteadmin`), `0` when it has none.
+    pub server_rights: u64,
     /// Its own links to device groups (`mesh/…`) and devices (`node/…`), with its rights on
     /// each: not those it has through a user group.
     pub links: BTreeMap<String, u64>,
@@ -239,7 +255,7 @@ impl Account {
         Account {
             id: user["_id"].as_str().unwrap_or_default().to_owned(),
             name: user["name"].as_str().unwrap_or_default().to_owned(),
-            site_rights: user["siteadmin"].as_u64().unwrap_or_default(),
+            server_rights: user["siteadmin"].as_u64().unwrap_or_default(),
             links,
         }
     }
@@ -605,22 +621,31 @@ mod tests {
         assert_eq!(
             refused("banned", "banned-1"),
             "MeshCentral refused the login token (banned: banned-1): it blocks the add-on's \
-             address after too many failed logins from it (settings.maxInvalidLogin, by default \
-             10 in 10 minutes). Check the login token; MeshCentral lifts the block by itself, \
-             when settings.maxInvalidLogin says"
+             address after too many failed logins from it (settings.maxInvalidLogin: by default \
+             10 in 10 minutes, blocking the address range, or with blocking set to ip the \
+             address alone). Check the login token; MeshCentral lifts the block by itself, as \
+             settings.maxInvalidLogin says"
+        );
+        assert_eq!(
+            refused("locked", "locked-1"),
+            "MeshCentral refused the login token (locked: locked-1): it blocks the login token's \
+             user after too many failed logins with it (settings.maxInvalidLogin with blocking \
+             set to username). Check the login token; MeshCentral lifts the block by itself, as \
+             settings.maxInvalidLogin says"
         );
         assert_eq!(
             refused("notools", "notools"),
-            "MeshCentral refused the login token (notools): the add-on's account has the site \
+            "MeshCentral refused the login token (notools): the add-on's account has the server \
              right No Tools (0x80), which keeps tools off MeshCentral's control channel. Take it \
              off the account"
         );
         assert_eq!(
             refused("expired", "expired-1"),
-            "MeshCentral refused the login token (expired: expired-1): MeshCentral says the \
-             session expired. Make a new login token of the add-on's account and give its user \
-             and password in HD_MESHCENTRAL_LOGIN_TOKEN_USER and \
-             HD_MESHCENTRAL_LOGIN_TOKEN_PASSWORD"
+            "MeshCentral refused the login token (expired: expired-1): MeshCentral says the web \
+             session the connection came with has expired. The add-on uses no web session, \
+             since it sends its login token with each connection, so the token is not the cause: \
+             check that nothing between the add-on and MeshCentral, such as a proxy, adds a \
+             MeshCentral session cookie to its connections"
         );
         assert_eq!(
             refused("invalidorigin", "invalidorigin"),

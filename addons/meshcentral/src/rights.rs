@@ -1,32 +1,56 @@
 //! The rights of the add-on's account beyond what it needs (`docs/research/meshcentral.md`,
-//! section 2): no site rights, and on each device group it reads the right Device Details alone.
-//! A login token signs in with every right of its account, so whatever more the account has, the
-//! add-on holds too; it warns about it at each round.
+//! section 2): no MeshCentral server rights (`siteadmin`), and on each device group it reads the
+//! right Device Details alone. A login token signs in with every right of its account, so
+//! whatever more the account has, the add-on holds too; it warns about it at each round.
+//!
+//! Some bits only take something away, in MeshCentral 1.3.2's `meshuser.js`: on a link, those of
+//! `MESHRIGHT_RESTRICTIONS`; in `siteadmin`, *Locked*, *No New Groups*, *No Tools*, *Lock
+//! Settings* and *No New Devices*. They grant nothing, so the add-on does not warn about them.
 
 use crate::meshcentral::{Account, Group};
 
 /// The right Device Details (`0x100000`), the one a link of the add-on's account needs.
 pub const DEVICE_DETAILS: u64 = 0x0010_0000;
 
+/// `MESHRIGHT_RESTRICTIONS`: Remote View Only (`0x100`), No Terminal (`0x200`), No Files
+/// (`0x400`), No Intel AMT (`0x800`), Limited Input (`0x1000`), Limit Events (`0x2000`), No
+/// Desktop (`0x10000`), No Registry (`0x400000`) and No Software (`0x800000`).
+pub const LINK_RESTRICTIONS: u64 = 0x0000_0100
+    | 0x0000_0200
+    | 0x0000_0400
+    | 0x0000_0800
+    | 0x0000_1000
+    | 0x0000_2000
+    | 0x0001_0000
+    | 0x0040_0000
+    | 0x0080_0000;
+
+/// The `siteadmin` bits that restrict: Locked (`0x20`), No New Groups (`0x40`), No Tools
+/// (`0x80`), Lock Settings (`0x400`) and No New Devices (`0x1000`).
+pub const SERVER_RESTRICTIONS: u64 = 0x20 | 0x40 | 0x80 | 0x400 | 0x1000;
+
+/// Full administrator: every server right, whatever the restricting bits say.
+const SERVER_ADMIN: u64 = 0xFFFF_FFFF;
+
 /// A right of the account it does not need.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Excess {
-    /// Site rights (`siteadmin`), any of them.
-    Site { rights: u64 },
-    /// Rights besides Device Details on a device group, by its name (or its id when the
-    /// account's session does not list it).
+    /// MeshCentral server rights (`siteadmin`) that grant something.
+    Server { rights: u64 },
+    /// Rights that grant more than Device Details on a device group, by its name (or its id when
+    /// the account's session does not list it).
     Group { group: String, rights: u64 },
-    /// Rights besides Device Details on a device, by its id.
+    /// Rights that grant more than Device Details on a device, by its id.
     Device { device: String, rights: u64 },
 }
 
 impl std::fmt::Display for Excess {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Excess::Site { rights } => write!(
+            Excess::Server { rights } => write!(
                 f,
-                "the add-on's account has site rights ({rights:#x}), and needs none: take them \
-                 off the account"
+                "the add-on's account has MeshCentral server rights (siteadmin {rights:#x}), and \
+                 needs none: take them off the account"
             ),
             Excess::Group { group, rights } => write!(
                 f,
@@ -43,15 +67,15 @@ impl std::fmt::Display for Excess {
     }
 }
 
-/// The rights `account` has beyond what the add-on needs, on its own links: site rights first,
-/// then device groups by name, then devices. `groups` are those the session lists, which name
-/// the groups.
+/// The rights `account` has beyond what the add-on needs, on its own links: server rights
+/// first, then device groups by name, then devices. `groups` are those the session lists, which
+/// name the groups.
 pub fn excess(account: &Account, groups: &[Group]) -> Vec<Excess> {
     let mut on_groups = Vec::new();
     let mut on_devices = Vec::new();
     // Links are in id order, so devices are too.
     for (id, &rights) in &account.links {
-        if rights & !DEVICE_DETAILS == 0 {
+        if rights & !(DEVICE_DETAILS | LINK_RESTRICTIONS) == 0 {
             continue;
         }
         if id.starts_with("mesh/") {
@@ -68,10 +92,11 @@ pub fn excess(account: &Account, groups: &[Group]) -> Vec<Excess> {
         }
     }
     on_groups.sort();
-    let site = (account.site_rights != 0).then_some(Excess::Site {
-        rights: account.site_rights,
-    });
-    site.into_iter()
+    let rights = account.server_rights;
+    let server = (rights == SERVER_ADMIN || rights & !SERVER_RESTRICTIONS != 0)
+        .then_some(Excess::Server { rights });
+    server
+        .into_iter()
         .chain(
             on_groups
                 .into_iter()
@@ -92,24 +117,61 @@ mod tests {
         }
     }
 
-    fn account(site_rights: u64, links: &[(&str, u64)]) -> Account {
+    fn account(server_rights: u64, links: &[(&str, u64)]) -> Account {
         Account {
             id: "user//hd-addon".into(),
             name: "hd-addon".into(),
-            site_rights,
+            server_rights,
             links: links.iter().map(|(id, r)| ((*id).to_owned(), *r)).collect(),
         }
     }
 
     #[test]
-    fn device_details_alone_on_each_group_and_no_site_rights_is_not_too_much() {
+    fn device_details_alone_on_each_group_and_no_server_rights_is_not_too_much() {
         let groups = [group("mesh//a", "Offices"), group("mesh//b", "Lab")];
         let set_up = account(0, &[("mesh//a", DEVICE_DETAILS), ("mesh//b", 0)]);
         assert_eq!(excess(&set_up, &groups), []);
     }
 
     #[test]
-    fn site_rights_and_rights_beyond_device_details_are_too_much() {
+    fn bits_that_only_restrict_are_not_too_much() {
+        let groups = [group("mesh//a", "Offices")];
+        // No New Groups, Lock Settings and No New Devices; No Terminal, No Files, Limit Events,
+        // No Desktop and No Software beside Device Details.
+        let restricted = account(
+            0x40 | 0x400 | 0x1000,
+            &[(
+                "mesh//a",
+                DEVICE_DETAILS | 0x200 | 0x400 | 0x2000 | 0x1_0000 | 0x80_0000,
+            )],
+        );
+        assert_eq!(excess(&restricted, &groups), []);
+        // Restricting bits beside one that grants still warn, with the rights as they are.
+        let granting = account(0x40 | 0x800, &[("mesh//a", DEVICE_DETAILS | 0x200 | 0x8)]);
+        assert_eq!(
+            excess(&granting, &groups),
+            [
+                Excess::Server { rights: 0x840 },
+                Excess::Group {
+                    group: "Offices".into(),
+                    rights: 0x0010_0208
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_full_administrator_is_too_much_though_its_bits_include_the_restricting_ones() {
+        assert_eq!(
+            excess(&account(0xFFFF_FFFF, &[]), &[]),
+            [Excess::Server {
+                rights: 0xFFFF_FFFF
+            }]
+        );
+    }
+
+    #[test]
+    fn server_rights_and_rights_beyond_device_details_are_too_much() {
         let groups = [group("mesh//a", "Offices"), group("mesh//b", "Lab")];
         let too_much = account(
             0x800,
@@ -124,7 +186,7 @@ mod tests {
         assert_eq!(
             found,
             [
-                Excess::Site { rights: 0x800 },
+                Excess::Server { rights: 0x800 },
                 Excess::Group {
                     group: "Lab".into(),
                     rights: 0x0010_0008
@@ -147,8 +209,8 @@ mod tests {
         assert_eq!(
             said[..2],
             [
-                "the add-on's account has site rights (0x800), and needs none: take them off the \
-                 account",
+                "the add-on's account has MeshCentral server rights (siteadmin 0x800), and needs \
+                 none: take them off the account",
                 "the add-on's account has rights 0x100008 on the device group \"Lab\", more than \
                  Device Details (0x100000): give it Device Details alone",
             ]

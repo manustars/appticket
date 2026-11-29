@@ -34,9 +34,7 @@ async fn the_device_groups_the_account_sees_become_the_name_list_in_the_core() {
             groups: 2,
             names: 2,
             conflicts: 0,
-            refused: 0,
-            // Linked with Device Details alone, as the README says: no warning.
-            excess_rights: vec![],
+            refused: 0
         }
     );
     let p = |name: &str| mc.name(name);
