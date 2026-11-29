@@ -5,12 +5,12 @@
 //! - [`Client`]: the add-on API, called with the add-on's token;
 //! - [`proposals`]: what an add-on can propose to the agents;
 //! - [`tickets`]: the tickets an add-on opens;
-//! - [`catalog`]: the round with which an add-on brings the catalog in line with its system;
 //! - [`names`]: the names of the add-on's system that agents pick external references from;
 //! - [`coverage`]: who covers each of those names, from the customers' external references, and
 //!   where a thing of the system goes from the names it is in;
 //! - [`conflicts`]: the conflicts the add-on reports, which those who manage add-ons read in its
 //!   state, and the sentences of those between customers;
+//! - [`catalog`]: the round with which an add-on brings the catalog in line with its system;
 //! - [`live_details`]: what the add-on answers when the core asks for an asset's live details;
 //! - `server` (feature `axum`): a ready `/events` endpoint that verifies events for a handler,
 //!   and a ready `/assets/{reference}` endpoint that verifies the core's reads of live details.

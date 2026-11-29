@@ -1,7 +1,8 @@
 //! The catalog round: how an add-on that supplies assets brings the help desk's catalog in line
 //! with its system, round after round (`sdk/README.md`, "Supplying assets" and "Linked add-ons").
-//! The add-on reads its system and says which assets it wants, which of its references are in
-//! conflict and the conflicts it reports; [`Round::run`] does the rest with the core.
+//! The add-on reads its whole system first and says which assets it wants, which of its
+//! references are in conflict and the conflicts it reports; [`Round::run`] does the rest with the
+//! core, and stops only on the core's reads: an asset missing from `assets` is retired.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -12,21 +13,33 @@ use crate::api::{Customer, Supplied, SuppliedAsset};
 use crate::client::{Client, Error};
 use crate::conflicts::Conflict;
 
-/// One round of an add-on with the catalog: what it wants now.
-#[derive(Debug, Clone)]
+/// One round of an add-on with the catalog: what it wants now. [`Summary`] is what it did.
 pub struct Round<'a> {
     /// The add-on's name, as [`Client::whoami`] gives it: the assets it is the source of are told
     /// from those it is linked to by it.
     pub addon: &'a str,
     /// The active customers whose assets the add-on reads, those of `assets` among them.
     pub customers: &'a [Customer],
-    /// Every asset the add-on wants now, each known by its reference.
+    /// Every asset the add-on wants now, each known by its reference, from a read of its whole
+    /// system: the assets it is the source of that are missing are retired.
     pub assets: Vec<SuppliedAsset>,
-    /// The add-on's references of assets in conflict, such as those of a host in groups of two
-    /// customers, for any customer: their assets are left as they are.
-    pub in_conflict: HashSet<String>,
+    /// Whether the asset the add-on knows by this reference is in conflict, such as that of a
+    /// host in groups of two customers, whatever the asset's customer: an asset in conflict that
+    /// the add-on no longer wants is left as it is, neither retired nor unlinked.
+    pub in_conflict: &'a (dyn Fn(&str) -> bool + Sync),
     /// The whole list of conflicts the add-on reports, in the order given.
     pub conflicts: Vec<Conflict>,
+}
+
+impl fmt::Debug for Round<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Round")
+            .field("addon", &self.addon)
+            .field("customers", &self.customers)
+            .field("assets", &self.assets)
+            .field("conflicts", &self.conflicts)
+            .finish_non_exhaustive()
+    }
 }
 
 /// What a round did.
@@ -143,7 +156,7 @@ impl Round<'_> {
 
         let present: HashSet<&str> = self.assets.iter().map(|a| a.reference.as_str()).collect();
         for (reference, asset) in &known {
-            if present.contains(reference.as_str()) || self.in_conflict.contains(reference) {
+            if present.contains(reference.as_str()) || (self.in_conflict)(reference) {
                 continue;
             }
             if asset.linked {

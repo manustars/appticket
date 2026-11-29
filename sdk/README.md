@@ -241,6 +241,28 @@ else.
 Agents see which add-on an asset comes from; they still give it a holder, but do not change its
 kind, name, serial number or site, nor retire it.
 
+An add-on brings the catalog in line with its system in rounds, as often as it chooses. In one
+round it reads its whole system, then the assets it is the source of or linked to from each
+customer's asset list (`GET /api/addon/customers/{id}/assets`, telling the two apart by
+`source_addon`), and then:
+
+- supplies every asset it wants now, except those it is linked to, which it leaves as they are
+  (see [Link proposals](#link-proposals) and [Linked add-ons](#linked-add-ons)); one whose
+  reference answers it retired, since its source retired it, it unlinks itself from;
+- retires the assets it is the source of and no longer wants, and unlinks itself from the linked
+  assets it no longer wants;
+- leaves as they are the assets of what is in conflict, such as a host in groups of two customers;
+- replaces its list of conflicts at the end.
+
+When a read fails, of its system or of the core, the round stops before it supplies or retires
+anything, and the next round tries again; a call the core refuses is counted, and the round goes
+on. What the add-on no longer wants is what it did not find in its system, so a read of its
+system that is partial, such as one that gave up half way, would retire everything missing from
+it: the add-on reads its whole system successfully before it supplies or retires anything. The
+Rust SDK runs such a round from the core's reads on (`catalog::Round`,
+[`rust/README.md`](rust/README.md)): it stops only when a read of the core fails, so the add-on
+reads its system before calling it.
+
 ### Link proposals
 
 When `POST /api/addon/assets` would create an asset (a reference the add-on has not given before)
@@ -296,22 +318,6 @@ linked add-on changes nothing of the asset: it only supplies live details and li
   asset of an offboarded customer.
 - After unlinking, the add-on's next attempt with that reference is treated as new: when the asset
   still matches, the core records a new link proposal for the agents.
-
-An add-on that supplies the assets of its system brings the catalog in line with it in rounds, at
-startup and then every few minutes. In one round it reads the assets it is the source of or linked
-to, from each customer's asset list (`GET /api/addon/customers/{id}/assets`, telling the two apart
-by `source_addon`), and then:
-
-- supplies every asset it wants now, except those it is linked to, which it leaves as they are;
-  one whose reference answers it retired (its source retired it) it unlinks itself from;
-- retires the assets it is the source of and no longer wants, and unlinks itself from the linked
-  assets it no longer wants;
-- leaves as they are the assets of what is in conflict, such as a host in groups of two customers;
-- replaces its list of conflicts at the end.
-
-When a read fails, of its system or of the core, the round stops before it supplies or retires
-anything, and the next round tries again; a call the core refuses is counted, and the round goes
-on. The Rust SDK runs such a round (`catalog::Round`, [`rust/README.md`](rust/README.md)).
 
 ### Names of the add-on's system
 

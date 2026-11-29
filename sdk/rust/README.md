@@ -68,12 +68,14 @@ Apache-2.0, like the rest of `sdk/`.
   are counted, control characters become spaces, and past the limit the last conflict counts the
   things left out.
 - `catalog`: `Round`, the round with which an add-on brings the catalog in line with its system
-  ([Linked add-ons](../README.md#linked-add-ons)). The add-on reads its system and gives the
-  round its name (as `whoami` says it), the customers whose assets it reads, the `assets` it
-  wants now, each a `SuppliedAsset`, its references `in_conflict`, for any customer, whose assets
-  are left as they are, and its `conflicts`. `run` reads each customer's assets first, and a read
-  that fails stops it with `ReadFailed`, naming the customer, before anything is supplied or
-  retired. It then supplies each asset but those the add-on is linked to, unlinks the add-on from
+  ([Supplying assets](../README.md#supplying-assets)). The add-on reads its whole system first,
+  and gives the round its name (as `whoami` says it), the customers whose assets it reads, the
+  `assets` it wants now, each a `SuppliedAsset`, `in_conflict`, which says of a reference of its
+  whether that asset is in conflict, whatever its customer, and is then left as it is, and its
+  `conflicts`. The round stops only on the core's reads: an asset of the add-on's missing from
+  `assets` is retired, so an add-on whose read of its system failed or gave only part of it does
+  not run it. `run` reads each customer's assets first, and a read that fails stops it with
+  `ReadFailed`, naming the customer, before anything is supplied or retired. It then supplies each asset but those the add-on is linked to, unlinks the add-on from
   a linked asset that supplying answers retired, retires the assets the add-on is the source of
   and no longer wants, unlinks it from the linked ones it no longer wants, and replaces the list
   of conflicts last. It answers a `Summary`: how many assets were `created`, `updated`,

@@ -220,7 +220,7 @@ async fn the_round_supplies_every_asset_the_addon_wants_and_counts_what_the_core
             wanted("11@b", BRIGHTFIELD),
             wanted("12@h", HARBOR),
         ],
-        in_conflict: HashSet::new(),
+        in_conflict: &|_| false,
         conflicts: vec![],
     }
     .run(&core)
@@ -254,7 +254,7 @@ async fn an_asset_the_addon_is_linked_to_is_left_as_it_is_until_its_source_retir
         addon: ME,
         customers: &customers,
         assets: vec![wanted("20@b", BRIGHTFIELD), wanted("21@b", BRIGHTFIELD)],
-        in_conflict: HashSet::new(),
+        in_conflict: &|_| false,
         conflicts: vec![],
     }
     .run(&core)
@@ -288,9 +288,15 @@ async fn what_the_addon_no_longer_wants_is_retired_or_unlinked_and_what_is_in_co
             asset(kept, BRIGHTFIELD, "33@b", Some(ME)),
         ],
     );
-    // The thing behind 32@h is now in names of two other customers: its asset stays as it is.
-    fake.assets
-        .insert(HARBOR, vec![asset(in_conflict, HARBOR, "32@h", Some(ME))]);
+    // The things 32 and 34 are now in names of two customers, Harbor Lane's no more: their
+    // assets stay as they are, the one the add-on is linked to included.
+    fake.assets.insert(
+        HARBOR,
+        vec![
+            asset(in_conflict, HARBOR, "32@h", Some(ME)),
+            asset(Uuid::from_u128(0xad), HARBOR, "34", Some("netscope")),
+        ],
+    );
     fake.supplied.insert(
         "33@b".into(),
         (StatusCode::OK, asset(kept, BRIGHTFIELD, "33@b", Some(ME))),
@@ -302,7 +308,14 @@ async fn what_the_addon_no_longer_wants_is_retired_or_unlinked_and_what_is_in_co
         addon: ME,
         customers: &customers,
         assets: vec![wanted("33@b", BRIGHTFIELD)],
-        in_conflict: HashSet::from(["32@b".to_owned(), "32@h".to_owned()]),
+        // The add-on tells its references in conflict by the thing they are of, whatever their
+        // customer.
+        in_conflict: &|reference| {
+            let thing = reference
+                .split_once('@')
+                .map_or(reference, |(thing, _)| thing);
+            ["32", "34"].contains(&thing)
+        },
         conflicts: vec![Conflict::in_english(
             "The host 32 is in groups of two customers.",
         )],
@@ -342,7 +355,7 @@ async fn a_failed_read_stops_the_round_before_anything_is_supplied_or_retired() 
         addon: ME,
         customers: &customers,
         assets: vec![wanted("41@b", BRIGHTFIELD)],
-        in_conflict: HashSet::new(),
+        in_conflict: &|_| false,
         conflicts: vec![],
     }
     .run(&core)
@@ -388,7 +401,7 @@ async fn the_calls_the_core_refuses_are_counted_and_the_round_goes_on() {
         addon: ME,
         customers: &customers,
         assets: vec![wanted("51@b", BRIGHTFIELD), wanted("52@b", BRIGHTFIELD)],
-        in_conflict: HashSet::new(),
+        in_conflict: &|_| false,
         conflicts: vec![],
     }
     .run(&core)
@@ -441,7 +454,7 @@ async fn an_asset_the_core_cannot_be_reached_for_counts_as_refused() {
         addon: ME,
         customers: &[],
         assets: vec![wanted("60@b", BRIGHTFIELD)],
-        in_conflict: HashSet::new(),
+        in_conflict: &|_| false,
         conflicts: vec![],
     }
     .run(&core)
