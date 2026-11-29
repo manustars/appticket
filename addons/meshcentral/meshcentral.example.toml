@@ -1,8 +1,9 @@
 # The MeshCentral add-on's configuration file, read from HD_MESHCENTRAL_CONFIG (meshcentral.toml
-# in the working directory by default). Its three secrets are not here: HD_MESHCENTRAL_TOKEN (or
-# HD_MESHCENTRAL_TOKEN_FILE) holds the token `hd addon add` printed, and
-# HD_MESHCENTRAL_LOGIN_TOKEN_USER and HD_MESHCENTRAL_LOGIN_TOKEN_PASSWORD (or their _FILE
-# variants) a login token of the add-on's own MeshCentral account. There is no setting for
+# in the working directory by default). Its four secrets are not here: HD_MESHCENTRAL_TOKEN and
+# HD_MESHCENTRAL_EVENT_SECRET (or their _FILE variants) hold the token and the event secret
+# `hd addon add` printed, and HD_MESHCENTRAL_LOGIN_TOKEN_USER and
+# HD_MESHCENTRAL_LOGIN_TOKEN_PASSWORD (or their _FILE variants) a login token of the add-on's
+# own MeshCentral account. There is no setting for
 # MeshCentral's server login key, which signs in as any account, and none that skips TLS
 # verification.
 
@@ -15,6 +16,10 @@ url = "https://helpdesk.example.com"
 # https://<server>/<domain>/ for a domain without a host name of its own. The add-on opens
 # <url>control.ashx.
 url = "https://meshcentral.example.com/"
+# The same domain's address as agents' browsers reach it, https:// only, for the links of a
+# device's live details (Desktop, Terminal and Files, or Open in MeshCentral). Required, and kept
+# apart from url, which may be an address only the add-on reaches.
+public_url = "https://meshcentral.example.com/"
 # The system's name as customers' external references name it (default MeshCentral).
 system = "MeshCentral"
 # A file of PEM certificates trusted besides the public roots, such as MeshCentral's own root
@@ -27,6 +32,11 @@ timeout_seconds = 30
 [sync]
 # Minutes between two rounds, besides the one at startup (default 5).
 interval_minutes = 5
+
+[addon]
+# Where the add-on answers the core's reads of live details, the URL `hd addon add` was given
+# (default 127.0.0.1:8092): an address the core reaches, when it is on another host.
+listen = "127.0.0.1:8092"
 
 [assets]
 # The asset kind of a device no rule below matches: one of the help desk's list. Required.

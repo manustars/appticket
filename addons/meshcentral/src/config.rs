@@ -6,6 +6,7 @@
 //! There is no setting for MeshCentral's server login key, which signs in as any account, nor
 //! one that turns TLS verification off: an unknown setting refuses the file.
 
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -33,6 +34,15 @@ pub struct Config {
     pub login_token: LoginToken,
     /// How long each step of a session with MeshCentral may take.
     pub meshcentral_timeout: Duration,
+    /// The address of MeshCentral's domain as agents' browsers reach it, ending in `/`, for the
+    /// links of the live details: given apart from `meshcentral_url`, which the add-on connects
+    /// to.
+    pub public_url: String,
+    /// Where the add-on answers the core's reads of live details.
+    pub listen: SocketAddr,
+    /// The add-on's event secret, printed by `hd addon add`, which the core signs its reads of
+    /// live details with.
+    pub event_secret: String,
     /// The system's name as customers' external references name it, such as `MeshCentral`.
     pub system: String,
     /// Time between two rounds.
@@ -52,6 +62,8 @@ impl std::fmt::Debug for Config {
             .field("meshcentral_url", &self.meshcentral_url)
             .field("ca_file", &self.ca_file)
             .field("meshcentral_timeout", &self.meshcentral_timeout)
+            .field("public_url", &self.public_url)
+            .field("listen", &self.listen)
             .field("system", &self.system)
             .field("interval", &self.interval)
             .field("kinds", &self.kinds)
@@ -62,10 +74,11 @@ impl std::fmt::Debug for Config {
 
 /// The add-on's secrets. Each can be given in its variable or read from the file its `_FILE`
 /// variant names, such as a mounted secret.
-pub const SECRETS: [&str; 3] = [
+pub const SECRETS: [&str; 4] = [
     "HD_MESHCENTRAL_TOKEN",
     "HD_MESHCENTRAL_LOGIN_TOKEN_USER",
     "HD_MESHCENTRAL_LOGIN_TOKEN_PASSWORD",
+    "HD_MESHCENTRAL_EVENT_SECRET",
 ];
 
 /// The configuration file as written.
@@ -77,6 +90,27 @@ struct File {
     #[serde(default)]
     sync: SyncSection,
     assets: AssetsSection,
+    #[serde(default)]
+    addon: AddonSection,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AddonSection {
+    #[serde(default = "default_listen")]
+    listen: String,
+}
+
+impl Default for AddonSection {
+    fn default() -> Self {
+        AddonSection {
+            listen: default_listen(),
+        }
+    }
+}
+
+fn default_listen() -> String {
+    "127.0.0.1:8092".into()
 }
 
 #[derive(Deserialize)]
@@ -89,6 +123,7 @@ struct CoreSection {
 #[serde(deny_unknown_fields)]
 struct MeshCentralSection {
     url: String,
+    public_url: String,
     #[serde(default = "default_system")]
     system: String,
     #[serde(default)]
@@ -189,7 +224,12 @@ impl Config {
                  such as \"Chassis Serial Number\""
             );
         }
-        let meshcentral_url = meshcentral_url(&meshcentral.url)?;
+        let meshcentral_url = domain_url("meshcentral.url", &meshcentral.url)?;
+        let public_url = domain_url("meshcentral.public_url", &meshcentral.public_url)?;
+        let listen = file.addon.listen.trim();
+        let listen: SocketAddr = listen.parse().map_err(|_| {
+            anyhow::anyhow!("addon.listen is {listen:?}, not an address such as 127.0.0.1:8092")
+        })?;
         let core_url = core_url(&file.core.url)?;
         Ok(Config {
             core_url,
@@ -201,6 +241,9 @@ impl Config {
                 password: secret("HD_MESHCENTRAL_LOGIN_TOKEN_PASSWORD")?,
             },
             meshcentral_timeout: Duration::from_secs(meshcentral.timeout_seconds),
+            public_url,
+            listen,
+            event_secret: secret("HD_MESHCENTRAL_EVENT_SECRET")?,
             system,
             interval: Duration::from_secs(file.sync.interval_minutes.saturating_mul(60)),
             kinds: Kinds {
@@ -265,19 +308,22 @@ fn core_url(raw: &str) -> anyhow::Result<String> {
     Ok(raw.trim_end_matches('/').to_owned())
 }
 
-/// MeshCentral's domain address, https only, ending in `/`, so that `control.ashx` follows it.
-fn meshcentral_url(raw: &str) -> anyhow::Result<String> {
+/// MeshCentral's domain address in the setting `setting`, https only, ending in `/`, so that
+/// `control.ashx`, or a link's query, follows it.
+fn domain_url(setting: &str, raw: &str) -> anyhow::Result<String> {
     let raw = raw.trim();
     let parsed =
-        url::Url::parse(raw).with_context(|| format!("meshcentral.url is {raw:?}, not a URL"))?;
+        url::Url::parse(raw).with_context(|| format!("{setting} is {raw:?}, not a URL"))?;
     if parsed.scheme() != "https" {
-        bail!(
-            "meshcentral.url is {raw:?}: it must use https, since the login token goes with \
-             every connection"
-        );
+        let why = if setting == "meshcentral.url" {
+            "the login token goes with every connection"
+        } else {
+            "agents sign in to MeshCentral through the links"
+        };
+        bail!("{setting} is {raw:?}: it must use https, since {why}");
     }
     if parsed.query().is_some() || parsed.fragment().is_some() {
-        bail!("meshcentral.url is {raw:?}: give the domain's address without a query");
+        bail!("{setting} is {raw:?}: give the domain's address without a query");
     }
     let mut url = parsed.to_string();
     if !url.ends_with('/') {
@@ -299,12 +345,16 @@ url = "https://helpdesk.example.com/"
 
 [meshcentral]
 url = "https://meshcentral.example.com/remote"
+public_url = "https://remote.example.com/desk"
 system = "Remote desktops"
 ca_file = "/etc/hd/meshcentral-root.pem"
 timeout_seconds = 10
 
 [sync]
 interval_minutes = 2
+
+[addon]
+listen = "0.0.0.0:8092"
 
 [assets]
 default_kind = "Workstation"
@@ -329,6 +379,7 @@ default_kind = "Workstation"
 
 [meshcentral]
 url = "https://127.0.0.1:55443"
+public_url = "https://127.0.0.1:55443"
 "#;
 
     fn vars(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
@@ -339,10 +390,11 @@ url = "https://127.0.0.1:55443"
         move |name| vars.get(name).cloned()
     }
 
-    const SECRET_VALUES: [(&str, &str); 3] = [
+    const SECRET_VALUES: [(&str, &str); 4] = [
         ("HD_MESHCENTRAL_TOKEN", "core-token"),
         ("HD_MESHCENTRAL_LOGIN_TOKEN_USER", "~t:token-user"),
         ("HD_MESHCENTRAL_LOGIN_TOKEN_PASSWORD", "token-password"),
+        ("HD_MESHCENTRAL_EVENT_SECRET", "event-secret"),
     ];
 
     fn parse(text: &str) -> anyhow::Result<Config> {
@@ -368,7 +420,10 @@ url = "https://127.0.0.1:55443"
         );
         assert_eq!(config.login_token.user, "~t:token-user");
         assert_eq!(config.login_token.password, "token-password");
+        assert_eq!(config.event_secret, "event-secret");
         assert_eq!(config.meshcentral_timeout, Duration::from_secs(10));
+        assert_eq!(config.public_url, "https://remote.example.com/desk/");
+        assert_eq!(config.listen.to_string(), "0.0.0.0:8092");
         assert_eq!(config.system, "Remote desktops");
         assert_eq!(config.interval, Duration::from_secs(120));
         assert_eq!(
@@ -437,6 +492,8 @@ url = "https://127.0.0.1:55443"
         assert_eq!(config.system, "MeshCentral");
         assert_eq!(config.ca_file, None);
         assert_eq!(config.meshcentral_timeout, Duration::from_secs(30));
+        assert_eq!(config.public_url, "https://127.0.0.1:55443/");
+        assert_eq!(config.listen.to_string(), "127.0.0.1:8092");
         assert_eq!(config.interval, Duration::from_secs(300));
         assert_eq!(config.kinds.rules, []);
         assert_eq!(config.kinds.default, "Workstation");
@@ -486,6 +543,42 @@ url = "https://127.0.0.1:55443"
     }
 
     #[test]
+    fn the_links_address_is_given_apart_from_the_one_the_add_on_connects_to() {
+        let without = SMALLEST.replace("public_url = \"https://127.0.0.1:55443\"\n", "");
+        let refused = error(&without);
+        assert!(
+            refused.contains("meshcentral.toml") && refused.contains("public_url"),
+            "{refused}"
+        );
+        for (public, why) in [
+            ("http://remote.example.com/", "it must use https"),
+            ("https://remote.example.com/?key=x", "without a query"),
+            ("https://remote.example.com/#top", "without a query"),
+            ("remote.example.com", "not a URL"),
+        ] {
+            let text = SMALLEST.replace(
+                "public_url = \"https://127.0.0.1:55443\"",
+                &format!("public_url = \"{public}\""),
+            );
+            let refused = error(&text);
+            assert!(
+                refused.starts_with(&format!("meshcentral.public_url is \"{public}\""))
+                    && refused.contains(why),
+                "{refused}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_add_on_listens_on_an_address() {
+        let elsewhere = format!("{SMALLEST}\n[addon]\nlisten = \"localhost\"\n");
+        assert_eq!(
+            error(&elsewhere),
+            "addon.listen is \"localhost\", not an address such as 127.0.0.1:8092"
+        );
+    }
+
+    #[test]
     fn a_file_that_does_not_fit_is_refused_with_a_sentence_naming_it() {
         assert!(error("[core]\n").contains("meshcentral.toml"));
         let blank_system = format!("{SMALLEST}system = \" \"\n");
@@ -526,7 +619,8 @@ url = "https://127.0.0.1:55443"
             let read = match secret {
                 "HD_MESHCENTRAL_TOKEN" => config.core_token,
                 "HD_MESHCENTRAL_LOGIN_TOKEN_USER" => config.login_token.user,
-                _ => config.login_token.password,
+                "HD_MESHCENTRAL_LOGIN_TOKEN_PASSWORD" => config.login_token.password,
+                _ => config.event_secret,
             };
             assert_eq!(read, "from-the-file");
 
@@ -556,6 +650,7 @@ url = "https://127.0.0.1:55443"
                 ("HD_MESHCENTRAL_TOKEN", "t"),
                 ("HD_MESHCENTRAL_LOGIN_TOKEN_USER", "u"),
                 ("HD_MESHCENTRAL_LOGIN_TOKEN_PASSWORD_FILE", path),
+                ("HD_MESHCENTRAL_EVENT_SECRET", "e"),
             ]),
         )
         .unwrap_err();

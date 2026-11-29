@@ -11,6 +11,7 @@
 //! never empties the lists.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use anyhow::Context;
@@ -22,6 +23,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::conflicts::{self, InSharedName};
+use crate::details::Cache;
 use crate::groups::DeviceGroups;
 use crate::kinds::{DeviceTraits, Kinds};
 use crate::meshcentral::{Device, MeshCentral, Session};
@@ -53,6 +55,8 @@ pub struct Syncer {
     kinds: Kinds,
     /// What is no serial number.
     ignored_serials: IgnoredSerials,
+    /// The cache of the devices' live state, told what each round supplies.
+    details: Option<Arc<Cache>>,
 }
 
 /// What a round did.
@@ -134,6 +138,7 @@ impl Syncer {
             system: system.into(),
             kinds,
             ignored_serials: IgnoredSerials::default(),
+            details: None,
         }
     }
 
@@ -144,6 +149,13 @@ impl Syncer {
             ignored_serials,
             ..self
         }
+    }
+
+    /// Tells `cache` after each round that read MeshCentral which assets it supplies, and the
+    /// devices whose assets it leaves as they are, whose live details the add-on gives.
+    pub fn with_details(mut self, cache: Arc<Cache>) -> Self {
+        self.details = Some(cache);
+        self
     }
 
     /// One round: the name list, the assets of the devices customers cover, and the conflicts.
@@ -184,6 +196,15 @@ impl Syncer {
             coverage,
             devices,
         } = read.context("reading MeshCentral's device groups")?;
+        if let Some(cache) = &self.details {
+            cache.round(
+                devices
+                    .covered
+                    .iter()
+                    .map(|c| reference(&c.device.id, c.customer)),
+                devices.in_conflict.iter().cloned(),
+            );
+        }
 
         let list = coverage.name_list();
         let mut round = Round {

@@ -1,0 +1,351 @@
+//! The live details of the assets of MeshCentral's devices and their links, as agents read them
+//! through the real core from the add-on, against the MeshCentral in a container. Ignored by
+//! default, since they need MeshCentral (`HD_TEST_MESHCENTRAL_URL`,
+//! `HD_TEST_MESHCENTRAL_CA_FILE`), the test database server (`DATABASE_URL`) and the core's
+//! binary (`cargo build -p hd-core`); CI runs them.
+//!
+//! The test MeshCentral has local devices only, which are never online: the state and values of
+//! devices with an agent, online or not, and MeshCentral's events are tested without it, in
+//! `src/details.rs`.
+
+mod common;
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use common::{Core, LOCAL_DEVICES, SYSTEM, TestMeshCentral, ca_file, meshcentral_url};
+use hd_addon_sdk::Verifier;
+use hd_addon_sdk::events::{HEADER_SIGNATURE, HEADER_TIMESTAMP};
+use hd_addon_sdk::live_details::TIMEOUT;
+use hd_addon_sdk::signature::{sign, signed_read};
+use hd_meshcentral::details::{self, Cache};
+use hd_meshcentral::meshcentral::MeshCentral;
+use hd_meshcentral::sync::Syncer;
+use hd_meshcentral::watch;
+use serde_json::Value;
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::oneshot;
+use uuid::Uuid;
+
+/// The domain's address as agents' browsers reach it, apart from the one the add-on connects to.
+const PUBLIC: &str = "https://remote.example.com/";
+
+/// Live details as the agents' page reads them: the state, the fields as `(English label,
+/// Italian label, value)` and the links as `(English label, Italian label, URL)`.
+type Read = (
+    String,
+    Vec<(String, String, String)>,
+    Vec<(String, String, String)>,
+);
+
+/// The add-on's live details of each of the customer's assets as the agents' page reads them,
+/// `None` when they are unavailable.
+async fn live_details(core: &Core, customer: Uuid) -> Vec<Option<Read>> {
+    let read = core
+        .get(&format!("/api/customers/{customer}/assets/live-details"))
+        .await;
+    let text = |v: &Value, lang: &str| v["label"][lang].as_str().unwrap().to_owned();
+    read.as_array()
+        .unwrap()
+        .iter()
+        .filter(|d| d["addon"] == common::ADDON)
+        .map(|d| {
+            let details = &d["details"];
+            if details.is_null() {
+                return None;
+            }
+            Some((
+                details["state"].as_str().unwrap().to_owned(),
+                details["fields"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|f| {
+                        (
+                            text(f, "en"),
+                            text(f, "it"),
+                            f["value"].as_str().unwrap().to_owned(),
+                        )
+                    })
+                    .collect(),
+                details["links"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|l| {
+                        (
+                            text(l, "en"),
+                            text(l, "it"),
+                            l["url"].as_str().unwrap().to_owned(),
+                        )
+                    })
+                    .collect(),
+            ))
+        })
+        .collect()
+}
+
+/// The live details of the customer's assets once `done` holds for them, within 30 seconds.
+async fn live_details_once(
+    core: &Core,
+    customer: Uuid,
+    done: impl Fn(&[Option<Read>]) -> bool,
+) -> Vec<Option<Read>> {
+    let started = Instant::now();
+    loop {
+        let read = live_details(core, customer).await;
+        if done(&read) {
+            return read;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "the live details are still {read:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
+/// The add-on's answer to the core's signed read of `reference`, as the core makes it, and how
+/// long it took.
+async fn signed_read_of(
+    url: &str,
+    event_secret: &str,
+    reference: &str,
+) -> (reqwest::StatusCode, Duration) {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    // Made before the clock starts: only the add-on's answer is timed.
+    let request = hd_addon_sdk::http_client(Duration::from_secs(10))
+        .unwrap()
+        .get(format!(
+            "{url}/assets/{}",
+            url::form_urlencoded::byte_serialize(reference.as_bytes()).collect::<String>()
+        ))
+        .header(HEADER_TIMESTAMP, now.to_string())
+        .header(
+            HEADER_SIGNATURE,
+            sign(event_secret, now, signed_read(reference).as_bytes()),
+        );
+    let started = Instant::now();
+    let status = request.send().await.unwrap().status();
+    (status, started.elapsed())
+}
+
+/// The add-on as it runs: its answers to the core's reads of live details on a port of the
+/// test's own, where the core was told the add-on is, from a cache that its persistent session
+/// with `meshcentral` keeps; both stop when it is dropped.
+struct Running {
+    url: String,
+    cache: Arc<Cache>,
+    stop: Option<oneshot::Sender<()>>,
+}
+
+impl Running {
+    async fn start(listener: TcpListener, event_secret: &str, meshcentral: MeshCentral) -> Running {
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let cache = Arc::new(Cache::new(PUBLIC));
+        let app = details::router(cache.clone(), Verifier::new(event_secret));
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let (stop, stopped) = oneshot::channel::<()>();
+        tokio::spawn(watch::run_until(meshcentral, cache.clone(), async {
+            let _ = stopped.await;
+        }));
+        Running {
+            url,
+            cache,
+            stop: Some(stop),
+        }
+    }
+
+    fn syncer(&self, core: &Core, meshcentral: MeshCentral) -> Syncer {
+        Syncer::new(core.addon(), meshcentral, SYSTEM, common::any_kind())
+            .with_details(self.cache.clone())
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(());
+        }
+    }
+}
+
+/// The hex form of a device's id, as the links carry it, computed apart from the add-on.
+fn hex(node: &str) -> String {
+    use base64::Engine;
+    let id = node.rsplit('/').next().unwrap();
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(id.replace('@', "+").replace('$', "/"))
+        .unwrap();
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn open_in_meshcentral(node: &str) -> Vec<(String, String, String)> {
+    vec![(
+        "Open in MeshCentral".to_owned(),
+        "Apri in MeshCentral".to_owned(),
+        format!("{PUBLIC}?gotonode={}&viewmode=10", hex(node)),
+    )]
+}
+
+#[tokio::test]
+#[ignore = "needs the MeshCentral in a container and the test database"]
+async fn the_asset_of_a_device_in_a_covered_group_shows_its_live_details_and_link() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let core = Core::start_at(&format!("http://{}", listener.local_addr().unwrap())).await;
+    core.asset_kind("Desktop").await;
+    let mut mc = TestMeshCentral::connect().await;
+    let offices = mc.group("Brightfield offices", LOCAL_DEVICES).await;
+    let nas = mc.local_device(&offices, "nas-01").await;
+    let brightfield = core.customer("Brightfield").await;
+    core.reference(brightfield, &mc.name("Brightfield offices"))
+        .await;
+    let addon = Running::start(listener, &core.event_secret, mc.meshcentral()).await;
+
+    let round = addon.syncer(&core, mc.meshcentral()).run().await.unwrap();
+    assert_eq!((round.created, round.refused), (1, 0), "{round:?}");
+    // A local device is never online, has no OS, address or agent, and opens in MeshCentral.
+    let read = live_details_once(&core, brightfield, |read| read.iter().all(Option::is_some)).await;
+    assert_eq!(
+        read,
+        [Some((
+            "warning".to_owned(),
+            vec![],
+            open_in_meshcentral(&nas)
+        ))]
+    );
+
+    // From the cache, well within the core's wait; a reference the add-on does not know is not
+    // found, nor is that of the device for another customer.
+    let reference = format!("{nas}@{brightfield}");
+    let (status, took) = signed_read_of(&addon.url, &core.event_secret, &reference).await;
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(took < TIMEOUT / 4, "{took:?}");
+    for unknown in [
+        format!("{nas}@{}", Uuid::new_v4()),
+        format!("node//gone@{brightfield}"),
+        "host-7".to_owned(),
+    ] {
+        assert_eq!(
+            signed_read_of(&addon.url, &core.event_secret, &unknown)
+                .await
+                .0,
+            reqwest::StatusCode::NOT_FOUND,
+            "{unknown}"
+        );
+    }
+    mc.clean_up().await;
+}
+
+/// A way to MeshCentral through a port of the test's own, which the test can cut: every
+/// connection then closes, and new ones close at once, until it is mended.
+struct Cable {
+    url: String,
+    cut: Arc<AtomicBool>,
+    connections: Arc<Mutex<Vec<tokio::task::AbortHandle>>>,
+}
+
+impl Cable {
+    async fn to_meshcentral() -> Cable {
+        let target = url::Url::parse(&meshcentral_url()).unwrap();
+        let to = format!(
+            "{}:{}",
+            target.host_str().unwrap(),
+            target.port_or_known_default().unwrap()
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!(
+            "https://127.0.0.1:{}/",
+            listener.local_addr().unwrap().port()
+        );
+        let cut = Arc::new(AtomicBool::new(false));
+        let connections: Arc<Mutex<Vec<tokio::task::AbortHandle>>> = Arc::default();
+        let (is_cut, open) = (cut.clone(), connections.clone());
+        tokio::spawn(async move {
+            while let Ok((mut inbound, _)) = listener.accept().await {
+                if is_cut.load(Ordering::SeqCst) {
+                    continue;
+                }
+                let to = to.clone();
+                let task = tokio::spawn(async move {
+                    if let Ok(mut outbound) = TcpStream::connect(&to).await {
+                        let _ = tokio::io::copy_bidirectional(&mut inbound, &mut outbound).await;
+                    }
+                });
+                open.lock().unwrap().push(task.abort_handle());
+            }
+        });
+        Cable {
+            url,
+            cut,
+            connections,
+        }
+    }
+
+    fn cut(&self) {
+        self.cut.store(true, Ordering::SeqCst);
+        for connection in self.connections.lock().unwrap().drain(..) {
+            connection.abort();
+        }
+    }
+
+    fn mend(&self) {
+        self.cut.store(false, Ordering::SeqCst);
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs the MeshCentral in a container and the test database"]
+async fn while_the_connection_to_meshcentral_is_down_the_live_details_are_unavailable() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let core = Core::start_at(&format!("http://{}", listener.local_addr().unwrap())).await;
+    core.asset_kind("Desktop").await;
+    let mut mc = TestMeshCentral::connect().await;
+    let offices = mc.group("Harbor Lane offices", LOCAL_DEVICES).await;
+    let nas = mc.local_device(&offices, "nas-02").await;
+    let harbor = core.customer("Harbor Lane").await;
+    core.reference(harbor, &mc.name("Harbor Lane offices"))
+        .await;
+    let cable = Cable::to_meshcentral().await;
+    let through_cable = MeshCentral::new(
+        &cable.url,
+        Some(&ca_file()),
+        mc.login.clone(),
+        Duration::from_secs(30),
+    )
+    .unwrap();
+    let addon = Running::start(listener, &core.event_secret, through_cable).await;
+    addon.syncer(&core, mc.meshcentral()).run().await.unwrap();
+    let up = [Some((
+        "warning".to_owned(),
+        vec![],
+        open_in_meshcentral(&nas),
+    ))];
+    assert_eq!(
+        live_details_once(&core, harbor, |read| read.iter().all(Option::is_some)).await,
+        up
+    );
+
+    // Not the state the add-on had: none, answered at once.
+    cable.cut();
+    assert_eq!(
+        live_details_once(&core, harbor, |read| read.iter().all(Option::is_none)).await,
+        [None]
+    );
+    let (status, took) =
+        signed_read_of(&addon.url, &core.event_secret, &format!("{nas}@{harbor}")).await;
+    assert_eq!(status, reqwest::StatusCode::SERVICE_UNAVAILABLE);
+    assert!(took < TIMEOUT / 4, "{took:?}");
+
+    // Back once the add-on is connected again and has read the states anew.
+    cable.mend();
+    assert_eq!(
+        live_details_once(&core, harbor, |read| read.iter().all(Option::is_some)).await,
+        up
+    );
+    mc.clean_up().await;
+}
