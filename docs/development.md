@@ -49,7 +49,11 @@ podman compose --profile meshcentral exec meshcentral \
 
 Before the server starts, the one-shot container `meshcentral-accounts` creates its site
 administrator `admin`, with the password `meshcentral-dev-admin`; the settings are in
-`dev/meshcentral/config.json`. The server makes its own root certificate at the first start, and
+`dev/meshcentral/config.json`. Besides the default domain, which the add-on works on, it has the
+domains the add-on refuses, `paged` (`maxDeviceView`), `keyed` (`loginKey`) and `twofactor`
+(`force2factor`), at `https://127.0.0.1:55443/<domain>/`, each with an account `hd-addon` of the
+same password and no second factor; a volume made before those domains lacks the accounts, so
+remove it as below and start again. The server makes its own root certificate at the first start, and
 its HTTPS certificate names `127.0.0.1`: verify TLS against that root, copied out as above, never
 by turning verification off. Nothing is kept once the containers and the volume are removed with
 `podman compose --profile meshcentral rm -sfv meshcentral meshcentral-accounts` and
@@ -244,7 +248,8 @@ MeshCentral at `HD_TEST_MESHCENTRAL_URL` (default `https://127.0.0.1:55443`), wi
 against the root certificate in the file `HD_TEST_MESHCENTRAL_CA_FILE` names (copied out as
 above), signed in as `admin` with `HD_TEST_MESHCENTRAL_ADMIN_PASSWORD` (default
 `meshcentral-dev-admin`). Each test makes its own account, login token, device groups and devices
-there, and removes them; CI runs them in the job `meshcentral`.
+there, and removes them; the tests of the domains the add-on refuses sign in as `hd-addon` on
+them. CI runs them in the job `meshcentral`.
 
 The help desk supports PostgreSQL 16 and later: CI runs the core's tests on 16 and on 18, the
 version of `compose.yaml`. To run them on 16 locally, start a server of that version on a port of

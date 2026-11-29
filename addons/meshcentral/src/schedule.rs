@@ -1,0 +1,224 @@
+//! When the add-on runs its rounds. After a round that ends well, or fails on something other
+//! than MeshCentral, the next comes after the interval. When MeshCentral cannot be reached, the
+//! add-on tries again after 1 second, then twice as long each time, up to 5 minutes. When it
+//! refuses the login, or the domain is one the add-on does not work on, the add-on tries again
+//! only after 15 minutes: MeshCentral blocks a whole address range after 10 failed logins in 10
+//! minutes (`docs/research/meshcentral.md`, section 1), which would lock out every client at the
+//! add-on's address. Each round opens its own session, which is where an unsupported domain is
+//! told apart, so no round of any kind runs against one.
+
+use std::future::Future;
+use std::time::Duration;
+
+use crate::meshcentral::Error;
+use crate::sync::Round;
+
+/// The wait after MeshCentral refused the add-on.
+pub const AFTER_REFUSAL: Duration = Duration::from_secs(15 * 60);
+/// The first wait after MeshCentral could not be reached.
+pub const FIRST_BACKOFF: Duration = Duration::from_secs(1);
+/// The longest wait after MeshCentral could not be reached.
+pub const LONGEST_BACKOFF: Duration = Duration::from_secs(5 * 60);
+
+/// Runs `round` now and again, logging how each ended, with the waits above in between, each
+/// through `sleep`, which answers whether to go on.
+pub async fn run<R, RF, S, SF>(interval: Duration, mut round: R, mut sleep: S)
+where
+    R: FnMut() -> RF,
+    RF: Future<Output = anyhow::Result<Round>>,
+    S: FnMut(Duration) -> SF,
+    SF: Future<Output = bool>,
+{
+    let mut backoff: Option<Duration> = None;
+    loop {
+        let ended = round().await;
+        let wait = match &ended {
+            Ok(round) => {
+                backoff = None;
+                if !round.excess_rights.is_empty() {
+                    let excess: Vec<String> = round
+                        .excess_rights
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect();
+                    tracing::warn!(
+                        excess = ?excess,
+                        "the add-on's account has more rights than it needs; a login token \
+                         holds every right of its account"
+                    );
+                }
+                tracing::info!(?round, "round done");
+                interval
+            }
+            Err(e) => match e.downcast_ref::<Error>() {
+                Some(Error::Connection(_)) => {
+                    let wait =
+                        backoff.map_or(FIRST_BACKOFF, |last| (last * 2).min(LONGEST_BACKOFF));
+                    backoff = Some(wait);
+                    tracing::error!(
+                        error = format!("{e:#}"),
+                        retry_seconds = wait.as_secs(),
+                        "MeshCentral cannot be reached; the name list and the conflicts stay as \
+                         they were"
+                    );
+                    wait
+                }
+                Some(Error::Unsupported(_)) => {
+                    backoff = None;
+                    tracing::error!(
+                        error = format!("{e:#}"),
+                        retry_minutes = AFTER_REFUSAL.as_secs() / 60,
+                        "the MeshCentral domain is unsupported: no round runs until it changes"
+                    );
+                    AFTER_REFUSAL
+                }
+                // Every other answer of MeshCentral that ends the session, refusals it may add
+                // in later versions included, waits as long as a refused login.
+                Some(
+                    Error::Refused { .. } | Error::SecondFactorRequired | Error::Closed { .. },
+                ) => {
+                    backoff = None;
+                    tracing::error!(
+                        error = format!("{e:#}"),
+                        retry_minutes = AFTER_REFUSAL.as_secs() / 60,
+                        "MeshCentral refused the add-on: fix what the error says; it tries again \
+                         only after retry_minutes, since MeshCentral blocks an address after too \
+                         many failed logins"
+                    );
+                    AFTER_REFUSAL
+                }
+                Some(Error::Answer(_)) | None => {
+                    backoff = None;
+                    tracing::error!(
+                        error = format!("{e:#}"),
+                        "round stopped; the name list and the conflicts stay as they were"
+                    );
+                    interval
+                }
+            },
+        };
+        if !sleep(wait).await {
+            return;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::collections::VecDeque;
+
+    use anyhow::Context;
+
+    use super::*;
+    use crate::meshcentral::Unsupported;
+
+    const INTERVAL: Duration = Duration::from_secs(5 * 60);
+
+    /// What each round ends with.
+    #[derive(Clone, Copy)]
+    enum Ends {
+        Done,
+        Refused(&'static str),
+        SecondFactor,
+        Unsupported,
+        Closed,
+        Unreachable,
+        Unreadable,
+    }
+
+    fn ended(ends: Ends) -> anyhow::Result<Round> {
+        let error = match ends {
+            Ends::Done => return Ok(Round::default()),
+            Ends::Refused(cause) => Error::Refused {
+                cause: cause.into(),
+                msg: String::new(),
+            },
+            Ends::SecondFactor => Error::SecondFactorRequired,
+            Ends::Unsupported => Error::Unsupported(Unsupported::UrlKey),
+            Ends::Closed => Error::Closed {
+                cause: "noauth".into(),
+                msg: String::new(),
+            },
+            Ends::Unreachable => Error::Connection(anyhow::anyhow!("connection refused")),
+            Ends::Unreadable => Error::Answer("meshes without a list".into()),
+        };
+        // As the round gives it, with what it was doing around it.
+        Err(error).context("reading MeshCentral's device groups")
+    }
+
+    /// The waits between the rounds, which end as `script` says, one after the other.
+    async fn waits(script: &[Ends]) -> Vec<u64> {
+        let script = RefCell::new(script.iter().copied().collect::<VecDeque<_>>());
+        let waits = RefCell::new(Vec::new());
+        run(
+            INTERVAL,
+            || {
+                let ends = script.borrow_mut().pop_front().expect("a round too many");
+                async move { ended(ends) }
+            },
+            |wait| {
+                waits.borrow_mut().push(wait.as_secs());
+                let more = !script.borrow().is_empty();
+                async move { more }
+            },
+        )
+        .await;
+        waits.into_inner()
+    }
+
+    #[tokio::test]
+    async fn after_a_round_done_the_next_comes_after_the_interval() {
+        assert_eq!(waits(&[Ends::Done, Ends::Done]).await, [300, 300]);
+    }
+
+    #[tokio::test]
+    async fn a_refused_login_is_tried_again_no_sooner_than_15_minutes_later() {
+        let refusals = [
+            Ends::Refused("noauth"),
+            Ends::Refused("banned"),
+            Ends::Refused("notools"),
+            Ends::Refused("expired"),
+            Ends::Refused("a cause of a later version"),
+            Ends::SecondFactor,
+            Ends::Closed,
+            Ends::Done,
+        ];
+        assert_eq!(
+            waits(&refusals).await,
+            [900, 900, 900, 900, 900, 900, 900, 300]
+        );
+    }
+
+    #[tokio::test]
+    async fn on_an_unsupported_domain_no_round_runs_but_one_attempt_every_15_minutes() {
+        assert_eq!(
+            waits(&[Ends::Unsupported, Ends::Unsupported]).await,
+            [900, 900]
+        );
+    }
+
+    #[tokio::test]
+    async fn network_errors_back_off_from_1_second_doubling_up_to_5_minutes() {
+        let mut script = vec![Ends::Unreachable; 11];
+        script.extend([Ends::Done, Ends::Unreachable]);
+        assert_eq!(
+            waits(&script).await,
+            [1, 2, 4, 8, 16, 32, 64, 128, 256, 300, 300, 300, 1]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_refusal_or_another_failure_starts_the_backoff_over() {
+        let script = [
+            Ends::Unreachable,
+            Ends::Unreachable,
+            Ends::Refused("noauth"),
+            Ends::Unreachable,
+            Ends::Unreachable,
+            Ends::Unreadable,
+            Ends::Unreachable,
+        ];
+        assert_eq!(waits(&script).await, [1, 2, 900, 1, 2, 300, 1]);
+    }
+}

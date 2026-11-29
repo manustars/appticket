@@ -6,4 +6,6 @@ pub mod config;
 pub mod conflicts;
 pub mod groups;
 pub mod meshcentral;
+pub mod rights;
+pub mod schedule;
 pub mod sync;

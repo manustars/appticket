@@ -173,7 +173,9 @@ header: the URL form puts the secret into proxy and access logs.
     [webserver.js#L9655-L9656][ws-wsauth-header]) **(source only)**.
   Least privilege must come from the account, not from the token, and cutting a running add-on off
   takes revoking the token *and* closing its session, for example by restarting the add-on.
-  Whether locking the account closes an open session was not checked.
+  Locking the account does close it: `edituser` with the site right `0x20` dispatches `close` to
+  every session of the account (`meshuser.js`, the `edituser` handler), and an open token session
+  was closed as soon as the administrator locked its account **(run, #140)**.
 
 **The server login key (never use).** This is a different mechanism that the docs also call
 "login token":

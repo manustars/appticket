@@ -7,7 +7,12 @@
 //! After the login MeshCentral sends `serverinfo` and `userinfo`; each command then gets one reply
 //! with the same `action`, and the add-on sends the next only once it has it, skipping whatever
 //! else arrives (events, `traceinfo`).
+//!
+//! A domain the add-on does not work on, with `maxDeviceView` or `loginKey`, is told apart as the
+//! session opens, which then fails with [`Error::Unsupported`]: every round opens its own session,
+//! so none runs on such a domain, whatever it reads.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -71,8 +76,17 @@ impl std::fmt::Debug for MeshCentral {
 /// Why a session could not be opened or used.
 #[derive(Debug)]
 pub enum Error {
-    /// MeshCentral refused the login, such as with `noauth` for a wrong, revoked or expired token.
+    /// MeshCentral refused the login (`docs/research/meshcentral.md`, section 1): `noauth` for a
+    /// wrong, revoked or expired token or a locked account, `banned` while it blocks the add-on's
+    /// address after too many failed logins, `notools` for an account with the site right No
+    /// Tools, `expired`.
     Refused { cause: String, msg: String },
+    /// The domain requires a second factor (`passwordRequirements.force2factor`) and the account
+    /// has none: MeshCentral lets it in, then answers every command with `result: "Two-factor
+    /// authentication required"` (section 2).
+    SecondFactorRequired,
+    /// The domain is one the add-on does not work on; the session is closed.
+    Unsupported(Unsupported),
     /// MeshCentral closed a session it had let in, saying why.
     Closed { cause: String, msg: String },
     /// MeshCentral could not be reached, the TLS or WebSocket handshake failed, or it did not
@@ -82,12 +96,99 @@ pub enum Error {
     Answer(String),
 }
 
+/// A domain setting the add-on does not work with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unsupported {
+    /// `maxDeviceView`: a session sees one page of devices and gets no events of the others
+    /// (section 3). `serverinfo` carries it, as `maxdeviceview`, only when the domain sets it.
+    Paging { max: u64 },
+    /// `loginKey`: every page, and so every link agents follow to MeshCentral, needs `?key=`,
+    /// a secret shared by everyone (section 1). MeshCentral tells it only by refusing a session
+    /// without the key with `cause: "noauth", msg: "nokey"`, before any login.
+    UrlKey,
+}
+
+/// What `Two-factor authentication required` answers come with, in a command's `result`.
+const SECOND_FACTOR_REQUIRED: &str = "Two-factor authentication required";
+
+/// The sentence that tells how to set a new login token.
+const NEW_LOGIN_TOKEN: &str = "Make a new login token of the add-on's account and give its user \
+                               and password in HD_MESHCENTRAL_LOGIN_TOKEN_USER and \
+                               HD_MESHCENTRAL_LOGIN_TOKEN_PASSWORD";
+
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Error::Refused { cause, msg } => {
                 write!(f, "MeshCentral refused the login token ")?;
-                why(f, cause, msg)
+                why(f, cause, msg)?;
+                match (cause.as_str(), msg.as_str()) {
+                    ("noauth", "tokenrequired") => write!(
+                        f,
+                        ": it asks for a second factor, which a login token does not need. Give \
+                         in HD_MESHCENTRAL_LOGIN_TOKEN_USER the user of a login token, which \
+                         starts with ~t:"
+                    ),
+                    ("noauth", _) => write!(
+                        f,
+                        ": it is wrong, revoked or expired, or its account is locked. \
+                         {NEW_LOGIN_TOKEN}"
+                    ),
+                    ("banned", _) => write!(
+                        f,
+                        ": it blocks the add-on's address after too many failed logins from it \
+                         (settings.maxInvalidLogin, by default 10 in 10 minutes). Check the login \
+                         token; the block ends once those failures are older than MeshCentral's \
+                         window"
+                    ),
+                    ("notools", _) => write!(
+                        f,
+                        ": the add-on's account has the site right No Tools (0x80), which keeps \
+                         tools off MeshCentral's control channel. Take it off the account"
+                    ),
+                    ("expired", _) => write!(
+                        f,
+                        ": MeshCentral says the session expired. {NEW_LOGIN_TOKEN}"
+                    ),
+                    _ => Ok(()),
+                }
+            }
+            Error::SecondFactorRequired => write!(
+                f,
+                "MeshCentral lets the add-on's account in but answers nothing until it has a \
+                 second factor ({SECOND_FACTOR_REQUIRED}), since the domain sets \
+                 passwordRequirements.force2factor. Sign in to MeshCentral once as the account \
+                 and set up a second factor, such as an authenticator app; its login token then \
+                 works without it"
+            ),
+            Error::Unsupported(setting) => {
+                write!(
+                    f,
+                    "the add-on does not work on this MeshCentral domain: it sets "
+                )?;
+                let name = match setting {
+                    Unsupported::Paging { max } => {
+                        write!(
+                            f,
+                            "maxDeviceView ({max}), whose paging hides devices and their events \
+                             from the add-on"
+                        )?;
+                        "maxDeviceView"
+                    }
+                    Unsupported::UrlKey => {
+                        write!(
+                            f,
+                            "loginKey, a key shared by everyone that would be in every link to \
+                             MeshCentral agents see"
+                        )?;
+                        "loginKey"
+                    }
+                };
+                write!(
+                    f,
+                    ". Take {name} off the domain in MeshCentral's config.json, or give the \
+                     add-on a domain without it"
+                )
             }
             Error::Closed { cause, msg } => {
                 write!(f, "MeshCentral closed the session ")?;
@@ -113,12 +214,35 @@ fn why(f: &mut std::fmt::Formatter<'_>, cause: &str, msg: &str) -> std::fmt::Res
 
 impl std::error::Error for Error {}
 
-/// The account a session is signed in as.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// The account a session is signed in as, as `userinfo` describes it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Account {
     /// Such as `user//hd-addon`.
     pub id: String,
     pub name: String,
+    /// Its site rights (`siteadmin`), `0` when it has none.
+    pub site_rights: u64,
+    /// Its own links to device groups (`mesh/…`) and devices (`node/…`), with its rights on
+    /// each: not those it has through a user group.
+    pub links: BTreeMap<String, u64>,
+}
+
+impl Account {
+    fn from_userinfo(user: &Value) -> Account {
+        let links = user["links"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(id, _)| id.starts_with("mesh/") || id.starts_with("node/"))
+            .map(|(id, link)| (id.clone(), link["rights"].as_u64().unwrap_or_default()))
+            .collect();
+        Account {
+            id: user["_id"].as_str().unwrap_or_default().to_owned(),
+            name: user["name"].as_str().unwrap_or_default().to_owned(),
+            site_rights: user["siteadmin"].as_u64().unwrap_or_default(),
+            links,
+        }
+    }
 }
 
 /// A device group the account sees.
@@ -250,18 +374,21 @@ impl MeshCentral {
             socket,
             timeout: self.timeout,
             signed_in: false,
-            account: Account {
-                id: String::new(),
-                name: String::new(),
-            },
+            account: Account::default(),
         };
-        // `serverinfo` comes first, then `userinfo`, once signed in.
+        // `serverinfo` comes first, then `userinfo`, once signed in. `serverinfo` carries
+        // `maxdeviceview` only when the domain pages the devices a session sees.
+        let server = session.reply("serverinfo").await?;
+        if let Some(max) = server["serverinfo"].get("maxdeviceview")
+            && !max.is_null()
+        {
+            session.close().await;
+            return Err(Error::Unsupported(Unsupported::Paging {
+                max: max.as_u64().unwrap_or_default(),
+            }));
+        }
         let info = session.reply("userinfo").await?;
-        let user = &info["userinfo"];
-        session.account = Account {
-            id: user["_id"].as_str().unwrap_or_default().to_owned(),
-            name: user["name"].as_str().unwrap_or_default().to_owned(),
-        };
+        session.account = Account::from_userinfo(&info["userinfo"]);
         session.signed_in = true;
         Ok(session)
     }
@@ -269,8 +396,15 @@ impl MeshCentral {
 
 impl Session {
     /// Sends `command`, an object with an `action`, and answers MeshCentral's reply, the next
-    /// message with the same `action` (ignoring case).
-    pub async fn request(&mut self, command: Value) -> Result<Value, Error> {
+    /// message with the same `action` (ignoring case). The command gets a `responseid` when it
+    /// has none, since MeshCentral answers some refusals, such as a missing second factor, only
+    /// to commands that have one.
+    pub async fn request(&mut self, mut command: Value) -> Result<Value, Error> {
+        if command.get("responseid").is_none()
+            && let Some(object) = command.as_object_mut()
+        {
+            object.insert("responseid".into(), json!("hd"));
+        }
         let action = command["action"]
             .as_str()
             .ok_or_else(|| Error::Answer("a command without an action".into()))?
@@ -324,11 +458,16 @@ impl Session {
                 let msg = value["msg"].as_str().unwrap_or_default().to_owned();
                 return Err(if self.signed_in {
                     Error::Closed { cause, msg }
+                } else if cause == "noauth" && msg == "nokey" {
+                    Error::Unsupported(Unsupported::UrlKey)
                 } else {
                     Error::Refused { cause, msg }
                 });
             }
             if got.eq_ignore_ascii_case(action) {
+                if value["result"].as_str() == Some(SECOND_FACTOR_REQUIRED) {
+                    return Err(Error::SecondFactorRequired);
+                }
                 return Ok(value);
             }
         }
@@ -347,7 +486,7 @@ impl Session {
     /// The devices of the group with this id.
     pub async fn devices(&mut self, group: &str) -> Result<Vec<Device>, Error> {
         let reply = self
-            .request(json!({"action": "nodes", "meshid": group, "responseid": "hd"}))
+            .request(json!({"action": "nodes", "meshid": group}))
             .await?;
         if let Some(result) = reply["result"].as_str() {
             return Err(Error::Answer(format!(
@@ -440,16 +579,81 @@ mod tests {
         );
     }
 
+    fn refused(cause: &str, msg: &str) -> String {
+        Error::Refused {
+            cause: cause.into(),
+            msg: msg.into(),
+        }
+        .to_string()
+    }
+
     #[test]
-    fn a_refused_login_and_a_session_closed_later_say_different_things() {
-        let refused = Error::Refused {
-            cause: "noauth".into(),
-            msg: "noauth-2d".into(),
-        };
+    fn a_refused_login_says_what_to_fix() {
         assert_eq!(
-            refused.to_string(),
-            "MeshCentral refused the login token (noauth: noauth-2d)"
+            refused("noauth", "noauth-2d"),
+            "MeshCentral refused the login token (noauth: noauth-2d): it is wrong, revoked or \
+             expired, or its account is locked. Make a new login token of the add-on's account \
+             and give its user and password in HD_MESHCENTRAL_LOGIN_TOKEN_USER and \
+             HD_MESHCENTRAL_LOGIN_TOKEN_PASSWORD"
         );
+        assert_eq!(
+            refused("noauth", "tokenrequired"),
+            "MeshCentral refused the login token (noauth: tokenrequired): it asks for a second \
+             factor, which a login token does not need. Give in HD_MESHCENTRAL_LOGIN_TOKEN_USER \
+             the user of a login token, which starts with ~t:"
+        );
+        assert_eq!(
+            refused("banned", "banned-1"),
+            "MeshCentral refused the login token (banned: banned-1): it blocks the add-on's \
+             address after too many failed logins from it (settings.maxInvalidLogin, by default \
+             10 in 10 minutes). Check the login token; the block ends once those failures are \
+             older than MeshCentral's window"
+        );
+        assert_eq!(
+            refused("notools", "notools"),
+            "MeshCentral refused the login token (notools): the add-on's account has the site \
+             right No Tools (0x80), which keeps tools off MeshCentral's control channel. Take it \
+             off the account"
+        );
+        assert_eq!(
+            refused("expired", "expired-1"),
+            "MeshCentral refused the login token (expired: expired-1): MeshCentral says the \
+             session expired. Make a new login token of the add-on's account and give its user \
+             and password in HD_MESHCENTRAL_LOGIN_TOKEN_USER and \
+             HD_MESHCENTRAL_LOGIN_TOKEN_PASSWORD"
+        );
+        assert_eq!(
+            refused("invalidorigin", "invalidorigin"),
+            "MeshCentral refused the login token (invalidorigin)"
+        );
+        assert_eq!(
+            Error::SecondFactorRequired.to_string(),
+            "MeshCentral lets the add-on's account in but answers nothing until it has a second \
+             factor (Two-factor authentication required), since the domain sets \
+             passwordRequirements.force2factor. Sign in to MeshCentral once as the account and \
+             set up a second factor, such as an authenticator app; its login token then works \
+             without it"
+        );
+    }
+
+    #[test]
+    fn an_unsupported_domain_says_why_the_add_on_does_not_work_on_it() {
+        assert_eq!(
+            Error::Unsupported(Unsupported::Paging { max: 100 }).to_string(),
+            "the add-on does not work on this MeshCentral domain: it sets maxDeviceView (100), \
+             whose paging hides devices and their events from the add-on. Take maxDeviceView \
+             off the domain in MeshCentral's config.json, or give the add-on a domain without it"
+        );
+        assert_eq!(
+            Error::Unsupported(Unsupported::UrlKey).to_string(),
+            "the add-on does not work on this MeshCentral domain: it sets loginKey, a key shared \
+             by everyone that would be in every link to MeshCentral agents see. Take loginKey \
+             off the domain in MeshCentral's config.json, or give the add-on a domain without it"
+        );
+    }
+
+    #[test]
+    fn a_session_closed_later_says_so() {
         let closed = Error::Closed {
             cause: "expired".into(),
             msg: String::new(),

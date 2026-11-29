@@ -13,7 +13,8 @@ supply MeshCentral's devices to the catalog.
 
 ## What it does
 
-At startup and every few minutes (`sync.interval_minutes`) the add-on:
+At startup and every few minutes (`sync.interval_minutes`), or later after a failure (see *When
+it fails* below), the add-on:
 
 1. opens a session on MeshCentral's control channel with its login token, and reads the device
    groups its account sees: those it is linked to, whatever its rights on them;
@@ -32,6 +33,28 @@ At startup and every few minutes (`sync.interval_minutes`) the add-on:
 When MeshCentral cannot be read, or refuses the login token, the round stops and sends nothing:
 the name list and the conflicts the core holds stay as they were, and the error is in the log.
 The core keeps the latest name list also while the add-on is switched off.
+
+**When it fails.** MeshCentral blocks the whole address range a client comes from after 10 failed
+logins in 10 minutes (`settings.maxInvalidLogin`), which would lock out every client at the
+add-on's address, so the add-on waits before trying again:
+
+- **MeshCentral refuses the login** (`noauth` for a wrong, revoked or expired login token or a
+  locked account; `banned` while it blocks the address; `notools` for an account with the site
+  right *No Tools*; `expired`; or *Two-factor authentication required*, see below): the error in
+  the log says what to fix, and the add-on tries again after 15 minutes, never sooner.
+- **MeshCentral cannot be reached** (no connection, a failed TLS handshake, no answer in time):
+  it tries again after 1 second, then twice as long each time, up to 5 minutes.
+- Anything else, such as an answer it cannot read: the next round comes after the interval.
+
+**Domains it does not work on.** The add-on refuses a MeshCentral domain that sets
+`maxDeviceView`, whose paging hides devices and their events from a session, or `loginKey`,
+which would put its shared key into every link to MeshCentral agents see. It says so in its log,
+runs no round on it, and looks again every 15 minutes, so that it starts once the domain changes.
+
+**Rights beyond what it needs.** At each round the add-on warns in its log when its account has
+site rights, or rights beyond Device Details on a device group or a device: a login token holds
+every right of its account. Set up as below, it warns about nothing. Rights the account has
+through a user group are not checked.
 
 ## Setting up MeshCentral
 
@@ -81,6 +104,15 @@ for reading only, so give it no more rights than below. The commands use MeshCen
    `HD_MESHCENTRAL_LOGIN_TOKEN_USER` and `HD_MESHCENTRAL_LOGIN_TOKEN_PASSWORD`. A token signs in
    with all the rights of its account, which is why the account has so few. `--expire` is in
    minutes, `0` for never; a token that expires stops the add-on at its next session.
+
+**A domain with `force2factor`.** When the domain sets `passwordRequirements.force2factor`, an
+account without a second factor gets in but is answered nothing (*Two-factor authentication
+required*). Set up a second factor once on the add-on's account, such as an authenticator app,
+signed in as the account in the web UI; its login token then signs in without it.
+
+**Cutting the add-on off.** Revoking its login token, or the token expiring, does not end the
+session the add-on already has open: MeshCentral checks a token only when a session opens. To cut
+its access at once, revoke the token and restart the add-on, or lock the account in MeshCentral.
 
 **TLS.** The add-on verifies MeshCentral's certificate against the public roots. When MeshCentral
 uses its own certificate, as it does unless given another, also trust its root certificate
@@ -139,9 +171,10 @@ Its account sees 4 device groups, listed as 3 names of the system MeshCentral:
 - "Shared", the name of 2 device groups: covered by Harbor Lane; their devices are conflicts, neither imported nor updated, until the groups have different names.
 ```
 
-When it does not get in, it says why and exits with an error: MeshCentral unreachable, a
-certificate it does not trust, or the login token refused (`noauth` for a wrong, revoked or
-expired one).
+When its account has more rights than it needs, it lists them after the first line. When it does
+not get in, it says why and what to fix, and exits with an error: MeshCentral unreachable, a
+certificate it does not trust, the login token refused (`noauth` for a wrong, revoked or expired
+one), or a domain it does not work on.
 
 ## Development
 
@@ -158,5 +191,8 @@ HD_TEST_MESHCENTRAL_CA_FILE=target/meshcentral-root.pem \
 They reach MeshCentral at `HD_TEST_MESHCENTRAL_URL` (default `https://127.0.0.1:55443`) as its
 administrator `admin` (`HD_TEST_MESHCENTRAL_ADMIN_PASSWORD`, default the one of `compose.yaml`),
 and the database server at `DATABASE_URL`. Each test makes its own account, login token, device
-groups and agentless devices, named after a prefix of its own, and removes them. Only one test
-tries a wrong login token: MeshCentral blocks an address after ten failed logins in ten minutes.
+groups and agentless devices, named after a prefix of its own, and removes them. The tests of
+the domains the add-on refuses use the domains `paged`, `keyed` and `twofactor` of the test
+MeshCentral. Only one test tries a wrong login token: MeshCentral blocks an address after ten
+failed logins in ten minutes. The waits after a refusal and the network backoff are tested
+without MeshCentral, on the add-on's schedule alone.

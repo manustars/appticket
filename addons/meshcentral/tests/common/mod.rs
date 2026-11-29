@@ -40,6 +40,20 @@ pub fn ca_file() -> PathBuf {
         )
 }
 
+/// The add-on's MeshCentral on the test MeshCentral's domain `domain` (`paged`, `keyed` or
+/// `twofactor` of `dev/meshcentral/config.json`, the domains the add-on does not work on),
+/// signed in as the account `hd-addon` that `compose.yaml`'s `meshcentral-accounts` makes on
+/// each, with the administrator's password: those domains are told apart before the add-on reads
+/// anything, whatever it signs in with.
+pub fn on_domain(domain: &str) -> MeshCentral {
+    let url = format!("{}/{domain}/", meshcentral_url().trim_end_matches('/'));
+    let login = LoginToken {
+        user: "hd-addon".into(),
+        password: admin_password(),
+    };
+    MeshCentral::new(&url, Some(&ca_file()), login, Duration::from_secs(30)).unwrap()
+}
+
 fn admin_password() -> String {
     std::env::var("HD_TEST_MESHCENTRAL_ADMIN_PASSWORD")
         .unwrap_or_else(|_| "meshcentral-dev-admin".into())
@@ -469,16 +483,33 @@ impl TestMeshCentral {
     /// A device group named `name` after the prefix, of `kind`, that the add-on's account sees
     /// with the right Device Details alone; answers its id.
     pub async fn group(&mut self, name: &str, kind: u64) -> String {
+        self.group_with_rights(name, kind, DEVICE_DETAILS).await
+    }
+
+    /// A device group named `name` after the prefix, of `kind`, that the add-on's account sees
+    /// with `rights`, given with `addmeshuser` as `grant-device-details.js` gives Device Details;
+    /// answers its id.
+    pub async fn group_with_rights(&mut self, name: &str, kind: u64, rights: u64) -> String {
         let id = self.hidden_group(name, kind).await;
         let linked = command(
             &mut self.admin,
             json!({"action": "addmeshuser", "meshid": id,
                    "userids": [format!("user//{}", self.account)],
-                   "meshadmin": DEVICE_DETAILS}),
+                   "meshadmin": rights}),
         )
         .await;
         assert_eq!(linked["success"], 1, "{linked}");
         id
+    }
+
+    /// Gives the add-on's account the site rights `rights`.
+    pub async fn give_site_rights(&mut self, rights: u64) {
+        command(
+            &mut self.admin,
+            json!({"action": "edituser", "id": format!("user//{}", self.account),
+                   "siteadmin": rights}),
+        )
+        .await;
     }
 
     /// An agentless device named `name` (not prefixed: groups are the test's own) at a

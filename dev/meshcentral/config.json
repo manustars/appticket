@@ -8,6 +8,14 @@
     "agentDownloads": { "enabled": false }
   },
   "domains": {
-    "": { "title": "Test MeshCentral", "newAccounts": false, "minify": true }
+    "": { "title": "Test MeshCentral", "newAccounts": false, "minify": true },
+    "paged": { "title": "Paged", "newAccounts": false, "minify": true, "maxDeviceView": 1 },
+    "keyed": { "title": "Keyed", "newAccounts": false, "minify": true, "loginKey": "hdtestkey" },
+    "twofactor": {
+      "title": "Two factor",
+      "newAccounts": false,
+      "minify": true,
+      "passwordRequirements": { "force2factor": true }
+    }
   }
 }

@@ -3,6 +3,7 @@ use hd_addon_sdk::Client;
 use hd_meshcentral::check;
 use hd_meshcentral::config::Config;
 use hd_meshcentral::meshcentral::MeshCentral;
+use hd_meshcentral::schedule;
 use hd_meshcentral::sync::Syncer;
 use tracing_subscriber::EnvFilter;
 
@@ -50,21 +51,23 @@ async fn main() -> anyhow::Result<()> {
         interval_seconds = config.interval.as_secs(),
         "reading MeshCentral's device groups now and at each interval"
     );
-    let mut ticks = tokio::time::interval(config.interval);
-    ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let shutdown = shutdown_signal();
     tokio::pin!(shutdown);
-    loop {
-        tokio::select! {
-            _ = &mut shutdown => break,
-            _ = ticks.tick() => match sync.run().await {
-                Ok(round) => tracing::info!(?round, "round done"),
-                Err(e) => tracing::error!(
-                    error = format!("{e:#}"),
-                    "round stopped; the name list and the conflicts stay as they were"
-                ),
-            },
-        }
+    let rounds = schedule::run(
+        config.interval,
+        || sync.run(),
+        |wait| {
+            let sleep = tokio::time::sleep(wait);
+            async {
+                sleep.await;
+                true
+            }
+        },
+    );
+    // A signal ends the add-on during a round as well as between two.
+    tokio::select! {
+        _ = &mut shutdown => {}
+        _ = rounds => {}
     }
     Ok(())
 }
