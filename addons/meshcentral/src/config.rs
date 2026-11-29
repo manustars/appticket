@@ -224,8 +224,16 @@ impl Config {
                  such as \"Chassis Serial Number\""
             );
         }
-        let meshcentral_url = domain_url("meshcentral.url", &meshcentral.url)?;
-        let public_url = domain_url("meshcentral.public_url", &meshcentral.public_url)?;
+        let meshcentral_url = domain_url(
+            "meshcentral.url",
+            &meshcentral.url,
+            "the login token goes with every connection",
+        )?;
+        let public_url = domain_url(
+            "meshcentral.public_url",
+            &meshcentral.public_url,
+            "agents sign in to MeshCentral through the links",
+        )?;
         let listen = file.addon.listen.trim();
         let listen: SocketAddr = listen.parse().map_err(|_| {
             anyhow::anyhow!("addon.listen is {listen:?}, not an address such as 127.0.0.1:8092")
@@ -308,19 +316,14 @@ fn core_url(raw: &str) -> anyhow::Result<String> {
     Ok(raw.trim_end_matches('/').to_owned())
 }
 
-/// MeshCentral's domain address in the setting `setting`, https only, ending in `/`, so that
-/// `control.ashx`, or a link's query, follows it.
-fn domain_url(setting: &str, raw: &str) -> anyhow::Result<String> {
+/// MeshCentral's domain address in the setting `setting`, https only, for the reason `https`
+/// gives, and ending in `/`, so that `control.ashx`, or a link's query, follows it.
+fn domain_url(setting: &str, raw: &str, https: &str) -> anyhow::Result<String> {
     let raw = raw.trim();
     let parsed =
         url::Url::parse(raw).with_context(|| format!("{setting} is {raw:?}, not a URL"))?;
     if parsed.scheme() != "https" {
-        let why = if setting == "meshcentral.url" {
-            "the login token goes with every connection"
-        } else {
-            "agents sign in to MeshCentral through the links"
-        };
-        bail!("{setting} is {raw:?}: it must use https, since {why}");
+        bail!("{setting} is {raw:?}: it must use https, since {https}");
     }
     if parsed.query().is_some() || parsed.fragment().is_some() {
         bail!("{setting} is {raw:?}: give the domain's address without a query");

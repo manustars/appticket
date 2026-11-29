@@ -80,9 +80,11 @@ async fn main() -> anyhow::Result<()> {
             })
             .into_future(),
     );
-    let watcher = tokio::spawn(watch::run_until(meshcentral, cache, shutdown.clone()));
+    // It takes the cache down whenever it stops, a panic included, and stops only at shutdown.
+    let mut watcher = tokio::spawn(watch::run_until(meshcentral, cache, shutdown.clone()));
     let rounds = schedule::run_until(config.interval, || sync.run(), shutdown.clone());
     tokio::pin!(rounds);
+    let mut watching = true;
     tokio::select! {
         _ = &mut rounds => {}
         served = &mut server => {
@@ -91,9 +93,19 @@ async fn main() -> anyhow::Result<()> {
                 .context("answering the core's reads of live details")?;
             anyhow::bail!("stopped answering the core's reads of live details");
         }
+        kept = &mut watcher => {
+            kept.context("keeping the devices' live state failed")?;
+            watching = false;
+            // At shutdown: the round in progress finishes.
+            (&mut rounds).await;
+        }
     }
     let _ = stop.send(());
-    let _ = watcher.await;
+    if watching {
+        watcher
+            .await
+            .context("keeping the devices' live state failed")?;
+    }
     server
         .await
         .context("the server of live details failed")?

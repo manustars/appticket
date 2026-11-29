@@ -231,8 +231,9 @@ MeshCentral*), then:
 cargo run -p hd-core -- addon add meshcentral --url http://127.0.0.1:8092 \
   --scope directory:read --scope catalog:write --scope names:write --scope conflicts:write
 cp addons/meshcentral/meshcentral.example.toml meshcentral.toml
-# core.url http://127.0.0.1:8080, meshcentral.url and meshcentral.public_url
-# https://127.0.0.1:55443/, meshcentral.ca_file target/meshcentral-root.pem; assets.default_kind and the kinds of the
+# core.url http://127.0.0.1:8080, meshcentral.url https://127.0.0.1:55443/,
+# meshcentral.public_url https://meshcentral.test:55443/ (see below),
+# meshcentral.ca_file target/meshcentral-root.pem; assets.default_kind and the kinds of the
 # rules are names of the help desk's list of asset kinds
 # in .env: HD_MESHCENTRAL_TOKEN=… and HD_MESHCENTRAL_EVENT_SECRET=… (printed above),
 # HD_MESHCENTRAL_LOGIN_TOKEN_USER=… and HD_MESHCENTRAL_LOGIN_TOKEN_PASSWORD=… (the login token's)
@@ -244,10 +245,9 @@ Its device groups then appear on a customer's page among the names to pick an ex
 in `MeshCentral` from, and once a customer has one, the devices of that group appear among the
 customer's assets, each with its live details and links. Link the account to *Seeded MeshAgent
 devices* too to see devices with serial numbers, and with Desktop, Terminal and Files links. The
-test MeshCentral's page refuses a browser that reaches it by an address other than its
-certificate's name, *meshcentral.test* ("Invalid origin in HTTP request"): for links that open, map
-that name to 127.0.0.1 in the hosts file and give `meshcentral.public_url` as
-`https://meshcentral.test:55443/`.
+test MeshCentral's page refuses a browser that reaches it by another address than its
+certificate's name, *meshcentral.test* ("Invalid origin in HTTP request"): that is why
+`meshcentral.public_url` names it, and the links open once the hosts file maps it to 127.0.0.1.
 
 ## Tests
 

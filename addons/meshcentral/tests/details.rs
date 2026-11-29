@@ -184,6 +184,15 @@ fn hex(node: &str) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// A local device's only value: MeshCentral never connects to it, and gives no time.
+fn offline() -> Vec<(String, String, String)> {
+    vec![(
+        "Connection".to_owned(),
+        "Connessione".to_owned(),
+        "Offline".to_owned(),
+    )]
+}
+
 fn open_in_meshcentral(node: &str) -> Vec<(String, String, String)> {
     vec![(
         "Open in MeshCentral".to_owned(),
@@ -214,7 +223,7 @@ async fn the_asset_of_a_device_in_a_covered_group_shows_its_live_details_and_lin
         read,
         [Some((
             "warning".to_owned(),
-            vec![],
+            offline(),
             open_in_meshcentral(&nas)
         ))]
     );
@@ -322,7 +331,7 @@ async fn while_the_connection_to_meshcentral_is_down_the_live_details_are_unavai
     addon.syncer(&core, mc.meshcentral()).run().await.unwrap();
     let up = [Some((
         "warning".to_owned(),
-        vec![],
+        offline(),
         open_in_meshcentral(&nas),
     ))];
     assert_eq!(
