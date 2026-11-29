@@ -1,0 +1,521 @@
+//! The real core and the MeshCentral in a container, for the tests of the add-on against both.
+//!
+//! The core is the `hd` binary of this workspace (`cargo build -p hd-core`, or the one
+//! `HD_TEST_CORE_BIN` names), run as an install runs it, on a database of its own made on the
+//! test server of `DATABASE_URL` and dropped afterwards. MeshCentral is the one at
+//! `HD_TEST_MESHCENTRAL_URL` (by default the one `compose.yaml` starts, on 127.0.0.1:55443), its
+//! TLS verified against the root certificate in the file `HD_TEST_MESHCENTRAL_CA_FILE` names,
+//! signed in as its administrator `admin` (password `HD_TEST_MESHCENTRAL_ADMIN_PASSWORD`, by
+//! default the one of `compose.yaml`). Each test makes its own account for the add-on, with a
+//! login token, and its own device groups and devices, named after a prefix of its own, which it
+//! removes at the end.
+
+#![allow(dead_code)]
+
+use std::net::TcpListener;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use hd_addon_sdk::Client;
+use hd_meshcentral::meshcentral::{LoginToken, MeshCentral, Session};
+use reqwest::StatusCode;
+use serde_json::{Value, json};
+use sqlx::{AssertSqlSafe, Connection, PgConnection};
+use uuid::Uuid;
+
+/// The address of the MeshCentral the tests use.
+pub fn meshcentral_url() -> String {
+    std::env::var("HD_TEST_MESHCENTRAL_URL").unwrap_or_else(|_| "https://127.0.0.1:55443".into())
+}
+
+/// The file holding the root certificate of the MeshCentral the tests use.
+pub fn ca_file() -> PathBuf {
+    std::env::var("HD_TEST_MESHCENTRAL_CA_FILE")
+        .map(PathBuf::from)
+        .expect(
+            "HD_TEST_MESHCENTRAL_CA_FILE names the file holding MeshCentral's root certificate: \
+             copy it out with `podman compose exec meshcentral cat \
+             /opt/meshcentral/meshcentral-data/root-cert-public.crt`",
+        )
+}
+
+fn admin_password() -> String {
+    std::env::var("HD_TEST_MESHCENTRAL_ADMIN_PASSWORD")
+        .unwrap_or_else(|_| "meshcentral-dev-admin".into())
+}
+
+fn database_url() -> String {
+    std::env::var("DATABASE_URL")
+        .or_else(|_| dotenvy::var("DATABASE_URL"))
+        .expect("DATABASE_URL is set for the tests")
+}
+
+/// The `hd` binary of this workspace, next to the test's own directory.
+fn hd_binary() -> PathBuf {
+    if let Ok(path) = std::env::var("HD_TEST_CORE_BIN") {
+        return PathBuf::from(path);
+    }
+    // The test runs from somewhere below target/<profile>, where cargo puts `hd`.
+    let exe = std::env::current_exe().unwrap();
+    let name = format!("hd{}", std::env::consts::EXE_SUFFIX);
+    exe.ancestors()
+        .skip(1)
+        .map(|dir| dir.join(&name))
+        .find(|path| path.is_file())
+        .unwrap_or_else(|| {
+            panic!(
+                "no {name} above {}: build the core first with `cargo build -p hd-core`, or \
+                 name it in HD_TEST_CORE_BIN",
+                exe.display()
+            )
+        })
+}
+
+fn free_port() -> u16 {
+    TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}
+
+/// The `hd` command with `args`, run in `dir` with the core's database and port and nothing else
+/// of the test's environment.
+fn hd_command(dir: &std::path::Path, database_url: &str, port: u16, args: &[&str]) -> Command {
+    let mut command = Command::new(hd_binary());
+    command.args(args).current_dir(dir).env_clear();
+    for name in ["PATH", "SystemRoot", "SYSTEMROOT", "TEMP", "TMP"] {
+        if let Some(value) = std::env::var_os(name) {
+            command.env(name, value);
+        }
+    }
+    command
+        .env("HD_DATABASE_URL", database_url)
+        .env("HD_LISTEN", format!("127.0.0.1:{port}"))
+        .env("HD_AGENT_PASSWORD", PASSWORD)
+        .env("HD_LOG", "warn");
+    command
+}
+
+/// Runs an `hd` command, which must succeed; answers what it printed.
+fn run_hd(mut command: Command) -> String {
+    let output = command.output().unwrap();
+    assert!(
+        output.status.success(),
+        "hd {:?}: {}",
+        command.get_args().collect::<Vec<_>>(),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap()
+}
+
+const AGENT: &str = "ada.admin@example.com";
+const PASSWORD: &str = "meshcentral-test-password";
+/// The add-on's name on the core.
+pub const ADDON: &str = "meshcentral";
+/// The add-on's system, as external references name it.
+pub const SYSTEM: &str = "MeshCentral";
+
+/// The core, running with a database of its own, an administrator signed in and the add-on
+/// registered; both stopped and dropped with it.
+pub struct Core {
+    pub url: String,
+    /// The add-on's token.
+    pub token: String,
+    http: reqwest::Client,
+    cookie: String,
+    process: Child,
+    database: String,
+    dir: PathBuf,
+}
+
+impl Core {
+    pub async fn start() -> Core {
+        let database = format!("hd_meshcentral_{}", Uuid::new_v4().simple());
+        let mut admin = PgConnection::connect(&database_url()).await.unwrap();
+        sqlx::raw_sql(AssertSqlSafe(format!(r#"CREATE DATABASE "{database}""#)))
+            .execute(&mut admin)
+            .await
+            .unwrap();
+        let mut url = url::Url::parse(&database_url()).unwrap();
+        url.set_path(&database);
+        let database_url = url.to_string();
+        let dir = std::env::temp_dir().join(format!("hd-meshcentral-core-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let port = free_port();
+        let hd = |args: &[&str]| hd_command(&dir, &database_url, port, args);
+        let run = |args: &[&str]| run_hd(hd(args));
+        run(&["migrate"]);
+        run(&["agent", "add", AGENT, "--name", "Ada Admin"]);
+        let added = run(&[
+            "addon",
+            "add",
+            ADDON,
+            "--url",
+            "http://127.0.0.1:9",
+            "--scope",
+            "directory:read",
+            "--scope",
+            "names:write",
+            "--scope",
+            "conflicts:write",
+        ]);
+        let token = added
+            .lines()
+            .find_map(|l| l.strip_prefix("token: "))
+            .expect("hd addon add prints the token")
+            .trim()
+            .to_owned();
+        let http = hd_addon_sdk::http_client(Duration::from_secs(30)).unwrap();
+        // Its log in a file, not in the test's output, whose pipe it would hold open.
+        let log = dir.join("core.log");
+        let process = hd(&["serve"])
+            .stdout(Stdio::null())
+            .stderr(std::fs::File::create(&log).unwrap())
+            .spawn()
+            .unwrap();
+        let mut core = Core {
+            url: format!("http://127.0.0.1:{port}"),
+            token,
+            http,
+            cookie: String::new(),
+            process,
+            database,
+            dir,
+        };
+        let started = Instant::now();
+        loop {
+            if let Ok(r) = core
+                .http
+                .get(format!("{}/api/health", core.url))
+                .send()
+                .await
+                && r.status().is_success()
+            {
+                break;
+            }
+            assert!(
+                core.process.try_wait().unwrap().is_none(),
+                "the core stopped at startup: {}",
+                std::fs::read_to_string(&log).unwrap_or_default()
+            );
+            assert!(
+                started.elapsed() < Duration::from_secs(60),
+                "the core does not answer"
+            );
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        let signed_in = core
+            .http
+            .post(format!("{}/api/session", core.url))
+            .json(&json!({"email": AGENT, "password": PASSWORD}))
+            .send()
+            .await
+            .unwrap();
+        assert!(signed_in.status().is_success(), "signing in");
+        // The session cookie is Secure: the tests send it back themselves over plain HTTP.
+        core.cookie = signed_in
+            .headers()
+            .get_all(reqwest::header::SET_COOKIE)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .find(|v| v.starts_with("hd_session="))
+            .and_then(|v| v.split(';').next())
+            .expect("a session cookie")
+            .to_owned();
+        core
+    }
+
+    /// The add-on's client of the core's API.
+    pub fn addon(&self) -> Client {
+        Client::new(&self.url, &self.token).unwrap()
+    }
+
+    /// Calls the agents' API as the administrator.
+    pub async fn call(&self, method: &str, path: &str, body: Option<Value>) -> (StatusCode, Value) {
+        let mut request = self
+            .http
+            .request(method.parse().unwrap(), format!("{}{path}", self.url))
+            .header(reqwest::header::COOKIE, &self.cookie);
+        if let Some(body) = body {
+            request = request.json(&body);
+        }
+        let response = request.send().await.unwrap();
+        let status = response.status();
+        let text = response.text().await.unwrap();
+        (status, serde_json::from_str(&text).unwrap_or(Value::Null))
+    }
+
+    pub async fn get(&self, path: &str) -> Value {
+        let (status, json) = self.call("GET", path, None).await;
+        assert_eq!(status, StatusCode::OK, "GET {path}: {json}");
+        json
+    }
+
+    /// POSTs `body` and answers the id of what it created.
+    pub async fn create(&self, path: &str, body: Value) -> Uuid {
+        let (status, json) = self.call("POST", path, Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "POST {path}: {json}");
+        json["id"].as_str().unwrap().parse().unwrap()
+    }
+
+    pub async fn customer(&self, name: &str) -> Uuid {
+        self.create("/api/customers/all", json!({"name": name}))
+            .await
+    }
+
+    /// Gives the customer an external reference in the add-on's system; answers its id.
+    pub async fn reference(&self, customer: Uuid, name: &str) -> Uuid {
+        self.create(
+            &format!("/api/customers/{customer}/external-references"),
+            json!({"system": SYSTEM, "name": name}),
+        )
+        .await
+    }
+
+    /// The names of the add-on's latest name list that start with `prefix`, with the one each
+    /// is nested in, as agents pick them.
+    pub async fn listed(&self, prefix: &str) -> Vec<(String, Option<String>)> {
+        let lists = self.get("/api/external-references/names").await;
+        let list = lists
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|l| l["addon"] == ADDON)
+            .unwrap_or_else(|| panic!("no list of {ADDON} in {lists}"));
+        assert_eq!(list["system"], SYSTEM);
+        list["names"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|n| n["name"].as_str().unwrap().starts_with(prefix))
+            .map(|n| {
+                (
+                    n["name"].as_str().unwrap().to_owned(),
+                    n["parent"].as_str().map(str::to_owned),
+                )
+            })
+            .collect()
+    }
+
+    /// The add-on's state, as those who manage add-ons read it.
+    pub async fn state(&self) -> Value {
+        let addons = self.get("/api/admin/addons").await;
+        addons
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["name"] == ADDON)
+            .unwrap_or_else(|| panic!("no add-on {ADDON} in {addons}"))
+            .clone()
+    }
+
+    /// The sentences of the conflicts in the add-on's state, in the order the add-on sent them.
+    pub async fn conflicts(&self) -> Vec<Value> {
+        self.state().await["conflicts"]["conflicts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["sentence"].clone())
+            .collect()
+    }
+}
+
+impl Drop for Core {
+    fn drop(&mut self) {
+        let _ = self.process.kill();
+        let _ = self.process.wait();
+        let database = self.database.clone();
+        // Not on the test's runtime, which may be the one dropping this.
+        let dropped = std::thread::spawn(move || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(async {
+                    let mut admin = PgConnection::connect(&database_url()).await?;
+                    sqlx::raw_sql(AssertSqlSafe(format!(
+                        r#"DROP DATABASE IF EXISTS "{database}" WITH (FORCE)"#
+                    )))
+                    .execute(&mut admin)
+                    .await
+                    .map(|_| ())
+                })
+        })
+        .join();
+        if !matches!(dropped, Ok(Ok(()))) {
+            eprintln!("dropping {} failed", self.database);
+        }
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// Device Details, the only right the add-on's account has on a group (`docs/research/
+/// meshcentral.md`, section 2).
+pub const DEVICE_DETAILS: u64 = 0x0010_0000;
+/// A group of agentless devices, which a test adds devices to without a MeshAgent.
+pub const LOCAL_DEVICES: u64 = 3;
+/// A group of MeshAgent devices.
+pub const AGENT_DEVICES: u64 = 2;
+
+/// A session of the account `user` with `password`: the administrator's, or the add-on's account
+/// before it has its login token. The add-on itself signs in only with a login token.
+async fn sign_in(user: &str, password: &str) -> Session {
+    let url = meshcentral_url();
+    let login = LoginToken {
+        user: user.to_owned(),
+        password: password.to_owned(),
+    };
+    MeshCentral::new(&url, Some(&ca_file()), login, Duration::from_secs(30))
+        .unwrap()
+        .connect()
+        .await
+        .unwrap_or_else(|e| panic!("signing in to MeshCentral at {url} as {user}: {e}"))
+}
+
+/// Sends a command, with a `responseid` so that every handler answers, and answers the reply,
+/// which must not carry an error in `result` (`addmeshuser` says what it did there instead: its
+/// caller reads `success`).
+async fn command(session: &mut Session, mut command: Value) -> Value {
+    command["responseid"] = json!("hd-test");
+    let reply = session.request(command.clone()).await.unwrap();
+    if let Some(result) = reply["result"].as_str()
+        && command["action"] != "addmeshuser"
+    {
+        assert!(
+            result.eq_ignore_ascii_case("ok"),
+            "{command} was refused: {reply}"
+        );
+    }
+    reply
+}
+
+/// The MeshCentral of the tests, signed in as its administrator, with an account of the test's
+/// own for the add-on, its login token, and a prefix of the test's own for the device groups it
+/// creates.
+pub struct TestMeshCentral {
+    admin: Session,
+    pub prefix: String,
+    /// The add-on's account, such as `t1a2b3c4d-addon`.
+    pub account: String,
+    pub login: LoginToken,
+    groups: Vec<String>,
+}
+
+impl TestMeshCentral {
+    pub async fn connect() -> TestMeshCentral {
+        let mut admin = sign_in("admin", &admin_password()).await;
+        let prefix = format!("T{}", &Uuid::new_v4().simple().to_string()[..8]);
+        let account = format!("{}-addon", prefix.to_lowercase());
+        let password = Uuid::new_v4().simple().to_string();
+        command(
+            &mut admin,
+            json!({"action": "adduser", "username": account, "pass": password}),
+        )
+        .await;
+        // The account makes its own login token: MeshCentral makes one only for the account
+        // signed in.
+        let mut own = sign_in(&account, &password).await;
+        let token = command(
+            &mut own,
+            json!({"action": "createLoginToken", "name": format!("{prefix} add-on test"),
+                   "expire": 60}),
+        )
+        .await;
+        own.close().await;
+        TestMeshCentral {
+            admin,
+            login: LoginToken {
+                user: token["tokenUser"].as_str().unwrap().to_owned(),
+                password: token["tokenPass"].as_str().unwrap().to_owned(),
+            },
+            prefix,
+            account,
+            groups: vec![],
+        }
+    }
+
+    /// `name` with the test's prefix.
+    pub fn name(&self, name: &str) -> String {
+        format!("{} {name}", self.prefix)
+    }
+
+    /// The add-on's MeshCentral, signing in with the test account's login token.
+    pub fn meshcentral(&self) -> MeshCentral {
+        MeshCentral::new(
+            &meshcentral_url(),
+            Some(&ca_file()),
+            self.login.clone(),
+            Duration::from_secs(30),
+        )
+        .unwrap()
+    }
+
+    /// A device group named `name` after the prefix, of `kind` ([`LOCAL_DEVICES`] or
+    /// [`AGENT_DEVICES`]), that the add-on's account does not see; answers its id.
+    pub async fn hidden_group(&mut self, name: &str, kind: u64) -> String {
+        let meshname = self.name(name);
+        let created = command(
+            &mut self.admin,
+            json!({"action": "createmesh", "meshname": meshname, "meshtype": kind}),
+        )
+        .await;
+        let id = created["meshid"].as_str().unwrap().to_owned();
+        self.groups.push(id.clone());
+        id
+    }
+
+    /// A device group named `name` after the prefix, of `kind`, that the add-on's account sees
+    /// with the right Device Details alone; answers its id.
+    pub async fn group(&mut self, name: &str, kind: u64) -> String {
+        let id = self.hidden_group(name, kind).await;
+        let linked = command(
+            &mut self.admin,
+            json!({"action": "addmeshuser", "meshid": id,
+                   "userids": [format!("user//{}", self.account)],
+                   "meshadmin": DEVICE_DETAILS}),
+        )
+        .await;
+        assert_eq!(linked["success"], 1, "{linked}");
+        id
+    }
+
+    /// An agentless device named `name` (not prefixed: groups are the test's own) at a
+    /// documentation address, in the group `group` of [`LOCAL_DEVICES`].
+    pub async fn local_device(&mut self, group: &str, name: &str) {
+        command(
+            &mut self.admin,
+            json!({"action": "addlocaldevice", "meshid": group, "devicename": name,
+                   "hostname": "192.0.2.20", "type": 6}),
+        )
+        .await;
+    }
+
+    /// Renames the group `group` to `name` after the prefix.
+    pub async fn rename(&mut self, group: &str, name: &str) {
+        let meshname = self.name(name);
+        command(
+            &mut self.admin,
+            json!({"action": "editmesh", "meshid": group, "meshname": meshname}),
+        )
+        .await;
+    }
+
+    /// Removes the test's groups, their devices with them, and its account.
+    pub async fn clean_up(mut self) {
+        for group in std::mem::take(&mut self.groups) {
+            command(
+                &mut self.admin,
+                json!({"action": "deletemesh", "meshid": group}),
+            )
+            .await;
+        }
+        command(
+            &mut self.admin,
+            json!({"action": "deleteuser", "userid": format!("user//{}", self.account)}),
+        )
+        .await;
+        self.admin.close().await;
+    }
+}

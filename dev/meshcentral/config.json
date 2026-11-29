@@ -1,0 +1,13 @@
+{
+  "settings": {
+    "cert": "meshcentral.test",
+    "port": 443,
+    "redirPort": 0,
+    "mpsPort": 0,
+    "selfUpdate": false,
+    "agentDownloads": { "enabled": false }
+  },
+  "domains": {
+    "": { "title": "Test MeshCentral", "newAccounts": false, "minify": true }
+  }
+}

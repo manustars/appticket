@@ -1,0 +1,30 @@
+# The MeshCentral add-on's configuration file, read from HD_MESHCENTRAL_CONFIG (meshcentral.toml
+# in the working directory by default). Its three secrets are not here: HD_MESHCENTRAL_TOKEN (or
+# HD_MESHCENTRAL_TOKEN_FILE) holds the token `hd addon add` printed, and
+# HD_MESHCENTRAL_LOGIN_TOKEN_USER and HD_MESHCENTRAL_LOGIN_TOKEN_PASSWORD (or their _FILE
+# variants) a login token of the add-on's own MeshCentral account. There is no setting for
+# MeshCentral's server login key, which signs in as any account, and none that skips TLS
+# verification.
+
+[core]
+# The help desk core's base URL.
+url = "https://helpdesk.example.com"
+
+[meshcentral]
+# The address of MeshCentral's domain: https://<server>/ for the default domain, or
+# https://<server>/<domain>/ for a domain without a host name of its own. The add-on opens
+# <url>control.ashx.
+url = "https://meshcentral.example.com/"
+# The system's name as customers' external references name it (default MeshCentral).
+system = "MeshCentral"
+# A file of PEM certificates trusted besides the public roots, such as MeshCentral's own root
+# certificate (meshcentral-data/root-cert-public.crt) when its HTTPS certificate is its own; a
+# relative path is from the working directory.
+# ca_file = "/etc/hd/meshcentral-root.pem"
+# Seconds each step of a session with MeshCentral may take (default 30).
+timeout_seconds = 30
+
+[sync]
+# Minutes between two reads of MeshCentral's device groups, besides the one at startup
+# (default 5).
+interval_minutes = 5
