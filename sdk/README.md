@@ -341,7 +341,8 @@ manage customers pick a customer's external references from them rather than typ
   has is covered, and so are the names nested in it, even inside an active customer's name:
   import nothing of them for either customer. The add-on reads those names with
   `GET /api/addon/external-references/offboarded`, and finds who covers each of its names as the
-  core does: its own external reference, else that of the nearest name it is nested in.
+  core does: its own external reference, else that of the nearest name it is nested in. The Rust
+  SDK does this in its `coverage` module ([`rust/README.md`](rust/README.md)).
 
 ### Conflicts
 
@@ -368,6 +369,8 @@ each with a sentence those who manage add-ons can act on:
   `\u` escapes (a larger body is refused with 413).
 - A conflict that does not fit the above refuses the whole list (409) with a sentence naming it,
   and the list before stays.
+- The Rust SDK writes the conflicts of things in names of different customers in English and
+  Italian, within these limits (`conflicts::between_customers`, [`rust/README.md`](rust/README.md)).
 
 ### Proposals
 

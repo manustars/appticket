@@ -63,7 +63,7 @@ pub enum Import {
     /// An asset of this customer, by name.
     Customer(String),
     /// Not imported, for this reason, as a sentence goes on after "not imported, since", such as
-    /// [`Placement::why_not_imported`] gives.
+    /// [`crate::coverage::why_not_imported`] gives.
     NotImported(&'static str),
 }
 
@@ -268,7 +268,7 @@ fn outcome(matched: &Matched<'_>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::coverage::{HostGroup, Placement};
+    use crate::coverage::{HostGroup, Placement, why_not_imported};
 
     fn host(groups: &[&str]) -> HostWithGroups {
         HostWithGroups {
@@ -368,7 +368,7 @@ close_in_zabbix = true
             report(
                 None,
                 &host(&["Lab"]),
-                &Import::NotImported(Placement::Uncovered.why_not_imported().unwrap()),
+                &Import::NotImported(why_not_imported(&Placement::Uncovered).unwrap()),
                 &alert(None, &["Lab"]),
                 &rules
             ),
@@ -380,11 +380,11 @@ close_in_zabbix = true
         );
         for (import, sentence) in [
             (
-                Import::NotImported(Placement::Offboarded.why_not_imported().unwrap()),
+                Import::NotImported(why_not_imported(&Placement::Offboarded).unwrap()),
                 "not imported, since an offboarded customer covers its groups",
             ),
             (
-                Import::NotImported(Placement::Conflict(vec![]).why_not_imported().unwrap()),
+                Import::NotImported(why_not_imported(&Placement::Conflict(vec![])).unwrap()),
                 "not imported, since two customers or more cover its groups",
             ),
         ] {
@@ -402,7 +402,7 @@ close_in_zabbix = true
         let printed = report(
             None,
             &host(&["Lab"]),
-            &Import::NotImported(Placement::Uncovered.why_not_imported().unwrap()),
+            &Import::NotImported(why_not_imported(&Placement::Uncovered).unwrap()),
             &alert(None, &["Lab"]),
             &any_high,
         );

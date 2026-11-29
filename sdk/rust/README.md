@@ -46,10 +46,27 @@ Apache-2.0, like the rest of `sdk/`.
   name, that `replace_names` sends, such as a monitoring tool's host groups: each a `SystemName`,
   at the `top` or `nested_in` another of the list. Agents who manage customers pick the
   customers' external references in that system from the latest list.
+- `coverage`: `Coverage` applies the rules on external references
+  ([Names of the add-on's system](../README.md#names-of-the-add-ons-system)) to the add-on's names.
+  It takes the names, how they nest (`Nesting::Flat`, or `Nesting::BySeparator('/')`, where a name
+  is nested in the nearest name of the list that its spelling extends, as Zabbix's host groups
+  `Parent/Child`), the customers with their external references and the offboarded customers'
+  references. `of` says who covers a name, compared ignoring case: a `Cover`, an active `Customer`
+  by id or `Offboarded`, or none. `name_list` is the `SystemNames` to send with `replace_names`,
+  each name once ignoring case, and `offboarded_names` the names an offboarded customer covers,
+  of which nothing is imported. `place` says where a thing in some names goes: a `Placement`,
+  `Customer` with its id, `Uncovered`, `Offboarded`, or `Conflict` with its names that are
+  covered, each a `CoveredName`.
 - `conflicts`: `Conflict`, what of its system the add-on does not import, with a `sentence` per
   language (`new` from `(tag, sentence)` pairs, `in_english` with only English), in the whole
   list that `replace_conflicts` sends; those who manage add-ons read the latest list in the
-  add-on's state.
+  add-on's state. `between_customers` writes the list for the things in names of different
+  customers (each a `ConflictBetweenCustomers`, the thing's name and its `CoveredName`s), in
+  English and Italian, in the add-on's `Terms`: what its things and names are called, such as
+  hosts in host groups, with their Italian article and gender. The list keeps within the core's
+  limits (`MAX_SENTENCE`, `MAX_CONFLICTS`): names are cut, those that do not fit in a sentence
+  are counted, control characters become spaces, and past the limit the last conflict counts the
+  things left out.
 - `live_details`: `LiveDetails`, what the add-on answers when the core asks for the live details
   of an asset it is the source of or is linked to: a `DetailState` (`Ok`, `Warning`, `Problem`), `Field`s and
   `Link`s, each with a `Label` per language (`in_english` makes one with only English).

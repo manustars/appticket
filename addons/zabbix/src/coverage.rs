@@ -1,15 +1,15 @@
 //! Which customer each host group and each host is of, from the external references customers
-//! have in the add-on's system (docs/domain-rules.md, "Add-ons"): a group a customer has covers
-//! the groups nested in it, unless one of them is another customer's, which then covers it and
-//! the groups nested in it; a group an offboarded customer has is covered, with the groups nested
-//! in it, and nothing of them is imported. Zabbix nests host groups by name (`Parent/Child`), and
-//! a group may exist without its parent: it is nested in the nearest one that exists.
+//! have in the add-on's system, as the SDK's coverage finds it (docs/domain-rules.md, "Add-ons"):
+//! Zabbix nests host groups by name (`Parent/Child`), and a group may exist without its parent: it
+//! is nested in the nearest one that exists. The add-on knows a host's groups by id.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 
 use hd_addon_sdk::api::{Customer, ExternalReference};
-use hd_addon_sdk::names::{SystemName, SystemNames};
-use uuid::Uuid;
+use hd_addon_sdk::coverage::{self, Nesting};
+use hd_addon_sdk::names::SystemNames;
+
+pub use hd_addon_sdk::coverage::{Cover, CoveredName, Placement};
 
 /// A host group of Zabbix, by id and name.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,56 +18,17 @@ pub struct HostGroup {
     pub name: String,
 }
 
-/// Who covers a host group.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Cover {
-    /// An active customer, by id.
-    Customer(Uuid),
-    /// An offboarded customer, which add-ons do not read: nothing of it is imported.
-    Offboarded,
-}
+/// How Zabbix nests its host groups.
+pub const NESTING: Nesting = Nesting::BySeparator('/');
 
-/// A host group that an external reference covers, by name, with who covers it.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub struct CoveredGroup {
-    pub name: String,
-    pub cover: Cover,
-}
-
-impl CoveredGroup {
-    pub fn new(name: impl Into<String>, cover: Cover) -> Self {
-        CoveredGroup {
-            name: name.into(),
-            cover,
-        }
-    }
-}
-
-/// Where a host goes.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Placement {
-    /// It becomes an asset of this customer.
-    Customer(Uuid),
-    /// No external reference covers any of its groups: it is not imported, and its groups show
-    /// among the names no customer covers in the add-on's state.
-    Uncovered,
-    /// Only an offboarded customer covers it: nothing of it is imported, and it is no conflict.
-    Offboarded,
-    /// Its groups are covered by two or more: it is not imported, and it is reported, with each
-    /// of its groups that is covered, by name.
-    Conflict(Vec<CoveredGroup>),
-}
-
-impl Placement {
-    /// Why a host placed so is not imported, as a sentence goes on after "not imported, since";
-    /// none for a customer's.
-    pub fn why_not_imported(&self) -> Option<&'static str> {
-        match self {
-            Placement::Customer(_) => None,
-            Placement::Uncovered => Some("no customer covers its groups"),
-            Placement::Offboarded => Some("an offboarded customer covers its groups"),
-            Placement::Conflict(_) => Some("two customers or more cover its groups"),
-        }
+/// Why a host placed so is not imported, as a sentence goes on after "not imported, since"; none
+/// for a customer's.
+pub fn why_not_imported(placement: &Placement) -> Option<&'static str> {
+    match placement {
+        Placement::Customer(_) => None,
+        Placement::Uncovered => Some("no customer covers its groups"),
+        Placement::Offboarded => Some("an offboarded customer covers its groups"),
+        Placement::Conflict(_) => Some("two customers or more cover its groups"),
     }
 }
 
@@ -115,7 +76,7 @@ impl Covered {
                 .iter()
                 .find(|c| c.id == id)
                 .ok_or("the customer covering its groups is not among those the core lists"),
-            placement => Err(placement.why_not_imported().unwrap_or_default()),
+            placement => Err(why_not_imported(&placement).unwrap_or_default()),
         }
     }
 }
@@ -123,12 +84,8 @@ impl Covered {
 /// The host groups of Zabbix with the customer covering each.
 #[derive(Debug)]
 pub struct Coverage {
-    /// The system's name as external references name it.
-    system: String,
-    /// The names of the list, each once ignoring case, with the one each is nested in.
-    names: Vec<SystemName>,
-    /// Who covers each name, by the name in lowercase.
-    cover: HashMap<String, Option<Cover>>,
+    /// Who covers each name.
+    names: coverage::Coverage,
     /// Each group's name, by the group's id.
     groups: HashMap<String, String>,
 }
@@ -142,68 +99,14 @@ impl Coverage {
         customers: &[Customer],
         offboarded: &[ExternalReference],
     ) -> Coverage {
-        let lower_system = system.to_lowercase();
-        let in_system = |r: &&ExternalReference| r.system.to_lowercase() == lower_system;
-        let mut held: HashMap<String, Cover> = HashMap::new();
-        for customer in customers {
-            for reference in customer.external_references.iter().filter(in_system) {
-                held.insert(reference.name.to_lowercase(), Cover::Customer(customer.id));
-            }
-        }
-        for reference in offboarded.iter().filter(in_system) {
-            held.insert(reference.name.to_lowercase(), Cover::Offboarded);
-        }
-
-        // Each name once ignoring case, the first of its spellings in name order kept.
-        let mut sorted: Vec<&HostGroup> = groups.iter().collect();
-        sorted.sort_by_cached_key(|g| (g.name.to_lowercase(), g.name.clone()));
-        let mut spelled: HashMap<String, String> = HashMap::new();
-        let mut kept: Vec<&str> = Vec::new();
-        for group in &sorted {
-            if let std::collections::hash_map::Entry::Vacant(entry) =
-                spelled.entry(group.name.to_lowercase())
-            {
-                entry.insert(group.name.clone());
-                kept.push(&group.name);
-            }
-        }
-        // Each name nested in the nearest name above it by `/` that the list has.
-        let parent_of = |name: &str| -> Option<String> {
-            let mut above = name;
-            while let Some((head, _)) = above.rsplit_once('/') {
-                if let Some(parent) = spelled.get(&head.to_lowercase()) {
-                    return Some(parent.clone());
-                }
-                above = head;
-            }
-            None
-        };
-        let names: Vec<SystemName> = kept
-            .iter()
-            .map(|name| SystemName {
-                name: (*name).to_owned(),
-                parent: parent_of(name),
-            })
-            .collect();
-
-        // Up from each name to the first one an external reference has; the list is in name
-        // order, so a name's parent, a prefix of it, comes first and is already known.
-        let mut cover: HashMap<String, Option<Cover>> = HashMap::new();
-        for name in &names {
-            let lower = name.name.to_lowercase();
-            let covered = match held.get(&lower) {
-                Some(holder) => Some(holder.clone()),
-                None => name
-                    .parent
-                    .as_ref()
-                    .and_then(|p| cover.get(&p.to_lowercase()).cloned().flatten()),
-            };
-            cover.insert(lower, covered);
-        }
         Coverage {
-            system: system.to_owned(),
-            names,
-            cover,
+            names: coverage::Coverage::new(
+                system,
+                groups.iter().map(|g| g.name.as_str()),
+                NESTING,
+                customers,
+                offboarded,
+            ),
             groups: groups
                 .iter()
                 .map(|g| (g.id.clone(), g.name.clone()))
@@ -214,17 +117,13 @@ impl Coverage {
     /// The name list of the add-on's system: every host group once ignoring case, nested in the
     /// nearest group its name is nested in by `/`, or at the top.
     pub fn name_list(&self) -> SystemNames {
-        SystemNames {
-            system: self.system.clone(),
-            names: self.names.clone(),
-        }
+        self.names.name_list()
     }
 
     /// Who covers the group with this id; none when no external reference covers it or the group
     /// is unknown.
     pub fn of_group(&self, id: &str) -> Option<Cover> {
-        let name = self.groups.get(id)?.to_lowercase();
-        self.cover.get(&name).cloned().flatten()
+        self.names.of(self.groups.get(id)?)
     }
 
     /// The ids of the groups an active customer covers, whose hosts the add-on reads, in order.
@@ -239,25 +138,19 @@ impl Coverage {
         ids
     }
 
-    /// Where a host in the groups with these ids goes.
+    /// Where a host in the groups with these ids goes; groups the add-on did not read are left
+    /// out.
     pub fn place<'a>(&self, group_ids: impl IntoIterator<Item = &'a str>) -> Placement {
-        let covered: BTreeSet<CoveredGroup> = group_ids
-            .into_iter()
-            .filter_map(|id| Some(CoveredGroup::new(self.groups.get(id)?, self.of_group(id)?)))
-            .collect();
-        let covers: BTreeSet<&Cover> = covered.iter().map(|g| &g.cover).collect();
-        match covers.into_iter().collect::<Vec<_>>().as_slice() {
-            [] => Placement::Uncovered,
-            [Cover::Customer(customer)] => Placement::Customer(*customer),
-            [Cover::Offboarded] => Placement::Offboarded,
-            _ => Placement::Conflict(covered.into_iter().collect()),
-        }
+        self.names
+            .place(group_ids.into_iter().filter_map(|id| self.groups.get(id)))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hd_addon_sdk::names::SystemName;
+    use uuid::Uuid;
 
     const BRIGHTFIELD: Uuid = Uuid::from_u128(0x0e7b_6a52_5d0f_4d5e_8a8e_3f2b_1c0d_9e8f);
     const HARBOR: Uuid = Uuid::from_u128(0x1f8c_7b63_6e10_4e6f_9b9f_4a3c_2d1e_0f90);
@@ -443,15 +336,15 @@ mod tests {
         assert_eq!(
             place(&["Linux servers", "Harbor Lane", "Brightfield/Offices"]),
             Placement::Conflict(vec![
-                CoveredGroup::new("Brightfield/Offices", Cover::Customer(BRIGHTFIELD)),
-                CoveredGroup::new("Harbor Lane", Cover::Customer(HARBOR)),
+                CoveredName::new("Brightfield/Offices", Cover::Customer(BRIGHTFIELD)),
+                CoveredName::new("Harbor Lane", Cover::Customer(HARBOR)),
             ])
         );
         assert_eq!(
             place(&["Brightfield/Archive", "Brightfield"]),
             Placement::Conflict(vec![
-                CoveredGroup::new("Brightfield", Cover::Customer(BRIGHTFIELD)),
-                CoveredGroup::new("Brightfield/Archive", Cover::Offboarded),
+                CoveredName::new("Brightfield", Cover::Customer(BRIGHTFIELD)),
+                CoveredName::new("Brightfield/Archive", Cover::Offboarded),
             ])
         );
         // A group the add-on did not read, such as one created meanwhile.

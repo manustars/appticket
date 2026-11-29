@@ -8,9 +8,10 @@ use std::collections::{HashMap, HashSet};
 use anyhow::Context;
 use hd_addon_sdk::Client;
 use hd_addon_sdk::api::{Supplied, SuppliedAsset, SuppliedDetails};
+use hd_addon_sdk::conflicts::ConflictBetweenCustomers;
 use uuid::Uuid;
 
-use crate::conflicts::{self, HostConflict};
+use crate::conflicts;
 use crate::coverage::{Covered, Placement};
 use crate::kinds::Kinds;
 use crate::zabbix::{Host, Zabbix};
@@ -97,7 +98,7 @@ impl Syncer {
 
         let hosts = self.zabbix.hosts(&coverage.imported_groups()).await?;
         let mut wanted: Vec<(Uuid, &Host)> = Vec::new();
-        let mut found: Vec<HostConflict> = Vec::new();
+        let mut found: Vec<ConflictBetweenCustomers> = Vec::new();
         // A host in conflict is still covered: its asset, if it has one, is left as it is,
         // holder and all, until the host is in the groups of one customer again.
         let mut in_conflict: HashSet<&str> = HashSet::new();
@@ -106,9 +107,9 @@ impl Syncer {
                 Placement::Customer(customer) => wanted.push((customer, host)),
                 Placement::Conflict(groups) => {
                     in_conflict.insert(&host.id);
-                    found.push(HostConflict {
-                        host: host.name.clone(),
-                        groups,
+                    found.push(ConflictBetweenCustomers {
+                        thing: host.name.clone(),
+                        names: groups,
                     });
                 }
                 Placement::Uncovered | Placement::Offboarded => {}
@@ -194,13 +195,11 @@ impl Syncer {
             }
         }
 
-        let names: HashMap<Uuid, String> =
-            customers.iter().map(|c| (c.id, c.name.clone())).collect();
-        found.sort_by(|a, b| a.host.cmp(&b.host));
+        found.sort_by(|a, b| a.thing.cmp(&b.thing));
         round.conflicts = found.len();
         if let Err(e) = self
             .core
-            .replace_conflicts(&conflicts::report(&found, &names))
+            .replace_conflicts(&conflicts::report(&found, &customers))
             .await
         {
             tracing::error!(error = %e, "the core did not take the list of conflicts");
