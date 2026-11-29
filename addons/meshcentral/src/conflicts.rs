@@ -2,10 +2,36 @@
 //! another group, ignoring case, which it neither imports nor updates, since the one name it
 //! lists cannot tell the groups apart. Each has a sentence in English and Italian that those who
 //! manage add-ons can act on, within the limits of the add-on contract (`sdk/README.md`,
-//! "Conflicts").
+//! "Conflicts"). The SDK's catalog round reports before them, in the words of [`TERMS`], the
+//! device groups customers have that the add-on's account no longer sees, under which it retires
+//! nothing (ADR 0011).
 
 use hd_addon_sdk::Conflict;
-use hd_addon_sdk::conflicts::{MAX_SENTENCE, capped, shown};
+use hd_addon_sdk::conflicts::{English, Gender, Italian, MAX_SENTENCE, Noun, Terms, capped, shown};
+
+/// What the SDK's sentences call MeshCentral's devices and device groups.
+pub const TERMS: Terms = Terms {
+    english: English {
+        thing: "device",
+        things: "devices",
+        name: "device group",
+        names: "device groups",
+        names_again: "groups",
+    },
+    italian: Italian {
+        the_thing: Noun {
+            with_article: "Il dispositivo",
+            gender: Gender::Masculine,
+        },
+        things: "dispositivi",
+        the_name: Noun {
+            with_article: "Il gruppo di dispositivi",
+            gender: Gender::Masculine,
+        },
+        names: "gruppi di dispositivi",
+        in_the_names_again: "nei gruppi",
+    },
+};
 
 /// At most this many characters of a device's name in a sentence.
 const DEVICE_SHOWN: usize = 100;
@@ -93,7 +119,35 @@ impl InSharedName {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hd_addon_sdk::api::Customer;
     use hd_addon_sdk::conflicts::MAX_CONFLICTS;
+    use hd_addon_sdk::coverage::UnseenName;
+    use uuid::Uuid;
+
+    #[test]
+    fn a_device_group_no_longer_seen_is_named_so_in_english_and_italian() {
+        let brightfield = Customer {
+            id: Uuid::from_u128(1),
+            name: "Brightfield".into(),
+            is_help_desk: false,
+            domains: vec![],
+            external_references: vec![],
+        };
+        let conflict = UnseenName::new("Lab", brightfield.id).to_conflict(&TERMS, &[brightfield]);
+        assert_eq!(
+            conflict.sentence["en"],
+            "The device group Lab, which Brightfield has as an external reference, is no longer \
+             visible: it was deleted, or the add-on lost access to it. Meanwhile no asset of \
+             Brightfield is retired; if it was deleted, remove its external reference."
+        );
+        assert_eq!(
+            conflict.sentence["it"],
+            "Il gruppo di dispositivi Lab, che Brightfield ha come riferimento esterno, non è più \
+             visibile: è stato eliminato, oppure l'add-on non vi ha più accesso. Nel frattempo \
+             nessun asset di Brightfield viene dismesso; se è stato eliminato, rimuoverne il \
+             riferimento esterno."
+        );
+    }
 
     fn sentence(
         device: &str,

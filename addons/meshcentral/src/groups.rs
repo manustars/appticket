@@ -67,6 +67,11 @@ impl DeviceGroups {
         self.groups.is_empty()
     }
 
+    /// The groups, their names trimmed, in name order.
+    pub fn groups(&self) -> &[Group] {
+        &self.groups
+    }
+
     /// The groups' names, as the name list spells them: trimmed, each as its group has it.
     pub fn names(&self) -> impl Iterator<Item = &str> {
         self.groups.iter().map(|g| g.name.as_str())

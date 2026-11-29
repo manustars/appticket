@@ -70,8 +70,8 @@ where
                     tracing::error!(
                         error = format!("{e:#}"),
                         retry_seconds = wait.as_secs(),
-                        "MeshCentral cannot be reached; the name list and the conflicts stay as \
-                         they were"
+                        "MeshCentral cannot be reached; the name list, the assets and the \
+                         conflicts stay as they were"
                     );
                     wait
                 }
@@ -102,7 +102,7 @@ where
                     backoff = None;
                     tracing::error!(
                         error = format!("{e:#}"),
-                        "round stopped; the name list and the conflicts stay as they were"
+                        "round stopped before retiring any asset"
                     );
                     interval
                 }

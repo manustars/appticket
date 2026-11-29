@@ -12,6 +12,7 @@ use std::time::Duration;
 use anyhow::{Context, bail};
 use serde::Deserialize;
 
+use crate::kinds::{KindRule, Kinds};
 use crate::meshcentral::LoginToken;
 
 /// The add-on's settings.
@@ -33,8 +34,10 @@ pub struct Config {
     pub meshcentral_timeout: Duration,
     /// The system's name as customers' external references name it, such as `MeshCentral`.
     pub system: String,
-    /// Time between two reads of MeshCentral's device groups.
+    /// Time between two rounds.
     pub interval: Duration,
+    /// The asset kind of each device, by the rules in their order, else the default.
+    pub kinds: Kinds,
 }
 
 /// Everything but the secrets.
@@ -47,6 +50,7 @@ impl std::fmt::Debug for Config {
             .field("meshcentral_timeout", &self.meshcentral_timeout)
             .field("system", &self.system)
             .field("interval", &self.interval)
+            .field("kinds", &self.kinds)
             .finish_non_exhaustive()
     }
 }
@@ -67,6 +71,7 @@ struct File {
     meshcentral: MeshCentralSection,
     #[serde(default)]
     sync: SyncSection,
+    assets: AssetsSection,
 }
 
 #[derive(Deserialize)]
@@ -92,6 +97,14 @@ struct MeshCentralSection {
 struct SyncSection {
     #[serde(default = "default_interval_minutes")]
     interval_minutes: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AssetsSection {
+    default_kind: String,
+    #[serde(default)]
+    kinds: Vec<KindRule>,
 }
 
 impl Default for SyncSection {
@@ -154,6 +167,10 @@ impl Config {
         if file.sync.interval_minutes == 0 {
             bail!("sync.interval_minutes is 0: give 1 or more");
         }
+        let default_kind = file.assets.default_kind.trim().to_owned();
+        if default_kind.is_empty() {
+            bail!("assets.default_kind is blank: give an asset kind of the help desk's list");
+        }
         let meshcentral_url = meshcentral_url(&meshcentral.url)?;
         let core_url = core_url(&file.core.url)?;
         Ok(Config {
@@ -168,6 +185,10 @@ impl Config {
             meshcentral_timeout: Duration::from_secs(meshcentral.timeout_seconds),
             system,
             interval: Duration::from_secs(file.sync.interval_minutes.saturating_mul(60)),
+            kinds: Kinds {
+                rules: file.assets.kinds,
+                default: default_kind,
+            },
         })
     }
 
@@ -249,6 +270,7 @@ fn meshcentral_url(raw: &str) -> anyhow::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::kinds::{KindRule, Os};
     use std::collections::HashMap;
 
     const FULL: &str = r#"
@@ -263,11 +285,26 @@ timeout_seconds = 10
 
 [sync]
 interval_minutes = 2
+
+[assets]
+default_kind = "Workstation"
+
+[[assets.kinds]]
+os = "windows"
+os_description = "server"
+kind = "Server"
+
+[[assets.kinds]]
+group = "Brightfield printers"
+kind = "Printer"
 "#;
 
     const SMALLEST: &str = r#"
 [core]
 url = "http://127.0.0.1:8080"
+
+[assets]
+default_kind = "Workstation"
 
 [meshcentral]
 url = "https://127.0.0.1:55443"
@@ -313,12 +350,55 @@ url = "https://127.0.0.1:55443"
         assert_eq!(config.meshcentral_timeout, Duration::from_secs(10));
         assert_eq!(config.system, "Remote desktops");
         assert_eq!(config.interval, Duration::from_secs(120));
+        assert_eq!(
+            config.kinds,
+            Kinds {
+                rules: vec![
+                    KindRule {
+                        os: Some(Os::Windows),
+                        os_description: Some("server".into()),
+                        group: None,
+                        kind: "Server".into(),
+                    },
+                    KindRule {
+                        os: None,
+                        os_description: None,
+                        group: Some("Brightfield printers".into()),
+                        kind: "Printer".into(),
+                    },
+                ],
+                default: "Workstation".into(),
+            }
+        );
+    }
+
+    #[test]
+    fn a_default_kind_is_required() {
+        let without = SMALLEST.replace("[assets]\ndefault_kind = \"Workstation\"\n", "");
+        let refused = error(&without);
+        assert!(
+            refused.contains("meshcentral.toml") && refused.contains("assets"),
+            "{refused}"
+        );
+        let blank = SMALLEST.replace("\"Workstation\"", "\" \"");
+        assert_eq!(
+            error(&blank),
+            "assets.default_kind is blank: give an asset kind of the help desk's list"
+        );
+        let unruly = format!("{SMALLEST}\n[[assets.kinds]]\nkind = \"Server\"\n");
+        let refused = error(&unruly);
+        assert!(
+            refused.contains("meshcentral.toml") && refused.contains("has no condition"),
+            "{refused}"
+        );
     }
 
     #[test]
     fn the_example_in_the_readme_s_folder_is_a_valid_configuration() {
         let config = parse(include_str!("../meshcentral.example.toml")).unwrap();
         assert_eq!(config.system, "MeshCentral");
+        assert_eq!(config.kinds.rules.len(), 3);
+        assert_eq!(config.kinds.default, "Desktop");
     }
 
     #[test]
@@ -329,6 +409,8 @@ url = "https://127.0.0.1:55443"
         assert_eq!(config.ca_file, None);
         assert_eq!(config.meshcentral_timeout, Duration::from_secs(30));
         assert_eq!(config.interval, Duration::from_secs(300));
+        assert_eq!(config.kinds.rules, []);
+        assert_eq!(config.kinds.default, "Workstation");
     }
 
     #[test]

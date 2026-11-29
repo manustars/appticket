@@ -3,36 +3,106 @@
 The MeshCentral add-on connects the help desk to a [MeshCentral](https://meshcentral.com) server.
 It reads MeshCentral's device groups and sends them to the core as the **name list** of its
 system, so that agents who manage customers pick a customer's external references from MeshCentral's
-groups rather than typing them. It reads MeshCentral through its control channel
-(`control.ashx`), signed in with a login token of an account of its own, and never with the
-server login key. What MeshCentral offers and how it behaves is in
+groups rather than typing them, and it supplies the devices of the groups customers have to the
+catalog as their **assets**. It reads MeshCentral through its control channel (`control.ashx`),
+signed in with a login token of an account of its own, and never with the server login key. What
+MeshCentral offers and how it behaves is in
 [docs/research/meshcentral.md](../../docs/research/meshcentral.md).
 
-This first part of the add-on lists the groups and reports the conflicts below; it does not yet
-supply MeshCentral's devices to the catalog.
+It does not yet supply serial numbers, nor serve live details and links to reach a device
+remotely.
 
 ## What it does
 
 At startup and every few minutes (`sync.interval_minutes`), or later after a failure (see *When
-it fails* below), the add-on:
+it fails* below), the add-on runs a round:
 
-1. opens a session on MeshCentral's control channel with its login token, and reads the device
-   groups its account sees: those it is linked to, whatever its rights on them;
-2. sends their names to the core as the name list of its system (`meshcentral.system`,
-   `MeshCentral` by default). MeshCentral does not nest groups, so every name is at the top. Names
-   are trimmed, and two groups whose names differ only in case are listed once, spelled as the
-   first in name order. A group whose name the core cannot list (blank, with a control character
-   or longer than 255 characters) is left out, with a warning in the log;
-3. reports as **conflicts**, in the add-on's state, the devices of groups that share their name
-   with another group, ignoring case. The one name it lists cannot tell those groups apart, so
-   none of their devices is imported or updated until the groups have different names. Each
-   conflict has a sentence in English and Italian, such as *The device nas-01 is in the device
-   group Offices, and another device group has the same name, ignoring case. It is neither
-   imported nor updated: give the groups different names in MeshCentral.*
+1. it reads from the core the customers, with their external references in its system
+   (`meshcentral.system`, `MeshCentral` by default), and the names offboarded customers have;
+2. it opens a session on MeshCentral's control channel with its login token, and reads the device
+   groups its account sees, those it is linked to whatever its rights on them, and the devices of
+   those an active customer covers;
+3. it sends the groups' names to the core as the name list of its system. MeshCentral does not
+   nest groups, so every name is at the top. Names are trimmed, and two groups whose names differ
+   only in case are listed once, spelled as the first in name order. A group whose name the core
+   cannot list (blank, with a control character or longer than 255 characters) is left out, with
+   a warning in the log;
+4. every device of a group whose name an active customer has as an external reference becomes an
+   **asset** of that customer, whatever the device's type: with an agent, local (agentless),
+   Intel AMT or IP-KVM. The asset's name is the device's name as MeshCentral shows it (`name`,
+   not the computer's own name, `rname`), its kind is the one the rules below give, and it has no
+   site, holder or serial number; agents give it a holder. The add-on knows it by the reference
+   `<node id>@<customer id>`, such as `node//…@0b4a…`, so a device that moves to a group of
+   another customer becomes a new asset of that customer. Nothing of a group that no customer
+   covers, or that an offboarded customer has, is imported;
+5. it **retires** the asset of a device that is gone from the groups of its customer: removed
+   from MeshCentral, or moved to a group of another customer or of none. Retiring an asset takes
+   its holder away;
+6. it reports as **conflicts**, in the add-on's state:
+   - a device group a customer has as an external reference that its account no longer sees,
+     deleted or no longer linked to the account, which MeshCentral does not tell apart. While it
+     is, none of that customer's assets is retired, though those the add-on sees are still
+     supplied: once the group's external reference is removed, the next round retires what left
+     MeshCentral (ADR 0011). The sentence says so, such as *The device group Lab, which
+     Brightfield has as an external reference, is no longer visible: it was deleted, or the add-on
+     lost access to it. Meanwhile no asset of Brightfield is retired; if it was deleted, remove its
+     external reference.*;
+   - the devices of groups that share their name with another group, ignoring case. The one name
+     it lists cannot tell those groups apart, so none of their devices is imported or updated, and
+     their assets are left as they are, until the groups have different names: *The device nas-01
+     is in the device group Offices, and another device group has the same name, ignoring case. It
+     is neither imported nor updated: give the groups different names in MeshCentral.*
 
-When MeshCentral cannot be read, or refuses the login token, the round stops and sends nothing:
-the name list and the conflicts the core holds stay as they were, and the error is in the log.
-The core keeps the latest name list also while the add-on is switched off.
+   Each conflict has a sentence in English and Italian.
+
+When MeshCentral or the core cannot be read, or MeshCentral refuses the login token, the round
+stops before it supplies or retires anything: the assets and the conflicts the core holds stay as
+they were, and so does the name list unless only the core's read of the assets failed. The error
+is in the log. A call the core refuses, such as an
+asset whose kind is not in the help desk's list, is logged with the core's sentence, and the
+round goes on. The core keeps the latest name list also while the add-on is switched off.
+
+## Asset kinds
+
+The kind of each device's asset is the one of the first rule in `[[assets.kinds]]` whose
+conditions all hold for it, else `assets.default_kind`, which is required. Each kind is the name
+of one in the help desk's list, compared ignoring case. A rule has one condition or more:
+
+| Condition | Holds when |
+|---|---|
+| `os` | The device's OS is this one: `windows`, `linux`, `macos` or `other`. |
+| `os_description` | What MeshCentral says of the device's OS, such as *Microsoft Windows Server 2022 Standard*, contains this, ignoring case. Only a device with an agent has one, so no rule with this condition matches another. |
+| `group` | The device's group has this name, ignoring case. |
+
+The OS comes from the type of the device's agent (`agent.id`, an architecture number of
+MeshCentral's `agenttypes.js`), not from its description: `windows` for the Windows agents (the
+MeshCentral Assistant and MeshCmd included), `macos` for the macOS ones, `linux` for the Linux
+ones, on whatever processor and including OpenWRT, and `other` for any other, such as FreeBSD,
+OpenBSD, Android or ChromeOS, an agent type the add-on does not know, and a device without an
+agent, of Intel AMT only or an IP-KVM port. A local device has the type of the OS it was added
+with.
+
+```toml
+[assets]
+default_kind = "Desktop"
+
+[[assets.kinds]]
+os = "windows"
+os_description = "server"
+kind = "Server"
+
+[[assets.kinds]]
+group = "Brightfield printers"
+kind = "Printer"
+
+[[assets.kinds]]
+os = "linux"
+kind = "Server"
+```
+
+Here a Windows device whose OS description says *Server* is a server, every device of the group
+*Brightfield printers* a printer, whatever its OS, a Linux device elsewhere a server, and any
+other device a desktop.
 
 **When it fails.** MeshCentral blocks the whole address range a client comes from after 10 failed
 logins in 10 minutes (`settings.maxInvalidLogin`; its `blocking` can make it the address alone,
@@ -130,12 +200,14 @@ setting that turns verification off.
 
 ```sh
 hd addon add meshcentral --url http://127.0.0.1:8092 \
-  --scope directory:read --scope names:write --scope conflicts:write
+  --scope directory:read --scope catalog:write --scope names:write --scope conflicts:write
 ```
 
-`names:write` and `conflicts:write` send the two lists; `directory:read` lets `check` read who
-covers each name. The add-on serves nothing to the core yet, so the URL is not called. The command
-prints the add-on's token, its `HD_MESHCENTRAL_TOKEN`.
+`directory:read` reads the customers, their external references and the assets the add-on
+supplied; `catalog:write` supplies and retires assets; `names:write` and `conflicts:write` send
+the two lists. The add-on serves nothing to the core yet, so the URL is not called. The command
+prints the add-on's token, its `HD_MESHCENTRAL_TOKEN`. An add-on registered before it supplied
+assets needs `catalog:write` added.
 
 ## Configuration
 
@@ -151,6 +223,8 @@ the add-on does not know refuses the file, so a misspelt one is never ignored.
 | `meshcentral.ca_file` | A file of PEM certificates trusted besides the public roots, such as MeshCentral's root certificate. |
 | `meshcentral.timeout_seconds` | How long each step of a session with MeshCentral may take (default 30). |
 | `sync.interval_minutes` | Minutes between two rounds, besides the one at startup (default 5). |
+| `assets.default_kind` | The asset kind of a device no rule matches, one of the help desk's list (required). |
+| `[[assets.kinds]]` | The rules that give a device's asset kind, in order: `os`, `os_description` and `group`, one or more, and `kind` (see *Asset kinds*). |
 
 The secrets are not in the file. Each is given in its variable, or read from the file its
 `_FILE` variant names (such as a mounted secret), not both; a `.env` file in the working

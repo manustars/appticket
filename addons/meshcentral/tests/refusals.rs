@@ -31,7 +31,7 @@ async fn on_a_domain_with_paging_no_round_runs() {
         "{refused}"
     );
 
-    let round = Syncer::new(core.addon(), on_domain("paged"), SYSTEM)
+    let round = Syncer::new(core.addon(), on_domain("paged"), SYSTEM, common::any_kind())
         .run()
         .await
         .unwrap_err();

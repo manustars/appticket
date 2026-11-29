@@ -131,6 +131,45 @@ pub const ADDON: &str = "meshcentral";
 /// The add-on's system, as external references name it.
 pub const SYSTEM: &str = "MeshCentral";
 
+/// The asset kinds of the tests that are not about kinds: every device a desktop.
+pub fn any_kind() -> hd_meshcentral::kinds::Kinds {
+    hd_meshcentral::kinds::Kinds {
+        rules: vec![],
+        default: "Desktop".into(),
+    }
+}
+
+/// An asset of a customer, as agents see it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Asset {
+    pub name: String,
+    pub kind: String,
+    /// The reference its source knows it by.
+    pub reference: Option<String>,
+    /// The add-on it comes from.
+    pub source: Option<String>,
+    /// Its own site's name, and its holder's: the add-on gives neither.
+    pub site: Option<String>,
+    pub holder: Option<String>,
+    pub retired: bool,
+}
+
+impl Asset {
+    /// An asset the add-on supplies, of `kind`, with the reference of the device `node` of
+    /// `customer`.
+    pub fn supplied(name: &str, kind: &str, node: &str, customer: Uuid, retired: bool) -> Asset {
+        Asset {
+            name: name.to_owned(),
+            kind: kind.to_owned(),
+            reference: Some(format!("{node}@{customer}")),
+            source: Some(ADDON.to_owned()),
+            site: None,
+            holder: None,
+            retired,
+        }
+    }
+}
+
 /// The core, running with a database of its own, an administrator signed in and the add-on
 /// registered; both stopped and dropped with it.
 pub struct Core {
@@ -174,6 +213,8 @@ impl Core {
             "names:write",
             "--scope",
             "conflicts:write",
+            "--scope",
+            "catalog:write",
         ]);
         let token = added
             .lines()
@@ -279,6 +320,36 @@ impl Core {
             .await
     }
 
+    /// Adds an asset kind to the help desk's list; answers its id.
+    pub async fn asset_kind(&self, name: &str) -> Uuid {
+        self.create(
+            "/api/asset-kinds",
+            json!({"name": name, "moves_with_holder": false}),
+        )
+        .await
+    }
+
+    /// The customer's assets, retired ones included, by name, as agents see them.
+    pub async fn assets(&self, customer: Uuid) -> Vec<Asset> {
+        let assets = self.get(&format!("/api/customers/{customer}/assets")).await;
+        let mut listed: Vec<Asset> = assets
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| Asset {
+                name: a["name"].as_str().unwrap().to_owned(),
+                kind: a["kind"].as_str().unwrap().to_owned(),
+                reference: a["reference"].as_str().map(str::to_owned),
+                source: a["source_addon"].as_str().map(str::to_owned),
+                site: a["site"]["name"].as_str().map(str::to_owned),
+                holder: a["holder"]["id"].as_str().map(str::to_owned),
+                retired: !a["retired_at"].is_null(),
+            })
+            .collect();
+        listed.sort_by(|a, b| (&a.name, a.retired).cmp(&(&b.name, b.retired)));
+        listed
+    }
+
     /// Gives the customer an external reference in the add-on's system; answers its id.
     pub async fn reference(&self, customer: Uuid, name: &str) -> Uuid {
         self.create(
@@ -372,6 +443,11 @@ pub const DEVICE_DETAILS: u64 = 0x0010_0000;
 pub const LOCAL_DEVICES: u64 = 3;
 /// A group of MeshAgent devices.
 pub const AGENT_DEVICES: u64 = 2;
+/// The agent types of a local device's OS: Windows x86-64, Linux x86-64 and macOS ARM-64
+/// (`docs/research/meshcentral.md`, section 6).
+pub const WINDOWS: u64 = 4;
+pub const LINUX: u64 = 6;
+pub const MACOS: u64 = 29;
 
 /// A session of the account `user` with `password`: the administrator's, or the add-on's account
 /// before it has its login token. The add-on itself signs in only with a login token.
@@ -513,13 +589,51 @@ impl TestMeshCentral {
         assert_eq!(edited["result"], "ok", "{edited}");
     }
 
-    /// An agentless device named `name` (not prefixed: groups are the test's own) at a
-    /// documentation address, in the group `group` of [`LOCAL_DEVICES`].
-    pub async fn local_device(&mut self, group: &str, name: &str) {
+    /// An agentless Linux device named `name` (not prefixed: groups are the test's own) at a
+    /// documentation address, in the group `group` of [`LOCAL_DEVICES`]; answers its id.
+    pub async fn local_device(&mut self, group: &str, name: &str) -> String {
+        self.local_device_of(group, name, LINUX).await
+    }
+
+    /// An agentless device named `name` in the group `group` of [`LOCAL_DEVICES`], added as one
+    /// of the agent type `os` ([`WINDOWS`], [`LINUX`] or [`MACOS`], the only ones MeshCentral
+    /// takes for a local device); answers its id, such as `node//…`.
+    pub async fn local_device_of(&mut self, group: &str, name: &str, os: u64) -> String {
         command(
             &mut self.admin,
             json!({"action": "addlocaldevice", "meshid": group, "devicename": name,
-                   "hostname": "192.0.2.20", "type": 6}),
+                   "hostname": "192.0.2.20", "type": os}),
+        )
+        .await;
+        // MeshCentral does not answer the new device's id: it is the one of that name in the
+        // group.
+        let listed = command(&mut self.admin, json!({"action": "nodes", "meshid": group})).await;
+        let ids: Vec<&str> = listed["nodes"]
+            .as_object()
+            .into_iter()
+            .flat_map(|groups| groups.values())
+            .flat_map(|nodes| nodes.as_array().into_iter().flatten())
+            .filter(|node| node["name"] == name)
+            .filter_map(|node| node["_id"].as_str())
+            .collect();
+        assert_eq!(ids.len(), 1, "one device {name} in {group}: {listed}");
+        ids[0].to_owned()
+    }
+
+    /// Moves the device `node` to the group `group`, of the same type as its own.
+    pub async fn move_device(&mut self, node: &str, group: &str) {
+        command(
+            &mut self.admin,
+            json!({"action": "changeDeviceMesh", "nodeids": [node], "meshid": group}),
+        )
+        .await;
+    }
+
+    /// Removes the device `node` from MeshCentral.
+    pub async fn remove_device(&mut self, node: &str) {
+        command(
+            &mut self.admin,
+            json!({"action": "removedevices", "nodeids": [node]}),
         )
         .await;
     }

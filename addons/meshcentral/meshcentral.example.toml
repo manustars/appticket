@@ -25,6 +25,27 @@ system = "MeshCentral"
 timeout_seconds = 30
 
 [sync]
-# Minutes between two reads of MeshCentral's device groups, besides the one at startup
-# (default 5).
+# Minutes between two rounds, besides the one at startup (default 5).
 interval_minutes = 5
+
+[assets]
+# The asset kind of a device no rule below matches: one of the help desk's list. Required.
+default_kind = "Desktop"
+
+# The first rule whose conditions all hold for a device decides its kind. A rule has one condition
+# or more: os, the device's OS as its agent's type tells it (windows, linux, macos or other, the
+# last also for a device without an agent); os_description, a part of what MeshCentral says of its
+# OS, which only devices with an agent have; group, the name of its device group. Text compared
+# ignoring case.
+[[assets.kinds]]
+os = "windows"
+os_description = "server"
+kind = "Server"
+
+[[assets.kinds]]
+group = "Brightfield printers"
+kind = "Printer"
+
+[[assets.kinds]]
+os = "linux"
+kind = "Server"

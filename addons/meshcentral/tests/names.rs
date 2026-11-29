@@ -8,13 +8,13 @@ mod common;
 
 use std::time::Duration;
 
-use common::{AGENT_DEVICES, Core, LOCAL_DEVICES, SYSTEM, TestMeshCentral, ca_file};
+use common::{AGENT_DEVICES, Core, LOCAL_DEVICES, SYSTEM, TestMeshCentral, any_kind, ca_file};
 use hd_meshcentral::meshcentral::MeshCentral;
 use hd_meshcentral::sync::{Round, Syncer};
 use serde_json::json;
 
 fn syncer(core: &Core, meshcentral: MeshCentral) -> Syncer {
-    Syncer::new(core.addon(), meshcentral, SYSTEM)
+    Syncer::new(core.addon(), meshcentral, SYSTEM, any_kind())
 }
 
 #[tokio::test]
@@ -33,8 +33,7 @@ async fn the_device_groups_the_account_sees_become_the_name_list_in_the_core() {
         Round {
             groups: 2,
             names: 2,
-            conflicts: 0,
-            refused: 0
+            ..Round::default()
         }
     );
     let p = |name: &str| mc.name(name);

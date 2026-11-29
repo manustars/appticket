@@ -8,7 +8,8 @@ use hd_meshcentral::sync::Syncer;
 use tracing_subscriber::EnvFilter;
 
 /// The MeshCentral add-on: without a command, it sends MeshCentral's device groups to the help
-/// desk as the name list of its system, now and at each interval.
+/// desk as the name list of its system, and the devices of the groups customers cover as their
+/// assets, now and at each interval.
 #[derive(Parser)]
 #[command(version)]
 struct Cli {
@@ -44,12 +45,13 @@ async fn main() -> anyhow::Result<()> {
         Client::new(&config.core_url, &config.core_token)?,
         MeshCentral::from_config(&config)?,
         config.system.clone(),
+        config.kinds.clone(),
     );
     tracing::info!(
         url = %config.meshcentral_url,
         system = %config.system,
         interval_seconds = config.interval.as_secs(),
-        "reading MeshCentral's device groups now and at each interval"
+        "reading MeshCentral's device groups and their devices now and at each interval"
     );
     // Listening from now on: a signal during a round ends the add-on once the round is done.
     let shutdown = tokio::spawn(shutdown_signal());
