@@ -90,5 +90,57 @@ services:
       - "127.0.0.1:55180:8080"
     depends_on: [zabbix-server]
 
+  # Test MeshCentral for the MeshCentral add-on (addons/meshcentral), for development and CI only,
+  # started only with its profile: `podman compose --profile meshcentral up -d meshcentral`. HTTPS
+  # on host port 55443 (https://127.0.0.1:55443/), with a certificate of MeshCentral's own root,
+  # which the server makes at its first start; copy the root out to verify TLS against it:
+  # `podman compose exec meshcentral cat /opt/meshcentral/meshcentral-data/root-cert-public.crt`.
+  # Before the server starts, meshcentral-accounts creates the site administrator admin with the
+  # password meshcentral-dev-admin; the add-on's tests make their own accounts, device groups,
+  # devices and login tokens through it. The settings are in dev/meshcentral/config.json, with
+  # no paging (maxDeviceView) and no URL key (loginKey). Nothing is kept once the containers and
+  # their volumes are removed: `podman compose --profile meshcentral rm -sfv meshcentral
+  # meshcentral-accounts` and `podman volume rm hd-dev_meshcentral-data` (not `down -v`, which
+  # would also remove the help desk's own database volume).
+  meshcentral-accounts:
+    image: ghcr.io/ylianst/meshcentral:1.3.2-slim
+    profiles: [meshcentral]
+    # Accounts are made while the server is stopped, since it caches them: once, on a new volume.
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        set -e
+        data=/opt/meshcentral/meshcentral-data
+        if [ -f "$$data/accounts-made" ]; then exit 0; fi
+        mc="node /opt/meshcentral/meshcentral/meshcentral --configfile $$data/config.json"
+        $$mc --createaccount admin --pass meshcentral-dev-admin
+        $$mc --adminaccount admin
+        touch "$$data/accounts-made"
+    volumes: &meshcentral-volumes
+      - meshcentral-data:/opt/meshcentral/meshcentral-data
+      # Bound into the data volume by every container on it, or the volume gets an empty one.
+      - ./dev/meshcentral/config.json:/opt/meshcentral/meshcentral-data/config.json:ro
+
+  meshcentral:
+    image: ghcr.io/ylianst/meshcentral:1.3.2-slim
+    profiles: [meshcentral]
+    depends_on:
+      meshcentral-accounts:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:55443:443"
+    volumes: *meshcentral-volumes
+    healthcheck:
+      test:
+        - CMD
+        - curl
+        - -sf
+        - --cacert
+        - /opt/meshcentral/meshcentral-data/root-cert-public.crt
+        - https://127.0.0.1/health.ashx
+      interval: 2s
+      retries: 60
+
 volumes:
   db-data:
+  meshcentral-data:
