@@ -45,7 +45,8 @@ _Avoid_: Group list, catalog of names, mapping table
 
 **Conflict**:
 Something of an add-on's system that the add-on does not import because no external reference
-covers it or two do, such as a host in groups of two customers; the add-on reports it with a
+covers it or two do, such as a host in groups of two customers, or that it leaves as it is because
+it no longer sees it, such as a customer's group it lost access to; the add-on reports it with a
 sentence those who manage add-ons can act on, and the add-on's state shows the latest list.
 _Avoid_: Import error, clash, mapping error
 
