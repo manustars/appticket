@@ -67,6 +67,18 @@ Apache-2.0, like the rest of `sdk/`.
   limits (`MAX_SENTENCE`, `MAX_CONFLICTS`): names are cut, those that do not fit in a sentence
   are counted, control characters become spaces, and past the limit the last conflict counts the
   things left out.
+- `catalog`: `Round`, the round with which an add-on brings the catalog in line with its system
+  ([Linked add-ons](../README.md#linked-add-ons)). The add-on reads its system and gives the
+  round its name (as `whoami` says it), the customers whose assets it reads, the `assets` it
+  wants now, each a `SuppliedAsset`, its references `in_conflict`, for any customer, whose assets
+  are left as they are, and its `conflicts`. `run` reads each customer's assets first, and a read
+  that fails stops it with `ReadFailed`, naming the customer, before anything is supplied or
+  retired. It then supplies each asset but those the add-on is linked to, unlinks the add-on from
+  a linked asset that supplying answers retired, retires the assets the add-on is the source of
+  and no longer wants, unlinks it from the linked ones it no longer wants, and replaces the list
+  of conflicts last. It answers a `Summary`: how many assets were `created`, `updated`,
+  `proposed` as links, `retired` and `unlinked`, and the calls the core `refused`, each a
+  `Refusal` with the reference and the core's error, for the add-on to log in its own words.
 - `live_details`: `LiveDetails`, what the add-on answers when the core asks for the live details
   of an asset it is the source of or is linked to: a `DetailState` (`Ok`, `Warning`, `Problem`), `Field`s and
   `Link`s, each with a `Label` per language (`in_english` makes one with only English).

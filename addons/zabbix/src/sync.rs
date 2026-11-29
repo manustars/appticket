@@ -1,13 +1,14 @@
 //! One round of the add-on's work: Zabbix's host groups go to the core as the name list of its
-//! system, and the hosts of the groups customers cover become their assets; what left them is
-//! retired, and the hosts of groups two customers cover are reported as conflicts and left as
-//! they are.
+//! system, and the hosts of the groups customers cover become their assets through the SDK's
+//! catalog round; what left them is retired, and the hosts of groups two customers cover are
+//! reported as conflicts and left as they are.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use anyhow::Context;
 use hd_addon_sdk::Client;
-use hd_addon_sdk::api::{Supplied, SuppliedAsset, SuppliedDetails};
+use hd_addon_sdk::api::{SuppliedAsset, SuppliedDetails};
+use hd_addon_sdk::catalog::{self, Refusal};
 use hd_addon_sdk::conflicts::ConflictBetweenCustomers;
 use uuid::Uuid;
 
@@ -55,13 +56,6 @@ pub struct Round {
     pub conflicts: usize,
     /// Calls the core refused, each logged with its sentence.
     pub refused: usize,
-}
-
-/// An asset of a customer the add-on is the source of or linked to, by its reference.
-struct Known {
-    id: Uuid,
-    /// Linked to it, rather than its source.
-    linked: bool,
 }
 
 impl Syncer {
@@ -116,40 +110,10 @@ impl Syncer {
             }
         }
 
-        // What the add-on supplied, or is linked to, of each customer it reads.
-        let mut known: HashMap<String, Known> = HashMap::new();
-        for customer in &customers {
-            let assets = self
-                .core
-                .customer_assets(customer.id)
-                .await
-                .with_context(|| format!("reading the assets of {}", customer.name))?;
-            for asset in assets {
-                if let Some(reference) = asset.reference {
-                    let linked = asset.source_addon.as_deref() != Some(me.name.as_str());
-                    known.insert(
-                        reference,
-                        Known {
-                            id: asset.id,
-                            linked,
-                        },
-                    );
-                }
-            }
-        }
-
-        let mut present = HashSet::new();
-        for (customer, host) in &wanted {
-            let reference = reference(&host.id, *customer);
-            present.insert(reference.clone());
-            round.hosts += 1;
-            // The agents linked the host to an asset the customer had, whose details are
-            // theirs or another add-on's: it is left as it is.
-            if known.get(&reference).is_some_and(|k| k.linked) {
-                continue;
-            }
-            let asset = SuppliedAsset {
-                reference: reference.clone(),
+        let assets: Vec<SuppliedAsset> = wanted
+            .iter()
+            .map(|(customer, host)| SuppliedAsset {
+                reference: reference(&host.id, *customer),
                 customer_id: *customer,
                 details: SuppliedDetails {
                     kind: self.kinds.kind_of(&host.traits).to_owned(),
@@ -157,63 +121,56 @@ impl Syncer {
                     serial_number: host.serial_number.clone(),
                     site: None,
                 },
-            };
-            match self.core.supply_asset(&asset).await {
-                Ok(Supplied::Asset { created: true, .. }) => round.created += 1,
-                // The reference reaches an asset the add-on is linked to that its source retired
-                // (it is not among the active ones read above): the add-on unlinks itself, and
-                // supplies the host as an asset of its own from the next round.
-                Ok(Supplied::Asset { asset, .. })
-                    if asset.source_addon.as_deref() != Some(me.name.as_str())
-                        && asset.retired_at.is_some() =>
-                {
-                    self.unlink(asset.id, &reference, &mut round).await;
-                }
-                Ok(Supplied::Asset { .. }) => round.updated += 1,
-                Ok(Supplied::LinkProposed(_)) => round.proposed += 1,
-                Err(e) => {
-                    tracing::warn!(host = %host.name, reference, error = %e, "the core did not take the host's asset");
-                    round.refused += 1;
-                }
-            }
-        }
-
-        for (reference, asset) in &known {
-            if present.contains(reference) || in_conflict.contains(host_of(reference)) {
-                continue;
-            }
-            if asset.linked {
-                self.unlink(asset.id, reference, &mut round).await;
-                continue;
-            }
-            match self.core.retire_asset(asset.id).await {
-                Ok(()) => round.retired += 1,
-                Err(e) => {
-                    tracing::warn!(reference, error = %e, "the core did not retire the asset");
-                    round.refused += 1;
-                }
-            }
-        }
-
+            })
+            .collect();
+        round.hosts = assets.len();
+        // The references a host in conflict may have, one per customer the round reads: the
+        // reference of an asset names its customer.
+        let in_conflict: HashSet<String> = in_conflict
+            .iter()
+            .flat_map(|host| customers.iter().map(|c| reference(host, c.id)))
+            .collect();
         found.sort_by(|a, b| a.thing.cmp(&b.thing));
         round.conflicts = found.len();
-        if let Err(e) = self
-            .core
-            .replace_conflicts(&conflicts::report(&found, &customers))
-            .await
-        {
-            tracing::error!(error = %e, "the core did not take the list of conflicts");
-            round.refused += 1;
-        }
+        let catalog = catalog::Round {
+            addon: &me.name,
+            customers: &customers,
+            assets,
+            in_conflict,
+            conflicts: conflicts::report(&found, &customers),
+        };
+        let summary = catalog.run(&self.core).await?;
+        log(&summary.refused, &catalog.assets);
+        round.created = summary.created;
+        round.updated = summary.updated;
+        round.proposed = summary.proposed;
+        round.retired = summary.retired;
+        round.unlinked = summary.unlinked;
+        round.refused += summary.refused.len();
         Ok(round)
     }
+}
 
-    async fn unlink(&self, asset: Uuid, reference: &str, round: &mut Round) {
-        match self.core.unlink_asset(asset).await {
-            Ok(()) => round.unlinked += 1,
-            Err(e) => {
-                tracing::warn!(reference, error = %e, "the core did not unlink the add-on");
-                round.refused += 1;
+/// Logs each call of the catalog round that the core refused, with its sentence.
+fn log(refused: &[Refusal], assets: &[SuppliedAsset]) {
+    for refusal in refused {
+        match refusal {
+            Refusal::Supply { reference, error } => {
+                let host = assets
+                    .iter()
+                    .find(|a| &a.reference == reference)
+                    .map_or("", |a| a.details.name.as_str());
+                tracing::warn!(host = %host, reference, error = %error,
+                    "the core did not take the host's asset");
+            }
+            Refusal::Retire { reference, error } => {
+                tracing::warn!(reference, error = %error, "the core did not retire the asset");
+            }
+            Refusal::Unlink { reference, error } => {
+                tracing::warn!(reference, error = %error, "the core did not unlink the add-on");
+            }
+            Refusal::Conflicts { error } => {
+                tracing::error!(error = %error, "the core did not take the list of conflicts");
             }
         }
     }

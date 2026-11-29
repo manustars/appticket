@@ -5,6 +5,7 @@
 //! - [`Client`]: the add-on API, called with the add-on's token;
 //! - [`proposals`]: what an add-on can propose to the agents;
 //! - [`tickets`]: the tickets an add-on opens;
+//! - [`catalog`]: the round with which an add-on brings the catalog in line with its system;
 //! - [`names`]: the names of the add-on's system that agents pick external references from;
 //! - [`coverage`]: who covers each of those names, from the customers' external references, and
 //!   where a thing of the system goes from the names it is in;
@@ -15,6 +16,7 @@
 //!   and a ready `/assets/{reference}` endpoint that verifies the core's reads of live details.
 
 pub mod api;
+pub mod catalog;
 mod client;
 pub mod conflicts;
 pub mod coverage;
