@@ -4,8 +4,15 @@ Research for issue #9 (the MeshCentral add-on). Primary sources only: MeshCentra
 commit [`f606944`][head] (27 November 2026, four commits after tag `1.3.2`; every source link below
 points at that commit, so the line numbers hold), its documentation at docs.meshcentral.com, and
 the container image's own README and build files. Claims that rest on reading code nobody ran
-here are marked **(source only)**, and claims not settled at all are marked **unconfirmed**. No
-MeshCentral was run for this note.
+here are marked **(source only)**, and claims not settled at all are marked **unconfirmed**.
+
+The spike of issue #134 then ran `ghcr.io/ylianst/meshcentral:1.3.2-slim` (image revision
+`01f2d97`, which is tag `1.3.2`) under Podman 5.8.2. Claims it checked against that running server
+are marked **(run)**. The image's code differs from `f606944` in four files only
+(`agents/meshcore.js`, `meshcentral.js`, `views/default.handlebars`, `views/default3.handlebars`),
+and the one change in `meshcentral.js` keeps its line count, so the links still point at the code
+that ran. Section 8 holds the recipe that brings up the test MeshCentral; it was rerun from a clean
+state (no container, volume or network left) and passed.
 
 ## Answers in brief
 
@@ -14,8 +21,9 @@ MeshCentral was run for this note.
    as `meshctrl.js` does. A *login token* of an account ("My Account" → Login Tokens, or the
    `createLoginToken` command) is a generated username `~t:…` plus a password. It goes in the same
    header, logs in as that account with all of the account's rights, skips 2FA, and expires after
-   the minutes chosen at creation (or never, with `0`). The *server login key*
-   (`--logintokenkey`, `--loginkey` in meshctrl) is something else: it signs cookies for **any**
+   the minutes chosen at creation (or never, with `0`). Expiry and revocation are checked only
+   when a session connects: an open session keeps working after either **(run)**. The *server
+   login key* (`--logintokenkey`, `--loginkey` in meshctrl) is something else: it signs cookies for **any**
    account. The add-on must never use it.
 2. **Least privilege.** Visibility comes from having a link to the device group at all: a link
    with rights `0` already lists the group and its devices. `getsysinfo` (where serial numbers
@@ -47,15 +55,17 @@ MeshCentral was run for this note.
 6. **Testing.** Image `ghcr.io/ylianst/meshcentral:<version>` (for example `1.3.2`; also
    `latest`, plus `-slim`/`-mongodb`/`-postgresql`/`-mysql`/`-debian` variants). It runs from
    `config.json` in `/opt/meshcentral/meshcentral-data`. Accounts come from one-shot runs of
-   `--createaccount … --pass …` and `--adminaccount …` against a stopped server, and everything
-   else from control.ashx commands. There are three ways to get a device:
+   `--createaccount … --pass …` and then `--adminaccount …`, before the first start, and
+   everything else from control.ashx commands **(run)**. There are three ways to get a device:
    - an agentless "local device" (group type 3, `addlocaldevice`): cheap, but no OS, no system
      info, no serial and no online state;
-   - seeding the database with `--dbimport` (node and system-info records with a chosen serial;
-     no online state);
+   - seeding the database with `--dbimport` (node, system-info and last-connection records with a
+     chosen serial; no online state). It works with hand-written records **(run)**; `--dbmerge`
+     drops devices;
    - a real Linux MeshAgent in a container with `-connect`: online state, OS and real DMI serials,
      and its device disappears (`removenode`) when it stops.
-   The first is the best supported by the source. The other two need a spike.
+   The first two suffice for CI; the recipe in section 8 does the second. The third still needs a
+   spike.
 7. **Versions.** Login tokens date from about 0.8.13, Device Details from about 0.8.86, and
    `chassis_serial` from 1.1.57. `force2factor` blocking token sessions is new in 1.3.2. Default
    agent binaries are downloaded from GitHub since 1.3.0. Recommended minimum: **1.1.57**; test
@@ -73,7 +83,15 @@ Before it authenticates, the route checks two things:
   A Rust WebSocket client sends no Origin unless told to.
 - **URL key.** If the domain sets `loginKey`, the `?key=` URL parameter must match it, or the
   route closes with `nokey` ([webserver.js#L7656][ws-control]). This is a shared "3FA" URL
-  secret, not a credential.
+  secret, not a credential. **(run)** With `loginKey` set:
+  - control.ashx without the key answers `{"action":"close","cause":"noauth","msg":"nokey"}` and
+    closes, before any authentication. That refusal does not count as a failed login (the branch
+    never calls `setbadLogin`). With `?key=<key>` the same login succeeds.
+  - `serverinfo` says nothing about the key: its keys are the same as on a domain without one.
+  - Web pages answer `404` without the key; `health.ashx` answers `ok` either way
+    ([webserver.js#L7645][ws-health]).
+  - So a client tells a `loginKey` domain only by being refused with `msg: "nokey"`. The `cause`
+    alone (`noauth`) is the same as for wrong credentials.
 
 **How a tool authenticates.** `PerformWSSessionAuth` ([webserver.js#L9359][ws-wsauth]) accepts,
 in this order:
@@ -134,12 +152,22 @@ header: the URL form puts the secret into proxy and access logs.
   and the forced logout at expiry (`req.session.expire`) are set only by the **web form** login
   ([webserver.js#L1728-L1732][ws-formtoken]). The `x-meshauth` path records only
   `tokenUser`/`tokenName`, for the event log ([webserver.js#L9636-L9641][ws-wsauth-header]).
-  **(source only)** Over control.ashx a token session therefore:
-  - has the account's full rights, including creating further tokens;
-  - is not cut off when its token expires or is revoked
-    ([meshuser.js#L435][mu-handleevent] checks `req.session.loginToken`);
-  - has its expiry checked only when it connects.
-  Least privilege must come from the account, not from the token.
+  Over control.ashx a token session therefore **(run)**:
+  - has the account's full rights, including creating further tokens: a token session's
+    `createLoginToken` returned a new token;
+  - is not cut off when its token is revoked
+    ([meshuser.js#L435][mu-handleevent] checks `req.session.loginToken`): after the account's
+    password session sent `{"action":"loginTokens","remove":[<tokenUser>]}`, the open session
+    received the `loginTokenChanged` event and went on answering `nodes` and `ping`;
+  - is not cut off when its token expires: a session opened with a token of `"expire": 1`
+    answered `nodes` 80 seconds later;
+  - has its expiry checked only when it connects: a new connection with the revoked or the
+    expired token got `{"action":"close","cause":"noauth","msg":"noauth-2d"}`, the same refusal
+    as a wrong password, and counted as a failed login (`setbadLogin`,
+    [webserver.js#L9655-L9656][ws-wsauth-header]).
+  Least privilege must come from the account, not from the token, and cutting a running add-on off
+  takes revoking the token *and* closing its session, for example by restarting the add-on.
+  Whether locking the account closes an open session was not checked.
 
 **The server login key (never use).** This is a different mechanism that the docs also call
 "login token":
@@ -250,6 +278,11 @@ All commands are JSON objects with an `action`. Most handlers echo `responseid` 
     `totalcount`). The session then also *drops events for devices outside that page*
     ([meshuser.js#L9033-L9041][mu-paging]), so the add-on must not run against a domain with
     paging, or must page through and accept that.
+  - **Telling paging apart.** `serverinfo` carries `maxdeviceview` only when the domain sets it
+    ([meshuser.js#L663][mu-serverinfo-mdv]). **(run)** With `"maxDeviceView": 1` and two devices,
+    `serverinfo.maxdeviceview` was `1` and `nodes` answered `skip: 0, limit: 1, totalcount: 2`
+    with one device; without the setting, `serverinfo` had no such key and `nodes` no paging
+    fields. The add-on can read it from the first message it gets.
   - **Node fields** (from the record the agent creates, [meshagent.js#L926][ma-addnode], and
     updates, [meshagent.js#L1985-L2001][ma-coreinfo]):
     - `_id: "node/<domain>/<id>"`. For agents, `<id>` is the base64 of the SHA-384 of the agent
@@ -355,8 +388,10 @@ key of its `links` (group ids, device ids, user groups), plus `*` for full admin
   (`sdk/README.md`, "Supplying assets").
 - **Liveness.** The server sets TCP keep-alive (240 s) on the session
   ([meshuser.js#L497][mu-subscribe]); `ping`/`pong` are accepted commands
-  ([meshuser.js#L707][mu-force2fa]). An application-level ping on a timer is the add-on's way to
-  notice a half-open connection **(unconfirmed that `ping` gets a reply; check in the spike)**.
+  ([meshuser.js#L707][mu-force2fa]). `{"action":"ping"}` gets `{"action":"pong"}`, without
+  `responseid` or `tag` ([meshuser.js#L7201-L7202][mu-ping]) **(run)**, so an application-level
+  ping on a timer is the add-on's way to notice a half-open connection. Since the pong carries no
+  correlation, keep one ping outstanding at a time.
 
 ## 5. Links into the web UI
 
@@ -406,35 +441,74 @@ key of its `links` (group ids, device ids, user groups), plus `*` for full admin
   `/opt/meshcentral/meshcentral-data/config.json`), copied from a template on first start.
   - Environment variables such as `HOSTNAME`, `PORT` and `ALLOW_NEW_ACCOUNTS` are applied only
     when `DYNAMIC_CONFIG=true` ([docker/entrypoint.sh#L384-L404][docker-entry]).
-  - For tests, mount a prepared `config.json` (with `"cert": "meshcentral.example.com"` or the
-    container's network name, `"port"`, and a domain without `maxDeviceView`/`loginKey`) and leave
-    dynamic configuration off.
+  - For tests, mount a prepared `config.json` and leave dynamic configuration off. The recipe
+    (section 8) sets `"cert"` to the name the server container has on the network
+    (`meshcentral.test`), and its domain has no `maxDeviceView` and no `loginKey` **(run)**.
+- **Certificate names.** At the first start the server generates its own root certificate
+  (`meshcentral-data/root-cert-public.crt`) and an HTTPS certificate whose names are `cert`,
+  `localhost` and `127.0.0.1` ([certoperations.js#L714-L737][cert-san]). **(run)** A client in
+  another container on the same network verified TLS against that root by the name
+  `meshcentral.test` (and was refused by the container's other name, which the certificate does not
+  carry). From the host, `curl --cacert root-cert-public.crt` verified it by `127.0.0.1` and
+  `localhost` on the published port.
 - The entrypoint starts `node …/meshcentral --configfile "$CONFIG_FILE" "${ARGS}"`
-  ([#L418][docker-entry-run]). `ARGS` is quoted as **one** argument, so several flags in it
-  probably do not parse **(unconfirmed)**.
-- Data lives in `/opt/meshcentral/meshcentral-data` (database, certificates).
+  ([#L418][docker-entry-run]). `ARGS` is quoted as **one** argument **(run)**:
+  - a single flag works, also with a value written `--flag=value` (`ARGS=--port=8443` moved the
+    server to port 8443, over the `port` of `config.json`);
+  - anything with a space is one invalid argument: `ARGS="--showusers --showmeshes"` and
+    `ARGS="--port 8443"` printed `Invalid argument "showusers --showmeshes", use --help.` (and
+    `"port 8443"`), and the server exited, so the container stopped
+    ([meshcentral.js#L147-L174][mc-args]);
+  - several flags can go in environment variables `MESHCENTRAL_<flag>` instead
+    ([#L175-L186][mc-args]), but `config.json` settings override them ([#L190][mc-args]):
+    `MESHCENTRAL_AGENTPORT=8445` opened an agent port, while `MESHCENTRAL_PORT=8444` lost to the
+    `port` of `config.json`.
+  - For tests, put settings in `config.json`, and override the entrypoint for one-shot commands.
+- Data lives in `/opt/meshcentral/meshcentral-data` (database, certificates). The image also
+  declares volumes for `meshcentral-backups`, `meshcentral-files` and `meshcentral-web`, so every
+  container leaves three anonymous volumes behind unless it is removed with them (`podman rm -v`,
+  `run --rm`, `compose down -v`).
 - Without a database setting the server uses the embedded NeDB in that folder
-  ([db.js#L1370-L1380][db-default]), so the `-slim` image ("local only" in the README) should be
-  enough for tests.
+  ([db.js#L1370-L1380][db-default]), so the `-slim` image ("local only" in the README) is enough
+  for tests **(run)**.
+- **Agent downloads.** At every start without the agent binaries, the server begins
+  "Downloading 28 default agent files (106 MiB) from GitHub releases…" and, after 6 seconds,
+  starts without them ([meshcentral.js#L2006-L2013][mc-agentdefaults]) **(run)**. The settings
+  `"agentDownloads": {"enabled": false}` turns the download off
+  ([agentbuilds.js#L395][agentbuilds-settings], [#L514][agentbuilds-enabled]); the server then
+  logs a warning that the 28 default agent files are missing and starts **(run)**. Routes 1 and 2
+  below need no agent binaries; route 3 does.
+- **Readiness.** `GET /health.ashx` answers `ok` as soon as the web server listens
+  ([webserver.js#L7645][ws-health]). With certificates already in the volume the server answered
+  about 4 seconds after its container started, and the whole recipe of section 8, with its two
+  starts, took about 30 seconds **(run)**. Poll it with a short timeout per attempt (`curl
+  --max-time`), rather than waiting a fixed time.
 
 **Accounts without a browser.**
 
 - `--createaccount <name> --pass <password> [--email …]` and `--adminaccount <name>` write to the
   database and exit ([meshcentral.js#L1121-L1145][mc-createaccount],
-  [#L1184-L1197][mc-adminaccount]). They print "This command will only work if MeshCentral is
-  stopped", because the running server caches users. Run them in one-shot containers (same image,
+  [#L1184-L1197][mc-adminaccount]). `--adminaccount` (and `--createaccount` with `--hashpass`)
+  prints "This command will only work if MeshCentral is stopped", because the running server
+  caches users; `--createaccount` with `--pass` prints only "Done." **(run)**. Run them in one-shot containers (same image,
   same data volume, entrypoint overridden to `node /opt/meshcentral/meshcentral/meshcentral
   --configfile /opt/meshcentral/meshcentral-data/config.json …`, as the entrypoint passes it)
-  before the server starts. Order: start once so the data folder and certificates exist, stop,
-  create the accounts, start again **(order unconfirmed; the first start may not be needed with
-  NeDB)**.
-- The rest goes over control.ashx as the administrator (`x-meshauth`):
-  - `createmesh` (`meshtype` 2 or 3);
-  - `adduser` for the add-on's account, which will hold Details rights only;
-  - `addmeshuser` with `meshadmin: 1048576`.
-- Then, as the add-on's account, `createLoginToken`. A test can do all this in Rust, or with
-  `node /opt/meshcentral/meshcentral/meshctrl.js` inside the container (it is part of the package).
-  meshctrl's `AddUserToDeviceGroup` cannot grant Details alone (section 2).
+  before the server starts.
+- **Order (run).** No first start is needed: on an empty volume, `--createaccount` creates the
+  NeDB files and the account, and certificates are generated later by the first real start.
+  `--adminaccount` must come after `--createaccount` of the same account; on an account that does
+  not exist it prints `Unknown userid` and changes nothing. Each command takes a few seconds (a
+  Node start and a password hash) and exits. So: create both accounts, make one administrator,
+  then start the server.
+- The rest goes over control.ashx **(run)**:
+  - as the administrator, `createmesh` (`meshtype` 2 or 3), which answers with the new `meshid`;
+  - as the administrator, `addmeshuser` with `userids: ["user//<name>"]` and `meshadmin: 1048576`,
+    which answers `success: 1`. The add-on's `meshes` then shows its link with `rights: 1048576`;
+  - as the add-on's account (with its password), `createLoginToken`. It works for an account with
+    no site rights.
+- A test can do all this in Rust, or with any WebSocket client run in the image itself, which has
+  Node and MeshCentral's `ws` module (the recipe does that). `meshctrl.js` is in the package too,
+  but its `AddUserToDeviceGroup` cannot grant Details alone (section 2).
 
 **Getting a device: three routes.**
 
@@ -449,17 +523,43 @@ key of its `links` (group ids, device ids, user groups), plus `*` for full admin
      the only callers of `SetConnectivityState` are agents, Intel AMT and IP-KVM ports.
    - It covers: an asset appears, its links are built, removal retires it. It does not cover the
      serial-number match, nor online state.
-2. **Seeded database** (`--dbimport <file.json>`).
-   - This *replaces the whole database* with an array of records, server stopped
-     ([meshcentral.js#L1408-L1432][mc-dbimport]). `--dbmerge` merges a file into the existing
-     database instead ([#L1448-L1470][mc-dbmerge]; its rules were not read).
-   - A test can write a `user`, a `mesh` with its `links`, a `node` (`mtype: 2`, `agent`,
-     `osdesc`), an `si<nodeid>` record with `hardware.identifiers.chassis_serial` chosen by the
-     test, and an `lc<nodeid>` record.
+2. **Seeded database** (`--dbimport <file.json>`), confirmed **(run)**.
+   - `--dbimport` *replaces the whole database* with an array of records, server stopped: it
+     removes every record and inserts the file's as they are
+     ([meshcentral.js#L1408-L1432][mc-dbimport]). So the recipe exports the database first
+     (`--dbexport`, every record, [#L1389-L1397][mc-dbexport]), appends the device's records with
+     `jq`, and imports the result. Records made through the API before (accounts, group, links,
+     tokens) survive.
+   - `--dbmerge` does **not** work for devices: it keeps only the file's `user` and `mesh` records
+     ([#L1449-L1509][mc-dbmerge], "Don't add nodes"). Given the three device records it printed
+     `Importing 0 object(s)...` and the device never appeared.
+   - **The three records**, each with a top-level `_id` (no field name may contain a `.`):
+     - the device: `{_id: "node//<id>", type: "node", domain: "", meshid: <group id>, …}`, where
+       `<id>` is 64 characters of base64 with `@` for `+` and `$` for `/`
+       (`openssl rand -base64 48 | tr '+/' '@$'`). The recipe adds what the add-on reads: `mtype:
+       2`, `name`, `rname`, `osdesc` and `agent: {ver, id: 6, caps}` (6 = Linux x86-64);
+     - its system info: `{_id: "si" + <node id>, type: "sysinfo", domain: "", hash, time,
+       hardware: {identifiers: {bios_serial: <chosen serial>}}}`; other identifiers
+       (`chassis_serial`, `board_serial`) go next to it the same way;
+     - its last connection: `{_id: "lc" + <node id>, type: "lastconnect", domain: "", meshid,
+       time: <ms>, addr: "192.0.2.10:50000", cause: 0}`.
+   - **What each field is needed for.** That set works: as the add-on's account (Device Details
+     only), `nodes` lists the device with those fields and no `conn` (offline), `getsysinfo`
+     returns the chosen serial, `lastconnect` returns `time` and `addr`, and `lastconnects` and
+     `getDeviceDetails` include it. Fewer fields were also tried:
+     - The device's `type`, `domain` and `meshid` are necessary: listing (`nodes`,
+       `getDeviceDetails`, `lastconnects`) queries on all three ([db.js#L3135-L3142][db-filtered]).
+       A device without `domain` was missing from all three lists, yet still answered by id.
+     - `getsysinfo` and `lastconnect` read their record by `_id` alone
+       ([meshuser.js#L7020][mu-getsysinfo], [#L7143][mu-lastconnect]): a system-info record of
+       only `_id` and `hardware` was served, also inside `getDeviceDetails`.
+     - The last-connection record needs `type: "lastconnect"` and `domain` to appear in
+       `lastconnects` and `getDeviceDetails` ([db.js#L3149][db-filtered]); without them only
+       `lastconnect` found it.
+     - `mtype`, `agent`, `osdesc` and the names are not needed by the server; they are what makes
+       the device look like an agent device to the add-on.
    - That gives a deterministic serial for the link-proposal acceptance test, and an "agent"
      device with an OS, but it is never online.
-   - The record shapes are internal **(unconfirmed that the server accepts hand-made records
-     without other fields; needs a spike)**.
 3. **Real Linux MeshAgent in a container.**
    - **Removal on disconnect.** When an agent in a group with `flags & 1` (Auto-Remove)
      disconnects, the server deletes the device and raises `removenode`
@@ -500,10 +600,10 @@ key of its `links` (group ids, device ids, user groups), plus `*` for full admin
 **Recommendation.**
 
 - **CI:** route 1 for asset, links and removal, and route 2 for the serial-number match, both with
-  the `-slim` image pinned to `1.3.2`.
+  the `-slim` image pinned to `1.3.2`, brought up by the recipe of section 8.
 - **Optional, once proven in a spike:** route 3 as one end-to-end test of online state.
-- Use the ports reserved for ignored tests (see the agent memory on shared ports) or random
-  ports; both routes 1 and 2 need only HTTPS.
+- Publish the server on `127.0.0.1:55443`, the port reserved for it among the ignored tests'
+  fixed ports; routes 1 and 2 need only HTTPS.
 
 ## 7. Version notes
 
@@ -534,15 +634,227 @@ events) all predate 0.8.98. **Recommended minimum: 1.1.57** (for `chassis_serial
   not checked here (`agents/modules_meshcore/computer-identifiers.js` is absent from the tree at
   tag 1.1.16).
 
+## 8. Recipe: the test MeshCentral
+
+The script below brings up the MeshCentral the add-on's tests run against, without a browser, the
+same way every time. Ticket #138 turns it into a Compose profile `meshcentral` and a CI job. It:
+
+- writes a `config.json` with no `maxDeviceView`, no `loginKey`, agent downloads off, and the
+  certificate name `meshcentral.test`, which is also the server container's alias on its network;
+- creates the accounts `admin` (site administrator) and `hd-addon` with one-shot containers,
+  before the first start;
+- starts the server on `127.0.0.1:$PORT` and waits for `health.ashx`;
+- as `admin`, creates the agent group "Example agents" and links `hd-addon` to it with Device
+  Details (`1048576`) only;
+- stops the server, seeds one agent device (`web-01`, Linux, serial `$SERIAL`, last connection
+  from `192.0.2.10`) with `--dbexport`, `jq` and `--dbimport`, and starts it again;
+- as `hd-addon`, creates a login token that never expires;
+- writes the passwords, the token, the group id and the device id to `$DIR/secrets.env` (single
+  quoted, mode 600), and checks, as the token, that the domain has no paging, that the group link
+  carries Device Details only, and that the device, its serial, its last connection and `pong`
+  come back.
+
+Every control.ashx step runs a small Node client (`ctl.js`, written by the script) in a container
+of the same image on the server's network, which verifies TLS against the server's root
+certificate by the name `meshcentral.test`.
+
+It needs `podman`, `curl`, `openssl` and `jq` on the host. Run it as `sh meshcentral-test.sh`,
+with `PREFIX`, `PORT`, `DIR` and `SERIAL` in the environment to change the defaults. Remove
+everything with:
+
+```sh
+podman rm -f -v "$PREFIX"
+podman volume rm "$PREFIX-data"
+podman network rm "$PREFIX-net"
+rm -rf "$DIR"
+```
+
+**Where it ran.** Podman 5.8.2 with a Podman machine on Windows, from Git Bash with
+`MSYS_NO_PATHCONV=1`, `DIR` as a Windows path (`C:/…`), `jq` taken from the image
+(`podman run --rm -i --entrypoint jq <image>`), `PREFIX=spike134-mc` and `PORT=56134`. It passed,
+and after everything was removed (no container, volume or network of the spike left) it was rerun
+from that clean state and passed again, in about 30 seconds. It has not yet run with Docker,
+Compose, or on ubuntu-latest.
+
+**For #138.**
+
+- The data volume always goes with the bind of `config.json`: binding a single file into the
+  volume leaves an empty `config.json` there, so every container on that volume (server and
+  one-shots) mounts the file too.
+- Accounts and the import need the server stopped, the group, the link and the token need it
+  running: two starts. In Compose the one-shots become `run --rm --no-deps --entrypoint node`
+  on the same service (not tried here).
+- A health check inside the container can use the image's own `curl`:
+  `curl -ksf https://127.0.0.1/health.ashx`.
+- Remove the containers with their volumes (`podman rm -v`, `compose down -v`); the image
+  declares three volumes besides the data volume.
+- Tests on the host reach `https://127.0.0.1:55443/` and can verify TLS against
+  `root-cert-public.crt` from the data volume, since the certificate names `127.0.0.1`; tests read
+  their credentials and ids from `secrets.env`.
+
+```sh
+#!/bin/sh
+# Bring up the test MeshCentral: accounts, a device group, a seeded agent device, a login token.
+set -eu
+IMAGE=ghcr.io/ylianst/meshcentral:1.3.2-slim
+PREFIX=${PREFIX:-hd-meshcentral}   # container name; volume and network get suffixes
+PORT=${PORT:-55443}                # published on 127.0.0.1 only
+DIR=${DIR:-$PWD/meshcentral-test}  # config.json, ctl.js and secrets.env land here
+SERIAL=${SERIAL:-HD-TEST-SN-0001}  # serial number of the seeded device
+DATA=/opt/meshcentral/meshcentral-data
+mkdir -p "$DIR"
+
+# 1. The configuration: no maxDeviceView, no loginKey, a certificate name for the network alias.
+cat > "$DIR/config.json" <<'EOF'
+{
+  "settings": {
+    "cert": "meshcentral.test",
+    "port": 443,
+    "redirPort": 0,
+    "mpsPort": 0,
+    "WANonly": true,
+    "selfUpdate": false,
+    "agentDownloads": { "enabled": false }
+  },
+  "domains": {
+    "": { "title": "Test MeshCentral", "newAccounts": false, "minify": true }
+  }
+}
+EOF
+
+# 2. A control.ashx client: x-meshauth login, one JSON command per stdin line, each sent after the
+#    previous one's reply; prints every message received, one per line.
+cat > "$DIR/ctl.js" <<'EOF'
+const WebSocket = require('/opt/meshcentral/meshcentral/node_modules/ws');
+const fs = require('fs');
+const cmds = fs.readFileSync(0, 'utf8').split(/\r?\n/).filter(s => s.trim()).map(s => JSON.parse(s));
+const b64 = s => Buffer.from(s).toString('base64');
+const ws = new WebSocket(process.env.MC_URL + 'control.ashx', {
+  headers: { 'x-meshauth': b64(process.env.MC_USER) + ',' + b64(process.env.MC_PASS) },
+  ca: fs.readFileSync(process.env.MC_CA)
+});
+let waiting = null, timer = null;
+function next() {
+  clearTimeout(timer);
+  const c = cmds.shift();
+  if (c === undefined) { ws.close(); return; }
+  if (c.responseid === undefined) c.responseid = 'ctl';
+  waiting = (c.action === 'ping') ? 'pong' : c.action.toLowerCase();
+  ws.send(JSON.stringify(c));
+  timer = setTimeout(() => { console.error('no reply to ' + c.action); process.exit(1); }, 15000);
+}
+ws.on('message', (data) => {
+  const s = data.toString(); console.log(s);
+  const m = JSON.parse(s);
+  if (m.action === 'close') { console.error('refused: ' + m.msg); process.exit(1); }
+  if (m.action === 'userinfo') next();
+  else if (waiting !== null && typeof m.action === 'string' && m.action.toLowerCase() === waiting) { waiting = null; next(); }
+});
+ws.on('close', () => process.exit(0));
+ws.on('error', (e) => { console.error(String(e)); process.exit(1); });
+EOF
+
+# One-shot MeshCentral command on the data volume; only while the server is stopped.
+mc() {
+  podman run --rm -v "$PREFIX-data:$DATA" -v "$DIR/config.json:$DATA/config.json:ro" \
+    --entrypoint node "$IMAGE" /opt/meshcentral/meshcentral/meshcentral --configfile "$DATA/config.json" "$@"
+}
+# control.ashx as account $1 with password $2, from a container on the network; TLS verified
+# against the server's own root certificate, by the name meshcentral.test.
+ctl() {
+  podman run --rm -i --network "$PREFIX-net" -v "$PREFIX-data:/data:ro" -v "$DIR/ctl.js:/ctl.js:ro" \
+    -e MC_URL=wss://meshcentral.test/ -e MC_CA=/data/root-cert-public.crt -e MC_USER="$1" -e MC_PASS="$2" \
+    --entrypoint node "$IMAGE" /ctl.js
+}
+start() {
+  podman run -d --name "$PREFIX" --network "$PREFIX-net" --network-alias meshcentral.test \
+    -p "127.0.0.1:$PORT:443" -v "$PREFIX-data:$DATA" -v "$DIR/config.json:$DATA/config.json:ro" \
+    "$IMAGE" >/dev/null
+  i=0
+  until [ "$(curl -ks --max-time 3 "https://127.0.0.1:$PORT/health.ashx")" = ok ]; do
+    i=$((i + 1)); if [ "$i" -gt 120 ]; then podman logs "$PREFIX"; exit 1; fi; sleep 1
+  done
+}
+stop() { podman stop "$PREFIX" >/dev/null; podman rm -v "$PREFIX" >/dev/null; }
+
+# 3. Volume, network, and both accounts, before the first start.
+podman volume create "$PREFIX-data" >/dev/null
+podman network create "$PREFIX-net" >/dev/null
+ADMIN_PASS=$(openssl rand -hex 16)
+ADDON_PASS=$(openssl rand -hex 16)
+mc --createaccount admin --pass "$ADMIN_PASS"
+mc --createaccount hd-addon --pass "$ADDON_PASS"
+mc --adminaccount admin
+
+# 4. First start; the administrator creates an agent group and links the add-on's account to it
+#    with Device Details (0x100000) only.
+start
+MESH_ID=$(echo '{"action":"createmesh","meshname":"Example agents","meshtype":2}' \
+  | ctl admin "$ADMIN_PASS" | jq -r 'select(.action == "createmesh") | .meshid')
+jq -nc --arg m "$MESH_ID" '{action: "addmeshuser", meshid: $m, userids: ["user//hd-addon"], meshadmin: 1048576}' \
+  | ctl admin "$ADMIN_PASS" | jq -e 'select(.action == "addmeshuser") | .success == 1' >/dev/null
+
+# 5. Seed an agent device: stop, export the database, append the device's three records, import.
+stop
+NODE_ID="node//$(openssl rand -base64 48 | tr '+/' '@$')"
+SEED='. + [
+  {_id: $node, type: "node", domain: "", meshid: $mesh, mtype: 2, name: "web-01", rname: "web-01",
+   osdesc: "Debian GNU/Linux 12 (bookworm)", agent: {ver: 0, id: 6, caps: 15}},
+  {_id: ("si" + $node), type: "sysinfo", domain: "", hash: "seeded", time: $now,
+   hardware: {identifiers: {bios_serial: $serial}}},
+  {_id: ("lc" + $node), type: "lastconnect", domain: "", meshid: $mesh, time: $now,
+   addr: "192.0.2.10:50000", cause: 0}
+]'
+podman run --rm -v "$PREFIX-data:$DATA" -v "$DIR/config.json:$DATA/config.json:ro" \
+  -e MESH_ID="$MESH_ID" -e NODE_ID="$NODE_ID" -e SERIAL="$SERIAL" -e SEED="$SEED" \
+  --entrypoint sh "$IMAGE" -c '
+    mc="node /opt/meshcentral/meshcentral/meshcentral --configfile /opt/meshcentral/meshcentral-data/config.json"
+    $mc --dbexport /tmp/db.json &&
+    jq --arg mesh "$MESH_ID" --arg node "$NODE_ID" --arg serial "$SERIAL" --argjson now "$(date +%s)000" \
+      "$SEED" /tmp/db.json > /tmp/seeded.json &&
+    $mc --dbimport /tmp/seeded.json'
+start
+
+# 6. The add-on's account creates its login token (expire 0 = never).
+TOKEN=$(echo '{"action":"createLoginToken","name":"hd-addon tests","expire":0}' \
+  | ctl hd-addon "$ADDON_PASS" | jq -c 'select(.action == "createLoginToken")')
+TOKEN_USER=$(echo "$TOKEN" | jq -r .tokenUser)
+TOKEN_PASS=$(echo "$TOKEN" | jq -r .tokenPass)
+umask 077   # single quotes: group and device ids may contain '$'
+cat > "$DIR/secrets.env" <<EOF
+HD_MESHCENTRAL_ADMIN_PASS='$ADMIN_PASS'
+HD_MESHCENTRAL_ADDON_PASS='$ADDON_PASS'
+HD_MESHCENTRAL_TOKEN_USER='$TOKEN_USER'
+HD_MESHCENTRAL_TOKEN_PASS='$TOKEN_PASS'
+HD_MESHCENTRAL_MESH_ID='$MESH_ID'
+HD_MESHCENTRAL_NODE_ID='$NODE_ID'
+HD_MESHCENTRAL_SERIAL='$SERIAL'
+EOF
+
+# 7. Check, as the token: no paging, one group, the device with its serial and last connection, pong.
+jq -nc --arg n "$NODE_ID" '{action: "meshes"}, {action: "nodes"}, {action: "getsysinfo", nodeid: $n},
+    {action: "lastconnect", nodeid: $n}, {action: "ping"}' \
+  | ctl "$TOKEN_USER" "$TOKEN_PASS" > "$DIR/check.jsonl"
+jq -se --arg n "$NODE_ID" --arg s "$SERIAL" --arg m "$MESH_ID" '
+  (map(select(.action == "serverinfo"))[0].serverinfo | has("maxdeviceview") | not)
+  and (map(select(.action == "meshes"))[0].meshes | map(.links["user//hd-addon"].rights) == [1048576])
+  and (map(select(.action == "nodes"))[0].nodes[$m] | map(select(._id == $n and .mtype == 2)) | length == 1)
+  and (map(select(.action == "getsysinfo"))[0].hardware.identifiers.bios_serial == $s)
+  and (map(select(.action == "lastconnect"))[0].addr == "192.0.2.10:50000")
+  and (map(select(.action == "pong")) | length == 1)' < "$DIR/check.jsonl" >/dev/null
+echo "MeshCentral is ready on https://127.0.0.1:$PORT/ (secrets in $DIR/secrets.env)"
+```
+
 ## Open points
 
-- **Token sessions are not limited (source only).** Over control.ashx a token session has its
-  account's full rights, can create more tokens, and is not cut off when the token expires or is
-  revoked; expiry is checked only at connect. Least privilege rests on the account. The README
-  should say to revoke the token *and* restart the add-on (or disable the account) to cut access
-  at once. Confirm in a spike.
-- **Wrong credentials can block the add-on's whole IP range** after 10 failures in 10 minutes. The
-  reconnect backoff must treat `noauth` as permanent until the configuration changes.
+- **Token sessions are not limited (run).** Over control.ashx a token session has its account's
+  full rights, can create more tokens, and is not cut off when the token expires or is revoked;
+  expiry and revocation are checked only at connect. Least privilege rests on the account. The
+  README should say to revoke the token *and* restart the add-on to cut access at once.
+- **Wrong credentials can block the add-on's whole IP range** after 10 failures in 10 minutes. A
+  revoked or expired token is refused like a wrong password (`noauth-2d`) and counts the same
+  **(run)**. The reconnect backoff must treat `noauth` as permanent until the configuration
+  changes.
 - **Serial coverage.** The issue's "`chassis_serial`, else `bios_serial`" misses macOS
   (`board_serial` only) and Windows before 1.1.57, and Linux has no `chassis_serial` in
   `identifiers`. Placeholder serials pass through and would produce false link proposals by
@@ -556,21 +868,28 @@ events) all predate 0.8.98. **Recommended minimum: 1.1.57** (for `chassis_serial
 - **Losing access versus deletion.** Devices vanish from `nodes` both when deleted and when the
   account loses its link. `deletemesh` sends no per-device `removenode`. Decide what retires an
   asset.
-- **Paging (`maxDeviceView`)** hides events of devices outside the session's page. Detect it
-  (`serverinfo.maxdeviceview`) and report it in the add-on's state.
+- **Paging (`maxDeviceView`)** hides events of devices outside the session's page. Detect it from
+  `serverinfo.maxdeviceview`, which is present exactly when the domain sets it **(run)**, and
+  report it in the add-on's state.
 - **`loginKey` (3FA URL key)** domains need `?key=` on control.ashx and on every UI link, which
   would put a shared secret into the links agents see. Support it only in the WebSocket URL, or
-  refuse such domains.
+  refuse such domains. `serverinfo` does not show it; a connection without the key is refused
+  with `cause: "noauth"`, `msg: "nokey"` before authentication, which tells it apart from wrong
+  credentials and does not count as a failed login **(run)**.
 - **`force2factor`** domains (1.3.2) need a second factor set up once on the add-on's account.
 - **TLS.** MeshCentral usually runs with a self-signed certificate, which meshctrl simply does not
   verify. Offer a CA file or a pinned certificate hash (`serverinfo.tlshash` is SHA-384).
-- **Test devices.** Route 2 (`--dbimport` of hand-made records) and route 3 (MeshAgent `-connect`
-  in a container on GitHub runners, DMI readability, the GitHub download of agents) are
-  unconfirmed and need a spike before the plan depends on them.
-- **`ARGS` in the container entrypoint** is passed as one argument (unconfirmed effect); override
-  the entrypoint for one-shot admin commands instead.
+- **Test devices.** Route 2 (`--dbimport` of hand-made records) works and is in the recipe
+  **(run)**; `--dbmerge` cannot add devices. Route 3 (MeshAgent `-connect` in a container on
+  GitHub runners, DMI readability, the GitHub download of agents) is unconfirmed and needs a spike
+  before the plan depends on it; the recipe turns agent downloads off.
+- **`ARGS` in the container entrypoint** passes one flag only (`--flag` or `--flag=value`);
+  anything with a space stops the server with `Invalid argument` **(run)**. Settings go in
+  `config.json`, and one-shot admin commands override the entrypoint.
 - **Link after an external login** (OIDC/SAML) keeping `gotonode` is unconfirmed.
-- **Liveness ping:** whether `{"action":"ping"}` gets a `pong` is unconfirmed.
+- **Liveness ping:** `{"action":"ping"}` gets `{"action":"pong"}` **(run)**.
+- **The recipe on ubuntu-latest.** It ran under Podman on a developer machine, not yet with
+  Docker or Compose on a GitHub-hosted runner; #138 does that.
 
 [head]: https://github.com/Ylianst/MeshCentral/tree/f606944569b0a49ac09978e0ddc31375608d9dc2
 [doc-meshctrl]: https://docs.meshcentral.com/meshctrl/
@@ -644,7 +963,7 @@ events) all predate 0.8.98. **Recommended minimum: 1.1.57** (for `chassis_serial
 [db-default]: https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/db.js#L1370-L1380
 [ws-meshinstall]: https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/webserver.js#L6350-L6377
 [linux-connectargs]: https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/agents/meshinstall-linux.js#L94-L102
-[mc-dbmerge]: https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/meshcentral.js#L1448-L1470
+[mc-dbmerge]: https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/meshcentral.js#L1449-L1509
 [mu-addlocal]: https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/meshuser.js#L2760-L2797
 [ma-changenode]: https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/meshagent.js#L2156
 [mu-removenode]: https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/meshuser.js#L3085
@@ -680,3 +999,12 @@ events) all predate 0.8.98. **Recommended minimum: 1.1.57** (for `chassis_serial
 [c-devdetails]: https://github.com/Ylianst/MeshCentral/commit/4aebddd1
 [c-detailsright]: https://github.com/Ylianst/MeshCentral/commit/b96c88f1
 [c-chassis]: https://github.com/Ylianst/MeshCentral/commit/d7ef488e
+[ws-health]: https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/webserver.js#L7645
+[mu-serverinfo-mdv]: https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/meshuser.js#L663
+[mu-ping]: https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/meshuser.js#L7201-L7202
+[cert-san]: https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/certoperations.js#L714-L737
+[mc-args]: https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/meshcentral.js#L147-L190
+[mc-dbexport]: https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/meshcentral.js#L1389-L1397
+[db-filtered]: https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/db.js#L3135-L3149
+[agentbuilds-settings]: https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/agentbuilds.js#L395
+[agentbuilds-enabled]: https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/agentbuilds.js#L514
