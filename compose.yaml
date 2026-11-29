@@ -96,8 +96,12 @@ services:
   # which the server makes at its first start; copy the root out to verify TLS against it:
   # `podman compose exec meshcentral cat /opt/meshcentral/meshcentral-data/root-cert-public.crt`.
   # Before the server starts, meshcentral-accounts creates the server administrator admin with the
-  # password meshcentral-dev-admin; the add-on's tests make their own accounts, device groups,
-  # devices and login tokens through it. The settings are in dev/meshcentral/config.json: the
+  # password meshcentral-dev-admin, and adds the devices with an agent of dev/meshcentral/seed.jq,
+  # with their system info, in a device group of the administrator's; the add-on's tests make
+  # their own accounts, device groups, devices and login tokens through it, and link their
+  # accounts to that group. A volume made before the seeded devices gets them the next time
+  # meshcentral-accounts runs with the server stopped (docs/development.md says how). The
+  # settings are in dev/meshcentral/config.json: the
   # default domain has no paging (maxDeviceView) and no URL key (loginKey); the domains paged,
   # keyed and twofactor (https://127.0.0.1:55443/<domain>/) have one each, or force2factor, for
   # the tests of what the add-on refuses, each with an account hd-addon that meshcentral-accounts
@@ -127,10 +131,19 @@ services:
           done
           touch "$$data/domain-accounts-made"
         fi
+        # The devices with an agent of dev/meshcentral/seed.jq, which no command adds: the
+        # database exported, the devices appended, and imported again, which replaces it whole.
+        if [ ! -f "$$data/devices-seeded" ]; then
+          $$mc --dbexport /tmp/db.json
+          jq -f /opt/meshcentral/seed.jq /tmp/db.json > /tmp/seeded.json
+          $$mc --dbimport /tmp/seeded.json
+          touch "$$data/devices-seeded"
+        fi
     volumes: &meshcentral-volumes
       - meshcentral-data:/opt/meshcentral/meshcentral-data
       # Bound into the data volume by every container on it, or the volume gets an empty one.
       - ./dev/meshcentral/config.json:/opt/meshcentral/meshcentral-data/config.json:ro
+      - ./dev/meshcentral/seed.jq:/opt/meshcentral/seed.jq:ro
 
   meshcentral:
     image: ghcr.io/ylianst/meshcentral:1.3.2-slim

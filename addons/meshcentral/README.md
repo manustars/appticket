@@ -9,8 +9,7 @@ signed in with a login token of an account of its own, and never with the server
 MeshCentral offers and how it behaves is in
 [docs/research/meshcentral.md](../../docs/research/meshcentral.md).
 
-It does not yet supply serial numbers, nor serve live details and links to reach a device
-remotely.
+It does not yet serve live details and links to reach a device remotely.
 
 ## What it does
 
@@ -30,8 +29,10 @@ it fails* below), the add-on runs a round:
 4. every device of a group whose name an active customer has as an external reference becomes an
    **asset** of that customer, whatever the device's type: with an agent, local (agentless),
    Intel AMT or IP-KVM. The asset's name is the device's name as MeshCentral shows it (`name`,
-   not the computer's own name, `rname`), its kind is the one the rules below give, and it has no
-   site, holder or serial number; agents give it a holder. The add-on knows it by the reference
+   not the computer's own name, `rname`), its kind is the one the rules below give, its serial
+   number the one of its system info (see *Serial numbers* below), and it has no site or holder;
+   agents give it a holder. A Windows, Linux or macOS device with an agent whose system info
+   has not come yet waits for it, for up to 30 minutes from its first connection. The add-on knows it by the reference
    `<node id>@<customer id>`, such as `node//…@0b4a…`, so a device that moves to a group of
    another customer becomes a new asset of that customer. Nothing of a group that no customer
    covers, or that an offboarded customer has, is imported;
@@ -137,6 +138,42 @@ device: a login token holds every right of its account. Bits that only restrict,
 Groups* among the server rights or *No Terminal* on a group, are no reason for a warning. Set up
 as below, it warns about nothing. Rights the account has through a user group are not checked.
 
+## Serial numbers
+
+The serial number of a device's asset comes from the system info its MeshAgent sends MeshCentral
+(`getsysinfo`), in an order that depends on its OS, the one its agent's type tells (see *Asset
+kinds*):
+
+| OS | Serial number |
+|---|---|
+| Windows | `chassis_serial`, else `bios_serial` |
+| Linux | `bios_serial` (DMI `product_serial`), else `hardware.linux.chassis_serial` (DMI `chassis_serial`) |
+| macOS | `board_serial`, which on a Mac is the machine's serial |
+| any other | none |
+
+The board serial of Windows and Linux machines is not used. Values that are no serial number are
+ignored, and the next field in the order is used instead, so that they produce no false link
+proposals: *To be filled by O.E.M.*, *Default string*, *System Serial Number*, *Not Specified*,
+*None*, *0*, *123456789* and *0123456789*, values made only of one repeated character, such as
+zeros, and those listed in `assets.ignored_serials`, all compared ignoring case:
+
+```toml
+[assets]
+ignored_serials = ["Chassis Serial Number"]
+```
+
+When a customer already has an asset with the same serial number, or the same name, entered by
+hand or supplied by another add-on, the core records a **link proposal** instead of a second
+asset, for agents to accept or discard; only the supply that would create the asset can propose
+one. So a Windows, Linux or macOS device with an agent whose system info has not come yet, as a
+new device's until its agent sends it, is left out of the rounds, its asset if it has one left as it is, until its system
+info arrives, or for at most 30 minutes from its first connection (`firstconnect`); after that it
+is supplied without a serial number, and gets one in a later round once the system info comes.
+Devices that never have system info are supplied at once: local devices, Intel AMT only and
+IP-KVM ports, and so are those of any other OS, which have no serial number to wait for. The add-on's account needs the right Device Details on the device's group:
+without it MeshCentral answers as if there were no system info, and the add-on warns about such
+groups in its log.
+
 ## Setting up MeshCentral
 
 The add-on needs MeshCentral **1.1.57** or later; it is tested against 1.3.2. Its account is used
@@ -155,8 +192,8 @@ for reading only, so give it no more rights than below. The commands use MeshCen
    administrator sees every group, so leave both off.
 2. **The right Device Details alone on each device group customers are known by.** Visibility
    needs no right: a link to
-   the group lists it and its devices. Device Details (`0x100000`) is what later reading a device's
-   system information needs. `meshctrl AddUserToDeviceGroup` cannot grant it without full rights,
+   the group lists it and its devices. Device Details (`0x100000`) is what reading a device's
+   system information, and so its serial number, needs. `meshctrl AddUserToDeviceGroup` cannot grant it without full rights,
    so give it with MeshCentral's `addmeshuser` command, which `grant-device-details.js` (in this
    folder) sends for each group, signed in as an administrator of the groups:
 
@@ -228,6 +265,7 @@ the add-on does not know refuses the file, so a misspelt one is never ignored.
 | `sync.interval_minutes` | Minutes between two rounds, besides the one at startup (default 5). |
 | `assets.default_kind` | The asset kind of a device no rule matches, one of the help desk's list (required). |
 | `[[assets.kinds]]` | The rules that give a device's asset kind, in order: `os`, `os_description` and `group`, one or more, and `kind` (see *Asset kinds*). |
+| `assets.ignored_serials` | Values that are no serial number, besides the fixed ones, compared ignoring case (see *Serial numbers*; default none). |
 
 The secrets are not in the file. Each is given in its variable, or read from the file its
 `_FILE` variant names (such as a mounted secret), not both; a `.env` file in the working
@@ -275,7 +313,11 @@ HD_TEST_MESHCENTRAL_CA_FILE=target/meshcentral-root.pem \
 They reach MeshCentral at `HD_TEST_MESHCENTRAL_URL` (default `https://127.0.0.1:55443`) as its
 administrator `admin` (`HD_TEST_MESHCENTRAL_ADMIN_PASSWORD`, default the one of `compose.yaml`),
 and the database server at `DATABASE_URL`. Each test makes its own account, login token, device
-groups and agentless devices, named after a prefix of its own, and removes them. The tests of
+groups and agentless devices, named after a prefix of its own, and removes them; the tests of
+serial numbers link their account to the device group of the seeded devices with an agent
+(`dev/meshcentral/seed.jq`), which only `compose.yaml` adds, and leave it as it is. The wait for a
+device's system info is tested at chosen times, the seeded device first connected on 1 January
+2026. The tests of
 the domains the add-on refuses use the domains `paged`, `keyed` and `twofactor` of the test
 MeshCentral. Only one test tries a wrong login token: MeshCentral blocks an address after ten
 failed logins in ten minutes. The waits after a refusal and the network backoff are tested

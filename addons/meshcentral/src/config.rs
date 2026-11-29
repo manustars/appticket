@@ -14,6 +14,7 @@ use serde::Deserialize;
 
 use crate::kinds::{KindRule, Kinds};
 use crate::meshcentral::LoginToken;
+use crate::serials::Placeholders;
 
 /// The add-on's settings.
 #[derive(Clone)]
@@ -38,6 +39,9 @@ pub struct Config {
     pub interval: Duration,
     /// The asset kind of each device, by the rules in their order, else the default.
     pub kinds: Kinds,
+    /// What is no serial number: the fixed placeholders and the values of
+    /// `assets.ignored_serials`.
+    pub placeholders: Placeholders,
 }
 
 /// Everything but the secrets.
@@ -51,6 +55,7 @@ impl std::fmt::Debug for Config {
             .field("system", &self.system)
             .field("interval", &self.interval)
             .field("kinds", &self.kinds)
+            .field("placeholders", &self.placeholders)
             .finish_non_exhaustive()
     }
 }
@@ -105,6 +110,8 @@ struct AssetsSection {
     default_kind: String,
     #[serde(default)]
     kinds: Vec<KindRule>,
+    #[serde(default)]
+    ignored_serials: Vec<String>,
 }
 
 impl Default for SyncSection {
@@ -171,6 +178,17 @@ impl Config {
         if default_kind.is_empty() {
             bail!("assets.default_kind is blank: give an asset kind of the help desk's list");
         }
+        if file
+            .assets
+            .ignored_serials
+            .iter()
+            .any(|s| s.trim().is_empty())
+        {
+            bail!(
+                "assets.ignored_serials holds a blank value: give the serial numbers to ignore, \
+                 such as \"Chassis Serial Number\""
+            );
+        }
         let meshcentral_url = meshcentral_url(&meshcentral.url)?;
         let core_url = core_url(&file.core.url)?;
         Ok(Config {
@@ -189,6 +207,7 @@ impl Config {
                 rules: file.assets.kinds,
                 default: default_kind,
             },
+            placeholders: Placeholders::new(&file.assets.ignored_serials),
         })
     }
 
@@ -271,6 +290,7 @@ fn meshcentral_url(raw: &str) -> anyhow::Result<String> {
 mod tests {
     use super::*;
     use crate::kinds::{KindRule, Os};
+    use crate::serials::Placeholders;
     use std::collections::HashMap;
 
     const FULL: &str = r#"
@@ -288,6 +308,7 @@ interval_minutes = 2
 
 [assets]
 default_kind = "Workstation"
+ignored_serials = ["Chassis Serial Number", " INVALID "]
 
 [[assets.kinds]]
 os = "windows"
@@ -360,6 +381,23 @@ url = "https://127.0.0.1:55443"
                 default: "Workstation".into(),
             }
         );
+        assert_eq!(
+            config.placeholders,
+            Placeholders::new(&["Chassis Serial Number", "INVALID"])
+        );
+    }
+
+    #[test]
+    fn an_ignored_serial_cannot_be_blank() {
+        let blank = SMALLEST.replace(
+            "default_kind = \"Workstation\"",
+            "default_kind = \"Workstation\"\nignored_serials = [\"N/A\", \" \"]",
+        );
+        assert_eq!(
+            error(&blank),
+            "assets.ignored_serials holds a blank value: give the serial numbers to ignore, \
+             such as \"Chassis Serial Number\""
+        );
     }
 
     #[test]
@@ -389,6 +427,7 @@ url = "https://127.0.0.1:55443"
         assert_eq!(config.system, "MeshCentral");
         assert_eq!(config.kinds.rules.len(), 3);
         assert_eq!(config.kinds.default, "Desktop");
+        assert!(config.placeholders.is_placeholder("chassis serial number"));
     }
 
     #[test]
@@ -401,6 +440,7 @@ url = "https://127.0.0.1:55443"
         assert_eq!(config.interval, Duration::from_secs(300));
         assert_eq!(config.kinds.rules, []);
         assert_eq!(config.kinds.default, "Workstation");
+        assert_eq!(config.placeholders, Placeholders::default());
     }
 
     #[test]
