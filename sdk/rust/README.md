@@ -56,7 +56,10 @@ Apache-2.0, like the rest of `sdk/`.
   each name once ignoring case, and `offboarded_names` the names an offboarded customer covers,
   of which nothing is imported. `place` says where a thing in some names goes: a `Placement`,
   `Customer` with its id, `Uncovered`, `Offboarded`, or `Conflict` with its names that are
-  covered, each a `CoveredName`.
+  covered, each a `CoveredName`. `unseen` lists the names that external references of active
+  customers have and that are not among the add-on's names, each an `UnseenName` with its
+  customer: the add-on no longer sees them, deleted or out of its reach, and leaves those
+  customers' assets alone ([ADR 0011](../../docs/adr/0011-an-add-on-leaves-alone-what-it-no-longer-sees.md)).
 - `conflicts`: `Conflict`, what of its system the add-on does not import, with a `sentence` per
   language (`new` from `(tag, sentence)` pairs, `in_english` with only English), in the whole
   list that `replace_conflicts` sends; those who manage add-ons read the latest list in the
@@ -66,7 +69,12 @@ Apache-2.0, like the rest of `sdk/`.
   hosts in host groups, with their Italian article and gender. The list keeps within the core's
   limits (`MAX_SENTENCE`, `MAX_CONFLICTS`): names are cut, those that do not fit in a sentence
   are counted, control characters become spaces, and past the limit the last conflict counts the
-  things left out. An add-on's conflicts of its own keep within the same limits with `shown`,
+  things left out. `UnseenName::to_conflict` writes the conflict of a name the add-on no longer
+  sees, in the same languages and terms: it is no longer visible, deleted or out of the add-on's
+  reach, none of its customer's assets is retired meanwhile, and its external reference should go
+  if it was deleted. `report` writes those first and then the ones between customers, in one list
+  within the limits, the last conflict counting what is left out. An add-on's conflicts of its
+  own keep within the same limits with `shown`,
   which cuts a name and turns its control characters into spaces, and `capped`, which writes a
   conflict per thing and, past `MAX_CONFLICTS`, ends the list with the one it is given that
   counts the things left out, such as the devices of MeshCentral's groups that share a name.
@@ -74,14 +82,16 @@ Apache-2.0, like the rest of `sdk/`.
   ([Supplying assets](../README.md#supplying-assets)). The add-on reads its whole system first,
   and gives the round its name (as `whoami` says it), the customers whose assets it reads, the
   `assets` it wants now, each a `SuppliedAsset`, `in_conflict`, which says of a reference of its
-  whether that asset is in conflict, whatever its customer, and is then left as it is, and its
-  `conflicts`. The round stops only on the core's reads: an asset of the add-on's missing from
+  whether that asset is in conflict, whatever its customer, and is then left as it is, the
+  `unseen` names that `Coverage::unseen` gives, whose customers' assets are then left as they
+  are, and its `conflicts`, those of the unseen names among them. The round stops only on the
+  core's reads: an asset of the add-on's missing from
   `assets` is retired, so an add-on whose read of its system failed or gave only part of it does
   not run it. `run` reads each customer's assets first, and a read that fails stops it with
   `ReadFailed`, naming the customer, before anything is supplied or retired. It then supplies each asset but those the add-on is linked to, unlinks the add-on from
   a linked asset that supplying answers retired, retires the assets the add-on is the source of
-  and no longer wants, unlinks it from the linked ones it no longer wants, and replaces the list
-  of conflicts last. It answers a `Summary`: how many assets were `created`, `updated`,
+  and no longer wants, unlinks it from the linked ones it no longer wants, except those of the
+  customers with an unseen name, and replaces the list of conflicts last. It answers a `Summary`: how many assets were `created`, `updated`,
   `proposed` as links, `retired` and `unlinked`, and the calls the core `refused`, each a
   `Refusal` with the reference and the core's error, for the add-on to log in its own words.
 - `live_details`: `LiveDetails`, what the add-on answers when the core asks for the live details

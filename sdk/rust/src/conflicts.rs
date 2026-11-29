@@ -4,8 +4,10 @@
 //! and those who manage add-ons read the latest one in the add-on's state.
 //!
 //! [`between_customers`] writes the conflicts between customers, in English and Italian, within
-//! the limits of the add-on contract. For conflicts of its own, an add-on keeps names within a
-//! sentence with [`shown`] and the list within [`MAX_CONFLICTS`] with [`capped`].
+//! the limits of the add-on contract, and [`report`] the same after those of the names the add-on
+//! no longer sees ([`UnseenName::to_conflict`], ADR 0011). For conflicts of its own, an add-on
+//! keeps names within a sentence with [`shown`] and the list within [`MAX_CONFLICTS`] with
+//! [`capped`].
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -13,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::api::Customer;
-use crate::coverage::{Cover, CoveredName};
+use crate::coverage::{Cover, CoveredName, UnseenName};
 
 /// The longest sentence the core takes, in characters, once trimmed.
 pub const MAX_SENTENCE: usize = 500;
@@ -70,6 +72,8 @@ pub struct English {
     pub thing: &'static str,
     /// Several, such as `hosts`.
     pub things: &'static str,
+    /// One of the names things are in, such as `host group`.
+    pub name: &'static str,
     /// The names things are in, such as `host groups`.
     pub names: &'static str,
     /// The same, said again, such as `groups`.
@@ -87,6 +91,10 @@ pub struct Italian {
     pub things: &'static str,
     /// The things' gender.
     pub gender: Gender,
+    /// One of the names things are in with its article, capitalized, such as `Il gruppo di host`.
+    pub the_name: &'static str,
+    /// That name's gender.
+    pub name_gender: Gender,
     /// The names things are in, such as `gruppi di host`.
     pub names: &'static str,
     /// The same, said again after "in" and its article, such as `nei gruppi`.
@@ -136,6 +144,10 @@ struct Language {
     sentence: fn(&Terms, &str, &str) -> String,
     /// The things left out of the list, counted, and how many it shows.
     overflow: fn(&Terms, usize, usize) -> String,
+    /// A name the add-on no longer sees, and its customer.
+    unseen: fn(&Terms, &str, &str) -> String,
+    /// The conflicts left out of the list, of whatever kind, counted, and how many it shows.
+    overflow_any: fn(usize, usize) -> String,
 }
 
 const LANGUAGES: [Language; 2] = [
@@ -161,6 +173,17 @@ const LANGUAGES: [Language; 2] = [
                 "{more} more {things} are in {names} of different customers and are neither \
                  imported nor updated; the list shows the first {listed}."
             )
+        },
+        unseen: |terms, name, customer| {
+            let noun = terms.english.name;
+            format!(
+                "The {noun} {name}, which {customer} has as an external reference, is no longer \
+                 visible: it was deleted, or the add-on lost access to it. Meanwhile no asset of \
+                 {customer} is retired; if it was deleted, remove its external reference."
+            )
+        },
+        overflow_any: |more, listed| {
+            format!("{more} more conflicts are left out; the list shows the first {listed}.")
         },
     },
     Language {
@@ -200,6 +223,26 @@ const LANGUAGES: [Language; 2] = [
                 "Altr{i} {more} {things} sono in {names} di clienti diversi e non vengono né \
                  importat{i} né aggiornat{i}; l'elenco mostra {first} {listed}."
             )
+        },
+        unseen: |terms, name, customer| {
+            let Italian {
+                the_name,
+                name_gender,
+                ..
+            } = terms.italian;
+            let o = match name_gender {
+                Gender::Masculine => "o",
+                Gender::Feminine => "a",
+            };
+            format!(
+                "{the_name} {name}, che {customer} ha come riferimento esterno, non è più \
+                 visibile: è stat{o} eliminat{o}, oppure l'add-on non vi ha più accesso. Nel \
+                 frattempo nessun asset di {customer} viene dismesso; se è stat{o} eliminat{o}, \
+                 rimuoverne il riferimento esterno."
+            )
+        },
+        overflow_any: |more, listed| {
+            format!("Altri {more} conflitti sono esclusi; l'elenco mostra i primi {listed}.")
         },
     },
 ];
@@ -245,6 +288,27 @@ impl ConflictBetweenCustomers {
     }
 }
 
+impl UnseenName {
+    /// The conflict of a name the add-on no longer sees, as the core takes it, in the words of
+    /// `terms`, naming its customer by name when it is among `customers` and by id otherwise: the
+    /// name is no longer visible, deleted or out of the add-on's reach, none of the customer's
+    /// assets is retired meanwhile, and its external reference goes if it was deleted.
+    pub fn to_conflict(&self, terms: &Terms, customers: &[Customer]) -> Conflict {
+        self.sentences(terms, &by_id(customers))
+    }
+
+    fn sentences(&self, terms: &Terms, customers: &HashMap<Uuid, &str>) -> Conflict {
+        let name = shown(&self.name, NAME_SHOWN);
+        let customer = customers
+            .get(&self.customer)
+            .map_or_else(|| self.customer.to_string(), |n| shown(n, CUSTOMER_SHOWN));
+        Conflict::new(LANGUAGES.iter().map(|language| {
+            let sentence = (language.unseen)(terms, &name, &customer);
+            (language.tag, shown(&sentence, MAX_SENTENCE))
+        }))
+    }
+}
+
 /// The customers' names, by id.
 fn by_id(customers: &[Customer]) -> HashMap<Uuid, &str> {
     customers.iter().map(|c| (c.id, c.name.as_str())).collect()
@@ -258,16 +322,45 @@ pub fn between_customers(
     terms: &Terms,
     customers: &[Customer],
 ) -> Vec<Conflict> {
+    report(&[], conflicts, terms, customers)
+}
+
+/// The list of conflicts as the core takes it, in the words of `terms`, naming the customers
+/// among `customers` by name and any other by id: first the names the add-on no longer sees,
+/// `unseen`, then the things between customers, `between`, each in the order given. At most
+/// [`MAX_CONFLICTS`]: when there are more, the last one counts the things left out of the list,
+/// or, when names it no longer sees are left out too, every conflict left out.
+pub fn report(
+    unseen: &[UnseenName],
+    between: &[ConflictBetweenCustomers],
+    terms: &Terms,
+    customers: &[Customer],
+) -> Vec<Conflict> {
+    enum Item<'a> {
+        Unseen(&'a UnseenName),
+        Between(&'a ConflictBetweenCustomers),
+    }
     let names = by_id(customers);
+    let items: Vec<Item> = unseen
+        .iter()
+        .map(Item::Unseen)
+        .chain(between.iter().map(Item::Between))
+        .collect();
     capped(
-        conflicts,
-        |c| c.sentences(terms, &names),
+        &items,
+        |item| match item {
+            Item::Unseen(name) => name.sentences(terms, &names),
+            Item::Between(thing) => thing.sentences(terms, &names),
+        },
         |more, listed| {
-            Conflict::new(
-                LANGUAGES
-                    .iter()
-                    .map(|language| (language.tag, (language.overflow)(terms, more, listed))),
-            )
+            Conflict::new(LANGUAGES.iter().map(|language| {
+                let sentence = if listed >= unseen.len() {
+                    (language.overflow)(terms, more, listed)
+                } else {
+                    (language.overflow_any)(more, listed)
+                };
+                (language.tag, sentence)
+            }))
         },
     )
 }

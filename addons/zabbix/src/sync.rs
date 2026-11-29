@@ -1,7 +1,9 @@
 //! One round of the add-on's work: Zabbix's host groups go to the core as the name list of its
 //! system, and the hosts of the groups customers cover become their assets through the SDK's
 //! catalog round; what left them is retired, and the hosts of groups two customers cover are
-//! reported as conflicts and left as they are.
+//! reported as conflicts and left as they are. A group a customer has that the add-on's Zabbix
+//! user no longer reads is reported as a conflict too, and none of that customer's assets is
+//! retired until no external reference has it (ADR 0011).
 
 use std::collections::HashSet;
 
@@ -53,7 +55,11 @@ pub struct Round {
     pub proposed: usize,
     pub retired: usize,
     pub unlinked: usize,
+    /// Hosts in conflict.
     pub conflicts: usize,
+    /// Host groups customers have that the add-on no longer reads, each a conflict, under which
+    /// nothing is retired.
+    pub unseen: usize,
     /// Calls the core refused, each logged with its sentence.
     pub refused: usize,
 }
@@ -84,6 +90,14 @@ impl Syncer {
 
         let list = coverage.name_list();
         round.names = list.names.len();
+        round.unseen = coverage.unseen().len();
+        for unseen in coverage.unseen() {
+            tracing::warn!(group = %unseen.name, customer = %unseen.customer,
+                "a host group the customer has as an external reference is no longer visible to \
+                 the add-on's Zabbix user, deleted or out of its permissions: none of the \
+                 customer's assets is retired until the group is visible again or its external \
+                 reference is removed");
+        }
         if let Err(e) = self.core.replace_names(&list).await {
             // The references picked from the latest list the core took still count.
             tracing::error!(error = %e, "the core did not take the name list");
@@ -132,7 +146,8 @@ impl Syncer {
             assets,
             // The asset of a host in conflict, of whichever customer.
             in_conflict: &|reference| in_conflict.contains(host_of(reference)),
-            conflicts: conflicts::report(&found, &customers),
+            unseen: coverage.unseen(),
+            conflicts: conflicts::report(coverage.unseen(), &found, &customers),
         };
         let summary = catalog.run(&self.core).await?;
         log(&summary.refused, &catalog.assets);

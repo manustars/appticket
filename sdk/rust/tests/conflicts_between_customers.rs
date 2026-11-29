@@ -16,6 +16,7 @@ const HOSTS: Terms = Terms {
     english: English {
         thing: "host",
         things: "hosts",
+        name: "host group",
         names: "host groups",
         names_again: "groups",
     },
@@ -23,6 +24,8 @@ const HOSTS: Terms = Terms {
         the_thing: "L'host",
         things: "host",
         gender: Gender::Masculine,
+        the_name: "Il gruppo di host",
+        name_gender: Gender::Masculine,
         names: "gruppi di host",
         in_the_names_again: "nei gruppi",
     },
@@ -33,6 +36,7 @@ const MACHINES: Terms = Terms {
     english: English {
         thing: "virtual machine",
         things: "virtual machines",
+        name: "folder",
         names: "folders",
         names_again: "folders",
     },
@@ -40,6 +44,8 @@ const MACHINES: Terms = Terms {
         the_thing: "La macchina virtuale",
         things: "macchine virtuali",
         gender: Gender::Feminine,
+        the_name: "La cartella",
+        name_gender: Gender::Feminine,
         names: "cartelle",
         in_the_names_again: "nelle cartelle",
     },

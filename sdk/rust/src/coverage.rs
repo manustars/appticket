@@ -49,6 +49,27 @@ impl CoveredName {
     }
 }
 
+/// A name that an external reference of an active customer has and that the add-on does not see
+/// in its system, because it was deleted or the add-on lost access to it: the add-on reports it
+/// as a conflict and retires none of the customer's assets until no external reference has it
+/// (ADR 0011).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct UnseenName {
+    /// The name, as the external reference spells it.
+    pub name: String,
+    /// The active customer whose external reference it is.
+    pub customer: Uuid,
+}
+
+impl UnseenName {
+    pub fn new(name: impl Into<String>, customer: Uuid) -> Self {
+        UnseenName {
+            name: name.into(),
+            customer,
+        }
+    }
+}
+
 /// Where a thing of the add-on's system goes, from the names it is in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Placement {
@@ -76,6 +97,8 @@ pub struct Coverage {
     names: Vec<SystemName>,
     /// Who covers each name, by the name in lowercase.
     cover: HashMap<String, Option<Cover>>,
+    /// The active customers' external references to names not among those given, in name order.
+    unseen: Vec<UnseenName>,
 }
 
 impl Coverage {
@@ -166,10 +189,27 @@ impl Coverage {
                 cover.insert(lower, found.clone());
             }
         }
+        // Each name once ignoring case for each customer, the first of its spellings in name order
+        // kept.
+        let mut unseen: Vec<UnseenName> = customers
+            .iter()
+            .flat_map(|customer| {
+                customer
+                    .external_references
+                    .iter()
+                    .filter(in_system)
+                    .filter(|r| !spelled.contains_key(&r.name.to_lowercase()))
+                    .map(|r| UnseenName::new(r.name.clone(), customer.id))
+            })
+            .collect();
+        unseen.sort_by_cached_key(|u| (u.name.to_lowercase(), u.clone()));
+        let mut once = std::collections::HashSet::new();
+        unseen.retain(|u| once.insert((u.name.to_lowercase(), u.customer)));
         Coverage {
             system: system.to_owned(),
             names,
             cover,
+            unseen,
         }
     }
 
@@ -196,6 +236,14 @@ impl Coverage {
             .filter(|n| self.of(&n.name) == Some(Cover::Offboarded))
             .map(|n| n.name.as_str())
             .collect()
+    }
+
+    /// The names that external references of active customers have and that are not among those
+    /// given, each with its customer, in name order: the add-on no longer sees them, because they
+    /// were deleted or it lost access to them, so it reports each as a conflict and retires none
+    /// of those customers' assets (ADR 0011).
+    pub fn unseen(&self) -> &[UnseenName] {
+        &self.unseen
     }
 
     /// Where a thing in these names goes; names not among those given are left out.

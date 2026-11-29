@@ -3,7 +3,7 @@
 //! from the names it is in.
 
 use hd_addon_sdk::api::{Customer, ExternalReference};
-use hd_addon_sdk::coverage::{Cover, Coverage, CoveredName, Nesting, Placement};
+use hd_addon_sdk::coverage::{Cover, Coverage, CoveredName, Nesting, Placement, UnseenName};
 use hd_addon_sdk::{SystemName, SystemNames};
 use uuid::Uuid;
 
@@ -290,6 +290,62 @@ fn a_thing_goes_to_the_one_customer_its_names_are_covered_by() {
         coverage.place(["Brightfield/Lobby", "Harbor Lane"]),
         Placement::Customer(HARBOR)
     );
+}
+
+#[test]
+fn a_name_an_active_customer_has_that_the_addon_does_not_see_is_unseen() {
+    let customers = [
+        customer(
+            BRIGHTFIELD,
+            "Brightfield",
+            &[
+                ("Watchtower", "Brightfield"),
+                // Deleted, or the add-on lost access to it.
+                ("Watchtower", "Brightfield/Offices"),
+                // Seen, spelled otherwise.
+                ("watchtower", "brightfield/LAB"),
+                // A name of another system.
+                ("Ledger", "Brightfield/Archive"),
+            ],
+        ),
+        customer(HARBOR, "Harbor Lane", &[("Watchtower", "Harbor Lane")]),
+    ];
+    // An offboarded customer's name that is gone is nobody's to leave alone.
+    let offboarded = [reference("Watchtower", "Old Quay")];
+    let coverage = Coverage::new(
+        "Watchtower",
+        ["Brightfield", "Brightfield/Lab", "Linux servers"],
+        Nesting::BySeparator('/'),
+        &customers,
+        &offboarded,
+    );
+    assert_eq!(
+        coverage.unseen(),
+        [
+            UnseenName::new("Brightfield/Offices", BRIGHTFIELD),
+            UnseenName::new("Harbor Lane", HARBOR),
+        ]
+    );
+    // What the add-on sees is covered as before; what it does not see is no name of its list.
+    assert_eq!(
+        coverage.of("Brightfield/Lab"),
+        Some(Cover::Customer(BRIGHTFIELD))
+    );
+    assert_eq!(coverage.of("Harbor Lane"), None);
+
+    let all_seen = Coverage::new(
+        "Watchtower",
+        [
+            "Brightfield",
+            "Brightfield/Offices",
+            "Brightfield/Lab",
+            "Harbor Lane",
+        ],
+        Nesting::BySeparator('/'),
+        &customers,
+        &offboarded,
+    );
+    assert_eq!(all_seen.unseen(), []);
 }
 
 #[test]

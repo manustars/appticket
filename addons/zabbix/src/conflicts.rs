@@ -1,16 +1,20 @@
-//! The conflicts the add-on reports: hosts in host groups that different customers cover, which
-//! it neither imports nor updates, each with a sentence in English and Italian that those who
-//! manage add-ons can act on, as the SDK writes it within the limits of the add-on contract.
+//! The conflicts the add-on reports: host groups customers have that its Zabbix user no longer
+//! reads, under which it retires nothing (ADR 0011), and hosts in host groups that different
+//! customers cover, which it neither imports nor updates, each with a sentence in English and
+//! Italian that those who manage add-ons can act on, as the SDK writes it within the limits of the
+//! add-on contract.
 
 use hd_addon_sdk::Conflict;
 use hd_addon_sdk::api::Customer;
 use hd_addon_sdk::conflicts::{self, ConflictBetweenCustomers, English, Gender, Italian, Terms};
+use hd_addon_sdk::coverage::UnseenName;
 
 /// What the add-on's sentences call Zabbix's hosts and host groups.
 pub const TERMS: Terms = Terms {
     english: English {
         thing: "host",
         things: "hosts",
+        name: "host group",
         names: "host groups",
         names_again: "groups",
     },
@@ -18,16 +22,23 @@ pub const TERMS: Terms = Terms {
         the_thing: "L'host",
         things: "host",
         gender: Gender::Masculine,
+        the_name: "Il gruppo di host",
+        name_gender: Gender::Masculine,
         names: "gruppi di host",
         in_the_names_again: "nei gruppi",
     },
 };
 
-/// The list of conflicts as the core takes it, in the order given, naming the customers among
-/// `customers`: at most [`conflicts::MAX_CONFLICTS`], the last one counting the hosts left out of
-/// the list when there are more.
-pub fn report(found: &[ConflictBetweenCustomers], customers: &[Customer]) -> Vec<Conflict> {
-    conflicts::between_customers(found, &TERMS, customers)
+/// The list of conflicts as the core takes it, the groups no longer read first and then the
+/// hosts, each in the order given, naming the customers among `customers`: at most
+/// [`conflicts::MAX_CONFLICTS`], the last one counting the conflicts left out of the list when
+/// there are more.
+pub fn report(
+    unseen: &[UnseenName],
+    found: &[ConflictBetweenCustomers],
+    customers: &[Customer],
+) -> Vec<Conflict> {
+    conflicts::report(unseen, found, &TERMS, customers)
 }
 
 #[cfg(test)]
@@ -54,7 +65,7 @@ mod tests {
     }
 
     fn sentence(conflict: &ConflictBetweenCustomers) -> std::collections::BTreeMap<String, String> {
-        report(std::slice::from_ref(conflict), &customers())
+        report(&[], std::slice::from_ref(conflict), &customers())
             .remove(0)
             .sentence
     }
@@ -82,6 +93,34 @@ mod tests {
              (Brightfield), Harbor Lane (Harbor Lane), Old Quay (un cliente dismesso). Non viene \
              né importato né aggiornato: lasciarlo nei gruppi di un solo cliente."
         );
+    }
+
+    #[test]
+    fn a_group_no_longer_read_comes_first_saying_to_remove_its_reference_if_it_was_deleted() {
+        let found = [ConflictBetweenCustomers {
+            thing: "db-03".into(),
+            names: vec![
+                CoveredName::new("Brightfield", Cover::Customer(BRIGHTFIELD)),
+                CoveredName::new("Harbor Lane", Cover::Customer(HARBOR)),
+            ],
+        }];
+        let unseen = [UnseenName::new("Harbor Lane/Docks", HARBOR)];
+        let report = report(&unseen, &found, &customers());
+        assert_eq!(report.len(), 2);
+        assert_eq!(
+            report[0].sentence["en"],
+            "The host group Harbor Lane/Docks, which Harbor Lane has as an external reference, is \
+             no longer visible: it was deleted, or the add-on lost access to it. Meanwhile no \
+             asset of Harbor Lane is retired; if it was deleted, remove its external reference."
+        );
+        assert_eq!(
+            report[0].sentence["it"],
+            "Il gruppo di host Harbor Lane/Docks, che Harbor Lane ha come riferimento esterno, \
+             non è più visibile: è stato eliminato, oppure l'add-on non vi ha più accesso. Nel \
+             frattempo nessun asset di Harbor Lane viene dismesso; se è stato eliminato, \
+             rimuoverne il riferimento esterno."
+        );
+        assert!(report[1].sentence["en"].starts_with("The host db-03 "));
     }
 
     #[test]
@@ -128,7 +167,7 @@ mod tests {
                 ],
             })
             .collect();
-        let report = report(&found, &customers());
+        let report = report(&[], &found, &customers());
         assert_eq!(report.len(), MAX_CONFLICTS);
         assert!(report[998].sentence["en"].starts_with("The host host-998 "));
         assert_eq!(

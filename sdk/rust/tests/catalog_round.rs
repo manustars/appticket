@@ -12,6 +12,7 @@ use axum::{
 };
 use hd_addon_sdk::api::{Customer, SuppliedAsset, SuppliedDetails};
 use hd_addon_sdk::catalog::{Refusal, Round, Summary};
+use hd_addon_sdk::coverage::UnseenName;
 use hd_addon_sdk::{Client, Conflict};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -221,6 +222,7 @@ async fn the_round_supplies_every_asset_the_addon_wants_and_counts_what_the_core
             wanted("12@h", HARBOR),
         ],
         in_conflict: &|_| false,
+        unseen: &[],
         conflicts: vec![],
     }
     .run(&core)
@@ -255,6 +257,7 @@ async fn an_asset_the_addon_is_linked_to_is_left_as_it_is_until_its_source_retir
         customers: &customers,
         assets: vec![wanted("20@b", BRIGHTFIELD), wanted("21@b", BRIGHTFIELD)],
         in_conflict: &|_| false,
+        unseen: &[],
         conflicts: vec![],
     }
     .run(&core)
@@ -316,6 +319,7 @@ async fn what_the_addon_no_longer_wants_is_retired_or_unlinked_and_what_is_in_co
                 .map_or(reference, |(thing, _)| thing);
             ["32", "34"].contains(&thing)
         },
+        unseen: &[],
         conflicts: vec![Conflict::in_english(
             "The host 32 is in groups of two customers.",
         )],
@@ -356,6 +360,7 @@ async fn a_failed_read_stops_the_round_before_anything_is_supplied_or_retired() 
         customers: &customers,
         assets: vec![wanted("41@b", BRIGHTFIELD)],
         in_conflict: &|_| false,
+        unseen: &[],
         conflicts: vec![],
     }
     .run(&core)
@@ -402,6 +407,7 @@ async fn the_calls_the_core_refuses_are_counted_and_the_round_goes_on() {
         customers: &customers,
         assets: vec![wanted("51@b", BRIGHTFIELD), wanted("52@b", BRIGHTFIELD)],
         in_conflict: &|_| false,
+        unseen: &[],
         conflicts: vec![],
     }
     .run(&core)
@@ -455,6 +461,7 @@ async fn an_asset_the_core_cannot_be_reached_for_counts_as_refused() {
         customers: &[],
         assets: vec![wanted("60@b", BRIGHTFIELD)],
         in_conflict: &|_| false,
+        unseen: &[],
         conflicts: vec![],
     }
     .run(&core)
@@ -471,4 +478,88 @@ async fn an_asset_the_core_cannot_be_reached_for_counts_as_refused() {
             Refusal::Conflicts { .. }
         ]
     ));
+}
+
+#[tokio::test]
+async fn while_a_name_of_a_customer_is_unseen_none_of_its_assets_is_retired_until_no_reference_has_it()
+ {
+    let gone = Uuid::from_u128(0xb3);
+    let linked_gone = Uuid::from_u128(0xb4);
+    let seen = Uuid::from_u128(0xb5);
+    let other_gone = Uuid::from_u128(0xb6);
+    let brightfield_assets = vec![
+        // The host of 70 was in the group no longer seen; 72 is still seen.
+        asset(gone, BRIGHTFIELD, "70@b", Some(ME)),
+        asset(linked_gone, BRIGHTFIELD, "71@b", Some("netscope")),
+        asset(seen, BRIGHTFIELD, "72@b", Some(ME)),
+    ];
+    let harbor_assets = vec![asset(other_gone, HARBOR, "73@h", Some(ME))];
+    let fake = || {
+        let mut fake = Fake::default();
+        fake.assets.insert(BRIGHTFIELD, brightfield_assets.clone());
+        fake.assets.insert(HARBOR, harbor_assets.clone());
+        fake.supplied.insert(
+            "72@b".into(),
+            (StatusCode::OK, asset(seen, BRIGHTFIELD, "72@b", Some(ME))),
+        );
+        fake
+    };
+    let customers = customers();
+    let unseen = [UnseenName::new("Brightfield/Offices", BRIGHTFIELD)];
+    let conflict = Conflict::in_english("The host group Brightfield/Offices is no longer visible.");
+
+    let (core, calls_made) = fake().start().await;
+    let summary = Round {
+        addon: ME,
+        customers: &customers,
+        assets: vec![wanted("72@b", BRIGHTFIELD), wanted("74@b", BRIGHTFIELD)],
+        in_conflict: &|_| false,
+        unseen: &unseen,
+        conflicts: vec![conflict.clone()],
+    }
+    .run(&core)
+    .await
+    .unwrap();
+    // Brightfield's assets are supplied and updated, none retired or unlinked; another
+    // customer's are retired as before.
+    assert_eq!(counts(&summary), (1, 1, 0, 1, 0, 0), "{summary:?}");
+    assert_eq!(
+        calls(&calls_made),
+        [
+            "supply 72@b".to_owned(),
+            "supply 74@b".to_owned(),
+            format!("retire {other_gone}"),
+            r#"conflicts [{"sentence":{"en":"The host group Brightfield/Offices is no longer visible."}}]"#
+                .to_owned(),
+        ]
+    );
+
+    // Once no external reference has the name, what left the system is retired.
+    let (core, calls_made) = fake().start().await;
+    let summary = Round {
+        addon: ME,
+        customers: &customers,
+        assets: vec![wanted("72@b", BRIGHTFIELD)],
+        in_conflict: &|_| false,
+        unseen: &[],
+        conflicts: vec![],
+    }
+    .run(&core)
+    .await
+    .unwrap();
+    assert_eq!(counts(&summary), (0, 1, 0, 2, 1, 0), "{summary:?}");
+    let calls = calls(&calls_made);
+    let mut changed = calls[1..4].to_vec();
+    changed.sort();
+    assert_eq!(
+        (calls.len(), changed),
+        (
+            5,
+            vec![
+                format!("retire {gone}"),
+                format!("retire {other_gone}"),
+                format!("unlink {linked_gone}"),
+            ]
+        )
+    );
 }
