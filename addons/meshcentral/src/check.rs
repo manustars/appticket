@@ -13,6 +13,7 @@ use hd_addon_sdk::coverage::{Cover, Coverage};
 use crate::config::Config;
 use crate::groups::DeviceGroups;
 use crate::meshcentral::{Account, MeshCentral};
+use crate::rights::{self, Excess};
 
 /// Runs the check and answers what to print.
 pub async fn run(config: &Config) -> anyhow::Result<String> {
@@ -26,7 +27,9 @@ pub async fn run(config: &Config) -> anyhow::Result<String> {
     let groups = session.groups().await;
     let account = session.account.clone();
     session.close().await;
-    let groups = DeviceGroups::new(groups.context("reading MeshCentral's device groups")?);
+    let groups = groups.context("reading MeshCentral's device groups")?;
+    let excess = rights::excess(&account, &groups);
+    let groups = DeviceGroups::new(groups);
 
     let core = Client::new(&config.core_url, &config.core_token)?;
     let customers = core
@@ -41,6 +44,7 @@ pub async fn run(config: &Config) -> anyhow::Result<String> {
     Ok(report(
         &config.meshcentral_url,
         &account,
+        &excess,
         &config.system,
         &groups,
         &coverage,
@@ -48,11 +52,12 @@ pub async fn run(config: &Config) -> anyhow::Result<String> {
     ))
 }
 
-/// What `check` prints: the connection, then each name of the groups the account sees, with who
-/// covers it.
+/// What `check` prints: the connection, the account's rights beyond what it needs, then each
+/// name of the groups the account sees, with who covers it.
 pub fn report(
     url: &str,
     account: &Account,
+    excess: &[Excess],
     system: &str,
     groups: &DeviceGroups,
     coverage: &Coverage,
@@ -62,6 +67,14 @@ pub fn report(
         "The add-on gets into MeshCentral at {url} as {}.\n",
         account.name
     );
+    if !excess.is_empty() {
+        printed.push_str(
+            "Its account has more rights than it needs, and a login token holds them all:\n",
+        );
+        for excess in excess {
+            printed.push_str(&format!("- {excess}.\n"));
+        }
+    }
     let names = coverage.name_list().names;
     if names.is_empty() {
         printed.push_str(
@@ -156,6 +169,7 @@ mod tests {
         Account {
             id: "user//hd-addon".into(),
             name: "hd-addon".into(),
+            ..Account::default()
         }
     }
 
@@ -182,6 +196,7 @@ mod tests {
             report(
                 "https://meshcentral.example.com/",
                 &account(),
+                &[],
                 "MeshCentral",
                 &groups,
                 &coverage,
@@ -199,6 +214,39 @@ mod tests {
     }
 
     #[test]
+    fn check_says_which_rights_the_account_has_beyond_what_it_needs() {
+        let groups = DeviceGroups::new(vec![group("1", "Lab")]);
+        let coverage = groups.coverage("MeshCentral", &[], &[]);
+        let excess = [
+            Excess::Site { rights: 0x800 },
+            Excess::Group {
+                group: "Lab".into(),
+                rights: 0xFFFF_FFFF,
+            },
+        ];
+        let printed = report(
+            "https://meshcentral.example.com/",
+            &account(),
+            &excess,
+            "MeshCentral",
+            &groups,
+            &coverage,
+            &[],
+        );
+        assert_eq!(
+            printed,
+            "The add-on gets into MeshCentral at https://meshcentral.example.com/ as hd-addon.\n\
+             Its account has more rights than it needs, and a login token holds them all:\n\
+             - the add-on's account has site rights (0x800), and needs none: take them off the \
+             account.\n\
+             - the add-on's account has rights 0xffffffff on the device group \"Lab\", more than \
+             Device Details (0x100000): give it Device Details alone.\n\
+             Its account sees 1 device group, listed as 1 name of the system MeshCentral:\n\
+             - \"Lab\": not covered: no customer has it.\n"
+        );
+    }
+
+    #[test]
     fn check_says_when_the_account_sees_no_group() {
         let groups = DeviceGroups::new(vec![]);
         let coverage = groups.coverage("MeshCentral", &[], &[]);
@@ -206,6 +254,7 @@ mod tests {
             report(
                 "https://meshcentral.example.com/",
                 &account(),
+                &[],
                 "MeshCentral",
                 &groups,
                 &coverage,
@@ -220,6 +269,7 @@ mod tests {
         let printed = report(
             "https://meshcentral.example.com/",
             &account(),
+            &[],
             "MeshCentral",
             &one,
             &coverage,

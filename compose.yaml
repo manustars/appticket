@@ -97,8 +97,11 @@ services:
   # `podman compose exec meshcentral cat /opt/meshcentral/meshcentral-data/root-cert-public.crt`.
   # Before the server starts, meshcentral-accounts creates the site administrator admin with the
   # password meshcentral-dev-admin; the add-on's tests make their own accounts, device groups,
-  # devices and login tokens through it. The settings are in dev/meshcentral/config.json, with
-  # no paging (maxDeviceView) and no URL key (loginKey). Nothing is kept once the containers and
+  # devices and login tokens through it. The settings are in dev/meshcentral/config.json: the
+  # default domain has no paging (maxDeviceView) and no URL key (loginKey); the domains paged,
+  # keyed and twofactor (https://127.0.0.1:55443/<domain>/) have one each, or force2factor, for
+  # the tests of what the add-on refuses, each with an account hd-addon that meshcentral-accounts
+  # makes with the administrator's password. Nothing is kept once the containers and
   # their volumes are removed: `podman compose --profile meshcentral rm -sfv meshcentral
   # meshcentral-accounts` and `podman volume rm hd-dev_meshcentral-data` (not `down -v`, which
   # would also remove the help desk's own database volume).
@@ -111,11 +114,19 @@ services:
       - |
         set -e
         data=/opt/meshcentral/meshcentral-data
-        if [ -f "$$data/accounts-made" ]; then exit 0; fi
         mc="node /opt/meshcentral/meshcentral/meshcentral --configfile $$data/config.json"
-        $$mc --createaccount admin --pass meshcentral-dev-admin
-        $$mc --adminaccount admin
-        touch "$$data/accounts-made"
+        if [ ! -f "$$data/accounts-made" ]; then
+          $$mc --createaccount admin --pass meshcentral-dev-admin
+          $$mc --adminaccount admin
+          touch "$$data/accounts-made"
+        fi
+        # The domains the add-on does not work on, each with an account that signs in to it.
+        if [ ! -f "$$data/domain-accounts-made" ]; then
+          for domain in paged keyed twofactor; do
+            $$mc --createaccount hd-addon --pass meshcentral-dev-admin --domain $$domain
+          done
+          touch "$$data/domain-accounts-made"
+        fi
     volumes: &meshcentral-volumes
       - meshcentral-data:/opt/meshcentral/meshcentral-data
       # Bound into the data volume by every container on it, or the volume gets an empty one.

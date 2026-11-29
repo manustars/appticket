@@ -8,6 +8,7 @@ use hd_addon_sdk::Client;
 use crate::conflicts::{self, InSharedName};
 use crate::groups::DeviceGroups;
 use crate::meshcentral::{MeshCentral, Session};
+use crate::rights::{self, Excess};
 
 /// The add-on's work, between a MeshCentral and the core, round after round.
 #[derive(Debug)]
@@ -29,6 +30,18 @@ pub struct Round {
     pub conflicts: usize,
     /// Calls the core refused, each logged with its sentence.
     pub refused: usize,
+    /// The rights the add-on's account has beyond what it needs, which the add-on warns about.
+    pub excess_rights: Vec<Excess>,
+}
+
+/// What a round reads from MeshCentral.
+#[derive(Debug)]
+pub struct Read {
+    pub groups: DeviceGroups,
+    /// The devices of groups that share a name, by device name.
+    pub found: Vec<InSharedName>,
+    /// The rights the session's account has beyond what it needs.
+    pub excess_rights: Vec<Excess>,
 }
 
 impl Syncer {
@@ -49,10 +62,15 @@ impl Syncer {
             .context("reading MeshCentral's device groups")?;
         let read = read(&mut session).await;
         session.close().await;
-        let (groups, found) = read.context("reading MeshCentral's device groups")?;
+        let Read {
+            groups,
+            found,
+            excess_rights,
+        } = read.context("reading MeshCentral's device groups")?;
 
         let mut round = Round {
             groups: groups.len(),
+            excess_rights,
             ..Round::default()
         };
         let list = groups.coverage(&self.system, &[], &[]).name_list();
@@ -75,10 +93,12 @@ impl Syncer {
     }
 }
 
-/// The device groups the session's account sees, and the devices of those that share a name, by
-/// device name.
-pub async fn read(session: &mut Session) -> anyhow::Result<(DeviceGroups, Vec<InSharedName>)> {
-    let groups = DeviceGroups::new(session.groups().await?);
+/// The device groups the session's account sees, the devices of those that share a name, by
+/// device name, and the account's rights beyond what it needs.
+pub async fn read(session: &mut Session) -> anyhow::Result<Read> {
+    let listed = session.groups().await?;
+    let excess_rights = rights::excess(&session.account, &listed);
+    let groups = DeviceGroups::new(listed);
     let mut found = Vec::new();
     for shared in groups.shared_names() {
         let others = shared.groups.len() - 1;
@@ -93,5 +113,9 @@ pub async fn read(session: &mut Session) -> anyhow::Result<(DeviceGroups, Vec<In
         }
     }
     found.sort_by(|a, b| (&a.device, &a.group).cmp(&(&b.device, &b.group)));
-    Ok((groups, found))
+    Ok(Read {
+        groups,
+        found,
+        excess_rights,
+    })
 }

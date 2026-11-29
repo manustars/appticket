@@ -61,11 +61,18 @@ async fn a_wrong_login_token_is_refused_with_meshcentral_s_reason() {
         Error::Refused { cause, .. } => assert_eq!(cause, "noauth"),
         other => panic!("refused otherwise: {other}"),
     }
+    // What to fix is in what the add-on logs.
+    let said = refused.to_string();
     assert!(
-        refused
-            .to_string()
-            .starts_with("MeshCentral refused the login token (noauth"),
-        "{refused}"
+        said.starts_with("MeshCentral refused the login token (noauth: noauth-2d): it is wrong"),
+        "{said}"
+    );
+    assert!(
+        said.ends_with(
+            "Make a new login token of the add-on's account and give its user and password in \
+             HD_MESHCENTRAL_LOGIN_TOKEN_USER and HD_MESHCENTRAL_LOGIN_TOKEN_PASSWORD"
+        ),
+        "{said}"
     );
 }
 
