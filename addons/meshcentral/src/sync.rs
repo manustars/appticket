@@ -1,14 +1,41 @@
 //! One round of the add-on's work: MeshCentral's device groups go to the core as the name list of
-//! its system, and the devices of groups that share a name, ignoring case, as conflicts. Neither
-//! list is sent unless MeshCentral answered every read, so that a failure never empties them.
+//! its system, and the devices of the groups customers cover become their assets through the
+//! SDK's catalog round, each of the kind the rules give; what left them is retired. The devices
+//! of groups that share a name, ignoring case, are reported as conflicts and left as they are. A
+//! group a customer has that the add-on's account no longer sees is reported as a conflict too,
+//! and none of that customer's assets is retired until no external reference has it (ADR 0011).
+//! Nothing is sent unless MeshCentral answered every read, so that a failure retires nothing and
+//! never empties the lists.
+
+use std::collections::HashSet;
 
 use anyhow::Context;
 use hd_addon_sdk::Client;
+use hd_addon_sdk::api::{Customer, SuppliedAsset, SuppliedDetails};
+use hd_addon_sdk::catalog::{self, Refusal};
+use hd_addon_sdk::coverage::{Coverage, Placement};
+use uuid::Uuid;
 
 use crate::conflicts::{self, InSharedName};
 use crate::groups::DeviceGroups;
-use crate::meshcentral::{MeshCentral, Session};
+use crate::kinds::{DeviceTraits, Kinds, Os};
+use crate::meshcentral::{Device, MeshCentral, Session};
 use crate::rights::{self, Excess};
+
+/// The add-on's own reference for the asset of a device of a customer, `<node id>@<customer id>`:
+/// a reference names one asset of one customer for good, so a device that moves to another
+/// customer's group becomes another asset.
+pub fn reference(node: &str, customer: Uuid) -> String {
+    format!("{node}@{customer}")
+}
+
+/// The device a reference of [`reference`] is of. A node id holds `@` itself, for the `+` of its
+/// base64, and a customer's id none.
+pub fn node_of(reference: &str) -> &str {
+    reference
+        .rsplit_once('@')
+        .map_or(reference, |(node, _)| node)
+}
 
 /// The add-on's work, between a MeshCentral and the core, round after round.
 #[derive(Debug)]
@@ -17,6 +44,7 @@ pub struct Syncer {
     meshcentral: MeshCentral,
     /// The system's name as external references name it.
     system: String,
+    kinds: Kinds,
 }
 
 /// What a round did.
@@ -26,69 +54,179 @@ pub struct Round {
     pub groups: usize,
     /// Names listed: each group's name once, ignoring case.
     pub names: usize,
+    /// Devices that are assets of a customer, including those linked to an asset the customer
+    /// had.
+    pub devices: usize,
+    pub created: usize,
+    pub updated: usize,
+    /// Devices whose asset waits as a link proposal for the agents.
+    pub proposed: usize,
+    pub retired: usize,
+    pub unlinked: usize,
     /// Devices of groups that share a name, reported as conflicts.
     pub conflicts: usize,
+    /// Device groups customers have that the add-on's account no longer sees, each a conflict,
+    /// under which nothing is retired.
+    pub unseen: usize,
     /// Calls the core refused, each logged with its sentence.
     pub refused: usize,
 }
 
-/// What a round reads from MeshCentral.
+/// What a round reads of MeshCentral's device groups.
 #[derive(Debug)]
 pub struct Read {
     pub groups: DeviceGroups,
-    /// The devices of groups that share a name, by device name.
-    pub found: Vec<InSharedName>,
     /// The rights the session's account has beyond what it needs, already logged as a warning.
     pub excess_rights: Vec<Excess>,
 }
 
+/// A device of a group a customer covers, with its group's name.
+#[derive(Debug)]
+struct Covered {
+    customer: Uuid,
+    device: Device,
+    group: String,
+}
+
+/// What a round reads of the devices.
+#[derive(Debug, Default)]
+struct Devices {
+    /// The devices of the groups an active customer covers, but those that share a name.
+    covered: Vec<Covered>,
+    /// The devices of groups that share a name, by device name, as conflicts.
+    found: Vec<InSharedName>,
+    /// Their ids: their assets, of whichever customer, are left as they are.
+    in_conflict: HashSet<String>,
+}
+
 impl Syncer {
-    pub fn new(core: Client, meshcentral: MeshCentral, system: impl Into<String>) -> Self {
+    pub fn new(
+        core: Client,
+        meshcentral: MeshCentral,
+        system: impl Into<String>,
+        kinds: Kinds,
+    ) -> Self {
         Syncer {
             core,
             meshcentral,
             system: system.into(),
+            kinds,
         }
     }
 
-    /// One round: the name list and the conflicts.
+    /// One round: the name list, the assets of the devices customers cover, and the conflicts.
+    /// Nothing is sent, and so nothing retired, unless both the core and MeshCentral answered
+    /// every read.
     pub async fn run(&self) -> anyhow::Result<Round> {
+        let me = self
+            .core
+            .whoami()
+            .await
+            .context("asking the core who the add-on is")?;
+        let customers = self
+            .core
+            .customers()
+            .await
+            .context("reading the customers from the core")?;
+        let offboarded = self
+            .core
+            .offboarded_references()
+            .await
+            .context("reading the offboarded customers' external references from the core")?;
+
         let mut session = self
             .meshcentral
             .connect()
             .await
             .context("reading MeshCentral's device groups")?;
-        let read = read(&mut session).await;
+        let read = read_all(&mut session, &self.system, &customers, &offboarded).await;
         session.close().await;
-        let Read { groups, found, .. } = read.context("reading MeshCentral's device groups")?;
+        let (groups, coverage, devices) = read.context("reading MeshCentral's device groups")?;
 
+        let list = coverage.name_list();
         let mut round = Round {
             groups: groups.len(),
+            names: list.names.len(),
+            unseen: coverage.unseen().len(),
+            conflicts: devices.found.len(),
             ..Round::default()
         };
-        let list = groups.coverage(&self.system, &[], &[]).name_list();
-        round.names = list.names.len();
+        for unseen in coverage.unseen() {
+            tracing::warn!(group = %unseen.name, customer = %unseen.customer,
+                "a device group the customer has as an external reference is no longer visible \
+                 to the add-on's account, deleted or no longer linked to it: none of the \
+                 customer's assets is retired until the group is visible again or its external \
+                 reference is removed");
+        }
         if let Err(e) = self.core.replace_names(&list).await {
             // The references picked from the latest list the core took still count.
             tracing::error!(error = %e, "the core did not take the name list");
             round.refused += 1;
         }
-        round.conflicts = found.len();
-        if let Err(e) = self
-            .core
-            .replace_conflicts(&conflicts::report(&found))
-            .await
-        {
-            tracing::error!(error = %e, "the core did not take the list of conflicts");
-            round.refused += 1;
+
+        let assets: Vec<SuppliedAsset> = devices
+            .covered
+            .iter()
+            .map(|covered| self.asset(covered))
+            .collect();
+        round.devices = assets.len();
+        let in_conflict = &devices.in_conflict;
+        let catalog = catalog::Round {
+            addon: &me.name,
+            customers: &customers,
+            assets,
+            // The asset of a device of a group that shares its name, of whichever customer.
+            in_conflict: &|reference| in_conflict.contains(node_of(reference)),
+            unseen: coverage.unseen(),
+            terms: &conflicts::TERMS,
+            conflicts: conflicts::report(&devices.found),
+        };
+        let summary = catalog.run(&self.core).await?;
+        log(&summary.refused, &catalog.assets);
+        // The round's counts, flat beside the add-on's own, as its log and tests read them.
+        let catalog::Summary {
+            created,
+            updated,
+            proposed,
+            retired,
+            unlinked,
+            refused,
+        } = summary;
+        Ok(Round {
+            created,
+            updated,
+            proposed,
+            retired,
+            unlinked,
+            refused: round.refused + refused.len(),
+            ..round
+        })
+    }
+
+    /// The asset of a device a customer covers: its name as MeshCentral shows it, and the kind
+    /// the rules give; no site, and no serial number yet.
+    fn asset(&self, covered: &Covered) -> SuppliedAsset {
+        let device = &covered.device;
+        let traits = DeviceTraits {
+            os: Os::of_agent(device.agent_type()),
+            os_description: device.osdesc.clone(),
+            group: covered.group.clone(),
+        };
+        SuppliedAsset {
+            reference: reference(&device.id, covered.customer),
+            customer_id: covered.customer,
+            details: SuppliedDetails {
+                kind: self.kinds.kind_of(&traits).to_owned(),
+                name: device.name.clone(),
+                serial_number: None,
+                site: None,
+            },
         }
-        Ok(round)
     }
 }
 
-/// The device groups the session's account sees, the devices of those that share a name, by
-/// device name, and the account's rights beyond what it needs, which it logs as a warning as soon
-/// as it knows them, whatever the rest of the round does.
+/// The device groups the session's account sees and the account's rights beyond what it needs,
+/// which it logs as a warning as soon as it knows them, whatever the rest of the round does.
 pub async fn read(session: &mut Session) -> anyhow::Result<Read> {
     let listed = session.groups().await?;
     let excess_rights = rights::excess(&session.account, &listed);
@@ -100,13 +238,36 @@ pub async fn read(session: &mut Session) -> anyhow::Result<Read> {
              right of its account"
         );
     }
-    let groups = DeviceGroups::new(listed);
-    let mut found = Vec::new();
+    Ok(Read {
+        groups: DeviceGroups::new(listed),
+        excess_rights,
+    })
+}
+
+/// Everything a round reads of MeshCentral: the device groups, who covers each name by the
+/// external references in `system` of the active `customers` and of the offboarded customers,
+/// `offboarded`, and the devices of the groups that matter: those an active customer covers,
+/// and those that share a name, whoever covers it.
+async fn read_all(
+    session: &mut Session,
+    system: &str,
+    customers: &[Customer],
+    offboarded: &[hd_addon_sdk::api::ExternalReference],
+) -> anyhow::Result<(DeviceGroups, Coverage, Devices)> {
+    let Read { groups, .. } = read(session).await?;
+    let coverage = groups.coverage(system, customers, offboarded);
+    let mut devices = Devices::default();
+    let shared: HashSet<String> = groups
+        .shared_names()
+        .iter()
+        .map(|s| s.groups[0].name.to_lowercase())
+        .collect();
     for shared in groups.shared_names() {
         let others = shared.groups.len() - 1;
         for group in &shared.groups {
             for device in session.devices(&group.id).await? {
-                found.push(InSharedName {
+                devices.in_conflict.insert(device.id.clone());
+                devices.found.push(InSharedName {
                     device: device.name,
                     group: group.name.clone(),
                     others,
@@ -114,10 +275,66 @@ pub async fn read(session: &mut Session) -> anyhow::Result<Read> {
             }
         }
     }
-    found.sort_by(|a, b| (&a.device, &a.group).cmp(&(&b.device, &b.group)));
-    Ok(Read {
-        groups,
-        found,
-        excess_rights,
-    })
+    for group in groups.groups() {
+        if shared.contains(&group.name.to_lowercase()) {
+            continue;
+        }
+        let Placement::Customer(customer) = coverage.place([group.name.as_str()]) else {
+            continue;
+        };
+        for device in session.devices(&group.id).await? {
+            devices.covered.push(Covered {
+                customer,
+                device,
+                group: group.name.clone(),
+            });
+        }
+    }
+    devices
+        .found
+        .sort_by(|a, b| (&a.device, &a.group).cmp(&(&b.device, &b.group)));
+    Ok((groups, coverage, devices))
+}
+
+/// Logs each call of the catalog round that the core refused, with its sentence.
+fn log(refused: &[Refusal], assets: &[SuppliedAsset]) {
+    for refusal in refused {
+        match refusal {
+            Refusal::Supply { reference, error } => {
+                let device = assets
+                    .iter()
+                    .find(|a| &a.reference == reference)
+                    .map_or("", |a| a.details.name.as_str());
+                tracing::warn!(device = %device, reference, error = %error,
+                    "the core did not take the device's asset");
+            }
+            Refusal::Retire { reference, error } => {
+                tracing::warn!(reference, error = %error, "the core did not retire the asset");
+            }
+            Refusal::Unlink { reference, error } => {
+                tracing::warn!(reference, error = %error, "the core did not unlink the add-on");
+            }
+            Refusal::Conflicts { error } => {
+                tracing::error!(error = %error, "the core did not take the list of conflicts");
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_reference_names_the_device_and_the_customer() {
+        let customer = Uuid::from_u128(7);
+        // A node id holds @ and $ for the + and / of its base64.
+        let node = "node//a@b$c@d";
+        let reference = reference(node, customer);
+        assert_eq!(
+            reference,
+            "node//a@b$c@d@00000000-0000-0000-0000-000000000007"
+        );
+        assert_eq!(node_of(&reference), node);
+    }
 }

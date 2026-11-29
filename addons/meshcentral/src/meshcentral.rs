@@ -270,13 +270,38 @@ pub struct Group {
     pub name: String,
 }
 
-/// A device of a group, by id and by the name MeshCentral shows.
+/// A device of a group, by id and by the name MeshCentral shows (`name`, which can be edited, not
+/// `rname`, the device's own computer name), with what decides its asset kind.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Device {
-    /// Such as `node//<base64>`.
+    /// Such as `node//<base64>`, the base64 with `@` for `+` and `$` for `/`.
     #[serde(rename = "_id")]
     pub id: String,
     pub name: String,
+    /// What its agent says of its OS, such as `Debian GNU/Linux 12 (bookworm)`; none for a
+    /// device without an agent, such as a local device.
+    #[serde(default)]
+    pub osdesc: Option<String>,
+    /// Its agent, which a device of Intel AMT only or an IP-KVM port does not have; a local
+    /// device has one with the type of the OS it was added with.
+    #[serde(default)]
+    pub agent: Option<Agent>,
+}
+
+/// A device's MeshAgent, as `nodes` lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Agent {
+    /// Its type (`agent.id`), the architecture number of `agenttypes.js`, such as `4` for
+    /// Windows x86-64 or `6` for Linux x86-64.
+    #[serde(default)]
+    pub id: Option<u64>,
+}
+
+impl Device {
+    /// The type of its agent, when it has one.
+    pub fn agent_type(&self) -> Option<u64> {
+        self.agent.as_ref().and_then(|a| a.id)
+    }
 }
 
 /// An open session on the control channel.

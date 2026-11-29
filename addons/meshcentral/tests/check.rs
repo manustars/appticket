@@ -16,7 +16,8 @@ use uuid::Uuid;
 /// three secrets. Answers what it printed, or its error.
 fn check(dir: &Path, core: &Core, mc: &TestMeshCentral, url: &str) -> Result<String, String> {
     let config = format!(
-        "[core]\nurl = {:?}\n\n[meshcentral]\nurl = {url:?}\nca_file = {:?}\ntimeout_seconds = 10\n",
+        "[core]\nurl = {:?}\n\n[assets]\ndefault_kind = \"Desktop\"\n\n[meshcentral]\n\
+         url = {url:?}\nca_file = {:?}\ntimeout_seconds = 10\n",
         core.url,
         ca_file().to_str().unwrap(),
     );
@@ -56,10 +57,15 @@ async fn check_reports_the_connection_and_the_groups_covered_or_not() {
     let brightfield = core.customer("Brightfield").await;
     let harbor = core.customer("Harbor Lane").await;
     // check writes nothing: the name list comes from a round, before agents can pick from it.
-    hd_meshcentral::sync::Syncer::new(core.addon(), mc.meshcentral(), common::SYSTEM)
-        .run()
-        .await
-        .unwrap();
+    hd_meshcentral::sync::Syncer::new(
+        core.addon(),
+        mc.meshcentral(),
+        common::SYSTEM,
+        common::any_kind(),
+    )
+    .run()
+    .await
+    .unwrap();
     core.reference(brightfield, &mc.name("Brightfield offices"))
         .await;
     // The list spells the shared name as the first of its groups in name order.
