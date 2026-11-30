@@ -119,7 +119,9 @@ openssl rand -hex 32 > secrets/zabbix_webhook_secret
 
 Its settings are the file `zabbix.toml` beside `compose.yaml`, which is not a secret: copy
 [`zabbix.example.toml`](../zabbix.example.toml) to it, set the Zabbix frontend's URL, the help
-desk's address and an asset kind, and make it readable by every user (`chmod 644 zabbix.toml`).
+desk's address and an asset kind on the help desk's list (a new help desk starts with Desktop,
+Laptop, Network device, Printer and Server; [First steps](../../../docs/deploy.md#first-steps)),
+and make it readable by every user (`chmod 644 zabbix.toml`).
 Then add `zabbix` to `COMPOSE_PROFILES` in `.env` and start it.
 
 ## The MeshCentral add-on's secrets and configuration
@@ -142,10 +144,11 @@ printf '%s\n' 'LOGIN-TOKEN-PASSWORD' > secrets/meshcentral_login_token_password
 
 Its settings are the file `meshcentral.toml` beside `compose.yaml`, which is not a secret: copy
 [`meshcentral.example.toml`](../meshcentral.example.toml) to it, set MeshCentral's address as the
-add-on reaches it and as agents' browsers do, and an asset kind, and make it readable by every
-user (`chmod 644 meshcentral.toml`). When MeshCentral's HTTPS certificate is its own, as it is
-unless given another, copy its root certificate (`meshcentral-data/root-cert-public.crt` on its
-server) to `secrets/meshcentral_ca` and name it in `.env`
+add-on reaches it and as agents' browsers do, and an asset kind on the help desk's list, as for
+the Zabbix add-on, and make it readable by every user (`chmod 644 meshcentral.toml`). When
+MeshCentral's HTTPS certificate is its own, as it is unless given another, copy its root
+certificate (`meshcentral-data/root-cert-public.crt` on its server) to `secrets/meshcentral_ca`
+and name it in `.env`
 (`HD_MESHCENTRAL_CA=./secrets/meshcentral_ca`), which gives it to the add-on in
 `HD_MESHCENTRAL_CA_FILE`; `meshcentral.toml` then has no `ca_file`, which the add-on refuses
 beside it.

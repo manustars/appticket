@@ -61,9 +61,6 @@ async fn the_hosts_of_a_mapped_group_and_its_subgroups_become_assets_of_the_cust
     let brightfield = core.customer("Brightfield").await;
     let harbor = core.customer("Harbor Lane").await;
     let old_quay = core.customer("Old Quay").await;
-    for kind in ["Server", "Printer", "Network device"] {
-        core.asset_kind(kind).await;
-    }
     let bf = zabbix.group("Brightfield").await;
     let offices = zabbix.group("Brightfield/Offices").await;
     // Brightfield/Docks does not exist: Crane is nested in Brightfield.
@@ -229,7 +226,6 @@ async fn a_host_two_customers_cover_is_a_conflict_left_as_it_is_and_hosts_that_l
     let mut zabbix = TestZabbix::connect().await;
     let brightfield = core.customer("Brightfield").await;
     let harbor = core.customer("Harbor Lane").await;
-    core.asset_kind("Network device").await;
     let bf = zabbix.group("Brightfield").await;
     let lab = zabbix.group("Brightfield Lab").await;
     let hl = zabbix.group("Harbor Lane").await;
@@ -341,7 +337,6 @@ async fn a_host_matching_an_asset_the_customer_has_is_proposed_as_that_asset() {
     let mut zabbix = TestZabbix::connect().await;
     let brightfield = core.customer("Brightfield").await;
     let laptop = core.asset_kind("Laptop").await;
-    core.asset_kind("Network device").await;
     let by_hand = |name: &str, serial: Option<&str>| json!({"kind_id": laptop, "name": name, "serial_number": serial});
     let assets = format!("/api/customers/{brightfield}/assets");
     let entered = core
@@ -567,7 +562,6 @@ async fn a_group_the_addon_can_no_longer_read_retires_nothing_of_its_customer_un
     let mut zabbix = TestZabbix::connect().await;
     let brightfield = core.customer("Brightfield").await;
     let harbor = core.customer("Harbor Lane").await;
-    core.asset_kind("Network device").await;
     let bf = zabbix.group("Brightfield").await;
     let offices = zabbix.group("Brightfield/Offices").await;
     let hl = zabbix.group("Harbor Lane").await;

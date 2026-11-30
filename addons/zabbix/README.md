@@ -320,7 +320,11 @@ action and a user with the media:
 ## Configuration
 
 A TOML file, named by `HD_ZABBIX_CONFIG` (`zabbix.toml` in the working directory by default);
-[`zabbix.example.toml`](zabbix.example.toml) has every setting:
+[`zabbix.example.toml`](zabbix.example.toml) has every setting. The asset kinds it names,
+`assets.default_kind` and those of `assets.kinds`, are names of the help desk's list, compared
+ignoring case: a new help desk starts with Desktop, Laptop, Network device, Printer and Server,
+and one whose database was already there keeps its list, to which agents add any other kind under
+Administration, Asset kinds. A host of a kind not on the list is refused.
 
 | Setting | Default | Meaning |
 |---|---|---|

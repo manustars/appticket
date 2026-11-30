@@ -104,7 +104,6 @@ async fn a_problem_the_rules_open_makes_one_ticket_and_one_they_ignore_or_of_a_h
  {
     let core = Core::start().await;
     let mut zabbix = TestZabbix::connect().await;
-    core.asset_kind("Server").await;
     let brightfield = core.customer("Brightfield").await;
     let harbor = core.customer("Harbor Lane").await;
     core.service("Hosted mail", brightfield).await;
@@ -270,7 +269,6 @@ async fn a_recovery_adds_a_note_and_resolves_as_the_rule_says_and_an_update_with
 {
     let core = Core::start().await;
     let mut zabbix = TestZabbix::connect().await;
-    core.asset_kind("Server").await;
     let brightfield = core.customer("Brightfield").await;
     let offices = zabbix.group("Brightfield").await;
     core.reference(brightfield, &zabbix.name("Brightfield"))
@@ -479,7 +477,6 @@ async fn a_problem_raised_in_zabbix_opens_one_ticket_through_the_media_type_and_
  {
     let core = Core::start().await;
     let mut zabbix = TestZabbix::connect().await;
-    core.asset_kind("Server").await;
     let brightfield = core.customer("Brightfield").await;
     let group = zabbix.group("Brightfield").await;
     core.reference(brightfield, &zabbix.name("Brightfield"))

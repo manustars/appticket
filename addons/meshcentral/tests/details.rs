@@ -206,7 +206,6 @@ fn open_in_meshcentral(node: &str) -> Vec<(String, String, String)> {
 async fn the_asset_of_a_device_in_a_covered_group_shows_its_live_details_and_link() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let core = Core::start_at(&format!("http://{}", listener.local_addr().unwrap())).await;
-    core.asset_kind("Desktop").await;
     let mut mc = TestMeshCentral::connect().await;
     let offices = mc.group("Brightfield offices", LOCAL_DEVICES).await;
     let nas = mc.local_device(&offices, "nas-01").await;
@@ -312,7 +311,6 @@ impl Cable {
 async fn while_the_connection_to_meshcentral_is_down_the_live_details_are_unavailable() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let core = Core::start_at(&format!("http://{}", listener.local_addr().unwrap())).await;
-    core.asset_kind("Desktop").await;
     let mut mc = TestMeshCentral::connect().await;
     let offices = mc.group("Harbor Lane offices", LOCAL_DEVICES).await;
     let nas = mc.local_device(&offices, "nas-02").await;

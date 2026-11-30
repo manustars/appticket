@@ -125,7 +125,10 @@ round is let in.
 
 The kind of each device's asset is the one of the first rule in `[[assets.kinds]]` whose
 conditions all hold for it, else `assets.default_kind`, which is required. Each kind is the name
-of one in the help desk's list, compared ignoring case. A rule has one condition or more:
+of one in the help desk's list, compared ignoring case: a new help desk starts with Desktop,
+Laptop, Network device, Printer and Server, and one whose database was already there keeps its
+list, to which agents add any other kind under Administration, Asset kinds. A device of a kind
+not on the list is refused. A rule has one condition or more:
 
 | Condition | Holds when |
 |---|---|

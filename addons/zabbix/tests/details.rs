@@ -35,7 +35,6 @@ async fn an_asset_of_a_host_shows_its_availability_problems_interface_and_os() {
     let mut zabbix = TestZabbix::connect().await;
     common::serve(listener, zabbix.details(), &core.event_secret);
     let brightfield = core.customer("Brightfield").await;
-    core.asset_kind("Server").await;
     let group = zabbix.group("Brightfield").await;
     let host = zabbix
         .host(
@@ -214,7 +213,6 @@ async fn a_host_zabbix_cannot_reach_is_not_available_and_a_problem() {
     let mut zabbix = TestZabbix::connect().await;
     common::serve(listener, zabbix.details(), &core.event_secret);
     let harbor = core.customer("Harbor Lane").await;
-    core.asset_kind("Server").await;
     let group = zabbix.group("Harbor Lane").await;
     // Nothing answers at that address: the server's polls fail.
     let host = zabbix
@@ -326,7 +324,6 @@ async fn when_zabbix_does_not_answer_the_details_are_unavailable_in_time() {
         &core.event_secret,
     );
     let old_quay = core.customer("Old Quay").await;
-    core.asset_kind("Server").await;
     let references: Vec<String> = ["10701", "10702", "10703"]
         .iter()
         .map(|host| format!("{host}@{old_quay}"))

@@ -39,7 +39,6 @@ fn seeded(name: &str, customer: Uuid) -> Asset {
 /// customer that covers it once a round has listed it.
 async fn covered() -> (Core, TestMeshCentral, Uuid) {
     let core = Core::start().await;
-    core.asset_kind("Desktop").await;
     let mut mc = TestMeshCentral::connect().await;
     mc.seeded_group().await;
     Syncer::new(core.addon(), mc.meshcentral(), SYSTEM, any_kind())

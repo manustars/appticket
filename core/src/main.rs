@@ -33,6 +33,7 @@ mod live_details;
 mod local_sign_in;
 mod mail;
 mod mail_status;
+mod migrations;
 mod name_lists;
 mod oidc;
 mod outbound;
@@ -117,7 +118,8 @@ enum Command {
         #[command(flatten)]
         identity_provider: Box<oidc::Settings>,
     },
-    /// Apply pending database migrations and exit.
+    /// Apply pending database migrations and exit; a new database gets the asset kinds a help
+    /// desk starts with.
     Migrate,
     /// Manage customers.
     #[command(subcommand)]
@@ -172,10 +174,7 @@ async fn main() -> anyhow::Result<()> {
         .await
         .context("connecting to the database")?;
     postgres_version::check(&db).await?;
-    sqlx::migrate!()
-        .run(&db)
-        .await
-        .context("applying database migrations")?;
+    migrations::apply(&db).await?;
 
     match command {
         Command::Migrate | Command::Openapi => Ok(()),

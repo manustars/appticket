@@ -40,7 +40,8 @@ interval_minutes = 5
 listen = "127.0.0.1:8092"
 
 [assets]
-# The asset kind of a device no rule below matches: one of the help desk's list. Required.
+# The asset kind of a device no rule below matches: one of the help desk's list, which a new help
+# desk starts with: Desktop, Laptop, Network device, Printer, Server. Required.
 default_kind = "Desktop"
 # Values that are no serial number, besides those the add-on always ignores (such as "To be filled
 # by O.E.M.", "Default string" and values of one repeated character, such as zeros): a device
