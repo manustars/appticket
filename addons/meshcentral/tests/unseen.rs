@@ -25,7 +25,6 @@ enum Gone {
 /// removed from MeshCentral.
 async fn a_covered_group_that_is_gone(gone: Gone) {
     let core = Core::start().await;
-    core.asset_kind("Desktop").await;
     let mut mc = TestMeshCentral::connect().await;
     let offices = mc.group("Brightfield offices", LOCAL_DEVICES).await;
     let workshop = mc.group("Brightfield workshop", LOCAL_DEVICES).await;

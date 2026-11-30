@@ -119,7 +119,6 @@ async fn a_problem_raised_in_zabbix_opens_one_ticket_its_recovery_adds_a_note_an
     let base = url.strip_suffix(hd_zabbix::webhook::PATH).unwrap();
     let core = Core::start_at(base).await;
     let mut zabbix = TestZabbix::connect().await;
-    core.asset_kind("Server").await;
     let brightfield = core.customer("Brightfield").await;
     let group = zabbix.group("Brightfield").await;
     core.reference(brightfield, &zabbix.name("Brightfield"))

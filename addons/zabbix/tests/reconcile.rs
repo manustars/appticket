@@ -106,7 +106,6 @@ async fn after_the_add_on_was_down_the_reconciliation_opens_the_missing_tickets_
  {
     let core = Core::start().await;
     let mut zabbix = TestZabbix::connect().await;
-    core.asset_kind("Server").await;
     let brightfield = core.customer("Brightfield").await;
     let group = zabbix.group("Brightfield").await;
     core.reference(brightfield, &zabbix.name("Brightfield"))
@@ -326,7 +325,6 @@ async fn more_tickets_than_the_limit_open_a_safety_ticket_and_the_problems_wait_
  {
     let core = Core::start().await;
     let mut zabbix = TestZabbix::connect().await;
-    core.asset_kind("Server").await;
     core.help_desk("Northwind Help Desk");
     let brightfield = core.customer("Brightfield").await;
     let group = zabbix.group("Brightfield").await;
@@ -489,7 +487,6 @@ async fn without_the_help_desk_s_own_organization_the_problems_are_held_back_all
  {
     let core = Core::start().await;
     let mut zabbix = TestZabbix::connect().await;
-    core.asset_kind("Server").await;
     let brightfield = core.customer("Brightfield").await;
     let group = zabbix.group("Brightfield").await;
     core.reference(brightfield, &zabbix.name("Brightfield"))
@@ -607,7 +604,6 @@ async fn a_recovery_the_webhook_received_is_not_handled_again_after_a_restart_an
  {
     let core = Core::start().await;
     let mut zabbix = TestZabbix::connect().await;
-    core.asset_kind("Server").await;
     let brightfield = core.customer("Brightfield").await;
     let group = zabbix.group("Brightfield").await;
     core.reference(brightfield, &zabbix.name("Brightfield"))

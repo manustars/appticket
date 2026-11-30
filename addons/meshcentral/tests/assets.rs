@@ -29,12 +29,6 @@ fn kinds(mc: &TestMeshCentral) -> Kinds {
     }
 }
 
-async fn with_kinds(core: &Core) {
-    for kind in ["Desktop", "Laptop", "Printer", "Server"] {
-        core.asset_kind(kind).await;
-    }
-}
-
 fn syncer(core: &Core, mc: &TestMeshCentral, meshcentral: MeshCentral) -> Syncer {
     Syncer::new(core.addon(), meshcentral, SYSTEM, kinds(mc))
 }
@@ -44,7 +38,6 @@ fn syncer(core: &Core, mc: &TestMeshCentral, meshcentral: MeshCentral) -> Syncer
 async fn a_device_added_to_a_covered_group_becomes_an_asset_in_one_round_and_removing_it_retires_it()
  {
     let core = Core::start().await;
-    with_kinds(&core).await;
     let mut mc = TestMeshCentral::connect().await;
     let offices = mc.group("Brightfield offices", LOCAL_DEVICES).await;
     let printers = mc.group("Brightfield printers", LOCAL_DEVICES).await;
@@ -105,7 +98,6 @@ async fn a_device_added_to_a_covered_group_becomes_an_asset_in_one_round_and_rem
 #[ignore = "needs the MeshCentral in a container and the test database"]
 async fn a_device_moved_to_another_customer_s_group_becomes_its_asset_and_the_old_one_is_retired() {
     let core = Core::start().await;
-    with_kinds(&core).await;
     let mut mc = TestMeshCentral::connect().await;
     let offices = mc.group("Brightfield offices", LOCAL_DEVICES).await;
     let harbor_lane = mc.group("Harbor Lane", LOCAL_DEVICES).await;
@@ -152,7 +144,6 @@ async fn a_device_moved_to_another_customer_s_group_becomes_its_asset_and_the_ol
 #[ignore = "needs the MeshCentral in a container and the test database"]
 async fn the_asset_of_a_device_whose_group_another_group_shares_the_name_of_is_left_as_it_is() {
     let core = Core::start().await;
-    with_kinds(&core).await;
     let mut mc = TestMeshCentral::connect().await;
     let offices = mc.group("Brightfield offices", LOCAL_DEVICES).await;
     let addon = syncer(&core, &mc, mc.meshcentral());
@@ -197,7 +188,6 @@ async fn the_asset_of_a_device_whose_group_another_group_shares_the_name_of_is_l
 #[ignore = "needs the MeshCentral in a container and the test database"]
 async fn a_failed_read_retires_nothing() {
     let core = Core::start().await;
-    with_kinds(&core).await;
     let mut mc = TestMeshCentral::connect().await;
     let offices = mc.group("Brightfield offices", LOCAL_DEVICES).await;
     let addon = syncer(&core, &mc, mc.meshcentral());

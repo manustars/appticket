@@ -16,7 +16,8 @@ ui_url = "https://helpdesk.example.com"
 url = "https://zabbix.example.com"
 
 [assets]
-# The asset kind of a host, from the help desk's list.
+# The asset kind of a host, from the help desk's list, which a new help desk starts with: Desktop,
+# Laptop, Network device, Printer and Server.
 default_kind = "Server"
 
 [addon]

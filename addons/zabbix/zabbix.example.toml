@@ -27,7 +27,8 @@ timeout_seconds = 30
 interval_minutes = 5
 
 [assets]
-# The asset kind of a host no mapping below matches: one of the help desk's list.
+# The asset kind of a host no mapping below matches: one of the help desk's list, which a new help
+# desk starts with: Desktop, Laptop, Network device, Printer, Server.
 default_kind = "Server"
 
 # The first mapping that matches a host decides its kind: by a template it is linked to (its

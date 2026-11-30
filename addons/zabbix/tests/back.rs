@@ -90,7 +90,6 @@ async fn an_agent_resolving_or_closing_the_ticket_acknowledges_the_problem_and_c
     let (listener, url, _) = common::webhook_listener().await;
     let core = Core::start_at(&base(&url)).await;
     let mut zabbix = TestZabbix::connect().await;
-    core.asset_kind("Server").await;
     let brightfield = core.customer("Brightfield").await;
     let group = zabbix.group("Brightfield").await;
     core.reference(brightfield, &zabbix.name("Brightfield"))
@@ -470,7 +469,6 @@ async fn the_event_menu_opens_the_ticket_and_the_add_on_s_own_acknowledgement_an
     let (listener, url, reached) = common::webhook_listener().await;
     let core = Core::start_at(&base(&url)).await;
     let mut zabbix = TestZabbix::connect().await;
-    core.asset_kind("Server").await;
     let brightfield = core.customer("Brightfield").await;
     let group = zabbix.group("Brightfield").await;
     core.reference(brightfield, &zabbix.name("Brightfield"))

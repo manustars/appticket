@@ -377,13 +377,17 @@ impl Core {
             .await
     }
 
-    /// Adds an asset kind to the help desk's list; answers its id.
+    /// The id of the asset kind called `name`, from the list a help desk installed new starts
+    /// with.
     pub async fn asset_kind(&self, name: &str) -> Uuid {
-        self.create(
-            "/api/asset-kinds",
-            json!({"name": name, "moves_with_holder": false}),
-        )
-        .await
+        let kinds = self.get("/api/asset-kinds").await;
+        let kind = kinds
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|k| k["name"] == name)
+            .unwrap_or_else(|| panic!("no asset kind called {name} in {kinds}"));
+        kind["id"].as_str().unwrap().parse().unwrap()
     }
 
     /// The customer's assets, retired ones included, by name, as agents see them.

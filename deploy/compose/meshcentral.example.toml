@@ -21,7 +21,8 @@ public_url = "https://meshcentral.example.com/"
 # gives the add-on.
 
 [assets]
-# The asset kind of a device, from the help desk's list.
+# The asset kind of a device, from the help desk's list, which a new help desk starts with: Desktop,
+# Laptop, Network device, Printer and Server.
 default_kind = "Desktop"
 
 [addon]
