@@ -1,11 +1,13 @@
 # MeshCentral add-on
 
 The MeshCentral add-on connects the help desk to a [MeshCentral](https://meshcentral.com) server.
-It reads MeshCentral's device groups and sends them to the core as the **name list** of its
-system, so that agents who manage customers pick a customer's external references from MeshCentral's
-groups rather than typing them, and it supplies the devices of the groups customers have to the
-catalog as their **assets**, whose **live details** it serves to agents with links to reach each
-device remotely. It reads MeshCentral through its control channel (`control.ashx`), signed in
+It reads MeshCentral's device groups and sends them to the core as the
+[**name list**](../../GLOSSARY.md#organizations-and-people) of its system, so that agents who
+manage customers pick a customer's
+[external references](../../GLOSSARY.md#organizations-and-people) from MeshCentral's groups
+rather than typing them, and it supplies the devices of the groups customers have to the catalog
+as their **assets**, whose **live details** it serves to agents with links to reach each device
+remotely. It reads MeshCentral through its control channel (`control.ashx`), signed in
 with a login token of an account of its own, and never with the server login key. What
 MeshCentral offers and how it behaves is in
 [docs/research/meshcentral.md](../../docs/research/meshcentral.md).
@@ -38,7 +40,8 @@ it fails* below), the add-on runs a round:
 5. it **retires** the asset of a device that is gone from the groups of its customer: removed
    from MeshCentral, or moved to a group of another customer or of none. Retiring an asset takes
    its holder away;
-6. it reports as **conflicts**, in the add-on's state:
+6. it reports as [**conflicts**](../../GLOSSARY.md#organizations-and-people), in the add-on's
+   state:
    - a device group a customer has as an external reference that its account no longer sees,
      deleted or no longer linked to the account, which MeshCentral does not tell apart. While it
      is, none of that customer's assets is retired, though those the add-on sees are still
@@ -123,12 +126,13 @@ round is let in.
 
 ## Asset kinds
 
-The kind of each device's asset is the one of the first rule in `[[assets.kinds]]` whose
-conditions all hold for it, else `assets.default_kind`, which is required. Each kind is the name
-of one in the help desk's list, compared ignoring case: a new help desk starts with Desktop,
-Laptop, Network device, Printer and Server, and one whose database was already there keeps its
-list, to which agents add any other kind under Administration, Asset kinds. A device of a kind
-not on the list is refused. A rule has one condition or more:
+The kind of each device's asset, its [asset kind](../../GLOSSARY.md#what-tickets-refer-to), is
+the one of the first rule in `[[assets.kinds]]` whose conditions all hold for it, else
+`assets.default_kind`, which is required. Each kind is the name of one in the help desk's list,
+compared ignoring case: a new help desk starts with Desktop, Laptop, Network device, Printer and
+Server, and one whose database was already there keeps its list, to which agents add any other
+kind under Administration, Asset kinds. A device of a kind not on the list is refused. A rule has
+one condition or more:
 
 | Condition | Holds when |
 |---|---|
