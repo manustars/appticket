@@ -527,6 +527,104 @@ refused_before_its_files() {
     "container for $service, the core running as it was: $refusal"
 }
 
+# The image that the container of the service SERVICE runs.
+image_of() {
+  hd_compose ps --format '{{.Image}}' "$1" | tr -d '\r'
+}
+
+# Expects the service SERVICE to be running.
+expect_running() {
+  [ -n "$(hd_compose ps -q "$1")" ] || fail "$1 is not running: $(hd_compose ps -a)"
+}
+
+# Registers the add-on NAME (assistant, zabbix or meshcentral) on the running core, as
+# secrets/README.md does, and writes its files: the token and event secret that registering it
+# printed, its other secrets, its settings in .env and its configuration beside compose.yaml,
+# made from the install's own example, with a Zabbix or a MeshCentral that does not exist. Its
+# profile is left to the caller.
+register_addon() {
+  local name=$1 token event_secret
+  case $name in
+    assistant)
+      set -- --url http://assistant:8090 --event message.received --event ticket.opened \
+        --scope directory:read --scope tickets:read --scope proposals:write
+      ;;
+    zabbix)
+      set -- --url http://zabbix:8091 \
+        --scope directory:read --scope catalog:write --scope names:write --scope conflicts:write \
+        --scope tickets:read --scope tickets:write --event ticket.state_changed
+      ;;
+    meshcentral)
+      set -- --url http://meshcentral:8092 \
+        --scope directory:read --scope catalog:write --scope names:write --scope conflicts:write
+      ;;
+    *) fail "the test does not know the add-on $name" ;;
+  esac
+  hd_compose exec -T core hd addon add "$name" "$@" > "$work/addon.txt" \
+    || fail "hd addon add $name failed: $(cat "$work/addon.txt")"
+  token=$(sed -n 's/^token: //p' "$work/addon.txt")
+  event_secret=$(sed -n 's/^event secret: //p' "$work/addon.txt")
+  [ -n "$token" ] && [ -n "$event_secret" ] \
+    || fail "hd addon add $name printed no token and event secret: $(cat "$work/addon.txt")"
+  secret "${name}_token" "$token"
+  secret "${name}_event_secret" "$event_secret"
+  case $name in
+    assistant)
+      # A model service on the Assistant's own machine, which takes a key when one is given: the
+      # test sends it nothing.
+      secret assistant_api_key "$(password)"
+      name_secret HD_ASSISTANT_API_KEY
+      setting HD_ASSISTANT_MODEL_PROVIDER ollama
+      setting HD_ASSISTANT_MODEL test-model
+      ;;
+    zabbix)
+      secret zabbix_api_token "$(password)"
+      secret zabbix_webhook_secret "$(password)"
+      zabbix_settings
+      ;;
+    meshcentral)
+      # A login token as MeshCentral prints one, made up.
+      secret meshcentral_login_token_user "~t:$(password)"
+      secret meshcentral_login_token_password "$(password)"
+      # The add-on stops at startup on a CA file that holds no certificate: it starts only with
+      # this one in the file .env names, which compose.yaml gives it in HD_MESHCENTRAL_CA_FILE.
+      authority meshcentral-root "The test MeshCentral's root"
+      secret meshcentral_ca "$(cat "$tls/meshcentral-root.pem")"
+      meshcentral_settings
+      setting HD_MESHCENTRAL_CA ./secrets/meshcentral_ca
+      ;;
+  esac
+}
+
+# Expects the add-on NAME, started after register_addon, to run the image of the version
+# IMAGE_VERSION, and its log to say that the core took its token and that it runs.
+expect_addon_running() {
+  local name=$1 image_version=$2
+  case $name in
+    assistant)
+      expect_log assistant "connected to the core"
+      ;;
+    zabbix)
+      # Its round asks the core who it is before it asks Zabbix: Zabbix's address in the round's
+      # error says the core took its token.
+      expect_log zabbix "calling hostgroup.get on http://zabbix.invalid/api_jsonrpc.php"
+      expect_log zabbix "answering the core's reads of live details"
+      expect_log zabbix "receiving Zabbix's alerts through its webhook"
+      ;;
+    meshcentral)
+      # Its round asks the core who it is, and reads the customers, before it asks MeshCentral:
+      # MeshCentral's address in the round's error says the core took its token. The session
+      # that keeps the devices' live state connects without the core, and its error says
+      # otherwise.
+      expect_log meshcentral "reading MeshCentral's device groups: connecting to MeshCentral at wss://meshcentral.invalid/control.ashx"
+      expect_log meshcentral "answering the core's reads of their live details"
+      ;;
+  esac
+  expect_running "$name"
+  [ "$(image_of "$name")" = "ghcr.io/manustars/hd-$name:$image_version" ] \
+    || fail "$name runs $(image_of "$name"), not hd-$name:$image_version"
+}
+
 # ---------------------------------------------------------------------------------------------
 step "Tools"
 "${compose_command[@]}" version
@@ -757,60 +855,28 @@ refused_before_its_files assistant '/secrets/assistant_(token|event_secret)' "$c
 
 # Once the core answers, so that the Assistant's first question to it is answered: the
 # Assistant asks again only minutes later.
-hd_compose exec -T core hd addon add assistant --url http://assistant:8090 \
-  --event message.received --event ticket.opened \
-  --scope directory:read --scope tickets:read --scope proposals:write > "$work/addon.txt"
-token=$(sed -n 's/^token: //p' "$work/addon.txt")
-event_secret=$(sed -n 's/^event secret: //p' "$work/addon.txt")
-[ -n "$token" ] && [ -n "$event_secret" ] \
-  || fail "hd addon add printed no token and event secret: $(cat "$work/addon.txt")"
+register_addon assistant
 ok "the Assistant is registered on the core"
-secret assistant_token "$token"
-secret assistant_event_secret "$event_secret"
-# A model service on the Assistant's own machine, which takes a key when one is given: the test
-# sends it nothing.
-api_key=$(password)
-secret assistant_api_key "$api_key"
 setting COMPOSE_PROFILES db,greenmail,assistant
-setting HD_ASSISTANT_MODEL_PROVIDER ollama
-setting HD_ASSISTANT_MODEL test-model
-name_secret HD_ASSISTANT_API_KEY
 hd_compose up -d
 [ "$(hd_compose ps -q core)" = "$core_before" ] \
   || fail "adding the Assistant's settings recreated the core"
-expect_log assistant "connected to the core"
+expect_addon_running assistant "$version"
 ok "the Assistant reached the core with its token, and the core kept running"
 
 refused_before_its_files zabbix '/(secrets/zabbix_[a-z_]+|zabbix\.toml)' "$core_before"
 
-# The Zabbix add-on, as secrets/README.md registers it and writes its secrets, with its
-# zabbix.toml made from zabbix.example.toml and a Zabbix that does not exist: it starts all the
-# same, and tries again at each round.
-hd_compose exec -T core hd addon add zabbix --url http://zabbix:8091 \
-  --scope directory:read --scope catalog:write --scope names:write --scope conflicts:write \
-  --scope tickets:read --scope tickets:write --event ticket.state_changed > "$work/addon.txt"
-zabbix_token=$(sed -n 's/^token: //p' "$work/addon.txt")
-zabbix_event_secret=$(sed -n 's/^event secret: //p' "$work/addon.txt")
-[ -n "$zabbix_token" ] && [ -n "$zabbix_event_secret" ] \
-  || fail "hd addon add zabbix printed no token and event secret: $(cat "$work/addon.txt")"
+# The Zabbix add-on, with a Zabbix that does not exist: it starts all the same, and tries again
+# at each round.
+register_addon zabbix
 ok "the Zabbix add-on is registered on the core"
-zabbix_api_token=$(password)
-webhook_secret=$(password)
-secret zabbix_token "$zabbix_token"
-secret zabbix_event_secret "$zabbix_event_secret"
-secret zabbix_api_token "$zabbix_api_token"
-secret zabbix_webhook_secret "$webhook_secret"
-zabbix_settings
 setting COMPOSE_PROFILES db,greenmail,assistant,zabbix
 hd_compose up -d
 [ "$(hd_compose ps -q core)" = "$core_before" ] \
   || fail "adding the Zabbix add-on recreated the core"
-# Its round asks the core who it is before it asks Zabbix: Zabbix's address in the round's error
-# says the core took its token.
-expect_log zabbix "calling hostgroup.get on http://zabbix.invalid/api_jsonrpc.php"
-expect_log zabbix "answering the core's reads of live details"
-expect_log zabbix "receiving Zabbix's alerts through its webhook"
+expect_addon_running zabbix "$version"
 ok "the Zabbix add-on reached the core with its token, and runs without Zabbix"
+webhook_secret=$(cat "$secrets/zabbix_webhook_secret")
 webhook "http://127.0.0.1:$zabbix_port/webhook" curl -sS
 [ "$answer" = "401 the webhook's secret is wrong" ] \
   || fail "the webhook without its secret answered '$answer'"
@@ -823,39 +889,15 @@ ok "the Zabbix add-on's webhook answers on the port published on the host: witho
 refused_before_its_files meshcentral '/(secrets/meshcentral_[a-z_]+|meshcentral\.toml)' \
   "$core_before"
 
-# The MeshCentral add-on, as secrets/README.md registers it and writes its secrets, with its
-# meshcentral.toml made from meshcentral.example.toml, MeshCentral's root certificate in the file
-# .env names, and a MeshCentral that does not exist: it starts all the same, and tries again.
-hd_compose exec -T core hd addon add meshcentral --url http://meshcentral:8092 \
-  --scope directory:read --scope catalog:write --scope names:write \
-  --scope conflicts:write > "$work/addon.txt"
-meshcentral_token=$(sed -n 's/^token: //p' "$work/addon.txt")
-meshcentral_event_secret=$(sed -n 's/^event secret: //p' "$work/addon.txt")
-[ -n "$meshcentral_token" ] && [ -n "$meshcentral_event_secret" ] \
-  || fail "hd addon add meshcentral printed no token and event secret: $(cat "$work/addon.txt")"
+# The MeshCentral add-on, with MeshCentral's root certificate in the file .env names, and a
+# MeshCentral that does not exist: it starts all the same, and tries again.
+register_addon meshcentral
 ok "the MeshCentral add-on is registered on the core"
-# A login token as MeshCentral prints one, made up.
-login_token_user="~t:$(password)"
-login_token_password=$(password)
-secret meshcentral_token "$meshcentral_token"
-secret meshcentral_event_secret "$meshcentral_event_secret"
-secret meshcentral_login_token_user "$login_token_user"
-secret meshcentral_login_token_password "$login_token_password"
-# The add-on stops at startup on a CA file that holds no certificate: it starts only with this
-# one in the file .env names, which compose.yaml gives it in HD_MESHCENTRAL_CA_FILE.
-authority meshcentral-root "The test MeshCentral's root"
-secret meshcentral_ca "$(cat "$tls/meshcentral-root.pem")"
-meshcentral_settings
-setting HD_MESHCENTRAL_CA ./secrets/meshcentral_ca
 setting COMPOSE_PROFILES db,greenmail,assistant,zabbix,meshcentral
 hd_compose up -d
 [ "$(hd_compose ps -q core)" = "$core_before" ] \
   || fail "adding the MeshCentral add-on recreated the core"
-# Its round asks the core who it is, and reads the customers, before it asks MeshCentral:
-# MeshCentral's address in the round's error says the core took its token. The session that
-# keeps the devices' live state connects without the core, and its error says otherwise.
-expect_log meshcentral "reading MeshCentral's device groups: connecting to MeshCentral at wss://meshcentral.invalid/control.ashx"
-expect_log meshcentral "answering the core's reads of their live details"
+expect_addon_running meshcentral "$version"
 ok "the MeshCentral add-on reached the core with its token, trusts the CA file .env names," \
   "and runs without MeshCentral"
 # From the core's own network, at the URL the add-on is registered with: a read the core did not
@@ -868,9 +910,13 @@ grep -qF '401 Unauthorized' "$work/wget.txt" \
 expect_log meshcentral "refused a read of live details"
 ok "the core's network reaches the MeshCentral add-on at http://meshcentral:8092, which refuses" \
   "a read the core did not sign"
-no_secret_shown "$db_password" "$imap_url" "$smtp_url" "$token" "$event_secret" "$api_key" \
-  "$zabbix_token" "$zabbix_event_secret" "$zabbix_api_token" "$webhook_secret" \
-  "$meshcentral_token" "$meshcentral_event_secret" "$login_token_user" "$login_token_password"
+addon_secrets=()
+for name in assistant_token assistant_event_secret assistant_api_key zabbix_token \
+  zabbix_event_secret zabbix_api_token zabbix_webhook_secret meshcentral_token \
+  meshcentral_event_secret meshcentral_login_token_user meshcentral_login_token_password; do
+  addon_secrets+=("$(cat "$secrets/$name")")
+done
+no_secret_shown "$db_password" "$imap_url" "$smtp_url" "${addon_secrets[@]}"
 hd_compose down -v
 ok "stopped, with its volume removed"
 
@@ -968,11 +1014,6 @@ dump_holds() {
     || fail "pg_restore cannot list $name: $(cat "$work/list.txt")"
   grep -qF -- "$text" "$work/list.txt" \
     || fail "$name does not hold '$text': $(cat "$work/list.txt")"
-}
-
-# Expects the service SERVICE to be running.
-expect_running() {
-  [ -n "$(hd_compose ps -q "$1")" ] || fail "$1 is not running: $(hd_compose ps -a)"
 }
 
 # Expects the service SERVICE to have no container at all, even one that has ended, as the
@@ -1712,102 +1753,35 @@ ok "Caddy would serve helpdesk.example.com on 443 with a certificate from Let's 
 hd_compose down -v
 
 # ---------------------------------------------------------------------------------------------
-# What step 13 needs: the releases' archives, the add-ons as step 3 adds them, and the upgrade's
-# commands as docs/compose.md gives them.
+# What step 13 needs: the releases' archives, the directory the test's install is in, and the
+# upgrade's commands as docs/compose.md gives them.
 
-# Copies the archive of the version OF and its checksum into the directory DIRECTORY, from the
-# directory SOURCE when it is not empty, else from GitHub's release of OF, and checks them. A
+# Copies the archive of the release RELEASE and its checksum into the directory DIRECTORY, from
+# the directory SOURCE when it is not empty, else from GitHub's release, and checks them. A
 # download is tried again on any error: GitHub's storage of release files answers some with a
 # status of its own, such as 618, which curl does not otherwise try again.
-archive_of() {
-  local of=$1 directory=$2 source=$3 file
+fetch_archive() {
+  local release=$1 directory=$2 source=$3 file
   mkdir -p "$directory"
-  for file in "hd-compose-$of.tar.gz" "hd-compose-$of.tar.gz.sha256"; do
+  for file in "hd-compose-$release.tar.gz" "hd-compose-$release.tar.gz.sha256"; do
     if [ -n "$source" ]; then
       cp "$source/$file" "$directory/" || fail "$source holds no $file"
     else
       curl -fsSL --retry 3 --retry-all-errors -o "$directory/$file" \
-        "$repository/releases/download/v$of/$file" || fail "the release $of has no $file"
+        "$repository/releases/download/v$release/$file" \
+        || fail "the release $release has no $file"
     fi
   done
-  (cd "$directory" && sha256sum -c "hd-compose-$of.tar.gz.sha256" > /dev/null) \
-    || fail "the archive of $of does not match its checksum"
+  (cd "$directory" && sha256sum -c "hd-compose-$release.tar.gz.sha256" > /dev/null) \
+    || fail "the archive of $release does not match its checksum"
 }
 
-# The image that the container of the service SERVICE runs.
-image_of() {
-  hd_compose ps --format '{{.Image}}' "$1" | tr -d '\r'
-}
-
-# Registers the add-on NAME on the core with the arguments given after it, and writes the token
-# and event secret it printed to secrets/NAME_token and secrets/NAME_event_secret.
-register() {
-  local name=$1 token event_secret
-  shift
-  hd_compose exec -T core hd addon add "$name" "$@" > "$work/addon.txt" \
-    || fail "hd addon add $name failed: $(cat "$work/addon.txt")"
-  token=$(sed -n 's/^token: //p' "$work/addon.txt")
-  event_secret=$(sed -n 's/^event secret: //p' "$work/addon.txt")
-  [ -n "$token" ] && [ -n "$event_secret" ] \
-    || fail "hd addon add $name printed no token and event secret: $(cat "$work/addon.txt")"
-  secret "${name}_token" "$token"
-  secret "${name}_event_secret" "$event_secret"
-}
-
-# Registers the add-on NAME on the running core and writes its files, as step 3 does: its
-# secrets, its settings in .env and its configuration beside compose.yaml, made from the
-# install's own example.
-addon_files() {
-  case $1 in
-    assistant)
-      register assistant --url http://assistant:8090 \
-        --event message.received --event ticket.opened \
-        --scope directory:read --scope tickets:read --scope proposals:write
-      setting HD_ASSISTANT_MODEL_PROVIDER ollama
-      setting HD_ASSISTANT_MODEL test-model
-      ;;
-    zabbix)
-      register zabbix --url http://zabbix:8091 \
-        --scope directory:read --scope catalog:write --scope names:write --scope conflicts:write \
-        --scope tickets:read --scope tickets:write --event ticket.state_changed
-      secret zabbix_api_token "$(password)"
-      secret zabbix_webhook_secret "$(password)"
-      zabbix_settings
-      ;;
-    meshcentral)
-      register meshcentral --url http://meshcentral:8092 \
-        --scope directory:read --scope catalog:write --scope names:write --scope conflicts:write
-      secret meshcentral_login_token_user "~t:$(password)"
-      secret meshcentral_login_token_password "$(password)"
-      authority meshcentral-root "The test MeshCentral's root"
-      secret meshcentral_ca "$(cat "$tls/meshcentral-root.pem")"
-      meshcentral_settings
-      setting HD_MESHCENTRAL_CA ./secrets/meshcentral_ca
-      ;;
-    *) fail "the test does not know the add-on $1" ;;
-  esac
-}
-
-# Expects the add-on NAME to run the image of the version OF, and its log to say what step 3
-# reads in it: that the core took its token, its configuration read, and that it runs.
-addon_runs() {
-  local name=$1 of=$2
-  case $name in
-    assistant)
-      expect_log assistant "connected to the core"
-      ;;
-    zabbix)
-      expect_log zabbix "calling hostgroup.get on http://zabbix.invalid/api_jsonrpc.php"
-      expect_log zabbix "receiving Zabbix's alerts through its webhook"
-      ;;
-    meshcentral)
-      expect_log meshcentral "reading MeshCentral's device groups: connecting to MeshCentral at wss://meshcentral.invalid/control.ashx"
-      expect_log meshcentral "answering the core's reads of their live details"
-      ;;
-  esac
-  expect_running "$name"
-  [ "$(image_of "$name")" = "ghcr.io/manustars/hd-$name:$of" ] \
-    || fail "$name runs $(image_of "$name"), not hd-$name:$of"
+# Makes the install in DIRECTORY, with its .env and secrets/, the one that hd_compose, setting
+# and secret act on.
+use_install() {
+  install=$1
+  secrets="$install/secrets"
+  env_file="$install/.env"
 }
 
 guide="$root/docs/compose.md"
@@ -1913,12 +1887,11 @@ done
 # The previous release, installed as its archive ships it, in the directory that the guide's
 # upgrade runs in, with a project name of the test's own in .env, which the copy carries.
 upgrade="$work/upgrade"
-archive_of "$old_version" "$work/previous" "$old_release_dir"
+fetch_archive "$old_version" "$work/previous" "$old_release_dir"
 mkdir "$upgrade"
 (cd "$upgrade" && tar -xzf "../previous/hd-compose-$old_version.tar.gz")
-install="$upgrade/hd-compose-$old_version"
-secrets="$install/secrets"
-env_file="$install/.env"
+# From here on, the test's settings and secrets are those of the old version's directory.
+use_install "$upgrade/hd-compose-$old_version"
 [ -f "$install/compose.yaml" ] \
   || fail "the archive of $old_version does not unpack into hd-compose-$old_version/"
 cp "$install/.env.example" "$env_file"
@@ -1927,10 +1900,10 @@ setting HD_PUBLIC_URL "http://127.0.0.1:$port"
 setting HD_HTTP_PORT "$port"
 setting HD_SUBNET "$subnet"
 chmod 700 "$secrets"
-named=$(cd "$install" && "${compose_command[@]}" config 2> /dev/null | sed -n 's/^name: //p' \
-  | tr -d '\r')
-[ "$named" = "$project" ] \
-  || fail "Compose names the project of $old_version's directory '$named', not $project"
+project_in_directory=$(cd "$install" && "${compose_command[@]}" config 2> /dev/null \
+  | sed -n 's/^name: //p' | tr -d '\r')
+[ "$project_in_directory" = "$project" ] || fail "Compose names the project of $old_version's" \
+  "directory '$project_in_directory', not $project"
 db_password_command "secrets/db_password written"
 hd_compose up -d
 health
@@ -1942,13 +1915,13 @@ old_addons=$(sed -nE 's/^    profiles: \[(assistant|zabbix|meshcentral)\]$/\1/p'
 [ -n "$old_addons" ] || fail "the compose.yaml of $old_version has no add-on's profile"
 profiles=db
 for addon in $old_addons; do
-  addon_files "$addon"
+  register_addon "$addon"
   profiles="$profiles,$addon"
 done
 setting COMPOSE_PROFILES "$profiles"
 hd_compose up -d
 for addon in $old_addons; do
-  addon_runs "$addon" "$old_version"
+  expect_addon_running "$addon" "$old_version"
 done
 ok "$old_version runs in hd-compose-$old_version/ with its add-ons ($old_addons), each" \
   "registered on its core and given its files"
@@ -1968,30 +1941,29 @@ if ! (cd "$upgrade" && bash "$work/upgrade.sh" < /dev/null 2>&1) | tee "$work/up
   fail "the upgrade of docs/compose.md from $old_version to $version failed"
 fi
 old_install=$install
-install="$upgrade/hd-compose-$version"
-secrets="$install/secrets"
-env_file="$install/.env"
+# From here on, they are those of the new version's directory, which the upgrade made.
+use_install "$upgrade/hd-compose-$version"
 cmp -s "$old_install/.env" "$env_file" || fail "the upgrade did not carry .env over unchanged"
 # The secrets, beside the README and .gitignore of the new version's archive.
 diff -r -x README.md -x .gitignore "$old_install/secrets" "$secrets" > "$work/secrets-diff.txt" \
   || fail "the upgrade did not carry secrets/ over unchanged: $(cat "$work/secrets-diff.txt")"
-carried=""
+configs_carried=""
 for config in $configs; do
   if [ -f "$old_install/$config" ]; then
     cmp -s "$old_install/$config" "$install/$config" \
       || fail "the upgrade did not carry $config over unchanged"
-    carried="${carried:+$carried }$config"
+    configs_carried="${configs_carried:+$configs_carried }$config"
   fi
 done
 dump_copy=$(cd "$old_install" && find . -maxdepth 1 -name 'hd-*.dump' -size +0 | sed 's|^\./||')
 [ -n "$dump_copy" ] || fail "the upgrade copied no dump into hd-compose-$old_version/"
-ok "hd-compose-$version/ has the .env, the secrets and the configurations ($carried) of" \
+ok "hd-compose-$version/ has the .env, the secrets and the configurations ($configs_carried) of" \
   "$old_version, which keeps $dump_copy"
 health
 [ "$(image_of core)" = "ghcr.io/manustars/hd-core:$version" ] \
   || fail "the core runs $(image_of core), not hd-core:$version"
 for addon in $old_addons; do
-  addon_runs "$addon" "$version"
+  expect_addon_running "$addon" "$version"
 done
 ok "$version runs in hd-compose-$version/ with the add-ons of $old_version ($old_addons), each" \
   "reaching the core with the token it was registered with"

@@ -254,8 +254,12 @@ the new one, `1.2.4`:
    `compose.yaml`, copied when the old version has them: without its file, an add-on whose
    profile `.env` names makes `up` fail at step 4. `secrets/` holds the certificate and key of
    `files` and the authorities' certificates as well; a file that `.env` names elsewhere in the
-   old directory is to be copied too. `diff` shows the settings that came or changed, to set in
-   `.env` if need be, beside the addresses of the repository's pages, which name the version.
+   old directory is to be copied too, and so is a `compose.override.yaml`, which Compose reads
+   beside `compose.yaml`. A file of the archive changed in the old directory, such as the
+   `Caddyfile`, is replaced by the new version's: once the archive is unpacked, `diff` the two
+   and make the change again in the new one. The `diff` of `.env.example` above shows the
+   settings that came or changed, to set in `.env` if need be, beside the addresses of the
+   repository's pages, which name the version.
 
 2. Download the new version's images, while the old version still runs:
 
