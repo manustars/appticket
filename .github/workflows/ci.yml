@@ -291,6 +291,62 @@ jobs:
       - name: Upgrade from the released chart, and the guard's refusals
         run: bash scripts/test-upgrade-guard.sh hd-core:ci
 
+  # The four images for arm64, as release.yml publishes them beside the amd64 ones:
+  # deploy/Dockerfile cross-compiles the binaries on the runner, and QEMU runs the images' last
+  # steps. Each image holds binaries for arm64, which run in it, emulated
+  # (scripts/test-image-arch.sh).
+  arm64-images:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-qemu-action@v4
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: deploy/Dockerfile
+          target: core
+          platforms: linux/arm64
+          push: false
+          load: true
+          tags: hd-core:arm64
+          cache-from: type=gha,scope=hd-arm64
+          cache-to: type=gha,scope=hd-arm64,mode=max
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: deploy/Dockerfile
+          target: assistant
+          platforms: linux/arm64
+          push: false
+          load: true
+          tags: hd-assistant:arm64
+          cache-from: type=gha,scope=hd-arm64
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: deploy/Dockerfile
+          target: zabbix
+          platforms: linux/arm64
+          push: false
+          load: true
+          tags: hd-zabbix:arm64
+          cache-from: type=gha,scope=hd-arm64
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: deploy/Dockerfile
+          target: meshcentral
+          platforms: linux/arm64
+          push: false
+          load: true
+          tags: hd-meshcentral:arm64
+          cache-from: type=gha,scope=hd-arm64
+      - name: The arm64 images hold arm64 binaries, which run
+        run: bash scripts/test-image-arch.sh arm64
+
   # The Compose install as a release ships it: the release archive that release.yml attaches to
   # a GitHub release, built by the same script (scripts/package-compose.sh) under a test
   # version, which that script's own test checks first, and unpacked into a directory outside

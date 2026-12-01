@@ -14,8 +14,8 @@ The help desk ships as four container images, a Helm chart and an archive for Co
 The images are published by `.github/workflows/release.yml` when a version tag (`v1.2.3`) is
 pushed: tagged with the version and, for a final version, `latest`. They are built from
 `deploy/Dockerfile` (`--target core`, `--target assistant`, `--target zabbix`,
-`--target meshcentral`), run as the non-root user 10001 and
-stop cleanly on SIGTERM. The same workflow then publishes the chart with the tag's version
+`--target meshcentral`), each for amd64 and arm64 under the same tag (those of 0.6.0 and earlier
+for amd64 only), run as the non-root user 10001 and stop cleanly on SIGTERM. The same workflow then publishes the chart with the tag's version
 (`1.2.3`, or `1.2.3-rc.1` for a pre-release), and last creates the tag's GitHub release, a
 pre-release for a pre-release version, with the Compose archive attached. It publishes nothing
 when the tag disagrees with the version in `deploy/chart/Chart.yaml`, or when the archive cannot
