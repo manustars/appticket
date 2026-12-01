@@ -109,11 +109,11 @@
 #      Compose directory with its .env copied from .env.example: the guide's settings, put on
 #      their lines of .env.example or added, open http://localhost:8080, where compose.yaml and
 #      .env.example publish the core, with the profiles db and greenmail; the guide's commands,
-#      run as they are but for the test's port, network and test mail server's ports, start the
-#      core and add the first agent, who signs in at http://localhost over plain HTTP, the
-#      Secure session cookie kept and sent back by curl's cookie jar; the guide's message, sent
-#      to the test mail server's port, is in the inbox; and the guide's removal leaves no
-#      container and no volume.
+#      run as they are but for the test's port, network and test mail server's ports, and with
+#      the umask 077, start the core and add the first agent, who signs in at http://localhost
+#      over plain HTTP, the Secure session cookie kept and sent back by curl's cookie jar; the
+#      guide's message, sent to the test mail server's port, is in the inbox; and the guide's
+#      removal leaves no container and no volume.
 #
 # The install the test runs is a copy of the Compose directory in a directory of the test's own,
 # where it writes the secrets as secrets/README.md says, with the permissions it gives. Its
@@ -2218,7 +2218,9 @@ try_block() {
 # Runs the commands COMMANDS of the guide's trial in the install's directory, as they are there,
 # with `docker compose` standing for the test's Compose, and prints what they print. They run as
 # a script of their own, which stops at the first command that fails: run in a function called
-# before ||, they would not.
+# before ||, they would not. They run with the umask 077, which some hosts give their users, so
+# that a file they write without making it readable by everyone, as secrets/README.md asks for
+# the secrets, is one the containers cannot read.
 run_try() {
   {
     echo "set -euo pipefail"
@@ -2236,7 +2238,7 @@ docker() {
 STAND_IN
     printf '%s\n' "$1"
   } > "$work/try.sh"
-  (cd "$install" && bash "$work/try.sh") 2>&1 | tr -d '\r'
+  (cd "$install" && umask 077 && bash "$work/try.sh") 2>&1 | tr -d '\r'
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -2247,10 +2249,6 @@ try_message=$(try_block 3)
 try_remove=$(try_block 4)
 # The address of the guide is the core's own port on this machine: the one compose.yaml and
 # .env.example publish it at unless told otherwise, which the test moves to its own.
-try_section=$(tr -d '\r' < "$guide" | awk -v heading="$try_heading" '
-  $0 == heading { inside = 1; next } inside && /^## / { exit } inside { print }')
-grep -qF 'http://localhost:8080' <<< "$try_section" \
-  || fail "Trying it on one machine in docs/compose.md does not open http://localhost:8080"
 grep -qx 'HD_PUBLIC_URL=http://localhost:8080' <<< "$try_settings" \
   || fail "the trial's settings do not set HD_PUBLIC_URL=http://localhost:8080: $try_settings"
 grep -qx 'COMPOSE_PROFILES=db,greenmail' <<< "$try_settings" \
@@ -2287,7 +2285,7 @@ setting HD_HTTP_PORT "$port"
 setting HD_SUBNET "$subnet"
 setting HD_GREENMAIL_SMTP_PORT "$smtp_port"
 setting HD_GREENMAIL_IMAP_PORT "$imap_port"
-if grep -q HD_VERSION "$install/compose.yaml"; then
+if [ -n "$version_from_env" ]; then
   setting HD_VERSION "$version"
 fi
 
@@ -2317,7 +2315,7 @@ grep -qF 'localhost:3025' <<< "$try_message" \
 greeted=""
 for _ in $(seq 60); do
   if timeout 5 bash -c "exec 3<>/dev/tcp/127.0.0.1/$smtp_port && head -n 1 <&3" 2> /dev/null \
-    | grep -q '^220'; then
+    | grep '^220' > /dev/null; then
     greeted=yes
     break
   fi
@@ -2344,7 +2342,7 @@ ok "the trial's message, '$subject', is in the inbox the agent reads"
 run_try "$try_remove" > "$work/try-remove.txt" \
   || fail "the trial's removal failed: $(cat "$work/try-remove.txt")"
 [ -z "$(hd_compose ps -aq)" ] || fail "the trial's removal left containers: $(hd_compose ps -a)"
-left=$("$engine" volume ls -q | tr -d '\r' | grep -E "^${project}_" || true)
+left=$("$engine" volume ls -q --filter "label=com.docker.compose.project=$project")
 [ -z "$left" ] || fail "the trial's removal left the volumes $left"
 ok "the trial's removal left no container and no volume of the install"
 

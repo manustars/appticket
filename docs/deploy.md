@@ -50,8 +50,8 @@ the host has with Compose, or Caddy of the Compose install
 
 - It serves HTTPS at the address of `HD_PUBLIC_URL`, the `https://` address agents open, with no
   path, which the identity provider sends agents back to. It passes every request on, the UI and
-  `/api/` alike. The session cookie is marked `Secure`, so browsers keep it only over HTTPS (or
-  for `http://localhost`).
+  `/api/` alike. The session cookie is marked `Secure`, so browsers keep it only over HTTPS
+  (Chrome and Firefox also for `http://localhost`, which Safari may not).
 - It adds the browser's address on the right of `X-Forwarded-For`. That is the only header the
   core reads from a proxy: it reads neither `Host` nor `X-Forwarded-Proto`, `X-Forwarded-Host` or
   `Forwarded`, does not check `Origin`, and uses no WebSocket.
