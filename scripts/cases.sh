@@ -1,5 +1,5 @@
 # How the check scripts count their cases, sourced by them (scripts/chart-checks.sh for the
-# chart's, scripts/guide-versions.sh): `problem` notes what went wrong in the current case,
+# chart's, scripts/guide-versions.sh, scripts/guide-links.sh): `problem` notes what went wrong in the current case,
 # `finish` closes it with one line, ok or FAILED with its problems, and `summary` ends the script
 # with how many cases failed, exiting with 1 when any did.
 
