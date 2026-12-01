@@ -468,9 +468,10 @@ the install:
 
 - It must listen on more than the host's loopback address, which Ollama listens on alone unless
   its setting `OLLAMA_HOST` says otherwise, such as `0.0.0.0:11434`
-  ([Ollama's FAQ](https://docs.ollama.com/faq) says where to set it). A firewall on the host is to
-  let the install's network, `HD_SUBNET`, reach that port, and may keep it closed to other
-  machines.
+  ([Ollama's FAQ](https://docs.ollama.com/faq) says where to set it). Ollama asks for no
+  credentials: whatever reaches that port can run its models, and pull or delete them. Close the
+  port to other machines with a firewall on the host that lets only the install's network,
+  `HD_SUBNET`, reach it.
 - The Assistant reaches the host by the name `host.docker.internal`, which a
   `compose.override.yaml` beside `compose.yaml` gives it; Compose reads that file with
   `compose.yaml`, and [Upgrades](#upgrades) says to copy it into the next version's directory:
