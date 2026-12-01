@@ -442,7 +442,7 @@ nothing. In an install it runs with the add-on's configuration and secrets as th
 them. On Kubernetes, in the add-on's pod, which must be running: a configuration the add-on
 refuses at startup shows in its log (`kubectl -n helpdesk logs deploy/hd-meshcentral`) instead.
 With Compose, in a container of its own that `run` creates with the service's files and removes
-afterwards, whether the add-on runs or not:
+afterwards, even while the add-on is stopped:
 
 ```sh
 hd-meshcentral check                                                    # on its own

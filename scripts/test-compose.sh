@@ -709,7 +709,8 @@ register_addon() {
   block=$(registration_block "$name")
   grep -qF "hd addon add $name " <<< "$block" \
     || fail "docs/compose.md has no commands that register $name under its heading"
-  run_guide_commands "$block" "$work/addon.txt"
+  # What the commands did decides, not the status of the last of them.
+  run_guide_commands "$block" "$work/addon.txt" || true
   [ ! -e "$secrets/addon.txt" ] \
     || fail "the registration of $name in docs/compose.md left secrets/addon.txt behind"
   token=$(cat "$secrets/${name}_token" 2> /dev/null || true)
@@ -1013,7 +1014,7 @@ ok "the Assistant is registered on the core"
 # copy of the token and event secret.
 cp "$secrets/assistant_token" "$work/assistant_token"
 cp "$secrets/assistant_event_secret" "$work/assistant_event_secret"
-run_guide_commands "$(registration_block assistant)" "$work/again.txt"
+run_guide_commands "$(registration_block assistant)" "$work/again.txt" || true
 grep -qF "there is already an add-on called assistant" "$work/again.txt" \
   || fail "the registration of docs/compose.md run again was not refused: $(cat "$work/again.txt")"
 if ! cmp -s "$secrets/assistant_token" "$work/assistant_token" \
