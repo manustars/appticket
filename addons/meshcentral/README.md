@@ -250,33 +250,34 @@ it is [registered on the core](#registering-it-on-the-core) first, which prints 
 and started once they and the login token of [its account in MeshCentral](#setting-up-meshcentral)
 are there.
 
-- **Kubernetes**: the chart's values `meshcentral.*`
-  ([docs/deploy.md](../../docs/deploy.md#the-meshcentral-add-on)). Its configuration file is
-  `meshcentral.config`, without the sections `[core]` and `[addon]`, which the chart writes; its
-  secrets come from an existing Secret, and MeshCentral's root certificate, when needed, from
-  another (`meshcentral.ca.existingSecret`), mounted at `/etc/hd/meshcentral-ca/ca.crt` and
-  given in `HD_MESHCENTRAL_CA_FILE`; the core reaches it at the Service `hd-meshcentral`, port
-  8092.
-- **Compose**: the profile `meshcentral`, added after the first start
-  ([docs/compose.md](../../docs/compose.md#the-add-ons),
-  [secrets/README.md](../../deploy/compose/secrets/README.md#the-meshcentral-add-ons-secrets-and-configuration)).
-  Its configuration file is `meshcentral.toml` beside `compose.yaml`, made from
-  [`meshcentral.example.toml`](../../deploy/compose/meshcentral.example.toml); its secrets are
-  files of `secrets/`, and MeshCentral's root certificate, when needed, the file `.env` names in
-  `HD_MESHCENTRAL_CA`, mounted at `/run/secrets/meshcentral_ca` and given in
-  `HD_MESHCENTRAL_CA_FILE`; the core reaches it at `http://meshcentral:8092`.
+Only the core reaches the add-on, for live details: it has no webhook, and neither install makes
+its port reachable from outside the install. The add-on reaches the core, and MeshCentral's
+control channel at `meshcentral.url`. Agents' browsers reach MeshCentral itself at
+`meshcentral.public_url` through the links, not through the add-on.
 
-Both installs thus name the CA file in `HD_MESHCENTRAL_CA_FILE`, as the core's authorities are
-named in `HD_DATABASE_CA_FILE` and `HD_MAIL_CA_FILE`, and the configuration then has no
-`meshcentral.ca_file`: the add-on refuses to start with both.
+Both installs name MeshCentral's root certificate, when it is needed, in
+`HD_MESHCENTRAL_CA_FILE`, as the core's authorities are named in `HD_DATABASE_CA_FILE` and
+`HD_MAIL_CA_FILE`, and the configuration then has no `meshcentral.ca_file`: the add-on refuses to
+start with both.
 
-Only the core reaches the add-on, for live details: it has no webhook, and its port is neither
-published by the Compose install nor exposed by the chart outside the cluster. The add-on reaches
-the core and MeshCentral's control channel at `meshcentral.url`; with the chart's NetworkPolicies
-on, it reaches MeshCentral at `networkPolicy.meshcentral.serverTo` on `serverPorts` (any address
-on 443 by default: for a MeshCentral inside the cluster, the port of its pods, not its Service's),
-and the core at its Service alone. Agents' browsers reach MeshCentral itself
-at `meshcentral.public_url` through the links, not through the add-on.
+Without a MeshCentral that answers, the add-on starts all the same, saying so in its log, and
+tries again with a backoff; it stops at startup only for a configuration file, a secret or a CA
+file that does not fit.
+
+### On Kubernetes
+
+The chart's values `meshcentral.*`
+([docs/deploy.md](../../docs/deploy.md#the-meshcentral-add-on)). Its configuration file is
+`meshcentral.config`, without the sections `[core]` and `[addon]`, which the chart writes; its
+secrets come from an existing Secret, and MeshCentral's root certificate, when needed, from
+another (`meshcentral.ca.existingSecret`), mounted at `/etc/hd/meshcentral-ca/ca.crt` and given
+in `HD_MESHCENTRAL_CA_FILE`; the core reaches it at the Service `hd-meshcentral`, port 8092, and
+the chart does not expose it outside the cluster.
+
+With the chart's NetworkPolicies on, the add-on reaches MeshCentral at
+`networkPolicy.meshcentral.serverTo` on `serverPorts` (any address on 443 by default: for a
+MeshCentral inside the cluster, the port of its pods, not its Service's), and the core at its
+Service alone.
 
 For instance, a MeshCentral at `https://meshcentral.example.com/` on `198.51.100.30`, outside
 the cluster, with its own certificate, and the NetworkPolicies on:
@@ -304,9 +305,17 @@ networkPolicy:
           cidr: 198.51.100.30/32
 ```
 
-Without a MeshCentral that answers, the add-on starts all the same, saying so in its log, and
-tries again with a backoff; it stops at startup only for a configuration file, a secret or a CA
-file that does not fit.
+### With Compose
+
+The profile `meshcentral`, added after the first start
+([docs/compose.md](../../docs/compose.md#the-add-ons),
+[secrets/README.md](../../deploy/compose/secrets/README.md#the-meshcentral-add-ons-secrets-and-configuration)).
+Its configuration file is `meshcentral.toml` beside `compose.yaml`, made from
+[`meshcentral.example.toml`](../../deploy/compose/meshcentral.example.toml); its secrets are files
+of `secrets/`, and MeshCentral's root certificate, when needed, the file `.env` names in
+`HD_MESHCENTRAL_CA`, mounted at `/run/secrets/meshcentral_ca` and given in
+`HD_MESHCENTRAL_CA_FILE`; the core reaches it at `http://meshcentral:8092`. The install publishes
+no port of the add-on on the host.
 
 ## Setting up MeshCentral
 
@@ -443,10 +452,12 @@ install that mounts the certificate where it chooses; the add-on refuses to star
 `hd-meshcentral check` says whether the add-on gets into MeshCentral, which device groups its
 account sees, and who covers each name, from the customers' external references; it writes
 nothing. In an install it runs with the add-on's configuration and secrets as the install gives
-them. On Kubernetes, in the add-on's pod, which must be running: a configuration the add-on
-refuses at startup shows in its log (`kubectl -n helpdesk logs deploy/hd-meshcentral`) instead.
-With Compose, in a container of its own that `run` creates with the service's files and removes
-afterwards, even while the add-on is stopped:
+them:
+
+- **On Kubernetes**, in the add-on's pod, which must be running: a configuration the add-on
+  refuses at startup shows in its log (`kubectl -n helpdesk logs deploy/hd-meshcentral`) instead.
+- **With Compose**, in a container of its own that `run` creates with the service's files and
+  removes afterwards, even while the add-on is stopped.
 
 ```sh
 hd-meshcentral check                                                    # on its own
