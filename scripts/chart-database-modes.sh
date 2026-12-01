@@ -249,6 +249,10 @@ lint() {
   shift
   if ! output=$(helm lint "$chart" "$@" 2>&1); then
     problem "helm lint failed: $(tr '\r\n' '  ' <<< "$output")"
+  # helm lint passes a chart whose template refuses the values (`fail`) or misses a value it
+  # requires (`required`), saying so in a line of its own, as scripts/chart-checks.sh says.
+  elif grep -qE 'funcMap fail|missing required values' <<< "$output"; then
+    problem "the chart refused the values: $(tr '\r\n' '  ' <<< "$output")"
   fi
   finish "$name"
 }
@@ -753,21 +757,21 @@ render -f "$chart/values-staging.example.yaml"
 expect_standalone_database hd-postgresql password
 expect_standalone_dumps hd-postgresql password
 expect_line standalone.yaml '            storage: 2Gi'
-finish "the staging example: the chart's own PostgreSQL and its dumps"
+finish "the staging example: the chart's own PostgreSQL and its dumps, nothing of CloudNativePG"
 
-# The staging example's alternative, a CloudNativePG cluster, with its commented lines in place of
-# the standalone ones, as the example says.
+# The staging example's alternative, a CloudNativePG cluster: the lines between its markers
+# (`# >>> cloudnativepg` and `# <<< cloudnativepg`) uncommented, in place of the values of
+# `postgresql` before them, as the example says.
 awk '
-  /^  mode: standalone$/ { skip = 1 }
-  /^  # mode: cloudnativepg$/ { skip = 0; alternative = 1 }
-  alternative && /^  # / {
-    sub(/^  # /, "  ")
-    print
-    if ($0 == "    enabled: false") alternative = 0
-    next
-  }
-  !skip { print }
+  /^postgresql:$/ { database = 1; print; next }
+  database && /^  # >>> cloudnativepg$/ { alternative = 1; next }
+  database && /^  # <<< cloudnativepg$/ { alternative = 0; database = 0; next }
+  alternative { sub(/^  # /, "  "); print; next }
+  database && !/^ *#/ && !/^$/ { next }
+  { print }
 ' "$chart/values-staging.example.yaml" > "$work/staging-cloudnativepg.yaml"
+grep -qFx '  mode: cloudnativepg' "$work/staging-cloudnativepg.yaml" \
+  || problem "the staging example has no CloudNativePG alternative between its markers"
 render -f "$work/staging-cloudnativepg.yaml"
 expect_cluster_database
 expect_cluster_dumps

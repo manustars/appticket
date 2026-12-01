@@ -39,9 +39,7 @@ core's pod (`kubectl -n helpdesk exec deploy/hd-core -- hd …`), and their sett
 the chart beside the environment variables they set. How they read with Compose is in
 [First steps](compose.md#first-steps) of the Compose guide.
 
-On Kubernetes the namespace is created before anything goes into it, the Secrets below included
-([The namespace](kubernetes.md#the-namespace)). To install into another one, replace `helpdesk`
-with yours in every command.
+On Kubernetes, the namespace comes first: [The namespace](kubernetes.md#the-namespace).
 
 ## Behind a reverse proxy
 
