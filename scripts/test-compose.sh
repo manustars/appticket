@@ -15,8 +15,9 @@
 #      compose run --rm db-password` writes a password to secrets/db_password, a file the core
 #      and PostgreSQL can read, and the core starts on the bundled PostgreSQL, reached by its
 #      service name, with that file the only secret and no add-on's file written, as
-#      docs/compose.md has the first start; /api/health answers that the database is up, and
-#      the database takes the file's password and refuses another. After `down` and `up -d` the
+#      docs/compose.md has the first start; /api/health answers that the database is up, also
+#      to the guide's health check, which finds the core on the port of HD_HTTP_PORT, and the
+#      database takes the file's password and refuses another. After `down` and `up -d` the
 #      core reaches it again, with the same file, which running the command again keeps;
 #   3. the profiles greenmail, assistant, zabbix and meshcentral added, their secrets in files: a
 #      message sent to the test mail server's port on the host is read by the core, and the
@@ -24,7 +25,10 @@
 #      (registered on the running core with `hd addon add` inside the core's container, its
 #      files written, then its profile added and `up -d`), reach the core with their tokens;
 #      each add-on's profile added before its files makes `up -d` fail on a missing file,
-#      creating no container for the add-on and leaving the core running as it was; the Zabbix
+#      creating no container for the add-on and leaving the core running as it was; with the
+#      compose.override.yaml that "A model on the host" in docs/compose.md gives, the Assistant
+#      reaches a stand-in model service on the host's network at host.docker.internal once it
+#      listens beyond the host's loopback address, and is refused before; the Zabbix
 #      add-on, with its zabbix.toml made from zabbix.example.toml and a Zabbix that does not
 #      exist, keeps running and answers on its published port, refusing the webhook without its
 #      secret and taking the secret of its file; the MeshCentral add-on, with its
@@ -49,7 +53,10 @@
 #      volume removed and the dumps kept;
 #   7. the dumps without the profile db: the schedule starts only once the profile dumps is
 #      added; it and `docker compose run --rm dumps` dump the test's own PostgreSQL of step 4,
-#      and a stop ends the schedule at once; no one is shown that database's password. Without
+#      and a stop ends the schedule at once; no one is shown that database's password. The dump
+#      of step 5 restored into that database as deploy/compose/dumps.md says, the database
+#      dropped and created again by its SQL, leaves nothing of what was added after the dump, and
+#      the agent signs in and reads the customer back. Without
 #      HD_DATABASE_SSLMODE the dumps require TLS, which that PostgreSQL does not serve, and warn
 #      that they would not verify the server's certificate;
 #   8. without the profile db, the test's own PostgreSQL of step 4 serving TLS with a certificate
@@ -125,8 +132,8 @@
 # openssl, sha256sum, tar, and GNU find and stat (as on Linux and in Git Bash); its sed takes
 # only what POSIX sed does; step 13 needs GitHub. It prints a line per step and exits with 1 at
 # the first check that fails, after printing the containers' logs; it removes what it started
-# either way. Of the repository it reads the Compose directory, and docs/compose.md for step 13,
-# which builds the new version's archive with scripts/package-compose.sh unless RELEASE_DIR
+# either way. Of the repository it reads the Compose directory, and docs/compose.md for steps 2
+# and 13; step 13 builds the new version's archive with scripts/package-compose.sh unless RELEASE_DIR
 # holds it.
 #
 # Environment: COMPOSE_DIR (the Compose directory, deploy/compose; such as an unpacked release
@@ -138,7 +145,8 @@
 # PORT (a free local port for the core, 55479; the two after it are the test mail server's),
 # PROXY_PORT (the first of four free local ports, the three after PORT's by default: nginx's HTTP
 # and HTTPS, then Caddy's), ZABBIX_PORT (a free local port for the Zabbix add-on, the one after
-# those four), SUBNET (the install's network, a /24: 172.16.N.0/24 by default, N being the
+# those four), MODEL_PORT (a free port of the host's network for the stand-in model service of
+# step 3, the one after ZABBIX_PORT), SUBNET (the install's network, a /24: 172.16.N.0/24 by default, N being the
 # core's port modulo 256).
 #
 # nginx runs on the host's network, which Docker and Podman on Linux have. With Podman (or Docker)
@@ -149,6 +157,7 @@ set -euo pipefail
 version=${1:?usage: test-compose.sh VERSION}
 root=$(cd "$(dirname "$0")/.." && pwd)
 compose_dir=${COMPOSE_DIR:-$root/deploy/compose}
+guide="$root/docs/compose.md"
 release_dir=${RELEASE_DIR:-}
 old_version=${OLD_VERSION:-}
 old_release_dir=${OLD_RELEASE_DIR:-}
@@ -168,6 +177,9 @@ caddy_http_port=$((proxy_port + 2))
 caddy_https_port=$((proxy_port + 3))
 # The Zabbix add-on's port on the host, where a proxy on the host passes /webhook on.
 zabbix_port=${ZABBIX_PORT:-$((proxy_port + 4))}
+# The port of the stand-in for a model service on the host, such as Ollama, on the host's network.
+model_port=${MODEL_PORT:-$((zabbix_port + 1))}
+model="$project-model"
 # The install's network, one of this run's own so that runs on one engine do not collide: a /24,
 # whose gateway is the first address.
 subnet=${SUBNET:-172.16.$((port % 256)).0/24}
@@ -213,6 +225,10 @@ fail() {
 # Compose on the install's own file, with the test's settings.
 hd_compose() {
   local files=(-f "$install/compose.yaml")
+  # What Compose would read beside compose.yaml without -f, as an install has it.
+  if [ -f "$install/compose.override.yaml" ]; then
+    files+=(-f "$install/compose.override.yaml")
+  fi
   if [ -f "$work/external.yaml" ]; then
     files+=(-f "$work/external.yaml")
   fi
@@ -250,6 +266,9 @@ finish() {
     hd_compose --profile db --profile assistant --profile zabbix --profile meshcentral \
       --profile greenmail --profile https down -v \
       --remove-orphans > /dev/null 2>&1 || true
+  fi
+  if [ -n "${model_started:-}" ]; then
+    "$engine" rm -f "$model" > /dev/null 2>&1 || true
   fi
   if [ -n "${proxy_started:-}" ]; then
     if [ "$status" -ne 0 ]; then
@@ -366,6 +385,69 @@ expect_log() {
     sleep 1
   done
   fail "the log of $service does not say '$text'"
+}
+
+# Runs the health check of the first start in docs/compose.md, the line of its block under "With
+# the install's own PostgreSQL" that reads /api/health, as it is there, with `docker compose`
+# standing for the test's Compose, and expects it to answer that the database is up: it must
+# find the core where .env publishes it (HD_HTTP_PORT), which is not the default port here.
+guide_health() {
+  local command answer
+  command=$(awk '
+    /^#+ / { inside = ($0 == "### With the install'"'"'s own PostgreSQL"); next }
+    inside && /\/api\/health/ { print; exit }
+  ' "$guide")
+  [ -n "$command" ] || fail "docs/compose.md has no health check in its first start"
+  # shellcheck disable=SC2329 # the guide's command calls it
+  answer=$(
+    docker() {
+      [ "$1" = compose ] || fail "the test has no stand-in for docker $*"
+      shift
+      hd_compose "$@" | tr -d '\r'
+    }
+    eval "$command" 2> "$work/guide-health.txt"
+  ) || fail "the health check of docs/compose.md, $command, failed: $(cat "$work/guide-health.txt")"
+  grep -qF '"status":"ok"' <<< "$answer" \
+    || fail "the health check of docs/compose.md, $command, answered: $answer"
+  ok "the health check of docs/compose.md, $command, answered $answer"
+}
+
+# The block of code of the kind KIND (sh, yaml) that comes first in the section of docs/compose.md
+# under the heading HEADING, given whole, as it is there.
+guide_block() {
+  local heading=$1 kind=$2
+  awk -v heading="$heading" -v kind="$kind" '
+    /^#+ / { inside = ($0 == heading); next }
+    inside && $0 == "```" kind { code = 1; next }
+    code && /^```$/ { exit }
+    code { print }
+  ' "$guide"
+}
+
+# Starts the stand-in for a model service on the host, such as Ollama, listening on ADDRESS of
+# the host's network at the port model_port, in place of the one before, and waits for it to
+# listen. It answers every request with a line of its own.
+model_service() {
+  "$engine" rm -f "$model" > /dev/null 2>&1 || true
+  model_started=yes
+  "$engine" run -d --name "$model" --network host docker.io/library/caddy:2.11.9-alpine \
+    caddy respond --listen "$1:$model_port" "the test's model service" > /dev/null
+  for _ in $(seq 30); do
+    if "$engine" exec "$model" wget -qO- "http://127.0.0.1:$model_port/" 2> /dev/null \
+      | grep -qF "the test's model service"; then
+      return 0
+    fi
+    sleep 1
+  done
+  fail "the stand-in model service does not listen on $1:$model_port"
+}
+
+# What the Assistant's container gets from the model service at the host's name of the guide,
+# host.docker.internal, at the port model_port: the answer, or the error.
+model_from_assistant() {
+  hd_compose exec -T assistant timeout 20 bash -c \
+    "exec 3<>/dev/tcp/host.docker.internal/$model_port && printf 'GET / HTTP/1.0\r\n\r\n' >&3 \
+      && cat <&3" 2>&1 | tr -d '\r' || true
 }
 
 # The settings both modes share, from the shipped example.
@@ -792,6 +874,7 @@ ids=$(stat -c %u:%g "$secrets/db_password")
 ok "secrets/db_password written: ${#db_password} characters, mode 644, the directory's user's"
 hd_compose up -d
 health
+guide_health
 holds "$secrets" "the started install's secrets/" ".gitignore README.md db_password"
 ok "first start with COMPOSE_PROFILES=db as shipped: secrets/db_password the only secret, and" \
   "no zabbix.toml or meshcentral.toml"
@@ -857,12 +940,32 @@ refused_before_its_files assistant '/secrets/assistant_(token|event_secret)' "$c
 # Assistant asks again only minutes later.
 register_addon assistant
 ok "the Assistant is registered on the core"
+# Its model service on the host, as "A model on the host" in docs/compose.md has it: the guide's
+# compose.override.yaml beside compose.yaml, and the host's name in the model's URL. The
+# stand-in listens on the host's loopback address first, as Ollama does unless told otherwise.
+guide_block "### A model on the host" yaml > "$install/compose.override.yaml"
+grep -qF "host.docker.internal:host-gateway" "$install/compose.override.yaml" \
+  || fail "A model on the host in docs/compose.md gives no compose.override.yaml naming the host"
+setting HD_ASSISTANT_MODEL_URL "http://host.docker.internal:$model_port"
+model_service 127.0.0.1
 setting COMPOSE_PROFILES db,greenmail,assistant
 hd_compose up -d
 [ "$(hd_compose ps -q core)" = "$core_before" ] \
   || fail "adding the Assistant's settings recreated the core"
 expect_addon_running assistant "$version"
 ok "the Assistant reached the core with its token, and the core kept running"
+answer=$(model_from_assistant)
+if grep -qF "the test's model service" <<< "$answer"; then
+  fail "the Assistant reached a model service that listens on the host's loopback address alone"
+fi
+grep -qF "Connection refused" <<< "$answer" \
+  || fail "the model service on the host's loopback address was not refused: $answer"
+model_service 0.0.0.0
+answer=$(model_from_assistant)
+grep -qF "the test's model service" <<< "$answer" \
+  || fail "the Assistant does not reach the model service on the host: $answer"
+ok "the Assistant reaches a model service on the host at host.docker.internal, with the guide's" \
+  "compose.override.yaml, once it listens beyond the host's loopback address"
 
 refused_before_its_files zabbix '/(secrets/zabbix_[a-z_]+|zabbix\.toml)' "$core_before"
 
@@ -1278,6 +1381,35 @@ no_secret_shown "$owner_password"
 scheduled=$(scheduled_dump)
 dump_holds "$scheduled" "TABLE public _sqlx_migrations"
 ok "the schedule took $scheduled of the test's own PostgreSQL at $dump_time UTC"
+# Back to the dump of step 5 as deploy/compose/dumps.md goes back on an existing database: the
+# install stopped, the database dropped and created again by the DBA's SQL of that page, run as
+# it is there, then restored and started. A table of the test's own stands for what a newer
+# version's migrations would have added, which a restore without the DBA's SQL would leave.
+external_sql helpdesk helpdesk "CREATE TABLE added_later (id integer)" > /dev/null
+hd_compose down
+awk '
+  /^## / { inside = ($0 == "## Restoring into an existing database"); next }
+  inside && /^```sql$/ { code = 1; next }
+  code && /^```$/ { exit }
+  code { print }
+' "$install/dumps.md" > "$work/drop.sql"
+grep -q '^DROP DATABASE helpdesk;$' "$work/drop.sql" \
+  || fail "Restoring into an existing database in dumps.md drops no database: $(cat "$work/drop.sql")"
+"$engine" exec -i "$external_db" psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+  -q < "$work/drop.sql" > "$work/drop.txt" 2>&1 \
+  || fail "the DBA's SQL of dumps.md failed: $(cat "$work/drop.txt")"
+hd_compose run --rm -T dumps restore < "$work/$third" > "$work/restore.txt" 2>&1 \
+  || fail "the restore into the existing database failed: $(cat "$work/restore.txt")"
+grep -qF "restored" "$work/restore.txt" || fail "the restore said: $(cat "$work/restore.txt")"
+[ -z "$(services_started)" ] || fail "the restore started $(services_started)"
+hd_compose up -d
+health
+customer_reads_back
+[ "$(external_sql helpdesk helpdesk "SELECT to_regclass('public.added_later') IS NULL")" = t ] \
+  || fail "the database restored as dumps.md says still holds the table added after the dump"
+ok "restored $third into the existing database as dumps.md says, the database dropped and" \
+  "created again: the agent signs in and reads Brightfield Lighting back, and the table added" \
+  "after the dump is gone"
 # A stop finds the schedule waiting: it ends at once, not after its stop_grace_period.
 stop_start=$SECONDS
 hd_compose stop dumps-schedule > /dev/null 2>&1
@@ -1783,8 +1915,6 @@ use_install() {
   secrets="$install/secrets"
   env_file="$install/.env"
 }
-
-guide="$root/docs/compose.md"
 
 # The commands of the steps 1 to 4 of Upgrades in docs/compose.md, its first four blocks of
 # commands, as they are there but for the indentation of the list they are in, each after a line

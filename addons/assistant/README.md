@@ -141,6 +141,9 @@ HD_ASSISTANT_MODEL_PROVIDER=ollama
 HD_ASSISTANT_MODEL=<a model you have pulled>
 ```
 
+With Compose, the Assistant's container is not the help desk's machine:
+[A model on the host](../../docs/compose.md#a-model-on-the-host) says how it reaches Ollama there.
+
 ## Privacy
 
 To make its proposals the Assistant sends the model the messages it reads: customers' mail, with

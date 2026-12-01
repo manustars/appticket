@@ -285,7 +285,15 @@ the chart's Secret, `secrets/zabbix_api_token` with Compose).
 Zabbix sends the alerts to the [webhook](#alerts) through the media type shipped here, an
 action and a user with the media:
 
-1. Import the media type: *Alerts → Media types → Import*, the file `zabbix-media-type.yaml`.
+1. Import the media type: *Alerts → Media types → Import*, the file
+   [`zabbix-media-type.yaml`](zabbix-media-type.yaml) of this folder, as it is at the release of
+   the add-on you run. Neither the Compose archive nor the chart holds it; download it from that
+   release's tag, `1.2.3` here:
+
+   ```sh
+   curl -fLO https://raw.githubusercontent.com/manustars/appticket/v1.2.3/addons/zabbix/zabbix-media-type.yaml
+   ```
+
    Zabbix 7.0 or later. It adds the entry *Help desk ticket* to the menu of each event the add-on
    gave a ticket's page to (`{EVENT.TAGS.hd_ticket_url}`); Zabbix shows it only for those. A media
    type imported from an earlier version of the file has no entry: import the file again with

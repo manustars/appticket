@@ -133,6 +133,12 @@ Laptop, Network device, Printer and Server; [First steps](../../../docs/deploy.m
 and make it readable by every user (`chmod 644 zabbix.toml`).
 Then add `zabbix` to `COMPOSE_PROFILES` in `.env` and start it with `docker compose up -d`.
 
+Zabbix's media type, which Zabbix imports, is not in this install's files: it is
+[`zabbix-media-type.yaml`](../../../addons/zabbix/zabbix-media-type.yaml) of the repository, at
+this version's tag, which
+[Setting it up in Zabbix](../../../addons/zabbix/README.md#setting-it-up-in-zabbix) has you
+download.
+
 ## The MeshCentral add-on's secrets and configuration
 
 Registering the MeshCentral add-on on the core prints its token and event secret once; write them
@@ -164,3 +170,10 @@ beside it.
 Then add `meshcentral` to `COMPOSE_PROFILES` in `.env` and start it with `docker compose up -d`;
 only the core reaches it, at `http://meshcentral:8092`, and no port of it is published on the
 host.
+
+The script that gives the add-on's MeshCentral account its right on the device groups, run on
+MeshCentral's server, is not in this install's files either: it is
+[`grant-device-details.js`](../../../addons/meshcentral/grant-device-details.js) of the
+repository, at this version's tag, which
+[Setting up MeshCentral](../../../addons/meshcentral/README.md#setting-up-meshcentral) has you
+download.

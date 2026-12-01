@@ -188,6 +188,12 @@ grep -qF "]($blob/docs/external-database.md#secrets-from-files)" "$install/secre
   || fail "secrets/README.md does not link to the secrets from files at $blob"
 grep -qF "](../reverse-proxy.md)" "$install/secrets/README.md" \
   || fail "secrets/README.md no longer links to ../reverse-proxy.md, in the archive"
+# The files the add-ons' setup needs outside the install, which the archive does not hold: Zabbix's
+# media type and the script that gives the MeshCentral add-on's account its right, at the tag.
+for file in addons/zabbix/zabbix-media-type.yaml addons/meshcentral/grant-device-details.js; do
+  grep -qF "]($blob/$file)" "$install/secrets/README.md" \
+    || fail "secrets/README.md does not link to $file at $blob"
+done
 echo "ok 4 - the archive's $local_links links to its own files lead to them, and its" \
   "$(wc -l < "$work/urls") addresses of the repository's files are at v$version and lead to" \
   "tracked files"
