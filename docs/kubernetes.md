@@ -197,7 +197,11 @@ helm install hd oci://ghcr.io/manustars/charts/hd --version <version> \
 ```
 
 `--create-namespace` leaves the namespace created above as it is, and creates it when it is not
-there yet. `<version>` is a release of the help desk, without the `v` of its tag. Helm 3.8 or
+there yet. `<version>` is a release of the help desk, without the `v` of its tag: the
+[latest release](https://github.com/manustars/appticket/releases/latest) is the one to install,
+and this guide as that version has it,
+`https://github.com/manustars/appticket/blob/v<version>/docs/kubernetes.md`, the one to follow,
+since the guide on `main` may describe what no release has yet. Helm 3.8 or
 later reads the chart from the registry, so that no clone of the repository is needed. The chart
 is published from 0.4.0 on: for 0.3.1 and earlier, or to try a change to the chart, install from
 a clone of the repository instead, with `deploy/chart` in place of the `oci://…` address and
@@ -1006,6 +1010,12 @@ the data too, delete the cluster by hand (`kubectl -n helpdesk delete cluster hd
 helm upgrade hd oci://ghcr.io/manustars/charts/hd --version <version> -n helpdesk -f my-values.yaml
 ```
 
+`<version>` is the version to upgrade to, the
+[latest release](https://github.com/manustars/appticket/releases/latest): read its notes first,
+and follow this guide as that version has it,
+`https://github.com/manustars/appticket/blob/v<version>/docs/kubernetes.md`, which may differ
+from the one on `main`.
+
 The chart of a version runs the core and the Assistant of that version; `core.image.tag` and
 `assistant.image.tag` set the version of either one on its own. The core is stopped, then started
 with the new version, which applies its migrations before serving: expect a short pause for agents
@@ -1143,7 +1153,7 @@ survive that is up to the tool: Helm leaves in place a cluster that leaves the r
 
 ### Upgrading from 0.3: verified TLS to the database
 
-From this version the core verifies the certificate of a database on another host
+From 0.4.0 the core verifies the certificate of a database on another host
 ([TLS to the database](#tls-to-the-database)); 0.3 used TLS if the server offered it, without
 verifying it. Upgrade the chart together with the core: the new core under the 0.3 chart (only
 `core.image.tag` changed) reaches the CloudNativePG cluster with `verify-full` but without its

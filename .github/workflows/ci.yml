@@ -231,7 +231,7 @@ jobs:
       - name: The chart's MeshCentral add-on
         run: bash scripts/chart-meshcentral.sh
       # The guides' chart values, each snippet alone, the staging example without an operator,
-      # and one namespace, created first.
+      # one namespace, created first, and where the version to install and its guide are.
       - name: The guides against the chart
         run: bash scripts/chart-guides.sh
       - uses: docker/setup-buildx-action@v4
