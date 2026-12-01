@@ -750,9 +750,30 @@ dumps_tls "external and separate values" "${separate_values[@]}"
 # ---------------------------------------------------------------------------------------------
 
 render -f "$chart/values-staging.example.yaml"
+expect_standalone_database hd-postgresql password
+expect_standalone_dumps hd-postgresql password
+expect_line standalone.yaml '            storage: 2Gi'
+finish "the staging example: the chart's own PostgreSQL and its dumps"
+
+# The staging example's alternative, a CloudNativePG cluster, with its commented lines in place of
+# the standalone ones, as the example says.
+awk '
+  /^  mode: standalone$/ { skip = 1 }
+  /^  # mode: cloudnativepg$/ { skip = 0; alternative = 1 }
+  alternative && /^  # / {
+    sub(/^  # /, "  ")
+    print
+    if ($0 == "    enabled: false") alternative = 0
+    next
+  }
+  !skip { print }
+' "$chart/values-staging.example.yaml" > "$work/staging-cloudnativepg.yaml"
+render -f "$work/staging-cloudnativepg.yaml"
 expect_cluster_database
 expect_cluster_dumps
-finish "the staging example: the CloudNativePG cluster and its dumps"
+expect_kind StatefulSet 0
+expect_kind ScheduledBackup 0
+finish "the staging example's alternative: the CloudNativePG cluster and its dumps"
 
 render "${cluster[@]}" --set postgresql.backup.enabled=true \
   --set postgresql.backup.volumeSnapshot.className=snapshots
@@ -763,6 +784,7 @@ finish "cloudnativepg with backups: a ScheduledBackup of the cluster"
 
 lint "helm lint: default values"
 lint "helm lint: the staging example" -f "$chart/values-staging.example.yaml"
+lint "helm lint: the staging example's alternative" -f "$work/staging-cloudnativepg.yaml"
 lint "helm lint: external with a URL Secret" "${url_form[@]}" --set dumps.enabled=true
 lint "helm lint: external with separate values" "${separate_values[@]}" --set dumps.enabled=true
 lint "helm lint: standalone" "${standalone[@]}" --set networkPolicy.enabled=true

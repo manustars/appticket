@@ -2,9 +2,11 @@
 # Assistant on a self-hosted model, and the Zabbix and MeshCentral add-ons. Copy it, change what
 # is marked, and install with
 #
-#   helm install hd deploy/chart -n helpdesk-staging -f values-staging.yaml
+#   helm install hd deploy/chart -n helpdesk --create-namespace -f values-staging.yaml
 #
-# Names below (hosts, classes, Secrets) are examples: replace them with your cluster's.
+# which creates the namespace helpdesk unless it is there already (docs/kubernetes.md, "The
+# namespace"). Names below (hosts, classes, Secrets) are examples: replace them with your
+# cluster's.
 
 core:
   image:
@@ -33,17 +35,25 @@ ingress:
     secretName: ""
 
 postgresql:
-  # A cluster through the CloudNativePG operator, which the lab cluster runs. Said here because
-  # the chart's default is standalone (its own PostgreSQL, with no operator), and because the
-  # chart refuses any other mode once this cluster exists.
-  mode: cloudnativepg
-  instances: 1
-  storage:
-    size: 2Gi
-    storageClass: ""                       # empty: the cluster's default
-  backup:
-    # Off for a throwaway staging install; see values.yaml for volume snapshots or object storage.
-    enabled: false
+  # The chart's own PostgreSQL, the default, which needs no operator. Said here so that no new
+  # default of the chart ever changes it: the chart refuses any other mode once this database
+  # exists (docs/kubernetes.md, "The upgrade guard").
+  mode: standalone
+  standalone:
+    storage:
+      size: 2Gi
+      storageClass: ""                     # empty: the cluster's default
+  # Or a cluster through the CloudNativePG operator, where the cluster runs it: in place of the
+  # lines above,
+  # mode: cloudnativepg
+  # instances: 1
+  # storage:
+  #   size: 2Gi
+  #   storageClass: ""                     # empty: the cluster's default
+  # backup:
+  #   # Off for a throwaway staging install; see values.yaml for volume snapshots or object
+  #   # storage.
+  #   enabled: false
 
 # A daily dump of the database to a volume, keeping a week of them: backups without object
 # storage.

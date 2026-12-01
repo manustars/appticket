@@ -230,6 +230,10 @@ jobs:
       # What the chart renders, lints and refuses for the MeshCentral add-on (meshcentral.*).
       - name: The chart's MeshCentral add-on
         run: bash scripts/chart-meshcentral.sh
+      # The guides' chart values, each snippet alone, the staging example without an operator,
+      # and one namespace, created first.
+      - name: The guides against the chart
+        run: bash scripts/chart-guides.sh
       - uses: docker/setup-buildx-action@v4
       - uses: docker/build-push-action@v7
         with:
@@ -263,8 +267,10 @@ jobs:
           target: meshcentral
           push: false
           cache-from: type=gha,scope=hd
-      # postgresql.mode=standalone in a kind cluster (the runner's own kind): install, upgrade to a
-      # later chart with the same password, uninstall with the volume kept, install again.
+      # postgresql.mode=standalone in a kind cluster (the runner's own kind), as the guide installs
+      # it on a new cluster: create the namespace and a Secret, install with the staging example,
+      # upgrade to a later chart with the same password, uninstall with the volume kept, install
+      # again.
       - name: Install, upgrade and uninstall the chart with its own PostgreSQL
         run: bash scripts/test-standalone-install.sh hd-core:ci
       # The upgrade guard in a kind cluster with the CloudNativePG operator: the released chart,

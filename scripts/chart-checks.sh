@@ -1,8 +1,8 @@
-# The checks that the chart's add-on test scripts share (scripts/chart-zabbix.sh and
-# scripts/chart-meshcentral.sh), sourced by them from the repository's root: the chart's
-# directory and a work directory removed at exit, then the helpers that render the chart, look
-# into what it rendered and count the cases, each closed by `finish`, and `summary`, which ends
-# the script. Needs `helm` only.
+# The checks that the chart's add-on test scripts (scripts/chart-zabbix.sh and
+# scripts/chart-meshcentral.sh) and the guides' (scripts/chart-guides.sh) share, sourced by them
+# from the repository's root: the chart's directory and a work directory removed at exit, then
+# the helpers that render the chart, look into what it rendered and count the cases, each closed
+# by `finish`, and `summary`, which ends the script. Needs `helm` only.
 #
 # Environment: CHART (the chart's directory, deploy/chart).
 
@@ -148,8 +148,9 @@ lint() {
   shift
   if ! output=$(helm lint "$chart" "$@" 2>&1); then
     problem "helm lint failed: $(tr '\r\n' '  ' <<< "$output")"
-  # helm lint passes a chart whose template refuses the values, saying so in a line of its own.
-  elif grep -qF 'funcMap fail' <<< "$output"; then
+  # helm lint passes a chart whose template refuses the values (`fail`) or misses a value it
+  # requires (`required`), saying so in a line of its own.
+  elif grep -qE 'funcMap fail|missing required values' <<< "$output"; then
     problem "the chart refused the values: $(tr '\r\n' '  ' <<< "$output")"
   fi
   finish "$name"
