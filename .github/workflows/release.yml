@@ -2,7 +2,7 @@ name: Release
 
 # A version tag (v1.2.3) builds the images and publishes them to the GitHub Container Registry
 # as ghcr.io/manustars/hd-core, ghcr.io/manustars/hd-assistant, ghcr.io/manustars/hd-zabbix and
-# ghcr.io/manustars/hd-meshcentral, tagged with the version and,
+# ghcr.io/manustars/hd-meshcentral, each for amd64 and arm64, tagged with the version and,
 # for a final (not pre-release) version, `latest`; then it publishes the Helm chart with the same
 # version as oci://ghcr.io/manustars/charts/hd; and last it creates the tag's GitHub release, a
 # pre-release for a pre-release version, with the Compose install's archive attached,
@@ -46,11 +46,16 @@ jobs:
           path: dist/
           if-no-files-found: error
 
+  # Each image for amd64 and arm64, under one tag: the binaries are cross-compiled on the
+  # runner (deploy/Dockerfile), and QEMU runs only the arm64 image's last steps.
   images:
     needs: [tag-agrees-with-chart, compose-archive]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      - uses: docker/setup-qemu-action@v4
+        with:
+          platforms: arm64
       - uses: docker/setup-buildx-action@v4
       - uses: docker/login-action@v4
         with:
@@ -72,6 +77,7 @@ jobs:
           context: .
           file: deploy/Dockerfile
           target: core
+          platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.core.outputs.tags }}
           labels: ${{ steps.core.outputs.labels }}
@@ -93,6 +99,7 @@ jobs:
           context: .
           file: deploy/Dockerfile
           target: assistant
+          platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.assistant.outputs.tags }}
           labels: ${{ steps.assistant.outputs.labels }}
@@ -114,6 +121,7 @@ jobs:
           context: .
           file: deploy/Dockerfile
           target: zabbix
+          platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.zabbix.outputs.tags }}
           labels: ${{ steps.zabbix.outputs.labels }}
@@ -135,11 +143,33 @@ jobs:
           context: .
           file: deploy/Dockerfile
           target: meshcentral
+          platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meshcentral.outputs.tags }}
           labels: ${{ steps.meshcentral.outputs.labels }}
           cache-from: type=gha,scope=hd
           cache-to: type=gha,scope=hd,mode=max
+
+      # Each tag published names an image for amd64 and one for arm64.
+      - name: Each image is published for amd64 and arm64
+        env:
+          TAGS: >-
+            ${{ steps.core.outputs.tags }}
+            ${{ steps.assistant.outputs.tags }}
+            ${{ steps.zabbix.outputs.tags }}
+            ${{ steps.meshcentral.outputs.tags }}
+        run: |
+          for tag in $TAGS; do
+            platforms="$(docker buildx imagetools inspect --raw "$tag" \
+              | jq -r '[.manifests[].platform | "\(.os)/\(.architecture)"] | join(" ")')"
+            echo "$tag: $platforms"
+            for platform in linux/amd64 linux/arm64; do
+              if [[ " $platforms " != *" $platform "* ]]; then
+                echo "$tag lacks $platform" >&2
+                exit 1
+              fi
+            done
+          done
 
   # After the images, which the chart runs by default: a chart is never published without them.
   chart:

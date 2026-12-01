@@ -61,6 +61,8 @@ included:
   `required: false`). Compose 2.19 refuses the file; 2.20.0 takes it, but refuses to start the
   core without the profile `db` (`no such service: db`); 2.20.2 starts it (2.20.1 has not been
   tried).
+- A host that is amd64 (x86-64) or arm64 (64-bit ARM): the images are published for both
+  (those of 0.6.0 and earlier for amd64 only).
 - `curl`, `sha256sum` and `tar`, to download and unpack the archive (on macOS, `shasum -a 256`
   in place of `sha256sum`).
 - The ports the install publishes on the host, free there; each has a setting of `.env` that

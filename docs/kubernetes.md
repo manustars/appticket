@@ -52,6 +52,8 @@ What every install needs:
 
 - Kubernetes 1.27 or later, and Helm 3.8 or later, which reads the chart from the registry.
   CI installs and upgrades the chart with Helm 4.
+- Nodes that are amd64 (x86-64) or arm64 (64-bit ARM), which a cluster may mix: the images are
+  published for both (those of 0.6.0 and earlier for amd64 only).
 - A default StorageClass in the cluster (`kubectl get storageclass` marks it `(default)`), or the
   name of another in the values: the chart's volume claims name none unless told, and a claim
   stays `Pending` where the cluster has no default. That is the database's volume when the chart
