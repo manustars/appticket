@@ -134,35 +134,29 @@ configuration file at `/etc/hd/zabbix.toml` (`HD_ZABBIX_CONFIG`). As for every a
 started once they and [its user in Zabbix](#its-user-in-zabbix) are there; Zabbix is then
 [set up](#setting-it-up-in-zabbix) to send it the alerts.
 
-- **Kubernetes**: the chart's values `zabbix.*` ([docs/deploy.md](../../docs/deploy.md#the-zabbix-add-on)).
-  Its configuration file is `zabbix.config`, without the sections `[core]`, `[addon]` and
-  `[webhook]`, which the chart writes; its secrets come from an existing Secret; the core reaches
-  it at the Service `hd-zabbix`, port 8091.
-- **Compose**: the profile `zabbix`, added after the first start
-  ([docs/compose.md](../../docs/compose.md#the-add-ons),
-  [secrets/README.md](../../deploy/compose/secrets/README.md#the-zabbix-add-ons-secrets-and-configuration)).
-  Its configuration file is `zabbix.toml` beside `compose.yaml`, made from
-  [`zabbix.example.toml`](../../deploy/compose/zabbix.example.toml); its secrets are files of
-  `secrets/`; the core reaches it at `http://zabbix:8091`.
-
 Of the add-on's port, Zabbix's server needs only `/webhook`; `/events` and `/assets/…` are for
 the core, which reaches them inside the install. The webhook takes no alert without its secret,
 which Zabbix sends in a header: expose it over HTTPS, through the reverse proxy in front of the
 help desk, at `/webhook` of the help desk's own address, such as
-`https://helpdesk.example.com/webhook`:
+`https://helpdesk.example.com/webhook`, as each install below does.
 
-- in Kubernetes, `zabbix.ingress.enabled` adds an Ingress with that path alone of `ingress.host`
-  to the add-on. A Zabbix server inside the cluster reaches it at
-  `http://hd-zabbix.<namespace>.svc:8091/webhook` instead, and `zabbix.service.type` can make
-  the Service a load balancer or a node port for one outside, in plain HTTP. With the
-  NetworkPolicies on, Zabbix's server is among `networkPolicy.zabbix.webhookFrom`, and Zabbix's
-  API is reached at `networkPolicy.zabbix.apiTo` on `apiPorts` (any address on 443 and 80 by
-  default);
-- with Compose, the add-on's port is published on the host's loopback address
-  (`HD_ZABBIX_ADDRESS`, `HD_ZABBIX_PORT`, 8091), and the proxy passes `/webhook` on to it: Caddy
-  of the profile `https` does it by itself, and the examples of
-  [reverse-proxy.md](../../deploy/compose/reverse-proxy.md) have the lines for nginx, Traefik and
-  Caddy.
+Without a Zabbix that answers, the add-on starts all the same, saying so in its log, and tries
+again at each round; it stops at startup only for a configuration file or a secret that does not
+fit.
+
+### On Kubernetes
+
+The chart's values `zabbix.*` ([docs/deploy.md](../../docs/deploy.md#the-zabbix-add-on)). Its
+configuration file is `zabbix.config`, without the sections `[core]`, `[addon]` and `[webhook]`,
+which the chart writes; its secrets come from an existing Secret; the core reaches it at the
+Service `hd-zabbix`, port 8091.
+
+`zabbix.ingress.enabled` adds an Ingress with the path `/webhook` alone of `ingress.host` to the
+add-on. A Zabbix server inside the cluster reaches it at
+`http://hd-zabbix.<namespace>.svc:8091/webhook` instead, and `zabbix.service.type` can make the
+Service a load balancer or a node port for one outside, in plain HTTP. With the NetworkPolicies
+on, Zabbix's server is among `networkPolicy.zabbix.webhookFrom`, and Zabbix's API is reached at
+`networkPolicy.zabbix.apiTo` on `apiPorts` (any address on 443 and 80 by default).
 
 For instance, a Zabbix at `https://zabbix.example.com` whose server and frontend are on
 `198.51.100.20`, outside the cluster, with the help desk at `helpdesk.example.com` behind the
@@ -200,9 +194,19 @@ networkPolicy:
     apiPorts: [443]
 ```
 
-Without a Zabbix that answers, the add-on starts all the same, saying so in its log, and tries
-again at each round; it stops at startup only for a configuration file or a secret that does not
-fit.
+### With Compose
+
+The profile `zabbix`, added after the first start
+([docs/compose.md](../../docs/compose.md#the-add-ons),
+[secrets/README.md](../../deploy/compose/secrets/README.md#the-zabbix-add-ons-secrets-and-configuration)).
+Its configuration file is `zabbix.toml` beside `compose.yaml`, made from
+[`zabbix.example.toml`](../../deploy/compose/zabbix.example.toml); its secrets are files of
+`secrets/`; the core reaches it at `http://zabbix:8091`.
+
+The add-on's port is published on the host's loopback address (`HD_ZABBIX_ADDRESS`,
+`HD_ZABBIX_PORT`, 8091), and the proxy passes `/webhook` on to it: Caddy of the profile `https`
+does it by itself, and the examples of [reverse-proxy.md](../../deploy/compose/reverse-proxy.md)
+have the lines for nginx, Traefik and Caddy.
 
 ### Registering it on the core
 
@@ -638,11 +642,12 @@ hd-zabbix check --host srv-01 --severity high --tag service=mail --tag scope \
   --trigger "Mail queue is too long"
 ```
 
-In an install it runs with the add-on's configuration and secrets as the install gives them. On
-Kubernetes, in the add-on's pod, which must be running: a configuration the add-on refuses at
-startup shows in its log (`kubectl -n helpdesk logs deploy/hd-zabbix`) instead. With Compose, in
-a container of its own that `run` creates with the service's files and removes afterwards,
-even while the add-on is stopped:
+In an install it runs with the add-on's configuration and secrets as the install gives them:
+
+- **On Kubernetes**, in the add-on's pod, which must be running: a configuration the add-on
+  refuses at startup shows in its log (`kubectl -n helpdesk logs deploy/hd-zabbix`) instead.
+- **With Compose**, in a container of its own that `run` creates with the service's files and
+  removes afterwards, even while the add-on is stopped.
 
 ```sh
 kubectl -n helpdesk exec deploy/hd-zabbix -- hd-zabbix check --event 4213   # Kubernetes
