@@ -14,7 +14,7 @@ Agents sign in through a port-forward (the sign-in cookie needs HTTPS or localho
 First steps, with the `hd` command inside the core's pod (docs/deploy.md has the details):
 
   kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "hd.coreName" . }} -- hd customer add "<help desk>" --help-desk --domain <domain>
-  kubectl -n {{ .Release.Namespace }} exec -it deploy/{{ include "hd.coreName" . }} -- hd agent add <agent e-mail> --name "<name>"
+  kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "hd.coreName" . }} -- hd agent add <agent e-mail> --name "<name>"
 
 The first agent gets the Administrator role and can add the others under Administration.
 {{- $databaseSource := include "hd.databaseSource" . }}

@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 # Checks the Kubernetes install as the guides tell it, against the chart: every chart values
 # snippet of the guides (each ```yaml block whose keys are the chart's values) renders and lints
-# on its own, in the guides' namespace; and the guides use one namespace, in their commands,
+# on its own, in the guides' namespace; docs/kubernetes.md shows its my-values.yaml (the snippet
+# whose first line is `# my-values.yaml`) with the Ingress, its class and TLS, the mail and the
+# trusted proxies taking effect, after the commands that create the Secrets it names and before
+# the install that uses it, and follows the install with The first sign-in: the UI's address and
+# the port-forward as the chart's notes give them, the notes' `hd agent add` and a link to First
+# steps; and the guides use one namespace, in their commands,
 # snippets and addresses, which docs/kubernetes.md creates before anything goes into it. What
 # the staging example renders is checked by scripts/chart-database-modes.sh.
 # Kubernetes manifests among the snippets (`apiVersion:`), and parts of them (indented), are
@@ -89,6 +94,94 @@ done
 [ "$values_snippets" -gt 0 ] || problem "no snippet of chart values found in the guides"
 finish "the guides hold $values_snippets snippets of chart values"
 
+# first_line FILE PATTERN: the number of the first line of FILE matching PATTERN, empty for none.
+first_line() {
+  tr -d '\r' < "$1" | grep -nE -- "$2" | head -n 1 | cut -d: -f1 || true
+}
+
+# ---------------------------------------------------------------------------------------------
+# From my-values.yaml to the first sign-in, in the order of docs/kubernetes.md
+# ---------------------------------------------------------------------------------------------
+
+guide=docs/kubernetes.md
+# The guide's my-values.yaml: its snippet whose first line is the comment `# my-values.yaml`.
+my_values="" my_values_line=""
+for number in $(seq "$total"); do
+  where=$(cat "$work/snippets/$number.where")
+  if [ "${where%:*}" = "$guide" ] && [ "$(head -n 1 "$work/snippets/$number.yaml")" = "# my-values.yaml" ]; then
+    my_values="$work/snippets/$number.yaml" my_values_line=${where##*:}
+    break
+  fi
+done
+
+if [ -z "$my_values" ]; then
+  problem "$guide shows no my-values.yaml (a \`\`\`yaml block whose first line is '# my-values.yaml')"
+  finish "$guide shows my-values.yaml"
+else
+  # What a production install needs, each taking effect: helm ignores a value it does not know.
+  render --namespace "$namespace" -f "$my_values"
+  ingress=$(document core.yaml Ingress hd-core)
+  [ -n "$ingress" ] || problem "no Ingress"
+  for line in "  ingressClassName: " "    - hosts:" "      secretName: " "    - host: "; do
+    grep -qF -- "$line" <<< "$ingress" || problem "the Ingress has no line '$line…'"
+  done
+  for variable in HD_MAIL_FROM HD_IMAP_URL HD_SMTP_URL HD_TRUSTED_PROXIES; do
+    template core.yaml | grep -qFx -- "            - name: $variable" \
+      || problem "the core gets no $variable"
+  done
+  template core.yaml | grep -qF -- 'secretKeyRef:' || problem "the mail comes from no Secret"
+  finish "$guide:$my_values_line: my-values.yaml has the Ingress with class and TLS, the mail and the trusted proxies"
+
+  # Every Secret it names is created earlier on the page, as the reader goes.
+  secrets=$(sed -n 's/^ *\(existingSecret\|secretName\): *\([^ #]\+\).*/\2/p' "$my_values" | sort -u)
+  [ -n "$secrets" ] || problem "my-values.yaml names no Secret"
+  for secret in $secrets; do
+    created=$(first_line "$guide" "create secret (generic|tls) $secret( |\$)")
+    if [ -z "$created" ]; then
+      problem "no command creates the Secret $secret"
+    elif [ "$created" -gt "$my_values_line" ]; then
+      problem "the Secret $secret is created at line $created, after my-values.yaml"
+    fi
+  done
+  finish "$guide: the Secrets of my-values.yaml are created before it ($(tr '\n' ' ' <<< "$secrets"))"
+
+  installed=$(first_line "$guide" "-f my-values\.yaml")
+  if [ -z "$installed" ]; then
+    problem "no command uses my-values.yaml"
+  elif [ "$installed" -lt "$my_values_line" ]; then
+    problem "my-values.yaml is used at line $installed, before it is shown"
+  fi
+  finish "$guide: my-values.yaml is shown before the install uses it"
+
+  # After the install, up to the heading after "The first sign-in", the first heading to follow
+  # it: how to reach the UI, as the chart's notes say it with and without the Ingress, the first
+  # agent, and the way on to First steps.
+  tr -d '\r' < "$guide" | awk -v from="${installed:-0}" '
+    NR <= from { next }
+    /^##/ { if (headings++ || $0 != "### The first sign-in") exit }
+    { print }
+  ' > "$work/after-install.md"
+  grep -qFx -- "### The first sign-in" "$work/after-install.md" \
+    || problem "the install is not followed by the section The first sign-in"
+  notes --namespace "$namespace" -f "$my_values"
+  url=$(sed -n 's/^Agents sign in at \(https:[^ ]*\)$/\1/p' "$work/notes.txt")
+  [ -n "$url" ] || problem "the notes with my-values.yaml give no address to sign in at"
+  grep -qF -- "<$url>" "$work/after-install.md" \
+    || problem "the guide does not send the reader to <$url> after the install"
+  notes --namespace "$namespace"
+  forward=$(sed -n 's/^  \(kubectl .* port-forward .*\)$/\1/p' "$work/notes.txt")
+  [ -n "$forward" ] || problem "the notes without the Ingress give no port-forward"
+  grep -qFx -- "$forward" "$work/after-install.md" \
+    || problem "the guide does not give the notes' port-forward '$forward' after the install"
+  add_agent=$(sed -n 's/^  \(kubectl .* -- hd agent add\) .*$/\1/p' "$work/notes.txt")
+  [ -n "$add_agent" ] || problem "the notes give no hd agent add"
+  grep -qF -- "$add_agent " "$work/after-install.md" \
+    || problem "the guide does not give the notes' '$add_agent' after the install"
+  grep -qF -- '(deploy.md#first-steps)' "$work/after-install.md" \
+    || problem "the guide does not lead on to First steps after the install"
+  finish "$guide: after the install, the UI's address or the port-forward, hd agent add and First steps"
+fi
+
 # ---------------------------------------------------------------------------------------------
 # One namespace, created before anything goes into it
 # ---------------------------------------------------------------------------------------------
@@ -126,10 +219,6 @@ for file in "${guides[@]}" "$chart/values-staging.example.yaml"; do
 done
 finish "the guides all use the namespace $namespace"
 
-# first_line FILE PATTERN: the number of the first line of FILE matching PATTERN, empty for none.
-first_line() {
-  tr -d '\r' < "$1" | grep -nE -- "$2" | head -n 1 | cut -d: -f1 || true
-}
 created=$(first_line docs/kubernetes.md "^kubectl create namespace $namespace\$")
 first_use=$(first_line docs/kubernetes.md "kubectl -n $namespace |helm install ")
 if [ -z "$created" ]; then
