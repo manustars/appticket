@@ -234,11 +234,11 @@ chart, install from a clone of the repository instead, with `deploy/chart` in pl
 `oci://…` address and without `--version`.
 
 The chart runs the images of its `appVersion`, which for a published chart is its version, unless
-`core.image.tag`, `assistant.image.tag`, `zabbix.image.tag` and `meshcentral.image.tag` say otherwise; from a clone, a release must have been
-published (a `v…` tag pushed) for that tag to exist. A package published to GitHub's container
-registry, an image or the chart, starts out private: make it public in the package settings once
-(it cannot be made private again), or sign in with `helm registry login ghcr.io` for the chart,
-and for the images create a registry Secret and list it in `imagePullSecrets`.
+`core.image.tag`, `assistant.image.tag`, `zabbix.image.tag` and `meshcentral.image.tag` say
+otherwise; from a clone, a release must have been published (a `v…` tag pushed) for that tag to
+exist. The published chart and images are public: neither `helm registry login` nor
+`imagePullSecrets` is needed. Images and a chart that a fork publishes itself start out private
+([Deploying the help desk](deploy.md#publishing-from-a-fork) says what to do).
 
 `deploy/chart/values.yaml` documents every value (`helm show values
 oci://ghcr.io/manustars/charts/hd --version <version>` prints it);
@@ -1043,12 +1043,19 @@ helm upgrade hd oci://ghcr.io/manustars/charts/hd --version <version> -n helpdes
 [latest release](https://github.com/manustars/appticket/releases/latest): read its notes, and
 this guide as its tag has it, first.
 
-The chart of a version runs the core and the Assistant of that version; `core.image.tag` and
-`assistant.image.tag` set the version of either one on its own. The core is stopped, then started
-with the new version, which applies its migrations before serving: expect a short pause for agents
-and mail (mail waits in the mailbox and is read on start). Take a backup before upgrading across
-versions with migrations. The Assistant can be upgraded on its own (`assistant.image.tag`); events
-wait in the core while it restarts.
+The chart of a version runs the images of that version, its `appVersion`: the core
+(`ghcr.io/manustars/hd-core`), the Assistant (`hd-assistant`), the Zabbix add-on (`hd-zabbix`)
+and the MeshCentral add-on (`hd-meshcentral`); `core.image.tag`, `assistant.image.tag`,
+`zabbix.image.tag` and `meshcentral.image.tag` set the version of each one on its own. The other
+images are fixed by the chart, and change with it: `docker.io/library/postgres` for its own
+PostgreSQL (`postgresql.standalone.image.tag`) and for the dumps (`dumps.image.tag`), and
+`docker.io/greenmail/standalone` for the test mail server (`greenmail.image.tag`). A
+CloudNativePG cluster runs the operator's default PostgreSQL image, unless
+`postgresql.imageName` names one. The core is stopped, then started with the new version, which
+applies its migrations before serving: expect a short pause for agents and mail (mail waits in
+the mailbox and is read on start). Take a backup before upgrading across versions with
+migrations. An add-on can be upgraded on its own, by its `image.tag`; the events of the Assistant
+and of the Zabbix add-on wait in the core while it restarts.
 
 ### A new major version of PostgreSQL
 
