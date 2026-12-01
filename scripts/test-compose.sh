@@ -28,7 +28,8 @@
 #      creating no container for the add-on and leaving the core running as it was; with the
 #      compose.override.yaml that "A model on the host" in docs/compose.md gives, the Assistant
 #      reaches a stand-in model service on the host's network at host.docker.internal once it
-#      listens beyond the host's loopback address, and is refused before; the Zabbix
+#      listens beyond the host's loopback address, and not before (unless the engine passes that
+#      name on to the host's loopback address, as rootless Podman with pasta does); the Zabbix
 #      add-on, with its zabbix.toml made from zabbix.example.toml and a Zabbix that does not
 #      exist, keeps running and answers on its published port, refusing the webhook without its
 #      secret and taking the secret of its file; the MeshCentral add-on, with its
@@ -36,9 +37,10 @@
 #      and a MeshCentral that does not exist, keeps running, publishes no port on the host, and
 #      answers the core at the URL it is registered with, refusing a read that the core did not
 #      sign; neither `compose config` nor `inspect` of any container shows any secret's value;
-#   4. without the profile db: the core starts on a PostgreSQL of the test's own, given to it
-#      through the HD_DATABASE_* parameters and secrets/db_password, with another database,
-#      user and password than the bundled one's; /api/health answers that the database is up,
+#   4. without the profile db: the core starts on a PostgreSQL of the test's own, its database
+#      and user created by a DBA that is not a superuser with the SQL of
+#      docs/external-database.md, given to it through the HD_DATABASE_* parameters and
+#      secrets/db_password, with another database, user and password than the bundled one's; /api/health answers that the database is up,
 #      the core's migrations are in that database, and no one is shown that password;
 #   5. the dumps, with the profile db: `up` starts the schedule, at 02:30 UTC by default, and
 #      not the one-shot dumps, and the schedule takes a dump at the time HD_DUMPS_TIME gives;
@@ -55,8 +57,8 @@
 #      added; it and `docker compose run --rm dumps` dump the test's own PostgreSQL of step 4,
 #      and a stop ends the schedule at once; no one is shown that database's password. The dump
 #      of step 5 restored into that database as deploy/compose/dumps.md says, the database
-#      dropped and created again by its SQL, leaves nothing of what was added after the dump, and
-#      the agent signs in and reads the customer back. Without
+#      dropped and created again by its SQL, run by that DBA, leaves nothing of what was added
+#      after the dump, and the agent signs in and reads the customer back. Without
 #      HD_DATABASE_SSLMODE the dumps require TLS, which that PostgreSQL does not serve, and warn
 #      that they would not verify the server's certificate;
 #   8. without the profile db, the test's own PostgreSQL of step 4 serving TLS with a certificate
@@ -132,9 +134,9 @@
 # openssl, sha256sum, tar, and GNU find and stat (as on Linux and in Git Bash); its sed takes
 # only what POSIX sed does; step 13 needs GitHub. It prints a line per step and exits with 1 at
 # the first check that fails, after printing the containers' logs; it removes what it started
-# either way. Of the repository it reads the Compose directory, and docs/compose.md for steps 2
-# and 13; step 13 builds the new version's archive with scripts/package-compose.sh unless RELEASE_DIR
-# holds it.
+# either way. Of the repository it reads the Compose directory, and docs/compose.md for steps 2,
+# 3 and 13; step 13 builds the new version's archive with scripts/package-compose.sh unless
+# RELEASE_DIR holds it.
 #
 # Environment: COMPOSE_DIR (the Compose directory, deploy/compose; such as an unpacked release
 # archive), RELEASE_DIR (a directory holding hd-compose-VERSION.tar.gz and its .sha256, as
@@ -146,8 +148,8 @@
 # PROXY_PORT (the first of four free local ports, the three after PORT's by default: nginx's HTTP
 # and HTTPS, then Caddy's), ZABBIX_PORT (a free local port for the Zabbix add-on, the one after
 # those four), MODEL_PORT (a free port of the host's network for the stand-in model service of
-# step 3, the one after ZABBIX_PORT), SUBNET (the install's network, a /24: 172.16.N.0/24 by default, N being the
-# core's port modulo 256).
+# step 3, the one after ZABBIX_PORT), SUBNET (the install's network, a /24: 172.16.N.0/24 by
+# default, N being the core's port modulo 256).
 #
 # nginx runs on the host's network, which Docker and Podman on Linux have. With Podman (or Docker)
 # on Windows or macOS that network is the one of the engine's machine, and the test reaches
@@ -179,7 +181,7 @@ caddy_https_port=$((proxy_port + 3))
 zabbix_port=${ZABBIX_PORT:-$((proxy_port + 4))}
 # The port of the stand-in for a model service on the host, such as Ollama, on the host's network.
 model_port=${MODEL_PORT:-$((zabbix_port + 1))}
-model="$project-model"
+model_container="$project-model"
 # The install's network, one of this run's own so that runs on one engine do not collide: a /24,
 # whose gateway is the first address.
 subnet=${SUBNET:-172.16.$((port % 256)).0/24}
@@ -243,11 +245,16 @@ external_network="$project-external"
 external_db="$project-external-db"
 external_started=""
 
-# Runs SQL in the test's own PostgreSQL, as USER in DATABASE.
+# Runs SQL in the test's own PostgreSQL, as USER in DATABASE: the statement SQL, or without it the
+# statements on standard input, each in a transaction of its own (as CREATE DATABASE needs).
 external_sql() {
-  local user=$1 database=$2 sql=$3
-  "$engine" exec "$external_db" psql -h 127.0.0.1 -U "$user" -d "$database" \
-    -v ON_ERROR_STOP=1 -tA -c "$sql"
+  local user=$1 database=$2
+  local psql=(psql -h 127.0.0.1 -U "$user" -d "$database" -v ON_ERROR_STOP=1 -tA)
+  if [ $# -gt 2 ]; then
+    "$engine" exec "$external_db" "${psql[@]}" -c "$3"
+  else
+    "$engine" exec -i "$external_db" "${psql[@]}"
+  fi
 }
 
 # What the containers say, for whoever reads the log of a failure.
@@ -270,7 +277,7 @@ finish() {
       --remove-orphans > /dev/null 2>&1 || true
   fi
   if [ -n "${model_started:-}" ]; then
-    "$engine" rm -f "$model" > /dev/null 2>&1 || true
+    "$engine" rm -f "$model_container" > /dev/null 2>&1 || true
   fi
   if [ -n "${proxy_started:-}" ]; then
     if [ "$status" -ne 0 ]; then
@@ -394,48 +401,81 @@ expect_log() {
 # standing for the test's Compose, and expects it to answer that the database is up: it must
 # find the core where .env publishes it (HD_HTTP_PORT), which is not the default port here.
 guide_health() {
-  local command answer
-  command=$(awk '
-    /^#+ / { inside = ($0 == "### With the install'"'"'s own PostgreSQL"); next }
-    inside && /\/api\/health/ { print; exit }
-  ' "$guide")
+  local command answer published
+  command=$(guide_block "$guide" "### With the install's own PostgreSQL" sh \
+    | grep -m 1 /api/health || true)
   [ -n "$command" ] || fail "docs/compose.md has no health check in its first start"
+  # The address is the one Compose publishes the core at, not one written out, which another
+  # service on the host could answer at.
+  grep -qF '://$(docker compose port core 8080)/api/health' <<< "$command" \
+    || fail "the health check of docs/compose.md, $command, does not ask Compose for the address"
+  rm -f "$work/published.txt"
   # shellcheck disable=SC2329 # the guide's command calls it
   answer=$(
     docker() {
       [ "$1" = compose ] || fail "the test has no stand-in for docker $*"
       shift
-      hd_compose "$@" | tr -d '\r'
+      if [ "$*" = "port core 8080" ]; then
+        hd_compose "$@" | tr -d '\r' | tee "$work/published.txt"
+      else
+        hd_compose "$@" | tr -d '\r'
+      fi
     }
     eval "$command" 2> "$work/guide-health.txt"
   ) || fail "the health check of docs/compose.md, $command, failed: $(cat "$work/guide-health.txt")"
+  published=$(cat "$work/published.txt" 2> /dev/null || true)
+  [ "$published" = "127.0.0.1:$port" ] \
+    || fail "the health check of docs/compose.md was given '$published', not 127.0.0.1:$port"
   grep -qF '"status":"ok"' <<< "$answer" \
     || fail "the health check of docs/compose.md, $command, answered: $answer"
-  ok "the health check of docs/compose.md, $command, answered $answer"
+  ok "the health check of docs/compose.md, $command, reached the core at $published" \
+    "(HD_HTTP_PORT) and answered $answer"
 }
 
-# The block of code of the kind KIND (sh, yaml) that comes first in the section of docs/compose.md
-# under the heading HEADING, given whole, as it is there.
+# The Nth block of code (the first by default) of the kind KIND (sh, yaml, sql) in the section of
+# the Markdown file FILE under the heading HEADING, which ends at the next heading of its level or
+# above, as it is there but for the indentation of its fence (that of a list). Lines of other
+# blocks that look like headings, such as comments, are not taken for headings.
 guide_block() {
-  local heading=$1 kind=$2
-  awk -v heading="$heading" -v kind="$kind" '
-    /^#+ / { inside = ($0 == heading); next }
-    inside && $0 == "```" kind { code = 1; next }
-    code && /^```$/ { exit }
-    code { print }
-  ' "$guide"
+  local file=$1 heading=$2 kind=$3 n=${4:-1}
+  tr -d '\r' < "$file" | awk -v heading="$heading" -v kind="$kind" -v n="$n" '
+    BEGIN { level = index(heading, " ") - 1 }
+    /^ *```/ {
+      if (fenced) { fenced = 0; if (mine) exit; next }
+      fenced = 1
+      if (inside && $0 ~ "^ *```" kind "$") {
+        block++
+        mine = (block == n)
+        indent = index($0, "`") - 1
+      }
+      next
+    }
+    fenced {
+      if (mine) print (substr($0, 1, indent) ~ /^ *$/ ? substr($0, indent + 1) : $0)
+      next
+    }
+    /^#+ / {
+      if ($0 == heading) inside = 1
+      else if (inside && index($0, " ") - 1 <= level) exit
+    }
+  '
 }
+
+# The image of the install's Caddy, which the stand-in model service runs too.
+caddy_image=$(sed -n 's|^ *image: \(docker\.io/library/caddy:.*\)$|\1|p' \
+  "$compose_dir/compose.yaml")
 
 # Starts the stand-in for a model service on the host, such as Ollama, listening on ADDRESS of
 # the host's network at the port model_port, in place of the one before, and waits for it to
 # listen. It answers every request with a line of its own.
 model_service() {
-  "$engine" rm -f "$model" > /dev/null 2>&1 || true
+  "$engine" rm -f "$model_container" > /dev/null 2>&1 || true
   model_started=yes
-  "$engine" run -d --name "$model" --network host docker.io/library/caddy:2.11.9-alpine \
+  [ -n "$caddy_image" ] || fail "the install's compose.yaml names no image of Caddy"
+  "$engine" run -d --name "$model_container" --network host "$caddy_image" \
     caddy respond --listen "$1:$model_port" "the test's model service" > /dev/null
   for _ in $(seq 30); do
-    if "$engine" exec "$model" wget -qO- "http://127.0.0.1:$model_port/" 2> /dev/null \
+    if "$engine" exec "$model_container" wget -qO- "http://127.0.0.1:$model_port/" 2> /dev/null \
       | grep -qF "the test's model service"; then
       return 0
     fi
@@ -945,7 +985,7 @@ ok "the Assistant is registered on the core"
 # Its model service on the host, as "A model on the host" in docs/compose.md has it: the guide's
 # compose.override.yaml beside compose.yaml, and the host's name in the model's URL. The
 # stand-in listens on the host's loopback address first, as Ollama does unless told otherwise.
-guide_block "### A model on the host" yaml > "$install/compose.override.yaml"
+guide_block "$guide" "### A model on the host" yaml > "$install/compose.override.yaml"
 grep -qF "host.docker.internal:host-gateway" "$install/compose.override.yaml" \
   || fail "A model on the host in docs/compose.md gives no compose.override.yaml naming the host"
 setting HD_ASSISTANT_MODEL_URL "http://host.docker.internal:$model_port"
@@ -956,16 +996,24 @@ hd_compose up -d
   || fail "adding the Assistant's settings recreated the core"
 expect_addon_running assistant "$version"
 ok "the Assistant reached the core with its token, and the core kept running"
-answer=$(model_from_assistant)
-if grep -qF "the test's model service" <<< "$answer"; then
-  fail "the Assistant reached a model service that listens on the host's loopback address alone"
+# Where host.docker.internal is an address of the host's own, such as the gateway of a bridge
+# (Docker, rootful Podman), a service on the host's loopback address alone is not reached, which
+# is why the guide has Ollama listen beyond it. An engine may instead pass connections to that
+# name on to the host's loopback address (rootless Podman with pasta): it is then reached, and the
+# guide asks for more than that engine needs.
+on_loopback=$(model_from_assistant)
+if grep -qF "the test's model service" <<< "$on_loopback"; then
+  ok "skipped: this engine passes host.docker.internal on to the host's loopback address, so a" \
+    "model service listening there alone is reached too"
+else
+  ok "the Assistant does not reach a model service on the host's loopback address alone:" \
+    "$(grep -m 1 -oE 'Connection refused|timed out|No route to host' <<< "$on_loopback" \
+      || echo "no answer")"
 fi
-grep -qF "Connection refused" <<< "$answer" \
-  || fail "the model service on the host's loopback address was not refused: $answer"
 model_service 0.0.0.0
-answer=$(model_from_assistant)
-grep -qF "the test's model service" <<< "$answer" \
-  || fail "the Assistant does not reach the model service on the host: $answer"
+beyond_loopback=$(model_from_assistant)
+grep -qF "the test's model service" <<< "$beyond_loopback" \
+  || fail "the Assistant does not reach the model service on the host: $beyond_loopback"
 ok "the Assistant reaches a model service on the host at host.docker.internal, with the guide's" \
   "compose.override.yaml, once it listens beyond the host's loopback address"
 
@@ -1039,13 +1087,20 @@ for _ in $(seq 60); do
   fi
   sleep 1
 done
-# What the DBA creates, as docs/external-database.md gives it: a user that is not a superuser,
-# owning a database of its own.
-external_sql postgres postgres "CREATE ROLE helpdesk LOGIN PASSWORD '$owner_password'" > /dev/null
-external_sql postgres postgres \
-  "CREATE DATABASE helpdesk OWNER helpdesk ENCODING 'UTF8' TEMPLATE template0" > /dev/null
-external_sql postgres postgres "REVOKE ALL ON DATABASE helpdesk FROM PUBLIC" > /dev/null
-ok "the database helpdesk, owned by the user helpdesk, at $external_db"
+# What the DBA creates, the SQL of docs/external-database.md with the test's password, run by a
+# DBA that is not a superuser, a role with CREATEROLE and CREATEDB: a user that is not a
+# superuser, owning a database of its own.
+external_sql postgres postgres "CREATE ROLE dba LOGIN CREATEROLE CREATEDB" > /dev/null
+dba_password="'Lantern@river/72:quiet'"
+guide_block "$root/docs/external-database.md" "## What the DBA creates" sql \
+  > "$work/create.sql"
+grep -qF "PASSWORD $dba_password;" "$work/create.sql" \
+  || fail "What the DBA creates in docs/external-database.md has no password $dba_password"
+sed "s|$dba_password|'$owner_password'|" "$work/create.sql" | external_sql dba postgres \
+  > "$work/create.txt" 2>&1 \
+  || fail "the SQL of What the DBA creates failed: $(cat "$work/create.txt")"
+ok "the database helpdesk, owned by the user helpdesk, at $external_db, created by a DBA that" \
+  "is not a superuser as docs/external-database.md says"
 
 cat > "$work/external.yaml" <<YAML
 services:
@@ -1385,20 +1440,16 @@ dump_holds "$scheduled" "TABLE public _sqlx_migrations"
 ok "the schedule took $scheduled of the test's own PostgreSQL at $dump_time UTC"
 # Back to the dump of step 5 as deploy/compose/dumps.md goes back on an existing database: the
 # install stopped, the database dropped and created again by the DBA's SQL of that page, run as
-# it is there, then restored and started. A table of the test's own stands for what a newer
-# version's migrations would have added, which a restore without the DBA's SQL would leave.
+# it is there by the DBA of step 4, which is not a superuser, then restored and started. A table
+# of the test's own stands for what a newer version's migrations would have added, which a
+# restore without the DBA's SQL would leave.
 external_sql helpdesk helpdesk "CREATE TABLE added_later (id integer)" > /dev/null
 hd_compose down
-awk '
-  /^## / { inside = ($0 == "## Restoring into an existing database"); next }
-  inside && /^```sql$/ { code = 1; next }
-  code && /^```$/ { exit }
-  code { print }
-' "$install/dumps.md" > "$work/drop.sql"
+guide_block "$install/dumps.md" "## Restoring into an existing database" sql > "$work/drop.sql"
 grep -q '^DROP DATABASE helpdesk;$' "$work/drop.sql" \
-  || fail "Restoring into an existing database in dumps.md drops no database: $(cat "$work/drop.sql")"
-"$engine" exec -i "$external_db" psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 \
-  -q < "$work/drop.sql" > "$work/drop.txt" 2>&1 \
+  || fail "Restoring into an existing database in dumps.md drops no database:" \
+    "$(cat "$work/drop.sql")"
+external_sql dba postgres < "$work/drop.sql" > "$work/drop.txt" 2>&1 \
   || fail "the DBA's SQL of dumps.md failed: $(cat "$work/drop.txt")"
 hd_compose run --rm -T dumps restore < "$work/$third" > "$work/restore.txt" 2>&1 \
   || fail "the restore into the existing database failed: $(cat "$work/restore.txt")"
@@ -1922,13 +1973,13 @@ use_install() {
 # commands, as they are there but for the indentation of the list they are in, each after a line
 # naming its step.
 upgrade_blocks() {
-  awk '
-    /^## / { inside = ($0 == "## Upgrades"); next }
-    !inside { next }
-    /^ *```sh$/ { block++; if (block <= 4) { code = 1; print "# Upgrades, step " block }; next }
-    /^ *```$/ { code = 0; next }
-    code { sub(/^   /, ""); print }
-  ' "$guide"
+  local step block
+  for step in 1 2 3 4; do
+    block=$(guide_block "$guide" "## Upgrades" sh "$step")
+    [ -n "$block" ] || fail "Upgrades in docs/compose.md has no block of commands for step $step"
+    echo "# Upgrades, step $step"
+    printf '%s\n' "$block"
+  done
 }
 
 # The test's stand-ins for three of the commands that the guide's upgrade runs, which make the

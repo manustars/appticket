@@ -257,11 +257,12 @@ HD_ASSISTANT_MODEL_URL=http://host.docker.internal:11434
 ```
 
 `docker compose up -d` recreates the Assistant with them. Its log warns at startup that
-customers' mail is sent to a model service outside this machine, since it counts only loopback
-addresses as this machine; with the model on the host, the mail stays on the host all the same.
-Rootful Podman 5.8, the one tried, gives every container the name `host.docker.internal` without
-the override, as the address of the install network's gateway, which is the host as well; the
-override does no harm there.
+customers' mail may leave this machine, since the model's address is not a loopback one; with the
+model on the host, the mail stays on the host all the same.
+
+With Podman, which gives the containers the name `host.docker.internal` itself, the override does
+no harm. On Windows and macOS, though, Podman runs the containers in its machine, a virtual
+machine: the host they reach is that machine, not the desktop, where Ollama usually runs.
 
 ## Backups
 

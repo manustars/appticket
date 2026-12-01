@@ -288,10 +288,11 @@ action and a user with the media:
 1. Import the media type: *Alerts → Media types → Import*, the file
    [`zabbix-media-type.yaml`](zabbix-media-type.yaml) of this folder, as it is at the release of
    the add-on you run. Neither the Compose archive nor the chart holds it; download it from that
-   release's tag, `1.2.3` here:
+   release's tag, with the add-on's version in place of `1.2.3`, without the `v` of its tag:
 
    ```sh
-   curl -fLO https://raw.githubusercontent.com/manustars/appticket/v1.2.3/addons/zabbix/zabbix-media-type.yaml
+   version=1.2.3
+   curl -fLO "https://raw.githubusercontent.com/manustars/appticket/v$version/addons/zabbix/zabbix-media-type.yaml"
    ```
 
    Zabbix 7.0 or later. It adds the entry *Help desk ticket* to the menu of each event the add-on
