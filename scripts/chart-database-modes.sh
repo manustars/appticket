@@ -757,7 +757,10 @@ render -f "$chart/values-staging.example.yaml"
 expect_standalone_database hd-postgresql password
 expect_standalone_dumps hd-postgresql password
 expect_line standalone.yaml '            storage: 2Gi'
-finish "the staging example: the chart's own PostgreSQL and its dumps, nothing of CloudNativePG"
+# Requests of up to 10 MiB, an import's size, through ingress-nginx, which takes 1 MiB unless
+# told otherwise (docs/deploy.md, "Behind a reverse proxy").
+expect_line core.yaml '    nginx.ingress.kubernetes.io/proxy-body-size: 10m'
+finish "the staging example: the chart's own PostgreSQL and its dumps, nothing of CloudNativePG, and imports of 10 MiB through its Ingress"
 
 # The staging example's alternative, a CloudNativePG cluster: the lines between its markers
 # (`# >>> cloudnativepg` and `# <<< cloudnativepg`) uncommented, in place of the values of

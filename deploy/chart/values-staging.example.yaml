@@ -28,6 +28,9 @@ ingress:
   annotations:
     # The sign-in cookie needs HTTPS: send plain HTTP to HTTPS.
     nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+    # Imports of up to 10 MiB, which ingress-nginx refuses above 1 MiB unless told otherwise
+    # (docs/deploy.md, "Behind a reverse proxy").
+    nginx.ingress.kubernetes.io/proxy-body-size: "10m"
   tls:
     enabled: true
     # Empty: the ingress controller's default certificate. Name a TLS Secret (or add a
