@@ -239,7 +239,7 @@ the install:
   machines.
 - The Assistant reaches the host by the name `host.docker.internal`, which a
   `compose.override.yaml` beside `compose.yaml` gives it; Compose reads that file with
-  `compose.yaml`, and [Upgrades](#upgrades) copies it into the next version's directory:
+  `compose.yaml`, and [Upgrades](#upgrades) says to copy it into the next version's directory:
 
 ```yaml
 services:
@@ -259,8 +259,9 @@ HD_ASSISTANT_MODEL_URL=http://host.docker.internal:11434
 `docker compose up -d` recreates the Assistant with them. Its log warns at startup that
 customers' mail is sent to a model service outside this machine, since it counts only loopback
 addresses as this machine; with the model on the host, the mail stays on the host all the same.
-Podman gives every container the name `host.docker.internal` without the override, as the
-address of the install network's gateway, which is the host as well.
+Rootful Podman 5.8, the one tried, gives every container the name `host.docker.internal` without
+the override, as the address of the install network's gateway, which is the host as well; the
+override does no harm there.
 
 ## Backups
 
