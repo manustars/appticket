@@ -107,7 +107,9 @@ docker compose down
 
 Then the DBA runs, with the names of
 [What the DBA creates](../../docs/external-database.md#what-the-dba-creates) (`helpdesk` here),
-as a superuser or as the role that created it:
+as a superuser (such as `postgres`) or as the role with `CREATEROLE` and `CREATEDB` that created
+the core's user there: another role that is not a superuser may not give itself the core's user
+(`permission denied to grant role`), which the first line does.
 
 ```sql
 GRANT helpdesk TO CURRENT_USER;  -- so that a DBA who is not a superuser can drop it and give it
@@ -116,6 +118,10 @@ CREATE DATABASE helpdesk OWNER helpdesk ENCODING 'UTF8' TEMPLATE template0;
 REVOKE ALL ON DATABASE helpdesk FROM PUBLIC;
 REVOKE helpdesk FROM CURRENT_USER;
 ```
+
+Dropping the database also drops what was set on the database rather than in it, such as a grant
+of it to another role (`GRANT CONNECT ON DATABASE helpdesk TO …`) or its settings (`ALTER
+DATABASE helpdesk SET …`): the DBA sets them again afterwards.
 
 And in the install's directory, with the dump there:
 

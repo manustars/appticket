@@ -150,9 +150,11 @@ To make its proposals the Assistant sends the model the messages it reads: custo
 senders' names and addresses, the customer's name, its assets and services (never internal notes). With any
 hosted provider that means sending them to an external service. Whether a help desk may do that
 is its own data-protection decision; the Assistant logs a warning at startup unless the model
-service is on this machine: `ollama` or `openai-compatible` with a loopback address (Ollama's
-default). A hosted provider always gets the warning, even behind a local proxy. To keep the mail
-in house, run a model on your own servers.
+service is at a loopback address: `ollama` or `openai-compatible` with such an address (Ollama's
+default). A hosted provider always gets the warning, even behind a local proxy, and so does a
+model service on the same machine at another address, such as the host of the Assistant's
+container with Compose, although the mail then stays on that machine. To keep the mail in house,
+run a model on your own servers.
 
 ## Delivery and duplicates
 

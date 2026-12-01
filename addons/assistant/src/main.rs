@@ -24,10 +24,11 @@ async fn main() -> anyhow::Result<()> {
         tracing::warn!(
             provider = %model.provider,
             url = %model.url,
-            "customers' mail is sent to a model service outside this machine for the \
-             Assistant to read it; sending it to a third party is a data-protection decision \
-             for the help desk to make (HD_ASSISTANT_MODEL_PROVIDER=ollama, or \
-             openai-compatible with a server on this machine, keeps it here)"
+            "customers' mail is sent for the Assistant to read it to a model service that is \
+             hosted or not at a loopback address, so it may leave this machine; sending it to a \
+             third party is a data-protection decision for the help desk to make \
+             (HD_ASSISTANT_MODEL_PROVIDER=ollama, or openai-compatible, with a server at a \
+             loopback address keeps it here)"
         );
     }
 

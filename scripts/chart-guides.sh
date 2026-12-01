@@ -11,8 +11,8 @@
 # it. What the staging example renders is checked by scripts/chart-database-modes.sh.
 # Kubernetes manifests among the snippets (`apiVersion:`), and parts of them (indented), are
 # listed and left out, and so are the Compose files of docs/compose.md (`services:`), which
-# scripts/test-compose.sh runs; a block that is none of these fails, so that no snippet goes unchecked by
-# mistake.
+# scripts/test-compose.sh runs; a block that is none of these fails, so that no snippet goes
+# unchecked by mistake.
 #
 # Usage:
 #   bash scripts/chart-guides.sh
