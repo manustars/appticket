@@ -93,9 +93,9 @@ characters), or name a file holding it with `HD_AGENT_PASSWORD_FILE` or `--passw
 Customers, their domains, assets and services can then be managed in the UI, and so can agents and
 roles, under Administration.
 
-A new help desk starts with a list of asset kinds: Desktop, Laptop (which moves with its holder),
-Network device, Printer and Server, which agents rename, change and add to under Administration,
-Asset kinds. The kinds an add-on's configuration names, `assets.default_kind` and those of its
+A new help desk starts with a list of [asset kinds](../GLOSSARY.md#what-tickets-refer-to):
+Desktop, Laptop (which moves with its holder), Network device, Printer and Server, which agents
+rename, change and add to under Administration, Asset kinds. The kinds an add-on's configuration names, `assets.default_kind` and those of its
 rules, are names on that list; an asset of a kind not on it is refused. A help desk whose database
 was already there keeps its list as it is: add there the kinds its add-ons name.
 

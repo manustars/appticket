@@ -1,11 +1,11 @@
 # Zabbix add-on
 
 The Zabbix add-on brings the hosts a Zabbix monitors into the help desk's catalog: the hosts of
-the host groups a customer has as external references become that customer's assets, with the
-add-on as their source ([ADR 0002](../../docs/adr/0002-core-owns-the-asset-catalog.md)), and agents
-see the live details of those hosts beside their assets. It talks to
-Zabbix 7.0 LTS or later through `api_jsonrpc.php`, with an API token sent in
-`Authorization: Bearer`.
+the host groups a customer has as [external references](../../GLOSSARY.md#organizations-and-people)
+become that customer's assets, with the add-on as their source
+([ADR 0002](../../docs/adr/0002-core-owns-the-asset-catalog.md)), and agents see the live details
+of those hosts beside their assets. It talks to Zabbix 7.0 LTS or later through
+`api_jsonrpc.php`, with an API token sent in `Authorization: Bearer`.
 
 Zabbix sends its alerts to the add-on's [webhook](#alerts), through the media type shipped here,
 and the [rules for alerts](#alert-rules) decide which open a ticket
@@ -19,7 +19,8 @@ agents do to the tickets of problems goes [back to Zabbix](#back-to-zabbix). The
 
 At startup and every few minutes (`sync.interval_minutes`) the add-on:
 
-1. sends Zabbix's host groups to the core as the **name list** of its system (`zabbix.system`,
+1. sends Zabbix's host groups to the core as the
+   [**name list**](../../GLOSSARY.md#organizations-and-people) of its system (`zabbix.system`,
    `Zabbix` by default), nested as Zabbix nests them by name: `Brightfield/Offices` is nested in
    `Brightfield`. A group whose parent does not exist, such as `Brightfield/Docks/Crane` without
    `Brightfield/Docks`, is nested in the nearest one that does. Two groups whose names differ only
@@ -30,15 +31,17 @@ At startup and every few minutes (`sync.interval_minutes`) the add-on:
    nested in it ([domain rules](../../docs/domain-rules.md#add-ons)). Each host covered by one
    customer becomes an asset of that customer:
    - name: the host's visible name;
-   - kind: from the first mapping of `assets.kinds` that matches one of the host's tags or of
-     the templates linked to the host itself (`selectParentTemplates`; a template that one of
-     those templates links does not count), else `assets.default_kind`;
+   - kind, its [asset kind](../../GLOSSARY.md#what-tickets-refer-to): from the first mapping of
+     `assets.kinds` that matches one of the host's tags or of the templates linked to the host
+     itself (`selectParentTemplates`; a template that one of those templates links does not
+     count), else `assets.default_kind`;
    - serial number: the inventory's `serialno_a`, when the inventory is on and has one;
    - no site, and no holder: agents give it one;
 3. retires the assets of hosts that left Zabbix or that no group of their customer covers any
-   more, and reports the hosts whose groups are covered by two customers, as conflicts with a
-   sentence in English and Italian. A customer with a host group the add-on no longer sees keeps
-   all its assets meanwhile (see below).
+   more, and reports the hosts whose groups are covered by two customers, as
+   [conflicts](../../GLOSSARY.md#organizations-and-people) with a sentence in English and
+   Italian. A customer with a host group the add-on no longer sees keeps all its assets
+   meanwhile (see below).
 
 Every host of those groups counts, disabled ones included, and so do hosts that discovery
 created: they come and go with discovery, and so do their assets. Renamed, given another serial

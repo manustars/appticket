@@ -119,9 +119,10 @@ openssl rand -hex 32 > secrets/zabbix_webhook_secret
 
 Its settings are the file `zabbix.toml` beside `compose.yaml`, which is not a secret: copy
 [`zabbix.example.toml`](../zabbix.example.toml) to it, set the Zabbix frontend's URL, the help
-desk's address and an asset kind on the help desk's list (a new help desk starts with Desktop,
-Laptop, Network device, Printer and Server; [First steps](../../../docs/deploy.md#first-steps)),
-and make it readable by every user (`chmod 644 zabbix.toml`).
+desk's address and an [asset kind](../../../GLOSSARY.md#what-tickets-refer-to) on the help
+desk's list (a new help desk starts with Desktop, Laptop, Network device, Printer and Server;
+[First steps](../../../docs/deploy.md#first-steps)), and make it readable by every user
+(`chmod 644 zabbix.toml`).
 Then add `zabbix` to `COMPOSE_PROFILES` in `.env` and start it with `docker compose up -d`.
 
 Zabbix's media type, which Zabbix imports, is not in this install's files: it is
