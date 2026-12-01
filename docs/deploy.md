@@ -21,6 +21,24 @@ pre-release for a pre-release version, with the Compose archive attached. It pub
 when the tag disagrees with the version in `deploy/chart/Chart.yaml`, or when the archive cannot
 be built.
 
+## Quick start
+
+From nothing to a help desk that agents use, in this order; each step's section has its commands:
+
+1. Install it, [on Kubernetes](kubernetes.md#quick-start) or
+   [with Compose](compose.md#quick-start), each guide's quick start up to the first agent
+   ([Where to install](#where-to-install)).
+2. Serve it over HTTPS [behind a reverse proxy](#behind-a-reverse-proxy) that accepts imports
+   of 10 MiB, and make the core trust that proxy ([Trusted proxies](#trusted-proxies)).
+3. Add the help desk's own organization ([First steps](#first-steps)), then the other agents and
+   their roles ([Agents and roles](#agents-and-roles)).
+4. If agents are to sign in through the organization's identity provider, set it up and check it
+   ([Signing in through an identity provider](#signing-in-through-an-identity-provider)).
+5. [Import](importing.md) the customers, their sites, requesters and assets, if they are in CSV
+   files.
+6. Add the add-ons the help desk uses: [the Assistant](#the-assistant),
+   [the Zabbix add-on](#the-zabbix-add-on), [the MeshCentral add-on](#the-meshcentral-add-on).
+
 ## Where to install
 
 - **On Kubernetes**, with the Helm chart: [Installing on Kubernetes](kubernetes.md) gives the
@@ -133,29 +151,33 @@ only existing agents sign in this way: someone the provider knows who is not an 
 desk is refused. With one, only the provider's users in that group sign in, and someone in it who
 is not an agent yet becomes one at their first sign-in.
 
-At the provider, register a confidential client for the help desk (authorization code flow; the
-core uses PKCE with S256) with the redirect URI `<public URL>/api/session/identity-provider/callback`,
-such as `https://helpdesk.example.com/api/session/identity-provider/callback`. Put its secret in a
-Secret:
+1. At the provider, register a confidential client for the help desk (authorization code flow;
+   the core uses PKCE with S256) with the redirect URI
+   `<public URL>/api/session/identity-provider/callback`, such as
+   `https://helpdesk.example.com/api/session/identity-provider/callback`.
+2. Put its secret in a Secret:
 
-```sh
-kubectl -n helpdesk create secret generic hd-oidc --from-literal=client-secret='…'
-```
+   ```sh
+   kubectl -n helpdesk create secret generic hd-oidc --from-literal=client-secret='…'
+   ```
 
-and set the values:
+3. Set the values, and upgrade:
 
-```yaml
-core:
-  publicUrl: https://helpdesk.example.com   # empty: https:// and ingress.host
-  oidc:
-    issuer: https://login.example.com/realms/staff
-    clientId: helpdesk
-    existingSecret: hd-oidc
-    label: Northgate                        # the button reads "Sign in with Northgate"
-    sessionHours: 12
-    authorizedGroup: helpdesk-agents        # empty: only existing agents sign in
-    groupClaim: groups
-```
+   ```yaml
+   core:
+     publicUrl: https://helpdesk.example.com   # empty: https:// and ingress.host
+     oidc:
+       issuer: https://login.example.com/realms/staff
+       clientId: helpdesk
+       existingSecret: hd-oidc
+       label: Northgate                        # the button reads "Sign in with Northgate"
+       sessionHours: 12
+       authorizedGroup: helpdesk-agents        # empty: only existing agents sign in
+       groupClaim: groups
+   ```
+
+4. Check that the provider answers and accepts the client, before any agent signs in
+   ([Checking the identity provider](#checking-the-identity-provider)).
 
 Outside the chart the same settings are environment variables: `HD_OIDC_ISSUER`,
 `HD_OIDC_CLIENT_ID`, `HD_OIDC_CLIENT_SECRET` or `HD_OIDC_CLIENT_SECRET_FILE` (a file holding
@@ -297,17 +319,17 @@ go missing for exactly those users. An app role is in the ID token whenever it i
    "Assignment required" under Properties also keeps everyone else from signing in at Entra ID.
 4. Set the values:
 
-```yaml
-core:
-  publicUrl: https://helpdesk.example.com   # empty: https:// and ingress.host
-  oidc:
-    issuer: https://login.microsoftonline.com/<tenant id>/v2.0
-    clientId: <application (client) id>
-    existingSecret: hd-oidc
-    label: Microsoft
-    authorizedGroup: Helpdesk.Agent
-    groupClaim: roles
-```
+   ```yaml
+   core:
+     publicUrl: https://helpdesk.example.com   # empty: https:// and ingress.host
+     oidc:
+       issuer: https://login.microsoftonline.com/<tenant id>/v2.0
+       clientId: <application (client) id>
+       existingSecret: hd-oidc
+       label: Microsoft
+       authorizedGroup: Helpdesk.Agent
+       groupClaim: roles
+   ```
 
 Entra ID sends the `email` claim for the `email` scope the core asks for, for users with an
 address. Its ID tokens carry no `email_verified` claim, though, so no existing agent is linked by
@@ -364,41 +386,45 @@ import travel in one request of at most 10 MiB, which the reverse proxy is to ac
 
 ## The Assistant
 
-The Assistant needs credentials that only exist once it is registered on the core, so the order
-is: install (with `assistant.enabled=false`), register, create the Secret, enable. With Compose,
+The Assistant needs credentials that only exist once it is registered on the core, so it comes
+after the install (with `assistant.enabled=false`), in this order. With Compose,
 [The Assistant](compose.md#the-assistant) gives these steps.
 
-```sh
-kubectl -n helpdesk exec deploy/hd-core -- hd addon add assistant \
-  --url http://hd-assistant:8090 \
-  --event message.received --event ticket.opened \
-  --scope directory:read --scope tickets:read --scope proposals:write
-```
+1. Register it on the core:
 
-The URL is the add-on's Service, `hd-assistant` for the release `hd`; the chart's notes print the
-command with another release's names. The registration is for good: the command prints a token
-and an event secret once, and no command shows them again; the name, the URL, the events and the
-scopes cannot be changed, and running the command again is refused (`there is already an add-on
-called assistant`). [Registering](../sdk/README.md#registering) says how a mistake is put right.
-Put the token and event secret in a Secret right away, with the model service's key when
-it needs one:
+   ```sh
+   kubectl -n helpdesk exec deploy/hd-core -- hd addon add assistant \
+     --url http://hd-assistant:8090 \
+     --event message.received --event ticket.opened \
+     --scope directory:read --scope tickets:read --scope proposals:write
+   ```
 
-```sh
-kubectl -n helpdesk create secret generic hd-assistant \
-  --from-literal=token='…' --from-literal=event-secret='…' --from-literal=api-key='…'
-```
+   The URL is the add-on's Service, `hd-assistant` for the release `hd`; the chart's notes print
+   the command with another release's names. The registration is for good: the command prints a
+   token and an event secret once, and no command shows them again; the name, the URL, the events
+   and the scopes cannot be changed, and running the command again is refused (`there is already
+   an add-on called assistant`). [Registering](../sdk/README.md#registering) says how a mistake is
+   put right.
 
-Then set the values and upgrade:
+2. Put the token and event secret in a Secret right away, with the model service's key when it
+   needs one:
 
-```yaml
-assistant:
-  enabled: true
-  secret:
-    existingSecret: hd-assistant
-  model:
-    provider: anthropic          # or openai, mistral, gemini, azure-openai, ollama, openai-compatible
-    name: claude-opus-5-5        # the provider's model id
-```
+   ```sh
+   kubectl -n helpdesk create secret generic hd-assistant \
+     --from-literal=token='…' --from-literal=event-secret='…' --from-literal=api-key='…'
+   ```
+
+3. Set the values and upgrade:
+
+   ```yaml
+   assistant:
+     enabled: true
+     secret:
+       existingSecret: hd-assistant
+     model:
+       provider: anthropic          # or openai, mistral, gemini, azure-openai, ollama, openai-compatible
+       name: claude-opus-5-5        # the provider's model id
+   ```
 
 There is no default provider or model. The Assistant logs a warning at startup when customers'
 mail goes to a model service outside its pod's host; with a self-hosted model use
@@ -410,55 +436,59 @@ setting.
 
 The Zabbix add-on brings Zabbix's hosts into the catalog and opens tickets from its alerts by
 rules; its README (`addons/zabbix/README.md`) describes its settings, its user in Zabbix and
-how Zabbix is set up to send it the alerts. As for the Assistant, the order is: install (with
-`zabbix.enabled=false`), register, create the Secret, enable. With Compose,
+how Zabbix is set up to send it the alerts. As for the Assistant, it comes after the install
+(with `zabbix.enabled=false`), in this order. With Compose,
 [The Zabbix add-on](compose.md#the-zabbix-add-on) gives these steps.
 
-```sh
-kubectl -n helpdesk exec deploy/hd-core -- hd addon add zabbix \
-  --url http://hd-zabbix:8091 \
-  --scope directory:read --scope catalog:write --scope names:write --scope conflicts:write \
-  --scope tickets:read --scope tickets:write --event ticket.state_changed
-```
+1. Register it on the core:
 
-The URL is the add-on's Service, `hd-zabbix` for the release `hd`; the chart's notes print the
-command with another release's names. The registration is for good: the command prints a token
-and an event secret once, and no command shows them again; the name, the URL, the events and the
-scopes cannot be changed, and running the command again is refused (`there is already an add-on
-called zabbix`). [Registering](../sdk/README.md#registering) says how a mistake is put right.
-Put the token and event secret in a Secret right away, with the API token of the add-on's
-user in Zabbix and a webhook secret of your own, of 16 characters or more, which Zabbix's media
-type sends:
+   ```sh
+   kubectl -n helpdesk exec deploy/hd-core -- hd addon add zabbix \
+     --url http://hd-zabbix:8091 \
+     --scope directory:read --scope catalog:write --scope names:write --scope conflicts:write \
+     --scope tickets:read --scope tickets:write --event ticket.state_changed
+   ```
 
-```sh
-kubectl -n helpdesk create secret generic hd-zabbix \
-  --from-literal=token='…' --from-literal=event-secret='…' --from-literal=api-token='…' \
-  --from-literal=webhook-secret="$(openssl rand -hex 32)"
-```
+   The URL is the add-on's Service, `hd-zabbix` for the release `hd`; the chart's notes print the
+   command with another release's names. The registration is for good: the command prints a token
+   and an event secret once, and no command shows them again; the name, the URL, the events and
+   the scopes cannot be changed, and running the command again is refused (`there is already an
+   add-on called zabbix`). [Registering](../sdk/README.md#registering) says how a mistake is put
+   right.
 
-Then set the values and upgrade. `zabbix.config` is the add-on's configuration file without the
-sections `[core]`, `[addon]` and `[webhook]`, which the chart writes from the other values:
+2. Put the token and event secret in a Secret right away, with the API token of the add-on's
+   user in Zabbix and a webhook secret of your own, of 16 characters or more, which Zabbix's
+   media type sends:
 
-```yaml
-# The core's Ingress at the help desk's host, which the webhook's Ingress below needs.
-ingress:
-  enabled: true
-  host: helpdesk.example.com
-zabbix:
-  enabled: true
-  secret:
-    existingSecret: hd-zabbix
-  config: |
-    [zabbix]
-    url = "https://zabbix.example.com"
+   ```sh
+   kubectl -n helpdesk create secret generic hd-zabbix \
+     --from-literal=token='…' --from-literal=event-secret='…' --from-literal=api-token='…' \
+     --from-literal=webhook-secret="$(openssl rand -hex 32)"
+   ```
 
-    [assets]
-    # A kind on the help desk's list (First steps).
-    default_kind = "Server"
-  # The webhook at https://<ingress.host>/webhook, for a Zabbix outside the cluster.
-  ingress:
-    enabled: true
-```
+3. Set the values and upgrade. `zabbix.config` is the add-on's configuration file without the
+   sections `[core]`, `[addon]` and `[webhook]`, which the chart writes from the other values:
+
+   ```yaml
+   # The core's Ingress at the help desk's host, which the webhook's Ingress below needs.
+   ingress:
+     enabled: true
+     host: helpdesk.example.com
+   zabbix:
+     enabled: true
+     secret:
+       existingSecret: hd-zabbix
+     config: |
+       [zabbix]
+       url = "https://zabbix.example.com"
+
+       [assets]
+       # A kind on the help desk's list (First steps).
+       default_kind = "Server"
+     # The webhook at https://<ingress.host>/webhook, for a Zabbix outside the cluster.
+     ingress:
+       enabled: true
+   ```
 
 Zabbix's media type then sends to `https://helpdesk.example.com/webhook`, through the ingress
 controller, which passes that path alone on to the add-on; a Zabbix server in the cluster uses
@@ -488,73 +518,77 @@ The MeshCentral add-on brings the devices of MeshCentral's device groups into th
 their live details and the links that open their remote desktop, terminal and files in
 MeshCentral; its README (`addons/meshcentral/README.md`) describes its settings and the account
 it signs in to MeshCentral with, by a login token of that account and never MeshCentral's server
-login key. As for the other add-ons, the order is: install (with `meshcentral.enabled=false`),
-register, create the Secret, enable. With Compose,
+login key. As for the other add-ons, it comes after the install (with
+`meshcentral.enabled=false`), in this order. With Compose,
 [The MeshCentral add-on](compose.md#the-meshcentral-add-on) gives these steps.
 
-```sh
-kubectl -n helpdesk exec deploy/hd-core -- hd addon add meshcentral \
-  --url http://hd-meshcentral:8092 \
-  --scope directory:read --scope catalog:write --scope names:write --scope conflicts:write
-```
+1. Register it on the core:
 
-The URL is the add-on's Service, `hd-meshcentral` for the release `hd`; the chart's notes print
-the command with another release's names. The registration is for good: the command prints a
-token and an event secret once, and no command shows them again; the name, the URL and the
-scopes cannot be changed, and running the command again is refused (`there is already an add-on
-called meshcentral`). [Registering](../sdk/README.md#registering) says how a mistake is
-put right. Put the token and event secret in a Secret right away, with the user and password
-of the login token of the add-on's MeshCentral account:
+   ```sh
+   kubectl -n helpdesk exec deploy/hd-core -- hd addon add meshcentral \
+     --url http://hd-meshcentral:8092 \
+     --scope directory:read --scope catalog:write --scope names:write --scope conflicts:write
+   ```
 
-```sh
-kubectl -n helpdesk create secret generic hd-meshcentral \
-  --from-literal=token='…' --from-literal=event-secret='…' \
-  --from-literal=login-token-user='~t:…' --from-literal=login-token-password='…'
-```
+   The URL is the add-on's Service, `hd-meshcentral` for the release `hd`; the chart's notes
+   print the command with another release's names. The registration is for good: the command
+   prints a token and an event secret once, and no command shows them again; the name, the URL
+   and the scopes cannot be changed, and running the command again is refused (`there is already
+   an add-on called meshcentral`). [Registering](../sdk/README.md#registering) says how a mistake
+   is put right.
 
-When MeshCentral's HTTPS certificate is its own, as it is unless given another, put its root
-certificate (`meshcentral-data/root-cert-public.crt` on its server) in a Secret of its own:
+2. Put the token and event secret in a Secret right away, with the user and password of the
+   login token of the add-on's MeshCentral account:
 
-```sh
-kubectl -n helpdesk create secret generic hd-meshcentral-ca --from-file=ca.crt=root-cert-public.crt
-```
+   ```sh
+   kubectl -n helpdesk create secret generic hd-meshcentral \
+     --from-literal=token='…' --from-literal=event-secret='…' \
+     --from-literal=login-token-user='~t:…' --from-literal=login-token-password='…'
+   ```
 
-Then set the values and upgrade. `meshcentral.config` is the add-on's configuration file without
-the sections `[core]` and `[addon]`, which the chart writes from the other values. The chart
-mounts the certificate of `meshcentral.ca.existingSecret` at `/etc/hd/meshcentral-ca/ca.crt` and
-names it in `HD_MESHCENTRAL_CA_FILE`, as it names the core's in `HD_DATABASE_CA_FILE` and
-`HD_MAIL_CA_FILE`: the configuration has no `ca_file` then, which the chart refuses beside the
-Secret:
+3. When MeshCentral's HTTPS certificate is its own, as it is unless given another, put its root
+   certificate (`meshcentral-data/root-cert-public.crt` on its server) in a Secret of its own:
 
-```yaml
-meshcentral:
-  enabled: true
-  secret:
-    existingSecret: hd-meshcentral
-  ca:
-    existingSecret: hd-meshcentral-ca
-  config: |
-    [meshcentral]
-    url = "https://meshcentral.example.com/"
-    public_url = "https://meshcentral.example.com/"
+   ```sh
+   kubectl -n helpdesk create secret generic hd-meshcentral-ca --from-file=ca.crt=root-cert-public.crt
+   ```
 
-    [assets]
-    # A kind on the help desk's list (First steps).
-    default_kind = "Desktop"
-```
+4. Set the values and upgrade. `meshcentral.config` is the add-on's configuration file without
+   the sections `[core]` and `[addon]`, which the chart writes from the other values. The chart
+   mounts the certificate of `meshcentral.ca.existingSecret` at `/etc/hd/meshcentral-ca/ca.crt`
+   and names it in `HD_MESHCENTRAL_CA_FILE`, as it names the core's in `HD_DATABASE_CA_FILE` and
+   `HD_MAIL_CA_FILE`: the configuration has no `ca_file` then, which the chart refuses beside the
+   Secret:
+
+   ```yaml
+   meshcentral:
+     enabled: true
+     secret:
+       existingSecret: hd-meshcentral
+     ca:
+       existingSecret: hd-meshcentral-ca
+     config: |
+       [meshcentral]
+       url = "https://meshcentral.example.com/"
+       public_url = "https://meshcentral.example.com/"
+
+       [assets]
+       # A kind on the help desk's list (First steps).
+       default_kind = "Desktop"
+   ```
 
 The core reaches the add-on at its Service, `http://hd-meshcentral:8092`, the URL it is
 registered with; nothing else does, and the chart exposes it no other way. The add-on starts
 without a MeshCentral that answers, and tries again with a backoff;
 [Checking the connection](../addons/meshcentral/README.md#checking-the-connection) gives its
-`check` command in its pod. With
-`networkPolicy.enabled`, the add-on's NetworkPolicy lets in the core alone, and lets the add-on
-reach the name service, the core and MeshCentral (`networkPolicy.meshcentral.serverTo` on
-`serverPorts`, any address on 443 by default, so a MeshCentral on another port needs it in
-`serverPorts`; for a MeshCentral inside the cluster, that is the port of its pods, which a
-NetworkPolicy sees, not its Service's). It reaches the core at the core's pods only: `meshcentral.coreUrl` must then be
-the core's Service, as it is when left empty, and the chart refuses another address. Like the
-Zabbix add-on, it reads its secrets from the Secret mounted as files (the `_FILE` variables).
+`check` command in its pod. With `networkPolicy.enabled`, the add-on's NetworkPolicy lets in the
+core alone, and lets the add-on reach the name service, the core and MeshCentral
+(`networkPolicy.meshcentral.serverTo` on `serverPorts`, any address on 443 by default, so a
+MeshCentral on another port needs it in `serverPorts`; for a MeshCentral inside the cluster, that
+is the port of its pods, which a NetworkPolicy sees, not its Service's). It reaches the core at
+the core's pods only: `meshcentral.coreUrl` must then be the core's Service, as it is when left
+empty, and the chart refuses another address. Like the Zabbix add-on, it reads its secrets from
+the Secret mounted as files (the `_FILE` variables).
 
 ## Publishing from a fork
 
