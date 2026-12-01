@@ -162,6 +162,8 @@ version=${1:?usage: test-compose.sh VERSION}
 root=$(cd "$(dirname "$0")/.." && pwd)
 compose_dir=${COMPOSE_DIR:-$root/deploy/compose}
 guide="$root/docs/compose.md"
+# shellcheck source=scripts/addon-headings.sh
+source "$root/scripts/addon-headings.sh"
 release_dir=${RELEASE_DIR:-}
 old_version=${OLD_VERSION:-}
 old_release_dir=${OLD_RELEASE_DIR:-}
@@ -664,16 +666,12 @@ expect_running() {
 }
 
 # The commands of docs/compose.md that register the add-on NAME (assistant, zabbix or
-# meshcentral) and write the files of its token and event secret: the block under its heading.
+# meshcentral) and write the files of its token and event secret: the block under its heading
+# (scripts/addon-headings.sh).
 registration_block() {
   local heading
-  case $1 in
-    assistant) heading="#### The Assistant" ;;
-    zabbix) heading="#### The Zabbix add-on" ;;
-    meshcentral) heading="#### The MeshCentral add-on" ;;
-    *) fail "the test does not know the add-on $1" ;;
-  esac
-  guide_block "$guide" "$heading" sh
+  heading=$(addon_heading "$1") || fail "the test does not know the add-on $1"
+  guide_block "$guide" "#### $heading" sh
 }
 
 # Runs the commands BLOCK of docs/compose.md from the install's directory, as they are there, with

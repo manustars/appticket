@@ -217,8 +217,8 @@ reaches it at another URL, and runs `hd` in the core's container: register it as
 (`http://zabbix:8091`).
 
 A registration is for good: the core prints the token and event secret once, and no command shows
-them again; the name, the URL, the event and the scopes cannot be changed, and a second
-`hd addon add zabbix` is refused (`there is already an add-on called zabbix`).
+them again, so store them right away; the name, the URL, the event and the scopes cannot be changed,
+and a second `hd addon add zabbix` is refused (`there is already an add-on called zabbix`).
 [Registering](../../sdk/README.md#registering) says how a mistake is put right, and below what it
 costs this add-on.
 
