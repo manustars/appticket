@@ -13,8 +13,25 @@ hd addon add assistant --url https://assistant.example.com --event message.recei
 ```
 
 The core prints two secrets once: the add-on's **token**, for its calls to the core, and its
-**event secret**, to check the events it receives. `hd addon disable <name>` switches it off: its
-token is refused and its events wait; `hd addon enable <name>` delivers them.
+**event secret**, to check the events it receives. A registration is made once, and for good:
+
+- The token and the event secret are printed once: the core keeps only a hash of the token, and no
+  command shows either again or issues new ones. Store them where the add-on reads them right
+  away.
+- The name, the URL, the events and the scopes stay as registered: `hd addon` has `add`, `list`,
+  `enable` and `disable` only, and nothing removes an add-on. A second `hd addon add` with the same
+  name is refused (`there is already an add-on called assistant`).
+
+`hd addon disable <name>` switches it off: its token is refused and its events wait;
+`hd addon enable <name>` delivers them.
+
+A mistake, or secrets that were not kept, are put right by registering the add-on again under
+another name, which gets a new token and event secret, and switching the old one off with
+`hd addon disable`. What the old one did stays its own: the tickets it opened, and the assets it
+supplied, which keep it as their source; the new one's assets are matched to them as link
+proposals for an agent to accept, as
+[the Zabbix add-on's README](../addons/zabbix/README.md#registering-it-on-the-core) says for its
+hosts.
 
 ## Events: core to add-on
 

@@ -180,15 +180,17 @@ has `kubectl -n helpdesk exec deploy/hd-core -- hd …`, run `docker compose exe
 `docker compose exec -T core hd …` where it has `exec -i` to give a file on standard input. Where
 it sets values of the chart, set the environment variables it names in `.env`; `.env.example`
 lists those the install passes on. The identity provider's client secret is the file
-`secrets/oidc_client_secret`.
+`secrets/oidc_client_secret`. Its sections on the add-ons are not to be translated so: this
+install reaches the add-ons at other URLs, and [The add-ons](#the-add-ons) gives their commands in
+full.
 
 ### The add-ons
 
 Each add-on is added to the running install on its own, in this order:
 
-1. Register it on the core, which prints its token and event secret once, and write them to
-   their files of `secrets/`, with the add-on's other secrets and settings, as
-   [secrets/README.md](../deploy/compose/secrets/README.md) says for each.
+1. Register it on the core with its commands below, which write the token and event secret that
+   the core prints once to their files of `secrets/`, then write the add-on's other secrets and
+   settings, as [secrets/README.md](../deploy/compose/secrets/README.md) says for each.
 2. Add its profile to `COMPOSE_PROFILES` in `.env`, after those already there, such as
    `COMPOSE_PROFILES=db,https,assistant`.
 3. Start it, and read its log:
@@ -204,26 +206,84 @@ Not before: with the profile set and a file still missing, such as `secrets/assi
 `zabbix.toml`, Compose does not create the add-on's container, and `up` fails on that file. Write
 it and run `docker compose up -d` again.
 
-- **The Assistant**, the profile `assistant`: registered, its token and event secret written and
-  its model service set in `.env` as
-  [The Assistant's token and event secret](../deploy/compose/secrets/README.md#the-assistants-token-and-event-secret)
-  says, and for a model on the host as [A model on the host](#a-model-on-the-host) says. Its log
-  says `connected to the core` once the core took its token.
-- **The Zabbix add-on**, the profile `zabbix`: as
-  [The Zabbix add-on's secrets and configuration](../deploy/compose/secrets/README.md#the-zabbix-add-ons-secrets-and-configuration)
-  says, with its settings in `zabbix.toml` beside `compose.yaml`. The reverse proxy passes
-  `/webhook` on to it, where Zabbix's media type sends its alerts
-  ([reverse-proxy.md](../deploy/compose/reverse-proxy.md#the-zabbix-add-ons-webhook)). Its log
-  says `receiving Zabbix's alerts through its webhook` once it runs; it starts without a Zabbix
-  that answers, and tries again at each round.
-- **The MeshCentral add-on**, the profile `meshcentral`: as
-  [The MeshCentral add-on's secrets and configuration](../deploy/compose/secrets/README.md#the-meshcentral-add-ons-secrets-and-configuration)
-  says, with its settings in `meshcentral.toml` beside `compose.yaml` and, for a MeshCentral
-  whose certificate is its own, MeshCentral's root certificate in the file `HD_MESHCENTRAL_CA`
-  names, which the add-on is given in `HD_MESHCENTRAL_CA_FILE`. Only the core reaches it, inside
-  the install, and the reverse proxy has nothing to pass on to it. Its log says
-  `answering the core's reads of their live details` once it runs; it starts without a
-  MeshCentral that answers, and tries again.
+A registration is for good. The core reaches each add-on at its service's name in
+`compose.yaml`, the URL each command gives, not at the chart's Service that
+[Deploying the help desk](deploy.md#the-assistant) names. The core prints the token and event
+secret once, and no command shows them again: the commands write them straight to their files,
+which are then their only copy, kept with the install's other secrets and taken along at each
+upgrade. The name, the URL, the events and the scopes cannot be changed, and running the commands
+again is refused (`there is already an add-on called assistant`) without touching the files,
+since each command after the registration runs only if the one before it succeeded.
+[Registering](../sdk/README.md#registering) says how a mistake is put right.
+
+#### The Assistant
+
+The profile `assistant`. Registered, with the files of its token and event secret written:
+
+```sh
+docker compose exec -T core hd addon add assistant --url http://assistant:8090 \
+  --event message.received --event ticket.opened \
+  --scope directory:read --scope tickets:read --scope proposals:write > secrets/addon.txt &&
+  sed -n 's/^token: //p' secrets/addon.txt > secrets/assistant_token &&
+  sed -n 's/^event secret: //p' secrets/addon.txt > secrets/assistant_event_secret
+rm secrets/addon.txt
+```
+
+The token and event secret are printed once, into these files; a second registration is refused
+(`there is already an add-on called assistant`), as said above. Its model service is set in
+`.env` as
+[The Assistant's token and event secret](../deploy/compose/secrets/README.md#the-assistants-token-and-event-secret)
+says, and for a model on the host as [A model on the host](#a-model-on-the-host) says. Its log
+says `connected to the core` once the core took its token.
+
+#### The Zabbix add-on
+
+The profile `zabbix`. Registered, with the files of its token and event secret written:
+
+```sh
+docker compose exec -T core hd addon add zabbix --url http://zabbix:8091 \
+  --scope directory:read --scope catalog:write --scope names:write --scope conflicts:write \
+  --scope tickets:read --scope tickets:write --event ticket.state_changed > secrets/addon.txt &&
+  sed -n 's/^token: //p' secrets/addon.txt > secrets/zabbix_token &&
+  sed -n 's/^event secret: //p' secrets/addon.txt > secrets/zabbix_event_secret
+rm secrets/addon.txt
+```
+
+The token and event secret are printed once, into these files; a second registration is refused
+(`there is already an add-on called zabbix`), as said above. Its other secrets and its settings,
+in `zabbix.toml` beside `compose.yaml`, are written as
+[The Zabbix add-on's secrets and configuration](../deploy/compose/secrets/README.md#the-zabbix-add-ons-secrets-and-configuration)
+says. The reverse proxy passes `/webhook` on to it, where Zabbix's media type sends its alerts
+([reverse-proxy.md](../deploy/compose/reverse-proxy.md#the-zabbix-add-ons-webhook)). Its log
+says `receiving Zabbix's alerts through its webhook` once it runs; it starts without a Zabbix
+that answers, and tries again at each round.
+[Checking an alert against the rules](../addons/zabbix/README.md#checking-an-alert-against-the-rules)
+gives its `check` command for this install.
+
+#### The MeshCentral add-on
+
+The profile `meshcentral`. Registered, with the files of its token and event secret written:
+
+```sh
+docker compose exec -T core hd addon add meshcentral --url http://meshcentral:8092 \
+  --scope directory:read --scope catalog:write --scope names:write \
+  --scope conflicts:write > secrets/addon.txt &&
+  sed -n 's/^token: //p' secrets/addon.txt > secrets/meshcentral_token &&
+  sed -n 's/^event secret: //p' secrets/addon.txt > secrets/meshcentral_event_secret
+rm secrets/addon.txt
+```
+
+The token and event secret are printed once, into these files; a second registration is refused
+(`there is already an add-on called meshcentral`), as said above. Its other secrets and its
+settings, in `meshcentral.toml` beside `compose.yaml`, are written as
+[The MeshCentral add-on's secrets and configuration](../deploy/compose/secrets/README.md#the-meshcentral-add-ons-secrets-and-configuration)
+says, with, for a MeshCentral whose certificate is its own, MeshCentral's root certificate in the
+file `HD_MESHCENTRAL_CA` names, which the add-on is given in `HD_MESHCENTRAL_CA_FILE`. Only the
+core reaches it, inside the install, and the reverse proxy has nothing to pass on to it. Its log
+says `answering the core's reads of their live details` once it runs; it starts without a
+MeshCentral that answers, and tries again.
+[Checking the connection](../addons/meshcentral/README.md#checking-the-connection) gives its
+`check` command for this install.
 
 ### A model on the host
 
@@ -557,6 +617,9 @@ down -v`). A Compose install on an existing database needs no dump: stop it with
 down`, and install the chart with `postgresql.mode=external` on the same database
 ([To a database of your own](kubernetes.md#to-a-database-of-your-own) shows the values).
 
-The Assistant does not move yet. The core keeps it registered with its address under Compose,
-`http://assistant:8090`, which the cluster does not have, and has no command to change an
-add-on's address: in the cluster, its events would wait undelivered.
+The add-ons do not move yet. The core keeps each registered with its address under Compose, such
+as `http://assistant:8090`, which the cluster does not have, and has no command to change an
+add-on's address: in the cluster, the Assistant's events would wait undelivered, and the core
+would not reach the Zabbix and MeshCentral add-ons for their events and live details. An add-on
+can be registered again in the cluster under another name, at its Service's URL, as
+[Registering](../sdk/README.md#registering) says, with what that costs.

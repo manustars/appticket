@@ -91,16 +91,9 @@ Without the profile `db`, write the password of the existing database's user to 
 
 ## The Assistant's token and event secret
 
-Registering the Assistant on the core prints both once; write them to their files:
-
-```sh
-docker compose exec -T core hd addon add assistant --url http://assistant:8090 \
-  --event message.received --event ticket.opened \
-  --scope directory:read --scope tickets:read --scope proposals:write > secrets/addon.txt
-sed -n 's/^token: //p' secrets/addon.txt > secrets/assistant_token
-sed -n 's/^event secret: //p' secrets/addon.txt > secrets/assistant_event_secret
-rm secrets/addon.txt
-```
+Registering the Assistant on the core prints both once, and its commands in
+[The Assistant](../../../docs/compose.md#the-assistant) write them to `assistant_token` and
+`assistant_event_secret`: they are then their only copy, which no command can print again.
 
 Set the model service in `.env` (`HD_ASSISTANT_MODEL_PROVIDER`, `HD_ASSISTANT_MODEL`, and for a
 provider that takes a key, its file, `secrets/assistant_api_key`, named in
@@ -111,17 +104,13 @@ providers). Then add `assistant` to `COMPOSE_PROFILES` in `.env` and start it wi
 
 ## The Zabbix add-on's secrets and configuration
 
-Registering the Zabbix add-on on the core prints its token and event secret once; write them to
-their files, with the API token of the add-on's user in Zabbix and a webhook secret of your own,
-which Zabbix's media type sends ([the add-on's README](../../../addons/zabbix/README.md#setting-it-up-in-zabbix)):
+Registering the Zabbix add-on on the core prints its token and event secret once, and its
+commands in [The Zabbix add-on](../../../docs/compose.md#the-zabbix-add-on) write them to
+`zabbix_token` and `zabbix_event_secret`, then their only copy. Write beside them the API token
+of the add-on's user in Zabbix and a webhook secret of your own, which Zabbix's media type sends
+([the add-on's README](../../../addons/zabbix/README.md#setting-it-up-in-zabbix)):
 
 ```sh
-docker compose exec -T core hd addon add zabbix --url http://zabbix:8091 \
-  --scope directory:read --scope catalog:write --scope names:write --scope conflicts:write \
-  --scope tickets:read --scope tickets:write --event ticket.state_changed > secrets/addon.txt
-sed -n 's/^token: //p' secrets/addon.txt > secrets/zabbix_token
-sed -n 's/^event secret: //p' secrets/addon.txt > secrets/zabbix_event_secret
-rm secrets/addon.txt
 printf '%s\n' 'API-TOKEN-MADE-IN-ZABBIX' > secrets/zabbix_api_token
 openssl rand -hex 32 > secrets/zabbix_webhook_secret
 ```
@@ -141,18 +130,14 @@ download.
 
 ## The MeshCentral add-on's secrets and configuration
 
-Registering the MeshCentral add-on on the core prints its token and event secret once; write them
-to their files, with the user and password of the login token of the add-on's own MeshCentral
-account ([the add-on's README](../../../addons/meshcentral/README.md#setting-up-meshcentral)),
-never MeshCentral's server login key:
+Registering the MeshCentral add-on on the core prints its token and event secret once, and its
+commands in [The MeshCentral add-on](../../../docs/compose.md#the-meshcentral-add-on) write them
+to `meshcentral_token` and `meshcentral_event_secret`, then their only copy. Write beside them the
+user and password of the login token of the add-on's own MeshCentral account
+([the add-on's README](../../../addons/meshcentral/README.md#setting-up-meshcentral)), never
+MeshCentral's server login key:
 
 ```sh
-docker compose exec -T core hd addon add meshcentral --url http://meshcentral:8092 \
-  --scope directory:read --scope catalog:write --scope names:write \
-  --scope conflicts:write > secrets/addon.txt
-sed -n 's/^token: //p' secrets/addon.txt > secrets/meshcentral_token
-sed -n 's/^event secret: //p' secrets/addon.txt > secrets/meshcentral_event_secret
-rm secrets/addon.txt
 printf '%s\n' '~t:LOGIN-TOKEN-USER' > secrets/meshcentral_login_token_user
 printf '%s\n' 'LOGIN-TOKEN-PASSWORD' > secrets/meshcentral_login_token_password
 ```

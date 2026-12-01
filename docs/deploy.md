@@ -464,7 +464,8 @@ file it imports. `hd import --help` describes the columns too.
 ## The Assistant
 
 The Assistant needs credentials that only exist once it is registered on the core, so the order
-is: install (with `assistant.enabled=false`), register, create the Secret, enable.
+is: install (with `assistant.enabled=false`), register, create the Secret, enable. With Compose,
+[The Assistant](compose.md#the-assistant) gives these steps.
 
 ```sh
 kubectl -n helpdesk exec deploy/hd-core -- hd addon add assistant \
@@ -473,8 +474,12 @@ kubectl -n helpdesk exec deploy/hd-core -- hd addon add assistant \
   --scope directory:read --scope tickets:read --scope proposals:write
 ```
 
-The command prints a token and an event secret once. Put them in a Secret, with the model
-service's key when it needs one:
+The URL is the add-on's Service, `hd-assistant` for the release `hd`; the chart's notes print the
+command with another release's names. The registration is for good: the command prints a token
+and an event secret once, and no command shows them again; the name, the URL, the events and the
+scopes cannot be changed, and running the command again is refused (`there is already an add-on
+called assistant`). [Registering](../sdk/README.md#registering) says how a mistake is put right.
+Put them in a Secret right away, with the model service's key when it needs one:
 
 ```sh
 kubectl -n helpdesk create secret generic hd-assistant \
@@ -504,7 +509,8 @@ setting.
 The Zabbix add-on brings Zabbix's hosts into the catalog and opens tickets from its alerts by
 rules; its README (`addons/zabbix/README.md`) describes its settings, its user in Zabbix and
 how Zabbix is set up to send it the alerts. As for the Assistant, the order is: install (with
-`zabbix.enabled=false`), register, create the Secret, enable.
+`zabbix.enabled=false`), register, create the Secret, enable. With Compose,
+[The Zabbix add-on](compose.md#the-zabbix-add-on) gives these steps.
 
 ```sh
 kubectl -n helpdesk exec deploy/hd-core -- hd addon add zabbix \
@@ -513,9 +519,13 @@ kubectl -n helpdesk exec deploy/hd-core -- hd addon add zabbix \
   --scope tickets:read --scope tickets:write --event ticket.state_changed
 ```
 
-The command prints a token and an event secret once. Put them in a Secret, with the API token
-of the add-on's user in Zabbix and a webhook secret of your own, of 16 characters or more, which
-Zabbix's media type sends:
+The URL is the add-on's Service, `hd-zabbix` for the release `hd`; the chart's notes print the
+command with another release's names. The registration is for good: the command prints a token
+and an event secret once, and no command shows them again; the name, the URL, the events and the
+scopes cannot be changed, and running the command again is refused (`there is already an add-on
+called zabbix`). [Registering](../sdk/README.md#registering) says how a mistake is put right.
+Put them in a Secret right away, with the API token of the add-on's user in Zabbix and a webhook
+secret of your own, of 16 characters or more, which Zabbix's media type sends:
 
 ```sh
 kubectl -n helpdesk create secret generic hd-zabbix \
@@ -550,11 +560,13 @@ zabbix:
 Zabbix's media type then sends to `https://helpdesk.example.com/webhook`, through the ingress
 controller, which passes that path alone on to the add-on; a Zabbix server in the cluster uses
 `http://hd-zabbix.helpdesk.svc:8091/webhook`. The add-on starts without a Zabbix that answers,
-and tries again at each round. With `networkPolicy.enabled`, the add-on's NetworkPolicy lets in
-the core and `networkPolicy.zabbix.webhookFrom` (and `networkPolicy.coreFrom` with the Ingress),
-and lets it reach the name service, the core and Zabbix's API (`networkPolicy.zabbix.apiTo` on
-`apiPorts`, any address on 443 and 80 by default, so a Zabbix on another port needs it in
-`apiPorts`). It reaches the core at the core's pods only: `zabbix.coreUrl` must then be the
+and tries again at each round.
+[Checking an alert against the rules](../addons/zabbix/README.md#checking-an-alert-against-the-rules)
+gives its `check` command in its pod. With `networkPolicy.enabled`, the add-on's NetworkPolicy
+lets in the core and `networkPolicy.zabbix.webhookFrom` (and `networkPolicy.coreFrom` with the
+Ingress), and lets it reach the name service, the core and Zabbix's API
+(`networkPolicy.zabbix.apiTo` on `apiPorts`, any address on 443 and 80 by default, so a Zabbix on
+another port needs it in `apiPorts`). It reaches the core at the core's pods only: `zabbix.coreUrl` must then be the
 core's Service, as it is when left empty, and the chart refuses another address, such as the
 Ingress's.
 
@@ -575,7 +587,8 @@ their live details and the links that open their remote desktop, terminal and fi
 MeshCentral; its README (`addons/meshcentral/README.md`) describes its settings and the account
 it signs in to MeshCentral with, by a login token of that account and never MeshCentral's server
 login key. As for the other add-ons, the order is: install (with `meshcentral.enabled=false`),
-register, create the Secret, enable.
+register, create the Secret, enable. With Compose,
+[The MeshCentral add-on](compose.md#the-meshcentral-add-on) gives these steps.
 
 ```sh
 kubectl -n helpdesk exec deploy/hd-core -- hd addon add meshcentral \
@@ -583,8 +596,13 @@ kubectl -n helpdesk exec deploy/hd-core -- hd addon add meshcentral \
   --scope directory:read --scope catalog:write --scope names:write --scope conflicts:write
 ```
 
-The command prints a token and an event secret once. Put them in a Secret, with the user and
-password of the login token of the add-on's MeshCentral account:
+The URL is the add-on's Service, `hd-meshcentral` for the release `hd`; the chart's notes print
+the command with another release's names. The registration is for good: the command prints a
+token and an event secret once, and no command shows them again; the name, the URL, the events
+and the scopes cannot be changed, and running the command again is refused (`there is already an
+add-on called meshcentral`). [Registering](../sdk/README.md#registering) says how a mistake is
+put right. Put them in a Secret right away, with the user and password of the login token of the
+add-on's MeshCentral account:
 
 ```sh
 kubectl -n helpdesk create secret generic hd-meshcentral \
@@ -625,7 +643,9 @@ meshcentral:
 
 The core reaches the add-on at its Service, `http://hd-meshcentral:8092`, the URL it is
 registered with; nothing else does, and the chart exposes it no other way. The add-on starts
-without a MeshCentral that answers, and tries again with a backoff. With
+without a MeshCentral that answers, and tries again with a backoff;
+[Checking the connection](../addons/meshcentral/README.md#checking-the-connection) gives its
+`check` command in its pod. With
 `networkPolicy.enabled`, the add-on's NetworkPolicy lets in the core alone, and lets the add-on
 reach the name service, the core and MeshCentral (`networkPolicy.meshcentral.serverTo` on
 `serverPorts`, any address on 443 by default, so a MeshCentral on another port needs it in

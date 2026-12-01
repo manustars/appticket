@@ -186,6 +186,10 @@ cargo run -p hd-core -- addon add assistant --url http://127.0.0.1:8090   --even
 cargo run -p hd-assistant
 ```
 
+The registration prints the token and event secret once, and stays on the development
+database: a second `addon add assistant` there is refused (`there is already an add-on called
+assistant`), and [Registering](../sdk/README.md#registering) says how a mistake is put right.
+
 There is no default provider or model; the Assistant does not start until both are set. Its
 README lists what each provider needs. With a hosted provider every message costs a model call;
 `HD_ASSISTANT_MODEL_PROVIDER=ollama` keeps the mail on this machine.
@@ -211,6 +215,10 @@ cp addons/zabbix/zabbix.example.toml zabbix.toml   # core.url http://127.0.0.1:8
 # HD_ZABBIX_API_TOKEN=… (Zabbix's)
 cargo run -p hd-zabbix
 ```
+
+The registration prints the token and event secret once, and stays on the development
+database: a second `addon add zabbix` there is refused (`there is already an add-on called
+zabbix`), and [Registering](../sdk/README.md#registering) says how a mistake is put right.
 
 Its host groups then appear on a customer's page among the names to pick an external reference
 in `Zabbix` from, and the assets of its hosts show their live details from Zabbix. For alerts, add
@@ -240,6 +248,10 @@ cp addons/meshcentral/meshcentral.example.toml meshcentral.toml
 cargo run -p hd-meshcentral -- check
 cargo run -p hd-meshcentral
 ```
+
+The registration prints the token and event secret once, and stays on the development
+database: a second `addon add meshcentral` there is refused (`there is already an add-on called
+meshcentral`), and [Registering](../sdk/README.md#registering) says how a mistake is put right.
 
 Its device groups then appear on a customer's page among the names to pick an external reference
 in `MeshCentral` from, and once a customer has one, the devices of that group appear among the
