@@ -223,12 +223,13 @@ to list them and how to copy them off the host, which they share a disk with.
 
 ## Upgrades
 
-Each version is a directory of its own: the new one is unpacked beside the old, takes its `.env`
-and its secrets, and finds the same volumes, named after the project. Read the release's notes
-first. From the directory that holds the old version, `1.2.3` here, with the new one, `1.2.4`:
+Each version is a directory of its own: the new one is unpacked beside the old, takes its `.env`,
+its secrets and the add-ons' configurations, and finds the same volumes, named after the project.
+Read the release's notes first. From the directory that holds the old version, `1.2.3` here, with
+the new one, `1.2.4`:
 
-1. Download and check the new version's archive, copy the old version's `.env` and `secrets/`
-   into its directory, and unpack the archive over them:
+1. Download and check the new version's archive, copy the old version's `.env`, `secrets/` and
+   add-ons' configurations into its directory, and unpack the archive over them:
 
    ```sh
    old=1.2.3
@@ -239,15 +240,22 @@ first. From the directory that holds the old version, `1.2.3` here, with the new
    sha256sum -c "hd-compose-$version.tar.gz.sha256"
    mkdir "hd-compose-$version"
    cp -pR "hd-compose-$old/.env" "hd-compose-$old/secrets" "hd-compose-$version/"
+   for config in zabbix.toml meshcentral.toml; do
+     if [ -f "hd-compose-$old/$config" ]; then
+       cp -p "hd-compose-$old/$config" "hd-compose-$version/"
+     fi
+   done
    tar -xzf "hd-compose-$version.tar.gz"
    diff "hd-compose-$old/.env.example" "hd-compose-$version/.env.example"
    ```
 
-   The archive holds no `.env` and no secret, so it replaces only the files it ships. `secrets/`
-   holds the certificate and key of `files` and the authorities' certificates as well; a file
-   that `.env` names elsewhere in the old directory is to be copied too. `diff` shows the
-   settings that came or changed, to set in `.env` if need be, beside the addresses of the
-   repository's pages, which name the version.
+   The archive holds no `.env`, no secret and no add-on's configuration, so it replaces only the
+   files it ships. The add-ons' configurations are `zabbix.toml` and `meshcentral.toml` beside
+   `compose.yaml`, copied when the old version has them: without its file, an add-on whose
+   profile `.env` names makes `up` fail at step 4. `secrets/` holds the certificate and key of
+   `files` and the authorities' certificates as well; a file that `.env` names elsewhere in the
+   old directory is to be copied too. `diff` shows the settings that came or changed, to set in
+   `.env` if need be, beside the addresses of the repository's pages, which name the version.
 
 2. Download the new version's images, while the old version still runs:
 
