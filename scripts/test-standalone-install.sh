@@ -2,9 +2,12 @@
 # Installs the Helm chart with its own PostgreSQL (postgresql.mode=standalone, ADR 0009) in a
 # throwaway kind cluster and checks what only a cluster can show:
 #
-#   1. the install: helm install --wait ends with the dumps' claim bound, though kind's
-#      StorageClass binds a volume only for its first pod (WaitForFirstConsumer) and no dump has
-#      run; the database and the core become ready, /api/health answers that the database is
+#   1. the install, as docs/kubernetes.md gives it on a new cluster, with no namespace and no
+#      CloudNativePG operator: the namespace created first, a Secret created in it, then helm
+#      install with --create-namespace and the staging example's values
+#      (values-staging.example.yaml), the core's image and the NetworkPolicies; helm install
+#      --wait ends with the dumps' claim bound, though kind's StorageClass binds a volume only
+#      for its first pod (WaitForFirstConsumer) and no dump has run; the database and the core become ready, /api/health answers that the database is
 #      up, the core's log names the connection without TLS, a database dump runs, and with the
 #      NetworkPolicy a pod that is neither the core nor the dumps resolves the database's name
 #      and gets no answer from it, while one with the labels of the dumps does;
@@ -91,9 +94,9 @@ fail() {
   exit 1
 }
 
-# The values of every install and upgrade here: the chart's own PostgreSQL, the image built
-# here, and the NetworkPolicies.
-values=(--set postgresql.mode=standalone
+# The values of every install and upgrade here: the staging example, with the chart's own
+# PostgreSQL, the image built here, and the NetworkPolicies.
+values=(-f "$chart/values-staging.example.yaml" --set postgresql.mode=standalone
   --set "core.image.repository=${core_image%:*}" --set "core.image.tag=${core_image##*:}"
   --set networkPolicy.enabled=true)
 
@@ -164,15 +167,27 @@ kind create cluster --name "$cluster" --wait 180s
 kind load docker-image "$core_image" --name "$cluster"
 
 # ---------------------------------------------------------------------------------------------
-step "1. Install the chart with postgresql.mode=standalone, waiting for it with --wait"
+step "1. Install the chart as the guide does, with the staging example, waiting with --wait"
 binding=$(k get storageclass standard -o jsonpath='{.volumeBindingMode}')
 if [ "$binding" != WaitForFirstConsumer ]; then
   fail "kind's StorageClass binds volumes $binding: the install would not show the claim waiting"
 fi
+if kubectl --context "$context" get crd clusters.postgresql.cnpg.io > /dev/null 2>&1; then
+  fail "the cluster knows CloudNativePG's Cluster: the install would not show it needs no operator"
+fi
+# docs/kubernetes.md, "The namespace" and "Secrets to create": the namespace first, then its
+# Secrets (the guide's mail Secret, which the staging example's test mail server leaves unused).
+kubectl --context "$context" create namespace "$namespace"
+k create secret generic hd-mail \
+  --from-literal=imap-url='imaps://helpdesk%40example.com:PASSWORD@imap.example.com/INBOX' \
+  --from-literal=smtp-url='smtps://helpdesk%40example.com:PASSWORD@smtp.example.com'
+ok "the namespace $namespace and the Secret hd-mail created, as the guide says"
+# "Install": --create-namespace, with the namespace already there.
 h install hd "$chart" --create-namespace "${values[@]}" --wait --timeout 600s
 phase=$(k get pvc hd-dumps -o jsonpath='{.status.phase}')
 [ "$phase" = Bound ] || fail "the dumps' claim is $phase after the install"
-ok "helm install --wait ended, with the dumps' claim bound before any dump"
+ok "helm install --wait ended, into the namespace created before, with the dumps' claim bound \
+before any dump"
 ready
 ok "the database and the core are ready"
 
