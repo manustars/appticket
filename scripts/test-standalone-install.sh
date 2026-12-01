@@ -204,7 +204,7 @@ ok "the core runs the image loaded into the cluster: $(sed -n 1p "$work/core-pul
 health
 
 # The line of the core's log that names the choice.
-k logs deployment/hd-core > "$work/core.log"
+k logs deployment/hd-core -c core > "$work/core.log"
 warning=$(grep -m 1 -F 'sslmode disable (set by HD_DATABASE_SSLMODE)' "$work/core.log" || true)
 [ -n "$warning" ] || fail "the core's log does not name the connection without TLS"
 ok "the core's log names the choice: $warning"
