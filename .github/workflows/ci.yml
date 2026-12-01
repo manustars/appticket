@@ -212,6 +212,9 @@ jobs:
       # The README and the install guides say which version to install and where its guide is.
       - name: The guides' versions
         run: bash scripts/guide-versions.sh
+      # Every link between the repository's pages leads to a file, and its anchor to a heading.
+      - name: The links between the pages
+        run: bash scripts/guide-links.sh
 
   # The deployment artifacts: the Helm chart lints and renders, with and without the Zabbix and
   # MeshCentral add-ons, the four images build (nothing is pushed; publishing happens in
