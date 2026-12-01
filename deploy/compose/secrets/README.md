@@ -43,6 +43,12 @@ and `HD_DATABASE_CA`, `HD_MAIL_CA` and `HD_MESHCENTRAL_CA`):
 Compose cannot start a container whose secret's file is missing, so for a secret `.env` does
 not name `compose.yaml` mounts `/dev/null` instead and gives the service no `_FILE` variable.
 
+The add-ons' files have no such stand-in, and are written only once the core runs, since
+registering an add-on on the core prints its token and event secret: an install first starts
+without them, and each add-on's profile is added to `COMPOSE_PROFILES` once its files are there
+([Installing with Compose](../../../docs/compose.md#the-add-ons)). With the profile set and a
+file missing, `docker compose up` creates no container for the add-on and fails on that file.
+
 ## Permissions
 
 The directory belongs to the user that runs Compose, and only that user can open it; the files in
@@ -88,8 +94,7 @@ Without the profile `db`, write the password of the existing database's user to 
 
 ## The Assistant's token and event secret
 
-Registering the Assistant on the core prints both once; write them to their files, then start the
-Assistant with the profile `assistant`:
+Registering the Assistant on the core prints both once; write them to their files:
 
 ```sh
 docker compose exec -T core hd addon add assistant --url http://assistant:8090 \
@@ -99,6 +104,11 @@ sed -n 's/^token: //p' secrets/addon.txt > secrets/assistant_token
 sed -n 's/^event secret: //p' secrets/addon.txt > secrets/assistant_event_secret
 rm secrets/addon.txt
 ```
+
+Set the model service in `.env` (`HD_ASSISTANT_MODEL_PROVIDER`, `HD_ASSISTANT_MODEL`, and for a
+provider that takes a key, its file, `secrets/assistant_api_key`, named in
+`HD_SECRET_ASSISTANT_API_KEY`), without which the Assistant stops at startup. Then add
+`assistant` to `COMPOSE_PROFILES` in `.env` and start it with `docker compose up -d`.
 
 ## The Zabbix add-on's secrets and configuration
 
@@ -122,7 +132,7 @@ Its settings are the file `zabbix.toml` beside `compose.yaml`, which is not a se
 desk's address and an asset kind on the help desk's list (a new help desk starts with Desktop,
 Laptop, Network device, Printer and Server; [First steps](../../../docs/deploy.md#first-steps)),
 and make it readable by every user (`chmod 644 zabbix.toml`).
-Then add `zabbix` to `COMPOSE_PROFILES` in `.env` and start it.
+Then add `zabbix` to `COMPOSE_PROFILES` in `.env` and start it with `docker compose up -d`.
 
 ## The MeshCentral add-on's secrets and configuration
 
@@ -152,5 +162,6 @@ and name it in `.env`
 (`HD_MESHCENTRAL_CA=./secrets/meshcentral_ca`), which gives it to the add-on in
 `HD_MESHCENTRAL_CA_FILE`; `meshcentral.toml` then has no `ca_file`, which the add-on refuses
 beside it.
-Then add `meshcentral` to `COMPOSE_PROFILES` in `.env` and start it; only the core reaches it, at
-`http://meshcentral:8092`, and no port of it is published on the host.
+Then add `meshcentral` to `COMPOSE_PROFILES` in `.env` and start it with `docker compose up -d`;
+only the core reaches it, at `http://meshcentral:8092`, and no port of it is published on the
+host.

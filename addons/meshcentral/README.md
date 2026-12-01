@@ -253,8 +253,10 @@ are there.
   another (`meshcentral.ca.existingSecret`), mounted at `/etc/hd/meshcentral-ca/ca.crt` and
   given in `HD_MESHCENTRAL_CA_FILE`; the core reaches it at the Service `hd-meshcentral`, port
   8092.
-- **Compose**: the profile `meshcentral`
-  ([secrets/README.md](../../deploy/compose/secrets/README.md#the-meshcentral-add-ons-secrets-and-configuration)).
+- **Compose**: the profile `meshcentral`, added to `COMPOSE_PROFILES` after the first start, once
+  the add-on is registered and its files are written
+  ([docs/compose.md](../../docs/compose.md#the-add-ons),
+  [secrets/README.md](../../deploy/compose/secrets/README.md#the-meshcentral-add-ons-secrets-and-configuration)).
   Its configuration file is `meshcentral.toml` beside `compose.yaml`, made from
   [`meshcentral.example.toml`](../../deploy/compose/meshcentral.example.toml); its secrets are
   files of `secrets/`, and MeshCentral's root certificate, when needed, the file `.env` names in
