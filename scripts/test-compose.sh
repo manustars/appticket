@@ -232,7 +232,9 @@ hd_compose() {
   if [ -f "$work/external.yaml" ]; then
     files+=(-f "$work/external.yaml")
   fi
-  "${compose_command[@]}" -p "$project" "${files[@]}" --env-file "$env_file" "$@"
+  # The Compose command itself, not a stand-in of the guide's commands that calls hd_compose: with
+  # Docker the Compose command is docker compose, which would call the stand-in docker again.
+  command "${compose_command[@]}" -p "$project" "${files[@]}" --env-file "$env_file" "$@"
 }
 
 # The test's own PostgreSQL, outside the install, on a network of its own that the core joins
