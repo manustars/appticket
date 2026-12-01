@@ -2216,18 +2216,27 @@ try_block() {
 }
 
 # Runs the commands COMMANDS of the guide's trial in the install's directory, as they are there,
-# with `docker compose` standing for the test's Compose, and prints what they print.
+# with `docker compose` standing for the test's Compose, and prints what they print. They run as
+# a script of their own, which stops at the first command that fails: run in a function called
+# before ||, they would not.
 run_try() {
-  # shellcheck disable=SC2329 # the guide's commands call it
-  (
-    cd "$install"
-    docker() {
-      [ "$1" = compose ] || fail "the test has no stand-in for docker $*"
-      shift
-      hd_compose "$@" < /dev/null
-    }
-    eval "$1"
-  ) 2>&1 | tr -d '\r'
+  {
+    echo "set -euo pipefail"
+    declare -p compose_command project install env_file
+    cat <<'STAND_IN'
+docker() {
+  if [ "$1" != compose ]; then
+    echo "the test has no stand-in for docker $*" >&2
+    return 1
+  fi
+  shift
+  command "${compose_command[@]}" -p "$project" -f "$install/compose.yaml" \
+    --env-file "$env_file" "$@" < /dev/null
+}
+STAND_IN
+    printf '%s\n' "$1"
+  } > "$work/try.sh"
+  (cd "$install" && bash "$work/try.sh") 2>&1 | tr -d '\r'
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -2304,6 +2313,17 @@ sign_in_through "http://localhost:$port" curl -sS
 # inbox, which the agent signed in reads.
 grep -qF 'localhost:3025' <<< "$try_message" \
   || fail "the trial's message is not sent to localhost:3025: $try_message"
+# GreenMail takes a few seconds to listen once started, which a reader at the browser has spent.
+greeted=""
+for _ in $(seq 60); do
+  if timeout 5 bash -c "exec 3<>/dev/tcp/127.0.0.1/$smtp_port && head -n 1 <&3" 2> /dev/null \
+    | grep -q '^220'; then
+    greeted=yes
+    break
+  fi
+  sleep 1
+done
+[ -n "$greeted" ] || fail "the test mail server does not greet on its port $smtp_port"
 run_try "${try_message//localhost:3025/localhost:$smtp_port}" > "$work/try-message.txt" \
   || fail "the trial's message was not sent: $(cat "$work/try-message.txt")"
 subject=$(sed -n 's/^Subject: //p' <<< "$try_message" | head -n 1)
