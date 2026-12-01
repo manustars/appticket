@@ -32,8 +32,9 @@ included:
 - Docker Engine with Compose 2.20.2 or later (`docker compose version`), or Podman with Docker
   Compose as its compose provider ([Podman](#podman)). `compose.yaml` makes the core wait for
   the install's own PostgreSQL only when its profile `db` is on (`depends_on` with
-  `required: false`): Compose before 2.20 refuses the file, and 2.20.0 and 2.20.1 refuse to start
-  the core without the profile `db` (`no such service: db`).
+  `required: false`): Compose before 2.20 refuses the file, and 2.20.0 refuses to start the core
+  without the profile `db` (`no such service: db`); 2.20.2, whose release notes add
+  `depends_on.required`, starts it.
 - `curl`, `sha256sum` and `tar`, to download and unpack the archive (on macOS, `shasum -a 256`
   in place of `sha256sum`).
 - The ports the install publishes on the host, free there; each has a setting of `.env` that
