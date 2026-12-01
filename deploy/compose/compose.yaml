@@ -27,10 +27,6 @@
 #   https       Caddy in front of the core, for a host with no reverse proxy of its own; without
 #               it the proxy the host has does HTTPS (reverse-proxy.md)
 #
-# The first start is without the add-ons' profiles: each is added once the core runs, the add-on
-# is registered on it and its files are written, since Compose creates no container whose secret
-# or configuration file is missing (docs/compose.md).
-#
 # This is the install's file; the compose.yaml at the root of the repository is for development.
 name: hd
 

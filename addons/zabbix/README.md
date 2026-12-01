@@ -135,8 +135,7 @@ started once they and [its user in Zabbix](#its-user-in-zabbix) are there; Zabbi
   Its configuration file is `zabbix.config`, without the sections `[core]`, `[addon]` and
   `[webhook]`, which the chart writes; its secrets come from an existing Secret; the core reaches
   it at the Service `hd-zabbix`, port 8091.
-- **Compose**: the profile `zabbix`, added to `COMPOSE_PROFILES` after the first start, once
-  the add-on is registered and its files are written
+- **Compose**: the profile `zabbix`, added after the first start
   ([docs/compose.md](../../docs/compose.md#the-add-ons),
   [secrets/README.md](../../deploy/compose/secrets/README.md#the-zabbix-add-ons-secrets-and-configuration)).
   Its configuration file is `zabbix.toml` beside `compose.yaml`, made from
