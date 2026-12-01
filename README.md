@@ -6,7 +6,20 @@ A help desk that turns incoming e-mail into tickets, with an optional AI add-on 
 and proposes what to do with it. Extra features ship as add-ons: separate programs that the core
 switches on and off.
 
-**Status:** early development, nothing to install yet.
+**Status:** early development, installable. Each
+[release](https://github.com/manustars/appticket/releases) publishes the container images, the
+Helm chart and an archive for Compose; the
+[latest release](https://github.com/manustars/appticket/releases/latest) is the one to install,
+and its notes say what an upgrade to it needs.
+
+## Installing
+
+[Deploying the help desk](docs/deploy.md) is where to start: it describes what a release
+publishes and what to do once the help desk runs, and leads to the two ways to install it,
+[on Kubernetes](docs/kubernetes.md) with the Helm chart and [with Compose](docs/compose.md) on a
+single host. The guides on `main` may describe what no release has yet: read them as the version
+you install has them, at its tag, `https://github.com/manustars/appticket/tree/v<version>/docs`
+(the tag of version 1.2.3 is `v1.2.3`).
 
 ## License
 
