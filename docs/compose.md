@@ -30,12 +30,11 @@ compose` takes the place of `docker compose` ([Podman](#podman)).
 
 ## Install
 
-Download the archive of a version and its checksum, check it, and unpack it. The
-[latest release](https://github.com/manustars/appticket/releases/latest) is the one to install;
-follow this guide as that version has it,
-`https://github.com/manustars/appticket/blob/v<version>/docs/compose.md`, since the guide on
-`main` may describe what no release has yet. `1.2.3` stands for the version, without the `v` of
-its tag:
+Install the [latest release](https://github.com/manustars/appticket/releases/latest) and follow
+this guide as its tag has it, `https://github.com/manustars/appticket/blob/v1.2.3/docs/compose.md`
+for 1.2.3: the guide on `main` may describe what no release has yet. Download the archive of the
+version and its checksum, check it, and unpack it, `1.2.3` standing for the version, without the
+`v` of its tag:
 
 ```sh
 version=1.2.3
@@ -229,11 +228,10 @@ to list them and how to copy them off the host, which they share a disk with.
 
 Each version is a directory of its own: the new one is unpacked beside the old, takes its `.env`,
 its secrets and the add-ons' configurations, and finds the same volumes, named after the project.
-The new version is the [latest release](https://github.com/manustars/appticket/releases/latest):
-read its notes first, and follow this guide as that version has it,
-`https://github.com/manustars/appticket/blob/v<version>/docs/compose.md`, which may differ from
-the one on `main`. From the directory that holds the old version, `1.2.3` here, with the new one,
-`1.2.4`:
+The new version, `1.2.4` here, is usually the
+[latest release](https://github.com/manustars/appticket/releases/latest): read its notes, and
+this guide as its tag has it (`https://github.com/manustars/appticket/blob/v1.2.4/docs/compose.md`),
+first. From the directory that holds the old version, `1.2.3` here:
 
 1. Download and check the new version's archive, copy the old version's `.env`, `secrets/` and
    add-ons' configurations into its directory, and unpack the archive over them:
@@ -379,8 +377,9 @@ machine, with Docker Compose 5.1.4: every command is the same with `podman compo
 
 ## Moving to Kubernetes
 
-A Compose install moves to a Kubernetes install of the same version or a newer one with a dump,
-restored into the database of the chart, in any of its modes
+A Compose install moves to a Kubernetes install of the same version or a newer one, such as the
+[latest release](https://github.com/manustars/appticket/releases/latest) (`<version>` below),
+with a dump, restored into the database of the chart, in any of its modes
 ([Choosing the database mode](kubernetes.md#choosing-the-database-mode)), and with the same
 secrets. The agents then sign in with the passwords they had, and everything the help desk holds
 comes along: it is all in the database. In this order:

@@ -8,10 +8,7 @@
 # core's Deployment, the UI's address and the port-forward as the chart's notes give them, the
 # notes' `hd agent add` and a link to First steps; and the guides use one namespace, in their
 # commands, snippets and addresses, which docs/kubernetes.md creates before anything goes into
-# it; the Install and Upgrades of docs/kubernetes.md and docs/compose.md, where they ask for a
-# version, link the latest release and give the guide at the version's tag, and README.md links
-# the latest release, the install guides and the guides at a version's tag. What the staging
-# example renders is checked by scripts/chart-database-modes.sh.
+# it. What the staging example renders is checked by scripts/chart-database-modes.sh.
 # Kubernetes manifests among the snippets (`apiVersion:`), and parts of them (indented), are
 # listed and left out; a block that is none of these fails, so that no snippet goes unchecked by
 # mistake.
@@ -249,40 +246,5 @@ tr -d '\r' < "$chart/values-staging.example.yaml" \
   | grep -qE "^#   helm install .* -n $namespace --create-namespace " \
   || problem "the staging example's command does not create the namespace $namespace"
 finish "the staging example's command creates the namespace"
-
-# ---------------------------------------------------------------------------------------------
-# Where the version to install is
-# ---------------------------------------------------------------------------------------------
-
-repository=https://github.com/manustars/appticket
-latest="$repository/releases/latest"
-
-# section FILE HEADING: the lines of FILE under the level-2 HEADING, up to the next one.
-section() {
-  tr -d '\r' < "$1" | awk -v heading="$2" '/^## / { inside = ($0 == heading); next } inside'
-}
-
-# The guides' Install and Upgrades ask for a version, `--version <version>` or a line
-# `version=1.2.3`: each that does points to the latest release, the one to install, and to the
-# guide as the version's tag has it, since the guide on main may describe what no release has yet.
-for guide in docs/kubernetes.md docs/compose.md; do
-  for heading in "## Install" "## Upgrades"; do
-    text=$(section "$guide" "$heading")
-    grep -qE -- '--version <version>|^ *(old|version)=[0-9]+\.[0-9]+\.[0-9]+$' <<< "$text" || continue
-    grep -qF -- "($latest)" <<< "$text" \
-      || problem "$guide, $heading: asks for a version without linking the latest release ($latest)"
-    grep -qF -- "$repository/blob/v<version>/$guide" <<< "$text" \
-      || problem "$guide, $heading: does not give the guide at the version's tag ($repository/blob/v<version>/$guide)"
-  done
-done
-finish "the guides' Install and Upgrades say where the version is and where its guide is"
-
-# README.md leads to the latest release, to the install guides and to them at the version's tag.
-readme=$(tr -d '\r' < README.md)
-for link in "($latest)" "(docs/deploy.md)" "(docs/kubernetes.md)" "(docs/compose.md)" \
-  "$repository/tree/v<version>/docs"; do
-  grep -qF -- "$link" <<< "$readme" || problem "README.md does not link $link"
-done
-finish "README.md links the latest release and the install guides, at the version's tag too"
 
 summary

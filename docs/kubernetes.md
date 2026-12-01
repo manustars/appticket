@@ -8,6 +8,11 @@ TLS to it and secrets read from files, is in
 [Running on a PostgreSQL database of your own](external-database.md). A help desk installed with
 Compose moves here with a dump ([Moving to Kubernetes](compose.md#moving-to-kubernetes)).
 
+Install the [latest release](https://github.com/manustars/appticket/releases/latest) and follow
+this guide as its tag `v<version>` has it,
+`https://github.com/manustars/appticket/blob/v<version>/docs/kubernetes.md` (for 0.3.1 and
+earlier, `docs/deploy.md` at their tag): the guide on `main` may describe what no release has yet.
+
 The examples on this page use the release name `hd` and the namespace `helpdesk`: the chart
 names its objects after the release (`hd-core`, `hd-assistant`, `hd-db`, `hd-postgresql`), and a
 release whose name does not contain `hd` gets `<release>-hd-…` instead
@@ -197,15 +202,12 @@ helm install hd oci://ghcr.io/manustars/charts/hd --version <version> \
 ```
 
 `--create-namespace` leaves the namespace created above as it is, and creates it when it is not
-there yet. `<version>` is a release of the help desk, without the `v` of its tag: the
-[latest release](https://github.com/manustars/appticket/releases/latest) is the one to install,
-and this guide as that version has it,
-`https://github.com/manustars/appticket/blob/v<version>/docs/kubernetes.md`, the one to follow,
-since the guide on `main` may describe what no release has yet. Helm 3.8 or
-later reads the chart from the registry, so that no clone of the repository is needed. The chart
-is published from 0.4.0 on: for 0.3.1 and earlier, or to try a change to the chart, install from
-a clone of the repository instead, with `deploy/chart` in place of the `oci://…` address and
-without `--version`.
+there yet. `<version>` is a release of the help desk without the `v` of its tag, the
+[latest release](https://github.com/manustars/appticket/releases/latest) for a new install.
+Helm 3.8 or later reads the chart from the registry, so that no clone of the repository is
+needed. The chart is published from 0.4.0 on: for 0.3.1 and earlier, or to try a change to the
+chart, install from a clone of the repository instead, with `deploy/chart` in place of the
+`oci://…` address and without `--version`.
 
 The chart runs the images of its `appVersion`, which for a published chart is its version, unless
 `core.image.tag`, `assistant.image.tag`, `zabbix.image.tag` and `meshcentral.image.tag` say otherwise; from a clone, a release must have been
@@ -776,9 +778,11 @@ it leaves ([The upgrade guard](#the-upgrade-guard)). In this order:
      ([Uninstalling](#uninstalling));
    - the CloudNativePG cluster: `kubectl -n helpdesk delete cluster hd-db` deletes the cluster
      **with its data**: the dump or the backup of step 1 is then the only copy.
-3. Upgrade with the new mode, and restore the dump into the new database unless it holds the
-   data already. Into a database the chart makes, restore with the core still stopped: upgrade
-   with `--set core.replicas=0`, restore, then upgrade again without it.
+3. Upgrade with the new mode, to the version the release runs or a newer one such as the
+   [latest release](https://github.com/manustars/appticket/releases/latest) (`<version>` below),
+   and restore the dump into the new database unless it holds the data already. Into a database
+   the chart makes, restore with the core still stopped: upgrade with `--set core.replicas=0`,
+   restore, then upgrade again without it.
 
 ### To a database of your own
 
@@ -1010,11 +1014,9 @@ the data too, delete the cluster by hand (`kubectl -n helpdesk delete cluster hd
 helm upgrade hd oci://ghcr.io/manustars/charts/hd --version <version> -n helpdesk -f my-values.yaml
 ```
 
-`<version>` is the version to upgrade to, the
-[latest release](https://github.com/manustars/appticket/releases/latest): read its notes first,
-and follow this guide as that version has it,
-`https://github.com/manustars/appticket/blob/v<version>/docs/kubernetes.md`, which may differ
-from the one on `main`.
+`<version>` is the version to upgrade to, usually the
+[latest release](https://github.com/manustars/appticket/releases/latest): read its notes, and
+this guide as its tag has it, first.
 
 The chart of a version runs the core and the Assistant of that version; `core.image.tag` and
 `assistant.image.tag` set the version of either one on its own. The core is stopped, then started

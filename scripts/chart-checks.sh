@@ -1,8 +1,9 @@
 # The checks that the chart's add-on test scripts (scripts/chart-zabbix.sh and
 # scripts/chart-meshcentral.sh) and the guides' check (scripts/chart-guides.sh) share, sourced
 # by them from the repository's root: the chart's directory and a work directory removed at exit,
-# then the helpers that render the chart, look into what it rendered and count the cases, each
-# closed by `finish`, and `summary`, which ends the script. Needs `helm` only.
+# then the helpers that render the chart and look into what it rendered, and those of
+# scripts/cases.sh that count the cases, each closed by `finish`, and `summary`, which ends the
+# script. Needs `helm` only.
 #
 # Environment: CHART (the chart's directory, deploy/chart).
 
@@ -10,26 +11,8 @@ chart=${CHART:-deploy/chart}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-cases=0
-failures=0
-problems=""
-
-problem() {
-  problems+="    $1"$'\n'
-}
-
-# Closes a case: prints its line, and what went wrong in it.
-finish() {
-  cases=$((cases + 1))
-  if [ -z "$problems" ]; then
-    echo "ok      $1"
-  else
-    failures=$((failures + 1))
-    echo "FAILED  $1"
-    printf '%s' "$problems"
-  fi
-  problems=""
-}
+# shellcheck source=scripts/cases.sh
+source scripts/cases.sh
 
 # Renders the chart as release `hd` into $work/all.yaml, with the given helm arguments.
 render() {
@@ -154,14 +137,4 @@ lint() {
     problem "the chart refused the values: $(tr '\r\n' '  ' <<< "$output")"
   fi
   finish "$name"
-}
-
-# Ends the script: how many cases failed, with 1, or that all passed.
-summary() {
-  echo
-  if [ "$failures" -gt 0 ]; then
-    echo "$failures of $cases cases failed"
-    exit 1
-  fi
-  echo "all $cases cases passed"
 }

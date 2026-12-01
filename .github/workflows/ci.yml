@@ -209,6 +209,9 @@ jobs:
       - run: bash scripts/scan-clean.sh
         env:
           SCAN_DENYLIST: none
+      # The README and the install guides say which version to install and where its guide is.
+      - name: The guides' versions
+        run: bash scripts/guide-versions.sh
 
   # The deployment artifacts: the Helm chart lints and renders, with and without the Zabbix and
   # MeshCentral add-ons, the four images build (nothing is pushed; publishing happens in
@@ -231,7 +234,7 @@ jobs:
       - name: The chart's MeshCentral add-on
         run: bash scripts/chart-meshcentral.sh
       # The guides' chart values, each snippet alone, the staging example without an operator,
-      # one namespace, created first, and where the version to install and its guide are.
+      # and one namespace, created first.
       - name: The guides against the chart
         run: bash scripts/chart-guides.sh
       - uses: docker/setup-buildx-action@v4
