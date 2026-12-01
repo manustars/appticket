@@ -24,6 +24,30 @@ Compose project `hd-dev`, with PostgreSQL, a test mail server and a test identit
 its profiles `zabbix` and `meshcentral` start a test Zabbix and a test MeshCentral, not the
 add-ons.
 
+## Quick start
+
+A production install, in this order; each step's section has its commands:
+
+1. Check the [prerequisites](#prerequisites): Compose 2.20.2 or later, the ports, and for
+   production a host name, HTTPS and the mail servers.
+2. To try the help desk first, follow [Trying it on one machine](#trying-it-on-one-machine), and
+   remove the trial before the production install.
+3. Download, check and unpack the release's archive, and copy `.env.example` to `.env`
+   ([Install](#install)).
+4. Set the install's [settings](#the-settings) in `.env`, and the mail servers' URLs in files of
+   `secrets/`.
+5. Start it, [with its own PostgreSQL](#with-the-installs-own-postgresql) or
+   [on an existing database](#with-an-existing-database).
+6. Put [HTTPS](#https) in front of the core: the proxy the host has, or the install's Caddy.
+7. Add the help desk's own organization and the first agent, and go on with
+   [First steps](#first-steps).
+8. [Import](importing.md) the customers, their sites, requesters and assets, if they are in CSV
+   files.
+9. Add [the add-ons](#the-add-ons) the help desk uses, each once the help desk runs.
+10. Check the [backups](#backups): the database dumps run every day; copy them off the host.
+
+Later: [Upgrades](#upgrades), [Restore](#restore) and [Moving to Kubernetes](#moving-to-kubernetes).
+
 ## Prerequisites
 
 What every install needs, a trial ([Trying it on one machine](#trying-it-on-one-machine))
@@ -84,53 +108,57 @@ install's own PostgreSQL and the test mail server (the profiles `db` and `greenm
 core at `http://localhost:8080`, on the machine that runs it, and no proxy. It needs only what
 every install needs, above.
 
-Download and unpack the archive with the commands of [Install](#install), which end in its
-directory with `.env` copied from `.env.example`. In `.env`, set these lines, in place of those
-of the same name or of their commented-out lines, and add the last, which `.env.example` does not
-have:
+1. Download and unpack the archive with the commands of [Install](#install), which end in its
+   directory with `.env` copied from `.env.example`.
 
-```sh
-COMPOSE_PROFILES=db,greenmail
-HD_PUBLIC_URL=http://localhost:8080
-HD_SECRET_IMAP_URL=./secrets/imap_url
-HD_SECRET_SMTP_URL=./secrets/smtp_url
-HD_MAIL_FROM=helpdesk@helpdesk.test
-HD_IMAP_IMPORT_EXISTING=true
-```
+2. In `.env`, set these lines, in place of those of the same name or of their commented-out
+   lines, and add the last, which `.env.example` does not have:
 
-The core then reads the test mail server's mailbox and sends through it, at the URLs that
-`.env.example` gives and the commands below write to `secrets/`, readable by every user as
-[Permissions](../deploy/compose/secrets/README.md#permissions) says, whatever the `umask`; with
-`HD_IMAP_IMPORT_EXISTING`, it takes the messages already in that mailbox at its first read, which
-it leaves alone in a real one. Write the database's password, start, and add the help desk's own
-organization and the first agent, whose password is printed once:
+   ```sh
+   COMPOSE_PROFILES=db,greenmail
+   HD_PUBLIC_URL=http://localhost:8080
+   HD_SECRET_IMAP_URL=./secrets/imap_url
+   HD_SECRET_SMTP_URL=./secrets/smtp_url
+   HD_MAIL_FROM=helpdesk@helpdesk.test
+   HD_IMAP_IMPORT_EXISTING=true
+   ```
 
-```sh
-chmod 700 secrets
-printf '%s\n' 'imap://helpdesk:helpdesk@127.0.0.1:3143/INBOX' > secrets/imap_url
-printf '%s\n' 'smtp://127.0.0.1:3025' > secrets/smtp_url
-chmod 644 secrets/imap_url secrets/smtp_url
-docker compose run --rm db-password
-docker compose up -d
-docker compose exec core hd customer add "Northgate Studio" --help-desk --domain example.com
-docker compose exec core hd agent add agent@example.com --name "Ada Agent"
-```
+   The core then reads the test mail server's mailbox and sends through it, at the URLs that
+   `.env.example` gives and the commands below write to `secrets/`, readable by every user as
+   [Permissions](../deploy/compose/secrets/README.md#permissions) says, whatever the `umask`; with
+   `HD_IMAP_IMPORT_EXISTING`, it takes the messages already in that mailbox at its first read,
+   which it leaves alone in a real one.
 
-Open <http://localhost:8080> in Chrome or Firefox on the same machine (see below), and sign in
-with that address and password. A requester's message, sent to the test mail server's port on
-the host, is in the inbox within half a minute, the core reading the mailbox every 30 seconds:
+3. Write the mail servers' URLs and the database's password, start, and add the help desk's own
+   organization and the first agent, whose password is printed once:
 
-```sh
-cat > message.eml <<'EOF'
-From: Bo Lindqvist <bo@brightfield.test>
-To: helpdesk@helpdesk.test
-Subject: The printer on the second floor jams
+   ```sh
+   chmod 700 secrets
+   printf '%s\n' 'imap://helpdesk:helpdesk@127.0.0.1:3143/INBOX' > secrets/imap_url
+   printf '%s\n' 'smtp://127.0.0.1:3025' > secrets/smtp_url
+   chmod 644 secrets/imap_url secrets/smtp_url
+   docker compose run --rm db-password
+   docker compose up -d
+   docker compose exec core hd customer add "Northgate Studio" --help-desk --domain example.com
+   docker compose exec core hd agent add agent@example.com --name "Ada Agent"
+   ```
 
-It has jammed since this morning.
-EOF
-curl -sS smtp://localhost:3025 --mail-from bo@brightfield.test \
-  --mail-rcpt helpdesk@helpdesk.test -T message.eml
-```
+4. Open <http://localhost:8080> in Chrome or Firefox on the same machine (see below), and sign
+   in with that address and password. A requester's message, sent to the test mail server's port
+   on the host, is in the inbox within half a minute, the core reading the mailbox every 30
+   seconds:
+
+   ```sh
+   cat > message.eml <<'EOF'
+   From: Bo Lindqvist <bo@brightfield.test>
+   To: helpdesk@helpdesk.test
+   Subject: The printer on the second floor jams
+
+   It has jammed since this morning.
+   EOF
+   curl -sS smtp://localhost:3025 --mail-from bo@brightfield.test \
+     --mail-rcpt helpdesk@helpdesk.test -T message.eml
+   ```
 
 The replies the agents write go to the test mail server, which keeps them and sends nothing on.
 [Deploying the help desk](deploy.md#first-steps) goes on from there, as
@@ -239,34 +267,37 @@ the core has not started yet. The database's dumps run every day at 02:30 UTC
 
 ### With an existing database
 
-Without the profile `db`, the core uses the database that `.env` names: `HD_DATABASE_HOST`,
-`HD_DATABASE_PORT`, `HD_DATABASE_NAME` and `HD_DATABASE_USER`, as
-[Connecting](external-database.md#connecting) describes them. Remove the line
-`HD_DATABASE_SSLMODE=disable`, so that the core verifies the database's certificate
-(`verify-full`, [TLS](external-database.md#tls)), and add the profile `dumps` to
-`COMPOSE_PROFILES` for the dumps of [Backups](#backups), unless the database is backed up
-otherwise. The password of the database's user is the file `secrets/db_password`:
+Without the profile `db`, the core uses the database that `.env` names. In this order:
 
-```sh
-chmod 700 secrets
-printf '%s\n' 'Lantern@river/72:quiet' > secrets/db_password
-docker compose up -d
-```
+1. In `.env`, set `HD_DATABASE_HOST`, `HD_DATABASE_PORT`, `HD_DATABASE_NAME` and
+   `HD_DATABASE_USER`, as [Connecting](external-database.md#connecting) describes them. Remove
+   the line `HD_DATABASE_SSLMODE=disable`, so that the core verifies the database's certificate
+   (`verify-full`, [TLS](external-database.md#tls)), and add the profile `dumps` to
+   `COMPOSE_PROFILES` for the dumps of [Backups](#backups), unless the database is backed up
+   otherwise.
 
-For a database whose certificate comes from an authority of your own, put that authority's
-certificate, in PEM, in `secrets/database_ca` and name it in `.env`:
+2. For a database whose certificate comes from an authority of your own, put that authority's
+   certificate, in PEM, in `secrets/database_ca` and name it in `.env`:
 
-```sh
-HD_DATABASE_CA=./secrets/database_ca
-```
+   ```sh
+   HD_DATABASE_CA=./secrets/database_ca
+   ```
 
-The core trusts it besides the public authorities ([A private
-authority](external-database.md#a-private-authority)), and the dumps verify the database's
-certificate against it ([How the dumps reach the
-database](../deploy/compose/dumps.md#how-the-dumps-reach-the-database)). Without it, the
-certificate must come from a public authority, which the core verifies it against while the dumps
-require TLS without verifying it, unless `HD_DATABASE_SSLMODE` sets a weaker mode, which the core
-logs at every start.
+   The core trusts it besides the public authorities
+   ([A private authority](external-database.md#a-private-authority)), and the dumps verify the
+   database's certificate against it
+   ([How the dumps reach the database](../deploy/compose/dumps.md#how-the-dumps-reach-the-database)).
+   Without it, the certificate must come from a public authority, which the core verifies it
+   against while the dumps require TLS without verifying it, unless `HD_DATABASE_SSLMODE` sets a
+   weaker mode, which the core logs at every start.
+
+3. Write the password of the database's user, the file `secrets/db_password`, and start:
+
+   ```sh
+   chmod 700 secrets
+   printf '%s\n' 'Lantern@river/72:quiet' > secrets/db_password
+   docker compose up -d
+   ```
 
 ## HTTPS
 
