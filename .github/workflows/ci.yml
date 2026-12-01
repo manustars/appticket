@@ -303,8 +303,9 @@ jobs:
   # webhook on to it. Then it upgrades to the archive from the latest release, installed with
   # the add-ons it has, by the commands of Upgrades in docs/compose.md (scripts/test-compose.sh,
   # step 13), and last runs the trial of Trying it on one machine in that guide, an agent
-  # signing in at http://localhost over plain HTTP (step 14). The images build from the cache that the deploy job wrote on earlier runs: both
-  # jobs run at once, so a change to the Dockerfile or the code builds here without it.
+  # signing in at http://localhost over plain HTTP (step 14). The images build from the cache
+  # that the deploy job wrote on earlier runs: both jobs run at once, so a change to the
+  # Dockerfile or the code builds here without it.
   compose:
     runs-on: ubuntu-latest
     env:

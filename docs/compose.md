@@ -32,9 +32,9 @@ included:
 - Docker Engine with Compose 2.20.2 or later (`docker compose version`), or Podman with Docker
   Compose as its compose provider ([Podman](#podman)). `compose.yaml` makes the core wait for
   the install's own PostgreSQL only when its profile `db` is on (`depends_on` with
-  `required: false`): Compose before 2.20 refuses the file, and 2.20.0 refuses to start the core
-  without the profile `db` (`no such service: db`); 2.20.2, whose release notes add
-  `depends_on.required`, starts it.
+  `required: false`). Compose 2.19 refuses the file; 2.20.0 takes it, but refuses to start the
+  core without the profile `db` (`no such service: db`); 2.20.2 starts it (2.20.1 has not been
+  tried).
 - `curl`, `sha256sum` and `tar`, to download and unpack the archive (on macOS, `shasum -a 256`
   in place of `sha256sum`).
 - The ports the install publishes on the host, free there; each has a setting of `.env` that
@@ -99,7 +99,8 @@ HD_IMAP_IMPORT_EXISTING=true
 ```
 
 The core then reads the test mail server's mailbox and sends through it, at the URLs that
-`.env.example` gives and the commands below write to `secrets/`; with
+`.env.example` gives and the commands below write to `secrets/`, readable by every user as
+[Permissions](../deploy/compose/secrets/README.md#permissions) says, whatever the `umask`; with
 `HD_IMAP_IMPORT_EXISTING`, it takes the messages already in that mailbox at its first read, which
 it leaves alone in a real one. Write the database's password, start, and add the help desk's own
 organization and the first agent, whose password is printed once:
@@ -108,15 +109,16 @@ organization and the first agent, whose password is printed once:
 chmod 700 secrets
 printf '%s\n' 'imap://helpdesk:helpdesk@127.0.0.1:3143/INBOX' > secrets/imap_url
 printf '%s\n' 'smtp://127.0.0.1:3025' > secrets/smtp_url
+chmod 644 secrets/imap_url secrets/smtp_url
 docker compose run --rm db-password
 docker compose up -d
 docker compose exec core hd customer add "Northgate Studio" --help-desk --domain example.com
 docker compose exec core hd agent add agent@example.com --name "Ada Agent"
 ```
 
-Open <http://localhost:8080> in a browser on the same machine, and sign in with that address and
-password. A requester's message, sent to the test mail server's port on the host, is in the
-inbox within half a minute, the core reading the mailbox every 30 seconds:
+Open <http://localhost:8080> in Chrome or Firefox on the same machine (see below), and sign in
+with that address and password. A requester's message, sent to the test mail server's port on
+the host, is in the inbox within half a minute, the core reading the mailbox every 30 seconds:
 
 ```sh
 cat > message.eml <<'EOF'
@@ -135,9 +137,10 @@ The replies the agents write go to the test mail server, which keeps them and se
 [First steps](#first-steps) says for Compose.
 
 The trial works at `http://localhost` only: the core publishes its port on the host's loopback
-address, and browsers keep the sign-in cookie, which is marked `Secure`, over HTTPS or for
-`localhost` alone, so that from another machine, or at the host's name or address over plain
-HTTP, no agent stays signed in. For production, what changes is:
+address, and the sign-in cookie is marked `Secure`, which browsers keep only over HTTPS, and
+Chrome and Firefox also for `http://localhost`: from another machine, or at the host's name or
+address over plain HTTP, no agent stays signed in. Safari may not keep it at `http://localhost`
+either: try the help desk with Chrome or Firefox. For production, what changes is:
 
 - `HD_PUBLIC_URL`: the `https://` address agents open, with a host name that resolves to the host.
 - HTTPS in front of the core: the proxy the host has, or Caddy with the profile `https`
@@ -597,10 +600,10 @@ desk that took the dump or a newer one.
 `podman compose` runs an external compose provider: Docker Compose (`docker-compose`) when it is
 installed, else the Python `podman-compose`. The install needs Docker Compose 2.20.2 or later
 (`podman compose version` prints the one it runs); `podman-compose` has not been tried. The
-trial, the install, the first steps, an upgrade, a restore into a fresh install and the move to Kubernetes
-have been carried out as this page gives them with Podman 5.8 on Windows, in its rootful WSL
-machine, with Docker Compose 5.1.4: every command is the same with `podman compose` in place of
-`docker compose`. What to know with Podman:
+trial, the install, the first steps, an upgrade, a restore into a fresh install and the move to
+Kubernetes have been carried out as this page gives them with Podman 5.8 on Windows, in its
+rootful WSL machine, with Docker Compose 5.1.4: every command is the same with `podman compose`
+in place of `docker compose`. What to know with Podman:
 
 - **Warnings about the optional secrets.** `up` warns `secret file hd_imap_url does not exist`,
   and so for each optional secret that `.env` does not name, and for each authority's

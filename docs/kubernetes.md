@@ -28,16 +28,16 @@ What every install needs:
   name of another in the values: the chart's volume claims name none unless told, and a claim
   stays `Pending` where the cluster has no default. That is the database's volume when the chart
   runs PostgreSQL itself (`postgresql.mode=standalone`, the default; see
-  [The chart's own PostgreSQL](#the-charts-own-postgresql)), `postgresql.standalone.storage.storageClass`,
-  and the database dumps' (see [Backups](#backups)), which are on by default beside it,
-  `dumps.storage.storageClass`.
+  [The chart's own PostgreSQL](#the-charts-own-postgresql)),
+  `postgresql.standalone.storage.storageClass`, and the database dumps' (see
+  [Backups](#backups)), which are on by default beside it, `dumps.storage.storageClass`.
 - An ingress controller, and a DNS record that resolves the Ingress's host, `ingress.host`, to
   it: agents open the help desk at that name. Until it resolves, a port-forward reaches the UI
   ([The first sign-in](#the-first-sign-in)).
 - TLS for the agents' UI: the sign-in cookie is marked `Secure`, so the UI works only over HTTPS
-  (or through a port-forward to `localhost`). A certificate of your own, one that cert-manager
-  issues, if the cluster runs it (optional), or the ingress controller's default certificate (see
-  [HTTPS](#https)).
+  (or, in Chrome and Firefox, through a port-forward to `localhost`). A certificate of your own,
+  one that cert-manager issues, if the cluster runs it (optional), or the ingress controller's
+  default certificate (see [HTTPS](#https)).
 - For real mail: an IMAP mailbox and an SMTP server reachable over TLS (`imaps://`, `smtps://` or
   `smtp://…?tls=required`). Plain `imap://`/`smtp://` are accepted only for a server on the core's
   own host, which is how the staging test mail server works.
@@ -57,7 +57,8 @@ And, each only for what uses it:
 - For the Assistant, a model service: an endpoint that the Assistant's pod reaches, such as a
   self-hosted model, or a hosted provider and its API key
   ([The Assistant](deploy.md#the-assistant)).
-- For the Zabbix add-on, Zabbix 7.0 or later and an API token of the add-on's own Zabbix user
+- For the Zabbix add-on, Zabbix 7.0 or later and an API token of the add-on's own Zabbix user,
+  and `openssl`, which writes the webhook's secret
   ([The Zabbix add-on](deploy.md#the-zabbix-add-on)).
 - For the MeshCentral add-on, MeshCentral 1.1.57 or later and a login token of the add-on's own
   MeshCentral account ([The MeshCentral add-on](deploy.md#the-meshcentral-add-on)).
@@ -281,7 +282,8 @@ kubectl -n helpdesk rollout status deploy/hd-core
 
 Agents then sign in at the Ingress's host, <https://helpdesk.example.com/>. Before its name
 resolves, or without the Ingress, a port-forward to the core's Service reaches the UI (the
-sign-in cookie needs HTTPS or `localhost`); the chart's notes give it when the Ingress is off:
+sign-in cookie needs HTTPS, or `localhost` in Chrome or Firefox); the chart's notes give it
+when the Ingress is off:
 
 ```sh
 kubectl -n helpdesk port-forward svc/hd-core 8080:80
