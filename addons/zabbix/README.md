@@ -208,7 +208,7 @@ The add-on's port is published on the host's loopback address (`HD_ZABBIX_ADDRES
 does it by itself, and the examples of [reverse-proxy.md](../../deploy/compose/reverse-proxy.md)
 have the lines for nginx, Traefik and Caddy.
 
-### Registering it on the core
+## Registering it on the core
 
 ```sh
 hd addon add zabbix --url http://127.0.0.1:8091 \
@@ -261,7 +261,7 @@ their source, and each host the new one sends matches its old asset by name or s
 agents get a link proposal per host to accept. Disable the old add-on afterwards
 (`hd addon disable zabbix`).
 
-### Its user in Zabbix
+## Its user in Zabbix
 
 The add-on reads Zabbix and writes to it as a user of its own, with an API token. Zabbix grants
 access to hosts to user groups, on host groups: put the user in a user group (*Users → User
@@ -295,7 +295,7 @@ date or one you renew in time. Zabbix shows the token once, as *Auth token*: put
 `HD_ZABBIX_API_TOKEN` or in a file named by `HD_ZABBIX_API_TOKEN_FILE` (the key `api-token` of
 the chart's Secret, `secrets/zabbix_api_token` with Compose).
 
-### Setting it up in Zabbix
+## Setting it up in Zabbix
 
 Zabbix sends the alerts to the [webhook](#alerts) through the media type shipped here, an
 action and a user with the media:

@@ -2,13 +2,14 @@
 # Checks the Kubernetes install as the guides tell it, against the chart: every chart values
 # snippet of the guides (each ```yaml block whose keys are the chart's values) renders and lints
 # on its own, in the guides' namespace; docs/kubernetes.md shows its my-values.yaml (the snippet
-# whose first line is `# my-values.yaml`) with the Ingress, its class and TLS, the mail and the
-# trusted proxies taking effect, after the commands that create the Secrets it names and before
-# the install that uses it, and follows the install with The first sign-in: the wait for the
-# core's Deployment, the UI's address and the port-forward as the chart's notes give them, the
-# notes' `hd agent add` and a link to First steps; and the guides use one namespace, in their
-# commands, snippets and addresses, which docs/kubernetes.md creates before anything goes into
-# it. What the staging example renders is checked by scripts/chart-database-modes.sh.
+# whose first line is `# my-values.yaml`) with the Ingress, its class and TLS, and with the
+# class nginx the size of an import, the mail and the trusted proxies taking effect, after the
+# commands that create the Secrets it names and before the install that uses it, and follows the
+# install with The first sign-in: the wait for the core's Deployment, the UI's address and the
+# port-forward as the chart's notes give them, the notes' `hd agent add` and a link to First
+# steps; and the guides use one namespace, in their commands, snippets and addresses, which
+# docs/kubernetes.md creates before anything goes into it. What the staging example renders is
+# checked by scripts/chart-database-modes.sh.
 # Kubernetes manifests among the snippets (`apiVersion:`), and parts of them (indented), are
 # listed and left out, and so are the Compose files of docs/compose.md (`services:`), which
 # scripts/test-compose.sh runs; a block that is none of these fails, so that no snippet goes
@@ -132,13 +133,19 @@ else
   for line in "  ingressClassName: " "    - hosts:" "      secretName: " "    - host: "; do
     grep -qF -- "$line" <<< "$ingress" || problem "the Ingress has no line '$line…'"
   done
+  # ingress-nginx refuses requests above 1 MiB unless told otherwise, and an import is up to
+  # 10 MiB (docs/deploy.md, "Behind a reverse proxy").
+  if grep -qFx -- "  ingressClassName: nginx" <<< "$ingress"; then
+    grep -qFx -- "    nginx.ingress.kubernetes.io/proxy-body-size: 10m" <<< "$ingress" \
+      || problem "the Ingress of class nginx lets no import of 10 MiB through (proxy-body-size)"
+  fi
   for variable in HD_MAIL_FROM HD_IMAP_URL HD_SMTP_URL HD_TRUSTED_PROXIES; do
     template core.yaml | grep -Fx -- "            - name: $variable" > /dev/null \
       || problem "the core gets no $variable"
   done
   template core.yaml | grep -F -- 'secretKeyRef:' > /dev/null \
     || problem "the mail comes from no Secret"
-  finish "$guide:$my_values_line: my-values.yaml has the Ingress with class and TLS, the mail and the trusted proxies"
+  finish "$guide:$my_values_line: my-values.yaml has the Ingress with class, TLS and the size of an import, the mail and the trusted proxies"
 
   # Every Secret it names is created earlier on the page, as the reader goes.
   secrets=$(sed -n 's/^ *\(existingSecret\|secretName\): *\([^ #]\+\).*/\2/p' "$my_values" | sort -u)
@@ -172,8 +179,9 @@ else
   grep -qFx -- "### The first sign-in" "$work/after-install.md" \
     || problem "the install is not followed by the section The first sign-in"
 
-  # The core's Deployment that the guide waits for is the one the chart renders.
-  waited=$(sed -n "s|^kubectl -n $namespace rollout status deploy/\([^ ]*\)\$|\1|p" \
+  # The core's Deployment that the guide waits for is the one the chart renders. The command is
+  # a line of its own, indented when its block is a step of a list.
+  waited=$(sed -n "s|^ *kubectl -n $namespace rollout status deploy/\([^ ]*\)\$|\1|p" \
     "$work/after-install.md")
   if [ -z "$waited" ]; then
     problem "the guide does not wait for the core with kubectl rollout status after the install"

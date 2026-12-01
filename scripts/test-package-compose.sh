@@ -8,8 +8,8 @@
 # Usage:
 #   bash scripts/test-package-compose.sh
 #
-# Needs what the script it tests needs, and GNU find (for -printf) and GNU sed, as on Linux and
-# in Git Bash.
+# Needs what the script it tests needs, and GNU find (for -printf), GNU sed and GNU stat (for
+# -c %a), as on Linux and in Git Bash.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)

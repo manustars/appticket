@@ -13,8 +13,9 @@
 # Usage:
 #   bash scripts/guide-links.sh
 #
-# Needs git, bash, awk and grep only. It prints one line per page with links, and exits with 1
-# when a link leads nowhere.
+# Needs git, bash 4 or later, a POSIX awk (mawk will do), grep, tr, cut, wc, mktemp, dirname and
+# rm. It prints one line per page with links, and exits with 1 when a link leads nowhere, or
+# when its anchor is that of a directory, which has no headings.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -24,11 +25,25 @@ source scripts/cases.sh
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# Each page's lines outside blocks of code, as `<line>\t<text>`, without carriage returns.
+# Each page's lines outside blocks of code, as `<line>\t<text>`, without carriage returns. A
+# block opens with a fence of three or more backticks or tildes, indented or not, and closes with
+# a fence of the same character, at least as long, with nothing after it: a ``` inside a ````
+# block, or a ~~~ inside a ``` block, is a line of the block.
 prose() {
   tr -d '\r' < "$1" | awk '
-    /^ *(```|~~~)/ { fenced = !fenced; next }
-    !fenced { print NR "\t" $0 }
+    {
+      line = $0
+      sub(/^ */, "", line)
+      char = substr(line, 1, 1)
+      run = 0
+      if (char == "`" || char == "~")
+        while (substr(line, run + 1, 1) == char) run++
+    }
+    fence == "" && run >= 3 { fence = char; opened = run; next }
+    fence != "" && char == fence && run >= opened && substr(line, run + 1) ~ /^ *$/ {
+      fence = ""; next
+    }
+    fence == "" { print NR "\t" $0 }
   '
 }
 
@@ -80,6 +95,8 @@ git ls-files -- '*.md' > "$work/pages"
 finish "the repository's Markdown pages ($(wc -l < "$work/pages" | tr -d ' '))"
 
 total=0
+declare -A anchors_of=()
+read_pages=0
 while IFS= read -r page; do
   links "$page" > "$work/links"
   count=$(wc -l < "$work/links" | tr -d ' ')
@@ -102,15 +119,21 @@ while IFS= read -r page; do
       fi
     fi
     if [ -n "$anchor" ]; then
-      if [ -d "$file" ] || [[ $file != *.md ]]; then
-        # An anchor of a page of another kind, such as a line of a file (#L12), is not checked.
-        [[ $file != *.md ]] || problem "$page:$number: $target: an anchor of a directory"
+      # A directory has no headings of its own: link the page that holds the heading.
+      if [ -d "$file" ]; then
+        problem "$page:$number: $target: an anchor of a directory, which has no headings"
         continue
       fi
-      # Each page's anchors once, however many links lead to it.
-      key=${file//[^A-Za-z0-9]/_}
-      [ -f "$work/anchors-$key" ] || anchors "$file" > "$work/anchors-$key"
-      grep -Fx -- "$anchor" "$work/anchors-$key" > /dev/null \
+      # An anchor of a file of another kind, such as a line of a file (#L12), is not checked.
+      [[ $file == *.md ]] || continue
+      # Each page's anchors once, however many links lead to it, in a file numbered in the order
+      # the pages are first read.
+      if [ -z "${anchors_of[$file]:-}" ]; then
+        read_pages=$((read_pages + 1))
+        anchors_of[$file]="$work/anchors-$read_pages"
+        anchors "$file" > "${anchors_of[$file]}"
+      fi
+      grep -Fx -- "$anchor" "${anchors_of[$file]}" > /dev/null \
         || problem "$page:$number: $target: no heading of $file has the anchor #$anchor"
     fi
   done < "$work/links"
