@@ -4,9 +4,9 @@ The help desk installs on a single host with Docker Compose, or with Podman (`po
 from the archive attached to each GitHub release, `hd-compose-<version>.tar.gz`
 ([ADR 0009](adr/0009-two-ways-to-install-three-ways-to-get-the-database.md)).
 [Deploying the help desk](deploy.md) describes the images and the archive, and what to do once
-the help desk runs: the first agent, roles, signing in through an identity provider, importing
-customers, the Assistant. What is the same for every install, a PostgreSQL database of your own,
-TLS to it and secrets read from files, is in
+the help desk runs: the first agent, roles, signing in through an identity provider,
+[importing customers](importing.md), the Assistant. What is the same for every install, a
+PostgreSQL database of your own, TLS to it and secrets read from files, is in
 [Running on a PostgreSQL database of your own](external-database.md). On Kubernetes, the help
 desk installs with its Helm chart instead ([Installing on Kubernetes](kubernetes.md)).
 
@@ -301,9 +301,10 @@ docker compose exec core hd agent add agent@example.com --name "Ada Agent"
 ```
 
 The agent then signs in at `HD_PUBLIC_URL`. [Deploying the help desk](deploy.md#first-steps)
-goes on from there, the same for every install, with the commands shown for Kubernetes: where it
-has `kubectl -n helpdesk exec deploy/hd-core -- hd …`, run `docker compose exec core hd …`, and
-`docker compose exec -T core hd …` where it has `exec -i` to give a file on standard input. Where
+goes on from there, the same for every install, with the commands shown for Kubernetes, and so
+does [importing customers](importing.md): where they have
+`kubectl -n helpdesk exec deploy/hd-core -- hd …`, run `docker compose exec core hd …`, and
+`docker compose exec -T core hd …` where they have `exec -i` to give a file on standard input. Where
 it sets values of the chart, set the environment variables it names in `.env`; `.env.example`
 lists those the install passes on. The identity provider's client secret is the file
 `secrets/oidc_client_secret`. Its sections on the add-ons are not to be translated so: this

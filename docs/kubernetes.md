@@ -2,9 +2,9 @@
 
 The help desk installs on Kubernetes with its Helm chart, `oci://ghcr.io/manustars/charts/hd`.
 [Deploying the help desk](deploy.md) describes the images and the chart, and what to do once the
-help desk runs: the first agent, roles, signing in through an identity provider, importing
-customers, the Assistant. What is the same for every install, a PostgreSQL database of your own,
-TLS to it and secrets read from files, is in
+help desk runs: the first agent, roles, signing in through an identity provider,
+[importing customers](importing.md), the Assistant. What is the same for every install, a
+PostgreSQL database of your own, TLS to it and secrets read from files, is in
 [Running on a PostgreSQL database of your own](external-database.md). A help desk installed with
 Compose moves here with a dump ([Moving to Kubernetes](compose.md#moving-to-kubernetes)).
 
