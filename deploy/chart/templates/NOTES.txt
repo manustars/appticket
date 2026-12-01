@@ -5,7 +5,8 @@ The help desk is installed as {{ include "hd.fullname" . }} in namespace {{ .Rel
 Agents sign in at https://{{ .Values.ingress.host }}/
 {{- else }}
 
-Agents sign in through a port-forward (the sign-in cookie needs HTTPS or localhost):
+Agents sign in through a port-forward. The sign-in cookie needs HTTPS or localhost, which Chrome
+and Firefox accept over plain HTTP and Safari may not:
 
   kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "hd.coreName" . }} 8080:{{ .Values.service.port }}
   then open http://localhost:8080/
