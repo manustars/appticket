@@ -654,3 +654,14 @@ reach the name service, the core and MeshCentral (`networkPolicy.meshcentral.ser
 NetworkPolicy sees, not its Service's). It reaches the core at the core's pods only: `meshcentral.coreUrl` must then be
 the core's Service, as it is when left empty, and the chart refuses another address. Like the
 Zabbix add-on, it reads its secrets from the Secret mounted as files (the `_FILE` variables).
+
+## Publishing from a fork
+
+The release workflow publishes to `ghcr.io/manustars`, whose images and chart are public. A fork
+that publishes its own, with the addresses of `.github/workflows/release.yml` changed to its
+registry, finds each package private at first, an image or the chart, as GitHub's container
+registry makes every package it receives for the first time. Make it public in the package's
+settings once (it cannot be made private again), or install with credentials: sign in with
+`helm registry login ghcr.io` for the chart, and for the images create a registry Secret and list
+it in `imagePullSecrets`. The same holds here for an image that a release publishes for the first
+time, such as a new add-on's: its package is made public once that release has published it.
