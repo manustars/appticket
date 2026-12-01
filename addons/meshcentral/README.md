@@ -324,10 +324,13 @@ for reading only, so give it no more rights than below. The commands use MeshCen
    no right: a link to the group lists it and its devices. Device Details (`0x100000`) is what
    reading a device's system info, and so its serial number, needs. `meshctrl AddUserToDeviceGroup`
    cannot grant it without full rights, so give it with MeshCentral's `addmeshuser` command, which
-   `grant-device-details.js` (in this folder) sends for each group, signed in as an administrator of
-   the groups:
+   [`grant-device-details.js`](grant-device-details.js) (in this folder) sends for each group,
+   signed in as an administrator of the groups. Neither the Compose archive nor the chart holds
+   it: download it to MeshCentral's server from the tag of the add-on's release, `1.2.3` here,
+   and run it there:
 
    ```sh
+   curl -fLO https://raw.githubusercontent.com/manustars/appticket/v1.2.3/addons/meshcentral/grant-device-details.js
    node meshctrl.js --url wss://meshcentral.example.com --loginuser admin --loginpass … \
      ListDeviceGroups --json          # each group's id, such as mesh//…
    MC_URL=wss://meshcentral.example.com/ MC_USER=admin MC_PASSWORD=… \

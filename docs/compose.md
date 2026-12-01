@@ -13,6 +13,12 @@ desk installs with its Helm chart instead ([Installing on Kubernetes](kubernetes
 The commands on this page are Docker's, run in the install's directory; with Podman, `podman
 compose` takes the place of `docker compose` ([Podman](#podman)).
 
+The install's files are those of the archive, `deploy/compose` in the repository. The
+`compose.yaml` at the root of the repository is not an install: it is the development stack, the
+Compose project `hd-dev`, with PostgreSQL, a test mail server and a test identity provider, and
+its profiles `zabbix` and `meshcentral` start a test Zabbix and a test MeshCentral, not the
+add-ons.
+
 ## Prerequisites
 
 - Docker Engine with Compose 2.20 or later (`docker compose version`), or Podman with Docker
@@ -92,16 +98,18 @@ chmod 700 secrets
 docker compose run --rm db-password
 docker compose up -d
 docker compose ps
-curl -sS http://127.0.0.1:8080/api/health
+curl -sS "http://$(docker compose port core 8080)/api/health"
 ```
 
 The second command writes a random password to `secrets/db_password`, which the database is
 created with on its first start
 ([The database's password](../deploy/compose/secrets/README.md#the-databases-password)). The
-core waits for the database, applies its migrations and serves: `/api/health`, on the port of
-`HD_HTTP_PORT`, answers `{"status":"ok"}` once it reaches the database (and 503 while it does
-not); run `curl` again if the core has not started yet. The database's dumps run every day at
-02:30 UTC ([Backups](#backups)).
+core waits for the database, applies its migrations and serves: `/api/health`, at the address
+where the core is published on the host, which `docker compose port core 8080` prints
+(`127.0.0.1:8080`, or the `HD_HTTP_ADDRESS` and `HD_HTTP_PORT` of `.env`), answers
+`{"status":"ok"}` once it reaches the database (and 503 while it does not); run `curl` again if
+the core has not started yet. The database's dumps run every day at 02:30 UTC
+([Backups](#backups)).
 
 ### With an existing database
 
@@ -199,7 +207,8 @@ it and run `docker compose up -d` again.
 - **The Assistant**, the profile `assistant`: registered, its token and event secret written and
   its model service set in `.env` as
   [The Assistant's token and event secret](../deploy/compose/secrets/README.md#the-assistants-token-and-event-secret)
-  says. Its log says `connected to the core` once the core took its token.
+  says, and for a model on the host as [A model on the host](#a-model-on-the-host) says. Its log
+  says `connected to the core` once the core took its token.
 - **The Zabbix add-on**, the profile `zabbix`: as
   [The Zabbix add-on's secrets and configuration](../deploy/compose/secrets/README.md#the-zabbix-add-ons-secrets-and-configuration)
   says, with its settings in `zabbix.toml` beside `compose.yaml`. The reverse proxy passes
@@ -215,6 +224,43 @@ it and run `docker compose up -d` again.
   the install, and the reverse proxy has nothing to pass on to it. Its log says
   `answering the core's reads of their live details` once it runs; it starts without a
   MeshCentral that answers, and tries again.
+
+### A model on the host
+
+The Assistant runs in a container, whose loopback address is its own: Ollama's default address
+([Providers](../addons/assistant/README.md#providers)), `http://127.0.0.1:11434`, would be the
+Assistant's container, not the host. For Ollama, or another model service, on the host that runs
+the install:
+
+- It must listen on more than the host's loopback address, which Ollama listens on alone unless
+  its setting `OLLAMA_HOST` says otherwise, such as `0.0.0.0:11434`
+  ([Ollama's FAQ](https://docs.ollama.com/faq) says where to set it). A firewall on the host is to
+  let the install's network, `HD_SUBNET`, reach that port, and may keep it closed to other
+  machines.
+- The Assistant reaches the host by the name `host.docker.internal`, which a
+  `compose.override.yaml` beside `compose.yaml` gives it; Compose reads that file with
+  `compose.yaml`, and [Upgrades](#upgrades) copies it into the next version's directory:
+
+```yaml
+services:
+  assistant:
+    extra_hosts:
+      - host.docker.internal:host-gateway
+```
+
+In `.env`, with a model pulled into Ollama, the model's address is then the host's name:
+
+```sh
+HD_ASSISTANT_MODEL_PROVIDER=ollama
+HD_ASSISTANT_MODEL=llama3.2
+HD_ASSISTANT_MODEL_URL=http://host.docker.internal:11434
+```
+
+`docker compose up -d` recreates the Assistant with them. Its log warns at startup that
+customers' mail is sent to a model service outside this machine, since it counts only loopback
+addresses as this machine; with the model on the host, the mail stays on the host all the same.
+Podman gives every container the name `host.docker.internal` without the override, as the
+address of the install network's gateway, which is the host as well.
 
 ## Backups
 
@@ -318,6 +364,16 @@ docker compose up -d
 The restore starts the database alone, which creates it anew with the password of
 `secrets/db_password`, and ends with `restored`
 ([Restoring into a fresh install](../deploy/compose/dumps.md#restoring-into-a-fresh-install)).
+
+With [an existing database](#with-an-existing-database) there is no volume to remove, and the
+restore goes into the database that `.env` names, which is to be emptied first: restored into
+the database as the new version left it, the dump would replace its own tables and leave those
+the new version's migrations added. Stop the new version with `docker compose down` in its
+directory, have the DBA drop the database and create it again, then restore and start in the old
+directory, as
+[Restoring into an existing database](../deploy/compose/dumps.md#restoring-into-an-existing-database)
+says.
+
 A version that moves the install's PostgreSQL to a new major version says so in its notes, with
 the dump and the restore it takes.
 
@@ -337,9 +393,17 @@ desk that took the dump or a newer one.
   `COMPOSE_PROJECT_NAME` of its own, with its own `HD_HTTP_PORT` and `HD_SUBNET`
   ([The settings](#the-settings)), or remove the old install first, once its dumps are copied
   off, with `docker compose down -v` in its directory.
+- **Into a fresh install on an existing database**: install
+  [without the profile `db`](#with-an-existing-database) as far as its settings and
+  `secrets/db_password`, on a database the DBA has just created, and restore the dump with the
+  last commands of
+  [Restoring into an existing database](../deploy/compose/dumps.md#restoring-into-an-existing-database).
 - **Into the install it came from**, such as to go back to the dump of an upgrade: stop it, remove
   the database's volume, and restore the dump copied into its directory, as
-  [Upgrades](#upgrades) does to go back.
+  [Upgrades](#upgrades) does to go back. On an existing database, the DBA drops the database and
+  creates it again in place of the volume's removal, as
+  [Restoring into an existing database](../deploy/compose/dumps.md#restoring-into-an-existing-database)
+  says.
 
 ## Podman
 
