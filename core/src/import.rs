@@ -1842,11 +1842,11 @@ async fn write_asset(
 mod tests {
     use super::*;
 
-    /// The UI and the deployment docs list the columns these files are read with.
+    /// The UI and the import's docs list the columns these files are read with.
     #[test]
     fn the_ui_and_the_docs_list_the_columns_of_each_file() {
         let ui = include_str!("../../web/src/Import.tsx");
-        let docs = include_str!("../../docs/deploy.md");
+        let docs = include_str!("../../docs/importing.md");
         let quoted = |text: &str, quote: char| -> Vec<String> {
             text.split(quote)
                 .skip(1)

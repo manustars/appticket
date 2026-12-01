@@ -32,7 +32,7 @@ namespace=helpdesk
 
 # The guides, and the add-ons' READMEs, whose snippets show the chart's values.
 guides=(docs/kubernetes.md docs/deploy.md docs/compose.md docs/external-database.md
-  addons/assistant/README.md addons/zabbix/README.md addons/meshcentral/README.md)
+  docs/importing.md addons/assistant/README.md addons/zabbix/README.md addons/meshcentral/README.md)
 
 # The chart's top-level values: a snippet whose first key is one of them is values.
 values_keys=$(tr -d '\r' < "$chart/values.yaml" | sed -n 's/^\([A-Za-z][A-Za-z0-9]*\):.*/\1/p')
