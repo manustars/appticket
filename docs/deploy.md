@@ -479,7 +479,8 @@ command with another release's names. The registration is for good: the command 
 and an event secret once, and no command shows them again; the name, the URL, the events and the
 scopes cannot be changed, and running the command again is refused (`there is already an add-on
 called assistant`). [Registering](../sdk/README.md#registering) says how a mistake is put right.
-Put them in a Secret right away, with the model service's key when it needs one:
+Put the token and event secret in a Secret right away, with the model service's key when
+it needs one:
 
 ```sh
 kubectl -n helpdesk create secret generic hd-assistant \
@@ -524,8 +525,9 @@ command with another release's names. The registration is for good: the command 
 and an event secret once, and no command shows them again; the name, the URL, the events and the
 scopes cannot be changed, and running the command again is refused (`there is already an add-on
 called zabbix`). [Registering](../sdk/README.md#registering) says how a mistake is put right.
-Put them in a Secret right away, with the API token of the add-on's user in Zabbix and a webhook
-secret of your own, of 16 characters or more, which Zabbix's media type sends:
+Put the token and event secret in a Secret right away, with the API token of the add-on's
+user in Zabbix and a webhook secret of your own, of 16 characters or more, which Zabbix's media
+type sends:
 
 ```sh
 kubectl -n helpdesk create secret generic hd-zabbix \
@@ -601,8 +603,8 @@ the command with another release's names. The registration is for good: the comm
 token and an event secret once, and no command shows them again; the name, the URL, the events
 and the scopes cannot be changed, and running the command again is refused (`there is already an
 add-on called meshcentral`). [Registering](../sdk/README.md#registering) says how a mistake is
-put right. Put them in a Secret right away, with the user and password of the login token of the
-add-on's MeshCentral account:
+put right. Put the token and event secret in a Secret right away, with the user and password
+of the login token of the add-on's MeshCentral account:
 
 ```sh
 kubectl -n helpdesk create secret generic hd-meshcentral \

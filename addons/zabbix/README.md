@@ -639,7 +639,7 @@ In an install it runs with the add-on's configuration and secrets as the install
 Kubernetes, in the add-on's pod, which must be running: a configuration the add-on refuses at
 startup shows in its log (`kubectl -n helpdesk logs deploy/hd-zabbix`) instead. With Compose, in
 a container of its own that `run` creates with the service's files and removes afterwards,
-whether the add-on runs or not:
+even while the add-on is stopped:
 
 ```sh
 kubectl -n helpdesk exec deploy/hd-zabbix -- hd-zabbix check --event 4213   # Kubernetes

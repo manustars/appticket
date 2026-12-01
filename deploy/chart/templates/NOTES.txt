@@ -61,9 +61,10 @@ To add the Assistant, register it first:
     --scope directory:read --scope tickets:read --scope proposals:write
 
 then put the printed token and event secret in a Secret and enable assistant.* in the values.
-They are printed once, and the registration is for good: its name, URL, events and scopes cannot
-be changed, and running the command again is refused ("there is already an add-on called
-assistant"); sdk/README.md, "Registering", says how a mistake is put right.
+The token and event secret are printed once, and the registration is for good: its
+name, URL, events and scopes cannot be changed, and running the command again is refused
+("there is already an add-on called assistant"); sdk/README.md, "Registering", says how a
+mistake is put right.
 {{- end }}
 {{- if .Values.zabbix.enabled }}
 {{- if .Values.zabbix.webhook.enabled }}
@@ -86,9 +87,10 @@ To add the Zabbix add-on, register it first:
 
 then put the printed token and event secret, the Zabbix user's API token and a webhook secret in
 a Secret, write its configuration in zabbix.config and enable zabbix.* in the values.
-They are printed once, and the registration is for good: its name, URL, event and scopes cannot
-be changed, and running the command again is refused ("there is already an add-on called
-zabbix"); sdk/README.md, "Registering", says how a mistake is put right.
+The token and event secret are printed once, and the registration is for good: its
+name, URL, event and scopes cannot be changed, and running the command again is refused
+("there is already an add-on called zabbix"); sdk/README.md, "Registering", says how a
+mistake is put right.
 {{- end }}
 {{- if .Values.meshcentral.enabled }}
 
@@ -104,9 +106,10 @@ To add the MeshCentral add-on, register it first:
 then put the printed token and event secret and the login token of the add-on's MeshCentral
 account in a Secret, write its configuration in meshcentral.config and enable meshcentral.* in
 the values (addons/meshcentral/README.md).
-They are printed once, and the registration is for good: its name, URL and scopes cannot be
-changed, and running the command again is refused ("there is already an add-on called
-meshcentral"); sdk/README.md, "Registering", says how a mistake is put right.
+The token and event secret are printed once, and the registration is for good: its
+name, URL and scopes cannot be changed, and running the command again is refused
+("there is already an add-on called meshcentral"); sdk/README.md, "Registering", says
+how a mistake is put right.
 {{- end }}
 {{- if .Values.greenmail.enabled }}
 

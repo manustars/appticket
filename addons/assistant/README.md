@@ -79,7 +79,7 @@ them again; the name, the URL, the events and the scopes cannot be changed, and 
 `hd addon add assistant` is refused (`there is already an add-on called assistant`).
 [Registering](../../sdk/README.md#registering) says how a mistake is put right.
 
-The core prints a token and an event secret once: put them in `HD_ASSISTANT_TOKEN` and
+Put the token and event secret in `HD_ASSISTANT_TOKEN` and
 `HD_ASSISTANT_EVENT_SECRET`, or in files named by `HD_ASSISTANT_TOKEN_FILE` and
 `HD_ASSISTANT_EVENT_SECRET_FILE`. `hd addon disable assistant` switches it off (its events wait),
 `hd addon enable assistant` switches it back on.
