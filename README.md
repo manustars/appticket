@@ -18,8 +18,10 @@ and its notes say what an upgrade to it needs.
 publishes and what to do once the help desk runs, and leads to the two ways to install it,
 [on Kubernetes](docs/kubernetes.md) with the Helm chart and [with Compose](docs/compose.md) on a
 single host. The guides on `main` may describe what no release has yet: read them as the version
-you install has them, at its tag, `https://github.com/manustars/appticket/tree/v<version>/docs`
-(the tag of version 1.2.3 is `v1.2.3`).
+you install has them, at its tag, `https://github.com/manustars/appticket/tree/v<version>/docs`,
+which a release's page links and the [tags](https://github.com/manustars/appticket/tags) list.
+The Kubernetes and Compose guides are there from 0.4.0; earlier versions have only
+`docs/deploy.md`.
 
 ## License
 
