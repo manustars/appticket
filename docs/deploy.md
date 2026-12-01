@@ -39,6 +39,10 @@ From nothing to a help desk that agents use, in this order; each step's section 
 6. Add the add-ons the help desk uses: [the Assistant](#the-assistant),
    [the Zabbix add-on](#the-zabbix-add-on), [the MeshCentral add-on](#the-meshcentral-add-on).
 
+Later, in each install's guide: [Backups](kubernetes.md#backups) and
+[Upgrades](kubernetes.md#upgrades) on Kubernetes, [Backups](compose.md#backups),
+[Upgrades](compose.md#upgrades) and [Restore](compose.md#restore) with Compose.
+
 ## Where to install
 
 - **On Kubernetes**, with the Helm chart: [Installing on Kubernetes](kubernetes.md) gives the
@@ -343,46 +347,49 @@ agent made by a first sign-in (`hd agent set-role <e-mail> Administrator`).
 
 Once agents sign in through the provider, local passwords can be switched off for the whole
 installation, so that the provider decides who comes in. Whether local sign-in is on is kept in
-the database, not in the deployment, and changed with `hd`:
+the database, not in the deployment, and changed with `hd`. Switching it off is refused while no
+identity provider is configured: `hd` reads the provider's settings from its environment, so run
+it in the core's container, as below, where the chart sets them.
 
-```sh
-kubectl -n helpdesk exec deploy/hd-core -- hd sign-in local off   # agents sign in through the provider only
-kubectl -n helpdesk exec deploy/hd-core -- hd sign-in local       # says whether it is on or off
-kubectl -n helpdesk exec deploy/hd-core -- hd sign-in local on    # local passwords work again
-```
+1. Make sure an agent with the Administrator role can sign in through the provider;
+   [`hd sign-in check`](#checking-the-identity-provider) first tells whether the provider answers
+   and accepts the client.
+2. Switch it off; the same command says whether it is on, and switches it back on:
+
+   ```sh
+   kubectl -n helpdesk exec deploy/hd-core -- hd sign-in local off   # agents sign in through the provider only
+   kubectl -n helpdesk exec deploy/hd-core -- hd sign-in local       # says whether it is on or off
+   kubectl -n helpdesk exec deploy/hd-core -- hd sign-in local on    # local passwords work again
+   ```
 
 Switching it off ends every session opened with a local password, at once; sessions opened
 through the provider go on. From then on the sign-in page shows only the "Sign in with …" button,
 and the API refuses every local password, right or wrong, with 403 before checking it (nothing is
-counted as a failed sign-in). It is refused while no identity provider is configured: `hd` reads
-the provider's settings from its environment, so run it in the core's container as above, where
-the chart sets them. Make sure an agent with the Administrator role can sign in through the provider
-before switching it off; [`hd sign-in check`](#checking-the-identity-provider) first tells whether
-the provider answers and accepts the client. Agents keep their local passwords, unused while it is off.
+counted as a failed sign-in). Agents keep their local passwords, unused while it is off.
 
 The command line can always switch local sign-in back on: it needs nothing but the database. If
 the provider cannot be reached, or its settings were removed, while local sign-in is off:
 
-```sh
-kubectl -n helpdesk exec deploy/hd-core -- hd sign-in local on
-kubectl -n helpdesk exec deploy/hd-core -- hd agent set-password agent@example.com   # generated and printed
-```
+1. Switch local sign-in back on, and give an agent a new password:
 
-and that agent signs in with the password. The core starts even with local sign-in off and no
-identity provider configured, so that `hd` can be run in its container; it then logs an error, and
-the sign-in page says that nobody can sign in until local sign-in is switched back on. A provider
-configured in part, or a client secret file that cannot be read, still stops the core: fix or
-remove those settings first, then switch local sign-in on. When the core starts with local
-sign-in off, it also ends any session opened with a local password that is still there.
+   ```sh
+   kubectl -n helpdesk exec deploy/hd-core -- hd sign-in local on
+   kubectl -n helpdesk exec deploy/hd-core -- hd agent set-password agent@example.com   # generated and printed
+   ```
+
+2. That agent signs in with the password.
+
+The core starts even with local sign-in off and no identity provider configured, so that `hd` can
+be run in its container; it then logs an error, and the sign-in page says that nobody can sign in
+until local sign-in is switched back on. A provider configured in part, or a client secret file
+that cannot be read, still stops the core: fix or remove those settings first, then switch local
+sign-in on. When the core starts with local sign-in off, it also ends any session opened with a
+local password that is still there.
 
 ### Importing customers, sites, requesters and assets
 
 Customers, their sites, their requesters and their assets can be imported from CSV files, in the
-UI (Customers, then Import from CSV files) or with `hd import`.
-[Importing customers, sites, requesters and assets](importing.md) gives the files and their
-columns, what an import changes and what it leaves, and the commands. In the UI, the files of one
-import travel in one request of at most 10 MiB, which the reverse proxy is to accept
-([Behind a reverse proxy](#behind-a-reverse-proxy)).
+UI or with `hd import`, as [Importing customers, sites, requesters and assets](importing.md) says.
 
 ## The Assistant
 

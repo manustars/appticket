@@ -44,7 +44,9 @@ A production install, in this order; each step's section has its commands:
 8. [Import](importing.md) the customers, their sites, requesters and assets, if they are in CSV
    files.
 9. Add [the add-ons](#the-add-ons) the help desk uses, each once the help desk runs.
-10. Check the [backups](#backups): the database dumps run every day; copy them off the host.
+10. Check the [backups](#backups): the database dumps run every day with the install's own
+    PostgreSQL (the profile `db`), and beside an existing database with the profile `dumps`;
+    copy them off the host.
 
 Later: [Upgrades](#upgrades), [Restore](#restore) and [Moving to Kubernetes](#moving-to-kubernetes).
 

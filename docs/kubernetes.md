@@ -20,18 +20,18 @@ release whose name does not contain `hd` gets `<release>-hd-…` instead
 
 ## Quick start
 
-A new install, with the chart's own PostgreSQL (the default) and real mail, in this order; each
-step's section has its commands:
+A new install with real mail, in this order; each step's section has its commands:
 
 1. Check the [prerequisites](#prerequisites): the cluster and Helm, a default StorageClass, an
    ingress controller with a DNS record for the help desk's host, TLS and the mail servers.
 2. Choose the [database mode](#choosing-the-database-mode): the chart's own PostgreSQL needs
    nothing more, CloudNativePG its operator, and a database of your own what its DBA creates.
 3. Create [the namespace](#the-namespace) `helpdesk`.
-4. Create the [Secrets](#secrets-to-create) the install names: the mail Secret, and the TLS
-   Secret for a certificate of your own.
+4. Create the [Secrets](#secrets-to-create) the install names: the mail Secret, the TLS Secret
+   for a certificate of your own, and the database's for a database of your own.
 5. Write `my-values.yaml`, with the addresses of the ingress controller's pods as trusted
-   proxies, and install the chart ([Install](#install)).
+   proxies and, with ingress-nginx, the annotation that lets imports of 10 MiB through, and
+   install the chart ([Install](#install)).
 6. Wait for the core, add the first agent and sign in ([The first sign-in](#the-first-sign-in)).
 7. Go on with [First steps](deploy.md#first-steps): the help desk's own organization, the other
    agents and their roles, signing in through an identity provider.
@@ -140,22 +140,25 @@ one Secret it makes itself is the generated password of its own PostgreSQL
 | MeshCentral CA | `ca.crt` | a MeshCentral whose HTTPS certificate is its own: `meshcentral.ca.existingSecret` (see [The MeshCentral add-on](deploy.md#the-meshcentral-add-on)) |
 | backup storage | `ACCESS_KEY_ID`, `ACCESS_SECRET_KEY` | object-store backups: `postgresql.backup.objectStore.credentialsSecret` |
 
-For example, the mail Secret:
+For a production install with real mail, as in [Install](#install):
 
-```sh
-kubectl -n helpdesk create secret generic hd-mail \
-  --from-literal=imap-url='imaps://helpdesk%40example.com:PASSWORD@imap.example.com/INBOX' \
-  --from-literal=smtp-url='smtps://helpdesk%40example.com:PASSWORD@smtp.example.com'
-```
+1. Create the mail Secret:
 
-Percent-encode `@`, `/` and `:` inside the user name or password.
+   ```sh
+   kubectl -n helpdesk create secret generic hd-mail \
+     --from-literal=imap-url='imaps://helpdesk%40example.com:PASSWORD@imap.example.com/INBOX' \
+     --from-literal=smtp-url='smtps://helpdesk%40example.com:PASSWORD@smtp.example.com'
+   ```
 
-And the TLS Secret, from the certificate of the help desk's host and its key, in PEM files:
+   Percent-encode `@`, `/` and `:` inside the user name or password.
 
-```sh
-kubectl -n helpdesk create secret tls hd-tls \
-  --cert=helpdesk.example.com.crt --key=helpdesk.example.com.key
-```
+2. For a certificate of your own, create the TLS Secret, from the certificate of the help desk's
+   host and its key, in PEM files:
+
+   ```sh
+   kubectl -n helpdesk create secret tls hd-tls \
+     --cert=helpdesk.example.com.crt --key=helpdesk.example.com.key
+   ```
 
 With `postgresql.mode=cloudnativepg` nothing is needed for the database:
 CloudNativePG creates the Secret `<name>-db-app` (`hd-db-app` for a release named `hd`) and the
@@ -210,6 +213,9 @@ The values of the install go in a file, `my-values.yaml`. In this order:
      enabled: true
      className: nginx                  # your ingress controller's IngressClass
      host: helpdesk.example.com        # the name agents open, pointing at the ingress controller
+     annotations:
+       # Imports of up to 10 MiB, which ingress-nginx refuses above 1 MiB unless told otherwise.
+       nginx.ingress.kubernetes.io/proxy-body-size: "10m"
      tls:
        secretName: hd-tls              # the TLS Secret above; empty: the controller's certificate
    core:
@@ -226,8 +232,10 @@ The values of the install go in a file, `my-values.yaml`. In this order:
      mode: standalone                  # see Choosing the database mode
    ```
 
-   [HTTPS](#https) has the other ways to the certificate, cert-manager among them; the table
-   below has the other common values.
+   The annotation is ingress-nginx's: another controller has its own limit on the size of a
+   request, which is to let an [import](importing.md) of 10 MiB through
+   ([Behind a reverse proxy](deploy.md#behind-a-reverse-proxy)). [HTTPS](#https) has the other
+   ways to the certificate, cert-manager among them; the table below has the other common values.
 
 2. Replace the example in `core.signIn.trustedProxies`. It lists the addresses the ingress
    controller's pods connect from, so that failed sign-ins count under the browser's address and
@@ -307,32 +315,34 @@ only checks that the port answers.
 
 ### The first sign-in
 
-Wait until the core is ready:
+1. Wait until the core is ready:
 
-```sh
-kubectl -n helpdesk rollout status deploy/hd-core
-```
+   ```sh
+   kubectl -n helpdesk rollout status deploy/hd-core
+   ```
 
-Agents then sign in at the Ingress's host, <https://helpdesk.example.com/>. Before its name
-resolves, or without the Ingress, a port-forward to the core's Service reaches the UI (the
-sign-in cookie needs HTTPS, or `localhost` in Chrome or Firefox); the chart's notes give it
-when the Ingress is off:
+2. Open the UI. Agents sign in at the Ingress's host, <https://helpdesk.example.com/>. Before its
+   name resolves, or without the Ingress, a port-forward to the core's Service reaches the UI
+   (the sign-in cookie needs HTTPS, or `localhost` in Chrome or Firefox); the chart's notes give
+   it when the Ingress is off:
 
-```sh
-kubectl -n helpdesk port-forward svc/hd-core 8080:80
-```
+   ```sh
+   kubectl -n helpdesk port-forward svc/hd-core 8080:80
+   ```
 
-then open <http://localhost:8080/>.
+   then open <http://localhost:8080/>.
 
-The first agent is added with the `hd` command inside the core's pod, and gets the Administrator
-role and a password, generated and printed once:
+3. Add the first agent with the `hd` command inside the core's pod. The agent gets the
+   Administrator role and a password, generated and printed once:
 
-```sh
-kubectl -n helpdesk exec deploy/hd-core -- hd agent add agent@example.com --name "Ada Agent"
-```
+   ```sh
+   kubectl -n helpdesk exec deploy/hd-core -- hd agent add agent@example.com --name "Ada Agent"
+   ```
 
-Sign in with that address and password. The agent changes it on their account page, which their
-name at the top of the UI opens; `hd agent set-password` sets another from the command line
+4. Sign in with that address and password.
+
+The agent changes the password on their account page, which their name at the top of the UI
+opens; `hd agent set-password` sets another from the command line
 ([Agents and roles](deploy.md#agents-and-roles)). [First steps](deploy.md#first-steps) goes on
 from there without its `hd agent add`, since the first agent is the one added here: the help
 desk's own organization and its mail domain, the other agents and their roles, signing in through
