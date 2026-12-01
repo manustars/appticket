@@ -476,27 +476,28 @@ webhook() {
   answer="$status $(cat "$work/webhook.txt" 2> /dev/null)"
 }
 
-# Adds the profile of the add-on SERVICE to PROFILES before its files are written, which
-# docs/compose.md says not to do, and expects `up -d` to fail on one of them, a path that the
-# extended regular expression FILE matches, without creating a container for the add-on and with
-# the core running as it was ($core_before). The profiles are then PROFILES again.
+# Adds the profile of the add-on SERVICE to the test's profiles before its files are written,
+# which docs/compose.md says not to do, and expects `up -d` to fail on one of them, a path that
+# the extended regular expression FILE matches, without creating a container for the add-on and
+# with the core still the container CORE. The profiles are then as they were.
 refused_before_its_files() {
-  local service=$1 file=$2 profiles=$3
+  local service=$1 file=$2 core=$3 profiles refusal
+  profiles=$(sed -n 's/^COMPOSE_PROFILES=//p' "$work/.env")
   setting COMPOSE_PROFILES "$profiles,$service"
   if hd_compose up -d > "$work/refused.txt" 2>&1; then
     fail "up -d started $service before its files were written: $(cat "$work/refused.txt")"
   fi
-  grep -qE "$file" "$work/refused.txt" \
+  refusal=$(grep -E "$file" "$work/refused.txt" | tail -n 1 | tr -d '\r')
+  [ -n "$refusal" ] \
     || fail "up -d failed for $service, not on a file of its own: $(cat "$work/refused.txt")"
   [ -z "$(hd_compose ps -aq "$service")" ] \
     || fail "up -d created a container for $service before its files were written"
-  [ "$(hd_compose ps -q core)" = "$core_before" ] \
+  [ "$(hd_compose ps -q core)" = "$core" ] \
     || fail "up -d with the profile $service before its files recreated the core"
   setting COMPOSE_PROFILES "$profiles"
   health
   ok "the profile $service added before its files: up -d fails on a missing file, with no" \
-    "container for $service, the core running as it was:" \
-    "$(grep -E "$file" "$work/refused.txt" | tail -n 1 | tr -d '\r')"
+    "container for $service, the core running as it was: $refusal"
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -640,7 +641,7 @@ grep -qx 'COMPOSE_PROFILES=db' "$work/.env" \
   || fail ".env.example does not ship COMPOSE_PROFILES=db: $(grep COMPOSE_PROFILES "$work/.env")"
 holds "$secrets" "secrets/" ".gitignore README.md"
 for config in zabbix.toml meshcentral.toml; do
-  [ ! -e "$install/$config" ] || fail "the install holds $config before its first start"
+  [ ! -e "$install/$config" ] || fail "the shipped Compose directory holds $config"
 done
 db_password_command "secrets/db_password written"
 [ -f "$secrets/db_password" ] && [ ! -L "$secrets/db_password" ] \
@@ -716,7 +717,7 @@ expect_log core "read new mail"
 ok "a message sent to the test mail server's port reached the core"
 
 core_before=$(hd_compose ps -q core)
-refused_before_its_files assistant '/secrets/assistant_(token|event_secret)' db,greenmail
+refused_before_its_files assistant '/secrets/assistant_(token|event_secret)' "$core_before"
 
 # Once the core answers, so that the Assistant's first question to it is answered: the
 # Assistant asks again only minutes later.
@@ -744,7 +745,7 @@ hd_compose up -d
 expect_log assistant "connected to the core"
 ok "the Assistant reached the core with its token, and the core kept running"
 
-refused_before_its_files zabbix '/(secrets/zabbix_[a-z_]+|zabbix\.toml)' db,greenmail,assistant
+refused_before_its_files zabbix '/(secrets/zabbix_[a-z_]+|zabbix\.toml)' "$core_before"
 
 # The Zabbix add-on, as secrets/README.md registers it and writes its secrets, with its
 # zabbix.toml made from zabbix.example.toml and a Zabbix that does not exist: it starts all the
@@ -784,7 +785,7 @@ ok "the Zabbix add-on's webhook answers on the port published on the host: witho
   "refused, with that of secrets/zabbix_webhook_secret taken (an empty event: $answer)"
 
 refused_before_its_files meshcentral '/(secrets/meshcentral_[a-z_]+|meshcentral\.toml)' \
-  db,greenmail,assistant,zabbix
+  "$core_before"
 
 # The MeshCentral add-on, as secrets/README.md registers it and writes its secrets, with its
 # meshcentral.toml made from meshcentral.example.toml, MeshCentral's root certificate in the file
@@ -1037,7 +1038,8 @@ fresh_secrets() {
 }
 
 # The Zabbix add-on's secrets, for an add-on the core does not know: it starts, and answers on
-# its webhook, all the same.
+# its webhook, all the same. Steps 9 and 10 test only the proxies' route to the webhook, so they
+# skip the registration that docs/compose.md has; the files still come before the profile.
 zabbix_secrets_unregistered() {
   local name
   for name in zabbix_token zabbix_event_secret zabbix_api_token zabbix_webhook_secret; do

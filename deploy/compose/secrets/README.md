@@ -43,11 +43,8 @@ and `HD_DATABASE_CA`, `HD_MAIL_CA` and `HD_MESHCENTRAL_CA`):
 Compose cannot start a container whose secret's file is missing, so for a secret `.env` does
 not name `compose.yaml` mounts `/dev/null` instead and gives the service no `_FILE` variable.
 
-The add-ons' files have no such stand-in, and are written only once the core runs, since
-registering an add-on on the core prints its token and event secret: an install first starts
-without them, and each add-on's profile is added to `COMPOSE_PROFILES` once its files are there
-([Installing with Compose](../../../docs/compose.md#the-add-ons)). With the profile set and a
-file missing, `docker compose up` creates no container for the add-on and fails on that file.
+The add-ons' required files, which registering them on the running core gives, come before
+their profiles ([The add-ons](../../../docs/compose.md#the-add-ons)).
 
 ## Permissions
 
@@ -107,8 +104,10 @@ rm secrets/addon.txt
 
 Set the model service in `.env` (`HD_ASSISTANT_MODEL_PROVIDER`, `HD_ASSISTANT_MODEL`, and for a
 provider that takes a key, its file, `secrets/assistant_api_key`, named in
-`HD_SECRET_ASSISTANT_API_KEY`), without which the Assistant stops at startup. Then add
-`assistant` to `COMPOSE_PROFILES` in `.env` and start it with `docker compose up -d`.
+`HD_SECRET_ASSISTANT_API_KEY`), without which the Assistant stops at startup
+([the Assistant's README](../../../addons/assistant/README.md#configuration) lists the
+providers). Then add `assistant` to `COMPOSE_PROFILES` in `.env` and start it with
+`docker compose up -d`.
 
 ## The Zabbix add-on's secrets and configuration
 

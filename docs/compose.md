@@ -56,10 +56,8 @@ of them. Set at least:
 - `COMPOSE_PROFILES`: what runs beside the core. `db`, as it ships, is the install's own
   PostgreSQL; leave it out for [an existing database](#with-an-existing-database). Add
   `https` for [Caddy](#https), and `greenmail` for a test mail server, not for production. The
-  add-ons' profiles, `assistant`, `zabbix` and `meshcentral`, are not set yet: each is added
-  in [First steps](#the-add-ons), once the core runs, the add-on is registered on it and its
-  files are written. Compose does not create a container whose secret or configuration file is
-  missing, and `up` fails on it.
+  add-ons' profiles, `assistant`, `zabbix` and `meshcentral`, come after the first start
+  ([The add-ons](#the-add-ons)).
 - `HD_PUBLIC_URL`: the `https://` address agents open the help desk at, with no path.
 - `HD_HTTP_PORT` (and `HD_HTTP_ADDRESS`): where the core is published on the host for the proxy
   in front of it, `127.0.0.1:8080` unless set.
@@ -195,21 +193,18 @@ Not before: with the profile set and a file still missing, such as `secrets/assi
 `zabbix.toml`, Compose does not create the add-on's container, and `up` fails on that file. Write
 it and run `docker compose up -d` again.
 
-- **The Assistant**, the profile `assistant`: registered and its token and event secret written
-  as
+- **The Assistant**, the profile `assistant`: registered, its token and event secret written and
+  its model service set in `.env` as
   [The Assistant's token and event secret](../deploy/compose/secrets/README.md#the-assistants-token-and-event-secret)
-  says, with the model service set in `.env` (`HD_ASSISTANT_MODEL_PROVIDER`,
-  `HD_ASSISTANT_MODEL`, and the key's file for a provider that takes one), without which it
-  stops at startup ([its README](../addons/assistant/README.md#configuration) lists them). Its
-  log says `connected to the core` once the core took its token.
-- **The Zabbix add-on**, the profile `zabbix` (`docker compose logs zabbix`): as
+  says. Its log says `connected to the core` once the core took its token.
+- **The Zabbix add-on**, the profile `zabbix`: as
   [The Zabbix add-on's secrets and configuration](../deploy/compose/secrets/README.md#the-zabbix-add-ons-secrets-and-configuration)
   says, with its settings in `zabbix.toml` beside `compose.yaml`. The reverse proxy passes
   `/webhook` on to it, where Zabbix's media type sends its alerts
   ([reverse-proxy.md](../deploy/compose/reverse-proxy.md#the-zabbix-add-ons-webhook)). Its log
   says `receiving Zabbix's alerts through its webhook` once it runs; it starts without a Zabbix
   that answers, and tries again at each round.
-- **The MeshCentral add-on**, the profile `meshcentral` (`docker compose logs meshcentral`): as
+- **The MeshCentral add-on**, the profile `meshcentral`: as
   [The MeshCentral add-on's secrets and configuration](../deploy/compose/secrets/README.md#the-meshcentral-add-ons-secrets-and-configuration)
   says, with its settings in `meshcentral.toml` beside `compose.yaml` and, for a MeshCentral
   whose certificate is its own, MeshCentral's root certificate in the file `HD_MESHCENTRAL_CA`
