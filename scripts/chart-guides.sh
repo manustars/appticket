@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Checks the Kubernetes install as the guides tell it, against the chart: every chart values
 # snippet of the guides (each ```yaml block whose keys are the chart's values) renders and lints
-# on its own, in the guides' namespace; the staging example needs no operator; and the guides'
-# commands use one namespace, which docs/kubernetes.md creates before anything goes into it.
+# on its own, in the guides' namespace; and the guides use one namespace, in their commands,
+# snippets and addresses, which docs/kubernetes.md creates before anything goes into it. What
+# the staging example renders is checked by scripts/chart-database-modes.sh.
 # Kubernetes manifests among the snippets (`apiVersion:`), and parts of them (indented), are
 # listed and left out; a block that is none of these fails, so that no snippet goes unchecked by
 # mistake.
@@ -30,8 +31,9 @@ guides=(docs/kubernetes.md docs/deploy.md docs/compose.md docs/external-database
 # The chart's top-level values: a snippet whose first key is one of them is values.
 values_keys=$(tr -d '\r' < "$chart/values.yaml" | sed -n 's/^\([A-Za-z][A-Za-z0-9]*\):.*/\1/p')
 
-# Writes each ```yaml block of a guide into $work/snippets, without the fence's indentation, as
-# <n>.yaml, and its file and line into <n>.where.
+# extract GUIDE START: writes each ```yaml block of GUIDE into $work/snippets, without the
+# fence's indentation, as <n>.yaml, and its file and line into <n>.where, numbering the blocks
+# from START + 1 (START is how many blocks the guides before it held); prints how many it wrote.
 extract() {
   tr -d '\r' < "$1" | awk -v file="$1" -v dir="$work/snippets" -v start="$2" '
     function strip(line,   i) {
@@ -88,36 +90,52 @@ done
 finish "the guides hold $values_snippets snippets of chart values"
 
 # ---------------------------------------------------------------------------------------------
-# The staging example: a cluster without the CloudNativePG operator installs it
-# ---------------------------------------------------------------------------------------------
-
-render --namespace "$namespace" -f "$chart/values-staging.example.yaml"
-expect_none 'apiVersion: postgresql.cnpg.io/'
-expect_kind StatefulSet 1
-finish "the staging example: the chart's own PostgreSQL, nothing of CloudNativePG's"
-
-# ---------------------------------------------------------------------------------------------
 # One namespace, created before anything goes into it
 # ---------------------------------------------------------------------------------------------
 
+# Every namespace a file names: in commands (`-n`, `--namespace`, `create namespace`), in
+# manifests (`namespace:`) and in a Service's address inside the cluster (`<service>.<ns>.svc`),
+# each as `<line>: <namespace>`.
+namespaces_in() {
+  tr -d '\r' < "$1" | awk '
+    {
+      line = $0
+      while (match(line, /(^|[ `(#])(-n|--namespace)[ =][^ `)]+/) \
+          || match(line, /create namespace [^ `)]+/) \
+          || match(line, /^ *namespace: *[^ `)#]+/) \
+          || match(line, /[A-Za-z0-9-]+\.[a-z0-9-]+\.svc/)) {
+        found = substr(line, RSTART, RLENGTH)
+        line = substr(line, RSTART + RLENGTH)
+        if (found ~ /\.svc$/) {
+          sub(/\.svc$/, "", found)
+          sub(/^[^.]*\./, "", found)
+        } else {
+          sub(/.*(-n|--namespace)[ =]|.*create namespace |.*namespace: */, "", found)
+        }
+        print NR ": " found
+      }
+    }
+  '
+}
+
 for file in "${guides[@]}" "$chart/values-staging.example.yaml"; do
-  others=$(tr -d '\r' < "$file" \
-    | grep -noE '(^|[ `(#])(-n|--namespace)[ =][^ `)]+' \
-    | grep -vE "(-n|--namespace)[ =]$namespace\$" || true)
+  others=$(namespaces_in "$file" | grep -vE ": $namespace\$" || true)
   if [ -n "$others" ]; then
     problem "$file: a namespace other than $namespace: $(tr '\n' ' ' <<< "$others")"
   fi
 done
-finish "the guides' commands all use the namespace $namespace"
+finish "the guides all use the namespace $namespace"
 
-# The first line of docs/kubernetes.md matching a pattern, empty for none.
+# first_line FILE PATTERN: the number of the first line of FILE matching PATTERN, empty for none.
 first_line() {
-  tr -d '\r' < docs/kubernetes.md | grep -nE -- "$1" | head -n 1 | cut -d: -f1 || true
+  tr -d '\r' < "$1" | grep -nE -- "$2" | head -n 1 | cut -d: -f1 || true
 }
-created=$(first_line "^kubectl create namespace $namespace\$")
-first_use=$(first_line "kubectl -n $namespace |helm install ")
+created=$(first_line docs/kubernetes.md "^kubectl create namespace $namespace\$")
+first_use=$(first_line docs/kubernetes.md "kubectl -n $namespace |helm install ")
 if [ -z "$created" ]; then
   problem "docs/kubernetes.md has no command 'kubectl create namespace $namespace'"
+elif [ -z "$first_use" ]; then
+  problem "docs/kubernetes.md has no command into the namespace $namespace"
 elif [ "$created" -gt "$first_use" ]; then
   problem "docs/kubernetes.md creates the namespace at line $created, after line $first_use"
 fi

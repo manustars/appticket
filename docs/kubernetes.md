@@ -10,9 +10,8 @@ Compose moves here with a dump ([Moving to Kubernetes](compose.md#moving-to-kube
 
 The examples on this page use the release name `hd` and the namespace `helpdesk`: the chart
 names its objects after the release (`hd-core`, `hd-assistant`, `hd-db`, `hd-postgresql`), and a
-release whose name does not contain `hd` gets `<release>-hd-…` instead. To install into another
-namespace, replace `helpdesk` with yours in every command, here and in
-[Deploying the help desk](deploy.md).
+release whose name does not contain `hd` gets `<release>-hd-…` instead
+([The namespace](#the-namespace) says how to use another namespace).
 
 ## Prerequisites
 
@@ -58,6 +57,9 @@ Create the release's namespace first, before anything goes into it, the Secrets 
 ```sh
 kubectl create namespace helpdesk
 ```
+
+To install into another namespace, replace `helpdesk` with yours in every command, here and in
+[Deploying the help desk](deploy.md).
 
 ## Secrets to create
 

@@ -7,10 +7,11 @@
 #      install with --create-namespace and the staging example's values
 #      (values-staging.example.yaml), the core's image and the NetworkPolicies; helm install
 #      --wait ends with the dumps' claim bound, though kind's StorageClass binds a volume only
-#      for its first pod (WaitForFirstConsumer) and no dump has run; the database and the core become ready, /api/health answers that the database is
-#      up, the core's log names the connection without TLS, a database dump runs, and with the
-#      NetworkPolicy a pod that is neither the core nor the dumps resolves the database's name
-#      and gets no answer from it, while one with the labels of the dumps does;
+#      for its first pod (WaitForFirstConsumer) and no dump has run; the database and the core
+#      become ready, /api/health answers that the database is up, the core's log names the
+#      connection without TLS, a database dump runs, and with the NetworkPolicy a pod that is
+#      neither the core nor the dumps resolves the database's name and gets no answer from it,
+#      while one with the labels of the dumps does;
 #   2. an upgrade to a later version of the chart: the generated password is the same, the
 #      volume is the same, the new core reaches the database, and a row written before is there;
 #      an upgrade that moves the generated password to another key is refused;
@@ -94,9 +95,9 @@ fail() {
   exit 1
 }
 
-# The values of every install and upgrade here: the staging example, with the chart's own
-# PostgreSQL, the image built here, and the NetworkPolicies.
-values=(-f "$chart/values-staging.example.yaml" --set postgresql.mode=standalone
+# The values of every install and upgrade here: the staging example as it is, which chooses the
+# chart's own PostgreSQL, with the image built here and the NetworkPolicies.
+values=(-f "$chart/values-staging.example.yaml"
   --set "core.image.repository=${core_image%:*}" --set "core.image.tag=${core_image##*:}"
   --set networkPolicy.enabled=true)
 

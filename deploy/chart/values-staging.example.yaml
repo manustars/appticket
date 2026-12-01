@@ -43,8 +43,9 @@ postgresql:
     storage:
       size: 2Gi
       storageClass: ""                     # empty: the cluster's default
-  # Or a cluster through the CloudNativePG operator, where the cluster runs it: in place of the
-  # lines above,
+  # Or a cluster through the CloudNativePG operator, where the cluster runs it: the lines
+  # between the two markers, uncommented, in place of mode and standalone above.
+  # >>> cloudnativepg
   # mode: cloudnativepg
   # instances: 1
   # storage:
@@ -54,6 +55,7 @@ postgresql:
   #   # Off for a throwaway staging install; see values.yaml for volume snapshots or object
   #   # storage.
   #   enabled: false
+  # <<< cloudnativepg
 
 # A daily dump of the database to a volume, keeping a week of them: backups without object
 # storage.
