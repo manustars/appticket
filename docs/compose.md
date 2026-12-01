@@ -10,6 +10,11 @@ TLS to it and secrets read from files, is in
 [Running on a PostgreSQL database of your own](external-database.md). On Kubernetes, the help
 desk installs with its Helm chart instead ([Installing on Kubernetes](kubernetes.md)).
 
+Install the [latest release](https://github.com/manustars/appticket/releases/latest), for a
+trial too, and follow this guide as its tag has it,
+`https://github.com/manustars/appticket/blob/v1.2.3/docs/compose.md` for 1.2.3: the guide on
+`main` may describe what no release has yet.
+
 The commands on this page are Docker's, run in the install's directory; with Podman, `podman
 compose` takes the place of `docker compose` ([Podman](#podman)).
 
@@ -21,26 +26,142 @@ add-ons.
 
 ## Prerequisites
 
-- Docker Engine with Compose 2.20 or later (`docker compose version`), or Podman with Docker
-  Compose as its compose provider ([Podman](#podman)).
+What every install needs, a trial ([Trying it on one machine](#trying-it-on-one-machine))
+included:
+
+- Docker Engine with Compose 2.20.2 or later (`docker compose version`), or Podman with Docker
+  Compose as its compose provider ([Podman](#podman)). `compose.yaml` makes the core wait for
+  the install's own PostgreSQL only when its profile `db` is on (`depends_on` with
+  `required: false`): Compose before 2.20 refuses the file, and 2.20.0 and 2.20.1 refuse to start
+  the core without the profile `db` (`no such service: db`).
 - `curl`, `sha256sum` and `tar`, to download and unpack the archive (on macOS, `shasum -a 256`
   in place of `sha256sum`).
-- For HTTPS, which the agents' UI needs (the sign-in cookie is marked `Secure`): a reverse proxy
-  on the host, or the ports 80 and 443 for the Caddy that the install can start ([HTTPS](#https)).
+- The ports the install publishes on the host, free there; each has a setting of `.env` that
+  moves it, and only the first is always used:
+
+  | Port | Address | What | With | Moved by |
+  |---|---|---|---|---|
+  | 8080 | `127.0.0.1` | The core, for the proxy in front of it (or the browser, in a trial) | always | `HD_HTTP_PORT`, `HD_HTTP_ADDRESS` |
+  | 80, 443 | every address of the host | Caddy, for HTTPS | the profile `https` | `HD_CADDY_HTTP_PORT`, `HD_CADDY_HTTPS_PORT` |
+  | 8091 | `127.0.0.1` | The Zabbix add-on's webhook, for the proxy | the profile `zabbix` | `HD_ZABBIX_PORT`, `HD_ZABBIX_ADDRESS` |
+  | 3025, 3143 | `127.0.0.1` | The test mail server's SMTP and IMAP | the profile `greenmail` | `HD_GREENMAIL_SMTP_PORT`, `HD_GREENMAIL_IMAP_PORT` |
+
+- The network of the install's containers, `172.16.0.0/24`, unless it overlaps one that the host
+  reaches: then another in `HD_SUBNET` ([The settings](#the-settings)).
+
+For production, besides:
+
+- A host name that resolves to the host, for the address agents open (`HD_PUBLIC_URL`). For the
+  certificate `acme` of Caddy, from Let's Encrypt, the name resolves from the Internet and the
+  ports 80 and 443 are open to it
+  ([reverse-proxy.md](../deploy/compose/reverse-proxy.md#caddy-the-profile-https)).
+- HTTPS, which the agents' UI needs on any address but `http://localhost` (the sign-in cookie is
+  marked `Secure`): a reverse proxy on the host, or the ports 80 and 443 for the Caddy that the
+  install can start ([HTTPS](#https)).
+- For real mail: an IMAP mailbox and an SMTP server reachable over TLS (`imaps://`, `smtps://` or
+  `smtp://…?tls=required`). Without them the core reads and sends no mail.
+
+And, each only for what uses it:
+
 - For your own PostgreSQL, a database prepared as
   [What the DBA creates](external-database.md#what-the-dba-creates) says: PostgreSQL 16 or later,
   dedicated to the help desk and owned by the core's user. Without one, the install runs
   PostgreSQL itself.
-- For real mail: an IMAP mailbox and an SMTP server reachable over TLS (`imaps://`, `smtps://` or
-  `smtp://…?tls=required`).
+- For the Assistant, a model service: an endpoint that the Assistant's container reaches, such as
+  Ollama ([A model on the host](#a-model-on-the-host)), or a hosted provider and its API key
+  ([Providers](../addons/assistant/README.md#providers)).
+- For the Zabbix add-on, Zabbix 7.0 or later and an API token of the add-on's own Zabbix user
+  ([its README](../addons/zabbix/README.md)), and `openssl`, which writes the webhook's secret
+  ([secrets/README.md](../deploy/compose/secrets/README.md#the-zabbix-add-ons-secrets-and-configuration)).
+- For the MeshCentral add-on, MeshCentral 1.1.57 or later and a login token of the add-on's own
+  MeshCentral account ([its README](../addons/meshcentral/README.md)).
+
+## Trying it on one machine
+
+To try the help desk before choosing its address, its certificate and its mail servers: the
+install's own PostgreSQL and the test mail server (the profiles `db` and `greenmail`), with the
+core at `http://localhost:8080`, on the machine that runs it, and no proxy. It needs only what
+every install needs, above.
+
+Download and unpack the archive with the commands of [Install](#install), which end in its
+directory with `.env` copied from `.env.example`. In `.env`, set these lines, in place of those
+of the same name or of their commented-out lines, and add the last, which `.env.example` does not
+have:
+
+```sh
+COMPOSE_PROFILES=db,greenmail
+HD_PUBLIC_URL=http://localhost:8080
+HD_SECRET_IMAP_URL=./secrets/imap_url
+HD_SECRET_SMTP_URL=./secrets/smtp_url
+HD_MAIL_FROM=helpdesk@helpdesk.test
+HD_IMAP_IMPORT_EXISTING=true
+```
+
+The core then reads the test mail server's mailbox and sends through it, at the URLs that
+`.env.example` gives and the commands below write to `secrets/`; with
+`HD_IMAP_IMPORT_EXISTING`, it takes the messages already in that mailbox at its first read, which
+it leaves alone in a real one. Write the database's password, start, and add the help desk's own
+organization and the first agent, whose password is printed once:
+
+```sh
+chmod 700 secrets
+printf '%s\n' 'imap://helpdesk:helpdesk@127.0.0.1:3143/INBOX' > secrets/imap_url
+printf '%s\n' 'smtp://127.0.0.1:3025' > secrets/smtp_url
+docker compose run --rm db-password
+docker compose up -d
+docker compose exec core hd customer add "Northgate Studio" --help-desk --domain example.com
+docker compose exec core hd agent add agent@example.com --name "Ada Agent"
+```
+
+Open <http://localhost:8080> in a browser on the same machine, and sign in with that address and
+password. A requester's message, sent to the test mail server's port on the host, is in the
+inbox within half a minute, the core reading the mailbox every 30 seconds:
+
+```sh
+cat > message.eml <<'EOF'
+From: Bo Lindqvist <bo@brightfield.test>
+To: helpdesk@helpdesk.test
+Subject: The printer on the second floor jams
+
+It has jammed since this morning.
+EOF
+curl -sS smtp://localhost:3025 --mail-from bo@brightfield.test \
+  --mail-rcpt helpdesk@helpdesk.test -T message.eml
+```
+
+The replies the agents write go to the test mail server, which keeps them and sends nothing on.
+[Deploying the help desk](deploy.md#first-steps) goes on from there, as
+[First steps](#first-steps) says for Compose.
+
+The trial works at `http://localhost` only: the core publishes its port on the host's loopback
+address, and browsers keep the sign-in cookie, which is marked `Secure`, over HTTPS or for
+`localhost` alone, so that from another machine, or at the host's name or address over plain
+HTTP, no agent stays signed in. For production, what changes is:
+
+- `HD_PUBLIC_URL`: the `https://` address agents open, with a host name that resolves to the host.
+- HTTPS in front of the core: the proxy the host has, or Caddy with the profile `https`
+  ([HTTPS](#https)).
+- Real mail in place of the test mail server: `greenmail` out of `COMPOSE_PROFILES`, the
+  mailbox's and the SMTP server's URLs over TLS in `secrets/imap_url` and `secrets/smtp_url`,
+  their address in `HD_MAIL_FROM`, and the line `HD_IMAP_IMPORT_EXISTING` removed, unless the
+  mail already in that mailbox is to become messages of the help desk.
+
+A production install starts afresh rather than from the trial, whose database holds what was
+tried. Remove the trial, its containers and its volumes, the database and its dumps, in its
+directory:
+
+```sh
+docker compose down -v
+```
+
+then remove the directory, and install as below. The trial's Compose project is `hd`, the same
+as a production install's, which would otherwise find the trial's database.
 
 ## Install
 
-Install the [latest release](https://github.com/manustars/appticket/releases/latest) and follow
-this guide as its tag has it, `https://github.com/manustars/appticket/blob/v1.2.3/docs/compose.md`
-for 1.2.3: the guide on `main` may describe what no release has yet. Download the archive of the
-version and its checksum, check it, and unpack it, `1.2.3` standing for the version, without the
-`v` of its tag:
+Download the archive of the [latest release](https://github.com/manustars/appticket/releases/latest)
+and its checksum, check it, and unpack it, `1.2.3` standing for the version, without the `v` of
+its tag:
 
 ```sh
 version=1.2.3
@@ -67,7 +188,8 @@ of them. Set at least:
   `https` for [Caddy](#https), and `greenmail` for a test mail server, not for production. The
   add-ons' profiles, `assistant`, `zabbix` and `meshcentral`, come after the first start
   ([The add-ons](#the-add-ons)).
-- `HD_PUBLIC_URL`: the `https://` address agents open the help desk at, with no path.
+- `HD_PUBLIC_URL`: the `https://` address agents open the help desk at, with no path
+  (`http://localhost:8080` for [a trial](#trying-it-on-one-machine)).
 - `HD_HTTP_PORT` (and `HD_HTTP_ADDRESS`): where the core is published on the host for the proxy
   in front of it, `127.0.0.1:8080` unless set.
 - The mail servers: `HD_SECRET_IMAP_URL`, `HD_SECRET_SMTP_URL` and `HD_MAIL_FROM`, with the URLs
@@ -472,9 +594,9 @@ desk that took the dump or a newer one.
 ## Podman
 
 `podman compose` runs an external compose provider: Docker Compose (`docker-compose`) when it is
-installed, else the Python `podman-compose`. The install needs Docker Compose 2.20 or later
+installed, else the Python `podman-compose`. The install needs Docker Compose 2.20.2 or later
 (`podman compose version` prints the one it runs); `podman-compose` has not been tried. The
-install, the first steps, an upgrade, a restore into a fresh install and the move to Kubernetes
+trial, the install, the first steps, an upgrade, a restore into a fresh install and the move to Kubernetes
 have been carried out as this page gives them with Podman 5.8 on Windows, in its rootful WSL
 machine, with Docker Compose 5.1.4: every command is the same with `podman compose` in place of
 `docker compose`. What to know with Podman:

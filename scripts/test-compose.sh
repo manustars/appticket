@@ -104,7 +104,16 @@
 #      the old one's .env, secrets and add-ons' configuration files, the old one keeps the dump,
 #      and the core and every add-on run the images of VERSION, each add-on's log saying that
 #      the core took the token it was registered with before the upgrade. Every configuration
-#      file that compose.yaml reads is in the copy of the guide's step 1.
+#      file that compose.yaml reads is in the copy of the guide's step 1;
+#  14. a trial, as "Trying it on one machine" in docs/compose.md gives it, on a fresh copy of the
+#      Compose directory with its .env copied from .env.example: the guide's settings, put on
+#      their lines of .env.example or added, open http://localhost:8080, where compose.yaml and
+#      .env.example publish the core, with the profiles db and greenmail; the guide's commands,
+#      run as they are but for the test's port, network and test mail server's ports, start the
+#      core and add the first agent, who signs in at http://localhost over plain HTTP, the
+#      Secure session cookie kept and sent back by curl's cookie jar; the guide's message, sent
+#      to the test mail server's port, is in the inbox; and the guide's removal leaves no
+#      container and no volume.
 #
 # The install the test runs is a copy of the Compose directory in a directory of the test's own,
 # where it writes the secrets as secrets/README.md says, with the permissions it gives. Its
@@ -137,7 +146,7 @@
 # only what POSIX sed does; step 13 needs GitHub. It prints a line per step and exits with 1 at
 # the first check that fails, after printing the containers' logs; it removes what it started
 # either way. Of the repository it reads the Compose directory, and docs/compose.md for steps 2,
-# 3 and 13; step 13 builds the new version's archive with scripts/package-compose.sh unless
+# 3, 13 and 14; step 13 builds the new version's archive with scripts/package-compose.sh unless
 # RELEASE_DIR holds it.
 #
 # Environment: COMPOSE_DIR (the Compose directory, deploy/compose; such as an unpacked release
@@ -2193,6 +2202,131 @@ ok "$version runs in hd-compose-$version/ with the add-ons of $old_version ($old
   "reaching the core with the token it was registered with"
 hd_compose down -v
 ok "stopped, with its volumes removed"
+
+# ---------------------------------------------------------------------------------------------
+# What step 14 needs: the blocks of "Trying it on one machine" in docs/compose.md.
+try_heading="## Trying it on one machine"
+
+# The Nth block of commands of the guide's trial, which the test fails without.
+try_block() {
+  local block
+  block=$(guide_block "$guide" "$try_heading" sh "$1")
+  [ -n "$block" ] || fail "Trying it on one machine in docs/compose.md has no block of commands $1"
+  printf '%s\n' "$block"
+}
+
+# Runs the commands COMMANDS of the guide's trial in the install's directory, as they are there,
+# with `docker compose` standing for the test's Compose, and prints what they print.
+run_try() {
+  # shellcheck disable=SC2329 # the guide's commands call it
+  (
+    cd "$install"
+    docker() {
+      [ "$1" = compose ] || fail "the test has no stand-in for docker $*"
+      shift
+      hd_compose "$@" < /dev/null
+    }
+    eval "$1"
+  ) 2>&1 | tr -d '\r'
+}
+
+# ---------------------------------------------------------------------------------------------
+step "14. Trying it on one machine, as docs/compose.md gives it: db and greenmail, at http://localhost"
+try_settings=$(try_block 1)
+try_start=$(try_block 2)
+try_message=$(try_block 3)
+try_remove=$(try_block 4)
+# The address of the guide is the core's own port on this machine: the one compose.yaml and
+# .env.example publish it at unless told otherwise, which the test moves to its own.
+try_section=$(tr -d '\r' < "$guide" | awk -v heading="$try_heading" '
+  $0 == heading { inside = 1; next } inside && /^## / { exit } inside { print }')
+grep -qF 'http://localhost:8080' <<< "$try_section" \
+  || fail "Trying it on one machine in docs/compose.md does not open http://localhost:8080"
+grep -qx 'HD_PUBLIC_URL=http://localhost:8080' <<< "$try_settings" \
+  || fail "the trial's settings do not set HD_PUBLIC_URL=http://localhost:8080: $try_settings"
+grep -qx 'COMPOSE_PROFILES=db,greenmail' <<< "$try_settings" \
+  || fail "the trial's settings do not set COMPOSE_PROFILES=db,greenmail: $try_settings"
+# shellcheck disable=SC2016 # the text of compose.yaml, which Compose expands
+grep -qF '"${HD_HTTP_ADDRESS:-127.0.0.1}:${HD_HTTP_PORT:-8080}:8080"' "$compose_dir/compose.yaml" \
+  || fail "compose.yaml does not publish the core at 127.0.0.1:8080 unless told otherwise"
+grep -qx 'HD_HTTP_PORT=8080' "$compose_dir/.env.example" \
+  || fail ".env.example does not set HD_HTTP_PORT=8080"
+if grep -qE '^HD_HTTP_(PORT|ADDRESS)=' <<< "$try_settings"; then
+  fail "the trial's settings move the core from 127.0.0.1:8080: $try_settings"
+fi
+ok "the trial opens http://localhost:8080, where compose.yaml and .env.example publish the core"
+
+# A fresh install, as the commands of Install leave it: the Compose directory with its .env
+# copied from .env.example, in a directory of the test's own.
+use_install "$work/try"
+cp -R "$compose_dir/." "$install"
+cp "$install/.env.example" "$env_file"
+# The guide's settings, each on the line of .env.example that sets it or shows it commented out,
+# or added after the others when it has none.
+while IFS= read -r line; do
+  key=${line%%=*}
+  [[ $key =~ ^[A-Z_]+$ ]] || fail "the trial's settings hold a line that sets nothing: $line"
+  if grep -qE "^#? ?$key=" "$env_file"; then
+    setting "$key" "${line#*=}"
+  else
+    extra "$key" "${line#*=}"
+  fi
+done <<< "$try_settings"
+# The test's own: its port, its network and the test mail server's ports, and the images'
+# version, which only the repository's compose.yaml reads.
+setting HD_HTTP_PORT "$port"
+setting HD_SUBNET "$subnet"
+setting HD_GREENMAIL_SMTP_PORT "$smtp_port"
+setting HD_GREENMAIL_IMAP_PORT "$imap_port"
+if grep -q HD_VERSION "$install/compose.yaml"; then
+  setting HD_VERSION "$version"
+fi
+
+# The guide's commands up to the first agent, as they are; the agent's address is the one they
+# add, and the password the one `hd agent add` prints.
+run_try "$try_start" > "$work/try-start.txt" \
+  || fail "the trial's commands failed: $(cat "$work/try-start.txt")"
+sed 's/^/    | /' "$work/try-start.txt"
+agent_email=$(sed -nE 's/.*hd agent add ([^ ]+@[^ ]+) .*/\1/p' <<< "$try_start" | head -n 1)
+[ -n "$agent_email" ] || fail "the trial's commands add no agent: $try_start"
+agent_password=$(sed -n 's/^password: //p' "$work/try-start.txt" | head -n 1)
+[ -n "$agent_password" ] || fail "hd agent add printed no password: $(cat "$work/try-start.txt")"
+[ "$(services_started)" = "core db dumps-schedule greenmail greenmail-relay" ] \
+  || fail "the trial started $(services_started), not the core with db and greenmail"
+health
+ok "the trial's commands started the core with db and greenmail, and added $agent_email"
+
+# The first sign-in, at the guide's address on the test's port: over plain HTTP to localhost, the
+# Secure cookie is kept and sent back by a client that keeps cookies, as curl's jar does.
+sign_in_through "http://localhost:$port" curl -sS
+
+# The message of the guide, sent to the test mail server's port on the test's port, reaches the
+# inbox, which the agent signed in reads.
+grep -qF 'localhost:3025' <<< "$try_message" \
+  || fail "the trial's message is not sent to localhost:3025: $try_message"
+run_try "${try_message//localhost:3025/localhost:$smtp_port}" > "$work/try-message.txt" \
+  || fail "the trial's message was not sent: $(cat "$work/try-message.txt")"
+subject=$(sed -n 's/^Subject: //p' <<< "$try_message" | head -n 1)
+[ -n "$subject" ] || fail "the trial's message has no subject: $try_message"
+in_inbox=""
+for _ in $(seq 90); do
+  if curl -sS -b "$work/cookies.txt" "http://localhost:$port/api/inbox" > "$work/inbox.json" \
+    2> /dev/null && grep -qF "$subject" "$work/inbox.json"; then
+    in_inbox=yes
+    break
+  fi
+  sleep 1
+done
+[ -n "$in_inbox" ] || fail "the trial's message is not in the inbox: $(cat "$work/inbox.json")"
+ok "the trial's message, '$subject', is in the inbox the agent reads"
+
+# The trial removed as the guide says: no container and no volume left.
+run_try "$try_remove" > "$work/try-remove.txt" \
+  || fail "the trial's removal failed: $(cat "$work/try-remove.txt")"
+[ -z "$(hd_compose ps -aq)" ] || fail "the trial's removal left containers: $(hd_compose ps -a)"
+left=$("$engine" volume ls -q | tr -d '\r' | grep -E "^${project}_" || true)
+[ -z "$left" ] || fail "the trial's removal left the volumes $left"
+ok "the trial's removal left no container and no volume of the install"
 
 echo
 echo "All checks passed."
