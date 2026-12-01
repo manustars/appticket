@@ -10,7 +10,8 @@
 # commands, snippets and addresses, which docs/kubernetes.md creates before anything goes into
 # it. What the staging example renders is checked by scripts/chart-database-modes.sh.
 # Kubernetes manifests among the snippets (`apiVersion:`), and parts of them (indented), are
-# listed and left out; a block that is none of these fails, so that no snippet goes unchecked by
+# listed and left out, and so are the Compose files of docs/compose.md (`services:`), which
+# scripts/test-compose.sh runs; a block that is none of these fails, so that no snippet goes unchecked by
 # mistake.
 #
 # Usage:
@@ -73,6 +74,12 @@ for number in $(seq "$total"); do
   key=${first%%:*}
   if [ "$key" = apiVersion ]; then
     echo "skip    $where: a Kubernetes manifest, not values"
+    continue
+  fi
+  # The Compose install's files, such as a compose.override.yaml, which scripts/test-compose.sh
+  # runs.
+  if [ "$key" = services ] && [ "${where%:*}" = docs/compose.md ]; then
+    echo "skip    $where: a Compose file, not values"
     continue
   fi
   # Indented: a part of a manifest shown above it, such as a container's variables.
