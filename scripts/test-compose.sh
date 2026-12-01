@@ -1839,6 +1839,8 @@ curl() {
   fi
   cp "$release/${2#"$base/"}" .
 }
+# `command` runs the Compose command itself, which is `docker compose` with Docker, rather than
+# this stand-in again.
 docker() {
   if [ "$1" != compose ]; then
     echo "the test has no stand-in for docker $*" >&2
@@ -1846,9 +1848,9 @@ docker() {
   fi
   shift
   case "$*" in
-    pull) "${compose_command[@]}" pull --policy missing ;;
+    pull) command "${compose_command[@]}" pull --policy missing ;;
     "run --rm dumps")
-      "${compose_command[@]}" run --rm dumps 2>&1 | tee "$dumped"
+      command "${compose_command[@]}" run --rm dumps 2>&1 | tee "$dumped"
       dump=$(tr -d '\r' < "$dumped" \
         | sed -nE 's/^dumped (hd-[0-9]{8}T[0-9]{6}Z\.dump); kept:$/\1/p')
       if [ -z "$dump" ]; then
@@ -1856,7 +1858,7 @@ docker() {
         return 1
       fi
       ;;
-    *) "${compose_command[@]}" "$@" ;;
+    *) command "${compose_command[@]}" "$@" ;;
   esac
 }
 diff() {
