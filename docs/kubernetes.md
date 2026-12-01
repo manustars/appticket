@@ -177,7 +177,7 @@ part of the pod network, this prints those parts:
 kubectl get nodes -o jsonpath='{.items[*].spec.podCIDR}{"\n"}'
 ```
 
-List a network that covers them all, or `10.0.0.0/8` when they all start with `10.`. It prints
+List the narrowest network that covers them all, in place of the example's. It prints
 nothing with network plugins that hand out pod addresses themselves; there the addresses of the
 ingress controller's pods (`kubectl get pods -A -o wide`) show the network they are in.
 [HTTPS](#https) has the other ways to the certificate, cert-manager among them; the table below
