@@ -38,7 +38,10 @@ for guide in docs/kubernetes.md docs/compose.md; do
   [ "$count" -gt 0 ] || problem "$guide: no section asks for a version ($asks): the check would find nothing"
   while [ "$count" -gt 0 ] && IFS= read -r heading; do
     [ "$heading" != - ] || heading=""
-    sections "$guide" | awk -F '\t' -v h="$heading" '$1 == h' | grep -qF -- "($latest)" \
+    # Read whole before grep -q, which stops at the first match: under pipefail, awk killed by
+    # the closed pipe would fail the pipeline.
+    text=$(sections "$guide" | awk -F '\t' -v h="$heading" '$1 == h')
+    grep -qF -- "($latest)" <<< "$text" \
       || problem "$guide, ${heading:-the start of the page}: asks for a version without linking the latest release ($latest)"
   done <<< "$asking"
   finish "$guide: each section that asks for a version links the latest release ($count sections)"
