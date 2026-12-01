@@ -56,12 +56,14 @@ chmod 700 secrets
 chmod 644 secrets/*
 ```
 
-A clone or an unpacked archive gives the directory the usual mode (`755`): `chmod 700` it before
-writing the first secret. The files must be readable by everyone because the containers read
-them as users of their own, not as the user that runs Compose: the core and the add-ons as
-10001, PostgreSQL as 999 (as root first), the dumps as root without any capability, Caddy as a
-root with no right to bypass a file's mode. Compose mounts each file on its own, so a container
-never goes through the directory, and no other user of the host can.
+The release's archive holds the directory with the mode `700`, which `tar` keeps on Linux. A
+clone gives it the usual mode (`755`), and so may a tool that does not keep the archive's modes,
+such as `tar` on Windows: `chmod 700` it before writing the first secret, whichever way it came.
+The files must be readable by everyone because the containers read them as users of their own,
+not as the user that runs Compose: the core and the add-ons as 10001, PostgreSQL as 999 (as root
+first), the dumps as root without any capability, Caddy as a root with no right to bypass a
+file's mode. Compose mounts each file on its own, so a container never goes through the
+directory, and no other user of the host can.
 
 A file written with the usual `umask` (`022`) is `644` already:
 

@@ -102,6 +102,18 @@ unpacked="$work/release/unpacked"
 [ "$(files_of "$unpacked")" = "$top" ] || fail "the archive does not unpack into $top/ alone"
 [ "$(files_of "$unpacked/$top/secrets")" = ".gitignore README.md" ] \
   || fail "the archive's secrets/ holds $(files_of "$unpacked/$top/secrets")"
+# The mode secrets/ unpacks with, which deploy/compose/secrets/README.md tells the install:
+# GNU tar gives it the archive's, as root and, masked by the umask, as another user. Checked where
+# the file system keeps modes, not in Git Bash on Windows, which gives every directory 755.
+mkdir "$work/probe"
+chmod 700 "$work/probe"
+if [ "$(stat -c %a "$work/probe")" = 700 ]; then
+  unpacked_mode=$(stat -c %a "$unpacked/$top/secrets")
+  [ "$unpacked_mode" = 700 ] || fail "the archive's secrets/ unpacks with the mode $unpacked_mode"
+  echo "ok - the archive's secrets/ unpacks with the mode 700"
+else
+  echo "skip - the mode secrets/ unpacks with: this file system keeps no modes"
+fi
 # The mode as the archive holds it, which tar gives the directory on Linux.
 secrets_mode=$(tar -tvzf "$work/release/$top.tar.gz" | { grep -E " $top/secrets/\$" || true; } \
   | cut -c1-10)
