@@ -197,7 +197,7 @@ expect_lines networkpolicy.yaml NetworkPolicy hd-meshcentral '    # MeshCentral,
     - ports:
         - port: 443
           protocol: TCP'
-if document networkpolicy.yaml NetworkPolicy hd-meshcentral | grep -qF 'ipBlock'; then
+if document networkpolicy.yaml NetworkPolicy hd-meshcentral | grep -F 'ipBlock' > /dev/null; then
   problem "networkpolicy.yaml: the NetworkPolicy hd-meshcentral lets in more than the core"
 fi
 finish "NetworkPolicy: the core alone reaches the add-on, which reaches the name service, the core and MeshCentral"

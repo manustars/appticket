@@ -44,14 +44,16 @@ document() {
 }
 
 # expect_line TEMPLATE LINE: a whole line of what a template rendered, indentation included.
+# A grep after a pipe reads all its input (> /dev/null, not -q): under pipefail, grep -q stops at
+# the first match, the command writing into the pipe dies of SIGPIPE, and the pipeline fails.
 expect_line() {
-  if ! template "$1" | grep -qFx -- "$2"; then
+  if ! template "$1" | grep -Fx -- "$2" > /dev/null; then
     problem "$1: no line '$2'"
   fi
 }
 
 expect_no_line() {
-  if template "$1" | grep -qFx -- "$2"; then
+  if template "$1" | grep -Fx -- "$2" > /dev/null; then
     problem "$1: unexpected line '$2'"
   fi
 }

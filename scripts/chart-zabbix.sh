@@ -162,7 +162,7 @@ expect_lines core.yaml Ingress hd-core '    cert-manager.io/cluster-issuer: lets
 expect_lines zabbix.yaml Ingress hd-zabbix '  annotations:
     nginx.ingress.kubernetes.io/limit-rps: "5"
     nginx.ingress.kubernetes.io/proxy-body-size: 10m'
-if document zabbix.yaml Ingress hd-zabbix | grep -qF 'cert-manager.io/'; then
+if document zabbix.yaml Ingress hd-zabbix | grep -F 'cert-manager.io/' > /dev/null; then
   problem "zabbix.yaml: the Ingress hd-zabbix has cert-manager's annotations"
 fi
 finish "zabbix.ingress: the core's Ingress annotations but cert-manager's, which the core's Ingress issues the certificate with"

@@ -133,10 +133,11 @@ else
     grep -qF -- "$line" <<< "$ingress" || problem "the Ingress has no line '$line…'"
   done
   for variable in HD_MAIL_FROM HD_IMAP_URL HD_SMTP_URL HD_TRUSTED_PROXIES; do
-    template core.yaml | grep -qFx -- "            - name: $variable" \
+    template core.yaml | grep -Fx -- "            - name: $variable" > /dev/null \
       || problem "the core gets no $variable"
   done
-  template core.yaml | grep -qF -- 'secretKeyRef:' || problem "the mail comes from no Secret"
+  template core.yaml | grep -F -- 'secretKeyRef:' > /dev/null \
+    || problem "the mail comes from no Secret"
   finish "$guide:$my_values_line: my-values.yaml has the Ingress with class and TLS, the mail and the trusted proxies"
 
   # Every Secret it names is created earlier on the page, as the reader goes.
@@ -250,7 +251,7 @@ fi
 finish "docs/kubernetes.md creates the namespace before any command into it"
 
 tr -d '\r' < "$chart/values-staging.example.yaml" \
-  | grep -qE "^#   helm install .* -n $namespace --create-namespace " \
+  | grep -E "^#   helm install .* -n $namespace --create-namespace " > /dev/null \
   || problem "the staging example's command does not create the namespace $namespace"
 finish "the staging example's command creates the namespace"
 
