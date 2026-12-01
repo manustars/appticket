@@ -73,6 +73,7 @@ one Secret it makes itself is the generated password of its own PostgreSQL
 | database password | `password` | only with `postgresql.mode=external`, for a database given as separate values; set `postgresql.external.password.existingSecret` (and `secretKey`) |
 | standalone password | `password` | only with `postgresql.mode=standalone` under a tool that renders the chart without reading the cluster, such as Argo CD; set `postgresql.standalone.existingSecret` (and `secretKey`; see [GitOps tools](#gitops-tools-argo-cd)); otherwise the chart generates it (see [The chart's own PostgreSQL](#the-charts-own-postgresql)) |
 | mail | `imap-url`, `smtp-url` | real mail: `core.mail.imap.existingSecret`, `core.mail.smtp.existingSecret` (may be the same Secret) |
+| TLS certificate | `tls.crt`, `tls.key` (type `kubernetes.io/tls`) | the agents' UI over HTTPS with a certificate of your own: `ingress.tls.secretName`; none with cert-manager or the ingress controller's default certificate (see [HTTPS](#https)) |
 | mail CA | `ca.crt` | mail servers with a private certificate authority: `core.mail.ca.existingSecret` |
 | database CA | `ca.crt` | an external database whose certificate comes from a private authority: `core.database.ca.existingSecret` (see [TLS to the database](#tls-to-the-database)) |
 | identity provider | `client-secret` | signing in through OpenID Connect: `core.oidc.existingSecret` (see [Signing in through an identity provider](deploy.md#signing-in-through-an-identity-provider)) |
@@ -91,6 +92,13 @@ kubectl -n helpdesk create secret generic hd-mail \
 ```
 
 Percent-encode `@`, `/` and `:` inside the user name or password.
+
+And the TLS Secret, from the certificate of the help desk's host and its key, in PEM files:
+
+```sh
+kubectl -n helpdesk create secret tls hd-tls \
+  --cert=helpdesk.example.com.crt --key=helpdesk.example.com.key
+```
 
 With `postgresql.mode=cloudnativepg` nothing is needed for the database:
 CloudNativePG creates the Secret `<name>-db-app` (`hd-db-app` for a release named `hd`) and the
@@ -134,6 +142,46 @@ It ignores, without a message: the values of the modes not chosen (with `externa
 `core.database.secretKey`.
 
 ## Install
+
+The values of the install go in a file, `my-values.yaml`. What a production install needs, with
+the Secrets above and real mail:
+
+```yaml
+# my-values.yaml
+ingress:
+  enabled: true
+  className: nginx                  # your ingress controller's IngressClass
+  host: helpdesk.example.com        # the name agents open, pointing at the ingress controller
+  tls:
+    secretName: hd-tls              # the TLS Secret above; empty: the controller's certificate
+core:
+  mail:
+    from: helpdesk@example.com      # the mailbox of the mail Secret, which replies come from
+    imap:
+      existingSecret: hd-mail
+    smtp:
+      existingSecret: hd-mail
+  signIn:
+    trustedProxies:
+      - 10.0.0.0/8                  # your cluster's pod network, see below
+postgresql:
+  mode: standalone                  # see Choosing the database mode
+```
+
+`core.signIn.trustedProxies` lists the addresses the ingress controller's pods connect from,
+usually the cluster's pod network, so that failed sign-ins count under the browser's address and
+not the controller's ([Failed sign-ins](#failed-sign-ins)). Where the cluster gives each node a
+part of the pod network, this prints those parts:
+
+```sh
+kubectl get nodes -o jsonpath='{.items[*].spec.podCIDR}{"\n"}'
+```
+
+List a network that covers them all, or `10.0.0.0/8` when they all start with `10.`. It prints
+nothing with network plugins that hand out pod addresses themselves; there the addresses of the
+ingress controller's pods (`kubectl get pods -A -o wide`) show the network they are in.
+[HTTPS](#https) has the other ways to the certificate, cert-manager among them; the table below
+has the other common values. Then install:
 
 ```sh
 helm install hd oci://ghcr.io/manustars/charts/hd --version <version> \
@@ -185,6 +233,29 @@ minute or two. The core applies database migrations when it starts. It runs as o
 rolled, on upgrade: it reads the mailbox and sends the outbox, and two cores at once would do both
 twice. Its readiness follows `/api/health` (unready while the database is unreachable); liveness
 only checks that the port answers.
+
+### The first sign-in
+
+Once the core is ready, agents sign in at the Ingress's host, <https://helpdesk.example.com/>.
+Without the Ingress, or before its name resolves, a port-forward to the core's Service reaches the
+UI, as the chart's notes say after the install (the sign-in cookie needs HTTPS or `localhost`):
+
+```sh
+kubectl -n helpdesk port-forward svc/hd-core 8080:80
+```
+
+then open <http://localhost:8080/>.
+
+The first agent is added with the `hd` command inside the core's pod, and gets the Administrator
+role and a password, generated and printed once:
+
+```sh
+kubectl -n helpdesk exec deploy/hd-core -- hd agent add agent@example.com --name "Ada Agent"
+```
+
+Sign in with that address and password. [First steps](deploy.md#first-steps) goes on from there:
+the help desk's own organization and its mail domain, a password of your choosing, the other
+agents and their roles, signing in through an identity provider.
 
 ### The chart's own PostgreSQL
 
