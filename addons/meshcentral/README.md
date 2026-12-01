@@ -380,10 +380,17 @@ hd addon add meshcentral --url http://127.0.0.1:8092 \
   --scope directory:read --scope catalog:write --scope names:write --scope conflicts:write
 ```
 
-Inside an install the add-on is at `http://hd-meshcentral:8092` (the chart's Service, for the
-release `hd`) or `http://meshcentral:8092` (Compose), and `hd` is run in the core's container:
-`kubectl -n helpdesk exec deploy/hd-core -- hd addon add …` or
-`docker compose exec -T core hd addon add …`.
+That is for an add-on run on its own, on the core's machine, at its default address. An install
+reaches it at another URL, and runs `hd` in the core's container: register it as
+[Deploying the help desk](../../docs/deploy.md#the-meshcentral-add-on) gives it on Kubernetes
+(`http://hd-meshcentral:8092`, the chart's Service, for the release `hd`), and as
+[Installing with Compose](../../docs/compose.md#the-meshcentral-add-on) gives it with Compose
+(`http://meshcentral:8092`).
+
+A registration is for good: the core prints the token and event secret once, and no command shows
+them again; the name, the URL and the scopes cannot be changed, and a second
+`hd addon add meshcentral` is refused (`there is already an add-on called meshcentral`).
+[Registering](../../sdk/README.md#registering) says how a mistake is put right.
 
 `directory:read` reads the customers, their external references and the assets the add-on
 supplied; `catalog:write` supplies and retires assets; `names:write` and `conflicts:write` send
@@ -431,7 +438,17 @@ install that mounts the certificate where it chooses; the add-on refuses to star
 
 `hd-meshcentral check` says whether the add-on gets into MeshCentral, which device groups its
 account sees, and who covers each name, from the customers' external references; it writes
-nothing.
+nothing. In an install it runs with the add-on's configuration and secrets as the install gives
+them. On Kubernetes, in the add-on's pod, which must be running: a configuration the add-on
+refuses at startup shows in its log (`kubectl -n helpdesk logs deploy/hd-meshcentral`) instead.
+With Compose, in a container of its own that `run` creates with the service's files and removes
+afterwards, whether the add-on runs or not:
+
+```sh
+hd-meshcentral check                                                    # on its own
+kubectl -n helpdesk exec deploy/hd-meshcentral -- hd-meshcentral check  # Kubernetes
+docker compose run --rm meshcentral check                               # Compose
+```
 
 ```text
 The add-on gets into MeshCentral at https://meshcentral.example.com/ as hd-addon.

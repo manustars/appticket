@@ -208,12 +208,13 @@ fi
 
 # Every namespace a file names: in commands (`-n`, `--namespace`, `create namespace`), in
 # manifests (`namespace:`) and in a Service's address inside the cluster (`<service>.<ns>.svc`),
-# each as `<line>: <namespace>`.
+# each as `<line>: <namespace>`. A namespace's name starts with a letter or a digit, so that
+# another command's `-n` followed by a quoted argument, such as `sed -n 's/…/p'`, is none.
 namespaces_in() {
   tr -d '\r' < "$1" | awk '
     {
       line = $0
-      while (match(line, /(^|[ `(#])(-n|--namespace)[ =][^ `)]+/) \
+      while (match(line, /(^|[ `(#])(-n|--namespace)[ =][a-z0-9][^ `)]*/) \
           || match(line, /create namespace [^ `)]+/) \
           || match(line, /^ *namespace: *[^ `)#]+/) \
           || match(line, /[A-Za-z0-9-]+\.[a-z0-9-]+\.svc/)) {

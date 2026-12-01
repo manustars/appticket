@@ -60,11 +60,24 @@ normal unless something else raises it.
 
 ## Registering it on the core
 
+For an Assistant run on its own, on the core's machine, at its default address:
+
 ```sh
 hd addon add assistant --url http://127.0.0.1:8090 \
   --event message.received --event ticket.opened \
   --scope directory:read --scope tickets:read --scope proposals:write
 ```
+
+An install reaches it at another URL, and runs `hd` in the core's container: register it as
+[Deploying the help desk](../../docs/deploy.md#the-assistant) gives it on Kubernetes
+(`http://hd-assistant:8090`, the chart's Service, for the release `hd`), and as
+[Installing with Compose](../../docs/compose.md#the-assistant) gives it with Compose
+(`http://assistant:8090`).
+
+A registration is for good: the core prints the token and event secret once, and no command shows
+them again; the name, the URL, the events and the scopes cannot be changed, and a second
+`hd addon add assistant` is refused (`there is already an add-on called assistant`).
+[Registering](../../sdk/README.md#registering) says how a mistake is put right.
 
 The core prints a token and an event secret once: put them in `HD_ASSISTANT_TOKEN` and
 `HD_ASSISTANT_EVENT_SECRET`, or in files named by `HD_ASSISTANT_TOKEN_FILE` and

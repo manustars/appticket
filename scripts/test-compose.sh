@@ -22,8 +22,10 @@
 #   3. the profiles greenmail, assistant, zabbix and meshcentral added, their secrets in files: a
 #      message sent to the test mail server's port on the host is read by the core, and the
 #      Assistant and the Zabbix and MeshCentral add-ons, each added as docs/compose.md says
-#      (registered on the running core with `hd addon add` inside the core's container, its
-#      files written, then its profile added and `up -d`), reach the core with their tokens;
+#      (registered on the running core by its commands there, run as they are, which write the
+#      files of its token and event secret, the Assistant's run a second time refused and
+#      leaving those files as they were; its other files written, then its profile added and
+#      `up -d`), reach the core with their tokens;
 #      each add-on's profile added before its files makes `up -d` fail on a missing file,
 #      creating no container for the add-on and leaving the core running as it was; with the
 #      compose.override.yaml that "A model on the host" in docs/compose.md gives, the Assistant
@@ -661,37 +663,62 @@ expect_running() {
   [ -n "$(hd_compose ps -q "$1")" ] || fail "$1 is not running: $(hd_compose ps -a)"
 }
 
-# Registers the add-on NAME (assistant, zabbix or meshcentral) on the running core, as
-# secrets/README.md does, and writes its files: the token and event secret that registering it
-# printed, its other secrets, its settings in .env and its configuration beside compose.yaml,
-# made from the install's own example, with a Zabbix or a MeshCentral that does not exist. Its
-# profile is left to the caller.
-register_addon() {
-  local name=$1 token event_secret
-  case $name in
-    assistant)
-      set -- --url http://assistant:8090 --event message.received --event ticket.opened \
-        --scope directory:read --scope tickets:read --scope proposals:write
-      ;;
-    zabbix)
-      set -- --url http://zabbix:8091 \
-        --scope directory:read --scope catalog:write --scope names:write --scope conflicts:write \
-        --scope tickets:read --scope tickets:write --event ticket.state_changed
-      ;;
-    meshcentral)
-      set -- --url http://meshcentral:8092 \
-        --scope directory:read --scope catalog:write --scope names:write --scope conflicts:write
-      ;;
-    *) fail "the test does not know the add-on $name" ;;
+# The commands of docs/compose.md that register the add-on NAME (assistant, zabbix or
+# meshcentral) and write the files of its token and event secret: the block under its heading.
+registration_block() {
+  local heading
+  case $1 in
+    assistant) heading="#### The Assistant" ;;
+    zabbix) heading="#### The Zabbix add-on" ;;
+    meshcentral) heading="#### The MeshCentral add-on" ;;
+    *) fail "the test does not know the add-on $1" ;;
   esac
-  hd_compose exec -T core hd addon add "$name" "$@" > "$work/addon.txt" \
-    || fail "hd addon add $name failed: $(cat "$work/addon.txt")"
-  token=$(sed -n 's/^token: //p' "$work/addon.txt")
-  event_secret=$(sed -n 's/^event secret: //p' "$work/addon.txt")
+  guide_block "$guide" "$heading" sh
+}
+
+# Runs the commands BLOCK of docs/compose.md from the install's directory, as they are there, with
+# `docker compose` standing for the test's Compose, and writes what they print to the file OUTPUT.
+# They run without -e, as in a reader's terminal, where a command that fails does not stop the
+# ones after it.
+run_guide_commands() {
+  local block=$1 output=$2
+  # shellcheck disable=SC2329 # the guide's commands call it
+  (
+    cd "$install"
+    docker() {
+      if [ "$1" != compose ]; then
+        echo "the test has no stand-in for docker $*" >&2
+        return 1
+      fi
+      shift
+      hd_compose "$@"
+    }
+    set +e
+    eval "$block"
+  ) > "$output" 2>&1
+}
+
+# Registers the add-on NAME (assistant, zabbix or meshcentral) on the running core with the
+# commands of docs/compose.md, which write the files of the token and event secret that
+# registering it printed, and writes its other files as secrets/README.md says: its other
+# secrets, its settings in .env and its configuration beside compose.yaml, made from the install's
+# own example, with a Zabbix or a MeshCentral that does not exist. Its profile is left to the
+# caller.
+register_addon() {
+  local name=$1 block token event_secret
+  block=$(registration_block "$name")
+  grep -qF "hd addon add $name " <<< "$block" \
+    || fail "docs/compose.md has no commands that register $name under its heading"
+  run_guide_commands "$block" "$work/addon.txt"
+  [ ! -e "$secrets/addon.txt" ] \
+    || fail "the registration of $name in docs/compose.md left secrets/addon.txt behind"
+  token=$(cat "$secrets/${name}_token" 2> /dev/null || true)
+  event_secret=$(cat "$secrets/${name}_event_secret" 2> /dev/null || true)
   [ -n "$token" ] && [ -n "$event_secret" ] \
-    || fail "hd addon add $name printed no token and event secret: $(cat "$work/addon.txt")"
-  secret "${name}_token" "$token"
-  secret "${name}_event_secret" "$event_secret"
+    || fail "the registration of $name in docs/compose.md wrote no token and event secret:" \
+      "$(cat "$work/addon.txt")"
+  # The mode that Permissions in secrets/README.md gives every file, whatever the test's umask.
+  chmod 644 "$secrets/${name}_token" "$secrets/${name}_event_secret"
   case $name in
     assistant)
       # A model service on the Assistant's own machine, which takes a key when one is given: the
@@ -982,6 +1009,21 @@ refused_before_its_files assistant '/secrets/assistant_(token|event_secret)' "$c
 # Assistant asks again only minutes later.
 register_addon assistant
 ok "the Assistant is registered on the core"
+# Run again, as a reader may, the registration is refused and leaves the files it wrote, the only
+# copy of the token and event secret.
+cp "$secrets/assistant_token" "$work/assistant_token"
+cp "$secrets/assistant_event_secret" "$work/assistant_event_secret"
+run_guide_commands "$(registration_block assistant)" "$work/again.txt"
+grep -qF "there is already an add-on called assistant" "$work/again.txt" \
+  || fail "the registration of docs/compose.md run again was not refused: $(cat "$work/again.txt")"
+if ! cmp -s "$secrets/assistant_token" "$work/assistant_token" \
+  || ! cmp -s "$secrets/assistant_event_secret" "$work/assistant_event_secret"; then
+  fail "the registration of docs/compose.md run again changed the files of the token and" \
+    "event secret"
+fi
+[ ! -e "$secrets/addon.txt" ] || fail "the registration run again left secrets/addon.txt behind"
+ok "the registration of docs/compose.md run again is refused (there is already an add-on called" \
+  "assistant), and leaves the files of the token and event secret as they were"
 # Its model service on the host, as "A model on the host" in docs/compose.md has it: the guide's
 # compose.override.yaml beside compose.yaml, and the host's name in the model's URL. The
 # stand-in listens on the host's loopback address first, as Ollama does unless told otherwise.

@@ -209,10 +209,18 @@ hd addon add zabbix --url http://127.0.0.1:8091 \
   --scope tickets:read --scope tickets:write --event ticket.state_changed
 ```
 
-Inside an install the add-on is at `http://hd-zabbix:8091` (the chart's Service, for the release
-`hd`) or `http://zabbix:8091` (Compose), and `hd` is run in the core's container:
-`kubectl -n helpdesk exec deploy/hd-core -- hd addon add …` or
-`docker compose exec -T core hd addon add …`.
+That is for an add-on run on its own, on the core's machine, at its default address. An install
+reaches it at another URL, and runs `hd` in the core's container: register it as
+[Deploying the help desk](../../docs/deploy.md#the-zabbix-add-on) gives it on Kubernetes
+(`http://hd-zabbix:8091`, the chart's Service, for the release `hd`), and as
+[Installing with Compose](../../docs/compose.md#the-zabbix-add-on) gives it with Compose
+(`http://zabbix:8091`).
+
+A registration is for good: the core prints the token and event secret once, and no command shows
+them again; the name, the URL, the event and the scopes cannot be changed, and a second
+`hd addon add zabbix` is refused (`there is already an add-on called zabbix`).
+[Registering](../../sdk/README.md#registering) says how a mistake is put right, and below what it
+costs this add-on.
 
 The scopes are those of the calls the add-on makes ([`sdk/README.md`](../../sdk/README.md)):
 `directory:read` reads the customers, their external references and their assets and services;
@@ -625,6 +633,17 @@ to the core.
 hd-zabbix check --event 4213
 hd-zabbix check --host srv-01 --severity high --tag service=mail --tag scope \
   --trigger "Mail queue is too long"
+```
+
+In an install it runs with the add-on's configuration and secrets as the install gives them. On
+Kubernetes, in the add-on's pod, which must be running: a configuration the add-on refuses at
+startup shows in its log (`kubectl -n helpdesk logs deploy/hd-zabbix`) instead. With Compose, in
+a container of its own that `run` creates with the service's files and removes afterwards,
+whether the add-on runs or not:
+
+```sh
+kubectl -n helpdesk exec deploy/hd-zabbix -- hd-zabbix check --event 4213   # Kubernetes
+docker compose run --rm zabbix check --event 4213                           # Compose
 ```
 
 - `--event` gives the alert by Zabbix's event id, that of a trigger's problem: its current
