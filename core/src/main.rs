@@ -151,8 +151,10 @@ async fn main() -> anyhow::Result<()> {
         .with_env_filter(
             EnvFilter::try_from_env("HD_LOG").unwrap_or_else(|_| EnvFilter::new("info,sqlx=warn")),
         )
-        // Colours only on a terminal: container logs stay plain text.
-        .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stdout()))
+        // On standard error, so that a command's output holds only what it prints, such as an
+        // add-on's token. Colours only on a terminal: container logs stay plain text.
+        .with_writer(std::io::stderr)
+        .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stderr()))
         .init();
 
     let cli = Cli::parse();
@@ -167,7 +169,12 @@ async fn main() -> anyhow::Result<()> {
         }
         command => command,
     };
-    let database = cli.database.connect_options()?;
+    let (database, tls_warning) = cli.database.connect_options()?;
+    // The server warns at every start; a one-off command such as `hd agent add` does not repeat
+    // it.
+    if let (Some(warning), Command::Serve { .. }) = (&tls_warning, &command) {
+        tracing::warn!("{warning}");
+    }
     let db = PgPoolOptions::new()
         .max_connections(10)
         .connect_with(database)

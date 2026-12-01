@@ -114,7 +114,16 @@ kubectl -n helpdesk exec -i deploy/hd-core -- hd import --customers - < customer
 kubectl -n helpdesk exec -i deploy/hd-core -- hd import --customers - --apply < customers.csv  # import
 ```
 
-The command lists every row with what it does, or why it is left out. Run on a machine with
+The command lists every row with what it does, or why it is left out. Inside the core's
+container, of the pod or of Compose (`docker compose exec -T core hd import …`), only one file
+comes in per command, from standard input, and no file of the rows left out can be written: the
+listing gives each row left out and its reason, to correct in the file before importing it
+again. Several files then go in one per command, in the order customers, sites, requesters,
+assets, each previewed and applied before the next, so that a row can refer to what an earlier
+file created. In the UI, the files go in one import, checked together before anything changes,
+and the rows left out come back as files.
+
+Run on a machine with
 access to the database, `hd import --customers customers.csv --sites sites.csv --requesters
 requesters.csv --assets assets.csv` takes the four files in one import and writes the rows left
 out to `customers-left-out.csv`, `sites-left-out.csv`, `requesters-left-out.csv` and

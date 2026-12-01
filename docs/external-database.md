@@ -117,10 +117,11 @@ which the core treats as no TLS. Setting `HD_DATABASE_SSLMODE` beside it stops t
 one of them, not both`.
 
 For a database on another host, any mode but `verify-full`, `verify-ca` included, from the
-variable or from the connection string, is logged as a warning at every start, such as:
+variable or from the connection string, is logged as a warning at every start of the server
+(`hd serve`; the other `hd` commands do not repeat it), such as:
 
 ```text
-WARN hd::database: the database is not on this machine and is reached with sslmode require (set by HD_DATABASE_SSLMODE): the server's certificate is not verified; verify-full is the default
+WARN hd: the database is not on this machine and is reached with sslmode require (set by HD_DATABASE_SSLMODE): the server's certificate is not verified; verify-full is the default
 ```
 
 A database on the core's own host is never warned about, whatever the mode.

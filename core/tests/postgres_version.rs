@@ -21,12 +21,8 @@ fn the_core_logs_the_version_of_the_database_server() {
     let migrated = hd(&dir, &["migrate"], &[("HD_DATABASE_URL", &database.url())]);
 
     std::fs::remove_dir_all(dir).unwrap();
-    let log = String::from_utf8_lossy(&migrated.stdout);
-    assert!(
-        migrated.status.success(),
-        "{}",
-        String::from_utf8_lossy(&migrated.stderr)
-    );
+    let log = String::from_utf8_lossy(&migrated.stderr);
+    assert!(migrated.status.success(), "{log}");
     assert!(
         log.lines()
             .any(|line| line.contains("PostgreSQL") && line.contains(&server_version)),
