@@ -87,6 +87,7 @@ kubectl -n helpdesk exec deploy/hd-core -- hd customer add "Northgate Studio" --
 kubectl -n helpdesk exec deploy/hd-core -- hd agent add agent@example.com --name "Ada Agent"
 ```
 
+After [The first sign-in](kubernetes.md#the-first-sign-in) the first agent is there already.
 To choose the password yourself instead, pass it through the environment of the command:
 `kubectl -n helpdesk exec deploy/hd-core -- env HD_AGENT_PASSWORD='…' hd agent add …` (at least 12
 characters), or name a file holding it with `HD_AGENT_PASSWORD_FILE` or `--password-file`.
