@@ -80,13 +80,28 @@
 #      serves;
 #  12. with the certificate acme: Caddy turns the install's Caddyfile into a configuration that
 #      asks Let's Encrypt for the host of HD_PUBLIC_URL, without starting (`caddy adapt`), so
-#      that Let's Encrypt is never asked.
+#      that Let's Encrypt is never asked;
+#  13. an upgrade from the previous release, as Upgrades in docs/compose.md gives it: that
+#      release's archive, from GitHub, installed with the profile db and each add-on its
+#      compose.yaml has, registered and given its files as in step 3, their logs saying that
+#      they run; then the commands of the guide's steps 1 to 4, read from docs/compose.md and run
+#      as they are from the directory that holds the old version, but for the versions and the
+#      dump's name of its example and for three stand-ins: curl copies the new version's archive
+#      from RELEASE_DIR, `docker compose pull` pulls only what the engine misses (the images of
+#      VERSION are in no registry), and `docker compose run --rm dumps` keeps the dump's name it
+#      prints for the commands after it; diff may exit with 1. The new version's directory has
+#      the old one's .env, secrets and add-ons' configuration files, the old one keeps the dump,
+#      and the core and every add-on run the images of VERSION, each add-on's log saying that
+#      the core took the token it was registered with before the upgrade. Every configuration
+#      file that compose.yaml reads is in the copy of the guide's step 1.
 #
 # The install the test runs is a copy of the Compose directory in a directory of the test's own,
 # where it writes the secrets as secrets/README.md says, with the permissions it gives. Its
 # settings are the shipped .env.example with the test's values put in, written there too and
 # given with --env-file: nothing is written into the Compose directory, so a .env or a secret
-# there is neither read nor touched.
+# there is neither read nor touched. Step 13's installs are the releases' archives unpacked in a
+# directory of the test's own, with their .env beside compose.yaml, as the guide has it, and a
+# project name of the test's own in it (COMPOSE_PROJECT_NAME).
 #
 # Usage:
 #   bash scripts/test-compose.sh VERSION
@@ -105,20 +120,26 @@
 #   bash scripts/package-compose.sh VERSION DIR
 #   tar -xzf DIR/hd-compose-VERSION.tar.gz -C UNPACKED
 #   COMPOSE_DIR=UNPACKED/hd-compose-VERSION bash scripts/test-compose.sh VERSION
-# The test never pulls them; it pulls PostgreSQL, GreenMail, BusyBox, nginx and Caddy. Needs
-# docker (or podman) with Compose, curl, openssl, and GNU find and stat (as on Linux and in Git
-# Bash); its sed takes only what POSIX sed does. It prints a line per step and exits with 1 at
+# The test never pulls them; it pulls PostgreSQL, GreenMail, BusyBox, nginx, Caddy and the
+# images of the release step 13 upgrades from. Needs docker (or podman) with Compose, curl,
+# openssl, sha256sum, tar, and GNU find and stat (as on Linux and in Git Bash); its sed takes
+# only what POSIX sed does; step 13 needs GitHub. It prints a line per step and exits with 1 at
 # the first check that fails, after printing the containers' logs; it removes what it started
-# either way. Of the repository it reads only the Compose directory.
+# either way. Of the repository it reads the Compose directory, and docs/compose.md for step 13,
+# which builds the new version's archive with scripts/package-compose.sh unless RELEASE_DIR
+# holds it.
 #
 # Environment: COMPOSE_DIR (the Compose directory, deploy/compose; such as an unpacked release
-# archive), CONTAINER_ENGINE (docker by default; podman), COMPOSE (the Compose command,
-# "$CONTAINER_ENGINE compose"), PROJECT (the Compose project, hd-test-compose), PORT (a free
-# local port for the core, 55479; the two after it are the test mail server's), PROXY_PORT (the
-# first of four free local ports, the three after PORT's by default: nginx's HTTP and HTTPS, then
-# Caddy's), ZABBIX_PORT (a free local port for the Zabbix add-on, the one after those four),
-# SUBNET (the install's network, a /24: 172.16.N.0/24 by default, N being the core's
-# port modulo 256).
+# archive), RELEASE_DIR (a directory holding hd-compose-VERSION.tar.gz and its .sha256, as
+# package-compose.sh writes them), OLD_VERSION (the release step 13 upgrades from, the latest one
+# by default), OLD_RELEASE_DIR (a directory holding that release's archive and its .sha256, read
+# in place of its GitHub release), CONTAINER_ENGINE (docker by default; podman), COMPOSE (the
+# Compose command, "$CONTAINER_ENGINE compose"), PROJECT (the Compose project, hd-test-compose),
+# PORT (a free local port for the core, 55479; the two after it are the test mail server's),
+# PROXY_PORT (the first of four free local ports, the three after PORT's by default: nginx's HTTP
+# and HTTPS, then Caddy's), ZABBIX_PORT (a free local port for the Zabbix add-on, the one after
+# those four), SUBNET (the install's network, a /24: 172.16.N.0/24 by default, N being the
+# core's port modulo 256).
 #
 # nginx runs on the host's network, which Docker and Podman on Linux have. With Podman (or Docker)
 # on Windows or macOS that network is the one of the engine's machine, and the test reaches
@@ -128,6 +149,10 @@ set -euo pipefail
 version=${1:?usage: test-compose.sh VERSION}
 root=$(cd "$(dirname "$0")/.." && pwd)
 compose_dir=${COMPOSE_DIR:-$root/deploy/compose}
+release_dir=${RELEASE_DIR:-}
+old_version=${OLD_VERSION:-}
+old_release_dir=${OLD_RELEASE_DIR:-}
+repository=https://github.com/manustars/appticket
 engine=${CONTAINER_ENGINE:-docker}
 read -r -a compose_command <<< "${COMPOSE:-$engine compose}"
 project=${PROJECT:-hd-test-compose}
@@ -165,9 +190,11 @@ native_path() {
 }
 compose_dir=$(native_path "$compose_dir")
 work=$(native_path "$(mktemp -d)")
-# The install, a copy of the Compose directory, and its secrets.
+# The install, a copy of the Compose directory, its secrets and its settings, which step 13 moves
+# to the directories of its upgrade.
 install="$work/install"
 secrets="$install/secrets"
+env_file="$work/.env"
 
 step() {
   echo
@@ -189,7 +216,7 @@ hd_compose() {
   if [ -f "$work/external.yaml" ]; then
     files+=(-f "$work/external.yaml")
   fi
-  "${compose_command[@]}" -p "$project" "${files[@]}" --env-file "$work/.env" "$@"
+  "${compose_command[@]}" -p "$project" "${files[@]}" --env-file "$env_file" "$@"
 }
 
 # The test's own PostgreSQL, outside the install, on a network of its own that the core joins
@@ -216,7 +243,7 @@ diagnose() {
 
 finish() {
   local status=$?
-  if [ -f "$work/.env" ]; then
+  if [ -f "$env_file" ]; then
     if [ "$status" -ne 0 ]; then
       diagnose
     fi
@@ -254,23 +281,23 @@ password() {
 # not find the setting there.
 setting() {
   local key=$1 value=$2
-  grep -qE "^#? ?$key=" "$work/.env" || fail ".env.example has no line for $key"
+  grep -qE "^#? ?$key=" "$env_file" || fail ".env.example has no line for $key"
   awk -v key="$key" -v value="$value" '
     !done && $0 ~ "^#? ?" key "=" { print key "=" value; done = 1; next }
     { print }
-  ' "$work/.env" > "$work/.env.new"
-  mv "$work/.env.new" "$work/.env"
+  ' "$env_file" > "$env_file.new"
+  mv "$env_file.new" "$env_file"
 }
 
 # Removes the line that sets KEY from the test's settings, as an install that does not set it.
 unsetting() {
-  grep -v "^$1=" "$work/.env" > "$work/.env.new" || true
-  mv "$work/.env.new" "$work/.env"
+  grep -v "^$1=" "$env_file" > "$env_file.new" || true
+  mv "$env_file.new" "$env_file"
 }
 
 # Adds KEY=VALUE to the test's settings, for what an install does not usually set.
 extra() {
-  echo "$1=$2" >> "$work/.env"
+  echo "$1=$2" >> "$env_file"
 }
 
 # Writes VALUE to the install's secret file NAME, as secrets/README.md says, with the mode it
@@ -343,7 +370,7 @@ expect_log() {
 
 # The settings both modes share, from the shipped example.
 settings() {
-  cp "$install/.env.example" "$work/.env"
+  cp "$install/.env.example" "$env_file"
   if [ -n "$version_from_env" ]; then
     setting HD_VERSION "$version"
   fi
@@ -482,7 +509,7 @@ webhook() {
 # with the core still the container CORE. The profiles are then as they were.
 refused_before_its_files() {
   local service=$1 file=$2 core=$3 profiles refusal
-  profiles=$(sed -n 's/^COMPOSE_PROFILES=//p' "$work/.env")
+  profiles=$(sed -n 's/^COMPOSE_PROFILES=//p' "$env_file")
   setting COMPOSE_PROFILES "$profiles,$service"
   if hd_compose up -d > "$work/refused.txt" 2>&1; then
     fail "up -d started $service before its files were written: $(cat "$work/refused.txt")"
@@ -509,6 +536,15 @@ for image in hd-core hd-assistant hd-zabbix hd-meshcentral; do
     || fail "the engine holds no ghcr.io/manustars/$image:$version: build it first (see the usage)"
   ok "the engine holds ghcr.io/manustars/$image:$version"
 done
+# The release step 13 upgrades from: the latest, which GitHub's page of the latest release leads
+# to, unless OLD_VERSION names another. Pre-releases are never the latest.
+if [ -z "$old_version" ]; then
+  old_version=$(curl -fsSI "$repository/releases/latest" | tr -d '\r' \
+    | sed -n 's|^[Ll]ocation: .*/releases/tag/v||p')
+  [ -n "$old_version" ] || fail "$repository/releases/latest leads to no release's tag"
+fi
+[ "$old_version" != "$version" ] || fail "the release to upgrade from is $version itself"
+ok "step 13 upgrades from the release $old_version"
 
 # ---------------------------------------------------------------------------------------------
 step "1. The configuration, every profile on"
@@ -632,13 +668,13 @@ ok "without an authority's certificate named in .env, no service is given one"
 # ---------------------------------------------------------------------------------------------
 step "2. Start with the profile db and no password in .env: one is written to secrets/"
 settings
-if grep -iE '^[^#]*password' "$work/.env"; then
+if grep -iE '^[^#]*password' "$env_file"; then
   fail ".env sets a password"
 fi
 # The first start, as docs/compose.md gives it: the profiles of .env.example, which hold no
 # add-on's, and no add-on's file, which only registering it on the running core can give.
-grep -qx 'COMPOSE_PROFILES=db' "$work/.env" \
-  || fail ".env.example does not ship COMPOSE_PROFILES=db: $(grep COMPOSE_PROFILES "$work/.env")"
+grep -qx 'COMPOSE_PROFILES=db' "$env_file" \
+  || fail ".env.example does not ship COMPOSE_PROFILES=db: $(grep COMPOSE_PROFILES "$env_file")"
 holds "$secrets" "secrets/" ".gitignore README.md"
 for config in zabbix.toml meshcentral.toml; do
   [ ! -e "$install/$config" ] || fail "the shipped Compose directory holds $config"
@@ -1674,6 +1710,289 @@ done
 ok "Caddy would serve helpdesk.example.com on 443 with a certificate from Let's Encrypt" \
   "(ACME, its default authority), and pass requests on to the core"
 hd_compose down -v
+
+# ---------------------------------------------------------------------------------------------
+# What step 13 needs: the releases' archives, the add-ons as step 3 adds them, and the upgrade's
+# commands as docs/compose.md gives them.
+
+# Copies the archive of the version OF and its checksum into the directory DIRECTORY, from the
+# directory SOURCE when it is not empty, else from GitHub's release of OF, and checks them.
+archive_of() {
+  local of=$1 directory=$2 source=$3 file
+  mkdir -p "$directory"
+  for file in "hd-compose-$of.tar.gz" "hd-compose-$of.tar.gz.sha256"; do
+    if [ -n "$source" ]; then
+      cp "$source/$file" "$directory/" || fail "$source holds no $file"
+    else
+      curl -fsSL -o "$directory/$file" "$repository/releases/download/v$of/$file" \
+        || fail "the release $of has no $file"
+    fi
+  done
+  (cd "$directory" && sha256sum -c "hd-compose-$of.tar.gz.sha256" > /dev/null) \
+    || fail "the archive of $of does not match its checksum"
+}
+
+# The image that the container of the service SERVICE runs.
+image_of() {
+  hd_compose ps --format '{{.Image}}' "$1" | tr -d '\r'
+}
+
+# Registers the add-on NAME on the core with the arguments given after it, and writes the token
+# and event secret it printed to secrets/NAME_token and secrets/NAME_event_secret.
+register() {
+  local name=$1 token event_secret
+  shift
+  hd_compose exec -T core hd addon add "$name" "$@" > "$work/addon.txt" \
+    || fail "hd addon add $name failed: $(cat "$work/addon.txt")"
+  token=$(sed -n 's/^token: //p' "$work/addon.txt")
+  event_secret=$(sed -n 's/^event secret: //p' "$work/addon.txt")
+  [ -n "$token" ] && [ -n "$event_secret" ] \
+    || fail "hd addon add $name printed no token and event secret: $(cat "$work/addon.txt")"
+  secret "${name}_token" "$token"
+  secret "${name}_event_secret" "$event_secret"
+}
+
+# Registers the add-on NAME on the running core and writes its files, as step 3 does: its
+# secrets, its settings in .env and its configuration beside compose.yaml, made from the
+# install's own example.
+addon_files() {
+  case $1 in
+    assistant)
+      register assistant --url http://assistant:8090 \
+        --event message.received --event ticket.opened \
+        --scope directory:read --scope tickets:read --scope proposals:write
+      setting HD_ASSISTANT_MODEL_PROVIDER ollama
+      setting HD_ASSISTANT_MODEL test-model
+      ;;
+    zabbix)
+      register zabbix --url http://zabbix:8091 \
+        --scope directory:read --scope catalog:write --scope names:write --scope conflicts:write \
+        --scope tickets:read --scope tickets:write --event ticket.state_changed
+      secret zabbix_api_token "$(password)"
+      secret zabbix_webhook_secret "$(password)"
+      zabbix_settings
+      ;;
+    meshcentral)
+      register meshcentral --url http://meshcentral:8092 \
+        --scope directory:read --scope catalog:write --scope names:write --scope conflicts:write
+      secret meshcentral_login_token_user "~t:$(password)"
+      secret meshcentral_login_token_password "$(password)"
+      authority meshcentral-root "The test MeshCentral's root"
+      secret meshcentral_ca "$(cat "$tls/meshcentral-root.pem")"
+      meshcentral_settings
+      setting HD_MESHCENTRAL_CA ./secrets/meshcentral_ca
+      ;;
+    *) fail "the test does not know the add-on $1" ;;
+  esac
+}
+
+# Expects the add-on NAME to run the image of the version OF, and its log to say what step 3
+# reads in it: that the core took its token, its configuration read, and that it runs.
+addon_runs() {
+  local name=$1 of=$2
+  case $name in
+    assistant)
+      expect_log assistant "connected to the core"
+      ;;
+    zabbix)
+      expect_log zabbix "calling hostgroup.get on http://zabbix.invalid/api_jsonrpc.php"
+      expect_log zabbix "receiving Zabbix's alerts through its webhook"
+      ;;
+    meshcentral)
+      expect_log meshcentral "reading MeshCentral's device groups: connecting to MeshCentral at wss://meshcentral.invalid/control.ashx"
+      expect_log meshcentral "answering the core's reads of their live details"
+      ;;
+  esac
+  expect_running "$name"
+  [ "$(image_of "$name")" = "ghcr.io/manustars/hd-$name:$of" ] \
+    || fail "$name runs $(image_of "$name"), not hd-$name:$of"
+}
+
+guide="$root/docs/compose.md"
+
+# The commands of the steps 1 to 4 of Upgrades in docs/compose.md, its first four blocks of
+# commands, as they are there but for the indentation of the list they are in, each after a line
+# naming its step.
+upgrade_blocks() {
+  awk '
+    /^## / { inside = ($0 == "## Upgrades"); next }
+    !inside { next }
+    /^ *```sh$/ { block++; if (block <= 4) { code = 1; print "# Upgrades, step " block }; next }
+    /^ *```$/ { code = 0; next }
+    code { sub(/^   /, ""); print }
+  ' "$guide"
+}
+
+# The test's stand-ins for three of the commands that the guide's upgrade runs, which make the
+# only differences from it: the new version's archive is the one the test has, which no release
+# has yet; its images are the engine's, which no registry has, so that Compose pulls only those
+# the engine misses; and the name of the dump that `run --rm dumps` says it took replaces the
+# guide's example. diff, run to show the settings that changed, exits with 1 when some did.
+upgrade_stand_ins() {
+  cat <<'STAND_INS'
+curl() {
+  if [ $# -ne 2 ] || [ "$1" != -fLO ] || [ "${2#"$base/"}" = "$2" ]; then
+    echo "the test has no stand-in for curl $*" >&2
+    return 1
+  fi
+  cp "$release/${2#"$base/"}" .
+}
+docker() {
+  if [ "$1" != compose ]; then
+    echo "the test has no stand-in for docker $*" >&2
+    return 1
+  fi
+  shift
+  case "$*" in
+    pull) "${compose_command[@]}" pull --policy missing ;;
+    "run --rm dumps")
+      "${compose_command[@]}" run --rm dumps 2>&1 | tee "$dumped"
+      dump=$(tr -d '\r' < "$dumped" \
+        | sed -nE 's/^dumped (hd-[0-9]{8}T[0-9]{6}Z\.dump); kept:$/\1/p')
+      if [ -z "$dump" ]; then
+        echo "run --rm dumps named no dump" >&2
+        return 1
+      fi
+      ;;
+    *) "${compose_command[@]}" "$@" ;;
+  esac
+}
+diff() {
+  local status=0
+  command diff "$@" || status=$?
+  [ "$status" -le 1 ]
+}
+STAND_INS
+}
+
+# ---------------------------------------------------------------------------------------------
+step "13. An upgrade from the release $old_version with its add-ons on, as docs/compose.md gives it"
+upgrade_blocks > "$work/upgrade-blocks.sh"
+[ "$(grep -c '^# Upgrades, step [1-4]$' "$work/upgrade-blocks.sh")" = 4 ] \
+  || fail "Upgrades in docs/compose.md has not the four blocks of commands of its steps 1 to 4"
+for example in old=1.2.3 version=1.2.4; do
+  grep -qx "$example" "$work/upgrade-blocks.sh" \
+    || fail "Upgrades in docs/compose.md has no line $example, which the test replaces"
+done
+grep -qF hd-20261125T023000Z.dump "$work/upgrade-blocks.sh" \
+  || fail "Upgrades in docs/compose.md names no dump hd-20261125T023000Z.dump"
+# Every configuration file that compose.yaml reads beside it is in the copy of step 1.
+sed -n '/^# Upgrades, step 1$/,/^# Upgrades, step 2$/p' "$work/upgrade-blocks.sh" \
+  > "$work/upgrade-copy.sh"
+configs=$(awk '
+  /^[^ #]/ { inside = ($0 == "configs:") }
+  inside && /^    file: \.\// { sub(/^    file: \.\//, ""); print }
+' "$compose_dir/compose.yaml")
+[ -n "$configs" ] || fail "compose.yaml reads no configuration file: the check would find nothing"
+for config in $configs; do
+  grep -qF "$config" "$work/upgrade-copy.sh" \
+    || fail "step 1 of Upgrades in docs/compose.md does not copy $config, which compose.yaml" \
+      "reads beside it"
+done
+ok "Upgrades in docs/compose.md gives the commands of its four steps, and step 1 copies the" \
+  "configuration files compose.yaml reads:" $configs
+
+# The new version's archive, as its release would have it: the one CI built, or one built now.
+# The archives' paths are relative, which GNU tar does not take for a remote host's as it does
+# C:/... in Git Bash.
+if [ -z "$release_dir" ]; then
+  release_dir="$work/release"
+  (cd "$work" && REPO=$(native_path "$root") bash "$root/scripts/package-compose.sh" \
+    "$version" release > "$work/package.txt" 2>&1) \
+    || fail "the archive of $version was not built: $(cat "$work/package.txt")"
+fi
+release_dir=$(native_path "$release_dir")
+for file in "hd-compose-$version.tar.gz" "hd-compose-$version.tar.gz.sha256"; do
+  [ -f "$release_dir/$file" ] || fail "$release_dir holds no $file"
+done
+
+# The previous release, installed as its archive ships it, in the directory that the guide's
+# upgrade runs in, with a project name of the test's own in .env, which the copy carries.
+upgrade="$work/upgrade"
+archive_of "$old_version" "$work/previous" "$old_release_dir"
+mkdir "$upgrade"
+(cd "$upgrade" && tar -xzf "../previous/hd-compose-$old_version.tar.gz")
+install="$upgrade/hd-compose-$old_version"
+secrets="$install/secrets"
+env_file="$install/.env"
+[ -f "$install/compose.yaml" ] \
+  || fail "the archive of $old_version does not unpack into hd-compose-$old_version/"
+cp "$install/.env.example" "$env_file"
+setting COMPOSE_PROJECT_NAME "$project"
+setting HD_PUBLIC_URL "http://127.0.0.1:$port"
+setting HD_HTTP_PORT "$port"
+setting HD_SUBNET "$subnet"
+chmod 700 "$secrets"
+named=$(cd "$install" && "${compose_command[@]}" config 2> /dev/null | sed -n 's/^name: //p' \
+  | tr -d '\r')
+[ "$named" = "$project" ] \
+  || fail "Compose names the project of $old_version's directory '$named', not $project"
+db_password_command "secrets/db_password written"
+hd_compose up -d
+health
+[ "$(image_of core)" = "ghcr.io/manustars/hd-core:$old_version" ] \
+  || fail "the core runs $(image_of core), not hd-core:$old_version"
+# Its add-ons: those its compose.yaml has a profile for, each registered and given its files.
+old_addons=$(sed -nE 's/^    profiles: \[(assistant|zabbix|meshcentral)\]$/\1/p' \
+  "$install/compose.yaml" | tr '\n' ' ' | sed 's/ $//')
+[ -n "$old_addons" ] || fail "the compose.yaml of $old_version has no add-on's profile"
+profiles=db
+for addon in $old_addons; do
+  addon_files "$addon"
+  profiles="$profiles,$addon"
+done
+setting COMPOSE_PROFILES "$profiles"
+hd_compose up -d
+for addon in $old_addons; do
+  addon_runs "$addon" "$old_version"
+done
+ok "$old_version runs in hd-compose-$old_version/ with its add-ons ($old_addons), each" \
+  "registered on its core and given its files"
+
+# The upgrade: the guide's commands, run from the directory that holds the old version, with the
+# test's stand-ins and the versions and dump of the test in place of the guide's examples.
+{
+  echo "set -euo pipefail"
+  declare -p compose_command
+  printf 'release=%q\ndumped=%q\n' "$release_dir" "$work/dumped.txt"
+  upgrade_stand_ins
+  sed -e "s/^old=1\\.2\\.3\$/old=$old_version/" -e "s/^version=1\\.2\\.4\$/version=$version/" \
+    -e 's/hd-20261125T023000Z\.dump/"$dump"/g' "$work/upgrade-blocks.sh"
+} > "$work/upgrade.sh"
+if ! (cd "$upgrade" && bash "$work/upgrade.sh" < /dev/null 2>&1) | tee "$work/upgrade.txt" \
+  | sed 's/^/    | /'; then
+  fail "the upgrade of docs/compose.md from $old_version to $version failed"
+fi
+old_install=$install
+install="$upgrade/hd-compose-$version"
+secrets="$install/secrets"
+env_file="$install/.env"
+cmp -s "$old_install/.env" "$env_file" || fail "the upgrade did not carry .env over unchanged"
+# The secrets, beside the README and .gitignore of the new version's archive.
+diff -r -x README.md -x .gitignore "$old_install/secrets" "$secrets" > "$work/secrets-diff.txt" \
+  || fail "the upgrade did not carry secrets/ over unchanged: $(cat "$work/secrets-diff.txt")"
+carried=""
+for config in $configs; do
+  if [ -f "$old_install/$config" ]; then
+    cmp -s "$old_install/$config" "$install/$config" \
+      || fail "the upgrade did not carry $config over unchanged"
+    carried="${carried:+$carried }$config"
+  fi
+done
+dump_copy=$(cd "$old_install" && find . -maxdepth 1 -name 'hd-*.dump' -size +0 | sed 's|^\./||')
+[ -n "$dump_copy" ] || fail "the upgrade copied no dump into hd-compose-$old_version/"
+ok "hd-compose-$version/ has the .env, the secrets and the configurations ($carried) of" \
+  "$old_version, which keeps $dump_copy"
+health
+[ "$(image_of core)" = "ghcr.io/manustars/hd-core:$version" ] \
+  || fail "the core runs $(image_of core), not hd-core:$version"
+for addon in $old_addons; do
+  addon_runs "$addon" "$version"
+done
+ok "$version runs in hd-compose-$version/ with the add-ons of $old_version ($old_addons), each" \
+  "reaching the core with the token it was registered with"
+hd_compose down -v
+ok "stopped, with its volumes removed"
 
 echo
 echo "All checks passed."

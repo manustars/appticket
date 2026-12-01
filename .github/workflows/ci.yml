@@ -293,9 +293,10 @@ jobs:
   # databases and restores a dump into a fresh install; and then it runs behind proxies: an
   # nginx that the script starts on the host's network with the documented example, and Caddy of
   # the profile https with each of its three certificates, both passing the Zabbix add-on's
-  # webhook on to it. The images build from the cache that
-  # the deploy job wrote on earlier runs: both jobs run at once, so a change to the Dockerfile or
-  # the code builds here without it.
+  # webhook on to it. Last, it upgrades to the archive from the latest release, installed with
+  # the add-ons it has, by the commands of Upgrades in docs/compose.md (scripts/test-compose.sh,
+  # step 13). The images build from the cache that the deploy job wrote on earlier runs: both
+  # jobs run at once, so a change to the Dockerfile or the code builds here without it.
   compose:
     runs-on: ubuntu-latest
     env:
@@ -353,9 +354,10 @@ jobs:
           echo "Unpacked into $unpacked:"
           ls -la "$unpacked"
           echo "dir=$unpacked" >> "$GITHUB_OUTPUT"
-      - name: Install from the archive, with its own PostgreSQL and with an existing one
+      - name: Install from the archive, with its own PostgreSQL and an existing one; upgrade to it
         env:
           COMPOSE_DIR: ${{ steps.archive.outputs.dir }}
+          RELEASE_DIR: ${{ runner.temp }}/dist
         run: bash scripts/test-compose.sh "$TEST_VERSION"
 
   # Publishing the chart, without a release: the script that a release runs (release.yml) pushes
