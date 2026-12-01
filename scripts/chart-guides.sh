@@ -208,13 +208,19 @@ fi
 
 # Every namespace a file names: in commands (`-n`, `--namespace`, `create namespace`), in
 # manifests (`namespace:`) and in a Service's address inside the cluster (`<service>.<ns>.svc`),
-# each as `<line>: <namespace>`. A namespace's name starts with a letter or a digit, so that
-# another command's `-n` followed by a quoted argument, such as `sed -n 's/…/p'`, is none.
+# each as `<line>: <namespace>`. After `-n` or `--namespace`, a namespace is a name of letters,
+# digits and dashes, bare or quoted whole (`-n "helpdesk"`), so that another command's `-n`
+# before a quoted argument, such as `sed -n 's/…/p'`, is none; a variable (`-n "$ns"`) is not
+# checked.
 namespaces_in() {
   tr -d '\r' < "$1" | awk '
+    BEGIN {
+      name = "[a-z0-9][-a-z0-9]*"
+      option = "(^|[ `(#])(-n|--namespace)[ =]([a-z0-9][^ `)]*|\"" name "\"|\047" name "\047)"
+    }
     {
       line = $0
-      while (match(line, /(^|[ `(#])(-n|--namespace)[ =][a-z0-9][^ `)]*/) \
+      while (match(line, option) \
           || match(line, /create namespace [^ `)]+/) \
           || match(line, /^ *namespace: *[^ `)#]+/) \
           || match(line, /[A-Za-z0-9-]+\.[a-z0-9-]+\.svc/)) {
@@ -225,6 +231,7 @@ namespaces_in() {
           sub(/^[^.]*\./, "", found)
         } else {
           sub(/.*(-n|--namespace)[ =]|.*create namespace |.*namespace: */, "", found)
+          gsub(/["\047]/, "", found)
         }
         print NR ": " found
       }

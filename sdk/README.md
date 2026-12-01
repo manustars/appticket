@@ -18,7 +18,7 @@ The core prints two secrets once: the add-on's **token**, for its calls to the c
 - The token and the event secret are printed once: the core keeps only a hash of the token, and no
   command shows either again or issues new ones. Store them where the add-on reads them right
   away.
-- The name, the URL, the events and the scopes stay as registered: `hd addon` has `add`, `list`,
+- The name, the URL, the events and the scopes cannot be changed: `hd addon` has `add`, `list`,
   `enable` and `disable` only, and nothing removes an add-on. A second `hd addon add` with the same
   name is refused (`there is already an add-on called assistant`).
 

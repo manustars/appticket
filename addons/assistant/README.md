@@ -75,9 +75,9 @@ An install reaches it at another URL, and runs `hd` in the core's container: reg
 (`http://assistant:8090`).
 
 A registration is for good: the core prints the token and event secret once, and no command shows
-them again; the name, the URL, the events and the scopes cannot be changed, and a second
-`hd addon add assistant` is refused (`there is already an add-on called assistant`).
-[Registering](../../sdk/README.md#registering) says how a mistake is put right.
+them again, so store them right away; the name, the URL, the events and the scopes cannot be
+changed, and a second `hd addon add assistant` is refused (`there is already an add-on called
+assistant`). [Registering](../../sdk/README.md#registering) says how a mistake is put right.
 
 Put the token and event secret in `HD_ASSISTANT_TOKEN` and
 `HD_ASSISTANT_EVENT_SECRET`, or in files named by `HD_ASSISTANT_TOKEN_FILE` and

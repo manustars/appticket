@@ -206,14 +206,11 @@ Not before: with the profile set and a file still missing, such as `secrets/assi
 `zabbix.toml`, Compose does not create the add-on's container, and `up` fails on that file. Write
 it and run `docker compose up -d` again.
 
-A registration is for good. The core reaches each add-on at its service's name in
-`compose.yaml`, the URL each command gives, not at the chart's Service that
-[Deploying the help desk](deploy.md#the-assistant) names. The core prints the token and event
-secret once, and no command shows them again: the commands write them straight to their files,
-which are then their only copy, kept with the install's other secrets and taken along at each
-upgrade. The name, the URL, the events and the scopes cannot be changed, and running the commands
-again is refused (`there is already an add-on called assistant`) without touching the files,
-since each command after the registration runs only if the one before it succeeded.
+The core reaches each add-on at its service's name in `compose.yaml`, the URL each command below
+gives, not at the chart's Service that [Deploying the help desk](deploy.md#the-assistant) names.
+Each command after the registration runs only if the one before it succeeded, so that a
+registration run again, which the core refuses, leaves the files as they were; being in
+`secrets/`, they go with the install's other secrets into each upgrade.
 [Registering](../sdk/README.md#registering) says how a mistake is put right.
 
 #### The Assistant
@@ -229,9 +226,10 @@ docker compose exec -T core hd addon add assistant --url http://assistant:8090 \
 rm secrets/addon.txt
 ```
 
-The token and event secret are printed once, into these files; a second registration is refused
-(`there is already an add-on called assistant`), as said above. Its model service is set in
-`.env` as
+The core prints the token and event secret once, and no command shows them again: the commands
+store them right away in their files, then their only copy. The name, the URL, the events and
+the scopes cannot be changed, and a second registration is refused (`there is already an add-on
+called assistant`). Its model service is set in `.env` as
 [The Assistant's token and event secret](../deploy/compose/secrets/README.md#the-assistants-token-and-event-secret)
 says, and for a model on the host as [A model on the host](#a-model-on-the-host) says. Its log
 says `connected to the core` once the core took its token.
@@ -249,9 +247,11 @@ docker compose exec -T core hd addon add zabbix --url http://zabbix:8091 \
 rm secrets/addon.txt
 ```
 
-The token and event secret are printed once, into these files; a second registration is refused
-(`there is already an add-on called zabbix`), as said above. Its other secrets and its settings,
-in `zabbix.toml` beside `compose.yaml`, are written as
+The core prints the token and event secret once, and no command shows them again: the commands
+store them right away in their files, then their only copy. The name, the URL, the event and the
+scopes cannot be changed, and a second registration is refused (`there is already an add-on
+called zabbix`). Its other secrets and its settings, in `zabbix.toml` beside `compose.yaml`, are
+written as
 [The Zabbix add-on's secrets and configuration](../deploy/compose/secrets/README.md#the-zabbix-add-ons-secrets-and-configuration)
 says. The reverse proxy passes `/webhook` on to it, where Zabbix's media type sends its alerts
 ([reverse-proxy.md](../deploy/compose/reverse-proxy.md#the-zabbix-add-ons-webhook)). Its log
@@ -273,9 +273,11 @@ docker compose exec -T core hd addon add meshcentral --url http://meshcentral:80
 rm secrets/addon.txt
 ```
 
-The token and event secret are printed once, into these files; a second registration is refused
-(`there is already an add-on called meshcentral`), as said above. Its other secrets and its
-settings, in `meshcentral.toml` beside `compose.yaml`, are written as
+The core prints the token and event secret once, and no command shows them again: the commands
+store them right away in their files, then their only copy. The name, the URL and the scopes
+cannot be changed, and a second registration is refused (`there is already an add-on called
+meshcentral`). Its other secrets and its settings, in `meshcentral.toml` beside `compose.yaml`,
+are written as
 [The MeshCentral add-on's secrets and configuration](../deploy/compose/secrets/README.md#the-meshcentral-add-ons-secrets-and-configuration)
 says, with, for a MeshCentral whose certificate is its own, MeshCentral's root certificate in the
 file `HD_MESHCENTRAL_CA` names, which the add-on is given in `HD_MESHCENTRAL_CA_FILE`. Only the

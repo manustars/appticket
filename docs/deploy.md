@@ -561,16 +561,15 @@ zabbix:
 
 Zabbix's media type then sends to `https://helpdesk.example.com/webhook`, through the ingress
 controller, which passes that path alone on to the add-on; a Zabbix server in the cluster uses
-`http://hd-zabbix.helpdesk.svc:8091/webhook`. The add-on starts without a Zabbix that answers,
-and tries again at each round.
+`http://hd-zabbix.helpdesk.svc:8091/webhook`. The add-on starts without a Zabbix that answers, and
+tries again at each round.
 [Checking an alert against the rules](../addons/zabbix/README.md#checking-an-alert-against-the-rules)
-gives its `check` command in its pod. With `networkPolicy.enabled`, the add-on's NetworkPolicy
-lets in the core and `networkPolicy.zabbix.webhookFrom` (and `networkPolicy.coreFrom` with the
-Ingress), and lets it reach the name service, the core and Zabbix's API
-(`networkPolicy.zabbix.apiTo` on `apiPorts`, any address on 443 and 80 by default, so a Zabbix on
-another port needs it in `apiPorts`). It reaches the core at the core's pods only: `zabbix.coreUrl` must then be the
-core's Service, as it is when left empty, and the chart refuses another address, such as the
-Ingress's.
+gives its `check` command in its pod. With `networkPolicy.enabled`, the add-on's NetworkPolicy lets
+in the core and `networkPolicy.zabbix.webhookFrom` (and `networkPolicy.coreFrom` with the Ingress),
+and lets it reach the name service, the core and Zabbix's API (`networkPolicy.zabbix.apiTo` on
+`apiPorts`, any address on 443 and 80 by default, so a Zabbix on another port needs it in
+`apiPorts`). It reaches the core at the core's pods only: `zabbix.coreUrl` must then be the core's
+Service, as it is when left empty, and the chart refuses another address, such as the Ingress's.
 
 `zabbix.ingress` needs the core's Ingress (`ingress.enabled`), whose host, class, TLS and
 annotations it takes, but for cert-manager's (`cert-manager.io/…`): the core's Ingress has the
@@ -600,9 +599,9 @@ kubectl -n helpdesk exec deploy/hd-core -- hd addon add meshcentral \
 
 The URL is the add-on's Service, `hd-meshcentral` for the release `hd`; the chart's notes print
 the command with another release's names. The registration is for good: the command prints a
-token and an event secret once, and no command shows them again; the name, the URL, the events
-and the scopes cannot be changed, and running the command again is refused (`there is already an
-add-on called meshcentral`). [Registering](../sdk/README.md#registering) says how a mistake is
+token and an event secret once, and no command shows them again; the name, the URL and the
+scopes cannot be changed, and running the command again is refused (`there is already an add-on
+called meshcentral`). [Registering](../sdk/README.md#registering) says how a mistake is
 put right. Put the token and event secret in a Secret right away, with the user and password
 of the login token of the add-on's MeshCentral account:
 
