@@ -539,8 +539,8 @@ done
 # The release step 13 upgrades from: the latest, which GitHub's page of the latest release leads
 # to, unless OLD_VERSION names another. Pre-releases are never the latest.
 if [ -z "$old_version" ]; then
-  old_version=$(curl -fsSI "$repository/releases/latest" | tr -d '\r' \
-    | sed -n 's|^[Ll]ocation: .*/releases/tag/v||p')
+  old_version=$(curl -fsSI --retry 3 --retry-all-errors "$repository/releases/latest" \
+    | tr -d '\r' | sed -n 's|^[Ll]ocation: .*/releases/tag/v||p')
   [ -n "$old_version" ] || fail "$repository/releases/latest leads to no release's tag"
 fi
 [ "$old_version" != "$version" ] || fail "the release to upgrade from is $version itself"
@@ -1716,7 +1716,9 @@ hd_compose down -v
 # commands as docs/compose.md gives them.
 
 # Copies the archive of the version OF and its checksum into the directory DIRECTORY, from the
-# directory SOURCE when it is not empty, else from GitHub's release of OF, and checks them.
+# directory SOURCE when it is not empty, else from GitHub's release of OF, and checks them. A
+# download is tried again on any error: GitHub's storage of release files answers some with a
+# status of its own, such as 618, which curl does not otherwise try again.
 archive_of() {
   local of=$1 directory=$2 source=$3 file
   mkdir -p "$directory"
@@ -1724,8 +1726,8 @@ archive_of() {
     if [ -n "$source" ]; then
       cp "$source/$file" "$directory/" || fail "$source holds no $file"
     else
-      curl -fsSL -o "$directory/$file" "$repository/releases/download/v$of/$file" \
-        || fail "the release $of has no $file"
+      curl -fsSL --retry 3 --retry-all-errors -o "$directory/$file" \
+        "$repository/releases/download/v$of/$file" || fail "the release $of has no $file"
     fi
   done
   (cd "$directory" && sha256sum -c "hd-compose-$of.tar.gz.sha256" > /dev/null) \
