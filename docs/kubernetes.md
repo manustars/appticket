@@ -20,24 +20,47 @@ release whose name does not contain `hd` gets `<release>-hd-…` instead
 
 ## Prerequisites
 
+What every install needs:
+
 - Kubernetes 1.27 or later, and Helm 3.8 or later, which reads the chart from the registry.
   CI installs and upgrades the chart with Helm 4.
-- A StorageClass for the database's volume, when the chart runs PostgreSQL itself
-  (`postgresql.mode=standalone`, the default; see
-  [The chart's own PostgreSQL](#the-charts-own-postgresql)): nothing else is needed for it.
-- The CloudNativePG operator, only for `postgresql.mode=cloudnativepg`.
-- For your own PostgreSQL, a database prepared as
-  [Running on a PostgreSQL database of your own](external-database.md#what-the-dba-creates) says:
-  PostgreSQL 16 or later, a database dedicated to the help desk and owned by the core's user.
-- An ingress controller and TLS for the agents' UI: the sign-in cookie is marked `Secure`, so the
-  UI works only over HTTPS (or through a port-forward to `localhost`). A certificate of your own, or
-  the ingress controller's default certificate (see [HTTPS](#https)).
-- For backups, a StorageClass for the database dumps (see [Backups](#backups)); for CloudNativePG's
-  own backups, a CSI driver with a `VolumeSnapshotClass` or S3-compatible storage with the Barman
-  Cloud plugin.
+- A default StorageClass in the cluster (`kubectl get storageclass` marks it `(default)`), or the
+  name of another in the values: the chart's volume claims name none unless told, and a claim
+  stays `Pending` where the cluster has no default. That is the database's volume when the chart
+  runs PostgreSQL itself (`postgresql.mode=standalone`, the default; see
+  [The chart's own PostgreSQL](#the-charts-own-postgresql)), `postgresql.standalone.storage.storageClass`,
+  and the database dumps' (see [Backups](#backups)), which are on by default beside it,
+  `dumps.storage.storageClass`.
+- An ingress controller, and a DNS record that resolves the Ingress's host, `ingress.host`, to
+  it: agents open the help desk at that name. Until it resolves, a port-forward reaches the UI
+  ([The first sign-in](#the-first-sign-in)).
+- TLS for the agents' UI: the sign-in cookie is marked `Secure`, so the UI works only over HTTPS
+  (or through a port-forward to `localhost`). A certificate of your own, one that cert-manager
+  issues, if the cluster runs it (optional), or the ingress controller's default certificate (see
+  [HTTPS](#https)).
 - For real mail: an IMAP mailbox and an SMTP server reachable over TLS (`imaps://`, `smtps://` or
   `smtp://…?tls=required`). Plain `imap://`/`smtp://` are accepted only for a server on the core's
   own host, which is how the staging test mail server works.
+
+And, each only for what uses it:
+
+- The CloudNativePG operator, only for `postgresql.mode=cloudnativepg`, with the StorageClass of
+  its cluster's volumes, the default or `postgresql.storage.storageClass`.
+- For your own PostgreSQL, a database prepared as
+  [Running on a PostgreSQL database of your own](external-database.md#what-the-dba-creates) says:
+  PostgreSQL 16 or later, a database dedicated to the help desk and owned by the core's user.
+- For CloudNativePG's own backups, a CSI driver with a `VolumeSnapshotClass` or S3-compatible
+  storage with the Barman Cloud plugin.
+- For `networkPolicy.enabled`, a network plugin (CNI) that enforces NetworkPolicies, such as
+  Calico or Cilium: Kubernetes accepts the chart's policies whatever the plugin, and one that does
+  not enforce them, such as flannel alone, lets every connection through.
+- For the Assistant, a model service: an endpoint that the Assistant's pod reaches, such as a
+  self-hosted model, or a hosted provider and its API key
+  ([The Assistant](deploy.md#the-assistant)).
+- For the Zabbix add-on, Zabbix 7.0 or later and an API token of the add-on's own Zabbix user
+  ([The Zabbix add-on](deploy.md#the-zabbix-add-on)).
+- For the MeshCentral add-on, MeshCentral 1.1.57 or later and a login token of the add-on's own
+  MeshCentral account ([The MeshCentral add-on](deploy.md#the-meshcentral-add-on)).
 
 ## Choosing the database mode
 
