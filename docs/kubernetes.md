@@ -18,6 +18,34 @@ names its objects after the release (`hd-core`, `hd-assistant`, `hd-db`, `hd-pos
 release whose name does not contain `hd` gets `<release>-hd-…` instead
 ([The namespace](#the-namespace) says how to use another namespace).
 
+## Quick start
+
+A new install, with the chart's own PostgreSQL (the default) and real mail, in this order; each
+step's section has its commands:
+
+1. Check the [prerequisites](#prerequisites): the cluster and Helm, a default StorageClass, an
+   ingress controller with a DNS record for the help desk's host, TLS and the mail servers.
+2. Choose the [database mode](#choosing-the-database-mode): the chart's own PostgreSQL needs
+   nothing more, CloudNativePG its operator, and a database of your own what its DBA creates.
+3. Create [the namespace](#the-namespace) `helpdesk`.
+4. Create the [Secrets](#secrets-to-create) the install names: the mail Secret, and the TLS
+   Secret for a certificate of your own.
+5. Write `my-values.yaml`, with the addresses of the ingress controller's pods as trusted
+   proxies, and install the chart ([Install](#install)).
+6. Wait for the core, add the first agent and sign in ([The first sign-in](#the-first-sign-in)).
+7. Go on with [First steps](deploy.md#first-steps): the help desk's own organization, the other
+   agents and their roles, signing in through an identity provider.
+8. [Import](importing.md) the customers, their sites, requesters and assets, if they are in CSV
+   files.
+9. Add the add-ons the help desk uses, each once the help desk runs:
+   [the Assistant](deploy.md#the-assistant), [the Zabbix add-on](deploy.md#the-zabbix-add-on),
+   [the MeshCentral add-on](deploy.md#the-meshcentral-add-on).
+10. Check the [backups](#backups): the database dumps are on by default with the chart's own
+    PostgreSQL, on a volume of the cluster; copy them off it too.
+
+Later: [Upgrades](#upgrades), [Moving to another database mode](#moving-to-another-database-mode)
+and [Uninstalling](#uninstalling).
+
 ## Prerequisites
 
 What every install needs:
@@ -172,58 +200,63 @@ It ignores, without a message: the values of the modes not chosen (with `externa
 
 ## Install
 
-The values of the install go in a file, `my-values.yaml`. What a production install needs, with
-the Secrets above and real mail:
+The values of the install go in a file, `my-values.yaml`. In this order:
 
-```yaml
-# my-values.yaml
-ingress:
-  enabled: true
-  className: nginx                  # your ingress controller's IngressClass
-  host: helpdesk.example.com        # the name agents open, pointing at the ingress controller
-  tls:
-    secretName: hd-tls              # the TLS Secret above; empty: the controller's certificate
-core:
-  mail:
-    from: helpdesk@example.com      # the mailbox of the mail Secret, which replies come from
-    imap:
-      existingSecret: hd-mail
-    smtp:
-      existingSecret: hd-mail
-  signIn:
-    trustedProxies:
-      - 10.0.0.0/8                  # an example: replace it, see below
-postgresql:
-  mode: standalone                  # see Choosing the database mode
-```
+1. Write `my-values.yaml`. What a production install needs, with the Secrets above and real mail:
 
-`core.signIn.trustedProxies` lists the addresses the ingress controller's pods connect from, so
-that failed sign-ins count under the browser's address and not the controller's
-([Failed sign-ins](#failed-sign-ins)). Those addresses are in the column IP of the controller's
-pods, in its namespace (such as `ingress-nginx`):
+   ```yaml
+   # my-values.yaml
+   ingress:
+     enabled: true
+     className: nginx                  # your ingress controller's IngressClass
+     host: helpdesk.example.com        # the name agents open, pointing at the ingress controller
+     tls:
+       secretName: hd-tls              # the TLS Secret above; empty: the controller's certificate
+   core:
+     mail:
+       from: helpdesk@example.com      # the mailbox of the mail Secret, which replies come from
+       imap:
+         existingSecret: hd-mail
+       smtp:
+         existingSecret: hd-mail
+     signIn:
+       trustedProxies:
+         - 10.0.0.0/8                  # an example: replace it, see below
+   postgresql:
+     mode: standalone                  # see Choosing the database mode
+   ```
 
-```sh
-kubectl get pods -A -o wide
-```
+   [HTTPS](#https) has the other ways to the certificate, cert-manager among them; the table
+   below has the other common values.
 
-List the narrowest network that holds them and the addresses the controller's next pods will get,
-in place of the example: usually the cluster's pod network. Many clusters give each node a part
-of it, which this prints:
+2. Replace the example in `core.signIn.trustedProxies`. It lists the addresses the ingress
+   controller's pods connect from, so that failed sign-ins count under the browser's address and
+   not the controller's ([Failed sign-ins](#failed-sign-ins)). Those addresses are in the column
+   IP of the controller's pods, in its namespace (such as `ingress-nginx`):
 
-```sh
-kubectl get nodes -o jsonpath='{.items[*].spec.podCIDR}{"\n"}'
-```
+   ```sh
+   kubectl get pods -A -o wide
+   ```
 
-A network plugin with an address management of its own may give pods addresses outside those
-parts, though: what counts is the network the controller's addresses are in. A controller on the
-nodes' own network (`hostNetwork`) connects from the nodes' addresses instead (the column
-INTERNAL-IP of `kubectl get nodes -o wide`). [HTTPS](#https) has the other ways to the
-certificate, cert-manager among them; the table below has the other common values. Then install:
+   List the narrowest network that holds them and the addresses the controller's next pods will
+   get, in place of the example: usually the cluster's pod network. Many clusters give each node
+   a part of it, which this prints:
 
-```sh
-helm install hd oci://ghcr.io/manustars/charts/hd --version <version> \
-  -n helpdesk --create-namespace -f my-values.yaml
-```
+   ```sh
+   kubectl get nodes -o jsonpath='{.items[*].spec.podCIDR}{"\n"}'
+   ```
+
+   A network plugin with an address management of its own may give pods addresses outside those
+   parts, though: what counts is the network the controller's addresses are in. A controller on
+   the nodes' own network (`hostNetwork`) connects from the nodes' addresses instead (the column
+   INTERNAL-IP of `kubectl get nodes -o wide`).
+
+3. Install:
+
+   ```sh
+   helm install hd oci://ghcr.io/manustars/charts/hd --version <version> \
+     -n helpdesk --create-namespace -f my-values.yaml
+   ```
 
 `--create-namespace` leaves the namespace created above as it is, and creates it when it is not
 there yet. `<version>` is a release of the help desk without the `v` of its tag, the
@@ -580,90 +613,94 @@ Each dump is named after the time it was taken, in UTC, as the job's log says
 #### Restoring a dump
 
 A Job that mounts the dumps' volume restores a dump with `pg_restore`, while the core is stopped.
-For the chart's own PostgreSQL, save this as `hd-restore.yaml`, with the dump's name in `DUMP`:
+For the chart's own PostgreSQL:
 
-```yaml
-apiVersion: batch/v1
-kind: Job
-metadata:
-  name: hd-restore
-spec:
-  backoffLimit: 0
-  template:
-    metadata:
-      labels:
-        # The labels of the dumps: with networkPolicy.enabled, only the core and the dumps
-        # reach the chart's own PostgreSQL.
-        app.kubernetes.io/name: hd
-        app.kubernetes.io/instance: hd
-        app.kubernetes.io/component: dumps
-    spec:
-      restartPolicy: Never
-      # On the node of the chart's own PostgreSQL, which mounts the dumps' claim too: a
-      # ReadWriteOnce volume is used on one node at a time.
-      affinity:
-        podAffinity:
-          requiredDuringSchedulingIgnoredDuringExecution:
-            - topologyKey: kubernetes.io/hostname
-              labelSelector:
-                matchLabels:
-                  app.kubernetes.io/name: hd
-                  app.kubernetes.io/instance: hd
-                  app.kubernetes.io/component: postgresql
-      securityContext:
-        runAsNonRoot: true
-        runAsUser: 10001
-        runAsGroup: 10001
-        seccompProfile:
-          type: RuntimeDefault
-      containers:
-        - name: pg-restore
-          # The image of the dumps (dumps.image), at the database's major version or newer.
-          image: docker.io/library/postgres:18.7-trixie
-          env:
-            - name: DUMP
-              value: hd-20261125T023000Z.dump
-            - name: PGHOST
-              value: hd-postgresql
-            - name: PGDATABASE
-              value: hd
-            - name: PGUSER
-              value: hd
-            - name: PGPASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: hd-postgresql
-                  key: password
-            - name: PGSSLMODE
-              value: disable
-          command: ["/bin/sh", "-c"]
-          args:
-            - >-
-              pg_restore --clean --if-exists --no-owner --no-privileges --single-transaction
-              --dbname="$PGDATABASE" "/dumps/$DUMP" && echo "restored $DUMP"
-          securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop: ["ALL"]
-          volumeMounts:
-            - name: dumps
-              mountPath: /dumps
-              readOnly: true
-      volumes:
-        - name: dumps
-          persistentVolumeClaim:
-            claimName: hd-dumps
-```
+1. Save this as `hd-restore.yaml`, with the dump's name in `DUMP`:
 
-```sh
-kubectl -n helpdesk scale deploy/hd-core --replicas=0
-kubectl -n helpdesk apply -f hd-restore.yaml
-kubectl -n helpdesk wait --for=condition=complete job/hd-restore --timeout=600s
-kubectl -n helpdesk logs job/hd-restore
-kubectl -n helpdesk delete job hd-restore
-kubectl -n helpdesk scale deploy/hd-core --replicas=1
-```
+   ```yaml
+   apiVersion: batch/v1
+   kind: Job
+   metadata:
+     name: hd-restore
+   spec:
+     backoffLimit: 0
+     template:
+       metadata:
+         labels:
+           # The labels of the dumps: with networkPolicy.enabled, only the core and the dumps
+           # reach the chart's own PostgreSQL.
+           app.kubernetes.io/name: hd
+           app.kubernetes.io/instance: hd
+           app.kubernetes.io/component: dumps
+       spec:
+         restartPolicy: Never
+         # On the node of the chart's own PostgreSQL, which mounts the dumps' claim too: a
+         # ReadWriteOnce volume is used on one node at a time.
+         affinity:
+           podAffinity:
+             requiredDuringSchedulingIgnoredDuringExecution:
+               - topologyKey: kubernetes.io/hostname
+                 labelSelector:
+                   matchLabels:
+                     app.kubernetes.io/name: hd
+                     app.kubernetes.io/instance: hd
+                     app.kubernetes.io/component: postgresql
+         securityContext:
+           runAsNonRoot: true
+           runAsUser: 10001
+           runAsGroup: 10001
+           seccompProfile:
+             type: RuntimeDefault
+         containers:
+           - name: pg-restore
+             # The image of the dumps (dumps.image), at the database's major version or newer.
+             image: docker.io/library/postgres:18.7-trixie
+             env:
+               - name: DUMP
+                 value: hd-20261125T023000Z.dump
+               - name: PGHOST
+                 value: hd-postgresql
+               - name: PGDATABASE
+                 value: hd
+               - name: PGUSER
+                 value: hd
+               - name: PGPASSWORD
+                 valueFrom:
+                   secretKeyRef:
+                     name: hd-postgresql
+                     key: password
+               - name: PGSSLMODE
+                 value: disable
+             command: ["/bin/sh", "-c"]
+             args:
+               - >-
+                 pg_restore --clean --if-exists --no-owner --no-privileges --single-transaction
+                 --dbname="$PGDATABASE" "/dumps/$DUMP" && echo "restored $DUMP"
+             securityContext:
+               allowPrivilegeEscalation: false
+               readOnlyRootFilesystem: true
+               capabilities:
+                 drop: ["ALL"]
+             volumeMounts:
+               - name: dumps
+                 mountPath: /dumps
+                 readOnly: true
+         volumes:
+           - name: dumps
+             persistentVolumeClaim:
+               claimName: hd-dumps
+   ```
+
+2. Stop the core, run the Job and read its log, delete it, and start the core again:
+
+   ```sh
+   kubectl -n helpdesk scale deploy/hd-core --replicas=0
+   kubectl -n helpdesk apply -f hd-restore.yaml
+   kubectl -n helpdesk wait --for=condition=complete job/hd-restore --timeout=600s
+   kubectl -n helpdesk logs job/hd-restore
+   kubectl -n helpdesk delete job hd-restore
+   kubectl -n helpdesk scale deploy/hd-core --replicas=1
+   ```
 
 The log ends with `restored hd-….dump`. The restore replaces what the dump holds, in one
 transaction: one that fails changes nothing, the Job fails without trying again, `kubectl wait`
@@ -693,65 +730,67 @@ dumps off the cluster too if the cluster's storage is the only place they live.
 A dump that is not on the dumps' volume, such as one of a
 [Compose install that moves to Kubernetes](compose.md#moving-to-kubernetes) or one copied off the
 cluster, is given to `pg_restore` on its standard input, through a pod that reaches the database
-as the Job above does, while the core is stopped. For the chart's own PostgreSQL, save this as
-`hd-restore-pod.yaml`:
+as the Job above does, while the core is stopped. For the chart's own PostgreSQL:
 
-```yaml
-apiVersion: v1
-kind: Pod
-metadata:
-  name: hd-restore
-  labels:
-    # The labels of the dumps: with networkPolicy.enabled, only the core and the dumps reach the
-    # chart's own PostgreSQL.
-    app.kubernetes.io/name: hd
-    app.kubernetes.io/instance: hd
-    app.kubernetes.io/component: dumps
-spec:
-  restartPolicy: Never
-  securityContext:
-    runAsNonRoot: true
-    runAsUser: 10001
-    runAsGroup: 10001
-    seccompProfile:
-      type: RuntimeDefault
-  containers:
-    - name: pg-restore
-      # The image of the dumps (dumps.image), at the dump's major version or newer.
-      image: docker.io/library/postgres:18.7-trixie
-      env:
-        - name: PGHOST
-          value: hd-postgresql
-        - name: PGDATABASE
-          value: hd
-        - name: PGUSER
-          value: hd
-        - name: PGPASSWORD
-          valueFrom:
-            secretKeyRef:
-              name: hd-postgresql
-              key: password
-        - name: PGSSLMODE
-          value: disable
-      # Waits for the dump, which kubectl exec gives pg_restore below.
-      command: ["sleep", "infinity"]
-      securityContext:
-        allowPrivilegeEscalation: false
-        readOnlyRootFilesystem: true
-        capabilities:
-          drop: ["ALL"]
-```
+1. Save this as `hd-restore-pod.yaml`:
 
-Then, on the machine that holds the dump, `hd-20261125T023000Z.dump` here:
+   ```yaml
+   apiVersion: v1
+   kind: Pod
+   metadata:
+     name: hd-restore
+     labels:
+       # The labels of the dumps: with networkPolicy.enabled, only the core and the dumps reach the
+       # chart's own PostgreSQL.
+       app.kubernetes.io/name: hd
+       app.kubernetes.io/instance: hd
+       app.kubernetes.io/component: dumps
+   spec:
+     restartPolicy: Never
+     securityContext:
+       runAsNonRoot: true
+       runAsUser: 10001
+       runAsGroup: 10001
+       seccompProfile:
+         type: RuntimeDefault
+     containers:
+       - name: pg-restore
+         # The image of the dumps (dumps.image), at the dump's major version or newer.
+         image: docker.io/library/postgres:18.7-trixie
+         env:
+           - name: PGHOST
+             value: hd-postgresql
+           - name: PGDATABASE
+             value: hd
+           - name: PGUSER
+             value: hd
+           - name: PGPASSWORD
+             valueFrom:
+               secretKeyRef:
+                 name: hd-postgresql
+                 key: password
+           - name: PGSSLMODE
+             value: disable
+         # Waits for the dump, which kubectl exec gives pg_restore below.
+         command: ["sleep", "infinity"]
+         securityContext:
+           allowPrivilegeEscalation: false
+           readOnlyRootFilesystem: true
+           capabilities:
+             drop: ["ALL"]
+   ```
 
-```sh
-kubectl -n helpdesk apply -f hd-restore-pod.yaml
-kubectl -n helpdesk wait --for=condition=Ready pod/hd-restore --timeout=300s
-kubectl -n helpdesk exec -i hd-restore -- sh -c 'pg_restore --clean --if-exists --no-owner \
-  --no-privileges --single-transaction --dbname="$PGDATABASE" && echo restored' \
-  < hd-20261125T023000Z.dump
-kubectl -n helpdesk delete pod hd-restore
-```
+2. Then, on the machine that holds the dump, `hd-20261125T023000Z.dump` here, start the pod,
+   give it the dump, and delete it:
+
+   ```sh
+   kubectl -n helpdesk apply -f hd-restore-pod.yaml
+   kubectl -n helpdesk wait --for=condition=Ready pod/hd-restore --timeout=300s
+   kubectl -n helpdesk exec -i hd-restore -- sh -c 'pg_restore --clean --if-exists --no-owner \
+     --no-privileges --single-transaction --dbname="$PGDATABASE" && echo restored' \
+     < hd-20261125T023000Z.dump
+   kubectl -n helpdesk delete pod hd-restore
+   ```
 
 It ends with `restored`, and replaces what the dump holds as the Job does, in one transaction. The
 pod mounts no volume, so it needs no affinity. For another database, give the pod the variables
@@ -968,41 +1007,46 @@ from a private authority whose certificate is in `database-ca.crt`.
 From the chart's own PostgreSQL to a cluster of the CloudNativePG operator, which must be
 installed: the same order, with a database that exists only after the upgrade.
 
-```sh
-kubectl -n helpdesk scale deploy/hd-core --replicas=0
-kubectl -n helpdesk create job --from=cronjob/hd-dumps hd-dump-before-move
-kubectl -n helpdesk wait --for=condition=complete job/hd-dump-before-move --timeout=600s
-kubectl -n helpdesk logs job/hd-dump-before-move
-kubectl -n helpdesk delete statefulset hd-postgresql
-```
+1. Stop the core, take a dump, and stop the chart's own PostgreSQL:
 
-Set `postgresql.mode: cloudnativepg` in `my-values.yaml`, with the cluster's values
-(`postgresql.instances`, `storage`, `backup`) and `dumps.enabled: true` to keep the dumps, then
-upgrade with the core stopped and wait for the cluster:
+   ```sh
+   kubectl -n helpdesk scale deploy/hd-core --replicas=0
+   kubectl -n helpdesk create job --from=cronjob/hd-dumps hd-dump-before-move
+   kubectl -n helpdesk wait --for=condition=complete job/hd-dump-before-move --timeout=600s
+   kubectl -n helpdesk logs job/hd-dump-before-move
+   kubectl -n helpdesk delete statefulset hd-postgresql
+   ```
 
-```sh
-helm upgrade hd oci://ghcr.io/manustars/charts/hd --version <version> -n helpdesk \
-  -f my-values.yaml --set core.replicas=0
-kubectl -n helpdesk wait --for=condition=Ready cluster/hd-db --timeout=600s
-```
+2. Set `postgresql.mode: cloudnativepg` in `my-values.yaml`, with the cluster's values
+   (`postgresql.instances`, `storage`, `backup`) and `dumps.enabled: true` to keep the dumps, then
+   upgrade with the core stopped and wait for the cluster:
 
-Restore with the Job of [Restoring a dump](#restoring-a-dump), without its `affinity` (the chart's
-own PostgreSQL is stopped) and with the cluster's URL from its Secret in place of the variables
-`PGHOST`, `PGDATABASE`, `PGUSER`, `PGPASSWORD` and `PGSSLMODE`:
+   ```sh
+   helm upgrade hd oci://ghcr.io/manustars/charts/hd --version <version> -n helpdesk \
+     -f my-values.yaml --set core.replicas=0
+   kubectl -n helpdesk wait --for=condition=Ready cluster/hd-db --timeout=600s
+   ```
 
-```yaml
-            - name: DATABASE_URL
-              valueFrom:
-                secretKeyRef:
-                  name: hd-db-app
-                  key: uri
-```
+3. Restore with the Job of [Restoring a dump](#restoring-a-dump), the dump's name from the log of
+   step 1 in `DUMP`, without its `affinity` (the chart's own PostgreSQL is stopped) and with the
+   cluster's URL from its Secret in place of the variables `PGHOST`, `PGDATABASE`, `PGUSER`,
+   `PGPASSWORD` and `PGSSLMODE`:
 
-and `--dbname="$DATABASE_URL"` in place of `--dbname="$PGDATABASE"`. Then start the core:
+   ```yaml
+               - name: DATABASE_URL
+                 valueFrom:
+                   secretKeyRef:
+                     name: hd-db-app
+                     key: uri
+   ```
 
-```sh
-helm upgrade hd oci://ghcr.io/manustars/charts/hd --version <version> -n helpdesk -f my-values.yaml
-```
+   and `--dbname="$DATABASE_URL"` in place of `--dbname="$PGDATABASE"`.
+
+4. Start the core:
+
+   ```sh
+   helm upgrade hd oci://ghcr.io/manustars/charts/hd --version <version> -n helpdesk -f my-values.yaml
+   ```
 
 Leaving the CloudNativePG cluster goes the same way, with its dumps (`dumps.enabled: true`) or a
 backup taken first and `kubectl -n helpdesk delete cluster hd-db`, which deletes the cluster with
