@@ -39,6 +39,10 @@ core's pod (`kubectl -n helpdesk exec deploy/hd-core -- hd …`), and their sett
 the chart beside the environment variables they set. How they read with Compose is in
 [First steps](compose.md#first-steps) of the Compose guide.
 
+On Kubernetes the namespace is created before anything goes into it, the Secrets below included
+([The namespace](kubernetes.md#the-namespace)). To install into another one, replace `helpdesk`
+with yours in every command.
+
 ## Behind a reverse proxy
 
 The core serves the agents' UI and the API over plain HTTP. HTTPS is the job of a reverse proxy
@@ -297,6 +301,7 @@ go missing for exactly those users. An app role is in the ID token whenever it i
 
 ```yaml
 core:
+  publicUrl: https://helpdesk.example.com   # empty: https:// and ingress.host
   oidc:
     issuer: https://login.microsoftonline.com/<tenant id>/v2.0
     clientId: <application (client) id>
@@ -523,6 +528,10 @@ Then set the values and upgrade. `zabbix.config` is the add-on's configuration f
 sections `[core]`, `[addon]` and `[webhook]`, which the chart writes from the other values:
 
 ```yaml
+# The core's Ingress at the help desk's host, which the webhook's Ingress below needs.
+ingress:
+  enabled: true
+  host: helpdesk.example.com
 zabbix:
   enabled: true
   secret:

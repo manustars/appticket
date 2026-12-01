@@ -10,7 +10,9 @@ Compose moves here with a dump ([Moving to Kubernetes](compose.md#moving-to-kube
 
 The examples on this page use the release name `hd` and the namespace `helpdesk`: the chart
 names its objects after the release (`hd-core`, `hd-assistant`, `hd-db`, `hd-postgresql`), and a
-release whose name does not contain `hd` gets `<release>-hd-…` instead.
+release whose name does not contain `hd` gets `<release>-hd-…` instead. To install into another
+namespace, replace `helpdesk` with yours in every command, here and in
+[Deploying the help desk](deploy.md).
 
 ## Prerequisites
 
@@ -48,6 +50,14 @@ The mode is chosen at install, and the chart keeps it: it refuses an upgrade to 
 as long as it finds the database of the one before ([The upgrade guard](#the-upgrade-guard)).
 Changing it later moves the data with a dump and a restore
 ([Moving to another database mode](#moving-to-another-database-mode)).
+
+## The namespace
+
+Create the release's namespace first, before anything goes into it, the Secrets below included:
+
+```sh
+kubectl create namespace helpdesk
+```
 
 ## Secrets to create
 
@@ -128,11 +138,12 @@ helm install hd oci://ghcr.io/manustars/charts/hd --version <version> \
   -n helpdesk --create-namespace -f my-values.yaml
 ```
 
-`<version>` is a release of the help desk, without the `v` of its tag. Helm 3.8 or later reads
-the chart from the registry, so that no clone of the repository is needed. The chart is published
-from 0.4.0 on: for 0.3.1 and earlier, or to try a change to the chart, install from a clone of
-the repository instead, with `deploy/chart` in place of the `oci://…` address and without
-`--version`.
+`--create-namespace` leaves the namespace created above as it is, and creates it when it is not
+there yet. `<version>` is a release of the help desk, without the `v` of its tag. Helm 3.8 or
+later reads the chart from the registry, so that no clone of the repository is needed. The chart
+is published from 0.4.0 on: for 0.3.1 and earlier, or to try a change to the chart, install from
+a clone of the repository instead, with `deploy/chart` in place of the `oci://…` address and
+without `--version`.
 
 The chart runs the images of its `appVersion`, which for a published chart is its version, unless
 `core.image.tag`, `assistant.image.tag`, `zabbix.image.tag` and `meshcentral.image.tag` say otherwise; from a clone, a release must have been
@@ -143,7 +154,8 @@ and for the images create a registry Secret and list it in `imagePullSecrets`.
 
 `deploy/chart/values.yaml` documents every value (`helm show values
 oci://ghcr.io/manustars/charts/hd --version <version>` prints it);
-`deploy/chart/values-staging.example.yaml` is a small staging install with the test mail server.
+`deploy/chart/values-staging.example.yaml` is a small staging install with the test mail server
+and the chart's own PostgreSQL, which needs no operator (a CloudNativePG cluster in its comments).
 The most common settings:
 
 | Value | Meaning |
@@ -344,7 +356,8 @@ not happen:
 - **The generated password is not found**
   ([The chart's own PostgreSQL](#the-charts-own-postgresql)): with `standalone` the chart would
   generate another password at every sync, which the database does not accept. Create a Secret
-  of your own before the first sync and name it in `postgresql.standalone.existingSecret` (its
+  of your own before the first sync, in the namespace created first
+  ([The namespace](#the-namespace)), and name it in `postgresql.standalone.existingSecret` (its
   key in `secretKey`, `password` by default); the chart then generates nothing. For a release
   that Helm installed before, put in it the password of the Secret `hd-postgresql`: the database
   keeps the password it was created with.
