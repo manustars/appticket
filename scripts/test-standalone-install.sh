@@ -12,8 +12,9 @@
 #      connection without TLS, a database dump runs, and with the NetworkPolicy a pod that is
 #      neither the core nor the dumps resolves the database's name and gets no answer from it,
 #      while one with the labels of the dumps does; and the first sign-in as the guide gives it:
-#      the pod network its command prints covers the core's pod, its port-forward reaches the
-#      UI, its `hd agent add` prints the first agent's password, and that agent signs in;
+#      its commands show the core's pod and the pod network that covers it, its rollout status
+#      returns, its port-forward reaches the UI, its `hd agent add` prints the first agent's
+#      password, and that agent signs in;
 #   2. an upgrade to a later version of the chart: the generated password is the same, the
 #      volume is the same, the new core reaches the database, and a row written before is there;
 #      an upgrade that moves the generated password to another key is refused;
@@ -109,22 +110,35 @@ ready() {
   k rollout status deployment/hd-core --timeout=600s
 }
 
-# Reads /api/health through a port-forward to the core's Service, and expects it to answer that
-# the database is up: the core runs a query for it, over the network, with the password.
-health() {
-  local status="" attempt
-  k port-forward service/hd-core "$port:80" > "$work/port-forward.log" 2>&1 &
+# Starts the port-forward to the core's Service that docs/kubernetes.md gives, at the test's own
+# port, and waits until the core answers through it; stop_forward ends it.
+start_forward() {
+  local attempt
+  k port-forward svc/hd-core "$port:80" > "$work/port-forward.log" 2>&1 &
   forward=$!
   for attempt in $(seq 30); do
-    if status=$(curl -sS -o "$work/health.json" -w '%{http_code}' \
-      "http://127.0.0.1:$port/api/health" 2> "$work/curl.txt"); then
-      break
+    if curl -sS -o /dev/null "http://127.0.0.1:$port/api/health" 2> "$work/curl.txt"; then
+      return 0
     fi
     sleep 1
   done
+  fail "the core did not answer through the port-forward: $(cat "$work/curl.txt" "$work/port-forward.log")"
+}
+
+stop_forward() {
   kill "$forward" 2> /dev/null || true
   wait "$forward" 2> /dev/null || true
   forward=""
+}
+
+# Reads /api/health through a port-forward to the core's Service, and expects it to answer that
+# the database is up: the core runs a query for it, over the network, with the password.
+health() {
+  local status
+  start_forward
+  status=$(curl -sS -o "$work/health.json" -w '%{http_code}' \
+    "http://127.0.0.1:$port/api/health" 2> "$work/curl.txt") || status=""
+  stop_forward
   [ "$status" = 200 ] \
     || fail "/api/health answered '$status': $(cat "$work/curl.txt" "$work/port-forward.log")"
   grep -qF '"status":"ok"' "$work/health.json" \
@@ -264,10 +278,15 @@ database_answer restorer \
 ok "a pod with the labels of the dumps reaches the database (pg_isready ended with 0: $answer)"
 
 step "1c. The first sign-in, as the guide gives it"
-# docs/kubernetes.md, "Install": the command that prints the parts of the pod network, whose
-# network trustedProxies lists; the core's pod is one of the pods it covers.
-networks=$(kubectl --context "$context" get nodes -o jsonpath='{.items[*].spec.podCIDR}{"\n"}')
+# docs/kubernetes.md, "Install": the commands that show the pods' addresses, and the parts of the
+# pod network the nodes have, for trustedProxies; the core's pod stands for the ingress
+# controller's, which the cluster does not run.
 core_address=$(k get pods -l app.kubernetes.io/component=core -o jsonpath='{.items[0].status.podIP}')
+kubectl --context "$context" get pods -A -o wide > "$work/pods.txt"
+grep -qE "^$namespace +hd-core-[^ ]+ .* $core_address " "$work/pods.txt" \
+  || fail "kubectl get pods -A -o wide does not show the core's pod at $core_address: $(cat "$work/pods.txt")"
+ok "kubectl get pods -A -o wide shows the core's pod at $core_address"
+networks=$(kubectl --context "$context" get nodes -o jsonpath='{.items[*].spec.podCIDR}{"\n"}')
 # in_network ADDRESS NETWORK: whether an IPv4 address is in a network such as 192.0.2.0/24.
 in_network() {
   local a b c d n w x y z bits=${2#*/}
@@ -285,16 +304,11 @@ done
 [ -n "$covered" ] || fail "the pod network '$networks' does not cover the core's pod at $core_address"
 ok "the nodes' pod network $networks covers the core's pod at $core_address"
 
-# "The first sign-in": the port-forward of the chart's notes, at the test's own port.
-k port-forward svc/hd-core "$port:80" > "$work/port-forward.log" 2>&1 &
-forward=$!
-for attempt in $(seq 30); do
-  if status=$(curl -sS -o "$work/index.html" -w '%{http_code}' "http://127.0.0.1:$port/" \
-    2> "$work/curl.txt"); then
-    break
-  fi
-  sleep 1
-done
+# "The first sign-in": the wait for the core, then the port-forward of the chart's notes.
+k rollout status deploy/hd-core
+start_forward
+status=$(curl -sS -o "$work/index.html" -w '%{http_code}' "http://127.0.0.1:$port/" \
+  2> "$work/curl.txt") || status=""
 [ "$status" = 200 ] || fail "the UI answered '$status': $(cat "$work/curl.txt" "$work/port-forward.log")"
 grep -qF '<div id="root">' "$work/index.html" || fail "/ is not the UI: $(head -c 300 "$work/index.html")"
 ok "the port-forward reaches the UI"
@@ -321,9 +335,7 @@ grep -qF '"email":"agent@example.com"' "$work/session.json" \
   && grep -qF '"administrator":true' "$work/session.json" \
   || fail "the session is not the first agent's, an administrator: $(cat "$work/session.json")"
 ok "signed in through the port-forward as the first agent, an administrator"
-kill "$forward" 2> /dev/null || true
-wait "$forward" 2> /dev/null || true
-forward=""
+stop_forward
 
 password_before=$(password_fingerprint)
 claim_before=$(claim_uid)

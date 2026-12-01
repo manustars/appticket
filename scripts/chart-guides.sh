@@ -4,11 +4,11 @@
 # on its own, in the guides' namespace; docs/kubernetes.md shows its my-values.yaml (the snippet
 # whose first line is `# my-values.yaml`) with the Ingress, its class and TLS, the mail and the
 # trusted proxies taking effect, after the commands that create the Secrets it names and before
-# the install that uses it, and follows the install with The first sign-in: the UI's address and
-# the port-forward as the chart's notes give them, the notes' `hd agent add` and a link to First
-# steps; and the guides use one namespace, in their commands,
-# snippets and addresses, which docs/kubernetes.md creates before anything goes into it. What
-# the staging example renders is checked by scripts/chart-database-modes.sh.
+# the install that uses it, and follows the install with The first sign-in: the wait for the
+# core's Deployment, the UI's address and the port-forward as the chart's notes give them, the
+# notes' `hd agent add` and a link to First steps; and the guides use one namespace, in their
+# commands, snippets and addresses, which docs/kubernetes.md creates before anything goes into
+# it. What the staging example renders is checked by scripts/chart-database-modes.sh.
 # Kubernetes manifests among the snippets (`apiVersion:`), and parts of them (indented), are
 # listed and left out; a block that is none of these fails, so that no snippet goes unchecked by
 # mistake.
@@ -154,8 +154,8 @@ else
   finish "$guide: my-values.yaml is shown before the install uses it"
 
   # After the install, up to the heading after "The first sign-in", the first heading to follow
-  # it: how to reach the UI, as the chart's notes say it with and without the Ingress, the first
-  # agent, and the way on to First steps.
+  # it: the wait for the core, how to reach the UI, as the chart's notes say it with and without
+  # the Ingress, the first agent, and the way on to First steps.
   tr -d '\r' < "$guide" | awk -v from="${installed:-0}" '
     NR <= from { next }
     /^##/ { if (headings++ || $0 != "### The first sign-in") exit }
@@ -163,23 +163,35 @@ else
   ' > "$work/after-install.md"
   grep -qFx -- "### The first sign-in" "$work/after-install.md" \
     || problem "the install is not followed by the section The first sign-in"
+
+  # The core's Deployment that the guide waits for is the one the chart renders.
+  waited=$(sed -n "s|^kubectl -n $namespace rollout status deploy/\([^ ]*\)\$|\1|p" \
+    "$work/after-install.md")
+  if [ -z "$waited" ]; then
+    problem "the guide does not wait for the core with kubectl rollout status after the install"
+  elif [ -z "$(document core.yaml Deployment "$waited")" ]; then
+    problem "the guide waits for deploy/$waited, which the chart does not render"
+  fi
+
+  # guide_gives WHAT SED FORMAT: the line of the notes that the sed script SED picks out is in
+  # the section after the install, written as FORMAT, in which %s stands for it.
+  guide_gives() {
+    local found
+    found=$(sed -n "$2" "$work/notes.txt")
+    if [ -z "$found" ]; then
+      problem "the notes give no $1"
+    elif ! grep -qF -- "${3/'%s'/$found}" "$work/after-install.md"; then
+      problem "the guide does not give the notes' $1 '$found' after the install"
+    fi
+  }
   notes --namespace "$namespace" -f "$my_values"
-  url=$(sed -n 's/^Agents sign in at \(https:[^ ]*\)$/\1/p' "$work/notes.txt")
-  [ -n "$url" ] || problem "the notes with my-values.yaml give no address to sign in at"
-  grep -qF -- "<$url>" "$work/after-install.md" \
-    || problem "the guide does not send the reader to <$url> after the install"
+  guide_gives "address to sign in at" 's/^Agents sign in at \(https:[^ ]*\)$/\1/p' '<%s>'
   notes --namespace "$namespace"
-  forward=$(sed -n 's/^  \(kubectl .* port-forward .*\)$/\1/p' "$work/notes.txt")
-  [ -n "$forward" ] || problem "the notes without the Ingress give no port-forward"
-  grep -qFx -- "$forward" "$work/after-install.md" \
-    || problem "the guide does not give the notes' port-forward '$forward' after the install"
-  add_agent=$(sed -n 's/^  \(kubectl .* -- hd agent add\) .*$/\1/p' "$work/notes.txt")
-  [ -n "$add_agent" ] || problem "the notes give no hd agent add"
-  grep -qF -- "$add_agent " "$work/after-install.md" \
-    || problem "the guide does not give the notes' '$add_agent' after the install"
+  guide_gives "port-forward without the Ingress" 's/^  \(kubectl .* port-forward .*\)$/\1/p' '%s'
+  guide_gives "hd agent add" 's/^  \(kubectl .* -- hd agent add\) .*$/\1/p' '%s '
   grep -qF -- '(deploy.md#first-steps)' "$work/after-install.md" \
     || problem "the guide does not lead on to First steps after the install"
-  finish "$guide: after the install, the UI's address or the port-forward, hd agent add and First steps"
+  finish "$guide: after the install, the wait for the core, the UI's address or the port-forward, hd agent add and First steps"
 fi
 
 # ---------------------------------------------------------------------------------------------

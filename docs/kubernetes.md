@@ -163,25 +163,33 @@ core:
       existingSecret: hd-mail
   signIn:
     trustedProxies:
-      - 10.0.0.0/8                  # your cluster's pod network, see below
+      - 10.0.0.0/8                  # an example: replace it, see below
 postgresql:
   mode: standalone                  # see Choosing the database mode
 ```
 
-`core.signIn.trustedProxies` lists the addresses the ingress controller's pods connect from,
-usually the cluster's pod network, so that failed sign-ins count under the browser's address and
-not the controller's ([Failed sign-ins](#failed-sign-ins)). Where the cluster gives each node a
-part of the pod network, this prints those parts:
+`core.signIn.trustedProxies` lists the addresses the ingress controller's pods connect from, so
+that failed sign-ins count under the browser's address and not the controller's
+([Failed sign-ins](#failed-sign-ins)). Those addresses are in the column IP of the controller's
+pods, in its namespace (such as `ingress-nginx`):
+
+```sh
+kubectl get pods -A -o wide
+```
+
+List the narrowest network that holds them and the addresses the controller's next pods will get,
+in place of the example: usually the cluster's pod network. Many clusters give each node a part
+of it, which this prints:
 
 ```sh
 kubectl get nodes -o jsonpath='{.items[*].spec.podCIDR}{"\n"}'
 ```
 
-List the narrowest network that covers them all, in place of the example's. It prints
-nothing with network plugins that hand out pod addresses themselves; there the addresses of the
-ingress controller's pods (`kubectl get pods -A -o wide`) show the network they are in.
-[HTTPS](#https) has the other ways to the certificate, cert-manager among them; the table below
-has the other common values. Then install:
+A network plugin with an address management of its own may give pods addresses outside those
+parts, though: what counts is the network the controller's addresses are in. A controller on the
+nodes' own network (`hostNetwork`) connects from the nodes' addresses instead (the column
+INTERNAL-IP of `kubectl get nodes -o wide`). [HTTPS](#https) has the other ways to the
+certificate, cert-manager among them; the table below has the other common values. Then install:
 
 ```sh
 helm install hd oci://ghcr.io/manustars/charts/hd --version <version> \
@@ -236,9 +244,15 @@ only checks that the port answers.
 
 ### The first sign-in
 
-Once the core is ready, agents sign in at the Ingress's host, <https://helpdesk.example.com/>.
-Without the Ingress, or before its name resolves, a port-forward to the core's Service reaches the
-UI, as the chart's notes say after the install (the sign-in cookie needs HTTPS or `localhost`):
+Wait until the core is ready:
+
+```sh
+kubectl -n helpdesk rollout status deploy/hd-core
+```
+
+Agents then sign in at the Ingress's host, <https://helpdesk.example.com/>. Before its name
+resolves, or without the Ingress, a port-forward to the core's Service reaches the UI (the
+sign-in cookie needs HTTPS or `localhost`); the chart's notes give it when the Ingress is off:
 
 ```sh
 kubectl -n helpdesk port-forward svc/hd-core 8080:80
@@ -253,9 +267,12 @@ role and a password, generated and printed once:
 kubectl -n helpdesk exec deploy/hd-core -- hd agent add agent@example.com --name "Ada Agent"
 ```
 
-Sign in with that address and password. [First steps](deploy.md#first-steps) goes on from there:
-the help desk's own organization and its mail domain, a password of your choosing, the other
-agents and their roles, signing in through an identity provider.
+Sign in with that address and password. The agent changes it on their account page, which their
+name at the top of the UI opens; `hd agent set-password` sets another from the command line
+([Agents and roles](deploy.md#agents-and-roles)). [First steps](deploy.md#first-steps) goes on
+from there without its `hd agent add`, since the first agent is the one added here: the help
+desk's own organization and its mail domain, the other agents and their roles, signing in through
+an identity provider.
 
 ### The chart's own PostgreSQL
 
@@ -408,7 +425,7 @@ network:
 core:
   signIn:
     trustedProxies:
-      - 10.0.0.0/8          # your cluster's pod network
+      - 10.0.0.0/8          # an example: the network of the controller's pods
 ```
 
 How the core reads the header, a load balancer in front of the controller included, and what
