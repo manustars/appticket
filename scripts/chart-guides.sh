@@ -71,7 +71,7 @@ values_snippets=0
 for number in $(seq "$total"); do
   snippet="$work/snippets/$number.yaml"
   where=$(cat "$work/snippets/$number.where")
-  first=$(grep -vE '^[[:space:]]*(#|$)' "$snippet" | head -n 1)
+  first=$(grep -m 1 -vE '^[[:space:]]*(#|$)' "$snippet")
   key=${first%%:*}
   if [ "$key" = apiVersion ]; then
     echo "skip    $where: a Kubernetes manifest, not values"
@@ -104,7 +104,7 @@ finish "the guides hold $values_snippets snippets of chart values"
 
 # first_line FILE PATTERN: the number of the first line of FILE matching PATTERN, empty for none.
 first_line() {
-  tr -d '\r' < "$1" | grep -nE -- "$2" | head -n 1 | cut -d: -f1 || true
+  tr -d '\r' < "$1" | grep -nE -- "$2" | sed -n 1p | cut -d: -f1 || true
 }
 
 # ---------------------------------------------------------------------------------------------

@@ -401,7 +401,7 @@ db_takes() {
 expect_log() {
   local service=$1 text=$2
   for _ in $(seq 60); do
-    if hd_compose logs --no-color "$service" 2> /dev/null | grep -qF "$text"; then
+    if hd_compose logs --no-color "$service" 2> /dev/null | grep -F "$text" > /dev/null; then
       return 0
     fi
     sleep 1
@@ -416,7 +416,7 @@ expect_log() {
 guide_health() {
   local command answer published
   command=$(guide_block "$guide" "### With the install's own PostgreSQL" sh \
-    | grep -m 1 /api/health || true)
+    | grep /api/health | sed -n 1p || true)
   [ -n "$command" ] || fail "docs/compose.md has no health check in its first start"
   # The address is the one Compose publishes the core at, not one written out, which another
   # service on the host could answer at.
@@ -489,7 +489,7 @@ model_service() {
     caddy respond --listen "$1:$model_port" "the test's model service" > /dev/null
   for _ in $(seq 30); do
     if "$engine" exec "$model_container" wget -qO- "http://127.0.0.1:$model_port/" 2> /dev/null \
-      | grep -qF "the test's model service"; then
+      | grep -F "the test's model service" > /dev/null; then
       return 0
     fi
     sleep 1
@@ -787,7 +787,7 @@ expect_addon_running() {
 # ---------------------------------------------------------------------------------------------
 step "Tools"
 "${compose_command[@]}" version
-curl --version | head -n 1
+curl --version | sed -n 1p
 for image in hd-core hd-assistant hd-zabbix hd-meshcentral; do
   "$engine" image inspect "ghcr.io/manustars/$image:$version" > /dev/null \
     || fail "the engine holds no ghcr.io/manustars/$image:$version: build it first (see the usage)"
@@ -872,7 +872,8 @@ if grep -qE '^    (ports|network_mode):' "$work/meshcentral.yaml"; then
   fail "the MeshCentral add-on is reachable from the host: $(cat "$work/meshcentral.yaml")"
 fi
 ok "the MeshCentral add-on publishes no port on the host"
-grep -A 2 -E '^      db:$' "$work/core.yaml" | grep -qE '^        condition: service_healthy$' \
+grep -A 2 -E '^      db:$' "$work/core.yaml" \
+  | grep -E '^        condition: service_healthy$' > /dev/null \
   || fail "the core does not wait for the bundled PostgreSQL to be healthy: $(cat "$work/core.yaml")"
 ok "the core waits for the bundled PostgreSQL to be healthy"
 
@@ -1254,7 +1255,7 @@ schedule_soon() {
     setting HD_DUMPS_TIME "$dump_time"
     hd_compose up -d > /dev/null 2>&1 || fail "up -d failed: $(hd_compose ps -a)"
     expect_log dumps-schedule "next dump at "
-    if schedule_log | grep -qF "next dump at ${day}T$dump_time:00Z"; then
+    if schedule_log | grep -F "next dump at ${day}T$dump_time:00Z" > /dev/null; then
       return 0
     fi
   done
@@ -1347,7 +1348,7 @@ health
 expect_running dumps-schedule
 expect_no_container dumps
 expect_log dumps-schedule "next dump at "
-schedule_log | grep -qE "next dump at [0-9-]{10}T02:30:00Z" \
+schedule_log | grep -E "next dump at [0-9-]{10}T02:30:00Z" > /dev/null \
   || fail "the schedule is not at 02:30 by default: $(schedule_log)"
 ok "up started the schedule, its next dump at 02:30 UTC by default, and not the one-shot dumps"
 schedule_soon
@@ -1630,7 +1631,7 @@ fingerprint() {
 # for Windows), curl would also ask for the revocation status that the test's certificates and
 # Caddy's own do not give, and refuse them.
 curl_tls=()
-if curl --version | grep -q Schannel; then
+if curl --version | grep Schannel > /dev/null; then
   curl_tls=(--ssl-no-revoke)
 fi
 https() {
@@ -1691,7 +1692,8 @@ sign_in_through() {
     --data "{\"email\":\"$agent_email\",\"password\":\"$agent_password\"}" \
     "$base/api/session") || fail "the sign-in did not reach the core"
   [ "$status" = 204 ] || fail "the sign-in was answered $status: $(cat "$work/headers.txt")"
-  grep -iE '^set-cookie: hd_session=' "$work/headers.txt" | grep -i 'secure' | grep -qi 'httponly' \
+  grep -iE '^set-cookie: hd_session=' "$work/headers.txt" | grep -i 'secure' \
+    | grep -i 'httponly' > /dev/null \
     || fail "the sign-in set no Secure, HttpOnly session cookie: $(cat "$work/headers.txt")"
   status=$("$@" -o "$work/answer.txt" -w '%{http_code}' "$base/api/session")
   [ "$status" = 401 ] || fail "GET /api/session without the cookie was answered $status, not 401"
@@ -2294,9 +2296,9 @@ fi
 run_try "$try_start" > "$work/try-start.txt" \
   || fail "the trial's commands failed: $(cat "$work/try-start.txt")"
 sed 's/^/    | /' "$work/try-start.txt"
-agent_email=$(sed -nE 's/.*hd agent add ([^ ]+@[^ ]+) .*/\1/p' <<< "$try_start" | head -n 1)
+agent_email=$(sed -nE 's/.*hd agent add ([^ ]+@[^ ]+) .*/\1/p' <<< "$try_start" | sed -n 1p)
 [ -n "$agent_email" ] || fail "the trial's commands add no agent: $try_start"
-agent_password=$(sed -n 's/^password: //p' "$work/try-start.txt" | head -n 1)
+agent_password=$(sed -n 's/^password: //p' "$work/try-start.txt" | sed -n 1p)
 [ -n "$agent_password" ] || fail "hd agent add printed no password: $(cat "$work/try-start.txt")"
 [ "$(services_started)" = "core db dumps-schedule greenmail greenmail-relay" ] \
   || fail "the trial started $(services_started), not the core with db and greenmail"
@@ -2324,7 +2326,7 @@ done
 [ -n "$greeted" ] || fail "the test mail server does not greet on its port $smtp_port"
 run_try "${try_message//localhost:3025/localhost:$smtp_port}" > "$work/try-message.txt" \
   || fail "the trial's message was not sent: $(cat "$work/try-message.txt")"
-subject=$(sed -n 's/^Subject: //p' <<< "$try_message" | head -n 1)
+subject=$(sed -n 's/^Subject: //p' <<< "$try_message" | sed -n 1p)
 [ -n "$subject" ] || fail "the trial's message has no subject: $try_message"
 in_inbox=""
 for _ in $(seq 90); do

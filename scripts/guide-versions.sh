@@ -46,8 +46,8 @@ for guide in docs/kubernetes.md docs/compose.md; do
   done <<< "$asking"
   finish "$guide: each section that asks for a version links the latest release ($count sections)"
 
-  first_block=$(tr -d '\r' < "$guide" | grep -nE '^ *```(sh|console)$' | head -n 1 | cut -d: -f1 || true)
-  at_tag=$(tr -d '\r' < "$guide" | grep -nE -- "$repository/blob/v$placeholder/$guide" | head -n 1 | cut -d: -f1 || true)
+  first_block=$(tr -d '\r' < "$guide" | grep -nE '^ *```(sh|console)$' | sed -n 1p | cut -d: -f1 || true)
+  at_tag=$(tr -d '\r' < "$guide" | grep -nE -- "$repository/blob/v$placeholder/$guide" | sed -n 1p | cut -d: -f1 || true)
   if [ -z "$first_block" ]; then
     problem "$guide has no block of commands: the check would find nothing"
   elif [ -z "$at_tag" ]; then

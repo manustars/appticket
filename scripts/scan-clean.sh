@@ -70,11 +70,11 @@ check_file() {
     [ -n "$hits" ] && while IFS= read -r line; do report "$label" "denylist: $line"; done <<< "$hits"
   fi
   hits=$( (grep -noE "$ip_re" "$file" || true) | while IFS=: read -r n ip; do
-    printf '%s\n' "$ip" | grep -qE "$ip_ok" || echo "$n:$ip"
+    grep -qE "$ip_ok" <<< "$ip" || echo "$n:$ip"
   done)
   [ -n "$hits" ] && while IFS= read -r line; do report "$label" "ip not allowed: $line"; done <<< "$hits"
   hits=$( (grep -noE "$mail_re" "$file" || true) | while IFS= read -r m; do
-    printf '%s\n' "${m#*:}" | grep -qiE "$mail_ok" || echo "$m"
+    grep -qiE "$mail_ok" <<< "${m#*:}" || echo "$m"
   done)
   [ -n "$hits" ] && while IFS= read -r line; do report "$label" "e-mail not allowed: $line"; done <<< "$hits"
   return 0
