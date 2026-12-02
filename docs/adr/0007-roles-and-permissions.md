@@ -3,7 +3,8 @@
 Every agent has exactly one role, and a role is a named set of permissions. The list of permissions
 is fixed by the product, because each one is a check in the core's code; the help desk creates,
 names and changes roles as it likes, from the UI or the command line. Reading (tickets, the inbox,
-customers, assets, services) needs no permission: every agent sees every customer.
+customers, assets, services) needs no permission: every agent sees every customer they have access
+to (ADR 0012).
 
 The Administrator role is built in. It stores no list: it allows every permission, including those
 a later version adds, so upgrading never leaves the help desk without someone who can use a new
@@ -19,9 +20,9 @@ rule, "manage agents" or "manage roles" would amount to the Administrator role.
 The core loads the agent's role with the session on every request, so a change applies at once and
 a deactivated agent's sessions stop working even before they are deleted.
 
-Permissions apply to every customer. Limiting a role to some customers (an outside technician who
-sees only one customer's tickets) is left for later; it would be a list of customers on the role,
-with every list and search of the core narrowed by it.
+Permissions apply to every customer the agent has access to. Limiting an agent to some customers
+was left for later here, as a list of customers on the role; ADR 0012 puts it on the agent
+instead, apart from the role, as their customer access.
 
 ## Considered options
 

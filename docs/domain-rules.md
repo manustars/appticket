@@ -47,13 +47,14 @@ Rules agreed with the maintainer that the ticket schema must respect. Terms are 
   address: one of their addresses, chosen by the agent who marks them as a key requester and
   changed by agents who manage customers; it is always one of their addresses.
 - Requesters have no access to the product for now: they only exchange messages.
-- Agents are always staff of the help desk and see every customer.
+- Agents are always staff of the help desk; each sees the customers of their customer access.
 - A ticket has at most one assignee; other agents can still write messages and notes on it.
 
 ## Agents, roles and permissions
 
 - Every agent has exactly one role. Every signed-in agent can read tickets, the inbox, customers,
-  assets and services; anything else needs a permission of the agent's role.
+  assets and services within their customer access; anything else needs a permission of the
+  agent's role.
 - The product defines the permissions: work tickets (notes, state, priority, links to assets and
   services, parent and child tickets, taking a ticket for oneself), reply to requesters, open
   tickets by hand, assign tickets to others, move tickets to another customer, sort the inbox,
@@ -61,7 +62,7 @@ Rules agreed with the maintainer that the ticket schema must respect. Terms are 
   add-ons, and view the state of the mail and of signing in. The help desk defines the roles.
 - Managing customers covers their sites, external references, requesters and key requesters;
   managing the catalog covers asset kinds and every detail of an asset, its holder included.
-- Permissions apply to every customer.
+- Permissions apply to every customer of the agent's customer access.
 - The Administrator role exists exactly once and allows everything, including permissions later
   versions add; it is never changed or removed.
 - At least one agent who is not deactivated has the Administrator role at all times; a change that
@@ -83,6 +84,41 @@ Rules agreed with the maintainer that the ticket schema must respect. Terms are 
 - Agents change their own password by giving the current one. An agent who manages agents resets
   another agent's password to a generated one, shown once. Either way the agent's other sessions
   end.
+
+## Customer access
+
+Decided in [ADR 0012](adr/0012-customer-access-is-on-the-agent-apart-from-the-role.md).
+
+- Every agent has a customer access: all customers, or a list of customers, the help desk's own
+  organization being a customer like any other. It is set in the product by an agent with access
+  to all customers who manages agents, never from an identity provider, and applies from the
+  agent's next request.
+- The Administrator always has access to all customers. Agents who exist when an installation
+  upgrades keep access to all customers; a new agent, created by hand or at a first sign-in, gets
+  the installation's default, all customers unless it says none.
+- For an agent, a customer outside their access does not exist: lists, counts, search and
+  suggestions leave it out, its tickets, requesters, sites and assets are not found, and a refusal
+  caused by it never names it.
+- Needs access to all customers, whatever the role allows: managing agents and roles, add-ons,
+  viewing the state of the mail and of signing in, importing, asset kinds, creating, changing and
+  removing services, creating and offboarding customers, mapping a name of an add-on's system that
+  no customer has yet, sending an announcement from a parent ticket and resolving its children.
+- A limited agent sees in the inbox only the messages whose sender leads to one of their customers
+  for certain (a departed requester, an address or domain of an offboarded customer), and sorts
+  them only towards their customers. Messages from unidentified senders are for agents with access
+  to all customers.
+- A ticket is assigned only to an agent with access to its customer, and the choice of assignee
+  offers only them. When a ticket moves to a customer its assignee has no access to, or an agent
+  loses access to a customer, the tickets of that customer assigned to them that are not closed
+  lose their assignee.
+- A limited agent sees every service, but only their customers among those that use it and their
+  customers' assets among those it runs on; they link their customers to services and services to
+  their customers' assets.
+- A limited agent who sees a child ticket but not its parent sees the parent's number and title
+  only; on a parent, they see only the children and the announcement recipients of their customers.
+- A limited agent sees and changes only the external references of their customers, and a proposal
+  of the Assistant only when it names a customer they have access to.
+- Add-ons and the command line are not limited by any customer access.
 
 ## Signing in
 

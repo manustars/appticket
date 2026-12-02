@@ -94,6 +94,11 @@ The role that allows everything the product can do, now and in later versions; i
 changed nor removed.
 _Avoid_: Superuser, root, owner, admin
 
+**Customer access**:
+The customers an agent may see and act on, apart from their role: all customers, or a list of
+them. For an agent, a customer outside their access does not exist.
+_Avoid_: Scope, visibility, assigned customers, tenant
+
 ## Work
 
 **Ticket**:
