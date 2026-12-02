@@ -758,4 +758,32 @@ mod tests {
             b"GET /assets/host-1"
         ));
     }
+
+    /// An event whose delivery failed before the new token, as deliveries fail while the add-on
+    /// checks them against a secret that is not the core's, goes out at once after it, without
+    /// waiting out its delay.
+    #[sqlx::test]
+    async fn a_new_token_retries_the_undelivered_events_at_once(db: PgPool) {
+        let wrong = closed_url().await;
+        register(&db, "watchtower", &wrong, &[MESSAGE_RECEIVED.into()], &[])
+            .await
+            .unwrap();
+        emit_one(&db).await;
+        let client = http_client().unwrap();
+        assert_eq!(deliver_due(&db, &client).await.unwrap(), 0);
+        let (url, received) = fake_addon().await;
+        // The add-on answers from now on; the URL is changed without set_url, which would retry
+        // the event itself.
+        sqlx::query("UPDATE addons SET url = $1")
+            .bind(&url)
+            .execute(&db)
+            .await
+            .unwrap();
+        assert_eq!(deliver_due(&db, &client).await.unwrap(), 0, "its delay");
+
+        let new = new_token(&db, "watchtower").await.unwrap();
+        assert_eq!(deliver_due(&db, &client).await.unwrap(), 1);
+        let (headers, body) = received.events.lock().unwrap().pop().unwrap();
+        assert!(signed_with(&headers, &new.event_secret, &body));
+    }
 }

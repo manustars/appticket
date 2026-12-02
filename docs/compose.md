@@ -802,11 +802,9 @@ down -v`). A Compose install on an existing database needs no dump: stop it with
 down`, and install the chart with `postgresql.mode=external` on the same database
 ([To a database of your own](kubernetes.md#to-a-database-of-your-own) shows the values).
 
-The add-ons move after the core, keeping their names. The core keeps each registered with its
-address under Compose, such as `http://assistant:8090`, which the cluster does not have: until
-that changes, the Assistant's events wait undelivered, and the core does not reach the Zabbix and
-MeshCentral add-ons for their events and live details. Each add-on is set up in the cluster as
-[The Assistant](deploy.md#the-assistant) and the sections after it say, with
-`hd addon set-url <name> <url>` and its Service's URL, such as `http://hd-assistant:8090`, in
-place of the registration, and its token and event secret, those of its files in `secrets/`, in
-its Secret.
+The add-ons do not move yet. The core keeps each registered with its address under Compose, such
+as `http://assistant:8090`, which the cluster does not have: in the cluster, the Assistant's
+events would wait undelivered, and the core would not reach the Zabbix and MeshCentral add-ons
+for their events and live details. `hd addon set-url` changes an add-on's address, as
+[Registering](../sdk/README.md#registering) says, and its token and event secret stay those of
+its files in `secrets/`.
