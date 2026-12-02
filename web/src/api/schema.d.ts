@@ -481,6 +481,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/agents/{id}/customer-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Gives the agent access to all customers or to a list of them, from their next request; a list
+         *     is refused for an Administrator, who always has access to all customers, and for oneself.
+         */
+        put: operations["set_customer_access"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/agents/{id}/deactivate": {
         parameters: {
             query?: never;
@@ -1574,7 +1594,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The signed-in agent, with what their role allows. */
+        /** The signed-in agent, with what their role allows and their customer access. */
         get: operations["current_session"];
         put?: never;
         /**
@@ -2250,6 +2270,8 @@ export interface components {
         Agent: {
             /** @description Whether the agent's role is the Administrator role. */
             administrator: boolean;
+            /** @description The customers the agent may see and act on: all customers, or a list of them. */
+            customer_access: components["schemas"]["CustomerAccessView"];
             email: string;
             /**
              * @description Whether the agent has a local password to sign in and change; agents created by signing
@@ -2267,6 +2289,8 @@ export interface components {
         AgentAccount: {
             /** @description Whether the agent's role is the Administrator role. */
             administrator: boolean;
+            /** @description The customers the agent may see and act on. */
+            customer_access: components["schemas"]["CustomerAccessView"];
             /**
              * Format: date-time
              * @description When the agent was deactivated; empty while they work at the help desk.
@@ -2504,6 +2528,24 @@ export interface components {
         CreatedSite: {
             /** Format: uuid */
             id: string;
+        };
+        /** @description A customer access to give an agent. */
+        CustomerAccessChange: {
+            /** @enum {string} */
+            kind: "all";
+        } | {
+            customer_ids: string[];
+            /** @enum {string} */
+            kind: "list";
+        };
+        /** @description A customer access as the API shows it: all customers, or the list with the customers' names. */
+        CustomerAccessView: {
+            /** @enum {string} */
+            kind: "all";
+        } | {
+            customers: components["schemas"]["CustomerRef"][];
+            /** @enum {string} */
+            kind: "list";
         };
         CustomerChange: {
             /** Format: uuid */
@@ -4667,6 +4709,63 @@ export interface operations {
                     "application/json": components["schemas"]["Problem"];
                 };
             };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    set_customer_access: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The agent */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomerAccessChange"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such agent, or a customer of the list does not exist */
             404: {
                 headers: {
                     [name: string]: unknown;

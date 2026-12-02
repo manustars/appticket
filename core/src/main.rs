@@ -17,6 +17,7 @@ mod auth;
 mod catalog;
 mod cli;
 mod conflicts;
+mod customer_access;
 mod customers;
 mod database;
 mod drafts;

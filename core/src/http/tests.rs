@@ -12,10 +12,12 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 use super::{AppState, router};
+use crate::customer_access::CustomerAccess;
 use crate::testing;
 
 mod addon_catalog;
 mod addon_state;
+mod customer_access;
 mod live_details;
 mod name_lists;
 mod ticket_references;
@@ -47,20 +49,42 @@ impl Client {
         Client::with_role(db, "marco@northgate.test", admin).await
     }
 
-    /// Signed in as a new agent with `role`.
+    /// Signed in as a new agent with `role` and access to all customers.
     pub async fn with_role(db: &PgPool, email: &str, role: Uuid) -> Client {
+        Client::with_access(db, email, role, &CustomerAccess::All).await
+    }
+
+    /// Signed in as a new agent with `role` and the customer access `access`.
+    pub async fn with_access(
+        db: &PgPool,
+        email: &str,
+        role: Uuid,
+        access: &CustomerAccess,
+    ) -> Client {
         let agent = Uuid::new_v4();
         sqlx::query(
-            "INSERT INTO agents (id, email, name, password_hash, role_id) VALUES ($1, $2, $3, $4, $5)",
+            "INSERT INTO agents (id, email, name, password_hash, role_id, all_customers)
+             VALUES ($1, $2, $3, $4, $5, $6)",
         )
         .bind(agent)
         .bind(email)
         .bind(email.split('@').next().unwrap())
         .bind(crate::auth::hash_password("pw").unwrap())
         .bind(role)
+        .bind(access.is_all())
         .execute(db)
         .await
         .unwrap();
+        if let CustomerAccess::Only(customers) = access {
+            sqlx::query(
+                "INSERT INTO agent_customers (agent_id, customer_id) SELECT $1, unnest($2::uuid[])",
+            )
+            .bind(agent)
+            .bind(customers)
+            .execute(db)
+            .await
+            .unwrap();
+        }
         let token = crate::auth::sign_in(db, email, "pw")
             .await
             .unwrap()

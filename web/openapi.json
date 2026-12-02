@@ -1366,6 +1366,77 @@
         }
       }
     },
+    "/api/admin/agents/{id}/customer-access": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Gives the agent access to all customers or to a list of them, from their next request; a list\nis refused for an Administrator, who always has access to all customers, and for oneself.",
+        "operationId": "set_customer_access",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The agent",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomerAccessChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such agent, or a customer of the list does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/agents/{id}/deactivate": {
       "post": {
         "tags": [
@@ -5099,7 +5170,7 @@
         "tags": [
           "session"
         ],
-        "summary": "The signed-in agent, with what their role allows.",
+        "summary": "The signed-in agent, with what their role allows and their customer access.",
         "operationId": "current_session",
         "responses": {
           "200": {
@@ -7234,12 +7305,17 @@
           "has_local_password",
           "role_name",
           "administrator",
-          "permissions"
+          "permissions",
+          "customer_access"
         ],
         "properties": {
           "administrator": {
             "type": "boolean",
             "description": "Whether the agent's role is the Administrator role."
+          },
+          "customer_access": {
+            "$ref": "#/components/schemas/CustomerAccessView",
+            "description": "The customers the agent may see and act on: all customers, or a list of them."
           },
           "email": {
             "type": "string"
@@ -7278,12 +7354,17 @@
           "role_name",
           "administrator",
           "has_local_password",
-          "has_linked_identity"
+          "has_linked_identity",
+          "customer_access"
         ],
         "properties": {
           "administrator": {
             "type": "boolean",
             "description": "Whether the agent's role is the Administrator role."
+          },
+          "customer_access": {
+            "$ref": "#/components/schemas/CustomerAccessView",
+            "description": "The customers the agent may see and act on."
           },
           "deactivated_at": {
             "type": [
@@ -7964,6 +8045,91 @@
             "format": "uuid"
           }
         }
+      },
+      "CustomerAccessChange": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Every customer, those added later included.",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "all"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Only these customers; none when empty.",
+            "required": [
+              "customer_ids",
+              "kind"
+            ],
+            "properties": {
+              "customer_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "list"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "A customer access to give an agent."
+      },
+      "CustomerAccessView": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Every customer, those added later included.",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "all"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Only these customers, by name; none when empty.",
+            "required": [
+              "customers",
+              "kind"
+            ],
+            "properties": {
+              "customers": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CustomerRef"
+                }
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "list"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "A customer access as the API shows it: all customers, or the list with the customers' names."
       },
       "CustomerChange": {
         "type": "object",

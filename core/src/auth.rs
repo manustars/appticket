@@ -11,6 +11,7 @@ use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::customer_access::CustomerAccess;
 use crate::roles::Grant;
 
 /// Name of the cookie that carries an agent's session token.
@@ -108,12 +109,13 @@ pub async fn sign_out(db: &PgPool, token: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The agent a session token belongs to, with what their role allows now, if the session is
-/// still valid and the agent not deactivated.
+/// The agent a session token belongs to, with what their role allows and their customer access
+/// now, if the session is still valid and the agent not deactivated.
 pub async fn agent_for(db: &PgPool, token: &str) -> anyhow::Result<Option<SignedIn>> {
     let row: Option<SessionRow> = sqlx::query_as(
         "SELECT a.id, a.email, a.name, a.password_hash IS NOT NULL, r.name, r.is_administrator,
-                r.permissions
+                r.permissions, a.all_customers,
+                array(SELECT ac.customer_id FROM agent_customers ac WHERE ac.agent_id = a.id)
          FROM agent_sessions s JOIN agents a ON a.id = s.agent_id JOIN roles r ON r.id = a.role_id
          WHERE s.token_hash = $1 AND s.expires_at > now() AND a.deactivated_at IS NULL",
     )
@@ -121,19 +123,40 @@ pub async fn agent_for(db: &PgPool, token: &str) -> anyhow::Result<Option<Signed
     .fetch_optional(db)
     .await?;
     Ok(row.map(
-        |(id, email, name, has_local_password, role_name, administrator, permissions)| SignedIn {
+        |(
+            id,
+            email,
+            name,
+            has_local_password,
+            role_name,
+            administrator,
+            permissions,
+            all_customers,
+            customers,
+        )| SignedIn {
             id,
             email,
             name,
             has_local_password,
             role_name,
             grant: Grant::from_stored(administrator, &permissions),
+            customer_access: CustomerAccess::from_stored(all_customers, customers),
             token: token.to_owned(),
         },
     ))
 }
 
-type SessionRow = (Uuid, String, String, bool, String, bool, Vec<String>);
+type SessionRow = (
+    Uuid,
+    String,
+    String,
+    bool,
+    String,
+    bool,
+    Vec<String>,
+    bool,
+    Vec<Uuid>,
+);
 
 #[derive(Debug, Clone)]
 pub struct SignedIn {
@@ -145,6 +168,8 @@ pub struct SignedIn {
     pub role_name: String,
     /// What the agent's role allows, read with the session on every request.
     pub grant: Grant,
+    /// The customers the agent may see and act on, read with the session on every request.
+    pub customer_access: CustomerAccess,
     /// The session's token, so that changing one's password can keep this session.
     pub token: String,
 }

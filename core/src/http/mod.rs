@@ -468,6 +468,8 @@ struct Agent {
     administrator: bool,
     /// Everything the agent's role allows beyond reading; every permission for an Administrator.
     permissions: Vec<crate::roles::Permission>,
+    /// The customers the agent may see and act on: all customers, or a list of them.
+    customer_access: crate::customer_access::CustomerAccessView,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -476,19 +478,23 @@ struct SignInRequest {
     password: String,
 }
 
-/// The signed-in agent, with what their role allows.
+/// The signed-in agent, with what their role allows and their customer access.
 #[utoipa::path(get, path = "/api/session", tag = "session",
     responses((status = OK, body = Agent), (status = UNAUTHORIZED, body = Problem)))]
-async fn current_session(agent: SignedIn) -> Json<Agent> {
-    Json(Agent {
+async fn current_session(
+    State(state): State<AppState>,
+    agent: SignedIn,
+) -> Result<Json<Agent>, ApiError> {
+    Ok(Json(Agent {
         id: agent.id,
         permissions: agent.grant.effective(),
         administrator: agent.grant.administrator,
+        customer_access: crate::customer_access::view(&state.db, &agent.customer_access).await?,
         email: agent.email,
         name: agent.name,
         has_local_password: agent.has_local_password,
         role_name: agent.role_name,
-    })
+    }))
 }
 
 /// How agents can sign in, for the sign-in page.

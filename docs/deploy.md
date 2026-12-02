@@ -145,6 +145,13 @@ in has it, `hd agent set-role <e-mail> Administrator` gives it back; the command
 limited by roles. Upgrading from a version without roles makes every existing agent an
 Administrator.
 
+Every agent also has a customer access
+([ADR 0012](adr/0012-customer-access-is-on-the-agent-apart-from-the-role.md)): all customers, or
+a list of them, set in the UI under Administration, Agents by an agent who manages agents and has
+access to all customers. Agents there before the upgrade that brought it, and new agents, have
+access to all customers. The Administrator always has it: giving an agent the Administrator role,
+in the UI or with `hd agent set-role`, gives them access to all customers too.
+
 ### Signing in through an identity provider
 
 Agents can sign in through the organization's OpenID Connect identity provider (such as
