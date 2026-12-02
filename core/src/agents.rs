@@ -1,5 +1,5 @@
-//! Managing agents: adding them, their roles, passwords, how they sign in and deactivation (ADR
-//! 0007).
+//! Managing agents: adding them, their roles, customer access, passwords, how they sign in and
+//! deactivation (ADR 0007, ADR 0012).
 
 use serde::Serialize;
 use sqlx::{PgPool, Postgres, Transaction};
@@ -8,6 +8,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::auth;
+use crate::customer_access::{CustomerAccessChange, CustomerAccessView};
 use crate::error::{Error, Result, rule};
 use crate::roles::{self, Grant, Permission};
 
@@ -35,6 +36,9 @@ pub struct AgentAccount {
     /// empty if they never did.
     #[serde(with = "time::serde::rfc3339::option")]
     pub last_signed_in_at: Option<OffsetDateTime>,
+    /// The customers the agent may see and act on.
+    #[sqlx(json)]
+    pub customer_access: CustomerAccessView,
 }
 
 /// Every agent: active ones first, then by name.
@@ -45,7 +49,16 @@ pub async fn list(db: &PgPool) -> Result<Vec<AgentAccount>> {
                 a.password_hash IS NOT NULL AS has_local_password,
                 EXISTS (SELECT 1 FROM agent_identities i WHERE i.agent_id = a.id)
                     AS has_linked_identity,
-                a.last_signed_in_at
+                a.last_signed_in_at,
+                CASE WHEN a.all_customers THEN jsonb_build_object('kind', 'all')
+                ELSE jsonb_build_object('kind', 'list', 'customers', coalesce(
+                    (SELECT jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name,
+                                                         'is_help_desk', c.is_help_desk)
+                                      ORDER BY lower(c.name), c.id)
+                     FROM agent_customers ac JOIN customers c ON c.id = ac.customer_id
+                     WHERE ac.agent_id = a.id),
+                    '[]'::jsonb))
+                END AS customer_access
          FROM agents a JOIN roles r ON r.id = a.role_id
          ORDER BY a.deactivated_at IS NOT NULL, lower(a.name)",
     )
@@ -246,13 +259,14 @@ pub async fn edit(db: &PgPool, by: &Grant, agent: Uuid, email: &str, name: &str)
 }
 
 /// Locks the Administrator role, so that two changes cannot each think the other leaves an
-/// Administrator in place, and checks that `by` holds everything the agent's role allows.
+/// Administrator in place, and checks that `by` holds everything the agent's role allows, which it
+/// returns.
 async fn lock_for_change(
     tx: &mut Transaction<'_, Postgres>,
     by: &Grant,
     agent: Uuid,
     what: &str,
-) -> Result<()> {
+) -> Result<Grant> {
     sqlx::query("SELECT 1 FROM roles WHERE is_administrator FOR UPDATE")
         .execute(&mut **tx)
         .await?;
@@ -263,7 +277,8 @@ async fn lock_for_change(
             .await?;
     let role = role.ok_or(Error::NotFound("agent"))?;
     let (grant, _) = roles::grant_of(tx, role).await?;
-    by.require_covers(&grant, what)
+    by.require_covers(&grant, what)?;
+    Ok(grant)
 }
 
 /// Refuses a change that leaves no active agent with the Administrator role.
@@ -280,19 +295,94 @@ async fn an_administrator_remains(tx: &mut Transaction<'_, Postgres>) -> Result<
     Ok(())
 }
 
-/// Gives the agent another role.
+/// Gives the agent another role. The Administrator role comes with access to all customers.
 pub async fn set_role(db: &PgPool, by: &Grant, agent: Uuid, role: Uuid) -> Result<()> {
     by.require(Permission::ManageAgents)?;
     let mut tx = db.begin().await?;
     lock_for_change(&mut tx, by, agent, "change the role of this agent").await?;
     let (grant, _) = roles::grant_of(&mut tx, role).await?;
     by.require_covers(&grant, "give this role")?;
-    sqlx::query("UPDATE agents SET role_id = $2 WHERE id = $1")
-        .bind(agent)
-        .bind(role)
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query(
+        "UPDATE agents SET role_id = $2, all_customers = all_customers OR $3 WHERE id = $1",
+    )
+    .bind(agent)
+    .bind(role)
+    .bind(grant.administrator)
+    .execute(&mut *tx)
+    .await?;
     an_administrator_remains(&mut tx).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Gives another agent access to all customers or to a list of them, which applies from their next
+/// request. The Administrator always has access to all customers, so a list is refused for them.
+/// The caller checks that `by` has access to all customers.
+pub async fn set_customer_access(
+    db: &PgPool,
+    by: &Grant,
+    actor: Uuid,
+    agent: Uuid,
+    access: &CustomerAccessChange,
+) -> Result<()> {
+    by.require(Permission::ManageAgents)?;
+    if actor == agent {
+        return rule(
+            "you cannot change your own customer access: another agent who manages agents can",
+        );
+    }
+    let mut tx = db.begin().await?;
+    let role = lock_for_change(
+        &mut tx,
+        by,
+        agent,
+        "change the customer access of this agent",
+    )
+    .await?;
+    match access {
+        CustomerAccessChange::All => {
+            // The database clears the list (migration 0040).
+            sqlx::query("UPDATE agents SET all_customers = true WHERE id = $1")
+                .bind(agent)
+                .execute(&mut *tx)
+                .await?;
+        }
+        CustomerAccessChange::List { customer_ids } => {
+            if role.administrator {
+                return rule(
+                    "an Administrator always has access to all customers: give them another role \
+                     first",
+                );
+            }
+            let mut wanted = customer_ids.clone();
+            wanted.sort_unstable();
+            wanted.dedup();
+            // Offboarded customers count: an agent may keep access to their history.
+            let known: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM customers WHERE id = ANY($1)")
+                    .bind(&wanted)
+                    .fetch_one(&mut *tx)
+                    .await?;
+            if usize::try_from(known).ok() != Some(wanted.len()) {
+                return Err(Error::NotFound("customer"));
+            }
+            sqlx::query("UPDATE agents SET all_customers = false WHERE id = $1")
+                .bind(agent)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("DELETE FROM agent_customers WHERE agent_id = $1")
+                .bind(agent)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query(
+                "INSERT INTO agent_customers (agent_id, customer_id) SELECT $1, unnest($2::uuid[])",
+            )
+            .bind(agent)
+            .bind(&wanted)
+            .execute(&mut *tx)
+            .await?;
+        }
+    }
     tx.commit().await?;
     Ok(())
 }
