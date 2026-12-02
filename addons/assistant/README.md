@@ -74,10 +74,12 @@ An install reaches it at another URL, and runs `hd` in the core's container: reg
 [Installing with Compose](../../docs/compose.md#the-assistant) gives it with Compose
 (`http://assistant:8090`).
 
-A registration is for good: the core prints the token and event secret once, and no command shows
-them again, so store them right away; the name, the URL, the events and the scopes cannot be
-changed, and a second `hd addon add assistant` is refused (`there is already an add-on called
-assistant`). [Registering](../../sdk/README.md#registering) says how a mistake is put right.
+The core prints the token and event secret once, and no command shows them again, so store them
+right away; the name, the events and the scopes cannot be changed, and a second
+`hd addon add assistant` is refused (`there is already an add-on called assistant`).
+`hd addon set-url assistant <url>` changes the URL and `hd addon new-token assistant` issues a new
+token and event secret, as [Registering](../../sdk/README.md#registering) says: until the
+Assistant has them, the core refuses its calls and it refuses the core's events.
 
 Put the token and event secret in `HD_ASSISTANT_TOKEN` and
 `HD_ASSISTANT_EVENT_SECRET`, or in files named by `HD_ASSISTANT_TOKEN_FILE` and

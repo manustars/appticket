@@ -62,10 +62,10 @@ To add the Assistant, register it first:
     --scope directory:read --scope tickets:read --scope proposals:write
 
 then put the printed token and event secret in a Secret and enable assistant.* in the values.
-The token and event secret are printed once: store them right away. The registration is for
-good: its name, URL, events and scopes cannot be changed, and running the command again is
-refused ("there is already an add-on called assistant"); sdk/README.md, "Registering", says
-how a mistake is put right.
+The token and event secret are printed once: store them right away. Its name, events and
+scopes cannot be changed, and running the command again is refused ("there is already an
+add-on called assistant"); hd addon set-url changes its URL and hd addon new-token issues a new
+token and event secret, as sdk/README.md, "Registering", says.
 {{- end }}
 {{- if .Values.zabbix.enabled }}
 {{- if .Values.zabbix.webhook.enabled }}
@@ -88,10 +88,10 @@ To add the Zabbix add-on, register it first:
 
 then put the printed token and event secret, the Zabbix user's API token and a webhook secret in
 a Secret, write its configuration in zabbix.config and enable zabbix.* in the values.
-The token and event secret are printed once: store them right away. The registration is for
-good: its name, URL, event and scopes cannot be changed, and running the command again is
-refused ("there is already an add-on called zabbix"); sdk/README.md, "Registering", says how
-a mistake is put right.
+The token and event secret are printed once: store them right away. Its name, event and scopes
+cannot be changed, and running the command again is refused ("there is already an add-on
+called zabbix"); hd addon set-url changes its URL and hd addon new-token issues a new token and
+event secret, as sdk/README.md, "Registering", says.
 {{- end }}
 {{- if .Values.meshcentral.enabled }}
 
@@ -107,10 +107,10 @@ To add the MeshCentral add-on, register it first:
 then put the printed token and event secret and the login token of the add-on's MeshCentral
 account in a Secret, write its configuration in meshcentral.config and enable meshcentral.* in
 the values (addons/meshcentral/README.md).
-The token and event secret are printed once: store them right away. The registration is for
-good: its name, URL and scopes cannot be changed, and running the command again is refused
-("there is already an add-on called meshcentral"); sdk/README.md, "Registering", says how a
-mistake is put right.
+The token and event secret are printed once: store them right away. Its name and scopes cannot
+be changed, and running the command again is refused ("there is already an add-on called
+meshcentral"); hd addon set-url changes its URL and hd addon new-token issues a new token and
+event secret, as sdk/README.md, "Registering", says.
 {{- end }}
 {{- if .Values.greenmail.enabled }}
 

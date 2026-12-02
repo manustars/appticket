@@ -223,11 +223,12 @@ reaches it at another URL, and runs `hd` in the core's container: register it as
 [Installing with Compose](../../docs/compose.md#the-zabbix-add-on) gives it with Compose
 (`http://zabbix:8091`).
 
-A registration is for good: the core prints the token and event secret once, and no command shows
-them again, so store them right away; the name, the URL, the event and the scopes cannot be changed,
-and a second `hd addon add zabbix` is refused (`there is already an add-on called zabbix`).
-[Registering](../../sdk/README.md#registering) says how a mistake is put right, and below what it
-costs this add-on.
+The core prints the token and event secret once, and no command shows them again, so store them
+right away; the name, the event and the scopes cannot be changed, and a second
+`hd addon add zabbix` is refused (`there is already an add-on called zabbix`).
+`hd addon set-url zabbix <url>` changes the URL and `hd addon new-token zabbix` issues a new token
+and event secret, as [Registering](../../sdk/README.md#registering) says; below is what
+registering the add-on again under another name costs it.
 
 The scopes are those of the calls the add-on makes ([`sdk/README.md`](../../sdk/README.md)):
 `directory:read` reads the customers, their external references and their assets and services;
@@ -253,13 +254,15 @@ the core signs its reads and its events, in `HD_ZABBIX_EVENT_SECRET` or a file n
 
 Upgrading from a version without live details, the add-on stops at startup until
 `HD_ZABBIX_EVENT_SECRET` is set (`check` does not need it): use the event secret `hd addon add`
-printed with the token. The core has no command that shows it again or issues a new one (`hd addon` has only `add`, `list`,
-`enable` and `disable`), and a second `hd addon add zabbix` is refused while the add-on exists.
-When it was not kept, the only way out today is to register the add-on under another name, which
-gets a new token and event secret but none of the old add-on's assets: the old one keeps them as
-their source, and each host the new one sends matches its old asset by name or serial number, so
-agents get a link proposal per host to accept. Disable the old add-on afterwards
-(`hd addon disable zabbix`).
+printed with the token or, when it was not kept, issue the add-on a new token and event secret
+with `hd addon new-token zabbix`, in the order
+[Changing the URL or the secrets](../../sdk/README.md#changing-the-url-or-the-secrets) gives: the
+add-on keeps its name and its assets.
+
+Registering the add-on again under another name, the way to give it an event or scopes it lacks,
+gives the new one none of the old add-on's assets: the old one keeps them as their source, and
+each host the new one sends matches its old asset by name or serial number, so agents get a link
+proposal per host to accept. Disable the old add-on afterwards (`hd addon disable zabbix`).
 
 ## Its user in Zabbix
 

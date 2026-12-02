@@ -407,11 +407,11 @@ after the install (with `assistant.enabled=false`), in this order. With Compose,
    ```
 
    The URL is the add-on's Service, `hd-assistant` for the release `hd`; the chart's notes print
-   the command with another release's names. The registration is for good: the command prints a
-   token and an event secret once, and no command shows them again; the name, the URL, the events
-   and the scopes cannot be changed, and running the command again is refused (`there is already
-   an add-on called assistant`). [Registering](../sdk/README.md#registering) says how a mistake is
-   put right.
+   the command with another release's names. The command prints a token and an event secret once,
+   and no command shows them again; the name, the events and the scopes cannot be changed, and
+   running the command again is refused (`there is already an add-on called assistant`).
+   `hd addon set-url` changes the URL and `hd addon new-token` issues a new token and event
+   secret; [Registering](../sdk/README.md#registering) says how, and how the rest is put right.
 
 2. Put the token and event secret in a Secret right away, with the model service's key when it
    needs one:
@@ -457,11 +457,11 @@ how Zabbix is set up to send it the alerts. As for the Assistant, it comes after
    ```
 
    The URL is the add-on's Service, `hd-zabbix` for the release `hd`; the chart's notes print the
-   command with another release's names. The registration is for good: the command prints a token
-   and an event secret once, and no command shows them again; the name, the URL, the events and
-   the scopes cannot be changed, and running the command again is refused (`there is already an
-   add-on called zabbix`). [Registering](../sdk/README.md#registering) says how a mistake is put
-   right.
+   command with another release's names. The command prints a token and an event secret once, and
+   no command shows them again; the name, the events and the scopes cannot be changed, and running
+   the command again is refused (`there is already an add-on called zabbix`). `hd addon set-url`
+   changes the URL and `hd addon new-token` issues a new token and event secret;
+   [Registering](../sdk/README.md#registering) says how, and how the rest is put right.
 
 2. Put the token and event secret in a Secret right away, with the API token of the add-on's
    user in Zabbix and a webhook secret of your own, of 16 characters or more, which Zabbix's
@@ -538,11 +538,11 @@ login key. As for the other add-ons, it comes after the install (with
    ```
 
    The URL is the add-on's Service, `hd-meshcentral` for the release `hd`; the chart's notes
-   print the command with another release's names. The registration is for good: the command
-   prints a token and an event secret once, and no command shows them again; the name, the URL
-   and the scopes cannot be changed, and running the command again is refused (`there is already
-   an add-on called meshcentral`). [Registering](../sdk/README.md#registering) says how a mistake
-   is put right.
+   print the command with another release's names. The command prints a token and an event secret
+   once, and no command shows them again; the name and the scopes cannot be changed, and running
+   the command again is refused (`there is already an add-on called meshcentral`).
+   `hd addon set-url` changes the URL and `hd addon new-token` issues a new token and event
+   secret; [Registering](../sdk/README.md#registering) says how, and how the rest is put right.
 
 2. Put the token and event secret in a Secret right away, with the user and password of the
    login token of the add-on's MeshCentral account:
