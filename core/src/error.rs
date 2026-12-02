@@ -8,7 +8,8 @@ pub enum Error {
     NotFound(&'static str),
     /// The operation would break a rule of docs/domain-rules.md; the text says which.
     Rule(String),
-    /// The agent's role does not allow it; the text says what.
+    /// The agent's role does not allow it, or it needs access to all customers, which the agent
+    /// does not have; the text says what.
     Forbidden(String),
     Internal(anyhow::Error),
 }

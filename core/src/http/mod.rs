@@ -292,7 +292,8 @@ pub enum ApiError {
     NotFound(&'static str),
     /// The request is well formed but breaks a rule; the text says which.
     Conflict(String),
-    /// The agent's role does not allow the request; the text says what.
+    /// The agent's role does not allow the request, or it needs access to all customers, which the
+    /// agent does not have; the text says what.
     Forbidden(String),
     /// Too many failed sign-ins: attempts are refused for `retry_after`.
     TooManySignIns {

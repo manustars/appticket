@@ -33,12 +33,16 @@ const adminTabPermission = {
   mail: 'mail.view',
 } as const satisfies Record<AdminTab, Permission>
 
-/** The administration screens of what belongs to the whole installation: they need access to all customers too. */
-const installationWide: readonly AdminTab[] = ['agents', 'roles']
+/**
+ * The administration screens that need access to all customers too, as the core requires it so far:
+ * the other screens of what belongs to the whole installation join this list as the core starts
+ * requiring it for them (ADR 0012).
+ */
+const needAllCustomers: readonly AdminTab[] = ['agents', 'roles']
 
 /** The administration screens the agent may see, in the order of their tabs. */
 export const allowedAdminTabs = ({ can, allCustomers }: Pick<Session, 'can' | 'allCustomers'>): AdminTab[] =>
-  adminTabs.filter((tab) => can(adminTabPermission[tab]) && (allCustomers || !installationWide.includes(tab)))
+  adminTabs.filter((tab) => can(adminTabPermission[tab]) && (allCustomers || !needAllCustomers.includes(tab)))
 
 /** Whether one role's permissions are all among another's: what the agent can hand out. */
 export const covers = (held: readonly Permission[], wanted: readonly Permission[]) =>
