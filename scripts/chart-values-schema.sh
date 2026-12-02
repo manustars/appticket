@@ -14,8 +14,9 @@
 # Usage:
 #   bash scripts/chart-values-schema.sh
 #
-# Needs `helm` only: nothing is installed and no cluster is contacted. It prints one line per
-# case and exits with 1 when any case fails.
+# Needs `helm` only: nothing is installed and no cluster is contacted, but by Helm 3, which asks
+# one for its version before the dry run of `helm install`. It prints one line per case and exits
+# with 1 when any case fails.
 #
 # Environment: CHART (the chart's directory, deploy/chart).
 set -euo pipefail
