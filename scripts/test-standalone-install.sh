@@ -258,22 +258,55 @@ emptying() {
   sed -n '/"BEGIN;"/,/"\\endif"/p' | sed 's/^ *//'
 }
 
+# The lines of a restore on standard input that restore the dump and commit only once pg_restore
+# has read all of it, without their indentation.
+committing() {
+  sed -n '/pg_restore --no-owner/,/grep -Fx/p' | sed 's/^ *//'
+}
 # ---------------------------------------------------------------------------------------------
-step "0. The guide's restores empty the database with one script, in every database mode"
+step "0. The guide's restores run one script, and the help desk keeps what that script empties"
 # The Job of Restoring a dump, which the CloudNativePG section reuses, that of To a database of
-# your own, and the restore from elsewhere, which reads the dump on standard input.
+# your own, and the restore from elsewhere, which differs from them only in reading the dump on
+# standard input.
 guide_block "#### Restoring a dump" yaml | job_script > "$work/restore-job.txt"
 guide_block "### To a database of your own" yaml | job_script > "$work/external-job.txt"
 grep -Fx '"  DROP OWNED BY CURRENT_USER;" \' "$work/restore-job.txt" > /dev/null \
   || fail "the restore Job of the guide drops nothing the core's user owns: $(cat "$work/restore-job.txt")"
 diff "$work/restore-job.txt" "$work/external-job.txt" > "$work/diff.txt" \
   || fail "the restore Jobs of Restoring a dump and To a database of your own differ: $(cat "$work/diff.txt")"
+guide_block "#### Restoring a dump from elsewhere" sh > "$work/elsewhere.txt"
 emptying < "$work/restore-job.txt" > "$work/restore-emptying.txt"
-guide_block "#### Restoring a dump from elsewhere" sh | emptying > "$work/elsewhere-emptying.txt"
+emptying < "$work/elsewhere.txt" > "$work/elsewhere-emptying.txt"
 [ -s "$work/restore-emptying.txt" ] || fail "the restore Job of the guide empties no database"
 diff "$work/restore-emptying.txt" "$work/elsewhere-emptying.txt" > "$work/diff.txt" \
   || fail "the restore from elsewhere empties the database otherwise than the Job: $(cat "$work/diff.txt")"
-ok "the restore Jobs run the same script, and the restore from elsewhere empties the database as they do"
+# The Job's lines that restore and commit, with the dump read from standard input and named
+# nowhere, as the restore from elsewhere has them.
+committing < "$work/restore-job.txt" | sed -e 's| "/dumps/\$DUMP" \\$| \\|' \
+  -e 's|"\\echo restored \$DUMP"$|"\\echo restored"|' -e 's|grep -Fx "restored \$DUMP"$|grep -Fx restored|' \
+  > "$work/restore-committing.txt"
+committing < "$work/elsewhere.txt" | sed "s|' < hd-20261125T023000Z\.dump\$||" \
+  > "$work/elsewhere-committing.txt"
+grep -F '"COMMIT;"' "$work/restore-committing.txt" > /dev/null \
+  || fail "the restore Job of the guide commits nothing: $(cat "$work/restore-job.txt")"
+diff "$work/restore-committing.txt" "$work/elsewhere-committing.txt" > "$work/diff.txt" \
+  || fail "the restore from elsewhere restores and commits otherwise than the Job: $(cat "$work/diff.txt")"
+ok "the restore Jobs run the same script, and the restore from elsewhere runs it on standard input"
+# What that script relies on (docs/kubernetes.md, after Restoring a dump): the help desk keeps all
+# it has in the schema public, the only one the first superuser's branch empties, with no
+# extension, and no large object, whose restore pg_restore commits in a transaction of its own,
+# past the commit of the dump's end.
+grep -niE 'create[[:space:]]+(schema|extension)' "$root"/core/migrations/*.sql > "$work/schemas.txt" \
+  || true
+[ ! -s "$work/schemas.txt" ] || fail "the core's migrations create a schema or an extension, which" \
+  "the restore of docs/kubernetes.md does not empty in the chart's own PostgreSQL: change the" \
+  "restore, in every copy, and its test: $(cat "$work/schemas.txt")"
+grep -rniE '\blo_(creat|create|import|from_bytea|open|put)\b|\boid\b' "$root/core/migrations" \
+  "$root/core/src" > "$work/large-objects.txt" || true
+[ ! -s "$work/large-objects.txt" ] || fail "the core keeps large objects, which pg_restore restores" \
+  "in a transaction of their own: change the restore of docs/kubernetes.md, in every copy, so that" \
+  "a failed restore still changes nothing: $(cat "$work/large-objects.txt")"
+ok "the core's migrations create no schema and no extension, and the core keeps no large object"
 
 # ---------------------------------------------------------------------------------------------
 step "Tools"
@@ -554,8 +587,12 @@ echo "    the password's fingerprint: $password_before; the volume claim: $claim
 
 # ---------------------------------------------------------------------------------------------
 step "2. Upgrade the release to a later version of the chart"
-# The dump that docs/kubernetes.md, "Upgrades", takes before upgrading: the way back of 2a.
-guide_commands "$(guide_block "## Upgrades" sh 2)" > "$work/dump.txt" 2>&1 \
+# The dump that docs/kubernetes.md, "Upgrades", takes before upgrading: the way back of 2a. It is
+# the section's second block of commands, after the upgrade itself; the job it creates says so.
+guide_block "## Upgrades" sh 2 > "$work/before-upgrade.sh"
+grep -F 'create job --from=cronjob/hd-dumps hd-dump-before-upgrade' "$work/before-upgrade.sh" \
+  > /dev/null || fail "the second block of Upgrades is not the dump before upgrading: $(cat "$work/before-upgrade.sh")"
+guide_commands "$(cat "$work/before-upgrade.sh")" > "$work/dump.txt" 2>&1 \
   || fail "the guide's dump before the upgrade failed: $(cat "$work/dump.txt")"
 before_upgrade=$(sed -n 's/^dumped \(hd-[^;]*\.dump\); kept:$/\1/p' "$work/dump.txt")
 [ -n "$before_upgrade" ] || fail "the guide's dump before the upgrade named no dump: $(cat "$work/dump.txt")"
