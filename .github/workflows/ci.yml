@@ -302,7 +302,7 @@ jobs:
 
   # The values schema with Helm 3, which users may still run: the deploy job's Helm is the latest,
   # 4 or later. A schema Helm 3 cannot read would fail every install there; the database modes'
-  # check also expects the schema's refusal of a mode in the words of Helm 3.18 and later.
+  # check also expects Helm 3 to word the schema's refusal of a mode as Helm 4 does.
   chart-helm3:
     runs-on: ubuntu-latest
     steps:
