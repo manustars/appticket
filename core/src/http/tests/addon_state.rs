@@ -1,5 +1,6 @@
 //! An add-on's state, where those who manage add-ons see them: the names of its system no external
-//! reference covers, and the conflicts the add-on reports with its token.
+//! reference covers, and the conflicts the add-on reports with its token; and its URL, which they
+//! change there.
 
 use axum::http::StatusCode;
 use serde_json::{Value, json};
@@ -183,6 +184,63 @@ async fn reading_an_addon_s_state_needs_managing_addons(db: PgPool) {
 
     let (status, json) = agent.call("GET", "/api/admin/addons", None).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{json}");
+}
+
+/// Those who manage add-ons change the URL the core reaches an add-on at; a URL the core cannot
+/// call and an unknown add-on are refused, and so is an agent whose role does not manage
+/// add-ons.
+#[sqlx::test]
+async fn those_who_manage_addons_change_an_addon_s_url(db: PgPool) {
+    let managers = role_with(&db, "Add-ons", &[Permission::ManageAddons]).await;
+    let api = Client::with_role(&db, "ada@northgate.test", managers).await;
+    addon(&db, &api, "watchtower", &[]).await;
+    let set = |url: &str| Some(json!({ "url": url }));
+
+    let (status, json) = api
+        .call(
+            "PUT",
+            "/api/admin/addons/watchtower/url",
+            set("http://192.0.2.20:8091/"),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    assert_eq!(
+        state(&api, "watchtower").await["url"],
+        "http://192.0.2.20:8091"
+    );
+
+    let (status, json) = api
+        .call(
+            "PUT",
+            "/api/admin/addons/watchtower/url",
+            set("ftp://192.0.2.20"),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{json}");
+    assert_eq!(json["error"], "An add-on's URL must use http or https.");
+    let (status, json) = api
+        .call(
+            "PUT",
+            "/api/admin/addons/nobody/url",
+            set("http://192.0.2.20:8091"),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{json}");
+
+    let customers_only = role_with(&db, "Customers", &[Permission::ManageCustomers]).await;
+    let agent = Client::with_role(&db, "carl@northgate.test", customers_only).await;
+    let (status, json) = agent
+        .call(
+            "PUT",
+            "/api/admin/addons/watchtower/url",
+            set("http://198.51.100.7:8091"),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{json}");
+    assert_eq!(
+        state(&api, "watchtower").await["url"],
+        "http://192.0.2.20:8091"
+    );
 }
 
 /// The largest list fits in one call, each sentence in as many languages as a conflict is

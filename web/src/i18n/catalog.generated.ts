@@ -603,6 +603,9 @@ export interface Messages {
   "addons.on": { plural: false; placeholders: never; tags: never }
   "addons.off": { plural: false; placeholders: never; tags: never }
   "addons.lastError": { plural: false; placeholders: "error"; tags: never }
+  "addons.changeUrl": { plural: false; placeholders: never; tags: never }
+  "addons.urlNamed": { plural: false; placeholders: "name"; tags: never }
+  "addons.urlHint": { plural: false; placeholders: never; tags: never }
   "addons.uncovered": { plural: true; placeholders: "count" | "system" | "time"; tags: never }
   "addons.uncoveredHint": { plural: false; placeholders: never; tags: never }
   "addons.allCovered": { plural: false; placeholders: "system" | "time"; tags: never }

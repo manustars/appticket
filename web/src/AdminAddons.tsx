@@ -1,8 +1,11 @@
-// The add-ons the help desk has registered: switching them on and off, and how delivering events
-// to them goes. Registering one stays on the server's command line, where its secrets are made.
-import { useId, type ReactNode } from 'react'
+// The add-ons the help desk has registered: switching them on and off, changing the URL the core
+// reaches them at, and how delivering events to them goes. Registering one, and issuing it a new
+// token, stay on the server's command line, where its secrets are made.
+import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { addonName, inLanguage } from './addon'
-import { listAddons, setAddonEnabled, type AddonState, type ConflictList, type NameListState } from './api/client'
+import {
+  listAddons, setAddonEnabled, setAddonUrl, type AddonState, type ConflictList, type NameListState,
+} from './api/client'
 import { useI18n } from './i18n/context'
 import { Problem } from './Problem'
 import { useAction, useLoad } from './useAction'
@@ -13,10 +16,22 @@ export function AdminAddons({ onSignedOut }: { onSignedOut: () => void }) {
   const { t, rich } = useI18n()
   const addons = useLoad(loadAddons, onSignedOut)
   const action = useAction(onSignedOut)
+  // The add-on whose URL is being changed, with what is typed for it.
+  const [editing, setEditing] = useState<{ name: string; url: string } | null>(null)
   const id = useId()
 
   function toggle(a: AddonState) {
     void action.run(() => setAddonEnabled(a.name, !a.enabled)).then(() => addons.reload())
+  }
+
+  function saveUrl(event: FormEvent) {
+    event.preventDefault()
+    if (!editing || !editing.url.trim()) return
+    void action.run(() => setAddonUrl(editing.name, editing.url.trim())).then(async (ok) => {
+      if (!ok) return
+      setEditing(null)
+      await addons.reload()
+    })
   }
 
   const list = (items: string[]) => (items.length ? items.join(', ') : <span className="muted">—</span>)
@@ -42,7 +57,12 @@ export function AdminAddons({ onSignedOut }: { onSignedOut: () => void }) {
             </thead>
             <tbody>
               {addons.data.map((a) => (
-                <AddonRows key={a.name} addon={a} busy={action.busy} list={list} onToggle={() => toggle(a)} />
+                <AddonRows key={a.name} addon={a} busy={action.busy} list={list} onToggle={() => toggle(a)}
+                  url={editing?.name === a.name ? editing.url : null}
+                  onEdit={() => setEditing({ name: a.name, url: a.url })}
+                  onUrlChange={(url) => setEditing({ name: a.name, url })}
+                  onSave={saveUrl}
+                  onCancel={() => { setEditing(null); action.clear() }} />
               ))}
             </tbody>
           </table>
@@ -54,12 +74,21 @@ export function AdminAddons({ onSignedOut }: { onSignedOut: () => void }) {
   )
 }
 
-/** An add-on's row, and below it why its latest delivery failed, if one did. */
-function AddonRows({ addon: a, busy, list, onToggle }: {
+/**
+ * An add-on's row, with its URL or, while it is being changed, the form that changes it, and below
+ * it why its latest delivery failed, if one did.
+ */
+function AddonRows({ addon: a, busy, list, onToggle, url, onEdit, onUrlChange, onSave, onCancel }: {
   addon: AddonState
   busy: boolean
   list: (items: string[]) => ReactNode
   onToggle: () => void
+  /** What is typed for the add-on's URL while it is being changed, else null. */
+  url: string | null
+  onEdit: () => void
+  onUrlChange: (url: string) => void
+  onSave: (event: FormEvent) => void
+  onCancel: () => void
 }) {
   const { t, formatNumber } = useI18n()
   return (
@@ -67,7 +96,22 @@ function AddonRows({ addon: a, busy, list, onToggle }: {
       <tr className={a.enabled ? '' : 'retired'}>
         <td>
           <strong>{addonName(a.name)}</strong>
-          <div className="muted small">{a.url}</div>
+          {url === null ? (
+            <div className="muted small">
+              {a.url}{' '}
+              <button type="button" className="link" disabled={busy} onClick={onEdit}>
+                {t('addons.changeUrl')}
+              </button>
+            </div>
+          ) : (
+            <form className="inline-form" onSubmit={onSave}>
+              <input type="url" required value={url} aria-label={t('addons.urlNamed', { name: addonName(a.name) })}
+                onChange={(e) => onUrlChange(e.target.value)} />
+              <button type="submit" disabled={busy || !url.trim()}>{t('action.save')}</button>
+              <button type="button" className="quiet" onClick={onCancel}>{t('action.cancel')}</button>
+              <p className="muted small">{t('addons.urlHint')}</p>
+            </form>
+          )}
         </td>
         <td className="wrap">{list(a.events)}</td>
         <td className="wrap">{list(a.scopes)}</td>

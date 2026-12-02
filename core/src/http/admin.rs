@@ -34,6 +34,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(list_permissions))
         .routes(routes!(list_addons))
         .routes(routes!(set_addon_enabled))
+        .routes(routes!(set_addon_url))
         .routes(routes!(mail_state))
         .routes(routes!(identity_provider_state))
 }
@@ -366,6 +367,30 @@ async fn set_addon_enabled(
 ) -> Result<StatusCode, ApiError> {
     agent.grant.require(Permission::ManageAddons)?;
     crate::addons::set_enabled(&state.db, &name, switch.enabled).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct AddonUrl {
+    /// The add-on's base URL, http or https; events are sent to <url>/events.
+    url: String,
+}
+
+/// Changes the URL the core reaches an add-on at, for its events and live details; its
+/// undelivered events are retried there at once.
+#[utoipa::path(put, path = "/api/admin/addons/{name}/url", tag = "admin",
+    params(("name" = String, Path, description = "The add-on's name")), request_body = AddonUrl,
+    responses((status = NO_CONTENT), (status = NOT_FOUND, body = Problem),
+        (status = CONFLICT, body = Problem), (status = FORBIDDEN, body = Problem),
+        (status = UNAUTHORIZED, body = Problem)))]
+async fn set_addon_url(
+    State(state): State<AppState>,
+    agent: SignedIn,
+    Path(name): Path<String>,
+    Json(body): Json<AddonUrl>,
+) -> Result<StatusCode, ApiError> {
+    agent.grant.require(Permission::ManageAddons)?;
+    crate::addons::set_url(&state.db, &name, &body.url).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

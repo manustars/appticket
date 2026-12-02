@@ -43,7 +43,8 @@ pub enum Permission {
     /// Creating, changing and removing roles.
     #[serde(rename = "roles.manage")]
     ManageRoles,
-    /// Switching add-ons on and off, seeing their events.
+    /// Switching add-ons on and off, changing the URL the core reaches them at, seeing their
+    /// events.
     #[serde(rename = "addons.manage")]
     ManageAddons,
     /// Seeing the state of reading and sending mail, and of the identity provider.

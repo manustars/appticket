@@ -703,6 +703,12 @@ export async function setAddonEnabled(name: string, enabled: boolean): Promise<v
   await call('PUT', `/api/admin/addons/${encodeURIComponent(name)}/enabled`, request)
 }
 
+/** Changes the URL the core reaches an add-on at, for its events and live details. */
+export async function setAddonUrl(name: string, url: string): Promise<void> {
+  const request: Schemas['AddonUrl'] = { url }
+  await call('PUT', `/api/admin/addons/${encodeURIComponent(name)}/url`, request)
+}
+
 /** How reading and sending mail went lately, and what waits in the outbox. */
 export function getMailState(): Promise<MailState> {
   return json('GET', '/api/admin/mail')
