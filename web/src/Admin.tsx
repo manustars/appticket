@@ -19,8 +19,8 @@ import {
   setAgentRole,
   unlinkAgentIdentity,
   type AgentAccount,
-  type CustomerAccess,
   type CustomerAccessChange,
+  type CustomerAccessView,
   type Role,
 } from './api/client'
 import { useI18n } from './i18n/context'
@@ -207,7 +207,9 @@ function Agents({ onSignedOut }: { onSignedOut: () => void }) {
                 const own = a.id === session.agent.id
                 const may = canActOn(a)
                 const givable = roles.data?.filter((r) => r.id === a.role_id || canGive(session, r)) ?? []
-                // An Administrator always has access to all customers, and nobody changes their own.
+                // An Administrator always has access to all customers, and nobody changes their own. A
+                // deactivated agent's is hidden as their role is: the core accepts both, but neither
+                // matters until they are reactivated.
                 const mayChangeAccess = may && !own && !a.administrator && !a.deactivated_at
                 return (
                   <Fragment key={a.id}>
@@ -377,7 +379,7 @@ function AddAgent({ roles, session, action, onAdded }: {
 }
 
 /** All customers, or the names of the customers on the list. */
-function CustomerAccessSummary({ access }: { access: CustomerAccess }) {
+function CustomerAccessSummary({ access }: { access: CustomerAccessView }) {
   const { t } = useI18n()
   if (access.kind === 'all') return <>{t('agents.allCustomers')}</>
   if (access.customers.length === 0) return <span className="muted">{t('agents.noCustomers')}</span>

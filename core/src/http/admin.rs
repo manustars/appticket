@@ -1,8 +1,9 @@
 //! Administration: agents and how they sign in, roles, add-ons, and the state of the mail and of
-//! the identity provider, each behind its permission (ADR 0007). Agents and roles belong to the
-//! whole installation, so managing them needs access to all customers too, checked first: nobody
-//! widens their own customer access or anyone else's (ADR 0012). Secrets never leave: no password
-//! hashes, add-on tokens, mail credentials or client secrets.
+//! the identity provider, each behind its permission (ADR 0007). Managing agents and roles needs
+//! access to all customers too, checked first, so that nobody widens their own customer access or
+//! anyone else's; the rest of what belongs to the whole installation is to need it as well (ADR
+//! 0012), and is not checked for it here yet. Secrets never leave: no password hashes, add-on
+//! tokens, mail credentials or client secrets.
 
 use axum::{
     Json,
