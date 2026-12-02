@@ -572,6 +572,15 @@ export interface Messages {
   "agents.confirmUnlink": { plural: false; placeholders: "name"; tags: never }
   "agents.passwordRemoved": { plural: false; placeholders: "name"; tags: never }
   "agents.unlinked": { plural: false; placeholders: "name"; tags: never }
+  "agents.customerAccess": { plural: false; placeholders: never; tags: never }
+  "agents.customerAccessOf": { plural: false; placeholders: "name"; tags: never }
+  "agents.allCustomers": { plural: false; placeholders: never; tags: never }
+  "agents.listOfCustomers": { plural: false; placeholders: never; tags: never }
+  "agents.noCustomers": { plural: false; placeholders: never; tags: never }
+  "agents.noCustomersHint": { plural: false; placeholders: never; tags: never }
+  "agents.changeCustomerAccess": { plural: false; placeholders: never; tags: never }
+  "agents.customerAccessChanged": { plural: false; placeholders: "name"; tags: never }
+  "agents.customerAccessHint": { plural: false; placeholders: never; tags: never }
   "agents.signInHint": { plural: false; placeholders: never; tags: never }
   "agents.copy": { plural: false; placeholders: never; tags: never }
   "agents.copied": { plural: false; placeholders: never; tags: never }

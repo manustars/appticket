@@ -34,7 +34,7 @@ import {
   type TicketFilters,
 } from './route'
 import { ServicePage, Services } from './Services'
-import { adminPermissions, SessionContext, type Session } from './session'
+import { allowedAdminTabs, SessionContext, type Session } from './session'
 import { Tickets } from './Tickets'
 import { RequesterPage } from './Requester'
 import { TicketView } from './TicketView'
@@ -194,9 +194,9 @@ function Desk({ agent, onAgent, onSignedOut }: {
   const session = useMemo<Session>(() => ({
     agent,
     can: (permission) => agent.permissions.includes(permission),
+    allCustomers: agent.customer_access.kind === 'all',
     refresh: refreshAgent,
   }), [agent, refreshAgent])
-  const { can } = session
   // The filters of the list last shown, kept while a ticket or another screen is open, so that the
   // way back finds the list as it was.
   const [filters, setFilters] = useState<TicketFilters>(
@@ -277,7 +277,7 @@ function Desk({ agent, onAgent, onSignedOut }: {
             <button className={current('services')} onClick={() => go(servicesHref)}>
               {t('desk.services')}
             </button>
-            {adminPermissions.some(can) && (
+            {allowedAdminTabs(session).length > 0 && (
               <button className={current('admin')} onClick={() => go(adminHref())}>
                 {t('desk.admin')}
               </button>

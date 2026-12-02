@@ -15,6 +15,8 @@ export type AssetFields = Schemas['AssetFields']
 export type AssetKind = Schemas['AssetKind']
 export type AssetLinkProposal = Schemas['AssetLinkProposal']
 export type AssetLiveDetails = Schemas['AssetLiveDetails']
+export type CustomerAccess = Schemas['CustomerAccessView']
+export type CustomerAccessChange = Schemas['CustomerAccessChange']
 export type CustomerDetail = Schemas['CustomerDetail']
 export type CustomerEntry = Schemas['CustomerEntry']
 export type CustomerSummary = Schemas['CustomerSummary']
@@ -640,6 +642,11 @@ export function addAgent(email: string, name: string, roleId: string | null): Pr
 export async function setAgentRole(id: string, roleId: string): Promise<void> {
   const request: Schemas['RoleChange'] = { role_id: roleId }
   await call('PUT', `${adminAgentPath(id)}/role`, request)
+}
+
+/** Gives the agent access to all customers or to a list of them, from their next request. */
+export async function setAgentCustomerAccess(id: string, access: CustomerAccessChange): Promise<void> {
+  await call('PUT', `${adminAgentPath(id)}/customer-access`, access)
 }
 
 /** Gives the agent a generated password, returned once; their sessions end. */
