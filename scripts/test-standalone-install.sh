@@ -2,6 +2,8 @@
 # Installs the Helm chart with its own PostgreSQL (postgresql.mode=standalone, ADR 0009) in a
 # throwaway kind cluster and checks what only a cluster can show:
 #
+#   0. before any cluster, that the restore Jobs of docs/kubernetes.md run one script, and that
+#      its restore from elsewhere empties the database as they do;
 #   1. the install, as docs/kubernetes.md gives it on a new cluster, with no namespace and no
 #      CloudNativePG operator: the namespace created first, a Secret created in it, then helm
 #      install with --create-namespace and the staging example's values
@@ -183,13 +185,15 @@ expect_row() {
 # The Nth block of code (the first by default) of the kind KIND (sh, yaml) in the section of
 # docs/kubernetes.md under the heading HEADING, which ends at the next heading of its level or
 # above, as it is there but for the indentation of its fence (that of a list); as
-# scripts/test-compose.sh reads docs/compose.md.
+# scripts/test-compose.sh reads docs/compose.md. It reads the guide to its end.
 guide_block() {
   local heading=$1 kind=$2 n=${3:-1}
-  tr -d '\r' < "$root/docs/kubernetes.md" | awk -v heading="$heading" -v kind="$kind" -v n="$n" '
+  awk -v heading="$heading" -v kind="$kind" -v n="$n" '
     BEGIN { level = index(heading, " ") - 1 }
+    { sub(/\r$/, "") }
+    done { next }
     /^ *```/ {
-      if (fenced) { fenced = 0; if (mine) exit; next }
+      if (fenced) { fenced = 0; if (mine) done = 1; next }
       fenced = 1
       if (inside && $0 ~ "^ *```" kind "$") {
         block++
@@ -204,9 +208,9 @@ guide_block() {
     }
     /^#+ / {
       if ($0 == heading) inside = 1
-      else if (inside && index($0, " ") - 1 <= level) exit
+      else if (inside && index($0, " ") - 1 <= level) done = 1
     }
-  '
+  ' "$root/docs/kubernetes.md"
 }
 
 # Runs the commands of docs/kubernetes.md given as the first argument, as they are there, from
@@ -242,6 +246,34 @@ expect_restored() {
   expect_row
   ok "$1 left nothing added after the dump: the table and the row written after it are gone"
 }
+
+# The lines of the restore Job on standard input from its container's args to its security
+# context, without their indentation.
+job_script() {
+  sed -n '/^ *args:$/,/^ *securityContext:$/p' | sed 's/^ *//'
+}
+
+# The lines of a restore on standard input that empty the database, without their indentation.
+emptying() {
+  sed -n '/"BEGIN;"/,/"\\endif"/p' | sed 's/^ *//'
+}
+
+# ---------------------------------------------------------------------------------------------
+step "0. The guide's restores empty the database with one script, in every database mode"
+# The Job of Restoring a dump, which the CloudNativePG section reuses, that of To a database of
+# your own, and the restore from elsewhere, which reads the dump on standard input.
+guide_block "#### Restoring a dump" yaml | job_script > "$work/restore-job.txt"
+guide_block "### To a database of your own" yaml | job_script > "$work/external-job.txt"
+grep -Fx '"  DROP OWNED BY CURRENT_USER;" \' "$work/restore-job.txt" > /dev/null \
+  || fail "the restore Job of the guide drops nothing the core's user owns: $(cat "$work/restore-job.txt")"
+diff "$work/restore-job.txt" "$work/external-job.txt" > "$work/diff.txt" \
+  || fail "the restore Jobs of Restoring a dump and To a database of your own differ: $(cat "$work/diff.txt")"
+emptying < "$work/restore-job.txt" > "$work/restore-emptying.txt"
+guide_block "#### Restoring a dump from elsewhere" sh | emptying > "$work/elsewhere-emptying.txt"
+[ -s "$work/restore-emptying.txt" ] || fail "the restore Job of the guide empties no database"
+diff "$work/restore-emptying.txt" "$work/elsewhere-emptying.txt" > "$work/diff.txt" \
+  || fail "the restore from elsewhere empties the database otherwise than the Job: $(cat "$work/diff.txt")"
+ok "the restore Jobs run the same script, and the restore from elsewhere empties the database as they do"
 
 # ---------------------------------------------------------------------------------------------
 step "Tools"
@@ -624,4 +656,4 @@ health
 expect_row
 
 echo
-echo "The standalone install passed: install, upgrade, uninstall and install again."
+echo "The standalone install passed: install, restores, upgrade, the way back, uninstall and install again."
