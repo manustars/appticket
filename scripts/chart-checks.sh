@@ -1,7 +1,7 @@
 # The checks that the chart's add-on test scripts (scripts/chart-zabbix.sh and
-# scripts/chart-meshcentral.sh) and the guides' check (scripts/chart-guides.sh) share, sourced
-# by them from the repository's root: the chart's directory and a work directory removed at exit,
-# then the helpers that render the chart and look into what it rendered, and those of
+# scripts/chart-meshcentral.sh), the guides' check (scripts/chart-guides.sh) and the values
+# schema's (scripts/chart-values-schema.sh) share, sourced by them from the repository's root:
+# the chart's directory and a work directory removed at exit, then the helpers that render the chart and look into what it rendered, and those of
 # scripts/cases.sh that count the cases, each closed by `finish`, and `summary`, which ends the
 # script. Needs `helm` only.
 #

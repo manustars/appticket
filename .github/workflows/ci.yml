@@ -221,8 +221,8 @@ jobs:
         run: bash scripts/pipe-readers.sh
 
   # The deployment artifacts: the Helm chart lints and renders, with and without the Zabbix and
-  # MeshCentral add-ons, the four images build (nothing is pushed; publishing happens in
-  # release.yml on version tags), and the chart installs with its
+  # MeshCentral add-ons, and refuses a key it does not know, the four images build (nothing is
+  # pushed; publishing happens in release.yml on version tags), and the chart installs with its
   # own PostgreSQL and the core's image built here, in a kind cluster, and in another one is
   # upgraded from the released chart on a CloudNativePG cluster.
   deploy:
@@ -240,6 +240,10 @@ jobs:
       # What the chart renders, lints and refuses for the MeshCentral add-on (meshcentral.*).
       - name: The chart's MeshCentral add-on
         run: bash scripts/chart-meshcentral.sh
+      # A key the chart does not know, at the top level, nested or in an add-on's block, refused
+      # by helm lint, template and install, naming it; global and the free-form places accepted.
+      - name: The chart's values schema
+        run: bash scripts/chart-values-schema.sh
       # The guides' chart values, each snippet alone, the staging example without an operator,
       # and one namespace, created first.
       - name: The guides against the chart
@@ -295,6 +299,21 @@ jobs:
       # tag, which the checkout above does not hold.
       - name: Upgrade from the released chart, and the guard's refusals
         run: bash scripts/test-upgrade-guard.sh hd-core:ci
+
+  # The values schema with Helm 3, which users may still run: the deploy job's Helm is the latest,
+  # 4 or later. A schema Helm 3 cannot read would fail every install there; the database modes'
+  # check also expects the schema's refusal of a mode in the words of Helm 3.18 and later.
+  chart-helm3:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: azure/setup-helm@v5
+        with:
+          version: v3.19.0
+      - name: The chart's values schema, with Helm 3
+        run: bash scripts/chart-values-schema.sh
+      - name: The chart's database modes, with Helm 3
+        run: bash scripts/chart-database-modes.sh
 
   # The four images for arm64, as release.yml publishes them beside the amd64 ones:
   # deploy/Dockerfile cross-compiles the binaries on the runner, and QEMU runs the images' last

@@ -1,0 +1,418 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$comment": "The values of the help desk chart, documented in values.yaml. Every block whose keys the chart owns refuses a key it does not know (additionalProperties: false), so that a misspelt key stops Helm instead of being ignored. The free-form places, passed to Kubernetes or CloudNativePG as they are, are checked for being a map or a list only. A value the templates already check with a message of their own (postgresql.enabled, dumps.enabled, an image tag of PostgreSQL given as a number) is left to that message.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "global": {
+      "$comment": "What a parent chart hands to the chart as its dependency.",
+      "type": "object"
+    },
+    "nameOverride": { "type": "string" },
+    "fullnameOverride": { "type": "string" },
+    "imagePullSecrets": { "$ref": "#/definitions/objects" },
+    "core": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "image": { "$ref": "#/definitions/image" },
+        "replicas": { "type": "integer" },
+        "database": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "existingSecret": { "type": "string" },
+            "secretKey": { "type": "string" },
+            "sslMode": { "type": "string" },
+            "ca": { "$ref": "#/definitions/secret" }
+          }
+        },
+        "mail": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "from": { "type": "string" },
+            "fromName": { "type": "string" },
+            "imap": { "$ref": "#/definitions/secret" },
+            "smtp": { "$ref": "#/definitions/secret" },
+            "ca": { "$ref": "#/definitions/secret" },
+            "pollSeconds": { "type": "integer" },
+            "importExisting": { "type": "boolean" }
+          }
+        },
+        "signIn": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "failures": { "type": "integer" },
+            "windowSeconds": { "type": "integer" },
+            "trustedProxies": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "publicUrl": { "type": "string" },
+        "oidc": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "issuer": { "type": "string" },
+            "clientId": { "type": "string" },
+            "existingSecret": { "type": "string" },
+            "secretKey": { "type": "string" },
+            "label": { "type": "string" },
+            "sessionHours": { "type": "integer" },
+            "authorizedGroup": { "type": "string" },
+            "groupClaim": { "type": "string" }
+          }
+        },
+        "log": { "type": "string" },
+        "extraEnv": { "$ref": "#/definitions/objects" },
+        "resources": { "$ref": "#/definitions/map" },
+        "podAnnotations": { "$ref": "#/definitions/map" },
+        "nodeSelector": { "$ref": "#/definitions/map" },
+        "tolerations": { "$ref": "#/definitions/objects" },
+        "affinity": { "$ref": "#/definitions/map" }
+      }
+    },
+    "service": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": { "type": "string" },
+        "port": { "type": "integer" }
+      }
+    },
+    "ingress": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "className": { "type": "string" },
+        "annotations": { "$ref": "#/definitions/map" },
+        "host": { "type": "string" },
+        "tls": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "secretName": { "type": "string" }
+          }
+        }
+      }
+    },
+    "assistant": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "image": { "$ref": "#/definitions/image" },
+        "secret": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "existingSecret": { "type": "string" },
+            "tokenKey": { "type": "string" },
+            "eventSecretKey": { "type": "string" },
+            "apiKeyKey": { "type": "string" }
+          }
+        },
+        "model": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "provider": { "type": "string" },
+            "name": { "type": "string" },
+            "url": { "type": "string" },
+            "concurrency": { "type": ["string", "integer"] },
+            "effort": { "type": "string" },
+            "thinking": { "type": "string" },
+            "azureApiVersion": { "type": "string" }
+          }
+        },
+        "coreUrl": { "type": "string" },
+        "log": { "type": "string" },
+        "extraEnv": { "$ref": "#/definitions/objects" },
+        "resources": { "$ref": "#/definitions/map" },
+        "podAnnotations": { "$ref": "#/definitions/map" },
+        "nodeSelector": { "$ref": "#/definitions/map" },
+        "tolerations": { "$ref": "#/definitions/objects" },
+        "affinity": { "$ref": "#/definitions/map" }
+      }
+    },
+    "zabbix": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "image": { "$ref": "#/definitions/image" },
+        "secret": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "existingSecret": { "type": "string" },
+            "tokenKey": { "type": "string" },
+            "eventSecretKey": { "type": "string" },
+            "apiTokenKey": { "type": "string" },
+            "webhookSecretKey": { "type": "string" }
+          }
+        },
+        "config": { "type": "string" },
+        "coreUrl": { "type": "string" },
+        "uiUrl": { "type": "string" },
+        "webhook": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "mediaType": { "type": "string" }
+          }
+        },
+        "service": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": { "type": "string" },
+            "annotations": { "$ref": "#/definitions/map" }
+          }
+        },
+        "ingress": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "annotations": { "$ref": "#/definitions/map" }
+          }
+        },
+        "log": { "type": "string" },
+        "extraEnv": { "$ref": "#/definitions/objects" },
+        "resources": { "$ref": "#/definitions/map" },
+        "podAnnotations": { "$ref": "#/definitions/map" },
+        "nodeSelector": { "$ref": "#/definitions/map" },
+        "tolerations": { "$ref": "#/definitions/objects" },
+        "affinity": { "$ref": "#/definitions/map" }
+      }
+    },
+    "meshcentral": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "image": { "$ref": "#/definitions/image" },
+        "secret": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "existingSecret": { "type": "string" },
+            "tokenKey": { "type": "string" },
+            "eventSecretKey": { "type": "string" },
+            "loginTokenUserKey": { "type": "string" },
+            "loginTokenPasswordKey": { "type": "string" }
+          }
+        },
+        "ca": { "$ref": "#/definitions/secret" },
+        "config": { "type": "string" },
+        "coreUrl": { "type": "string" },
+        "log": { "type": "string" },
+        "extraEnv": { "$ref": "#/definitions/objects" },
+        "resources": { "$ref": "#/definitions/map" },
+        "podAnnotations": { "$ref": "#/definitions/map" },
+        "nodeSelector": { "$ref": "#/definitions/map" },
+        "tolerations": { "$ref": "#/definitions/objects" },
+        "affinity": { "$ref": "#/definitions/map" }
+      }
+    },
+    "postgresql": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": { "enum": ["standalone", "cloudnativepg", "external"] },
+        "enabled": {
+          "$comment": "No longer a value: the chart refuses it with the postgresql.mode to set in its place, and takes a null as its removal from the values an upgrade reuses."
+        },
+        "external": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "host": { "type": "string" },
+            "port": { "type": "integer" },
+            "name": { "type": "string" },
+            "user": { "type": "string" },
+            "password": { "$ref": "#/definitions/secret" }
+          }
+        },
+        "standalone": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "image": { "$ref": "#/definitions/postgresImage" },
+            "existingSecret": { "type": "string" },
+            "secretKey": { "type": "string" },
+            "storage": { "$ref": "#/definitions/storage" },
+            "resources": { "$ref": "#/definitions/map" },
+            "podAnnotations": { "$ref": "#/definitions/map" },
+            "nodeSelector": { "$ref": "#/definitions/map" },
+            "tolerations": { "$ref": "#/definitions/objects" },
+            "affinity": { "$ref": "#/definitions/map" }
+          }
+        },
+        "keepOnUninstall": { "type": "boolean" },
+        "instances": { "type": "integer" },
+        "imageName": { "type": "string" },
+        "database": { "type": "string" },
+        "owner": { "type": "string" },
+        "storage": { "$ref": "#/definitions/storage" },
+        "resources": { "$ref": "#/definitions/map" },
+        "backup": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "method": { "enum": ["volumeSnapshot", "objectStore"] },
+            "schedule": { "type": "string" },
+            "volumeSnapshot": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "className": { "type": "string" }
+              }
+            },
+            "objectStore": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "destinationPath": { "type": "string" },
+                "endpointURL": { "type": "string" },
+                "credentialsSecret": { "type": "string" },
+                "accessKeyIdKey": { "type": "string" },
+                "secretAccessKeyKey": { "type": "string" },
+                "retentionPolicy": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "dumps": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "$comment": "true, false, or empty; the chart refuses anything else with a message of its own, and takes \"true\" and \"false\" as strings too.",
+          "type": ["boolean", "string", "null"]
+        },
+        "schedule": { "type": "string" },
+        "keep": { "type": "integer" },
+        "activeDeadlineSeconds": { "type": "integer" },
+        "image": { "$ref": "#/definitions/postgresImage" },
+        "storage": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "existingClaim": { "type": "string" },
+            "size": { "$ref": "#/definitions/quantity" },
+            "storageClass": { "type": "string" }
+          }
+        },
+        "resources": { "$ref": "#/definitions/map" }
+      }
+    },
+    "greenmail": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "image": { "$ref": "#/definitions/image" },
+        "user": { "type": "string" },
+        "password": { "type": "string" },
+        "address": { "type": "string" },
+        "service": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": { "type": "string" }
+          }
+        },
+        "resources": { "$ref": "#/definitions/map" }
+      }
+    },
+    "networkPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "coreFrom": { "$ref": "#/definitions/objects" },
+        "zabbix": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "webhookFrom": { "$ref": "#/definitions/objects" },
+            "apiTo": { "$ref": "#/definitions/objects" },
+            "apiPorts": { "$ref": "#/definitions/ports" }
+          }
+        },
+        "meshcentral": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "serverTo": { "$ref": "#/definitions/objects" },
+            "serverPorts": { "$ref": "#/definitions/ports" }
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "map": {
+      "$comment": "A free-form map, passed on as it is: annotations, node selectors, affinity, resources.",
+      "type": "object"
+    },
+    "objects": {
+      "$comment": "A free-form list of maps, passed on as it is: environment variables, tolerations, image pull Secrets, NetworkPolicy peers.",
+      "type": "array",
+      "items": { "type": "object" }
+    },
+    "ports": {
+      "type": "array",
+      "items": { "type": "integer" }
+    },
+    "quantity": {
+      "$comment": "A Kubernetes quantity, such as 5Gi.",
+      "type": ["string", "integer"]
+    },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repository": { "type": "string" },
+        "tag": { "type": "string" },
+        "pullPolicy": { "type": "string" }
+      }
+    },
+    "postgresImage": {
+      "$comment": "The image of PostgreSQL, whose tag the chart refuses as a number with a message of its own: quote it, or give it with --set-string.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repository": { "type": "string" },
+        "tag": { "type": ["string", "number"] },
+        "pullPolicy": { "type": "string" }
+      }
+    },
+    "secret": {
+      "$comment": "A Secret the chart refers to by name, and the key of what it takes from it.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "existingSecret": { "type": "string" },
+        "secretKey": { "type": "string" }
+      }
+    },
+    "storage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "size": { "$ref": "#/definitions/quantity" },
+        "storageClass": { "type": "string" }
+      }
+    }
+  }
+}

@@ -828,13 +828,19 @@ finish "the guard renders nothing of its own"
 # Modes the chart does not have
 # ---------------------------------------------------------------------------------------------
 
-refused "an unknown postgresql.mode: refused, naming the three modes" \
-  'postgresql.mode is "operator": it must be standalone, cloudnativepg or external' \
-  --set postgresql.mode=operator
+# The values schema refuses them first, in the words of the validator of Helm 3.18 and later.
+schema_modes="at '/postgresql/mode': value must be one of 'standalone', 'cloudnativepg', 'external'"
 
-refused "an empty postgresql.mode: refused, naming the three modes" \
-  'postgresql.mode is "": it must be standalone, cloudnativepg or external' \
-  --set postgresql.mode=
+refused "an unknown postgresql.mode: refused by the values schema, naming the three modes" \
+  "$schema_modes" --set postgresql.mode=operator
+
+refused "an empty postgresql.mode: refused by the values schema, naming the three modes" \
+  "$schema_modes" --set postgresql.mode=
+
+# A render that skips the schema still meets the chart's own check.
+refused "an unknown postgresql.mode without the values schema: refused by the chart, naming the three modes" \
+  'postgresql.mode is "operator": it must be standalone, cloudnativepg or external' \
+  --skip-schema-validation --set postgresql.mode=operator
 
 # ---------------------------------------------------------------------------------------------
 # postgresql.enabled, which postgresql.mode replaces
