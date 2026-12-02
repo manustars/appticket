@@ -4,12 +4,13 @@
 # `helm lint`, `helm template` and `helm install`, each naming the key, from a values file and
 # from --set alike; a value of another type than the templates expect is refused too, naming its
 # key. What stays open is accepted: `global`, at the top level and with the chart as a dependency
-# of another, whose misspelt keys under the chart's name are refused as well; and the free-form
-# places, each with keys of its own: annotations, node selectors, tolerations, affinity,
-# resources, extra environment variables, image pull Secrets, NetworkPolicy peers and the
-# CloudNativePG cluster's resources. The default values, the staging example and the guides'
-# snippets are rendered against the schema by scripts/chart-database-modes.sh and
-# scripts/chart-guides.sh.
+# of another, whose misspelt keys under the chart's name are refused as well, and `enabled`, for a
+# parent's condition hd.enabled; the free-form places, each with keys of its own: annotations,
+# node selectors, tolerations, affinity, resources, extra environment variables, image pull
+# Secrets, NetworkPolicy peers and the CloudNativePG cluster's resources; names the templates
+# quote, given as bare numbers; and NetworkPolicy ports by name. The default values, the staging
+# example and the guides' snippets are rendered against the schema by
+# scripts/chart-database-modes.sh and scripts/chart-guides.sh.
 #
 # Usage:
 #   bash scripts/chart-values-schema.sh
@@ -46,25 +47,19 @@ refused_by() {
   fi
 }
 
-# unknown NAME KEY HELM_ARGUMENTS…: helm lint, template and install refuse the values, each saying
-# that KEY is a property the schema does not allow ("additional properties 'KEY' not allowed", or
-# "Additional property KEY is not allowed" in older versions of Helm 3).
-unknown() {
-  local name=$1 key=$2 command
-  shift 2
-  for command in lint template install; do
-    refused_by "$command" "$key" '[Aa]dditional propert' "$@"
-  done
-  finish "$name"
-}
+# The words of the two refusals: a key the schema does not allow ("additional properties 'KEY' not
+# allowed", or "Additional property KEY is not allowed" in older versions of Helm 3), and a value
+# of another type ("got string, want boolean", or "Invalid type. Expected: boolean").
+not_allowed='[Aa]dditional propert'
+wrong_type='[Ww]ant|[Ee]xpected'
 
-# mistyped NAME KEY HELM_ARGUMENTS…: helm lint, template and install refuse the values, naming KEY
-# and the type it takes ("got string, want boolean", or "Invalid type. Expected: boolean").
-mistyped() {
-  local name=$1 key=$2 command
-  shift 2
+# schema_refuses NAME KEY WORDS HELM_ARGUMENTS…: helm lint, template and install all refuse the
+# values, naming KEY, in WORDS.
+schema_refuses() {
+  local name=$1 key=$2 words=$3 command
+  shift 3
   for command in lint template install; do
-    refused_by "$command" "$key" '[Ww]ant|[Ee]xpected' "$@"
+    refused_by "$command" "$key" "$words" "$@"
   done
   finish "$name"
 }
@@ -74,30 +69,31 @@ mistyped() {
 # ---------------------------------------------------------------------------------------------
 
 printf '%s\n' 'ingres:' '  enabled: true' > "$work/top.yaml"
-unknown "a misspelt key at the top level (ingres): refused, naming it" ingres -f "$work/top.yaml"
+schema_refuses "a misspelt key at the top level (ingres): refused, naming it" \
+  ingres "$not_allowed" -f "$work/top.yaml"
 
 printf '%s\n' 'core:' '  mail:' '    pollSecond: 60' > "$work/nested.yaml"
-unknown "a misspelt key in a nested block (core.mail.pollSecond): refused, naming it" \
-  pollSecond -f "$work/nested.yaml"
+schema_refuses "a misspelt key in a nested block (core.mail.pollSecond): refused, naming it" \
+  pollSecond "$not_allowed" -f "$work/nested.yaml"
 
 printf '%s\n' 'postgresql:' '  standalone:' '    storage:' '      sise: 20Gi' > "$work/deep.yaml"
-unknown "a misspelt key four levels down (postgresql.standalone.storage.sise): refused, naming it" \
-  sise -f "$work/deep.yaml"
+schema_refuses "a misspelt key four levels down (postgresql.standalone.storage.sise): refused, naming it" \
+  sise "$not_allowed" -f "$work/deep.yaml"
 
 printf '%s\n' 'assistant:' '  model:' '    providr: ollama' > "$work/assistant.yaml"
-unknown "a misspelt key in the Assistant's block (assistant.model.providr): refused, naming it" \
-  providr -f "$work/assistant.yaml"
+schema_refuses "a misspelt key in the Assistant's block (assistant.model.providr): refused, naming it" \
+  providr "$not_allowed" -f "$work/assistant.yaml"
 
 printf '%s\n' 'zabbix:' '  webhook:' '    mediatype: Help desk' > "$work/zabbix.yaml"
-unknown "a misspelt key in the Zabbix add-on's block (zabbix.webhook.mediatype): refused, naming it" \
-  mediatype -f "$work/zabbix.yaml"
+schema_refuses "a misspelt key in the Zabbix add-on's block (zabbix.webhook.mediatype): refused, naming it" \
+  mediatype "$not_allowed" -f "$work/zabbix.yaml"
 
 printf '%s\n' 'meshcentral:' '  secret:' '    loginTokenUser: login-token-user' > "$work/meshcentral.yaml"
-unknown "a misspelt key in the MeshCentral add-on's block (meshcentral.secret.loginTokenUser): refused, naming it" \
-  loginTokenUser -f "$work/meshcentral.yaml"
+schema_refuses "a misspelt key in the MeshCentral add-on's block (meshcentral.secret.loginTokenUser): refused, naming it" \
+  loginTokenUser "$not_allowed" -f "$work/meshcentral.yaml"
 
-unknown "a misspelt key given with --set (core.replica): refused, naming it" \
-  replica --set core.replica=1
+schema_refuses "a misspelt key given with --set (core.replica): refused, naming it" \
+  replica "$not_allowed" --set core.replica=1
 
 # ---------------------------------------------------------------------------------------------
 # A value of another type than the templates expect
@@ -105,16 +101,21 @@ unknown "a misspelt key given with --set (core.replica): refused, naming it" \
 
 # The templates read "false", a string, as true: without the schema, this turns the
 # NetworkPolicies on.
-mistyped "a flag given as a string (networkPolicy.enabled=\"false\"): refused, naming it" \
-  networkPolicy --set-string networkPolicy.enabled=false
+schema_refuses "a flag given as a string (networkPolicy.enabled=\"false\"): refused, naming it" \
+  networkPolicy "$wrong_type" --set-string networkPolicy.enabled=false
 
-printf '%s\n' 'core:' '  signIn:' '    trustedProxies: 10.0.0.0/8' > "$work/proxies.yaml"
-mistyped "a list given as one string (core.signIn.trustedProxies): refused, naming it" \
-  trustedProxies -f "$work/proxies.yaml"
+printf '%s\n' 'core:' '  signIn:' '    trustedProxies: 192.0.2.0/24' > "$work/proxies.yaml"
+schema_refuses "a list given as one string (core.signIn.trustedProxies): refused, naming it" \
+  trustedProxies "$wrong_type" -f "$work/proxies.yaml"
 
 printf '%s\n' 'core:' '  podAnnotations:' '    - example.com/team=helpdesk' > "$work/annotations.yaml"
-mistyped "a map given as a list (core.podAnnotations): refused, naming it" \
-  podAnnotations -f "$work/annotations.yaml"
+schema_refuses "a map given as a list (core.podAnnotations): refused, naming it" \
+  podAnnotations "$wrong_type" -f "$work/annotations.yaml"
+
+# The greenmail test mailbox's login goes into the core's IMAP URL as text: a number rendered
+# there as %!s(int64=1001) before the schema.
+schema_refuses "the test mailbox's login as a number (greenmail.user=1001): refused, naming it" \
+  user "$wrong_type" --set greenmail.user=1001
 
 # ---------------------------------------------------------------------------------------------
 # What stays open
@@ -217,6 +218,46 @@ expect_line core.yaml '              ephemeral-storage: 1Gi'
 finish "the free-form places, each with keys of its own: accepted, and rendered"
 lint "helm lint: the free-form places, each with keys of its own" -f "$work/open.yaml"
 
+# Names the templates quote, which the chart took as bare numbers before the schema: an OpenID
+# Connect client and group, an external database and its user.
+cat > "$work/numbers.yaml" << 'YAML'
+core:
+  publicUrl: https://helpdesk.example.com
+  oidc:
+    issuer: https://login.example.com/realms/staff
+    clientId: 123456
+    existingSecret: hd-oidc
+    authorizedGroup: 42
+postgresql:
+  mode: external
+  external:
+    host: db.example.com
+    name: 1234
+    user: 5678
+    password:
+      existingSecret: hd-database-password
+YAML
+render -f "$work/numbers.yaml"
+for pair in HD_OIDC_CLIENT_ID:123456 HD_OIDC_AUTHORIZED_GROUP:42 HD_DATABASE_NAME:1234 \
+  HD_DATABASE_USER:5678; do
+  expect_lines core.yaml Deployment hd-core "            - name: ${pair%%:*}
+              value: \"${pair##*:}\""
+done
+finish "names given as bare numbers (core.oidc.clientId, authorizedGroup, postgresql.external.name, user): accepted, as text"
+
+# A NetworkPolicy's port may be a name as well as a number.
+printf '%s\n' '[zabbix]' 'url = "https://zabbix.example.com"' > "$work/zabbix.toml"
+printf '%s\n' '[meshcentral]' 'url = "https://meshcentral.example.com/"' > "$work/meshcentral.toml"
+render --set networkPolicy.enabled=true \
+  --set zabbix.enabled=true --set zabbix.secret.existingSecret=hd-zabbix \
+  --set-file "zabbix.config=$work/zabbix.toml" \
+  --set meshcentral.enabled=true --set meshcentral.secret.existingSecret=hd-meshcentral \
+  --set-file "meshcentral.config=$work/meshcentral.toml" \
+  --set 'networkPolicy.zabbix.apiPorts={443,https}' --set 'networkPolicy.meshcentral.serverPorts={https}'
+expect_line networkpolicy.yaml '        - port: 443'
+expect_line networkpolicy.yaml '        - port: https'
+finish "named ports in networkPolicy.zabbix.apiPorts and meshcentral.serverPorts: accepted, and rendered"
+
 # The chart as a dependency of another: Helm hands it the parent's `global`, and checks the values
 # under its name against its schema.
 mkdir -p "$work/parent/charts"
@@ -237,5 +278,18 @@ elif ! grep -qF -- 'replica' <<< "$output"; then
   problem "the parent chart refused hd.core.replica without naming it: $(tr '\r\n' '  ' <<< "$output")"
 fi
 finish "the chart as a dependency, with a misspelt key under its name: refused, naming it"
+
+# A parent that enables the chart by a condition on hd.enabled, as dependencies often are: Helm
+# leaves `enabled` in the values it checks against the schema.
+version=$(sed -n 's/^version: *//p' "$chart/Chart.yaml" | tr -d "\"'\r")
+printf '%s\n' 'apiVersion: v2' 'name: parent' 'version: 0.1.0' 'dependencies:' '  - name: hd' \
+  "    version: \"$version\"" '    condition: hd.enabled' > "$work/parent/Chart.yaml"
+printf '%s\n' 'hd:' '  enabled: true' > "$work/parent/values.yaml"
+if ! output=$(helm template parent "$work/parent" 2>&1); then
+  problem "the parent chart with condition hd.enabled does not render: $(tr '\r\n' '  ' <<< "$output")"
+elif ! grep -qF -- 'name: parent-hd-core' <<< "$output"; then
+  problem "the parent chart with condition hd.enabled rendered no core of the chart"
+fi
+finish "the chart as a dependency enabled by condition hd.enabled: accepted"
 
 summary
