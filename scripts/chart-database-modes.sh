@@ -828,7 +828,7 @@ finish "the guard renders nothing of its own"
 # Modes the chart does not have
 # ---------------------------------------------------------------------------------------------
 
-# The values schema refuses them first, in the words of Helm 4 and of the Helm 3 that CI runs.
+# The values schema refuses them first, in the words of Helm 4, which Helm 3.19 uses as well.
 schema_modes="at '/postgresql/mode': value must be one of 'standalone', 'cloudnativepg', 'external'"
 
 refused "an unknown postgresql.mode: refused by the values schema, naming the three modes" \
