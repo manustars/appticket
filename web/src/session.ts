@@ -1,13 +1,17 @@
-// The signed-in agent and what their role allows, for every screen to show only what it can do.
+// The signed-in agent, what their role allows and their customer access, for every screen to show
+// only what it can do.
 // The core decides: hiding an action here is a courtesy, and a refusal is still shown if it comes.
 import { createContext, useContext } from 'react'
 import type { Agent, Permission } from './api/client'
 import type { I18n } from './i18n/translate'
+import { adminTabs, type AdminTab } from './route'
 
 export interface Session {
   agent: Agent
   /** Whether the agent's role allows `permission`; an Administrator's allows them all. */
   can: (permission: Permission) => boolean
+  /** Whether the agent has access to all customers, which what belongs to the whole installation needs. */
+  allCustomers: boolean
   /** Asks the core again, after a change that may touch the agent's own role. */
   refresh: () => Promise<void>
 }
@@ -20,8 +24,21 @@ export function useSession(): Session {
   return session
 }
 
-/** The permissions behind the administration screens, in the order of their tabs. */
-export const adminPermissions = ['agents.manage', 'roles.manage', 'catalog.manage', 'addons.manage', 'mail.view'] as const
+/** The permission behind each administration screen. */
+const adminTabPermission = {
+  agents: 'agents.manage',
+  roles: 'roles.manage',
+  kinds: 'catalog.manage',
+  addons: 'addons.manage',
+  mail: 'mail.view',
+} as const satisfies Record<AdminTab, Permission>
+
+/** The administration screens of what belongs to the whole installation: they need access to all customers too. */
+const installationWide: readonly AdminTab[] = ['agents', 'roles']
+
+/** The administration screens the agent may see, in the order of their tabs. */
+export const allowedAdminTabs = ({ can, allCustomers }: Pick<Session, 'can' | 'allCustomers'>): AdminTab[] =>
+  adminTabs.filter((tab) => can(adminTabPermission[tab]) && (allCustomers || !installationWide.includes(tab)))
 
 /** Whether one role's permissions are all among another's: what the agent can hand out. */
 export const covers = (held: readonly Permission[], wanted: readonly Permission[]) =>
