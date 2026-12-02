@@ -1320,27 +1320,33 @@ without a word. The chart now carries a values schema (`values.schema.json`), an
 values against it before anything else: `helm upgrade`, `helm install`, `helm template` and
 `helm lint` refuse a key the chart does not know, and so do the tools built on `helm template`,
 such as Argo CD. A value of another type than the chart takes is refused too, such as a flag
-written `"false"`, in quotes, which the chart took for true.
+written `"false"`, in quotes, which the chart took for true, or a number in quotes where the chart
+takes a number (`dumps.keep: "7"`), which it used to accept.
 
-An upgrade whose values hold such a key, which went through before, is therefore refused, and
-changes nothing. With `--reuse-values` the values the release already has count as well
-(`helm -n helpdesk get values hd` prints them). The error names every such key, with the block it
-is in, `''` standing for the top level; Helm 4 prints:
-
-```
-Error: values don't meet the specifications of the schema(s) in the following chart(s):
-hd:
-- at '/core/mail': additional properties 'pollSecond' not allowed
-- at '': additional properties 'ingres' not allowed
-```
-
-Helm 3 before 3.18 words it in its own way, naming the key as well. Correct each key in the values
-file, or remove it, then upgrade again. To find them all before upgrading, render the values with
-the new version, which prints nothing else when they pass:
+An upgrade whose values hold such a key or value, which went through before, is therefore refused,
+and changes nothing. With `--reuse-values` the values the release already has count as well
+(`helm -n helpdesk get values hd` prints them). To find them all before upgrading, render the
+values with the new version, which prints nothing when they pass:
 
 ```sh
 helm template hd oci://ghcr.io/manustars/charts/hd --version <version> -n helpdesk -f my-values.yaml > /dev/null
 ```
+
+The error names each key with the block it is in, `''` standing for the top level, in the same
+words whichever command meets it. For values with `ingres`, `core.mail.pollSecond` and
+`dumps.keep: "7"`, Helm 4 prints:
+
+```
+Error: values don't meet the specifications of the schema(s) in the following chart(s):
+hd:
+- at '/dumps/keep': got string, want integer
+- at '/core/mail': additional properties 'pollSecond' not allowed
+- at '': additional properties 'ingres' not allowed
+```
+
+Older versions of Helm 3 word it in their own way, naming the key as well. Correct each key in the
+values file, or remove it, and write each value as the chart's `values.yaml` has it (a number or a
+flag without quotes), then upgrade again.
 
 A chart that has this one as a dependency passes it its values under its name, which are checked
 the same way, and `global`, which is accepted.

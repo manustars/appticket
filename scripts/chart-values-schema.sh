@@ -47,7 +47,7 @@ refused_by() {
 
 # unknown NAME KEY HELM_ARGUMENTS…: helm lint, template and install refuse the values, each saying
 # that KEY is a property the schema does not allow ("additional properties 'KEY' not allowed", or
-# "Additional property KEY is not allowed" in Helm 3 before 3.18).
+# "Additional property KEY is not allowed" in older versions of Helm 3).
 unknown() {
   local name=$1 key=$2 command
   shift 2
