@@ -624,8 +624,10 @@ Each dump is named after the time it was taken, in UTC, as the job's log says
 
 #### Restoring a dump
 
-A Job that mounts the dumps' volume restores a dump with `pg_restore`, while the core is stopped.
-For the chart's own PostgreSQL:
+A Job that mounts the dumps' volume restores a dump with `pg_restore`, while the core is stopped:
+it empties the database and restores the dump into it, in one transaction. Take a
+[dump](#database-dumps) of the database as it is first, unless it holds nothing to keep: the
+restore replaces all of it, and that dump is the way back. For the chart's own PostgreSQL:
 
 1. Save this as `hd-restore.yaml`, with the dump's name in `DUMP`:
 
@@ -684,10 +686,25 @@ For the chart's own PostgreSQL:
                - name: PGSSLMODE
                  value: disable
              command: ["/bin/sh", "-c"]
+             # In one transaction: the database emptied of what the core's user owns, then the
+             # dump, committed only once pg_restore has read all of it (see below).
              args:
-               - >-
-                 pg_restore --clean --if-exists --no-owner --no-privileges --single-transaction
-                 --dbname="$PGDATABASE" "/dumps/$DUMP" && echo "restored $DUMP"
+               - |
+                 {
+                   printf "%s\n" "BEGIN;" "SET client_min_messages = warning;" \
+                     "SELECT oid = 10 AS first_superuser FROM pg_roles WHERE rolname = CURRENT_USER \gset" \
+                     "\if :first_superuser" \
+                     "  DROP SCHEMA public CASCADE;" \
+                     "  CREATE SCHEMA public AUTHORIZATION pg_database_owner;" \
+                     "  GRANT USAGE ON SCHEMA public TO PUBLIC;" \
+                     "  COMMENT ON SCHEMA public IS \$c\$standard public schema\$c\$;" \
+                     "\else" \
+                     "  DROP OWNED BY CURRENT_USER;" \
+                     "\endif"
+                   pg_restore --no-owner --no-privileges --file=- "/dumps/$DUMP" \
+                     && printf "%s\n" "COMMIT;" "\echo restored $DUMP"
+                 } | psql --set=ON_ERROR_STOP=1 --output=/dev/null --dbname="$PGDATABASE" \
+                   | grep -Fx "restored $DUMP"
              securityContext:
                allowPrivilegeEscalation: false
                readOnlyRootFilesystem: true
@@ -714,12 +731,27 @@ For the chart's own PostgreSQL:
    kubectl -n helpdesk scale deploy/hd-core --replicas=1
    ```
 
-The log ends with `restored hd-….dump`. The restore replaces what the dump holds, in one
-transaction: one that fails changes nothing, the Job fails without trying again, `kubectl wait`
-runs into its timeout, and the log says why. The objects restored belong to the user that
-restores them (`--no-owner --no-privileges`), so that a dump goes into a database whose user has
-another name. `pg_restore`, and the server it restores into, are to be of the dump's major
-version or newer: the image is the one of `dumps.image.tag`.
+The log ends with `restored hd-….dump`. In one transaction, the Job drops everything the core's
+user owns in the database (`DROP OWNED BY CURRENT_USER`) and restores the dump, and `psql`
+commits only once `pg_restore` has read the whole dump: a restore that fails, a dump that is
+broken or cut short included, changes nothing, the Job fails without trying again, `kubectl wait`
+runs into its timeout, and the log says why. Emptying the database first is what takes away what
+a newer version added: `pg_restore --clean` alone replaces only what the dump holds, and into a
+database a newer version ran on it leaves the tables, types and functions of that version's
+migrations beside the dump's, which the next upgrade trips on. Objects owned by other roles, none
+of which the help desk creates, are not dropped, and the settings and grants of the database
+itself are kept.
+
+The core's user of a CloudNativePG cluster, and of a database of your own as
+[What the DBA creates](external-database.md#what-the-dba-creates) has it, owns the database and is
+no superuser. That of the chart's own PostgreSQL is the superuser its data directory was created
+with, which owns the system's own objects too, and PostgreSQL refuses to drop those: there
+(`first_superuser`) the Job drops the schema `public` with all it holds, whoever owns it, and
+creates it again as PostgreSQL creates it, which comes to the same in a database whose only user
+is the core's. The objects restored belong to the user that restores them
+(`--no-owner --no-privileges`), so that a dump goes into a database whose user has another name.
+`pg_restore`, and the server it restores into, are to be of the dump's major version or newer: the
+image is the one of `dumps.image.tag`.
 
 With `networkPolicy.enabled`, only the pods of the core and of the dumps reach the chart's own
 PostgreSQL, which is why the Job's pod has the labels of the dumps (with another release name,
@@ -798,13 +830,26 @@ as the Job above does, while the core is stopped. For the chart's own PostgreSQL
    ```sh
    kubectl -n helpdesk apply -f hd-restore-pod.yaml
    kubectl -n helpdesk wait --for=condition=Ready pod/hd-restore --timeout=300s
-   kubectl -n helpdesk exec -i hd-restore -- sh -c 'pg_restore --clean --if-exists --no-owner \
-     --no-privileges --single-transaction --dbname="$PGDATABASE" && echo restored' \
-     < hd-20261125T023000Z.dump
+   kubectl -n helpdesk exec -i hd-restore -- sh -c '{
+       printf "%s\n" "BEGIN;" "SET client_min_messages = warning;" \
+         "SELECT oid = 10 AS first_superuser FROM pg_roles WHERE rolname = CURRENT_USER \gset" \
+         "\if :first_superuser" \
+         "  DROP SCHEMA public CASCADE;" \
+         "  CREATE SCHEMA public AUTHORIZATION pg_database_owner;" \
+         "  GRANT USAGE ON SCHEMA public TO PUBLIC;" \
+         "  COMMENT ON SCHEMA public IS \$c\$standard public schema\$c\$;" \
+         "\else" \
+         "  DROP OWNED BY CURRENT_USER;" \
+         "\endif"
+       pg_restore --no-owner --no-privileges --file=- \
+         && printf "%s\n" "COMMIT;" "\echo restored"
+     } | psql --set=ON_ERROR_STOP=1 --output=/dev/null --dbname="$PGDATABASE" \
+       | grep -Fx restored' < hd-20261125T023000Z.dump
    kubectl -n helpdesk delete pod hd-restore
    ```
 
-It ends with `restored`, and replaces what the dump holds as the Job does, in one transaction. The
+It ends with `restored`, and empties the database and restores the dump as the Job does, in one
+transaction: one that fails, a dump that is broken or cut short included, changes nothing. The
 pod mounts no volume, so it needs no affinity. For another database, give the pod the variables
 the Job gets for it: those of [To a database of your own](#to-a-database-of-your-own), with the
 authority's volume, or the cluster's URL of
@@ -939,10 +984,25 @@ from a private authority whose certificate is in `database-ca.crt`.
                - name: PGSSLROOTCERT
                  value: /etc/hd/database-ca/ca.crt
              command: ["/bin/sh", "-c"]
+             # As in Restoring a dump: the database emptied and the dump restored in one
+             # transaction.
              args:
-               - >-
-                 pg_restore --clean --if-exists --no-owner --no-privileges --single-transaction
-                 --dbname="$PGDATABASE" "/dumps/$DUMP" && echo "restored $DUMP"
+               - |
+                 {
+                   printf "%s\n" "BEGIN;" "SET client_min_messages = warning;" \
+                     "SELECT oid = 10 AS first_superuser FROM pg_roles WHERE rolname = CURRENT_USER \gset" \
+                     "\if :first_superuser" \
+                     "  DROP SCHEMA public CASCADE;" \
+                     "  CREATE SCHEMA public AUTHORIZATION pg_database_owner;" \
+                     "  GRANT USAGE ON SCHEMA public TO PUBLIC;" \
+                     "  COMMENT ON SCHEMA public IS \$c\$standard public schema\$c\$;" \
+                     "\else" \
+                     "  DROP OWNED BY CURRENT_USER;" \
+                     "\endif"
+                   pg_restore --no-owner --no-privileges --file=- "/dumps/$DUMP" \
+                     && printf "%s\n" "COMMIT;" "\echo restored $DUMP"
+                 } | psql --set=ON_ERROR_STOP=1 --output=/dev/null --dbname="$PGDATABASE" \
+                   | grep -Fx "restored $DUMP"
              securityContext:
                allowPrivilegeEscalation: false
                readOnlyRootFilesystem: true
@@ -1109,9 +1169,56 @@ PostgreSQL (`postgresql.standalone.image.tag`) and for the dumps (`dumps.image.t
 CloudNativePG cluster runs the operator's default PostgreSQL image, unless
 `postgresql.imageName` names one. The core is stopped, then started with the new version, which
 applies its migrations before serving: expect a short pause for agents and mail (mail waits in
-the mailbox and is read on start). Take a backup before upgrading across versions with
-migrations. An add-on can be upgraded on its own, by its `image.tag`; the events of the Assistant
-and of the Zabbix add-on wait in the core while it restarts.
+the mailbox and is read on start). An add-on can be upgraded on its own, by its `image.tag`; the
+events of the Assistant and of the Zabbix add-on wait in the core while it restarts.
+
+Take a [dump](#database-dumps) just before upgrading, with the dumps on (the default with the
+chart's own PostgreSQL; `dumps.enabled=true` in the other modes): it is the way back
+([Going back to the previous version](#going-back-to-the-previous-version)), which loses what was
+written after it.
+
+```sh
+kubectl -n helpdesk create job --from=cronjob/hd-dumps hd-dump-before-upgrade
+kubectl -n helpdesk wait --for=condition=complete job/hd-dump-before-upgrade --timeout=600s
+kubectl -n helpdesk logs job/hd-dump-before-upgrade
+```
+
+### Going back to the previous version
+
+`helm rollback` alone does not take the help desk back across migrations: the previous version's
+core refuses to start on a database with migrations it does not know, and stays unready. The way
+back is the previous release with the dump taken before the upgrade, restored over the database,
+which loses everything written since. For an upgrade that stays on PostgreSQL's major version,
+since the chart's own PostgreSQL of the previous version does not start on the data directory of
+a newer one ([A new major version of PostgreSQL](#a-new-major-version-of-postgresql)):
+
+1. Bring the previous version back, then stop its core, which the rollback starts again:
+
+   ```sh
+   helm -n helpdesk rollback hd
+   kubectl -n helpdesk scale deploy/hd-core --replicas=0
+   ```
+
+2. Restore the dump taken before the upgrade with the Job of [Restoring a dump](#restoring-a-dump),
+   its name from the log of that dump in `DUMP`, which empties the database of the newer
+   version's schema first:
+
+   ```sh
+   kubectl -n helpdesk apply -f hd-restore.yaml
+   kubectl -n helpdesk wait --for=condition=complete job/hd-restore --timeout=600s
+   kubectl -n helpdesk logs job/hd-restore
+   kubectl -n helpdesk delete job hd-restore
+   ```
+
+3. Start the core:
+
+   ```sh
+   kubectl -n helpdesk scale deploy/hd-core --replicas=1
+   kubectl -n helpdesk rollout status deployment/hd-core --timeout=300s
+   ```
+
+The previous version then runs on the database as the dump has it, with nothing of the newer
+version's schema.
 
 ### A new major version of PostgreSQL
 

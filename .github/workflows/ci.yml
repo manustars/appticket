@@ -283,9 +283,10 @@ jobs:
           cache-from: type=gha,scope=hd
       # postgresql.mode=standalone in a kind cluster (the runner's own kind), as the guide installs
       # it on a new cluster: create the namespace and a Secret, install with the staging example,
-      # upgrade to a later chart with the same password, uninstall with the volume kept, install
-      # again.
-      - name: Install, upgrade and uninstall the chart with its own PostgreSQL
+      # restore dumps as the guide does (broken ones change nothing, a good one leaves nothing
+      # added after it), upgrade to a later chart with the same password and go back as the guide
+      # does, uninstall with the volume kept, install again.
+      - name: Install, restore, upgrade, go back and uninstall the chart with its own PostgreSQL
         run: bash scripts/test-standalone-install.sh hd-core:ci
       # The upgrade guard in a kind cluster with the CloudNativePG operator: the released chart,
       # whose default was a CloudNativePG cluster, is installed and then upgraded to this one. With
