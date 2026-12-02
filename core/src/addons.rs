@@ -151,7 +151,10 @@ pub async fn set_enabled(db: &PgPool, name: &str, enabled: bool) -> Result<()> {
 
 /// Makes the add-on's undelivered events due at once, with their failed attempts forgotten:
 /// they failed at the URL or with the event secret the add-on had before, and would otherwise
-/// wait out their delay, or never be attempted again once given up.
+/// wait out their delay, or never be attempted again once given up. A delivery in flight keeps
+/// its row locked while it sends ([`deliver_due`] selects it FOR UPDATE), so the reset waits for
+/// it: the command or the request that changes the add-on can take up to the delivery's timeout
+/// (10 seconds).
 async fn retry_undelivered(tx: &mut Transaction<'_, Postgres>, addon: Uuid) -> Result<()> {
     sqlx::query(
         "UPDATE event_deliveries SET attempts = 0, last_error = NULL, next_attempt_at = NULL
@@ -595,41 +598,27 @@ mod tests {
 
     /// What a fake add-on received: each event delivery's headers and body, and the references
     /// of the live details it was asked for, with each request's headers.
-    #[derive(Clone, Default)]
     struct Received {
         events: Arc<Mutex<Vec<(HeaderMap, Bytes)>>>,
         reads: crate::testing::Asked,
     }
 
-    /// A fake add-on on a local port that takes every event and answers every read of live
-    /// details. Returns its URL and what it received.
-    async fn fake_addon() -> (String, Received) {
-        use axum::{extract::Path, routing::get};
-        let received = Received::default();
-        let app = Router::new()
-            .route(
-                "/events",
-                post({
-                    let events = received.events.clone();
-                    move |headers: HeaderMap, body: Bytes| async move {
-                        events.lock().unwrap().push((headers, body));
-                    }
-                }),
-            )
-            .route(
-                "/assets/{reference}",
-                get({
-                    let reads = received.reads.clone();
-                    move |Path(reference): Path<String>, headers: HeaderMap| async move {
-                        reads.lock().unwrap().push((reference, headers));
-                        axum::Json(crate::testing::live_details_answer())
-                    }
-                }),
-            );
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}", listener.local_addr().unwrap());
-        tokio::spawn(async move { axum::serve(listener, app).await });
-        (url, received)
+    /// The fake add-on of [`crate::testing::fake_addon`], answering every read of live details,
+    /// that also takes every event. Returns its URL and what it received.
+    async fn fake_addon_taking_events() -> (String, Received) {
+        use crate::testing::{Answer, fake_addon_routes, live_details_answer, serve};
+        let (app, reads) = fake_addon_routes(|_| Answer::Json(live_details_answer()));
+        let events: Arc<Mutex<Vec<(HeaderMap, Bytes)>>> = Arc::default();
+        let app = app.route(
+            "/events",
+            post({
+                let events = events.clone();
+                move |headers: HeaderMap, body: Bytes| async move {
+                    events.lock().unwrap().push((headers, body));
+                }
+            }),
+        );
+        (serve(app).await, Received { events, reads })
     }
 
     /// A URL on a local port nothing listens on.
@@ -669,7 +658,7 @@ mod tests {
         assert_eq!(deliver_due(&db, &client).await.unwrap(), 0);
         assert_eq!(list(&db).await.unwrap()[0].failing, 1);
 
-        let (right, received) = fake_addon().await;
+        let (right, received) = fake_addon_taking_events().await;
         set_url(&db, "watchtower", &format!("{right}/"))
             .await
             .unwrap();
@@ -717,7 +706,7 @@ mod tests {
     async fn a_new_token_replaces_the_old_and_a_waiting_event_is_signed_with_the_new_secret(
         db: PgPool,
     ) {
-        let (url, received) = fake_addon().await;
+        let (url, received) = fake_addon_taking_events().await;
         let old = register(&db, "watchtower", &url, &[MESSAGE_RECEIVED.into()], &[])
             .await
             .unwrap();
@@ -771,7 +760,7 @@ mod tests {
         emit_one(&db).await;
         let client = http_client().unwrap();
         assert_eq!(deliver_due(&db, &client).await.unwrap(), 0);
-        let (url, received) = fake_addon().await;
+        let (url, received) = fake_addon_taking_events().await;
         // The add-on answers from now on; the URL is changed without set_url, which would retry
         // the event itself.
         sqlx::query("UPDATE addons SET url = $1")
