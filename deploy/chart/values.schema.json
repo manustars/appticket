@@ -8,6 +8,10 @@
       "$comment": "What a parent chart hands to the chart as its dependency.",
       "type": "object"
     },
+    "enabled": {
+      "$comment": "Read by a parent chart's condition (hd.enabled), not by this chart.",
+      "type": "boolean"
+    },
     "nameOverride": { "type": "string" },
     "fullnameOverride": { "type": "string" },
     "imagePullSecrets": { "$ref": "#/definitions/objects" },
@@ -55,12 +59,12 @@
           "additionalProperties": false,
           "properties": {
             "issuer": { "type": "string" },
-            "clientId": { "type": "string" },
+            "clientId": { "$ref": "#/definitions/name" },
             "existingSecret": { "type": "string" },
             "secretKey": { "type": "string" },
             "label": { "type": "string" },
             "sessionHours": { "type": "integer" },
-            "authorizedGroup": { "type": "string" },
+            "authorizedGroup": { "$ref": "#/definitions/name" },
             "groupClaim": { "type": "string" }
           }
         },
@@ -234,8 +238,8 @@
           "properties": {
             "host": { "type": "string" },
             "port": { "type": "integer" },
-            "name": { "type": "string" },
-            "user": { "type": "string" },
+            "name": { "$ref": "#/definitions/name" },
+            "user": { "$ref": "#/definitions/name" },
             "password": { "$ref": "#/definitions/secret" }
           }
         },
@@ -371,8 +375,13 @@
       "items": { "type": "object" }
     },
     "ports": {
+      "$comment": "A NetworkPolicy's ports, by number or by name.",
       "type": "array",
-      "items": { "type": "integer" }
+      "items": { "type": ["integer", "string"] }
+    },
+    "name": {
+      "$comment": "A name the templates quote, which may be all digits and given as a bare number: an OpenID Connect client or group, a database or its user.",
+      "type": ["string", "integer"]
     },
     "quantity": {
       "$comment": "A Kubernetes quantity, such as 5Gi.",

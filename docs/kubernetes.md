@@ -1349,7 +1349,7 @@ values file, or remove it, and write each value as the chart's `values.yaml` has
 flag without quotes), then upgrade again.
 
 A chart that has this one as a dependency passes it its values under its name, which are checked
-the same way, and `global`, which is accepted.
+the same way; `global`, and `enabled` for a condition such as `hd.enabled`, are accepted.
 
 ### Upgrading from 0.3: standalone is the default database mode
 
