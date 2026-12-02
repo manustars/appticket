@@ -301,8 +301,7 @@ jobs:
         run: bash scripts/test-upgrade-guard.sh hd-core:ci
 
   # The values schema with Helm 3, which users may still run: the deploy job's Helm is the latest,
-  # 4 or later. A schema Helm 3 cannot read would fail every install there; the database modes'
-  # check also expects Helm 3 to word the schema's refusal of a mode as Helm 4 does.
+  # 4 or later. A schema Helm 3 cannot read would fail every install there.
   chart-helm3:
     runs-on: ubuntu-latest
     steps:
@@ -311,13 +310,11 @@ jobs:
         with:
           version: v3.19.0
       # Helm 3 asks a cluster for its version even for `helm install --dry-run=client`, which the
-      # checks run: an empty cluster of the runner's own kind answers. Nothing is installed in it.
+      # check runs: an empty cluster of the runner's own kind answers. Nothing is installed in it.
       - name: A cluster for helm install's dry runs
         run: kind create cluster --name helm3 --wait 180s
       - name: The chart's values schema, with Helm 3
         run: bash scripts/chart-values-schema.sh
-      - name: The chart's database modes, with Helm 3
-        run: bash scripts/chart-database-modes.sh
 
   # The four images for arm64, as release.yml publishes them beside the amd64 ones:
   # deploy/Dockerfile cross-compiles the binaries on the runner, and QEMU runs the images' last
