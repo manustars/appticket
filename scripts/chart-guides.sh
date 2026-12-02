@@ -172,8 +172,8 @@ else
   # it: the wait for the core, how to reach the UI, as the chart's notes say it with and without
   # the Ingress, the first agent, and the way on to First steps.
   tr -d '\r' < "$guide" | awk -v from="${installed:-0}" '
-    NR <= from { next }
-    /^##/ { if (headings++ || $0 != "### The first sign-in") exit }
+    done || NR <= from { next }
+    /^##/ { if (headings++ || $0 != "### The first sign-in") { done = 1; next } }
     { print }
   ' > "$work/after-install.md"
   grep -qFx -- "### The first sign-in" "$work/after-install.md" \

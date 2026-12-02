@@ -1,25 +1,30 @@
 #!/usr/bin/env bash
-# Checks that no script CI runs ends a pipeline with a reader that stops early: all of them run
-# under set -o pipefail, where `cmd | grep -q text` can fail although the text is there, since
-# grep -q exits at the first match, cmd dies of SIGPIPE on its next write, and the pipeline's
-# status is cmd's, depending on timing. The readers it looks for, after a single | (not ||), in
-# a pipeline split over lines too (a | or a \ at the end of a line):
-# - grep with -q, -m or a group of short options holding one (-Fq, -m1), --quiet, --silent or
-#   --max-count;
-# - head.
-# Each such reader is to read all its input instead (grep ... > /dev/null, grep -c, sed -n 1p for
-# head -n 1, or the output captured in a variable and grep run on a here-string), or to have a
-# comment saying "safe under pipefail" and why, on its lines or right above them. Greps on files
-# and here-strings (<<<) are not pipelines; text in single quotes, comments and here-documents
-# are skipped, and text in double quotes is read, for a command substitution in them.
+# Checks that the scripts in scripts/ (scripts/*.sh, which CI runs or which a script CI runs
+# sources) end no pipeline with one of the readers that stop early it knows: they run under
+# set -o pipefail, where `cmd | grep -q text` can fail although the text is there, since grep -q
+# exits at the first match, cmd dies of SIGPIPE on its next write, and the pipeline's status is
+# cmd's, depending on timing. The inline run: steps of the workflows, which run without pipefail,
+# are not checked. The readers it knows, after a single | (not ||), in a pipeline split over
+# lines too (a | or a \ at the end of a line):
+# - grep with -q, -m, -l or -L, alone or in a group of short options (-Fq, -m1), --quiet,
+#   --silent, --max-count, --files-with-matches or --files-without-match;
+# - head;
+# - awk whose program holds the word exit.
+# Other readers that stop early, such as sed with its q command, are not checked. Each reader it
+# finds is to read all its input instead (grep ... > /dev/null, grep -c, sed -n 1p for head -n 1,
+# an awk that sets a flag and skips the rest rather than exit, or the output captured in a
+# variable and grep run on a here-string), or to have a comment saying "safe under pipefail" and
+# why, on its lines or right above them. Greps on files and here-strings (<<<) are not pipelines.
+# Comments and here-documents are skipped; of text in single quotes only the words are read, such
+# as an awk program's exit; text in double quotes is read whole, for a command substitution in
+# it, so that a | there, in a message or a case pattern, counts as a pipe: a "safe under pipefail"
+# comment is the way out.
 #
 # Usage:
-#   bash scripts/pipe-readers.sh [FILE...]
+#   bash scripts/pipe-readers.sh
 #
-# Without FILEs it checks scripts/*.sh, each of which CI runs or a script CI runs sources; FILEs
-# are relative to the repository's root. Needs bash, a POSIX awk and git. It prints one line per
-# file and exits with 1 when a reader stops early without such a comment, or when a file leaves
-# a quote or here-document open.
+# Needs bash, a POSIX awk and git. It prints one line per script and exits with 1 when a reader
+# stops early without such a comment, or when a script leaves a quote or here-document open.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -52,8 +57,15 @@ readers() {
           found("head")
         } else if (word[start] == "grep") {
           for (j = start + 1; j <= m && word[j] != "--"; j++)
-            if (word[j] ~ /^-[A-Za-z]*[qm]/ || word[j] ~ /^--(quiet|silent|max-count)/) {
+            if (word[j] ~ /^-[A-Za-z]*[qmlL]/ \
+                || word[j] ~ /^--(quiet|silent|max-count|files-with)/) {
               found("grep " word[j])
+              break
+            }
+        } else if (word[start] == "awk") {
+          for (j = start + 1; j <= m; j++)
+            if (word[j] == "exit") {
+              found("awk with exit")
               break
             }
         }
@@ -86,7 +98,8 @@ readers() {
         safe = above
         above = 0
       }
-      # The line with a Q where a quote opens, without the text in single quotes and its comment.
+      # The line with a Q where a quote opens, without its comment, and of the text in single
+      # quotes only its words, such as the exit of an awk program.
       out = ""
       continued = 0
       len = length($0)
@@ -94,6 +107,7 @@ readers() {
         c = substr($0, i, 1)
         if (quote == "'\''") {
           if (c == "'\''") quote = ""
+          else out = out (c ~ /[A-Za-z0-9_]/ ? c : " ")
         } else if (quote == "\"") {
           if (c == "\\") i++
           else if (c == "\"") quote = ""
@@ -104,7 +118,7 @@ readers() {
           out = out " "
         } else if (c == "'\''" || c == "\"") {
           quote = c
-          out = out "Q"
+          out = out "Q "
         } else if (c == "#" && (i == 1 || substr($0, i - 1, 1) ~ /[ \t;|&(]/)) {
           if (tolower(substr($0, i)) ~ /safe under pipefail/) safe = 1
           break
@@ -159,6 +173,13 @@ first="$(logs | head -n 1)"
 lines='a quoted string
 over two lines'
 logs | grep -q text
+logs | grep -l text
+logs | awk '/text/ { print; exit }'
+logs | awk -v n=1 '
+  /text/ { exit }
+'
+logs | awk '{ print }'
+awk '/text/ { exit }' file
 SAMPLE
 expected="$sample:1	grep -q	hit
 $sample:2	grep -Fq	hit
@@ -172,19 +193,18 @@ $sample:19	grep -q	kept
 $sample:20	head	kept
 $sample:21	grep -q	hit
 $sample:24	head	hit
-$sample:27	grep -q	hit"
+$sample:27	grep -q	hit
+$sample:28	grep -l	hit
+$sample:29	awk with exit	hit
+$sample:30	awk with exit	hit"
 found=$(readers "$sample")
 [ "$found" = "$expected" ] \
   || problem "in a sample, it finds:"$'\n'"$found"$'\n'"    where it should find:"$'\n'"$expected"
 finish "the check finds the readers it looks for, and lets the others be"
 
-if [ $# -eq 0 ]; then
-  mapfile -t files < <(git ls-files 'scripts/*.sh')
-else
-  files=("$@")
-fi
-fix="let it read all its input (grep ... > /dev/null, sed -n 1p for head -n 1), or say in a"
-fix+=" comment why it is safe under pipefail"
+mapfile -t files < <(git ls-files 'scripts/*.sh')
+fix="let it read all its input (grep ... > /dev/null, sed -n 1p for head -n 1, a flag in place"
+fix+=" of awk's exit), or say in a comment why it is safe under pipefail"
 for file in "${files[@]}"; do
   kept=0
   found=$(readers "$file")

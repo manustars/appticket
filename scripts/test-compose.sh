@@ -448,13 +448,15 @@ guide_health() {
 # The Nth block of code (the first by default) of the kind KIND (sh, yaml, sql) in the section of
 # the Markdown file FILE under the heading HEADING, which ends at the next heading of its level or
 # above, as it is there but for the indentation of its fence (that of a list). Lines of other
-# blocks that look like headings, such as comments, are not taken for headings.
+# blocks that look like headings, such as comments, are not taken for headings. awk reads to the
+# end, past the block, rather than exit: under pipefail, tr would die of SIGPIPE.
 guide_block() {
   local file=$1 heading=$2 kind=$3 n=${4:-1}
   tr -d '\r' < "$file" | awk -v heading="$heading" -v kind="$kind" -v n="$n" '
     BEGIN { level = index(heading, " ") - 1 }
+    done { next }
     /^ *```/ {
-      if (fenced) { fenced = 0; if (mine) exit; next }
+      if (fenced) { fenced = 0; if (mine) done = 1; next }
       fenced = 1
       if (inside && $0 ~ "^ *```" kind "$") {
         block++
@@ -469,7 +471,7 @@ guide_block() {
     }
     /^#+ / {
       if ($0 == heading) inside = 1
-      else if (inside && index($0, " ") - 1 <= level) exit
+      else if (inside && index($0, " ") - 1 <= level) done = 1
     }
   '
 }

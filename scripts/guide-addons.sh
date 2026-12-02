@@ -230,7 +230,7 @@ done
 # The `check` commands, in both forms.
 for addon in zabbix meshcentral; do
   entrypoint=$(tr -d '\r' < deploy/Dockerfile | awk -v target="$addon" \
-    '/^FROM / { mine = ($NF == target) } mine && /^ENTRYPOINT / { print; exit }')
+    '/^FROM / { mine = ($NF == target) } mine && !found && /^ENTRYPOINT / { print; found = 1 }')
   [ "$entrypoint" = "ENTRYPOINT [\"hd-$addon\"]" ] \
     || problem "the image of $addon runs '$entrypoint', not hd-$addon"
   document "$addon.yaml" Deployment "hd-$addon" | grep -Fx -- "        - name: $addon" > /dev/null \
