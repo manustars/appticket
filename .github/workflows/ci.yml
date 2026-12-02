@@ -245,7 +245,7 @@ jobs:
       - name: The guides against the chart
         run: bash scripts/chart-guides.sh
       # Each add-on's registration in each guide, at the URL its install reaches it at and next
-      # to the warning that it is for good, and its check command in both installs' forms.
+      # to the warning saying how its URL and secrets change, and its check command in both forms.
       - name: The add-ons' registrations in the guides
         run: bash scripts/guide-addons.sh
       - uses: docker/setup-buildx-action@v4

@@ -108,7 +108,7 @@ function AddonRows({ addon: a, busy, list, onToggle, url, onEdit, onUrlChange, o
               <input type="url" required value={url} aria-label={t('addons.urlNamed', { name: addonName(a.name) })}
                 onChange={(e) => onUrlChange(e.target.value)} />
               <button type="submit" disabled={busy || !url.trim()}>{t('action.save')}</button>
-              <button type="button" className="quiet" onClick={onCancel}>{t('action.cancel')}</button>
+              <button type="button" className="quiet" disabled={busy} onClick={onCancel}>{t('action.cancel')}</button>
               <p className="muted small">{t('addons.urlHint')}</p>
             </form>
           )}
