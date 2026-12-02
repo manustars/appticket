@@ -10,8 +10,8 @@
 # Each such reader is to read all its input instead (grep ... > /dev/null, grep -c, sed -n 1p for
 # head -n 1, or the output captured in a variable and grep run on a here-string), or to have a
 # comment saying "safe under pipefail" and why, on its lines or right above them. Greps on files
-# and here-strings (<<<) are not pipelines; quoted text (a command substitution in double quotes
-# too), comments and here-documents are skipped.
+# and here-strings (<<<) are not pipelines; text in single quotes, comments and here-documents
+# are skipped, and text in double quotes is read, for a command substitution in them.
 #
 # Usage:
 #   bash scripts/pipe-readers.sh [FILE...]
@@ -86,7 +86,7 @@ readers() {
         safe = above
         above = 0
       }
-      # The line without quoted text, which leaves a Q, and without its comment.
+      # The line with a Q where a quote opens, without the text in single quotes and its comment.
       out = ""
       continued = 0
       len = length($0)
@@ -97,6 +97,7 @@ readers() {
         } else if (quote == "\"") {
           if (c == "\\") i++
           else if (c == "\"") quote = ""
+          else out = out c
         } else if (c == "\\") {
           if (i == len) continued = 1
           i++
@@ -120,7 +121,7 @@ readers() {
         gsub(/[ \t'\''"]/, "", heredoc)
         opened = FNR
         flush()
-      } else if (!continued && quote == "" && out !~ /\|[ \t]*$/ && out !~ /^[ \t]*$/) {
+      } else if (!continued && quote == "" && text !~ /\|[ \t]*$/) {
         flush()
       }
     }
@@ -146,7 +147,7 @@ logs | grep -c text
 grep -q text <<< "$logs"
 grep -q text file
 logs || grep -q text
-echo 'logs | grep -q text' "| head"
+echo 'logs | grep -q text'
 # logs | grep -q text
 # Safe under pipefail: logs writes one line, in one go.
 logs | grep -q text
@@ -154,6 +155,10 @@ logs | head -n 1 || true  # safe under pipefail: only what head prints is used.
 logs |
   # A comment inside a pipeline.
   grep -q text
+first="$(logs | head -n 1)"
+lines='a quoted string
+over two lines'
+logs | grep -q text
 SAMPLE
 expected="$sample:1	grep -q	hit
 $sample:2	grep -Fq	hit
@@ -165,7 +170,9 @@ $sample:8	head	hit
 $sample:10	head	hit
 $sample:19	grep -q	kept
 $sample:20	head	kept
-$sample:21	grep -q	hit"
+$sample:21	grep -q	hit
+$sample:24	head	hit
+$sample:27	grep -q	hit"
 found=$(readers "$sample")
 [ "$found" = "$expected" ] \
   || problem "in a sample, it finds:"$'\n'"$found"$'\n'"    where it should find:"$'\n'"$expected"
