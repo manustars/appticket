@@ -1312,6 +1312,39 @@ the new major version:
    kubectl delete persistentvolume "$volume"
    ```
 
+### Upgrading from 0.7: a values schema
+
+Up to 0.7 the chart ignored a key it did not know: a misspelt key in the values, such as `ingres`
+for `ingress` or `core.mail.pollSecond` for `pollSeconds`, left the value it meant at its default
+without a word. The chart now carries a values schema (`values.schema.json`), and Helm checks the
+values against it before anything else: `helm upgrade`, `helm install`, `helm template` and
+`helm lint` refuse a key the chart does not know, and so do the tools built on `helm template`,
+such as Argo CD. A value of another type than the chart takes is refused too, such as a flag
+written `"false"`, in quotes, which the chart took for true.
+
+An upgrade whose values hold such a key, which went through before, is therefore refused, and
+changes nothing. With `--reuse-values` the values the release already has count as well
+(`helm -n helpdesk get values hd` prints them). The error names every such key, with the block it
+is in, `''` standing for the top level; Helm 4 prints:
+
+```
+Error: values don't meet the specifications of the schema(s) in the following chart(s):
+hd:
+- at '/core/mail': additional properties 'pollSecond' not allowed
+- at '': additional properties 'ingres' not allowed
+```
+
+Helm 3 before 3.18 words it in its own way, naming the key as well. Correct each key in the values
+file, or remove it, then upgrade again. To find them all before upgrading, render the values with
+the new version, which prints nothing else when they pass:
+
+```sh
+helm template hd oci://ghcr.io/manustars/charts/hd --version <version> -n helpdesk -f my-values.yaml > /dev/null
+```
+
+A chart that has this one as a dependency passes it its values under its name, which are checked
+the same way, and `global`, which is accepted.
+
 ### Upgrading from 0.3: standalone is the default database mode
 
 Until 0.3 the chart's default database was a CloudNativePG cluster (`postgresql.enabled`, true

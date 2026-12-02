@@ -126,7 +126,8 @@ if [ -z "$my_values" ]; then
   problem "$guide shows no my-values.yaml (a \`\`\`yaml block whose first line is '# my-values.yaml')"
   finish "$guide shows my-values.yaml"
 else
-  # What a production install needs, each taking effect: helm ignores a value it does not know.
+  # What a production install needs, each taking effect, which the values schema does not show:
+  # it refuses a key the chart does not know, not a value missing or left empty.
   render --namespace "$namespace" -f "$my_values"
   ingress=$(document core.yaml Ingress hd-core)
   [ -n "$ingress" ] || problem "no Ingress"
