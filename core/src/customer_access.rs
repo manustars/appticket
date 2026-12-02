@@ -57,11 +57,11 @@ impl CustomerAccess {
         }
     }
 
-    /// What narrows a query to the access: bind it as `$n` and write
-    /// `($n::uuid[] IS NULL OR <customer column> = ANY($n))`. Null for all customers; an empty
-    /// list matches no customer.
+    /// The narrowing of a query to the access, to bind as `$n` with the condition
+    /// `($n::uuid[] IS NULL OR <customer column> = ANY($n))`: `None`, bound as null, for all
+    /// customers, so that nothing is narrowed; otherwise the customers, an empty list matching none.
     #[cfg_attr(not(test), expect(dead_code, reason = "first caller in #199 and #202"))]
-    pub fn customers(&self) -> Option<&[Uuid]> {
+    pub fn narrowing(&self) -> Option<&[Uuid]> {
         match self {
             CustomerAccess::All => None,
             CustomerAccess::Only(customers) => Some(customers),
@@ -116,7 +116,7 @@ mod tests {
         sqlx::query_scalar(
             "SELECT name FROM customers WHERE ($1::uuid[] IS NULL OR id = ANY($1)) ORDER BY name",
         )
-        .bind(access.customers())
+        .bind(access.narrowing())
         .fetch_all(db)
         .await
         .unwrap()
@@ -171,6 +171,50 @@ mod tests {
             ),
             other => panic!("not refused: {other:?}"),
         }
+    }
+
+    /// A list given while the agent is being given access to all customers waits for it and is
+    /// refused, so that no agent is left with both.
+    #[sqlx::test]
+    async fn a_list_and_access_to_all_customers_at_the_same_time_never_both_stay(db: PgPool) {
+        let brightfield = testing::customer(&db, "Brightfield").await;
+        let bo: Uuid = sqlx::query_scalar(
+            "INSERT INTO agents (id, email, name, password_hash, role_id, all_customers)
+             VALUES (gen_random_uuid(), 'bo@northgate.test', 'Bo', 'x',
+                     (SELECT id FROM roles WHERE is_default), false)
+             RETURNING id",
+        )
+        .fetch_one(&db)
+        .await
+        .unwrap();
+
+        let mut widening = db.begin().await.unwrap();
+        sqlx::query("UPDATE agents SET all_customers = true WHERE id = $1")
+            .bind(bo)
+            .execute(&mut *widening)
+            .await
+            .unwrap();
+        let listing = tokio::spawn({
+            let db = db.clone();
+            async move {
+                sqlx::query("INSERT INTO agent_customers (agent_id, customer_id) VALUES ($1, $2)")
+                    .bind(bo)
+                    .bind(brightfield)
+                    .execute(&db)
+                    .await
+            }
+        });
+        assert!(testing::some_statement_waits_for_a_lock(&db).await);
+        widening.commit().await.unwrap();
+        assert!(
+            listing.await.unwrap().is_err(),
+            "refused once the agent has all customers"
+        );
+        let left: i64 = sqlx::query_scalar("SELECT count(*) FROM agent_customers")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!(left, 0);
     }
 
     /// Agents who are there when the installation upgrades keep access to all customers, the

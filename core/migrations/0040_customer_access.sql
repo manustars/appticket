@@ -34,11 +34,15 @@ CREATE TRIGGER administrators_have_all_customers
     FOR EACH ROW EXECUTE FUNCTION administrators_have_all_customers();
 
 -- A list belongs to an agent without access to all customers: an Administrator, or anyone with
--- access to all customers, has none. The agent is locked, so that a change to all customers at the
--- same time is seen.
+-- access to all customers, has none. The agent is locked whatever their flag, so that the two never
+-- miss each other: a change to all customers under way is waited for and then read, and one that
+-- comes later waits for the list and then clears it.
 CREATE FUNCTION agent_customers_are_a_list() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    has_all boolean;
 BEGIN
-    IF EXISTS (SELECT 1 FROM agents WHERE id = NEW.agent_id AND all_customers FOR SHARE) THEN
+    SELECT all_customers INTO has_all FROM agents WHERE id = NEW.agent_id FOR SHARE;
+    IF has_all THEN
         RAISE EXCEPTION 'an agent with access to all customers has no list of customers'
             USING ERRCODE = 'check_violation';
     END IF;
