@@ -69,7 +69,7 @@
   "permission.roles.manage": "Gestire i ruoli",
   "permissionHint.roles.manage": "Creare, modificare e rimuovere ruoli, e scegliere quello predefinito.",
   "permission.addons.manage": "Gestire gli add-on",
-  "permissionHint.addons.manage": "Attivare e disattivare gli add-on e vedere come procede la consegna degli eventi.",
+  "permissionHint.addons.manage": "Attivare e disattivare gli add-on, cambiare l'URL a cui il core li raggiunge e vedere come procede la consegna degli eventi.",
   "permission.mail.view": "Vedere lo stato della posta e dell'accesso",
   "permissionHint.mail.view": "Vedere se la lettura e l'invio della posta funzionano, cosa aspetta nella posta in uscita e se l'accesso tramite il provider di identità funziona.",
   "customer.helpDesk": "{name} (help desk)",
@@ -693,6 +693,9 @@
   "addons.on": "Attivo",
   "addons.off": "Non attivo",
   "addons.lastError": "Ultima consegna non riuscita: {error}",
+  "addons.changeUrl": "Cambia URL",
+  "addons.urlNamed": "URL di {name}",
+  "addons.urlHint": "Da ora il core invia lì gli eventi e chiede lì i dettagli in tempo reale; gli eventi non consegnati vengono ritentati lì subito.",
   "addons.uncovered": {
     "one": "{count} nome di {system} non coperto da alcun riferimento esterno di un cliente (elenco dei nomi inviato {time})",
     "other": "{count} nomi di {system} non coperti da alcun riferimento esterno di un cliente (elenco dei nomi inviato {time})"
@@ -705,7 +708,7 @@
   },
   "addons.conflictsHint": "Finché un conflitto non è risolto, l'add-on non importa ciò di cui tratta oppure, per un nome che non vede più, lascia come sono gli asset del cliente che ha quel nome.",
   "addons.noConflicts": "Nessun conflitto segnalato (inviato {time}).",
-  "addons.register": "Gli add-on si registrano dalla riga di comando del server, con <code>hd addon add …</code>, che ne crea anche il token e il segreto degli eventi (vedere docs/deploy.md).",
+  "addons.register": "Gli add-on si registrano dalla riga di comando del server, con <code>hd addon add …</code>, che ne crea anche il token e il segreto degli eventi; <code>hd addon new-token …</code> ne rilascia di nuovi (vedere docs/deploy.md).",
   "mail.hint": "Le impostazioni della posta e dell'accesso stanno nella configurazione del server e nei suoi Secret, non in questa schermata.",
   "mail.reading": "Lettura della posta",
   "mail.readingOff": "La lettura della posta non è configurata: nessun messaggio arriva nella posta in arrivo né apre ticket.",

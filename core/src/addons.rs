@@ -57,7 +57,8 @@ pub const HEADER_EVENT_ID: &str = "hd-event-id";
 pub const HEADER_TIMESTAMP: &str = "hd-timestamp";
 pub const HEADER_SIGNATURE: &str = "hd-signature";
 
-/// The credentials of a new add-on, shown once.
+/// The credentials of an add-on, shown once: when it is registered, and when it is issued new
+/// ones.
 #[derive(Debug)]
 pub struct Registered {
     pub id: Uuid,
@@ -75,6 +76,16 @@ pub fn token_hash(token: &str) -> Vec<u8> {
     Sha256::digest(token.as_bytes()).to_vec()
 }
 
+/// An add-on's URL as the core keeps it: http or https, without a trailing slash, since the core
+/// appends `/events` and `/assets/…` to it.
+fn addon_url(url: &str) -> Result<String> {
+    let parsed = url::Url::parse(url).map_err(|_| Error::Rule(format!("{url:?} is not a URL")))?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return rule("an add-on's URL must use http or https");
+    }
+    Ok(parsed.as_str().trim_end_matches('/').to_owned())
+}
+
 pub async fn register(
     db: &PgPool,
     name: &str,
@@ -82,10 +93,7 @@ pub async fn register(
     events: &[String],
     scopes: &[String],
 ) -> Result<Registered> {
-    let parsed = url::Url::parse(url).map_err(|_| Error::Rule(format!("{url:?} is not a URL")))?;
-    if !matches!(parsed.scheme(), "http" | "https") {
-        return rule("an add-on's URL must use http or https");
-    }
+    let url = addon_url(url)?;
     if let Some(kind) = events.iter().find(|k| !EVENT_KINDS.contains(&k.as_str())) {
         return rule(format!("unknown event kind {kind:?}"));
     }
@@ -110,7 +118,7 @@ pub async fn register(
     )
     .bind(registered.id)
     .bind(name)
-    .bind(parsed.as_str().trim_end_matches('/'))
+    .bind(&url)
     .bind(&registered.event_secret)
     .bind(token_hash(&registered.token))
     .bind(events)
@@ -139,6 +147,61 @@ pub async fn set_enabled(db: &PgPool, name: &str, enabled: bool) -> Result<()> {
         return Err(Error::NotFound("add-on"));
     }
     Ok(())
+}
+
+/// Makes the add-on's undelivered events due at once, with their failed attempts forgotten:
+/// they failed at the URL or with the event secret the add-on had before, and would otherwise
+/// wait out their delay, or never be attempted again once given up.
+async fn retry_undelivered(tx: &mut Transaction<'_, Postgres>, addon: Uuid) -> Result<()> {
+    sqlx::query(
+        "UPDATE event_deliveries SET attempts = 0, last_error = NULL, next_attempt_at = NULL
+         WHERE addon_id = $1 AND delivered_at IS NULL",
+    )
+    .bind(addon)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Changes where the core reaches an add-on, for its events and the reads of live details, from
+/// the next one on. Its undelivered events are retried there at once.
+pub async fn set_url(db: &PgPool, name: &str, url: &str) -> Result<()> {
+    let url = addon_url(url)?;
+    let mut tx = db.begin().await?;
+    let id: Uuid = sqlx::query_scalar("UPDATE addons SET url = $2 WHERE name = $1 RETURNING id")
+        .bind(name)
+        .bind(&url)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(Error::NotFound("add-on"))?;
+    retry_undelivered(&mut tx, id).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Issues an add-on a new token and a new event secret, shown once: its old token is refused
+/// from then on, and its undelivered events, retried at once, go out signed with the new event
+/// secret, as do the core's reads of its live details.
+pub async fn new_token(db: &PgPool, name: &str) -> Result<Registered> {
+    let mut tx = db.begin().await?;
+    let token = random();
+    let event_secret = random();
+    let id: Uuid = sqlx::query_scalar(
+        "UPDATE addons SET token_hash = $2, event_secret = $3 WHERE name = $1 RETURNING id",
+    )
+    .bind(name)
+    .bind(token_hash(&token))
+    .bind(&event_secret)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(Error::NotFound("add-on"))?;
+    retry_undelivered(&mut tx, id).await?;
+    tx.commit().await?;
+    Ok(Registered {
+        id,
+        token,
+        event_secret,
+    })
 }
 
 /// An add-on as the command line and those who manage add-ons see it; never its secrets.
@@ -528,5 +591,171 @@ mod tests {
         set_enabled(&db, "assistant", true).await.unwrap();
         assert_eq!(deliver_due(&db, &client).await.unwrap(), 1);
         assert!(caller(&db, &addon.token).await.unwrap().is_some());
+    }
+
+    /// What a fake add-on received: each event delivery's headers and body, and the references
+    /// of the live details it was asked for, with each request's headers.
+    #[derive(Clone, Default)]
+    struct Received {
+        events: Arc<Mutex<Vec<(HeaderMap, Bytes)>>>,
+        reads: crate::testing::Asked,
+    }
+
+    /// A fake add-on on a local port that takes every event and answers every read of live
+    /// details. Returns its URL and what it received.
+    async fn fake_addon() -> (String, Received) {
+        use axum::{extract::Path, routing::get};
+        let received = Received::default();
+        let app = Router::new()
+            .route(
+                "/events",
+                post({
+                    let events = received.events.clone();
+                    move |headers: HeaderMap, body: Bytes| async move {
+                        events.lock().unwrap().push((headers, body));
+                    }
+                }),
+            )
+            .route(
+                "/assets/{reference}",
+                get({
+                    let reads = received.reads.clone();
+                    move |Path(reference): Path<String>, headers: HeaderMap| async move {
+                        reads.lock().unwrap().push((reference, headers));
+                        axum::Json(crate::testing::live_details_answer())
+                    }
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        (url, received)
+    }
+
+    /// A URL on a local port nothing listens on.
+    async fn closed_url() -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        format!("http://{}", listener.local_addr().unwrap())
+    }
+
+    async fn emit_one(db: &PgPool) {
+        let mut tx = db.begin().await.unwrap();
+        emit(&mut tx, MESSAGE_RECEIVED, serde_json::json!({}))
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    /// Whether `headers` carry the signature of `signed` with `secret`, at their timestamp.
+    fn signed_with(headers: &HeaderMap, secret: &str, signed: &[u8]) -> bool {
+        let timestamp: u64 = headers[HEADER_TIMESTAMP].to_str().unwrap().parse().unwrap();
+        headers[HEADER_SIGNATURE].to_str().unwrap() == signature(secret, timestamp, signed)
+    }
+
+    /// An add-on registered at a URL where nothing answers is given its URL: an event that failed
+    /// there, and is waiting for its next attempt, goes out to the new URL at once, and the core
+    /// reads live details there too.
+    #[sqlx::test]
+    async fn after_its_url_changes_events_and_reads_go_to_the_new_url(db: PgPool) {
+        let wrong = closed_url().await;
+        register(&db, "watchtower", &wrong, &[MESSAGE_RECEIVED.into()], &[])
+            .await
+            .unwrap();
+        let customer = crate::testing::customer(&db, "Brightfield").await;
+        let asset =
+            crate::testing::supplied_asset(&db, customer, "SRV-01", "watchtower", "host-1").await;
+        emit_one(&db).await;
+        let client = http_client().unwrap();
+        assert_eq!(deliver_due(&db, &client).await.unwrap(), 0);
+        assert_eq!(list(&db).await.unwrap()[0].failing, 1);
+
+        let (right, received) = fake_addon().await;
+        set_url(&db, "watchtower", &format!("{right}/"))
+            .await
+            .unwrap();
+        let shown = &list(&db).await.unwrap()[0];
+        assert_eq!(shown.url, right, "kept as add keeps it, without the slash");
+        assert_eq!((shown.failing, shown.last_error.as_deref()), (0, None));
+        assert_eq!(deliver_due(&db, &client).await.unwrap(), 1);
+        assert_eq!(received.events.lock().unwrap().len(), 1);
+
+        let reads = crate::live_details::http_client().unwrap();
+        let details = crate::live_details::of_assets(&db, &reads, &[asset])
+            .await
+            .unwrap();
+        assert!(details[0].details.is_some(), "{details:?}");
+        assert_eq!(received.reads.lock().unwrap()[0].0, "host-1");
+    }
+
+    /// The URL is checked as at registration, and an unknown add-on is refused.
+    #[sqlx::test]
+    async fn a_new_url_is_checked_and_the_addon_must_exist(db: PgPool) {
+        register(&db, "watchtower", "http://x.test", &[], &[])
+            .await
+            .unwrap();
+        for url in ["not a url", "ftp://x.test"] {
+            assert!(
+                matches!(set_url(&db, "watchtower", url).await, Err(Error::Rule(_))),
+                "{url}"
+            );
+        }
+        assert_eq!(list(&db).await.unwrap()[0].url, "http://x.test");
+        assert!(matches!(
+            set_url(&db, "nobody", "http://y.test").await,
+            Err(Error::NotFound(_))
+        ));
+        assert!(matches!(
+            new_token(&db, "nobody").await,
+            Err(Error::NotFound(_))
+        ));
+    }
+
+    /// A new token and event secret, issued while the add-on is off as the guides say: the old
+    /// token is refused once it is back on and the new one works, and the event that waited,
+    /// like the core's reads, is signed with the new event secret.
+    #[sqlx::test]
+    async fn a_new_token_replaces_the_old_and_a_waiting_event_is_signed_with_the_new_secret(
+        db: PgPool,
+    ) {
+        let (url, received) = fake_addon().await;
+        let old = register(&db, "watchtower", &url, &[MESSAGE_RECEIVED.into()], &[])
+            .await
+            .unwrap();
+        let customer = crate::testing::customer(&db, "Brightfield").await;
+        let asset =
+            crate::testing::supplied_asset(&db, customer, "SRV-01", "watchtower", "host-1").await;
+        set_enabled(&db, "watchtower", false).await.unwrap();
+        emit_one(&db).await;
+
+        let new = new_token(&db, "watchtower").await.unwrap();
+        assert_eq!(new.id, old.id);
+        assert_ne!(new.token, old.token);
+        assert_ne!(new.event_secret, old.event_secret);
+        set_enabled(&db, "watchtower", true).await.unwrap();
+        assert!(
+            caller(&db, &old.token).await.unwrap().is_none(),
+            "old token"
+        );
+        assert_eq!(
+            caller(&db, &new.token).await.unwrap().map(|c| c.name),
+            Some("watchtower".to_owned())
+        );
+
+        let client = http_client().unwrap();
+        assert_eq!(deliver_due(&db, &client).await.unwrap(), 1);
+        let (headers, body) = received.events.lock().unwrap().pop().unwrap();
+        assert!(signed_with(&headers, &new.event_secret, &body));
+        assert!(!signed_with(&headers, &old.event_secret, &body));
+
+        let reads = crate::live_details::http_client().unwrap();
+        crate::live_details::of_assets(&db, &reads, &[asset])
+            .await
+            .unwrap();
+        let (_, headers) = received.reads.lock().unwrap().pop().unwrap();
+        assert!(signed_with(
+            &headers,
+            &new.event_secret,
+            b"GET /assets/host-1"
+        ));
     }
 }

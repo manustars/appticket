@@ -69,7 +69,7 @@
   "permission.roles.manage": "Manage roles",
   "permissionHint.roles.manage": "Create, change and remove roles, and choose the default one.",
   "permission.addons.manage": "Manage add-ons",
-  "permissionHint.addons.manage": "Switch add-ons on and off, and see how delivering events to them goes.",
+  "permissionHint.addons.manage": "Switch add-ons on and off, change the URL the core reaches them at, and see how delivering events to them goes.",
   "permission.mail.view": "View the state of the mail and of signing in",
   "permissionHint.mail.view": "See whether reading and sending mail work, what waits in the outbox, and whether signing in through the identity provider works.",
   "customer.helpDesk": "{name} (help desk)",
@@ -683,6 +683,9 @@
   "addons.on": "On",
   "addons.off": "Off",
   "addons.lastError": "Latest failed delivery: {error}",
+  "addons.changeUrl": "Change URL",
+  "addons.urlNamed": "URL of {name}",
+  "addons.urlHint": "The core sends the events and asks for the live details there from now on; undelivered events are retried there at once.",
   "addons.uncovered": {
     "one": "{count} name of {system} that no customer's external reference covers (name list sent {time})",
     "other": "{count} names of {system} that no customer's external reference covers (name list sent {time})"
@@ -695,7 +698,7 @@
   },
   "addons.conflictsHint": "Until a conflict is gone, the add-on does not import what it is about, or, for a name the add-on no longer sees, leaves the assets of that name's customer as they are.",
   "addons.noConflicts": "No conflicts reported (sent {time}).",
-  "addons.register": "Add-ons are registered on the server's command line, with <code>hd addon add …</code>, which also makes their token and event secret (see docs/deploy.md).",
+  "addons.register": "Add-ons are registered on the server's command line, with <code>hd addon add …</code>, which also makes their token and event secret; <code>hd addon new-token …</code> issues them new ones (see docs/deploy.md).",
   "mail.hint": "Mail and sign-in settings live in the server's configuration and Secrets, not in this screen.",
   "mail.reading": "Reading mail",
   "mail.readingOff": "Reading mail is not configured: no message reaches the inbox or opens tickets.",

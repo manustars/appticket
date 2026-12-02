@@ -1131,6 +1131,75 @@
         }
       }
     },
+    "/api/admin/addons/{name}/url": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Changes the URL the core reaches an add-on at, for its events and live details; its\nundelivered events are retried there at once.",
+        "operationId": "set_addon_url",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The add-on's name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonUrl"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/agents": {
       "get": {
         "tags": [
@@ -7141,6 +7210,18 @@
           "updated_at": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "AddonUrl": {
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "The add-on's base URL, http or https; events are sent to <url>/events."
           }
         }
       },
