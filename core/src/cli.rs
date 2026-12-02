@@ -486,8 +486,8 @@ pub enum AddonCommand {
         url: String,
     },
     /// Issue an add-on a new token and event secret, printed once as `add` prints them: the old
-    /// token is refused from then on, and waiting events go out signed with the new event
-    /// secret. Disable the add-on first, and enable it once it has them.
+    /// token is refused from then on, and its undelivered events, retried at once, go out signed
+    /// with the new event secret. Disable the add-on first, and enable it once it has them.
     NewToken { name: String },
 }
 

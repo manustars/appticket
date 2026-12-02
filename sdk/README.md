@@ -44,7 +44,8 @@ change it on the Administration page, on the add-on's row.
 `hd addon new-token <name>` issues the add-on a new token and a new event secret together,
 printed once in the lines `hd addon add` prints: the old token is refused from then on, and the
 core signs its events and its reads of live details with the new event secret. Events not
-delivered yet are not lost: they wait, and go out signed with the new event secret. In this order:
+delivered yet are not lost: they wait, and go out signed with the new event secret, those whose
+delivery failed before retried at once. In this order:
 
 1. `hd addon disable <name>`: its events wait.
 2. `hd addon new-token <name>`.
