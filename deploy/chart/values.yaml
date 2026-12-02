@@ -498,7 +498,7 @@ postgresql:
 # ---------------------------------------------------------------------------------------------
 # Database dumps: a CronJob runs pg_dump on a schedule and keeps the latest dumps on a volume.
 # Works in every database mode and needs no object storage. The dumps are PostgreSQL's custom
-# format, compressed; restore with pg_restore.
+# format, compressed; restore one as docs/kubernetes.md, "Restoring a dump", says.
 #
 # The chart's own PostgreSQL (postgresql.mode=standalone) is reached inside the cluster without
 # TLS, as the core reaches it.
