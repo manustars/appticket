@@ -13,25 +13,46 @@ hd addon add assistant --url https://assistant.example.com --event message.recei
 ```
 
 The core prints two secrets once: the add-on's **token**, for its calls to the core, and its
-**event secret**, to check the events it receives. A registration is made once, and for good:
+**event secret**, to check the events it receives and the core's reads of live details:
 
 - The token and the event secret are printed once: the core keeps only a hash of the token, and no
-  command shows either again or issues new ones. Store them where the add-on reads them right
-  away.
-- The name, the URL, the events and the scopes cannot be changed: `hd addon` has `add`, `list`,
-  `enable` and `disable` only, and nothing removes an add-on. A second `hd addon add` with the same
-  name is refused (`there is already an add-on called assistant`).
+  command shows either again. Store them where the add-on reads them right away;
+  `hd addon new-token <name>` issues new ones when they were not kept.
+- `hd addon set-url <name> <url>` changes the URL, as
+  [Changing the URL or the secrets](#changing-the-url-or-the-secrets) says.
+- The name, the events and the scopes cannot be changed, and nothing removes an add-on. A second
+  `hd addon add` with the same name is refused (`there is already an add-on called assistant`).
 
 `hd addon disable <name>` switches it off: its token is refused and its events wait;
 `hd addon enable <name>` delivers them.
 
-A mistake, or secrets that were not kept, are put right by registering the add-on again under
-another name, which gets a new token and event secret, and switching the old one off with
+A mistake in the name, the events or the scopes is put right by registering the add-on again under
+another name, which gets a token and event secret of its own, and switching the old one off with
 `hd addon disable`. What the old one did stays its own: the tickets it opened, and the assets it
 supplied, which keep it as their source; the new one's assets are matched to them as link
 proposals for an agent to accept, as
 [the Zabbix add-on's README](../addons/zabbix/README.md#registering-it-on-the-core) says for its
 hosts.
+
+### Changing the URL or the secrets
+
+`hd addon set-url <name> <url>` changes the URL the core reaches the add-on at, checked as
+`hd addon add` checks it: the core sends the add-on's events and asks for its live details there
+from then on, and retries its undelivered events there at once. Those who manage add-ons can also
+change it on the Administration page, on the add-on's row.
+
+`hd addon new-token <name>` issues the add-on a new token and a new event secret together,
+printed once in the lines `hd addon add` prints: the old token is refused from then on, and the
+core signs its events and its reads of live details with the new event secret. Events not
+delivered yet are not lost: they wait, and go out signed with the new event secret. In this order:
+
+1. `hd addon disable <name>`: its events wait.
+2. `hd addon new-token <name>`.
+3. Give the add-on the new token and event secret where it reads them, and restart it.
+4. `hd addon enable <name>`: the events that waited go out, signed with the new event secret.
+
+Until the add-on has them, the core refuses its calls, and the add-on refuses the core's events
+and reads, which are signed with a secret it does not know.
 
 ## Events: core to add-on
 

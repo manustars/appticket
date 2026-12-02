@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Checks how the guides register the add-ons on the core and run their `check` commands, against
-# the chart and the Compose install, since a registration is for good (sdk/README.md,
-# "Registering"):
+# the chart and the Compose install, since a registration's name, events and scopes are for good
+# (sdk/README.md, "Registering"):
 # - every `addon add` of a block of code in the guides, the add-ons' READMEs, the SDK's README
 #   and the chart's notes is followed or preceded, within a few lines, by the warning: the word
 #   "once" (the token and event secret are printed once), "right away" (store them right
-#   away), the URL in a sentence saying that it "cannot be changed", and the core's refusal of
-#   a second registration, "there is already an add-on called";
+#   away), the core's refusal of a second registration, "there is already an add-on called",
+#   and the way back: "addon set-url", which changes the URL, and "addon new-token", which
+#   issues a new token and event secret; no sentence there says that the URL "cannot be
+#   changed";
 # - its URL is the one its install reaches the add-on at: in the form `kubectl -n helpdesk exec
 #   deploy/hd-core -- hd addon add`, the add-on's Service as the chart renders it for the release
 #   `hd`; in the form `docker compose exec -T core hd addon add`, the add-on's service of
@@ -175,10 +177,14 @@ check_one() {
   grep -qw once <<< "$text" || problem "no warning around it that the secrets are printed once"
   grep -qF 'right away' <<< "$text" \
     || problem "no warning around it to store the token and event secret right away"
-  grep -qE 'URL[^.]* cannot be changed' <<< "$text" \
-    || problem "no warning around it that the URL cannot be changed"
   grep -qF 'there is already an add-on called' <<< "$text" \
     || problem "no warning around it that a second registration is refused"
+  grep -qF 'addon set-url' <<< "$text" \
+    || problem "nothing around it says that addon set-url changes the URL"
+  grep -qF 'addon new-token' <<< "$text" \
+    || problem "nothing around it says that addon new-token issues a new token and event secret"
+  ! grep -qE 'URL[^.]* cannot be changed' <<< "$text" \
+    || problem "a warning around it says that the URL cannot be changed"
   finish "$where:$number: $name registered in the form of $form, with its URL and the warning"
   case "$where:$form" in
     docs/deploy.md:Kubernetes) kubernetes_registered+=" $name" ;;

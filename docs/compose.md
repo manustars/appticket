@@ -383,7 +383,9 @@ gives, not at the chart's Service that [Deploying the help desk](deploy.md#the-a
 Each command after the registration runs only if the one before it succeeded, so that a
 registration run again, which the core refuses, leaves the files as they were; being in
 `secrets/`, they go with the install's other secrets into each upgrade.
-[Registering](../sdk/README.md#registering) says how a mistake is put right.
+[Registering](../sdk/README.md#registering) says how a mistake is put right: `hd addon new-token`
+prints a new token and event secret in the lines `hd addon add` prints, so that the same `sed`
+commands write them to the add-on's files.
 
 #### The Assistant
 
@@ -399,9 +401,10 @@ rm secrets/addon.txt
 ```
 
 The core prints the token and event secret once, and no command shows them again: the commands
-store them right away in their files, then their only copy. The name, the URL, the events and
-the scopes cannot be changed, and a second registration is refused (`there is already an add-on
-called assistant`). Its model service is set in `.env` as
+store them right away in their files, then their only copy. The name, the events and the scopes
+cannot be changed, and a second registration is refused (`there is already an add-on called
+assistant`); `hd addon set-url` changes the URL and `hd addon new-token` issues a new token and
+event secret. Its model service is set in `.env` as
 [The Assistant's token and event secret](../deploy/compose/secrets/README.md#the-assistants-token-and-event-secret)
 says, and for a model on the host as [A model on the host](#a-model-on-the-host) says. Its log
 says `connected to the core` once the core took its token.
@@ -420,9 +423,10 @@ rm secrets/addon.txt
 ```
 
 The core prints the token and event secret once, and no command shows them again: the commands
-store them right away in their files, then their only copy. The name, the URL, the event and the
-scopes cannot be changed, and a second registration is refused (`there is already an add-on
-called zabbix`). Its other secrets and its settings, in `zabbix.toml` beside `compose.yaml`, are
+store them right away in their files, then their only copy. The name, the event and the scopes
+cannot be changed, and a second registration is refused (`there is already an add-on called
+zabbix`); `hd addon set-url` changes the URL and `hd addon new-token` issues a new token and
+event secret. Its other secrets and its settings, in `zabbix.toml` beside `compose.yaml`, are
 written as
 [The Zabbix add-on's secrets and configuration](../deploy/compose/secrets/README.md#the-zabbix-add-ons-secrets-and-configuration)
 says. The reverse proxy passes `/webhook` on to it, where Zabbix's media type sends its alerts
@@ -446,9 +450,10 @@ rm secrets/addon.txt
 ```
 
 The core prints the token and event secret once, and no command shows them again: the commands
-store them right away in their files, then their only copy. The name, the URL and the scopes
-cannot be changed, and a second registration is refused (`there is already an add-on called
-meshcentral`). Its other secrets and its settings, in `meshcentral.toml` beside `compose.yaml`,
+store them right away in their files, then their only copy. The name and the scopes cannot be
+changed, and a second registration is refused (`there is already an add-on called meshcentral`);
+`hd addon set-url` changes the URL and `hd addon new-token` issues a new token and event secret.
+Its other secrets and its settings, in `meshcentral.toml` beside `compose.yaml`,
 are written as
 [The MeshCentral add-on's secrets and configuration](../deploy/compose/secrets/README.md#the-meshcentral-add-ons-secrets-and-configuration)
 says, with, for a MeshCentral whose certificate is its own, MeshCentral's root certificate in the
@@ -797,9 +802,11 @@ down -v`). A Compose install on an existing database needs no dump: stop it with
 down`, and install the chart with `postgresql.mode=external` on the same database
 ([To a database of your own](kubernetes.md#to-a-database-of-your-own) shows the values).
 
-The add-ons do not move yet. The core keeps each registered with its address under Compose, such
-as `http://assistant:8090`, which the cluster does not have, and has no command to change an
-add-on's address: in the cluster, the Assistant's events would wait undelivered, and the core
-would not reach the Zabbix and MeshCentral add-ons for their events and live details. An add-on
-can be registered again in the cluster under another name, at its Service's URL, as
-[Registering](../sdk/README.md#registering) says, with what that costs.
+The add-ons move after the core, keeping their names. The core keeps each registered with its
+address under Compose, such as `http://assistant:8090`, which the cluster does not have: until
+that changes, the Assistant's events wait undelivered, and the core does not reach the Zabbix and
+MeshCentral add-ons for their events and live details. Each add-on is set up in the cluster as
+[The Assistant](deploy.md#the-assistant) and the sections after it say, with
+`hd addon set-url <name> <url>` and its Service's URL, such as `http://hd-assistant:8090`, in
+place of the registration, and its token and event secret, those of its files in `secrets/`, in
+its Secret.
