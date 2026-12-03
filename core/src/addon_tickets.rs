@@ -864,9 +864,15 @@ mod tests {
         // An inbox message an agent attaches, to an open ticket: no change of state, but work.
         let attached = opened("Disk quota").await;
         let message = testing::inbox_message(&db, "someone@elsewhere.test").await;
-        crate::triage::attach(&db, message, attached, marco)
-            .await
-            .unwrap();
+        crate::triage::attach(
+            &db,
+            message,
+            attached,
+            marco,
+            &crate::customer_access::CustomerAccess::All,
+        )
+        .await
+        .unwrap();
         assert_eq!(testing::state(&db, attached).await, "open");
         assert!(
             worked_on(attached).await,

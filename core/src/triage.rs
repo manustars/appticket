@@ -7,7 +7,29 @@ use uuid::Uuid;
 use crate::customer_access::CustomerAccess;
 use crate::error::{Error, Result, rule};
 
-/// The message's sender and subject, locked, if it is still waiting in the inbox.
+/// The SQL expression for the customer an inbound message `m` is attributed to, for certain: its
+/// sender's address belongs to a departed requester or to a requester of an offboarded customer,
+/// or its domain to an offboarded customer, and nothing about the sender leads to another
+/// customer. Null for every other sender, whom only agents with access to all customers see: the
+/// customer of an unidentified sender is never guessed (ADR 0012). Read with the inbox, so that a
+/// requester or a customer brought back takes their messages back to those agents. Expands to a
+/// literal, to put into `concat!`.
+macro_rules! attributed_customer {
+    () => {
+        "(SELECT CASE WHEN (r.departed_at IS NOT NULL OR rc.offboarded_at IS NOT NULL
+                            OR dc.offboarded_at IS NOT NULL)
+                       AND (r.customer_id IS NULL OR dc.id IS NULL OR r.customer_id = dc.id)
+                      THEN coalesce(r.customer_id, dc.id) END
+          FROM (SELECT) sender
+          LEFT JOIN requester_addresses ra ON ra.address = m.from_address
+          LEFT JOIN requesters r ON r.id = ra.requester_id
+          LEFT JOIN customers rc ON rc.id = r.customer_id
+          LEFT JOIN customer_domains cd ON cd.domain = substring(m.from_address FROM '@([^@]+)$')
+          LEFT JOIN customers dc ON dc.id = cd.customer_id)"
+    };
+}
+pub(crate) use attributed_customer;
+
 /// A message waiting in the inbox: sender's address and name, and subject.
 struct Waiting {
     from: String,
@@ -15,36 +37,85 @@ struct Waiting {
     subject: String,
 }
 
-async fn lock_waiting(tx: &mut Transaction<'_, Postgres>, message: Uuid) -> Result<Waiting> {
-    let row: Option<(String, Option<String>, String, bool)> = sqlx::query_as(
-        "SELECT from_address, from_name, subject, ticket_id IS NULL AND discarded_at IS NULL
-         FROM messages WHERE id = $1 AND direction = 'inbound' FOR UPDATE",
-    )
-    .bind(message)
-    .fetch_optional(&mut **tx)
-    .await?;
-    match row {
+/// Fails as not found unless the message is shown to an agent with `access`: one with access to
+/// all customers sees every message, a limited agent only those attributed to their customers.
+fn require_shown(attributed: Option<Uuid>, access: &CustomerAccess) -> Result<()> {
+    match attributed {
+        _ if access.is_all() => Ok(()),
+        Some(customer) => access.require_customer(customer, "message"),
         None => Err(Error::NotFound("message")),
-        Some((_, _, _, false)) => rule("the message is no longer in the inbox"),
-        Some((from, from_name, subject, true)) => Ok(Waiting {
-            from,
-            from_name: from_name.filter(|n| !n.trim().is_empty()),
-            subject,
-        }),
     }
 }
 
-/// Opens a ticket of `customer` for the message. The sender becomes the ticket's requester,
+/// Fails as not found unless the inbound message exists and is shown to an agent with `access`,
+/// whether it still waits in the inbox or not. Reads nothing for access to all customers.
+pub async fn require_within(db: &PgPool, message: Uuid, access: &CustomerAccess) -> Result<()> {
+    if access.is_all() {
+        return Ok(());
+    }
+    let attributed: Option<Option<Uuid>> = sqlx::query_scalar(concat!(
+        "SELECT ",
+        attributed_customer!(),
+        " FROM messages m WHERE m.id = $1 AND m.direction = 'inbound'"
+    ))
+    .bind(message)
+    .fetch_optional(db)
+    .await?;
+    require_shown(attributed.ok_or(Error::NotFound("message"))?, access)
+}
+
+/// An inbound message as locked: sender's address and name, subject, whether it still waits in
+/// the inbox, and the customer it is attributed to.
+type LockedMessage = (String, Option<String>, String, bool, Option<Uuid>);
+
+/// Locks the message for an agent with `access`: one not shown to them is not found, before
+/// whether it still waits, which it must.
+async fn lock_waiting(
+    tx: &mut Transaction<'_, Postgres>,
+    message: Uuid,
+    access: &CustomerAccess,
+) -> Result<Waiting> {
+    let row: Option<LockedMessage> = sqlx::query_as(concat!(
+        "SELECT m.from_address, m.from_name, m.subject,
+                m.ticket_id IS NULL AND m.discarded_at IS NULL, ",
+        attributed_customer!(),
+        " FROM messages m WHERE m.id = $1 AND m.direction = 'inbound' FOR UPDATE OF m"
+    ))
+    .bind(message)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some((from, from_name, subject, waiting, attributed)) = row else {
+        return Err(Error::NotFound("message"));
+    };
+    require_shown(attributed, access)?;
+    if !waiting {
+        return rule("the message is no longer in the inbox");
+    }
+    Ok(Waiting {
+        from,
+        from_name: from_name.filter(|n| !n.trim().is_empty()),
+        subject,
+    })
+}
+
+/// Opens a ticket of `customer` for the message, as an agent with `access`, which holds both the
+/// message and the customer, or neither is found. The sender becomes the ticket's requester,
 /// registered with that customer if new; a message without a readable sender gets no requester.
 /// A departed requester gets no ticket, but an address of one who departed from another customer
 /// passes to a new requester of `customer`. Returns the new ticket's number.
-pub async fn open_ticket(db: &PgPool, message: Uuid, customer: Uuid) -> Result<i64> {
+pub async fn open_ticket(
+    db: &PgPool,
+    message: Uuid,
+    customer: Uuid,
+    access: &CustomerAccess,
+) -> Result<i64> {
     let mut tx = db.begin().await?;
     let Waiting {
         from,
         from_name,
         subject,
-    } = lock_waiting(&mut tx, message).await?;
+    } = lock_waiting(&mut tx, message, access).await?;
+    access.require_customer(customer, "customer")?;
 
     let offboarded: Option<bool> =
         sqlx::query_scalar("SELECT offboarded_at IS NOT NULL FROM customers WHERE id = $1")
@@ -65,7 +136,7 @@ pub async fn open_ticket(db: &PgPool, message: Uuid, customer: Uuid) -> Result<i
                 customer,
                 &from,
                 from_name.as_deref(),
-                &CustomerAccess::All,
+                access,
             )
             .await?,
         )
@@ -101,17 +172,25 @@ pub async fn open_ticket(db: &PgPool, message: Uuid, customer: Uuid) -> Result<i
 
 /// Attaches the message to an existing, not closed ticket, which reopens if it was waiting or
 /// resolved, as a reply from the requester would: a change of state by `agent`, who attached it.
-pub async fn attach(db: &PgPool, message: Uuid, number: i64, agent: Uuid) -> Result<()> {
+/// Their `access` holds both the message and the ticket's customer, or neither is found.
+pub async fn attach(
+    db: &PgPool,
+    message: Uuid,
+    number: i64,
+    agent: Uuid,
+    access: &CustomerAccess,
+) -> Result<()> {
     let mut tx = db.begin().await?;
-    lock_waiting(&mut tx, message).await?;
-    let ticket: Option<(Uuid, String)> =
-        sqlx::query_as("SELECT id, state FROM tickets WHERE number = $1 FOR UPDATE")
+    lock_waiting(&mut tx, message, access).await?;
+    let ticket: Option<(Uuid, String, Uuid)> =
+        sqlx::query_as("SELECT id, state, customer_id FROM tickets WHERE number = $1 FOR UPDATE")
             .bind(number)
             .fetch_optional(&mut *tx)
             .await?;
-    let Some((ticket, state)) = ticket else {
+    let Some((ticket, state, customer)) = ticket else {
         return Err(Error::NotFound("ticket"));
     };
+    access.require_customer(customer, "ticket")?;
     if state == "closed" {
         return rule("the ticket is closed; open a new ticket instead");
     }
@@ -125,9 +204,10 @@ pub async fn attach(db: &PgPool, message: Uuid, number: i64, agent: Uuid) -> Res
     Ok(())
 }
 
-pub async fn discard(db: &PgPool, message: Uuid) -> Result<()> {
+/// Discards the message, as an agent with `access`, which holds it or it is not found.
+pub async fn discard(db: &PgPool, message: Uuid, access: &CustomerAccess) -> Result<()> {
     let mut tx = db.begin().await?;
-    lock_waiting(&mut tx, message).await?;
+    lock_waiting(&mut tx, message, access).await?;
     sqlx::query("UPDATE messages SET discarded_at = now() WHERE id = $1")
         .bind(message)
         .execute(&mut *tx)
@@ -146,7 +226,7 @@ mod tests {
     async fn opening_a_ticket_registers_the_sender_with_the_customer(db: PgPool) {
         let c = testing::customer(&db, "Brightfield").await;
         let m = testing::inbox_message(&db, "new.person@mail.test").await;
-        let n = open_ticket(&db, m, c).await.unwrap();
+        let n = open_ticket(&db, m, c, &CustomerAccess::All).await.unwrap();
         let (customer, email): (Uuid, String) = sqlx::query_as(
             "SELECT t.customer_id, a.address FROM tickets t
              JOIN requester_addresses a ON a.requester_id = t.requester_id
@@ -158,7 +238,10 @@ mod tests {
         .unwrap();
         assert_eq!((customer, email.as_str()), (c, "new.person@mail.test"));
         // The message has left the inbox.
-        assert!(matches!(discard(&db, m).await, Err(Error::Rule(_))));
+        assert!(matches!(
+            discard(&db, m, &CustomerAccess::All).await,
+            Err(Error::Rule(_))
+        ));
     }
 
     #[sqlx::test]
@@ -173,7 +256,7 @@ mod tests {
         .execute(&db)
         .await
         .unwrap();
-        let n = open_ticket(&db, m, c).await.unwrap();
+        let n = open_ticket(&db, m, c, &CustomerAccess::All).await.unwrap();
         let ticket = crate::tickets::detail(&db, n).await.unwrap();
         assert_eq!(ticket.requester.unwrap().name.as_deref(), Some("Lena Moro"));
     }
@@ -185,10 +268,14 @@ mod tests {
         testing::requester(&db, brightfield, "ada@brightfield.test").await;
         let m = testing::inbox_message(&db, "ada@brightfield.test").await;
         assert!(matches!(
-            open_ticket(&db, m, harbor).await,
+            open_ticket(&db, m, harbor, &CustomerAccess::All).await,
             Err(Error::Rule(_))
         ));
-        assert!(open_ticket(&db, m, brightfield).await.is_ok());
+        assert!(
+            open_ticket(&db, m, brightfield, &CustomerAccess::All)
+                .await
+                .is_ok()
+        );
     }
 
     /// No ticket is opened for a departed requester; for another customer, the address passes to a
@@ -201,12 +288,15 @@ mod tests {
         crate::requesters::depart(&db, ada).await.unwrap();
         let m = testing::inbox_message(&db, "ada@brightfield.test").await;
 
-        let Err(Error::Rule(why)) = open_ticket(&db, m, brightfield).await else {
+        let Err(Error::Rule(why)) = open_ticket(&db, m, brightfield, &CustomerAccess::All).await
+        else {
             panic!("a ticket opened for a departed requester");
         };
         assert!(why.contains("departed"), "{why}");
 
-        let n = open_ticket(&db, m, harbor).await.unwrap();
+        let n = open_ticket(&db, m, harbor, &CustomerAccess::All)
+            .await
+            .unwrap();
         let requester = crate::tickets::detail(&db, n)
             .await
             .unwrap()
@@ -221,7 +311,7 @@ mod tests {
     async fn an_unreadable_sender_gets_a_ticket_without_requester(db: PgPool) {
         let c = testing::customer(&db, "Brightfield").await;
         let m = testing::inbox_message(&db, "(unreadable)").await;
-        let n = open_ticket(&db, m, c).await.unwrap();
+        let n = open_ticket(&db, m, c, &CustomerAccess::All).await.unwrap();
         let requester: Option<Uuid> =
             sqlx::query_scalar("SELECT requester_id FROM tickets WHERE number = $1")
                 .bind(n)
@@ -240,7 +330,10 @@ mod tests {
             .await
             .unwrap();
         let m = testing::inbox_message(&db, "ada@brightfield.test").await;
-        assert!(matches!(open_ticket(&db, m, c).await, Err(Error::Rule(_))));
+        assert!(matches!(
+            open_ticket(&db, m, c, &CustomerAccess::All).await,
+            Err(Error::Rule(_))
+        ));
     }
 
     #[sqlx::test]
@@ -253,9 +346,15 @@ mod tests {
             .await
             .unwrap();
         let m = testing::inbox_message(&db, "ada@brightfield.test").await;
-        attach(&db, m, n, testing::agent(&db, "marco@northgate.test").await)
-            .await
-            .unwrap();
+        attach(
+            &db,
+            m,
+            n,
+            testing::agent(&db, "marco@northgate.test").await,
+            &CustomerAccess::All,
+        )
+        .await
+        .unwrap();
         assert_eq!(state(&db, n).await, "open");
 
         sqlx::query("UPDATE tickets SET state = 'closed' WHERE number = $1")
@@ -265,11 +364,11 @@ mod tests {
             .unwrap();
         let m2 = testing::inbox_message(&db, "ada@brightfield.test").await;
         assert!(matches!(
-            attach(&db, m2, n, Uuid::new_v4()).await,
+            attach(&db, m2, n, Uuid::new_v4(), &CustomerAccess::All).await,
             Err(Error::Rule(_))
         ));
         assert!(matches!(
-            attach(&db, m2, 9999, Uuid::new_v4()).await,
+            attach(&db, m2, 9999, Uuid::new_v4(), &CustomerAccess::All).await,
             Err(Error::NotFound(_))
         ));
     }
@@ -282,7 +381,9 @@ mod tests {
         let marco = testing::agent(&db, "marco@northgate.test").await;
         let n = testing::ticket(&db, c, None, "first@brightfield.test").await;
         let first = testing::inbox_message(&db, "ada@brightfield.test").await;
-        attach(&db, first, n, marco).await.unwrap();
+        attach(&db, first, n, marco, &CustomerAccess::All)
+            .await
+            .unwrap();
         assert_eq!(
             testing::state_changes(&db).await,
             Vec::<serde_json::Value>::new()
@@ -294,7 +395,9 @@ mod tests {
             .await
             .unwrap();
         let second = testing::inbox_message(&db, "ada@brightfield.test").await;
-        attach(&db, second, n, marco).await.unwrap();
+        attach(&db, second, n, marco, &CustomerAccess::All)
+            .await
+            .unwrap();
         assert_eq!(
             testing::state_changes(&db).await,
             [
@@ -308,7 +411,7 @@ mod tests {
     #[sqlx::test]
     async fn a_discarded_message_leaves_the_inbox(db: PgPool) {
         let m = testing::inbox_message(&db, "someone@elsewhere.test").await;
-        discard(&db, m).await.unwrap();
+        discard(&db, m, &CustomerAccess::All).await.unwrap();
         let waiting: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM messages WHERE ticket_id IS NULL AND discarded_at IS NULL",
         )

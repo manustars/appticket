@@ -1268,7 +1268,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Messages waiting in the inbox, oldest first. */
+        /**
+         * Messages waiting in the inbox, oldest first. An agent limited to some customers gets only the
+         *     messages whose sender leads to one of them for certain: a departed requester, or an address or
+         *     domain of an offboarded customer.
+         */
         get: operations["list_inbox"];
         put?: never;
         post?: never;

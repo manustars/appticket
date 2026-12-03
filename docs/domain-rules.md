@@ -105,9 +105,9 @@ Decided in [ADR 0012](adr/0012-customer-access-is-on-the-agent-apart-from-the-ro
   add-on's system that no customer has yet, sending an announcement from a parent ticket and
   resolving its children.
 - A limited agent sees in the inbox only the messages whose sender leads to one of their customers
-  for certain (a departed requester, an address or domain of an offboarded customer), and sorts
-  them only towards their customers. Messages from unidentified senders are for agents with access
-  to all customers.
+  for certain (a departed requester, an address or domain of an offboarded customer, with nothing
+  about the sender leading to another customer), and sorts them only towards their customers.
+  Messages from unidentified senders are for agents with access to all customers.
 - A ticket is assigned only to an agent with access to its customer, and the choice of assignee
   offers only them. When a ticket moves to a customer its assignee has no access to, or an agent
   loses access to a customer, the tickets of that customer assigned to them that are not closed

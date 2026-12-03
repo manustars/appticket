@@ -159,13 +159,15 @@ all customers, whatever the role allows: an agent with a list of customers has n
 (agents, roles, asset kinds, add-ons, the state of the mail and of signing in), does not add,
 import, offboard or bring back customers, and does not add, change or retire services. They see
 every service, but on a service's page only their customers among those that use it and their
-customers' assets among those it runs on, with a count made of their customers. Of an add-on's
-name list they see only the names their customers have, and they give a customer none of its
-names, which an agent with access to all customers does; they still type external references in
-systems no add-on lists. A ticket is
-assigned only to an agent with access to its customer: taking a customer away from an agent
-unassigns the tickets of that customer assigned to them that are not closed, as deactivating them
-does, and the UI says how many.
+customers' assets among those it runs on, with a count made of their customers. Of an add-on's name
+list they see only the names their customers have, and they give a customer none of its names,
+which an agent with access to all customers does; they still type external references in systems no
+add-on lists. In the inbox they see, and sort towards their customers and their tickets, only the
+messages of a departed requester of their customers, or from an address or domain of their
+customers once offboarded; the other messages wait for an agent with access to all customers. A
+ticket is assigned only to an agent with access to its customer: taking a customer away from an
+agent unassigns the tickets of that customer assigned to them that are not closed, as deactivating
+them does, and the UI says how many.
 
 ### Signing in through an identity provider
 
