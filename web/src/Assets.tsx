@@ -28,11 +28,23 @@ import { useAction, useLoad } from './useAction'
 const none = <span className="muted">—</span>
 
 /**
- * The hardware UUID its source supplied, for agents to compare with what the add-ons' systems show.
- * Nobody types it: an asset entered by hand has none.
+ * The hardware UUID its source supplied, under its serial number, for agents to compare with what
+ * the add-ons' systems show. Nobody types it: an asset entered by hand has none. Under the serial
+ * number rather than in a column of its own, so that its 36 characters do not squeeze the holder.
  */
 const hardwareUuid = (a: Asset) =>
-  a.hardware_uuid ? <span className="hardware-uuid">{a.hardware_uuid}</span> : none
+  a.hardware_uuid && <span className="hardware-uuid">{a.hardware_uuid}</span>
+
+/** The heading of the serial numbers, with the hardware UUIDs under them. */
+function SerialNumberHeading() {
+  const { t } = useI18n()
+  return (
+    <th>
+      {t('assets.serialNumber')}
+      <span className="hardware-uuid-heading">{t('assets.hardwareUuid')}</span>
+    </th>
+  )
+}
 
 /** The add-ons the core asks for an asset's live details: its source, then those linked to it. */
 const asked = (a: Asset): string[] =>
@@ -86,8 +98,7 @@ export function HeldAssets({ assets }: { assets: Asset[] }) {
       <thead>
         <tr>
           <th>{t('assets.kind')}</th><th>{t('assets.name')}</th>
-          <th>{t('assets.serialNumber')}</th><th>{t('assets.hardwareUuid')}</th>
-          <th>{t('assets.whereItIs')}</th>
+          <SerialNumberHeading /><th>{t('assets.whereItIs')}</th>
         </tr>
       </thead>
       <tbody>
@@ -95,8 +106,7 @@ export function HeldAssets({ assets }: { assets: Asset[] }) {
           <tr key={a.id}>
             <td>{a.kind}</td>
             <td>{a.name}<AssetSource asset={a} /></td>
-            <td>{a.serial_number ?? none}</td>
-            <td>{hardwareUuid(a)}</td>
+            <td>{a.serial_number ?? none}{hardwareUuid(a)}</td>
             <td><WhereItIs asset={a} /></td>
           </tr>
         ))}
@@ -299,9 +309,8 @@ export function CustomerAssets({ customer: c, readOnly, onSignedOut }: Props) {
         <table className="data assets">
           <thead>
             <tr>
-              <th>{t('assets.kind')}</th><th>{t('assets.name')}</th><th>{t('assets.serialNumber')}</th>
-              <th>{t('assets.hardwareUuid')}</th><th>{t('assets.whereItIs')}</th>
-              <th>{t('assets.holder')}</th>
+              <th>{t('assets.kind')}</th><th>{t('assets.name')}</th><SerialNumberHeading />
+              <th>{t('assets.whereItIs')}</th><th>{t('assets.holder')}</th>
               <th><span className="visually-hidden">{t('table.actions')}</span></th>
             </tr>
           </thead>
@@ -315,8 +324,7 @@ export function CustomerAssets({ customer: c, readOnly, onSignedOut }: Props) {
                   <>
                     <td>{a.kind}</td>
                     <td>{a.name}<AssetSource asset={a} /></td>
-                    <td>{a.serial_number ?? none}</td>
-                    <td>{hardwareUuid(a)}</td>
+                    <td>{a.serial_number ?? none}{hardwareUuid(a)}</td>
                     <td>{a.site?.name ?? none}</td>
                   </>
                 ) : (
@@ -334,8 +342,8 @@ export function CustomerAssets({ customer: c, readOnly, onSignedOut }: Props) {
                     <td>
                       <input form={`${id}-edit`} aria-label={t('assets.serialNumber')} value={editing.serialNumber}
                         onChange={(e) => setEditing({ ...editing, serialNumber: e.target.value })} />
+                      {hardwareUuid(a)}
                     </td>
-                    <td>{hardwareUuid(a)}</td>
                     <td>
                       <select form={`${id}-edit`} aria-label={t('assets.ownSite')} value={editing.siteId}
                         onChange={(e) => setEditing({ ...editing, siteId: e.target.value })}>
@@ -375,8 +383,7 @@ export function CustomerAssets({ customer: c, readOnly, onSignedOut }: Props) {
                       asking={live.error ? [] : asked(a)} />
                   )}
                 </td>
-                <td>{a.serial_number ?? none}</td>
-                <td>{hardwareUuid(a)}</td>
+                <td>{a.serial_number ?? none}{hardwareUuid(a)}</td>
                 <td><WhereItIs asset={a} /></td>
                 <td>
                   {a.holder
