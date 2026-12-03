@@ -11,6 +11,7 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::customer_access::CustomerAccess;
 use crate::error::{Error, Result, rule};
 use crate::supplied_assets::reference_of_another_customer;
 
@@ -230,6 +231,23 @@ pub async fn open_of(db: &PgPool, customer: Uuid) -> Result<Vec<AssetLinkProposa
     .bind(State::Open)
     .fetch_all(db)
     .await?)
+}
+
+/// Fails as the link proposal not found unless it exists and its customer is within `access`: for
+/// an agent, a link proposal on an asset of a customer outside their access does not exist.
+/// Checked before anything is done on the proposal for them. Nothing is read for access to all
+/// customers, so that what is done answers as before, a refusal of the role first.
+pub async fn require_within(db: &PgPool, id: Uuid, access: &CustomerAccess) -> Result<()> {
+    if access.is_all() {
+        return Ok(());
+    }
+    let customer: Uuid =
+        sqlx::query_scalar("SELECT customer_id FROM asset_link_proposals WHERE id = $1")
+            .bind(id)
+            .fetch_optional(db)
+            .await?
+            .ok_or(Error::NotFound("link proposal"))?;
+    access.require_customer(customer, "link proposal")
 }
 
 /// Accepts an open link proposal, for `agent`: the add-on is linked to the asset it matched, with

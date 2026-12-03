@@ -95,12 +95,14 @@ async fn update_asset_kind(
 /// The customer's assets, active ones first.
 #[utoipa::path(get, path = "/api/customers/{id}/assets", tag = "catalog",
     params(("id" = Uuid, Path, description = "The customer")),
-    responses((status = OK, body = Vec<Asset>), (status = UNAUTHORIZED, body = Problem)))]
+    responses((status = OK, body = Vec<Asset>), (status = NOT_FOUND, body = Problem),
+        (status = UNAUTHORIZED, body = Problem)))]
 async fn customer_assets(
     State(state): State<AppState>,
-    _agent: SignedIn,
+    agent: SignedIn,
     Path(id): Path<Uuid>,
 ) -> Result<Json<Vec<Asset>>, ApiError> {
+    agent.customer_access.require_customer(id, "customer")?;
     Ok(Json(catalog::assets_of(&state.db, id).await?))
 }
 
@@ -115,6 +117,7 @@ async fn create_asset(
     Path(id): Path<Uuid>,
     Json(fields): Json<AssetFields>,
 ) -> Result<(StatusCode, Json<Created>), ApiError> {
+    agent.customer_access.require_customer(id, "customer")?;
     agent.grant.require(Permission::ManageCatalog)?;
     let id = catalog::create_asset(&state.db, id, &fields).await?;
     Ok((StatusCode::CREATED, Json(Created { id })))
@@ -130,9 +133,11 @@ async fn create_asset(
         (status = UNAUTHORIZED, body = Problem)))]
 async fn customer_asset_live_details(
     State(state): State<AppState>,
-    _agent: SignedIn,
+    agent: SignedIn,
     Path(id): Path<Uuid>,
 ) -> Result<Json<Vec<AssetLiveDetails>>, ApiError> {
+    // Before anything is read: the add-ons are not asked about another customer's assets.
+    agent.customer_access.require_customer(id, "customer")?;
     Ok(Json(
         live_details::of_customer(&state.db, &state.addon_client, id).await?,
     ))
@@ -159,13 +164,14 @@ async fn ticket_asset_live_details(
 /// that has the same serial number or name as one of them.
 #[utoipa::path(get, path = "/api/customers/{id}/asset-link-proposals", tag = "catalog",
     params(("id" = Uuid, Path, description = "The customer")),
-    responses((status = OK, body = Vec<AssetLinkProposal>),
+    responses((status = OK, body = Vec<AssetLinkProposal>), (status = NOT_FOUND, body = Problem),
         (status = UNAUTHORIZED, body = Problem)))]
 async fn customer_asset_link_proposals(
     State(state): State<AppState>,
-    _agent: SignedIn,
+    agent: SignedIn,
     Path(id): Path<Uuid>,
 ) -> Result<Json<Vec<AssetLinkProposal>>, ApiError> {
+    agent.customer_access.require_customer(id, "customer")?;
     Ok(Json(asset_link_proposals::open_of(&state.db, id).await?))
 }
 
@@ -183,6 +189,7 @@ async fn accept_asset_link_proposal(
     agent: SignedIn,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, ApiError> {
+    asset_link_proposals::require_within(&state.db, id, &agent.customer_access).await?;
     agent.grant.require(Permission::ManageCatalog)?;
     asset_link_proposals::accept(&state.db, id, agent.id).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -200,6 +207,7 @@ async fn discard_asset_link_proposal(
     agent: SignedIn,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, ApiError> {
+    asset_link_proposals::require_within(&state.db, id, &agent.customer_access).await?;
     agent.grant.require(Permission::ManageCatalog)?;
     asset_link_proposals::discard(&state.db, id, agent.id).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -230,6 +238,7 @@ async fn update_asset(
     Path(id): Path<Uuid>,
     Json(fields): Json<AssetFields>,
 ) -> Result<StatusCode, ApiError> {
+    catalog::require_asset_within(&state.db, id, &agent.customer_access).await?;
     agent.grant.require(Permission::ManageCatalog)?;
     catalog::update_asset(&state.db, id, &fields).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -245,6 +254,7 @@ async fn retire_asset(
     agent: SignedIn,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, ApiError> {
+    catalog::require_asset_within(&state.db, id, &agent.customer_access).await?;
     agent.grant.require(Permission::ManageCatalog)?;
     catalog::retire_asset(&state.db, id).await?;
     Ok(StatusCode::NO_CONTENT)
