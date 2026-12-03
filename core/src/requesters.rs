@@ -8,7 +8,24 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::customer_access::CustomerAccess;
 use crate::error::{Error, Result, rule};
+
+/// Fails as the requester not found unless they exist and their customer is within `access`: for
+/// an agent, a requester of a customer outside their access does not exist. Checked before
+/// anything is read or done on the requester for them. Nothing is read for access to all
+/// customers, so that what is done answers as before, a refusal of the role first.
+pub async fn require_within(db: &PgPool, id: Uuid, access: &CustomerAccess) -> Result<()> {
+    if access.is_all() {
+        return Ok(());
+    }
+    let customer: Uuid = sqlx::query_scalar("SELECT customer_id FROM requesters WHERE id = $1")
+        .bind(id)
+        .fetch_optional(db)
+        .await?
+        .ok_or(Error::NotFound("requester"))?;
+    access.require_customer(customer, "requester")
+}
 
 /// Lowercases and checks an e-mail address such as `ada@brightfield.test`.
 pub fn clean_address(address: &str) -> Result<String> {
@@ -82,12 +99,14 @@ enum Source {
 }
 
 /// Where `address` would come from as an address of a requester of `customer` (`requester` when it
-/// is one already); refused when it belongs to someone it cannot be taken from.
+/// is one already); refused when it belongs to someone it cannot be taken from, naming the
+/// customer of that someone as `access` lets the agent see it.
 async fn source_of(
     tx: &mut Transaction<'_, Postgres>,
     customer: Uuid,
     requester: Option<Uuid>,
     address: &str,
+    access: &CustomerAccess,
 ) -> Result<Source> {
     match owner_of(tx, address).await? {
         None => Ok(Source::Free),
@@ -101,7 +120,7 @@ async fn source_of(
         )),
         Some(owner) => rule(format!(
             "the address {address} already belongs to a requester of {}, and an address belongs to one requester",
-            owner.customer_name
+            access.name_in_refusal(owner.customer_id, &owner.customer_name)
         )),
     }
 }
@@ -159,14 +178,16 @@ async fn insert(
 }
 
 /// Adds a requester of `customer` with its first address, which must be clean and belong to
-/// nobody yet, or to a requester who departed from another customer.
+/// nobody yet, or to a requester who departed from another customer. A refusal names the customer
+/// the address belongs to as `access` lets the agent see it.
 pub async fn create(
     tx: &mut Transaction<'_, Postgres>,
     customer: Uuid,
     address: &str,
     name: Option<&str>,
+    access: &CustomerAccess,
 ) -> Result<Uuid> {
-    let source = source_of(tx, customer, None, address).await?;
+    let source = source_of(tx, customer, None, address, access).await?;
     let id = insert(tx, customer, name).await?;
     give_address(tx, id, address, source).await?;
     Ok(id)
@@ -233,12 +254,14 @@ pub(crate) async fn stored<'e>(
 
 /// The requester of `customer` the address belongs to, registered with `name` if new; an address
 /// of another customer's requester is refused unless they departed, and a departed requester of
-/// `customer` is refused too. A known requester without a name takes `name`.
+/// `customer` is refused too, naming the customer as `access` lets the agent see it. A known
+/// requester without a name takes `name`.
 pub async fn find_or_create(
     tx: &mut Transaction<'_, Postgres>,
     customer: Uuid,
     address: &str,
     name: Option<&str>,
+    access: &CustomerAccess,
 ) -> Result<Uuid> {
     match owner_of(tx, address).await? {
         Some(owner) if owner.customer_id == customer && !owner.departed => {
@@ -249,7 +272,7 @@ pub async fn find_or_create(
                 .await?;
             Ok(owner.requester_id)
         }
-        _ => create(tx, customer, address, name).await,
+        _ => create(tx, customer, address, name, access).await,
     }
 }
 
@@ -265,12 +288,18 @@ pub async fn addresses<'e>(db: impl sqlx::PgExecutor<'e>, requester: Uuid) -> Re
 }
 
 /// Gives the requester one more address. An address already belonging to a requester is refused,
-/// unless that requester departed from another customer: then it passes to this one.
-pub async fn add_address(db: &PgPool, requester: Uuid, address: &str) -> Result<()> {
+/// unless that requester departed from another customer: then it passes to this one. The refusal
+/// names the customer the address belongs to as `access` lets the agent see it.
+pub async fn add_address(
+    db: &PgPool,
+    requester: Uuid,
+    address: &str,
+    access: &CustomerAccess,
+) -> Result<()> {
     let address = clean_address(address)?;
     let mut tx = db.begin().await?;
     let customer = lock_with_customer(&mut tx, requester).await?;
-    let source = source_of(&mut tx, customer, Some(requester), &address).await?;
+    let source = source_of(&mut tx, customer, Some(requester), &address, access).await?;
     give_address(&mut tx, requester, &address, source).await?;
     tx.commit().await?;
     Ok(())
@@ -967,21 +996,25 @@ mod tests {
         let ada = testing::requester(&db, brightfield, "ada@brightfield.test").await;
         let ivo = testing::requester(&db, harbor, "ivo@harbor.test").await;
 
-        add_address(&db, ada, " Ada@Home.test").await.unwrap();
+        add_address(&db, ada, " Ada@Home.test", &CustomerAccess::All)
+            .await
+            .unwrap();
         assert_eq!(
             addresses(&db, ada).await.unwrap(),
             ["ada@brightfield.test", "ada@home.test"]
         );
-        let Err(Error::Rule(why)) = add_address(&db, ivo, "ada@home.test").await else {
+        let Err(Error::Rule(why)) =
+            add_address(&db, ivo, "ada@home.test", &CustomerAccess::All).await
+        else {
             panic!("a second owner was accepted");
         };
         assert!(why.contains("Brightfield"), "{why}");
         assert!(matches!(
-            add_address(&db, ada, "ada@home.test").await,
+            add_address(&db, ada, "ada@home.test", &CustomerAccess::All).await,
             Err(Error::Rule(_))
         ));
         assert!(matches!(
-            add_address(&db, Uuid::new_v4(), "x@home.test").await,
+            add_address(&db, Uuid::new_v4(), "x@home.test", &CustomerAccess::All).await,
             Err(Error::NotFound(_))
         ));
     }
@@ -990,7 +1023,9 @@ mod tests {
     async fn a_requester_keeps_at_least_one_address(db: PgPool) {
         let brightfield = testing::customer(&db, "Brightfield").await;
         let ada = testing::requester(&db, brightfield, "ada@brightfield.test").await;
-        add_address(&db, ada, "ada@home.test").await.unwrap();
+        add_address(&db, ada, "ada@home.test", &CustomerAccess::All)
+            .await
+            .unwrap();
 
         remove_address(&db, ada, "ADA@brightfield.test")
             .await
@@ -1012,8 +1047,12 @@ mod tests {
         use crate::tickets::{self, TicketState};
         let brightfield = testing::customer(&db, "Brightfield").await;
         let ada = testing::requester(&db, brightfield, "ada@brightfield.test").await;
-        add_address(&db, ada, "ada@home.test").await.unwrap();
-        add_address(&db, ada, "ada@studio.test").await.unwrap();
+        add_address(&db, ada, "ada@home.test", &CustomerAccess::All)
+            .await
+            .unwrap();
+        add_address(&db, ada, "ada@studio.test", &CustomerAccess::All)
+            .await
+            .unwrap();
         let agent = testing::agent(&db, "marco@northgate.test").await;
         let n = testing::ticket(&db, brightfield, Some(ada), "h@home.test").await;
         testing::message_from(&db, n, "ada@home.test").await;
@@ -1428,11 +1467,14 @@ mod tests {
         let brightfield = testing::customer(&db, "Brightfield").await;
         let harbor = testing::customer(&db, "Harbor Lane").await;
         let ada = testing::requester(&db, brightfield, "ada@brightfield.test").await;
-        add_address(&db, ada, "ada@home.test").await.unwrap();
+        add_address(&db, ada, "ada@home.test", &CustomerAccess::All)
+            .await
+            .unwrap();
         let n = testing::ticket(&db, brightfield, Some(ada), "a@brightfield.test").await;
 
         let mut tx = db.begin().await.unwrap();
-        let Err(Error::Rule(why)) = find_or_create(&mut tx, harbor, "ada@home.test", None).await
+        let Err(Error::Rule(why)) =
+            find_or_create(&mut tx, harbor, "ada@home.test", None, &CustomerAccess::All).await
         else {
             panic!("an address taken from a requester who has not departed");
         };
@@ -1441,8 +1483,14 @@ mod tests {
 
         depart(&db, ada).await.unwrap();
         let mut tx = db.begin().await.unwrap();
-        let Err(Error::Rule(why)) =
-            find_or_create(&mut tx, brightfield, "ada@home.test", None).await
+        let Err(Error::Rule(why)) = find_or_create(
+            &mut tx,
+            brightfield,
+            "ada@home.test",
+            None,
+            &CustomerAccess::All,
+        )
+        .await
         else {
             panic!("a departed requester identified at their own customer");
         };
@@ -1450,9 +1498,15 @@ mod tests {
         drop(tx);
 
         let mut tx = db.begin().await.unwrap();
-        let ada_at_harbor = find_or_create(&mut tx, harbor, "ada@home.test", Some("Ada Ferrini"))
-            .await
-            .unwrap();
+        let ada_at_harbor = find_or_create(
+            &mut tx,
+            harbor,
+            "ada@home.test",
+            Some("Ada Ferrini"),
+            &CustomerAccess::All,
+        )
+        .await
+        .unwrap();
         tx.commit().await.unwrap();
         assert_ne!(ada_at_harbor, ada);
         assert_eq!(
@@ -1462,8 +1516,14 @@ mod tests {
         assert_eq!(addresses(&db, ada).await.unwrap(), ["ada@brightfield.test"]);
 
         // Her last address passes too, from the customer's page; her history stays.
-        let ada_again =
-            crate::customers::add_requester(&db, harbor, "ada@brightfield.test", None).await;
+        let ada_again = crate::customers::add_requester(
+            &db,
+            harbor,
+            "ada@brightfield.test",
+            None,
+            &crate::customer_access::CustomerAccess::All,
+        )
+        .await;
         assert!(ada_again.is_ok(), "{ada_again:?}");
         let seen = detail(&db, ada).await.unwrap();
         assert!(seen.addresses.is_empty());
@@ -1473,7 +1533,7 @@ mod tests {
 
         // Without an address of her own she cannot come back, until she gets one.
         assert!(matches!(bring_back(&db, ada).await, Err(Error::Rule(_))));
-        add_address(&db, ada, "a.ferrini@brightfield.test")
+        add_address(&db, ada, "a.ferrini@brightfield.test", &CustomerAccess::All)
             .await
             .unwrap();
         bring_back(&db, ada).await.unwrap();
@@ -1486,16 +1546,20 @@ mod tests {
         let brightfield = testing::customer(&db, "Brightfield").await;
         let harbor = testing::customer(&db, "Harbor Lane").await;
         let ada = testing::requester(&db, brightfield, "ada@brightfield.test").await;
-        add_address(&db, ada, "ada@home.test").await.unwrap();
+        add_address(&db, ada, "ada@home.test", &CustomerAccess::All)
+            .await
+            .unwrap();
         let lena = testing::requester(&db, brightfield, "lena@brightfield.test").await;
         let ada_at_harbor = testing::requester(&db, harbor, "ada@harbor.test").await;
         depart(&db, ada).await.unwrap();
 
-        let Err(Error::Rule(why)) = add_address(&db, lena, "ada@home.test").await else {
+        let Err(Error::Rule(why)) =
+            add_address(&db, lena, "ada@home.test", &CustomerAccess::All).await
+        else {
             panic!("a departed requester's address given within their customer");
         };
         assert!(why.contains("departed"), "{why}");
-        add_address(&db, ada_at_harbor, "ada@home.test")
+        add_address(&db, ada_at_harbor, "ada@home.test", &CustomerAccess::All)
             .await
             .unwrap();
         assert_eq!(
@@ -1512,7 +1576,9 @@ mod tests {
         let brightfield = testing::customer(&db, "Brightfield").await;
         let harbor = testing::customer(&db, "Harbor Lane").await;
         let ada = testing::requester(&db, brightfield, "ada@brightfield.test").await;
-        add_address(&db, ada, "ada@home.test").await.unwrap();
+        add_address(&db, ada, "ada@home.test", &CustomerAccess::All)
+            .await
+            .unwrap();
         let lena = testing::requester(&db, brightfield, "lena@brightfield.test").await;
         let ivo = testing::requester(&db, harbor, "ivo@harbor.test").await;
         let pass = |to: Uuid| {
@@ -1540,7 +1606,9 @@ mod tests {
         let brightfield = testing::customer(&db, "Brightfield").await;
         let ada = testing::requester(&db, brightfield, "ada@brightfield.test").await;
         let twin = testing::requester(&db, brightfield, "a.ferrini@home.test").await;
-        add_address(&db, twin, "ada.f@studio.test").await.unwrap();
+        add_address(&db, twin, "ada.f@studio.test", &CustomerAccess::All)
+            .await
+            .unwrap();
         let hers = testing::ticket(&db, brightfield, Some(ada), "a1@brightfield.test").await;
         let twins = testing::ticket(&db, brightfield, Some(twin), "t1@home.test").await;
         testing::message_from(&db, twins, "ada.f@studio.test").await;
@@ -2182,6 +2250,7 @@ Prefers phone calls."
             brightfield,
             "lena@brightfield.test",
             Some(" Lena Moro "),
+            &CustomerAccess::All,
         )
         .await
         .unwrap();

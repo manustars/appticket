@@ -21,6 +21,7 @@ mod customer_access;
 mod customers_narrowed;
 mod live_details;
 mod name_lists;
+mod requesters_within_access;
 mod ticket_references;
 mod tickets_within_access;
 
@@ -2195,7 +2196,7 @@ async fn key_requesters_are_marked_and_written_to_through_the_api(db: PgPool) {
     let brightfield = testing::customer(&db, "Brightfield").await;
     let harbor = testing::customer(&db, "Harbor Lane").await;
     let ada = testing::requester(&db, brightfield, "ada@brightfield.test").await;
-    crate::requesters::add_address(&db, ada, "ada@home.test")
+    crate::requesters::add_address(&db, ada, "ada@home.test", &CustomerAccess::All)
         .await
         .unwrap();
     let lena = testing::requester(&db, brightfield, "lena@brightfield.test").await;

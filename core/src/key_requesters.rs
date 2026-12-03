@@ -184,9 +184,14 @@ mod tests {
         let brightfield = testing::customer(&db, "Brightfield").await;
         let ada = testing::requester(&db, brightfield, "ada@brightfield.test").await;
         let lena = testing::requester(&db, brightfield, "lena@brightfield.test").await;
-        crate::requesters::add_address(&db, ada, "ada@home.test")
-            .await
-            .unwrap();
+        crate::requesters::add_address(
+            &db,
+            ada,
+            "ada@home.test",
+            &crate::customer_access::CustomerAccess::All,
+        )
+        .await
+        .unwrap();
 
         mark(&db, ada, Some(" ADA@home.test ")).await.unwrap();
         mark(&db, lena, None).await.unwrap();
@@ -215,9 +220,14 @@ mod tests {
         let brightfield = testing::customer(&db, "Brightfield").await;
         let ada = testing::requester(&db, brightfield, "ada@brightfield.test").await;
         let lena = testing::requester(&db, brightfield, "lena@brightfield.test").await;
-        crate::requesters::add_address(&db, ada, "ada@home.test")
-            .await
-            .unwrap();
+        crate::requesters::add_address(
+            &db,
+            ada,
+            "ada@home.test",
+            &crate::customer_access::CustomerAccess::All,
+        )
+        .await
+        .unwrap();
         let refused = |requester: Uuid, contact: Option<&'static str>| {
             let db = db.clone();
             async move {
@@ -379,9 +389,14 @@ mod tests {
         let brightfield = testing::customer(&db, "Brightfield").await;
         let ada = testing::requester(&db, brightfield, "ada@brightfield.test").await;
         for address in ["ada@home.test", "ada.f@studio.test"] {
-            crate::requesters::add_address(&db, ada, address)
-                .await
-                .unwrap();
+            crate::requesters::add_address(
+                &db,
+                ada,
+                address,
+                &crate::customer_access::CustomerAccess::All,
+            )
+            .await
+            .unwrap();
         }
         mark(&db, ada, Some("ada@home.test")).await.unwrap();
 
@@ -457,9 +472,14 @@ mod tests {
         let harbor = testing::customer(&db, "Harbor Lane").await;
         let ada = testing::requester(&db, brightfield, "ada@brightfield.test").await;
         let lena = testing::requester(&db, brightfield, "lena@brightfield.test").await;
-        crate::requesters::add_address(&db, ada, "ada@home.test")
-            .await
-            .unwrap();
+        crate::requesters::add_address(
+            &db,
+            ada,
+            "ada@home.test",
+            &crate::customer_access::CustomerAccess::All,
+        )
+        .await
+        .unwrap();
 
         // Written to at another requester's address, or at an address of nobody.
         for address in ["lena@brightfield.test", "ada@elsewhere.test"] {

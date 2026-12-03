@@ -2248,9 +2248,14 @@ mod tests {
             .await
             .unwrap();
         let ivo = crate::testing::requester(&db, amberline, "ivo@amberline.test").await;
-        crate::requesters::add_address(&db, ivo, "ivo.r@amberline.test")
-            .await
-            .unwrap();
+        crate::requesters::add_address(
+            &db,
+            ivo,
+            "ivo.r@amberline.test",
+            &crate::customer_access::CustomerAccess::All,
+        )
+        .await
+        .unwrap();
         crate::testing::requester(&db, amberline, "una@amberline.test").await;
         crate::testing::asset_kind(&db, "Laptop").await;
         let customers_file = "name,tax_country\n\
@@ -2374,9 +2379,14 @@ mod tests {
     ) -> Uuid {
         let id = crate::testing::requester(db, customer, addresses[0]).await;
         for address in &addresses[1..] {
-            crate::requesters::add_address(db, id, address)
-                .await
-                .unwrap();
+            crate::requesters::add_address(
+                db,
+                id,
+                address,
+                &crate::customer_access::CustomerAccess::All,
+            )
+            .await
+            .unwrap();
         }
         crate::requesters::update(db, id, &details).await.unwrap();
         id
@@ -2686,9 +2696,14 @@ mod tests {
             .await
             .unwrap();
         let ivo = crate::testing::requester(db, amberline, "ivo@amberline.test").await;
-        crate::requesters::add_address(db, ivo, "ivo.r@amberline.test")
-            .await
-            .unwrap();
+        crate::requesters::add_address(
+            db,
+            ivo,
+            "ivo.r@amberline.test",
+            &crate::customer_access::CustomerAccess::All,
+        )
+        .await
+        .unwrap();
         crate::testing::asset_kind(db, "Laptop").await;
         let requesters_file = format!(
             "customer,customer_external_system,customer_external_name,email_addresses,name\n\

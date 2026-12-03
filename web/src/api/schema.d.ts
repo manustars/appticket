@@ -1337,7 +1337,8 @@ export interface paths {
         };
         /**
          * A requester's page: their customer, addresses and details. Their tickets are in the ticket
-         *     list, by `requester`.
+         *     list, by `requester`. A requester of a customer outside the agent's customer access is not
+         *     found, as one that does not exist.
          */
         get: operations["get_requester"];
         /** Corrects a requester's name, phone numbers, job title, internal notes and site. */

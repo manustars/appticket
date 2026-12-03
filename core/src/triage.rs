@@ -59,8 +59,14 @@ pub async fn open_ticket(db: &PgPool, message: Uuid, customer: Uuid) -> Result<i
     let requester = if from.contains('@') {
         // A known requester learns their name from the message when it was not known yet.
         Some(
-            crate::requesters::find_or_create(&mut tx, customer, &from, from_name.as_deref())
-                .await?,
+            crate::requesters::find_or_create(
+                &mut tx,
+                customer,
+                &from,
+                from_name.as_deref(),
+                &crate::customer_access::CustomerAccess::All,
+            )
+            .await?,
         )
     } else {
         None

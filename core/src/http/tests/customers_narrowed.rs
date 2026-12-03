@@ -24,10 +24,10 @@ async fn customers(db: &PgPool) -> Customers {
     let brightfield = testing::customer(db, "Brightfield").await;
     let oakmont = testing::customer(db, "Oakmont").await;
     let help_desk = testing::help_desk(db).await;
-    crate::customers::add_domain(db, brightfield, "brightfield.test")
+    crate::customers::add_domain(db, brightfield, "brightfield.test", &CustomerAccess::All)
         .await
         .unwrap();
-    crate::customers::add_domain(db, oakmont, "oakmont.test")
+    crate::customers::add_domain(db, oakmont, "oakmont.test", &CustomerAccess::All)
         .await
         .unwrap();
 
