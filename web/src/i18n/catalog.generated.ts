@@ -404,6 +404,7 @@ export interface Messages {
   "assets.noHolder": { plural: false; placeholders: never; tags: never }
   "assets.chooseKind": { plural: false; placeholders: never; tags: never }
   "assets.noKinds": { plural: false; placeholders: never; tags: "link" }
+  "assets.noKindsAddedByOthers": { plural: false; placeholders: never; tags: never }
   "assets.add": { plural: false; placeholders: never; tags: never }
   "assets.editNamed": { plural: false; placeholders: "name"; tags: never }
   "assets.retire": { plural: false; placeholders: never; tags: never }
@@ -532,6 +533,7 @@ export interface Messages {
   "admin.addons": { plural: false; placeholders: never; tags: never }
   "admin.mail": { plural: false; placeholders: never; tags: never }
   "admin.notAllowed": { plural: false; placeholders: never; tags: never }
+  "admin.needsAllCustomers": { plural: false; placeholders: never; tags: never }
   "admin.refresh": { plural: false; placeholders: never; tags: never }
   "agents.title": { plural: false; placeholders: never; tags: never }
   "agents.name": { plural: false; placeholders: never; tags: never }

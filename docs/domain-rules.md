@@ -101,8 +101,9 @@ Decided in [ADR 0012](adr/0012-customer-access-is-on-the-agent-apart-from-the-ro
   caused by it never names it.
 - Needs access to all customers, whatever the role allows: managing agents and roles, add-ons,
   viewing the state of the mail and of signing in, importing, asset kinds, creating, changing and
-  removing services, creating and offboarding customers, mapping a name of an add-on's system that
-  no customer has yet, sending an announcement from a parent ticket and resolving its children.
+  removing services, creating, offboarding and bringing back customers, mapping a name of an
+  add-on's system that no customer has yet, sending an announcement from a parent ticket and
+  resolving its children.
 - A limited agent sees in the inbox only the messages whose sender leads to one of their customers
   for certain (a departed requester, an address or domain of an offboarded customer), and sorts
   them only towards their customers. Messages from unidentified senders are for agents with access

@@ -22,6 +22,7 @@ import { LiveDetails } from './LiveDetails'
 import { requesterLabel } from './people'
 import { Problem } from './Problem'
 import { adminHref, requesterHref } from './route'
+import { allowedAdminTabs, useSession } from './session'
 import { useAction, useLoad } from './useAction'
 
 const none = <span className="muted">—</span>
@@ -187,6 +188,8 @@ function LinkProposals({ proposals, readOnly, busy, onAccept, onDiscard }: {
 /** The customer's assets: added, corrected and retired by those who manage the catalog. */
 export function CustomerAssets({ customer: c, readOnly, onSignedOut }: Props) {
   const { t, rich, formatTime } = useI18n()
+  // Asset kinds are added in the administration, which needs access to all customers.
+  const addsKinds = allowedAdminTabs(useSession()).includes('kinds')
   // Loaded again whenever the customer is, since retiring a site or a requester's departure
   // changes where its assets are and who holds them.
   const load = useCallback(() => listCustomerAssets(c.id), [c])
@@ -404,7 +407,9 @@ export function CustomerAssets({ customer: c, readOnly, onSignedOut }: Props) {
       {editing && <form id={`${id}-edit`} onSubmit={save} />}
       {!readOnly && kinds.data?.length === 0 && (
         <p className="hint">
-          {rich('assets.noKinds', { link: (inner) => <a href={adminHref('kinds')}>{inner}</a> })}
+          {addsKinds
+            ? rich('assets.noKinds', { link: (inner) => <a href={adminHref('kinds')}>{inner}</a> })
+            : t('assets.noKindsAddedByOthers')}
         </p>
       )}
       {!readOnly && (

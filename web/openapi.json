@@ -8846,7 +8846,7 @@
       },
       "ImportRequest": {
         "type": "object",
-        "description": "CSV files to import, at most one of each kind; they are taken customers first, then sites,\nthen requesters, then assets. Importing needs managing customers, and managing the catalog\ntoo for an assets file.",
+        "description": "CSV files to import, at most one of each kind; they are taken customers first, then sites,\nthen requesters, then assets. Importing needs access to all customers and managing customers,\nand managing the catalog too for an assets file.",
         "required": [
           "files"
         ],

@@ -45,12 +45,15 @@ const loadServices = () => listServices()
 export function Customers({ onSignedOut }: { onSignedOut: () => void }) {
   const { t, formatNumber } = useI18n()
   const customers = useLoad(loadAll, onSignedOut)
-  const canManage = useSession().can('customers.manage')
+  const { can, allCustomers } = useSession()
+  // Adding customers, by hand or by importing them, belongs to the whole installation: it needs
+  // access to all customers besides managing customers.
+  const canAdd = can('customers.manage') && allCustomers
   return (
     <div className="page">
       <div className="title-row">
         <h1>{t('customers.title')}</h1>
-        {canManage && <a href={importHref}>{t('customers.import')}</a>}
+        {canAdd && <a href={importHref}>{t('customers.import')}</a>}
       </div>
       <Problem error={customers.error} />
       {customers.data && (
@@ -79,7 +82,7 @@ export function Customers({ onSignedOut }: { onSignedOut: () => void }) {
           </tbody>
         </table>
       )}
-      {canManage && <AddCustomer onSignedOut={onSignedOut} />}
+      {canAdd && <AddCustomer onSignedOut={onSignedOut} />}
     </div>
   )
 }
@@ -130,7 +133,7 @@ interface PageProps {
 
 export function CustomerPage({ id, onChanged, onSignedOut }: PageProps) {
   const { t, formatTime, formatNumber } = useI18n()
-  const { can } = useSession()
+  const { can, allCustomers } = useSession()
   const load = useCallback(() => getCustomer(id), [id])
   const customer = useLoad(load, onSignedOut)
   const { reload } = customer
@@ -151,6 +154,8 @@ export function CustomerPage({ id, onChanged, onSignedOut }: PageProps) {
   // An offboarded customer's history stays as it was: nothing on this page changes it, until those
   // who manage customers bring it back. Otherwise the customer itself is changed by those who
   // manage customers, its assets and the services it uses by those who manage the catalog.
+  // Offboarding and bringing back belong to the whole installation and need access to all
+  // customers too.
   const offboarded = Boolean(c.offboarded_at)
   const readOnly = offboarded || !can('customers.manage')
   const catalogReadOnly = offboarded || !can('catalog.manage')
@@ -166,7 +171,7 @@ export function CustomerPage({ id, onChanged, onSignedOut }: PageProps) {
       {c.offboarded_at && (
         <p className="notice">{t('customer.offboardedNotice', { date: formatTime(c.offboarded_at) })}</p>
       )}
-      {offboarded && can('customers.manage') && (
+      {offboarded && can('customers.manage') && allCustomers && (
         <BringBack customer={c} onChanged={changed} onSignedOut={onSignedOut} />
       )}
       <dl className="facts">
@@ -183,7 +188,7 @@ export function CustomerPage({ id, onChanged, onSignedOut }: PageProps) {
       <Requesters customer={c} readOnly={readOnly} onChanged={changed} onSignedOut={onSignedOut} />
       <CustomerAssets customer={c} readOnly={catalogReadOnly} onSignedOut={onSignedOut} />
       <CustomerServices customer={c} readOnly={catalogReadOnly} onSignedOut={onSignedOut} />
-      {!readOnly && <Offboard customer={c} onChanged={changed} onSignedOut={onSignedOut} />}
+      {!readOnly && allCustomers && <Offboard customer={c} onChanged={changed} onSignedOut={onSignedOut} />}
     </div>
   )
 }

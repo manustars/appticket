@@ -154,7 +154,10 @@ identity provider, get the installation's default customer access, set there too
 unless it is switched to none, in which case a new agent sees no customer until given some. The
 Administrator always has access to all customers: an agent added with the Administrator role gets
 it whatever the default, and giving an agent the Administrator role, in the UI or with
-`hd agent set-role`, gives it to them too.
+`hd agent set-role`, gives it to them too. What belongs to the whole installation needs access to
+all customers, whatever the role allows: an agent with a list of customers has no administration
+(agents, roles, asset kinds, add-ons, the state of the mail and of signing in), and does not add,
+import, offboard or bring back customers.
 
 ### Signing in through an identity provider
 

@@ -20,6 +20,7 @@ mod addon_state;
 mod assets_within_access;
 mod customer_access;
 mod customers_narrowed;
+mod installation_wide;
 mod live_details;
 mod name_lists;
 mod requesters_within_access;

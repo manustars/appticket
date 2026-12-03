@@ -22,8 +22,8 @@ pub fn routes() -> OpenApiRouter<AppState> {
 }
 
 /// CSV files to import, at most one of each kind; they are taken customers first, then sites,
-/// then requesters, then assets. Importing needs managing customers, and managing the catalog
-/// too for an assets file.
+/// then requesters, then assets. Importing needs access to all customers and managing customers,
+/// and managing the catalog too for an assets file.
 #[derive(Deserialize, ToSchema)]
 pub struct ImportRequest {
     files: Vec<ImportFile>,
@@ -43,6 +43,8 @@ async fn import(
     request: ImportRequest,
     mode: Mode,
 ) -> Result<Json<Report>, ApiError> {
+    // An import names customers, and their domains and references, across the installation.
+    agent.customer_access.require_all("import")?;
     agent.grant.require(Permission::ManageCustomers)?;
     if request.files.iter().any(|file| file.kind == Kind::Assets) {
         agent.grant.require(Permission::ManageCatalog)?;
