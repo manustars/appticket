@@ -49,19 +49,28 @@ impl CustomerAccess {
     /// does not exist for the agent, so the answer is the one for something that does not exist,
     /// and it names neither the customer nor that it was the reason.
     pub fn require_customer(&self, customer: Uuid, what: &'static str) -> Result<()> {
+        if self.includes(customer) {
+            Ok(())
+        } else {
+            Err(Error::NotFound(what))
+        }
+    }
+
+    /// Whether `customer` is within the access.
+    pub fn includes(&self, customer: Uuid) -> bool {
         match self {
-            CustomerAccess::All => Ok(()),
-            CustomerAccess::Only(customers) if customers.contains(&customer) => Ok(()),
-            CustomerAccess::Only(_) => Err(Error::NotFound(what)),
+            CustomerAccess::All => true,
+            CustomerAccess::Only(customers) => customers.contains(&customer),
         }
     }
 
     /// How a refusal names `customer`, called `name`: by its name within the access, and as
     /// "another customer" outside it, since a refusal never names a customer the agent cannot see.
     pub fn name_in_refusal<'a>(&self, customer: Uuid, name: &'a str) -> &'a str {
-        match self {
-            CustomerAccess::Only(customers) if !customers.contains(&customer) => "another customer",
-            _ => name,
+        if self.includes(customer) {
+            name
+        } else {
+            "another customer"
         }
     }
 

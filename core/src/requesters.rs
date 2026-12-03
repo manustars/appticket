@@ -100,7 +100,8 @@ enum Source {
 
 /// Where `address` would come from as an address of a requester of `customer` (`requester` when it
 /// is one already); refused when it belongs to someone it cannot be taken from, naming the
-/// customer of that someone as `access` lets the agent see it.
+/// customer of that someone as `access` lets the agent see it. An address passes from a departed
+/// requester only within `access`: one of a customer outside it is not changed for the agent.
 async fn source_of(
     tx: &mut Transaction<'_, Postgres>,
     customer: Uuid,
@@ -113,8 +114,14 @@ async fn source_of(
         Some(owner) if Some(owner.requester_id) == requester => rule(format!(
             "the address {address} already belongs to this requester"
         )),
-        Some(owner) if owner.departed && owner.customer_id != customer => Ok(Source::Departed),
-        Some(owner) if owner.departed => rule(format!(
+        Some(owner)
+            if owner.departed
+                && owner.customer_id != customer
+                && access.includes(owner.customer_id) =>
+        {
+            Ok(Source::Departed)
+        }
+        Some(owner) if owner.departed && owner.customer_id == customer => rule(format!(
             "the address {address} belongs to a requester who has departed from {}: bring them back from their page instead",
             owner.customer_name
         )),
@@ -178,8 +185,8 @@ async fn insert(
 }
 
 /// Adds a requester of `customer` with its first address, which must be clean and belong to
-/// nobody yet, or to a requester who departed from another customer. A refusal names the customer
-/// the address belongs to as `access` lets the agent see it.
+/// nobody yet, or to a requester who departed from another customer within `access`. A refusal
+/// names the customer the address belongs to as `access` lets the agent see it.
 pub async fn create(
     tx: &mut Transaction<'_, Postgres>,
     customer: Uuid,
@@ -288,8 +295,8 @@ pub async fn addresses<'e>(db: impl sqlx::PgExecutor<'e>, requester: Uuid) -> Re
 }
 
 /// Gives the requester one more address. An address already belonging to a requester is refused,
-/// unless that requester departed from another customer: then it passes to this one. The refusal
-/// names the customer the address belongs to as `access` lets the agent see it.
+/// unless that requester departed from another customer within `access`: then it passes to this
+/// one. The refusal names the customer the address belongs to as `access` lets the agent see it.
 pub async fn add_address(
     db: &PgPool,
     requester: Uuid,

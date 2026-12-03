@@ -217,8 +217,8 @@ pub(crate) async fn create_in(
         .bind(name)
         .execute(&mut **tx)
         .await?;
-    // Creating customers is for agents with access to all customers (ADR 0012), as are imports
-    // and the command line: the customer a domain is registered on is named.
+    // Creating customers and importing are to need access to all customers (ADR 0012), and the
+    // command line has it: the customer a domain is registered on is named.
     for domain in domains {
         add_domain_in(tx, id, domain, &CustomerAccess::All).await?;
     }
@@ -384,8 +384,8 @@ pub async fn remove_domain(db: &PgPool, id: Uuid, domain: &str) -> Result<()> {
 
 /// Registers a requester with the customer, so that their mail opens tickets directly. An
 /// address already belonging to a requester is refused, unless that requester departed from
-/// another customer: then it passes to the new requester. The refusal names the customer the
-/// address belongs to as `access` lets the agent see it.
+/// another customer within `access`: then it passes to the new requester. The refusal names the
+/// customer the address belongs to as `access` lets the agent see it.
 pub async fn add_requester(
     db: &PgPool,
     id: Uuid,

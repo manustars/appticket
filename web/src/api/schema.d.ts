@@ -1063,7 +1063,7 @@ export interface paths {
         put?: never;
         /**
          * Registers a requester with the customer. An address of a requester who departed from another
-         *     customer passes to the new requester.
+         *     customer within the agent's customer access passes to the new requester.
          */
         post: operations["add_requester"];
         delete?: never;
