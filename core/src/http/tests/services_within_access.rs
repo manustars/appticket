@@ -16,8 +16,9 @@ use crate::roles::Permission;
 use crate::testing;
 
 /// Hosted mail, used by Brightfield and Oakmont and running on a computer of each, and Backup, used
-/// by Oakmont only and running on Oakmont's spare computer. Each customer has a spare computer the
-/// services do not run on.
+/// by Oakmont only and running on Oakmont's spare computer; Brightfield's spare computer runs none.
+/// The help desk's own organization, Northgate, uses both, as it uses every service, a customer
+/// like any other for the customer access.
 struct SharedServices {
     brightfield: Uuid,
     oakmont: Uuid,
@@ -31,6 +32,7 @@ struct SharedServices {
 async fn shared_services(db: &PgPool) -> SharedServices {
     let brightfield = testing::customer(db, "Brightfield").await;
     let oakmont = testing::customer(db, "Oakmont").await;
+    testing::help_desk(db).await;
     let brightfield_computer = testing::asset(db, brightfield, "Computer", "PC-BF-01").await;
     let brightfield_spare = testing::asset(db, brightfield, "Computer", "PC-BF-02").await;
     let oakmont_computer = testing::asset(db, oakmont, "Computer", "PC-OM-01").await;
@@ -73,9 +75,9 @@ fn names(list: &Value) -> Vec<&str> {
 
 /// The service list and a service's page, as each agent reads them: Lena, limited to Brightfield,
 /// sees both services, Hosted mail with Brightfield and its computer alone and a count of one, and
-/// Backup with nobody and nothing; nothing she reads names Oakmont or its assets. Omar, with access
-/// to all customers, reads what was read before: both customers and both computers, a count of two.
-/// Both get the same fields.
+/// Backup with nobody and nothing; nothing she reads names Oakmont, its assets or Northgate. Omar,
+/// with access to all customers, reads what was read before: Northgate and both customers, a count
+/// of three, and both computers. Both get the same fields.
 #[sqlx::test]
 async fn a_limited_agent_sees_every_service_with_only_their_customers_and_assets(db: PgPool) {
     let services = shared_services(&db).await;
@@ -94,8 +96,8 @@ async fn a_limited_agent_sees_every_service_with_only_their_customers_and_assets
     assert_eq!(lenas[1]["customers"], 1, "{lenas}");
     let omars = omar.get("/api/services").await;
     assert_eq!(names(&omars), ["Backup", "Hosted mail"], "{omars}");
-    assert_eq!(omars[0]["customers"], 1, "{omars}");
-    assert_eq!(omars[1]["customers"], 2, "{omars}");
+    assert_eq!(omars[0]["customers"], 2, "{omars}");
+    assert_eq!(omars[1]["customers"], 3, "{omars}");
 
     let mail = format!("/api/services/{}", services.mail);
     let lenas = lena.get(&mail).await;
@@ -103,10 +105,10 @@ async fn a_limited_agent_sees_every_service_with_only_their_customers_and_assets
     assert_eq!(names(&lenas["used_by"]), ["Brightfield"], "{lenas}");
     assert_eq!(names(&lenas["runs_on"]), ["PC-BF-01"], "{lenas}");
     let omars = omar.get(&mail).await;
-    assert_eq!(omars["customers"], 2, "{omars}");
+    assert_eq!(omars["customers"], 3, "{omars}");
     assert_eq!(
         names(&omars["used_by"]),
-        ["Brightfield", "Oakmont"],
+        ["Northgate", "Brightfield", "Oakmont"],
         "{omars}"
     );
     assert_eq!(
@@ -134,6 +136,7 @@ async fn a_limited_agent_sees_every_service_with_only_their_customers_and_assets
         let json = json.to_string();
         for hidden in [
             "Oakmont".to_owned(),
+            "Northgate".to_owned(),
             "PC-OM".to_owned(),
             services.oakmont.to_string(),
             services.oakmont_computer.to_string(),
@@ -173,8 +176,8 @@ async fn a_customer_s_services_outside_the_access_are_not_found(db: PgPool) {
     let omar = agent_with(&db, "omar@northgate.test", &[], &CustomerAccess::All).await;
     let oakmonts = omar.get(&of(services.oakmont)).await;
     assert_eq!(names(&oakmonts), ["Backup", "Hosted mail"], "{oakmonts}");
-    assert_eq!(oakmonts[0]["customers"], 1, "{oakmonts}");
-    assert_eq!(oakmonts[1]["customers"], 2, "{oakmonts}");
+    assert_eq!(oakmonts[0]["customers"], 2, "{oakmonts}");
+    assert_eq!(oakmonts[1]["customers"], 3, "{oakmonts}");
     assert_eq!(omar.get(&of(Uuid::new_v4())).await, json!([]));
 }
 
@@ -199,8 +202,9 @@ fn links(service: Uuid, customer: Uuid, asset: Uuid) -> [(&'static str, String);
 /// limited to Brightfield, links Oakmont to Hosted mail and Hosted mail to Oakmont's computer, and
 /// unlinks them, with the very answer given for a customer and an asset that do not exist, a "not
 /// found" that comes before her role's refusal; nothing changes of Hosted mail. On Brightfield she
-/// links Backup to Brightfield and to its spare computer, and unlinks them, as Omar, with access to
-/// all customers, does on Oakmont, while a role that does not manage the catalog is refused.
+/// links Backup to Brightfield and to its spare computer, and reads them on Backup's page, then
+/// unlinks them, as Omar, with access to all customers, does on Oakmont, while a role that does not
+/// manage the catalog is refused.
 #[sqlx::test]
 async fn linking_a_service_needs_access_to_the_customer(db: PgPool) {
     let services = shared_services(&db).await;
@@ -246,6 +250,18 @@ async fn linking_a_service_needs_access_to_the_customer(db: PgPool) {
 
     let lena = agent_with(&db, "lena.b@northgate.test", &manage, &brightfield_only).await;
     let omar = agent_with(&db, "omar@northgate.test", &manage, &CustomerAccess::All).await;
+    let backup = format!("/api/services/{}", services.backup);
+    for uri in [
+        format!("{backup}/customers/{}", services.brightfield),
+        format!("{backup}/assets/{}", services.brightfield_spare),
+    ] {
+        let (status, json) = lena.call("PUT", &uri, None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "PUT {uri}: {json}");
+    }
+    let linked = lena.get(&backup).await;
+    assert_eq!(linked["customers"], 1, "{linked}");
+    assert_eq!(names(&linked["used_by"]), ["Brightfield"], "{linked}");
+    assert_eq!(names(&linked["runs_on"]), ["PC-BF-02"], "{linked}");
     for (agent, customer, asset) in [
         (&lena, services.brightfield, services.brightfield_spare),
         (&omar, services.oakmont, services.oakmont_computer),
