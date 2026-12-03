@@ -547,15 +547,27 @@ fn only_its_source<T>(name: &str, addon: &str, what: &str) -> Result<T> {
     ))
 }
 
-/// The services `$1` picks (all when null), each with how many customers within the access bound
-/// as `$2` ([`CustomerAccess::narrowing`]) use it.
-const SERVICES: &str = "SELECT s.id, s.name, s.description, s.retired_at,
-        (SELECT count(*) FROM customer_services cs
-         WHERE cs.service_id = s.id AND ($2::uuid[] IS NULL OR cs.customer_id = ANY($2)))
-            AS customers
-     FROM services s
-     WHERE $1::uuid IS NULL OR s.id = $1
-     ORDER BY s.retired_at IS NOT NULL, s.name";
+/// The services picked by the end of the query (joins, `WHERE`, `ORDER BY`, on `services s`), each
+/// with how many customers within the access bound as `$2` ([`CustomerAccess::narrowing`]) use it.
+macro_rules! select_services {
+    ($rest:literal) => {
+        concat!(
+            "SELECT s.id, s.name, s.description, s.retired_at,
+                    (SELECT count(*) FROM customer_services u
+                     WHERE u.service_id = s.id
+                       AND ($2::uuid[] IS NULL OR u.customer_id = ANY($2))) AS customers
+             FROM services s
+             ",
+            $rest
+        )
+    };
+}
+
+/// The services `$1` picks, all when null.
+const SERVICES: &str = select_services!(
+    "WHERE $1::uuid IS NULL OR s.id = $1
+     ORDER BY s.retired_at IS NOT NULL, s.name"
+);
 
 /// Every service, whatever the access, each with how many customers within it use it.
 pub async fn services(db: &PgPool, access: &CustomerAccess) -> Result<Vec<Service>> {
@@ -572,15 +584,11 @@ pub async fn services_of(
     customer: Uuid,
     access: &CustomerAccess,
 ) -> Result<Vec<Service>> {
-    Ok(sqlx::query_as(
-        "SELECT s.id, s.name, s.description, s.retired_at,
-                (SELECT count(*) FROM customer_services o
-                 WHERE o.service_id = s.id AND ($2::uuid[] IS NULL OR o.customer_id = ANY($2)))
-                    AS customers
-         FROM services s JOIN customer_services cs ON cs.service_id = s.id
+    Ok(sqlx::query_as(select_services!(
+        "JOIN customer_services cs ON cs.service_id = s.id
          WHERE cs.customer_id = $1
-         ORDER BY s.retired_at IS NOT NULL, s.name",
-    )
+         ORDER BY s.retired_at IS NOT NULL, s.name"
+    ))
     .bind(customer)
     .bind(access.narrowing())
     .fetch_all(db)

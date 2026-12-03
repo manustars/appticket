@@ -41,6 +41,15 @@ const adminTabPermission = {
 export const allowedAdminTabs = ({ can, allCustomers }: Pick<Session, 'can' | 'allCustomers'>): AdminTab[] =>
   allCustomers ? adminTabs.filter((tab) => can(adminTabPermission[tab])) : []
 
+/**
+ * Whether the agent may do what belongs to the whole installation with `permission`, such as adding
+ * customers or services: it needs access to all customers besides the permission (ADR 0012).
+ */
+export const canInstallationWide = (
+  { can, allCustomers }: Pick<Session, 'can' | 'allCustomers'>,
+  permission: Permission,
+) => allCustomers && can(permission)
+
 /** Whether one role's permissions are all among another's: what the agent can hand out. */
 export const covers = (held: readonly Permission[], wanted: readonly Permission[]) =>
   wanted.every((p) => held.includes(p))
