@@ -1344,7 +1344,7 @@ export interface paths {
         put?: never;
         /**
          * Accepts a proposal: it is applied as if the agent did it. A draft reply comes back to be put
-         *     in the composer; nothing is sent.
+         *     in the composer; nothing is sent. A proposal not shown to the agent is not found.
          */
         post: operations["accept_proposal"];
         delete?: never;
@@ -1362,7 +1362,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Discards a proposal. */
+        /** Discards a proposal. A proposal not shown to the agent is not found. */
         post: operations["discard_proposal"];
         delete?: never;
         options?: never;

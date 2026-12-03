@@ -165,7 +165,9 @@ which an agent with access to all customers does; they still type external refer
 add-on lists. In the inbox they see, and sort towards their customers and their tickets, only the
 messages of a departed requester of their customers, or from an address or domain of their
 customers once offboarded, with nothing about the sender leading to another customer; the other
-messages wait for an agent with access to all customers. A ticket is assigned only to an agent with
+messages wait for an agent with access to all customers. Of the Assistant's proposals on those
+messages they see only the ones that open a ticket for one of their customers, attach the message
+to one of their tickets or discard it. A ticket is assigned only to an agent with
 access to its customer: taking a customer away from an agent unassigns the tickets of that customer
 assigned to them that are not closed, as deactivating them does, and the UI says how many.
 

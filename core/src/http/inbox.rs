@@ -25,7 +25,9 @@ pub fn routes() -> OpenApiRouter<AppState> {
 #[derive(Serialize, ToSchema, sqlx::FromRow)]
 pub struct InboxMessage {
     id: Uuid,
-    /// The open triage proposal of an add-on, if any.
+    /// The open triage proposal of an add-on, if any. An agent limited to some customers gets it
+    /// only when it opens a ticket for one of them, attaches the message to a ticket of one of
+    /// them, or discards the message.
     #[sqlx(skip)]
     proposal: Option<crate::proposals::ProposalView>,
     from_address: String,
@@ -66,7 +68,9 @@ async fn list_inbox(
     .fetch_all(&state.db)
     .await?;
     let ids: Vec<Uuid> = messages.iter().map(|m| m.id).collect();
-    for (message, proposal) in crate::proposals::open_on_messages(&state.db, &ids).await? {
+    for (message, proposal) in
+        crate::proposals::open_on_messages(&state.db, &ids, &agent.customer_access).await?
+    {
         if let Some(m) = messages.iter_mut().find(|m| m.id == message) {
             m.proposal = Some(proposal);
         }
