@@ -160,13 +160,18 @@ async fn a_limited_agent_s_inbox_holds_only_the_messages_attributed_to_their_cus
     assert_eq!(desk.lena.get("/api/inbox").await[0], everything[0]);
 }
 
-/// The address of a requester of an offboarded customer, and an address at its domain, lead to
-/// that customer for certain: its limited agents see their messages, until it is brought back. A
-/// sender who also leads to another customer is still attributed to none.
+/// The address of a requester of an offboarded customer, at its domain or elsewhere, and an
+/// address at its domain lead to that customer for certain: its limited agents see their messages,
+/// until it is brought back. A sender who also leads to another customer is still attributed to
+/// none.
 #[sqlx::test]
 async fn messages_of_an_offboarded_customer_are_attributed_to_it(db: PgPool) {
     let desk = desk(&db).await;
     let from_domain = testing::inbox_message(&db, "new.person@brightfield.test").await;
+    // A requester of Brightfield at a domain registered on nobody: only their address leads there.
+    testing::requester(&db, desk.brightfield, "bruno@mail.test").await;
+    testing::inbox_message(&db, "bruno@mail.test").await;
+    assert_eq!(senders(&desk.lena).await, ["ada@brightfield.test"]);
     let carla = agent_with(
         &db,
         "carla@northgate.test",
@@ -183,11 +188,12 @@ async fn messages_of_an_offboarded_customer_are_attributed_to_it(db: PgPool) {
         [
             "ada@brightfield.test",
             "bea@brightfield.test",
-            "new.person@brightfield.test"
+            "new.person@brightfield.test",
+            "bruno@mail.test"
         ]
     );
     assert_eq!(senders(&carla).await, ["otto@oakmont.test"]);
-    assert_eq!(senders(&desk.omar).await.len(), EVERY_SENDER.len() + 1);
+    assert_eq!(senders(&desk.omar).await.len(), EVERY_SENDER.len() + 2);
     let (status, _) = desk
         .lena
         .call("POST", &format!("/api/inbox/{from_domain}/discard"), None)
@@ -198,7 +204,9 @@ async fn messages_of_an_offboarded_customer_are_attributed_to_it(db: PgPool) {
         .await
         .unwrap();
     assert_eq!(senders(&desk.lena).await, ["ada@brightfield.test"]);
-    assert_eq!(senders(&desk.omar).await, EVERY_SENDER);
+    let mut waiting = EVERY_SENDER.to_vec();
+    waiting.push("bruno@mail.test");
+    assert_eq!(senders(&desk.omar).await, waiting);
 }
 
 /// The ways of sorting an inbox message.
