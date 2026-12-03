@@ -418,7 +418,8 @@ async fn triage_proposal(db: &PgPool, addon: Uuid, message: Uuid, action: Value)
 /// Accepting a proposal sorts the message as the agent would by hand: a limited agent does not
 /// sort a message not shown to them, nor towards a customer or a ticket outside their access,
 /// the proposal being not shown to them and so not found, while an agent with access to all
-/// customers accepts every proposal.
+/// customers accepts every proposal. Past the API's check, accepting still sorts through the
+/// checks of the transaction, which find the message, the customer or the ticket not found.
 #[sqlx::test]
 async fn accepting_a_proposal_sorts_only_within_the_access(db: PgPool) {
     let desk = desk(&db).await;
@@ -428,33 +429,44 @@ async fn accepting_a_proposal_sorts_only_within_the_access(db: PgPool) {
         .unwrap()
         .id;
     let mut proposals = Vec::new();
-    for (message, action) in [
+    for (message, action, not_found) in [
         (
             desk.from_someone,
             json!({"action": "open_ticket", "customer_id": desk.brightfield}),
+            "message",
         ),
         (
             desk.from_ada,
             json!({"action": "open_ticket", "customer_id": desk.oakmont}),
+            "customer",
         ),
         (
             ada_again,
             json!({"action": "attach", "ticket_number": desk.oakmont_ticket}),
+            "ticket",
         ),
     ] {
-        proposals.push(triage_proposal(&db, assistant, message, action).await);
+        let proposal = triage_proposal(&db, assistant, message, action).await;
+        proposals.push((proposal, not_found));
     }
     let accept = |proposal: Uuid| format!("/api/proposals/{proposal}/accept");
+    let brightfield_only = CustomerAccess::Only(vec![desk.brightfield]);
 
-    for &proposal in &proposals {
+    for &(proposal, not_found) in &proposals {
         let (status, json) = desk.lena.call("POST", &accept(proposal), None).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{json}");
         assert_eq!(json["error"], "Proposal not found.");
+        let sorted =
+            crate::proposals::accept(&db, proposal, desk.lena.agent, &brightfield_only).await;
+        assert!(
+            matches!(sorted, Err(crate::error::Error::NotFound(what)) if what == not_found),
+            "{not_found}: {sorted:?}"
+        );
     }
     assert_eq!(senders(&desk.lena).await, ["ada@brightfield.test"; 2]);
     assert_eq!(senders(&desk.omar).await.len(), EVERY_SENDER.len() + 1);
 
-    for proposal in proposals {
+    for (proposal, _) in proposals {
         let (status, json) = desk.omar.call("POST", &accept(proposal), None).await;
         assert_eq!(status, StatusCode::OK, "{json}");
     }
