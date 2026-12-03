@@ -9,6 +9,7 @@
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use uuid::Uuid;
 
 use super::{Client, role_with};
 use crate::customer_access::CustomerAccess;
@@ -28,6 +29,9 @@ const BACK: &str = "The mail is back.";
 /// of their own customer but Sara. Oakmont's child was attached first, and an announcement sent;
 /// then Brightfield's child, and a second announcement sent.
 struct Outage {
+    northgate: Uuid,
+    /// The hosted mail service.
+    mail: Uuid,
     parent: i64,
     /// Brightfield's child, of Ada.
     ada_ticket: i64,
@@ -71,6 +75,8 @@ async fn outage(db: &PgPool) -> Outage {
 
     let support = role_with(db, "Support", &[Permission::WorkTickets, Permission::Reply]).await;
     let outage = Outage {
+        northgate,
+        mail,
         parent,
         ada_ticket,
         otto_ticket,
@@ -272,6 +278,60 @@ async fn a_child_shows_the_announcements_its_customer_received_with_its_recipien
             announced(BACK, &[("Oakmont", "otto@oakmont.test")]),
         ]
     );
+}
+
+/// A ticket of Northgate that sent an announcement through a service it links, then became a
+/// child, lists its own announcement as before, with the recipients within the access, beside its
+/// parent's announcements that Northgate's key requesters received, with those recipients only;
+/// each says whether it came from the parent.
+#[sqlx::test]
+async fn a_child_that_announced_before_keeps_its_own_announcements(db: PgPool) {
+    const SLOW: &str = "Backups are slow tonight.";
+    let o = outage(&db).await;
+    let backups = testing::ticket(&db, o.northgate, None, "<backups@northgate.test>").await;
+    let on = |action: String| format!("/api/tickets/{backups}/{action}");
+    for (method, uri, body) in [
+        ("PUT", on(format!("services/{}", o.mail)), None),
+        (
+            "POST",
+            on("announcements".into()),
+            Some(json!({"body": SLOW})),
+        ),
+        (
+            "PUT",
+            on("parent".into()),
+            Some(json!({"parent_number": o.parent})),
+        ),
+    ] {
+        let (status, json) = o.omar.call(method, &uri, body).await;
+        assert!(status.is_success(), "{method} {uri}: {status} {json}");
+    }
+
+    let sara = ("Northgate", "sara@northgate.test");
+    assert_eq!(
+        announcements(&o.omar, backups).await,
+        [
+            announced(DOWN, &[sara]),
+            announced(BACK, &[sara]),
+            announced(SLOW, &[sara, ("Oakmont", "otto@oakmont.test")]),
+        ]
+    );
+    assert_eq!(
+        announcements(&o.hana, backups).await,
+        [
+            announced(DOWN, &[sara]),
+            announced(BACK, &[sara]),
+            announced(SLOW, &[sara]),
+        ]
+    );
+    let from_parent: Vec<Value> = seen(&o.omar, backups).await["timeline"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|entry| entry["kind"] == "announcement")
+        .map(|a| a["from_parent"].clone())
+        .collect();
+    assert_eq!(from_parent, [true, true, false]);
 }
 
 /// Sending an announcement from the parent and resolving its children are refused to an agent

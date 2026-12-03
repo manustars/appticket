@@ -23,9 +23,12 @@ pub struct Announcement {
     pub body: String,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
-    /// Who it went to, as they were when it was sent, by customer and address: on a ticket, of the
-    /// customers within the agent's customer access only, and on a child of its customer only.
+    /// Who it went to, as they were when it was sent, by customer and address: of the customers
+    /// within the agent's customer access, and for one listed on a child from its parent, of the
+    /// child's customer only.
     pub recipients: Vec<AnnouncementRecipient>,
+    /// Sent from the parent of the ticket it is listed on, a child, rather than from that ticket.
+    pub from_parent: bool,
 }
 
 /// A key requester an announcement went to, each in a message of their own.
@@ -185,36 +188,40 @@ pub async fn send(
 }
 
 /// The announcements listed on the ticket, oldest first, as an agent with `access` sees them, the
-/// ticket being within it. On a parent, those sent from it, with the recipients of the customers
-/// within the access. On a child, those of its parent that the key requesters of the child's
-/// customer received, with those recipients only, so that the child tells what its customer was
-/// told and nothing of the other customers.
+/// ticket being within it: those sent from it, with the recipients of the customers within the
+/// access, and on a child those of its parent that the key requesters of the child's customer
+/// received, with those recipients only, so that the child tells what its customer was told and
+/// nothing of the other customers. A ticket that sent announcements, through the services it
+/// links, can become a child afterwards, and keeps them.
 pub async fn of_ticket(
     db: &PgPool,
     ticket: Uuid,
     access: &CustomerAccess,
 ) -> Result<Vec<Announcement>> {
+    let mut listed = load(db, ticket, None, access.narrowing(), false).await?;
     let child_of: Option<(Uuid, Uuid)> = sqlx::query_as(
         "SELECT parent_id, customer_id FROM tickets WHERE id = $1 AND parent_id IS NOT NULL",
     )
     .bind(ticket)
     .fetch_optional(db)
     .await?;
-    match child_of {
-        Some((parent, customer)) => load(db, parent, None, Some(&[customer]), true).await,
-        None => load(db, ticket, None, access.narrowing(), false).await,
+    if let Some((parent, customer)) = child_of {
+        listed.extend(load(db, parent, None, Some(&[customer]), true).await?);
+        listed.sort_by_key(|a| (a.created_at, a.id));
     }
+    Ok(listed)
 }
 
 /// The announcements sent from the ticket, oldest first, or only the one with id `only`; each with
 /// its recipients, by customer and address, of the customers `recipients_of` holds, all when
-/// `None`. With `received_only`, only the announcements that went to one of those customers.
+/// `None`. With `from_parent`, the ticket is the parent of the one they are listed on: only the
+/// announcements that went to one of those customers, marked as coming from the parent.
 async fn load(
     db: &PgPool,
     ticket: Uuid,
     only: Option<Uuid>,
     recipients_of: Option<&[Uuid]>,
-    received_only: bool,
+    from_parent: bool,
 ) -> Result<Vec<Announcement>> {
     #[derive(sqlx::FromRow)]
     struct Head {
@@ -242,7 +249,7 @@ async fn load(
     .bind(ticket)
     .bind(only)
     .bind(recipients_of)
-    .bind(received_only)
+    .bind(from_parent)
     .fetch_all(db)
     .await?;
     let recipients: Vec<RecipientOf> = sqlx::query_as(
@@ -278,6 +285,7 @@ async fn load(
             subject: head.subject,
             body: head.body,
             created_at: head.created_at,
+            from_parent,
         })
         .collect())
 }
