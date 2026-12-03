@@ -178,7 +178,9 @@ fn optional_id(value: Option<&str>, what: &str) -> Result<Option<Uuid>, ApiError
     }
 }
 
-/// A ticket with its messages and notes.
+/// A ticket with its messages and notes. Its parent, children and announcements leave out the
+/// customers outside the agent's customer access: a parent of such a customer is given by its
+/// number and title only.
 #[utoipa::path(get, path = "/api/tickets/{number}", tag = "tickets",
     params(("number" = i64, Path, description = "The ticket's number")),
     responses((status = OK, body = TicketDetail), (status = NOT_FOUND, body = Problem),
@@ -457,7 +459,8 @@ pub struct ResolveChildren {
 }
 
 /// Resolves every open or waiting child of this parent ticket, writing to each child's requester
-/// and to the key requesters of each child's customer, one message to each person.
+/// and to the key requesters of each child's customer, one message to each person. Needs access to
+/// all customers.
 #[utoipa::path(post, path = "/api/tickets/{number}/resolve-children", tag = "tickets",
     params(("number" = i64, Path, description = "The parent ticket's number")),
     request_body = ResolveChildren,
@@ -471,6 +474,10 @@ async fn resolve_children(
     Json(request): Json<ResolveChildren>,
 ) -> Result<Json<crate::parents::ResolvedChildren>, ApiError> {
     tickets::require_within(&state.db, number, &agent.customer_access).await?;
+    // It writes to the key requesters of every child's customer.
+    agent
+        .customer_access
+        .require_all("resolve the children of a parent ticket")?;
     agent.grant.require(Permission::WorkTickets)?;
     agent.grant.require(Permission::Reply)?;
     let Some(sender) = &state.sender else {
@@ -492,7 +499,7 @@ pub struct NewAnnouncement {
 
 /// Sends an announcement from this parent ticket, which is not closed, to the key requesters of
 /// its children's customers and of the customers that use the services it links, one message to
-/// each person. No ticket changes state.
+/// each person. No ticket changes state. Needs access to all customers.
 #[utoipa::path(post, path = "/api/tickets/{number}/announcements", tag = "tickets",
     params(("number" = i64, Path, description = "The parent ticket's number")),
     request_body = NewAnnouncement,
@@ -506,6 +513,10 @@ async fn announce(
     Json(request): Json<NewAnnouncement>,
 ) -> Result<(StatusCode, Json<crate::announcements::Announcement>), ApiError> {
     tickets::require_within(&state.db, number, &agent.customer_access).await?;
+    // It writes to the key requesters of every customer the failure affects.
+    agent
+        .customer_access
+        .require_all("send announcements from a parent ticket")?;
     agent.grant.require(Permission::Reply)?;
     let Some(sender) = &state.sender else {
         return Err(ApiError::Conflict(

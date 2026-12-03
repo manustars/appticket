@@ -311,7 +311,7 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
       </div>
 
       <ol className="timeline">
-        {ticket.timeline.map((entry) => <Entry key={`${entry.kind}-${entry.id}`} entry={entry} />)}
+        {ticket.timeline.map((entry) => <Entry key={`${entry.kind}-${entry.id}`} entry={entry} onChild={ticket.parent != null} />)}
         {ticket.timeline.length === 0 && <li className="empty">{t('ticket.emptyTimeline')}</li>}
       </ol>
 
@@ -347,8 +347,13 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
   )
 }
 
-function Entry({ entry }: { entry: TimelineEntry }) {
+/** An entry of the timeline; `onChild` when the ticket is a child, which lists its parent's announcements. */
+function Entry({ entry, onChild }: { entry: TimelineEntry, onChild: boolean }) {
   const { t, formatTime } = useI18n()
+  const { allCustomers } = useSession()
+  // The core lists an announcement's recipients of the child's customer on a child, and of the
+  // customers within the agent's access on a parent: the summary says which.
+  const announcedTo = onChild ? 'entry.announcedToCustomer' : allCustomers ? 'entry.announcedTo' : 'entry.announcedToYours'
   if (entry.kind === 'note') {
     return (
       <li className="entry note">
@@ -373,7 +378,7 @@ function Entry({ entry }: { entry: TimelineEntry }) {
         <p className="body">{entry.body}</p>
         {/* A long list starts folded, so that the conversation around it stays readable. */}
         <details className="recipients" open={entry.recipients.length <= 5}>
-          <summary>{t('entry.announcedTo', { count: entry.recipients.length })}</summary>
+          <summary>{t(announcedTo, { count: entry.recipients.length })}</summary>
           <ul>
             {entry.recipients.map((r) => (
               <li key={r.requester_id}>

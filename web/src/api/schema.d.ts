@@ -1826,7 +1826,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A ticket with its messages and notes. */
+        /**
+         * A ticket with its messages and notes. Its parent, children and announcements leave out the
+         *     customers outside the agent's customer access: a parent of such a customer is given by its
+         *     number and title only.
+         */
         get: operations["get_ticket"];
         put?: never;
         post?: never;
@@ -1848,7 +1852,7 @@ export interface paths {
         /**
          * Sends an announcement from this parent ticket, which is not closed, to the key requesters of
          *     its children's customers and of the customers that use the services it links, one message to
-         *     each person. No ticket changes state.
+         *     each person. No ticket changes state. Needs access to all customers.
          */
         post: operations["announce"];
         delete?: never;
@@ -2048,7 +2052,8 @@ export interface paths {
         put?: never;
         /**
          * Resolves every open or waiting child of this parent ticket, writing to each child's requester
-         *     and to the key requesters of each child's customer, one message to each person.
+         *     and to the key requesters of each child's customer, one message to each person. Needs access to
+         *     all customers.
          */
         post: operations["resolve_children"];
         delete?: never;
@@ -2428,7 +2433,10 @@ export interface components {
             created_at: string;
             /** Format: uuid */
             id: string;
-            /** @description Who it went to, as they were when it was sent, by customer and address. */
+            /**
+             * @description Who it went to, as they were when it was sent, by customer and address: on a ticket, of the
+             *     customers within the agent's customer access only, and on a child of its customer only.
+             */
             recipients: components["schemas"]["AnnouncementRecipient"][];
             subject: string;
         };
@@ -3189,6 +3197,18 @@ export interface components {
              */
             parent_number: number;
         };
+        /**
+         * @description A ticket's parent. An agent without access to its customer sees its number and title only, so
+         *     that they know the failure is handled elsewhere, and cannot open it.
+         */
+        ParentTicket: {
+            /** @description Empty when the parent's customer is outside the agent's customer access. */
+            customer_name?: string | null;
+            /** Format: int64 */
+            number: number;
+            state?: components["schemas"]["TicketState"] | null;
+            title: string;
+        };
         Party: {
             /** Format: uuid */
             id: string;
@@ -3585,7 +3605,10 @@ export interface components {
             /** @description Assets of the ticket's customer the ticket is about. */
             assets: components["schemas"]["LinkedAsset"][];
             assignee?: components["schemas"]["Party"] | null;
-            /** @description The customers' tickets about the failure this ticket tracks. */
+            /**
+             * @description The customers' tickets about the failure this ticket tracks, those of the customers within
+             *     the agent's customer access.
+             */
             children: components["schemas"]["RelatedTicket"][];
             /** Format: date-time */
             created_at: string;
@@ -3605,7 +3628,7 @@ export interface components {
              *     or a message opened.
              */
             opened_by_addon?: string | null;
-            parent?: components["schemas"]["RelatedTicket"] | null;
+            parent?: components["schemas"]["ParentTicket"] | null;
             priority: components["schemas"]["Priority"];
             /** @description Open proposals of add-ons such as the Assistant. */
             proposals: components["schemas"]["ProposalView"][];

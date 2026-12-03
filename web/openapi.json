@@ -5806,7 +5806,7 @@
         "tags": [
           "tickets"
         ],
-        "summary": "A ticket with its messages and notes.",
+        "summary": "A ticket with its messages and notes. Its parent, children and announcements leave out the\ncustomers outside the agent's customer access: a parent of such a customer is given by its\nnumber and title only.",
         "operationId": "get_ticket",
         "parameters": [
           {
@@ -5856,7 +5856,7 @@
         "tags": [
           "tickets"
         ],
-        "summary": "Sends an announcement from this parent ticket, which is not closed, to the key requesters of\nits children's customers and of the customers that use the services it links, one message to\neach person. No ticket changes state.",
+        "summary": "Sends an announcement from this parent ticket, which is not closed, to the key requesters of\nits children's customers and of the customers that use the services it links, one message to\neach person. No ticket changes state. Needs access to all customers.",
         "operationId": "announce",
         "parameters": [
           {
@@ -6681,7 +6681,7 @@
         "tags": [
           "tickets"
         ],
-        "summary": "Resolves every open or waiting child of this parent ticket, writing to each child's requester\nand to the key requesters of each child's customer, one message to each person.",
+        "summary": "Resolves every open or waiting child of this parent ticket, writing to each child's requester\nand to the key requesters of each child's customer, one message to each person. Needs access to\nall customers.",
         "operationId": "resolve_children",
         "parameters": [
           {
@@ -7648,7 +7648,7 @@
             "items": {
               "$ref": "#/components/schemas/AnnouncementRecipient"
             },
-            "description": "Who it went to, as they were when it was sent, by customer and address."
+            "description": "Who it went to, as they were when it was sent, by customer and address: on a ticket, of the\ncustomers within the agent's customer access only, and on a child of its customer only."
           },
           "subject": {
             "type": "string"
@@ -9799,6 +9799,41 @@
           }
         }
       },
+      "ParentTicket": {
+        "type": "object",
+        "description": "A ticket's parent. An agent without access to its customer sees its number and title only, so\nthat they know the failure is handled elsewhere, and cannot open it.",
+        "required": [
+          "number",
+          "title"
+        ],
+        "properties": {
+          "customer_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Empty when the parent's customer is outside the agent's customer access."
+          },
+          "number": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "state": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TicketState",
+                "description": "Empty when the parent's customer is outside the agent's customer access."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
       "Party": {
         "type": "object",
         "required": [
@@ -10866,7 +10901,7 @@
             "items": {
               "$ref": "#/components/schemas/RelatedTicket"
             },
-            "description": "The customers' tickets about the failure this ticket tracks."
+            "description": "The customers' tickets about the failure this ticket tracks, those of the customers within\nthe agent's customer access."
           },
           "created_at": {
             "type": "string",
@@ -10903,8 +10938,8 @@
           "parent": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/RelatedTicket",
-                "description": "The parent ticket tracking the failure this ticket is about, if any."
+                "$ref": "#/components/schemas/ParentTicket",
+                "description": "The parent ticket tracking the failure this ticket is about, if any: by its number and title\nonly when its customer is outside the agent's customer access."
               },
               {
                 "type": "null"
@@ -11149,7 +11184,7 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/Announcement",
-                "description": "An announcement sent from a parent ticket to the key requesters of the customers the\nfailure affects."
+                "description": "An announcement sent from a parent ticket to the key requesters of the customers the\nfailure affects, with its recipients of the customers within the agent's customer access.\nOn a child, its parent's announcements that the child's customer's key requesters\nreceived, with those recipients only."
               },
               {
                 "type": "object",
@@ -11166,7 +11201,7 @@
                 }
               }
             ],
-            "description": "An announcement sent from a parent ticket to the key requesters of the customers the\nfailure affects."
+            "description": "An announcement sent from a parent ticket to the key requesters of the customers the\nfailure affects, with its recipients of the customers within the agent's customer access.\nOn a child, its parent's announcements that the child's customer's key requesters\nreceived, with those recipients only."
           }
         ]
       },

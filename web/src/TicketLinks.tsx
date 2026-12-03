@@ -23,7 +23,7 @@ import { liveDetailsByAsset } from './addon'
 import { LiveDetails } from './LiveDetails'
 import { Problem } from './Problem'
 import { ticketHref } from './route'
-import { useSession } from './session'
+import { canInstallationWide, useSession } from './session'
 import { useAction, useLoad } from './useAction'
 
 interface Props {
@@ -234,7 +234,8 @@ function Parent({ ticket, onChanged, onSignedOut }: Props) {
         <ul className="items">
           <li>
             <RelatedLink ticket={parent} />
-            {!locked && (
+            {/* A parent outside the access is not found for the core, which detaching writes on. */}
+            {!locked && parent.state != null && (
               <button type="button" className="link danger" disabled={action.busy} onClick={detach}>
                 {t('parent.detach')}
               </button>
@@ -262,8 +263,20 @@ function Parent({ ticket, onChanged, onSignedOut }: Props) {
   )
 }
 
-function RelatedLink({ ticket }: { ticket: TicketDetail['children'][number] }) {
+/**
+ * A parent or child ticket. A parent of a customer outside the agent's customer access comes by its
+ * number and title only, without its state and customer: it is not opened, as it is not found.
+ */
+function RelatedLink({ ticket }: { ticket: NonNullable<TicketDetail['parent']> }) {
   const { t } = useI18n()
+  if (ticket.state == null) {
+    return (
+      <span className="related">
+        <span><span className="number">#{ticket.number}</span> {ticket.title}</span>
+        <span className="muted">{t('parent.outsideAccess')}</span>
+      </span>
+    )
+  }
   return (
     <span className="related">
       <a href={ticketHref(ticket.number)}><span className="number">#{ticket.number}</span> {ticket.title}</a>
@@ -276,13 +289,15 @@ function RelatedLink({ ticket }: { ticket: TicketDetail['children'][number] }) {
 function Children({ ticket, onChanged, onSignedOut }: Props) {
   const { t } = useI18n()
   const id = useId()
-  const { can } = useSession()
-  // Resolving replies to each child's requester and changes the children's state.
-  const pending = can('tickets.work') && can('tickets.reply')
+  const session = useSession()
+  // Resolving replies to each child's requester and changes the children's state. Both it and
+  // announcing write to the key requesters of every customer the failure affects, which needs
+  // access to all customers.
+  const pending = canInstallationWide(session, 'tickets.work') && canInstallationWide(session, 'tickets.reply')
     ? ticket.children.filter((c) => c.state === 'open' || c.state === 'waiting').length
     : 0
   // Announcing changes no state, as often as needed while the parent is not closed.
-  const announcing = ticket.state !== 'closed' && can('tickets.reply')
+  const announcing = ticket.state !== 'closed' && canInstallationWide(session, 'tickets.reply')
 
   async function resolve(body: string) {
     const done = await resolveChildren(ticket.number, body)

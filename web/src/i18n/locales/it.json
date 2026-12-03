@@ -152,6 +152,16 @@
     "many": "Inviato a {count} richiedenti chiave",
     "other": "Inviato a {count} richiedenti chiave"
   },
+  "entry.announcedToCustomer": {
+    "one": "Inviato a {count} richiedente chiave del cliente di questo ticket",
+    "many": "Inviato a {count} richiedenti chiave del cliente di questo ticket",
+    "other": "Inviato a {count} richiedenti chiave del cliente di questo ticket"
+  },
+  "entry.announcedToYours": {
+    "one": "Inviato a {count} richiedente chiave dei tuoi clienti",
+    "many": "Inviato a {count} richiedenti chiave dei tuoi clienti",
+    "other": "Inviato a {count} richiedenti chiave dei tuoi clienti"
+  },
   "composer.modes": "Tipo di testo",
   "composer.reply": "Rispondi al richiedente",
   "composer.replyKeyRequesters": "Rispondi ai richiedenti chiave",
@@ -219,6 +229,7 @@
   "parent.attach": "Aggancia al ticket padre",
   "parent.attachHint": "Un ticket padre è un ticket dell'organizzazione dell'help desk che segue un unico guasto che colpisce più clienti.",
   "parent.detach": "Sgancia",
+  "parent.outsideAccess": "Il suo cliente è fuori dal tuo accesso ai clienti.",
   "parent.children": "Ticket figli",
   "parent.noChildren": "Nessun ticket figlio. Quando un guasto colpisce più clienti, agganciare a questo il ticket di ciascun cliente dalla pagina di quel ticket.",
   "parent.resolveChildren": "Risolvi i ticket figli",

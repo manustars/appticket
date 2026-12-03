@@ -8,6 +8,7 @@ use sqlx::{PgPool, Postgres, Transaction};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::customer_access::CustomerAccess;
 use crate::error::{Error, Result, rule};
 use crate::outbound::Sender;
 use crate::tickets::{self, TicketState};
@@ -18,6 +19,18 @@ pub struct RelatedTicket {
     pub title: String,
     pub state: TicketState,
     pub customer_name: String,
+}
+
+/// A ticket's parent. An agent without access to its customer sees its number and title only, so
+/// that they know the failure is handled elsewhere, and cannot open it.
+#[derive(Serialize, ToSchema, sqlx::FromRow)]
+pub struct ParentTicket {
+    pub number: i64,
+    pub title: String,
+    /// Empty when the parent's customer is outside the agent's customer access.
+    pub state: Option<TicketState>,
+    /// Empty when the parent's customer is outside the agent's customer access.
+    pub customer_name: Option<String>,
 }
 
 struct Row {
@@ -132,25 +145,35 @@ pub async fn detach(db: &PgPool, child: i64) -> Result<()> {
     Ok(())
 }
 
-/// The ticket's parent, if any, and its children.
+/// The ticket's parent, if any, and its children, as an agent with `access` sees them: a parent
+/// outside the access by its number and title only, and only the children within it.
 pub async fn related(
     db: &PgPool,
     ticket: Uuid,
-) -> Result<(Option<RelatedTicket>, Vec<RelatedTicket>)> {
+    access: &CustomerAccess,
+) -> Result<(Option<ParentTicket>, Vec<RelatedTicket>)> {
     let parent = sqlx::query_as(
-        "SELECT p.number, p.title, p.state, c.name AS customer_name
-         FROM tickets t JOIN tickets p ON p.id = t.parent_id JOIN customers c ON c.id = p.customer_id
+        "SELECT p.number, p.title,
+                CASE WHEN within THEN p.state END AS state,
+                CASE WHEN within THEN c.name END AS customer_name
+         FROM tickets t
+         JOIN tickets p ON p.id = t.parent_id
+         JOIN customers c ON c.id = p.customer_id
+         CROSS JOIN LATERAL (SELECT $2::uuid[] IS NULL OR p.customer_id = ANY($2) AS within) w
          WHERE t.id = $1",
     )
     .bind(ticket)
+    .bind(access.narrowing())
     .fetch_optional(db)
     .await?;
     let children = sqlx::query_as(
         "SELECT t.number, t.title, t.state, c.name AS customer_name
          FROM tickets t JOIN customers c ON c.id = t.customer_id
-         WHERE t.parent_id = $1 ORDER BY c.name, t.number",
+         WHERE t.parent_id = $1 AND ($2::uuid[] IS NULL OR t.customer_id = ANY($2))
+         ORDER BY c.name, t.number",
     )
     .bind(ticket)
+    .bind(access.narrowing())
     .fetch_all(db)
     .await?;
     Ok((parent, children))
@@ -329,7 +352,6 @@ pub async fn resolve_children(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::customer_access::CustomerAccess;
     use crate::testing;
 
     #[sqlx::test]
@@ -361,14 +383,21 @@ mod tests {
             .fetch_one(&db)
             .await
             .unwrap();
-        let (parent, children) = related(&db, id).await.unwrap();
+        let (parent, children) = related(&db, id, &CustomerAccess::All).await.unwrap();
         assert!(parent.is_none());
         assert_eq!(
             children.iter().map(|c| c.number).collect::<Vec<_>>(),
             [a, b]
         );
         detach(&db, b).await.unwrap();
-        assert_eq!(related(&db, id).await.unwrap().1.len(), 1);
+        assert_eq!(
+            related(&db, id, &CustomerAccess::All)
+                .await
+                .unwrap()
+                .1
+                .len(),
+            1
+        );
     }
 
     #[sqlx::test]

@@ -146,6 +146,8 @@ export interface Messages {
   "entry.retrying": { plural: false; placeholders: "error"; tags: never }
   "entry.announcement": { plural: false; placeholders: never; tags: never }
   "entry.announcedTo": { plural: true; placeholders: "count"; tags: never }
+  "entry.announcedToCustomer": { plural: true; placeholders: "count"; tags: never }
+  "entry.announcedToYours": { plural: true; placeholders: "count"; tags: never }
   "composer.modes": { plural: false; placeholders: never; tags: never }
   "composer.reply": { plural: false; placeholders: never; tags: never }
   "composer.replyKeyRequesters": { plural: false; placeholders: never; tags: never }
@@ -206,6 +208,7 @@ export interface Messages {
   "parent.attach": { plural: false; placeholders: never; tags: never }
   "parent.attachHint": { plural: false; placeholders: never; tags: never }
   "parent.detach": { plural: false; placeholders: never; tags: never }
+  "parent.outsideAccess": { plural: false; placeholders: never; tags: never }
   "parent.children": { plural: false; placeholders: never; tags: never }
   "parent.noChildren": { plural: false; placeholders: never; tags: never }
   "parent.resolveChildren": { plural: false; placeholders: never; tags: never }
