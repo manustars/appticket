@@ -307,16 +307,20 @@ async fn move_state(
 /// caller only what the choice of assignee lists anyway.
 pub async fn assign(db: &PgPool, number: i64, agent: Option<Uuid>) -> Result<()> {
     let mut tx = db.begin().await?;
+    // The assignee is locked before the ticket, as narrowing their customer access and
+    // deactivating them lock them before their tickets: a change of theirs under way is waited
+    // for and then read, and one that comes later finds the ticket assigned and unassigns it.
+    if let Some(agent) = agent {
+        lock_agents(&mut tx, &[agent]).await?;
+    }
     let (ticket_id, state) = lock(&mut tx, number).await?;
     not_closed(state)?;
     if let Some(agent) = agent {
-        let assignee: Option<(bool, bool)> = sqlx::query_as(
-            "SELECT a.deactivated_at IS NULL,
-                    a.all_customers OR EXISTS (
-                        SELECT 1 FROM agent_customers ac JOIN tickets t ON t.id = $2
-                        WHERE ac.agent_id = a.id AND ac.customer_id = t.customer_id)
-             FROM agents a WHERE a.id = $1",
-        )
+        let assignee: Option<(bool, bool)> = sqlx::query_as(concat!(
+            "SELECT a.deactivated_at IS NULL, ",
+            crate::customer_access::agent_has_ticket_customer!(),
+            " FROM agents a, tickets t WHERE a.id = $1 AND t.id = $2"
+        ))
         .bind(agent)
         .bind(ticket_id)
         .fetch_optional(&mut *tx)
@@ -642,7 +646,8 @@ pub async fn move_to_customer(
 ) -> Result<Moved> {
     let mut tx = db.begin().await?;
     // Read before any lock: locks are taken customers first, then requesters, then key
-    // requesters, then the assets the requester holds (against changes only), then tickets.
+    // requesters, then the assets the requester holds (against changes only), then the
+    // assignees (see [`lock_assignees`]), then tickets.
     let (ticket_id, state, current, requester_id): (Uuid, TicketState, Uuid, Option<Uuid>) =
         sqlx::query_as(
             "SELECT id, state, customer_id, requester_id FROM tickets WHERE number = $1",
@@ -657,8 +662,12 @@ pub async fn move_to_customer(
     }
     // The requester who moves along, if any.
     let moving = requester_id.filter(|_| requester == RequesterMove::Move);
-    if let Some(moving) = moving {
-        crate::requesters::lock_for_move(&mut tx, moving, customer).await?;
+    match moving {
+        // Locks the assignees of the requester's tickets too.
+        Some(moving) => {
+            crate::requesters::lock_for_move(&mut tx, moving, customer).await?;
+        }
+        None => lock_assignees(&mut tx, &[ticket_id]).await?,
     }
     let (_, state) = lock(&mut tx, number).await?;
     not_closed(state)?;
@@ -699,20 +708,51 @@ pub(crate) async fn unassign_without_access(
     tx: &mut Transaction<'_, Postgres>,
     tickets: &[Uuid],
 ) -> Result<()> {
-    sqlx::query(
+    // The callers locked the assignees before the tickets; an assignee given to one of the tickets
+    // since is locked now, so that the access read below is never one that a narrowing under way
+    // is about to change. Waiting for that narrowing while it waits for one of these tickets is a
+    // deadlock that the database ends by failing one of the two, which leaves no assignee
+    // without access either.
+    lock_assignees(tx, tickets).await?;
+    sqlx::query(concat!(
         "UPDATE tickets t SET assignee_id = NULL
          WHERE t.id = ANY($1) AND t.state <> 'closed' AND t.assignee_id IS NOT NULL
-           AND NOT EXISTS (
-               SELECT 1 FROM agents a
-               WHERE a.id = t.assignee_id
-                 AND (a.all_customers
-                      OR EXISTS (SELECT 1 FROM agent_customers ac
-                                 WHERE ac.agent_id = a.id AND ac.customer_id = t.customer_id)))",
-    )
+           AND NOT EXISTS (SELECT 1 FROM agents a WHERE a.id = t.assignee_id AND ",
+        crate::customer_access::agent_has_ticket_customer!(),
+        ")"
+    ))
     .bind(tickets)
     .execute(&mut **tx)
     .await?;
     Ok(())
+}
+
+/// Locks `agents` against changes of their customer access and their deactivation, which lock
+/// them before their tickets (`agents::set_customer_access`, `agents::deactivate`), until the end
+/// of the transaction, so that what is read of them stays true until it is acted on. Taken before
+/// the tickets, in the same order.
+async fn lock_agents(tx: &mut Transaction<'_, Postgres>, agents: &[Uuid]) -> Result<()> {
+    sqlx::query("SELECT 1 FROM agents WHERE id = ANY($1) ORDER BY id FOR SHARE")
+        .bind(agents)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+/// Locks, as [`lock_agents`] does, the assignees of those of `tickets` that are not closed, which
+/// a move to another customer may unassign.
+pub(crate) async fn lock_assignees(
+    tx: &mut Transaction<'_, Postgres>,
+    tickets: &[Uuid],
+) -> Result<()> {
+    let assignees: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT assignee_id FROM tickets
+         WHERE id = ANY($1) AND state <> 'closed' AND assignee_id IS NOT NULL",
+    )
+    .bind(tickets)
+    .fetch_all(&mut **tx)
+    .await?;
+    lock_agents(tx, &assignees).await
 }
 
 /// Guards a ticket moving alone: `customer` must exist and not be offboarded, and the ticket must
@@ -2033,5 +2073,91 @@ mod tests {
             reply_subject("Re: PC will not start", 7),
             "Re: PC will not start [#7]"
         );
+    }
+
+    /// Bo, limited to `customers` and assigned the tickets `assigned`, and a transaction that has
+    /// begun narrowing his customer access to none, locking him as `agents::set_customer_access`
+    /// does.
+    async fn narrowing_bo(
+        db: &PgPool,
+        customers: &[Uuid],
+        assigned: &[i64],
+    ) -> (Uuid, sqlx::Transaction<'static, Postgres>) {
+        let bo: Uuid = sqlx::query_scalar(
+            "INSERT INTO agents (id, email, name, password_hash, role_id, all_customers)
+             VALUES (gen_random_uuid(), 'bo@northgate.test', 'Bo', 'x',
+                     (SELECT id FROM roles WHERE is_default), false)
+             RETURNING id",
+        )
+        .fetch_one(db)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO agent_customers (agent_id, customer_id) SELECT $1, unnest($2::uuid[])",
+        )
+        .bind(bo)
+        .bind(customers)
+        .execute(db)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE tickets SET assignee_id = $2 WHERE number = ANY($1)")
+            .bind(assigned)
+            .bind(bo)
+            .execute(db)
+            .await
+            .unwrap();
+        let mut narrowing = db.begin().await.unwrap();
+        sqlx::query("SELECT 1 FROM agents WHERE id = $1 FOR UPDATE")
+            .bind(bo)
+            .execute(&mut *narrowing)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM agent_customers WHERE agent_id = $1")
+            .bind(bo)
+            .execute(&mut *narrowing)
+            .await
+            .unwrap();
+        (bo, narrowing)
+    }
+
+    /// Assigning a ticket to an agent whose customer access is being narrowed waits for it, and is
+    /// then refused, so that no ticket is left assigned to an agent without access to its customer.
+    #[sqlx::test]
+    async fn assigning_waits_for_a_narrowing_of_the_assignee_under_way(db: PgPool) {
+        let c = testing::customer(&db, "Brightfield").await;
+        let n = testing::ticket(&db, c, None, "<a1@brightfield.test>").await;
+        let (bo, narrowing) = narrowing_bo(&db, &[c], &[]).await;
+        let assigning = tokio::spawn({
+            let db = db.clone();
+            async move { assign(&db, n, Some(bo)).await }
+        });
+        assert!(testing::some_statement_waits_for_a_lock(&db).await);
+        narrowing.commit().await.unwrap();
+        let assigned = assigning.await.unwrap();
+        assert!(matches!(assigned, Err(Error::Rule(_))), "{assigned:?}");
+    }
+
+    /// Moving a ticket to a customer its assignee is losing access to waits for the narrowing
+    /// under way, and then unassigns it.
+    #[sqlx::test]
+    async fn moving_waits_for_a_narrowing_of_the_assignee_under_way(db: PgPool) {
+        let c = testing::customer(&db, "Brightfield").await;
+        let harbor = testing::customer(&db, "Harbor Lane").await;
+        let n = testing::ticket(&db, c, None, "<a1@brightfield.test>").await;
+        let (_, narrowing) = narrowing_bo(&db, &[c, harbor], &[n]).await;
+        let moving = tokio::spawn({
+            let db = db.clone();
+            async move { move_to_customer(&db, n, harbor, RequesterMove::Remove).await }
+        });
+        assert!(testing::some_statement_waits_for_a_lock(&db).await);
+        narrowing.commit().await.unwrap();
+        moving.await.unwrap().unwrap();
+        let assignee: Option<Uuid> =
+            sqlx::query_scalar("SELECT assignee_id FROM tickets WHERE number = $1")
+                .bind(n)
+                .fetch_one(&db)
+                .await
+                .unwrap();
+        assert_eq!(assignee, None);
     }
 }

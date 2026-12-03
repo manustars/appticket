@@ -9,6 +9,18 @@ use uuid::Uuid;
 use crate::catalog::CustomerRef;
 use crate::error::{Error, Result};
 
+/// The SQL condition that the agent `a` has access to the customer of the ticket `t`, for a query
+/// that names both: the agent has access to all customers, or their list holds it. Expands to a
+/// literal, to put into `concat!`.
+macro_rules! agent_has_ticket_customer {
+    () => {
+        "(a.all_customers
+          OR EXISTS (SELECT 1 FROM agent_customers ac
+                     WHERE ac.agent_id = a.id AND ac.customer_id = t.customer_id))"
+    };
+}
+pub(crate) use agent_has_ticket_customer;
+
 /// The customers an agent may see and act on, read with the session on every request beside what
 /// their role allows.
 #[derive(Debug, Clone, PartialEq, Eq)]
