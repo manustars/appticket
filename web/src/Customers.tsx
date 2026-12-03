@@ -430,7 +430,7 @@ function ExternalReferences({ customer: c, readOnly, onChanged, onSignedOut }: P
   // With a list of customers no listed name can be picked: the names read are their customers',
   // and one that no customer has yet is given by an agent with access to all customers.
   const { allCustomers } = useSession()
-  const picks = !list || allCustomers
+  const canPickName = !list || allCustomers
   // Listed systems first, spelled as their add-on spells them, then the others in use.
   const offered = useMemo(() => {
     const seen = new Set<string>()
@@ -506,7 +506,7 @@ function ExternalReferences({ customer: c, readOnly, onChanged, onSignedOut }: P
           <datalist id={`${id}-systems`}>
             {offered.map((s) => <option key={s} value={s} />)}
           </datalist>
-          {picks && <label>
+          {canPickName && <label>
             {t('externalReferences.name')}
             {list ? (
               <select required value={name} onChange={(e) => setName(e.target.value)}>
@@ -529,12 +529,12 @@ function ExternalReferences({ customer: c, readOnly, onChanged, onSignedOut }: P
               <input required value={name} onChange={(e) => setName(e.target.value)} />
             )}
           </label>}
-          <button type="submit" disabled={action.busy || !picks || !system.trim() || !name.trim()}>{t('externalReferences.add')}</button>
+          <button type="submit" disabled={action.busy || !canPickName || !system.trim() || !name.trim()}>{t('externalReferences.add')}</button>
         </form>
       )}
       {!readOnly && list && (
         <p className="hint">
-          {!picks
+          {!canPickName
             ? t('externalReferences.listedForAllCustomers', { addon: list.addon, system: list.system })
             : list.names.length === 0
               ? t('externalReferences.listedNone', { addon: list.addon, system: list.system, time: formatTime(list.updated_at) })
