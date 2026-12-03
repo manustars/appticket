@@ -12,20 +12,29 @@ use crate::error::{Error, Result, rule};
 /// or its domain to an offboarded customer, and nothing about the sender leads to another
 /// customer. Null for every other sender, whom only agents with access to all customers see: the
 /// customer of an unidentified sender is never guessed (ADR 0012). Read with the inbox, so that a
-/// requester or a customer brought back takes their messages back to those agents. Expands to a
-/// literal, to put into `concat!`.
+/// requester or a customer brought back takes their messages back to those agents. Its aliases
+/// start with `sender_` so that they shadow none of the query it is put into; `sender_row` is a
+/// single empty row for the left joins to start from, so that a sender nobody knows still gives
+/// a row, with null. Expands to a literal, to put into `concat!`.
 macro_rules! attributed_customer {
     () => {
-        "(SELECT CASE WHEN (r.departed_at IS NOT NULL OR rc.offboarded_at IS NOT NULL
-                            OR dc.offboarded_at IS NOT NULL)
-                       AND (r.customer_id IS NULL OR dc.id IS NULL OR r.customer_id = dc.id)
-                      THEN coalesce(r.customer_id, dc.id) END
-          FROM (SELECT) sender
-          LEFT JOIN requester_addresses ra ON ra.address = m.from_address
-          LEFT JOIN requesters r ON r.id = ra.requester_id
-          LEFT JOIN customers rc ON rc.id = r.customer_id
-          LEFT JOIN customer_domains cd ON cd.domain = substring(m.from_address FROM '@([^@]+)$')
-          LEFT JOIN customers dc ON dc.id = cd.customer_id)"
+        "(SELECT CASE WHEN (sender_requester.departed_at IS NOT NULL
+                            OR sender_requester_customer.offboarded_at IS NOT NULL
+                            OR sender_domain_customer.offboarded_at IS NOT NULL)
+                       AND (sender_requester.customer_id IS NULL
+                            OR sender_domain_customer.id IS NULL
+                            OR sender_requester.customer_id = sender_domain_customer.id)
+                      THEN coalesce(sender_requester.customer_id, sender_domain_customer.id) END
+          FROM (SELECT) sender_row
+          LEFT JOIN requester_addresses sender_address ON sender_address.address = m.from_address
+          LEFT JOIN requesters sender_requester
+                 ON sender_requester.id = sender_address.requester_id
+          LEFT JOIN customers sender_requester_customer
+                 ON sender_requester_customer.id = sender_requester.customer_id
+          LEFT JOIN customer_domains sender_domain
+                 ON sender_domain.domain = substring(m.from_address FROM '@([^@]+)$')
+          LEFT JOIN customers sender_domain_customer
+                 ON sender_domain_customer.id = sender_domain.customer_id)"
     };
 }
 pub(crate) use attributed_customer;
@@ -40,8 +49,10 @@ struct Waiting {
 /// Fails as not found unless the message is shown to an agent with `access`: one with access to
 /// all customers sees every message, a limited agent only those attributed to their customers.
 fn require_shown(attributed: Option<Uuid>, access: &CustomerAccess) -> Result<()> {
+    if access.is_all() {
+        return Ok(());
+    }
     match attributed {
-        _ if access.is_all() => Ok(()),
         Some(customer) => access.require_customer(customer, "message"),
         None => Err(Error::NotFound("message")),
     }
@@ -70,6 +81,15 @@ type LockedMessage = (String, Option<String>, String, bool, Option<Uuid>);
 
 /// Locks the message for an agent with `access`: one not shown to them is not found, before
 /// whether it still waits, which it must.
+///
+/// Only the message is locked, not the address, requester or customers its attribution reads: a
+/// requester or a customer brought back, or an address passing to another requester, can commit
+/// before this transaction does, and the agent then sorts a message that was attributed to their
+/// customer when they acted. That reaches nothing of another customer: the message itself was
+/// theirs to see, and what the sorting reaches beyond it, the customer or the ticket and the
+/// sender's requester, is checked against the access in this transaction. Locking those rows too
+/// would put locks of requesters and customers before the message's in every sorting, for no
+/// more confidentiality.
 async fn lock_waiting(
     tx: &mut Transaction<'_, Postgres>,
     message: Uuid,

@@ -1271,7 +1271,7 @@ export interface paths {
         /**
          * Messages waiting in the inbox, oldest first. An agent limited to some customers gets only the
          *     messages whose sender leads to one of them for certain: a departed requester, or an address or
-         *     domain of an offboarded customer.
+         *     domain of an offboarded customer, with nothing about the sender leading to another customer.
          */
         get: operations["list_inbox"];
         put?: never;

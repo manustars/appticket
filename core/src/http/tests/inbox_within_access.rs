@@ -318,6 +318,25 @@ async fn sorting_towards_a_customer_or_ticket_outside_the_access_is_not_found(db
     assert_eq!(senders(&desk.omar).await, EVERY_SENDER);
 }
 
+/// A departed requester gets no ticket of the customer they left: Lena, limited to Brightfield,
+/// sees Ada's message but cannot open a ticket of Brightfield for it, with the very refusal Omar,
+/// with access to all customers, gets; the message stays waiting.
+#[sqlx::test]
+async fn a_departed_requester_s_message_opens_no_ticket_of_their_customer(db: PgPool) {
+    let desk = desk(&db).await;
+    let opening = Sorting::OpenTicket {
+        customer: desk.brightfield,
+    };
+    let refused = (
+        StatusCode::CONFLICT,
+        json!({"error": "The address ada@brightfield.test belongs to a requester who has departed \
+                         from Brightfield: bring them back from their page instead."}),
+    );
+    assert_eq!(opening.take(&desk.lena, desk.from_ada).await, refused);
+    assert_eq!(opening.take(&desk.omar, desk.from_ada).await, refused);
+    assert_eq!(senders(&desk.lena).await, ["ada@brightfield.test"]);
+}
+
 /// Within the access, sorting works as before: Lena attaches Ada's message to Brightfield's
 /// ticket and discards Ada's next one, Ines opens a ticket of Brightfield for Otto's message, and
 /// Omar, with access to all customers, sorts the messages nobody limited sees, towards Oakmont too.
