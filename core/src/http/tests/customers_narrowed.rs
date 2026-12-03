@@ -63,6 +63,15 @@ async fn agent_with(db: &PgPool, email: &str, access: CustomerAccess) -> Client 
     Client::with_access(db, email, role, &access).await
 }
 
+/// Agents with access to all customers: an Administrator, who always has it, and an agent with
+/// the default role who was given it.
+async fn all_customers(db: &PgPool) -> [Client; 2] {
+    [
+        Client::new(db).await,
+        agent_with(db, "bo@northgate.test", CustomerAccess::All).await,
+    ]
+}
+
 fn brightfield_summary(c: &Customers) -> Value {
     json!({"id": c.brightfield, "name": "Brightfield", "is_help_desk": false,
            "offboarded_at": null, "domains": ["brightfield.test"],
@@ -83,18 +92,19 @@ async fn the_list_of_all_customers_holds_only_those_within_the_access(db: PgPool
         json!([brightfield_summary(&c)])
     );
 
-    let marco = Client::new(&db).await;
-    assert_eq!(
-        marco.get("/api/customers/all").await,
-        json!([
-            brightfield_summary(&c),
-            {"id": c.help_desk, "name": "Northgate", "is_help_desk": true,
-             "offboarded_at": null, "domains": [], "requesters": 0, "active_tickets": 0},
-            {"id": c.oakmont, "name": "Oakmont", "is_help_desk": false,
-             "offboarded_at": null, "domains": ["oakmont.test"],
-             "requesters": 2, "active_tickets": 3},
-        ])
-    );
+    for everyone in all_customers(&db).await {
+        assert_eq!(
+            everyone.get("/api/customers/all").await,
+            json!([
+                brightfield_summary(&c),
+                {"id": c.help_desk, "name": "Northgate", "is_help_desk": true,
+                 "offboarded_at": null, "domains": [], "requesters": 0, "active_tickets": 0},
+                {"id": c.oakmont, "name": "Oakmont", "is_help_desk": false,
+                 "offboarded_at": null, "domains": ["oakmont.test"],
+                 "requesters": 2, "active_tickets": 3},
+            ])
+        );
+    }
 }
 
 /// The customers that can get new tickets, as the pickers of the UI offer them: those within the
@@ -123,15 +133,16 @@ async fn the_list_of_active_customers_holds_only_those_within_the_access(db: PgP
         .collect();
     assert_eq!(names, ["Brightfield", "Fernhill"], "offboarded last");
 
-    let marco = Client::new(&db).await;
-    assert_eq!(
-        marco.get("/api/customers").await,
-        json!([
-            {"id": c.brightfield, "name": "Brightfield", "is_help_desk": false},
-            {"id": c.help_desk, "name": "Northgate", "is_help_desk": true},
-            {"id": c.oakmont, "name": "Oakmont", "is_help_desk": false},
-        ])
-    );
+    for everyone in all_customers(&db).await {
+        assert_eq!(
+            everyone.get("/api/customers").await,
+            json!([
+                {"id": c.brightfield, "name": "Brightfield", "is_help_desk": false},
+                {"id": c.help_desk, "name": "Northgate", "is_help_desk": true},
+                {"id": c.oakmont, "name": "Oakmont", "is_help_desk": false},
+            ])
+        );
+    }
 }
 
 /// A customer outside the access answers as one that does not exist: same status, same body.
@@ -168,16 +179,21 @@ async fn a_customer_outside_the_access_is_not_found(db: PgPool) {
         json!(["ada@brightfield.test"])
     );
 
-    let marco = Client::new(&db).await;
-    let oakmont = marco.get(&format!("/api/customers/{}", c.oakmont)).await;
-    assert_eq!(oakmont["requesters"], 2);
-    assert_eq!(oakmont["active_tickets"], 3);
-    assert_eq!(
-        marco
-            .call("GET", &format!("/api/customers/{}", Uuid::new_v4()), None)
-            .await,
-        nobody
-    );
+    for everyone in all_customers(&db).await {
+        let oakmont = everyone.get(&format!("/api/customers/{}", c.oakmont)).await;
+        assert_eq!(oakmont["requesters"], 2);
+        assert_eq!(oakmont["active_tickets"], 3);
+        let brightfield = everyone
+            .get(&format!("/api/customers/{}", c.brightfield))
+            .await;
+        assert_eq!(brightfield["active_tickets"], 1);
+        assert_eq!(
+            everyone
+                .call("GET", &format!("/api/customers/{}", Uuid::new_v4()), None)
+                .await,
+            nobody
+        );
+    }
 }
 
 /// An agent given no customers finds none: empty lists, not an error.

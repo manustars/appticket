@@ -799,6 +799,7 @@ fn same_file(a: &std::path::Path, b: &std::path::Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::customer_access::CustomerAccess;
 
     #[test]
     fn the_import_help_describes_every_column() {
@@ -996,7 +997,7 @@ mod tests {
         }
         assert_eq!(std::fs::read_to_string(&corrected).unwrap(), content);
         assert!(
-            crate::customers::list(&db, &crate::customer_access::CustomerAccess::All)
+            crate::customers::list(&db, &CustomerAccess::All)
                 .await
                 .unwrap()
                 .is_empty()
@@ -1039,7 +1040,7 @@ mod tests {
         );
         assert!(shown.contains("--apply"), "{shown}");
         assert!(
-            crate::customers::list(&db, &crate::customer_access::CustomerAccess::All)
+            crate::customers::list(&db, &CustomerAccess::All)
                 .await
                 .unwrap()
                 .is_empty()
@@ -1055,13 +1056,12 @@ mod tests {
         import(&db, args(true), &mut out).await.unwrap();
         let shown = String::from_utf8(out).unwrap();
         assert!(shown.contains("Imported"), "{shown}");
-        let names: Vec<String> =
-            crate::customers::list(&db, &crate::customer_access::CustomerAccess::All)
-                .await
-                .unwrap()
-                .into_iter()
-                .map(|c| c.name)
-                .collect();
+        let names: Vec<String> = crate::customers::list(&db, &CustomerAccess::All)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|c| c.name)
+            .collect();
         assert_eq!(names, ["Brightfield"]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -1107,7 +1107,7 @@ mod tests {
             ),
             "{left_out}"
         );
-        let brightfield = crate::customers::list(&db, &crate::customer_access::CustomerAccess::All)
+        let brightfield = crate::customers::list(&db, &CustomerAccess::All)
             .await
             .unwrap()[0]
             .id;
@@ -1158,7 +1158,7 @@ mod tests {
             ),
             "{left_out}"
         );
-        let brightfield = crate::customers::list(&db, &crate::customer_access::CustomerAccess::All)
+        let brightfield = crate::customers::list(&db, &CustomerAccess::All)
             .await
             .unwrap()[0]
             .id;
