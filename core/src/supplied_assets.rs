@@ -357,7 +357,10 @@ async fn checked(
         kind,
         name,
         serial_number,
-        hardware_uuid: details.hardware_uuid.as_deref().and_then(hardware_uuid),
+        hardware_uuid: details
+            .hardware_uuid
+            .as_deref()
+            .and_then(normalised_hardware_uuid),
         site,
     })
 }
@@ -369,12 +372,13 @@ const PLACEHOLDER_UUIDS: [Uuid; 3] = [
     uuid::uuid!("03000200-0400-0500-0006-000700080009"),
 ];
 
-/// The hardware UUID an add-on sent, as the core keeps it, or none for a value that is not a UUID
-/// in the 8-4-4-4-12 form, once trimmed and taken out of a pair of braces, in any case, or is a
-/// placeholder. Other spellings a parser would take, 32 digits without hyphens or a `urn:uuid:`
-/// prefix, are none too: firmware reports none of them, and a value that may have been cut or
-/// mangled on the way identifies no machine for certain.
-pub(crate) fn hardware_uuid(sent: &str) -> Option<Uuid> {
+/// Normalises the hardware UUID an add-on sent to the form the core keeps, and drops what
+/// identifies no machine: none for a value that is not a UUID in the 8-4-4-4-12 form, once trimmed
+/// and taken out of a pair of braces, in any case, or is a placeholder. Other spellings a parser
+/// would take, 32 digits without hyphens or a `urn:uuid:` prefix, are none too: firmware reports
+/// none of them, and a value that may have been cut or mangled on the way identifies no machine for
+/// certain. Its only caller is [`checked`], whose [`Checked`] carries the value link proposals use.
+fn normalised_hardware_uuid(sent: &str) -> Option<Uuid> {
     let trimmed = sent.trim();
     let bare = match trimmed.strip_prefix('{') {
         Some(rest) => rest.strip_suffix('}')?,
