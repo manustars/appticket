@@ -291,3 +291,90 @@ async fn a_requester_s_tickets_moved_from_her_page_lose_an_assignee_without_acce
     assert_eq!(assignee(&d, closed).await, json!(d.bo));
     assert_eq!(assignee(&d, omar_s).await, json!(d.omar.agent));
 }
+
+/// Gives `agent` the customer access `access` as the Administrator `admin`; returns the answer.
+async fn give(admin: &Client, agent: Uuid, access: Value) -> (StatusCode, Value) {
+    admin
+        .call(
+            "PUT",
+            &format!("/api/admin/agents/{agent}/customer-access"),
+            Some(access),
+        )
+        .await
+}
+
+/// A ticket of each customer assigned to `agent`, then one of Oakmont assigned to them and
+/// resolved, and one assigned to them and closed; returns them in this order.
+async fn tickets_of(db: &PgPool, d: &Desk, agent: Uuid) -> [i64; 4] {
+    let brightfield_s = assigned_ticket(db, d, d.brightfield, None, agent).await;
+    let oakmont_s = assigned_ticket(db, d, d.oakmont, None, agent).await;
+    let resolved = assigned_ticket(db, d, d.oakmont, None, agent).await;
+    testing::set_state(db, resolved, crate::tickets::TicketState::Resolved)
+        .await
+        .unwrap();
+    let closed = assigned_ticket(db, d, d.oakmont, None, agent).await;
+    testing::set_state(db, closed, crate::tickets::TicketState::Closed)
+        .await
+        .unwrap();
+    [brightfield_s, oakmont_s, resolved, closed]
+}
+
+/// An agent narrowed from all customers, or from a list, to a smaller list loses the tickets of
+/// the customers taken away that are not closed, and the answer says how many; their tickets of
+/// the customers they keep, their closed tickets and the tickets of other agents keep their
+/// assignee.
+#[sqlx::test]
+async fn narrowing_an_agent_s_customer_access_unassigns_their_tickets_of_the_customers_removed(
+    db: PgPool,
+) {
+    let d = desk(&db).await;
+    let admin = Client::new(&db).await;
+    let vera = agent_with(&db, "vera@northgate.test", &[], &CustomerAccess::All)
+        .await
+        .agent;
+    let pia_s = assigned_ticket(&db, &d, d.oakmont, None, d.pia).await;
+    let to_brightfield = json!({"kind": "list", "customer_ids": [d.brightfield]});
+    // Ines from Brightfield and Oakmont, then Vera from all customers.
+    for narrowed in [d.ines.agent, vera] {
+        let [brightfield_s, oakmont_s, resolved, closed] = tickets_of(&db, &d, narrowed).await;
+        assert_eq!(
+            give(&admin, narrowed, to_brightfield.clone()).await,
+            (StatusCode::OK, json!({"unassigned": 2}))
+        );
+        assert_eq!(assignee(&d, brightfield_s).await, json!(narrowed));
+        assert_eq!(assignee(&d, oakmont_s).await, Value::Null);
+        assert_eq!(assignee(&d, resolved).await, Value::Null);
+        assert_eq!(assignee(&d, closed).await, json!(narrowed));
+        assert_eq!(assignee(&d, pia_s).await, json!(d.pia));
+    }
+}
+
+/// An agent given access to no customer loses every ticket of theirs that is not closed, and an
+/// agent whose access is widened, to a longer list or to all customers, loses none.
+#[sqlx::test]
+async fn an_empty_list_unassigns_every_open_ticket_and_widening_unassigns_none(db: PgPool) {
+    let d = desk(&db).await;
+    let admin = Client::new(&db).await;
+    let pia_s = assigned_ticket(&db, &d, d.oakmont, None, d.pia).await;
+    let bo_s = assigned_ticket(&db, &d, d.brightfield, None, d.bo).await;
+    let closed = assigned_ticket(&db, &d, d.brightfield, None, d.bo).await;
+    testing::set_state(&db, closed, crate::tickets::TicketState::Closed)
+        .await
+        .unwrap();
+    assert_eq!(
+        give(&admin, d.bo, json!({"kind": "list", "customer_ids": []})).await,
+        (StatusCode::OK, json!({"unassigned": 1}))
+    );
+    assert_eq!(assignee(&d, bo_s).await, Value::Null);
+    assert_eq!(assignee(&d, closed).await, json!(d.bo));
+    assert_eq!(assignee(&d, pia_s).await, json!(d.pia));
+
+    let both = json!({"kind": "list", "customer_ids": [d.oakmont, d.brightfield]});
+    for widened in [both, json!({"kind": "all"})] {
+        assert_eq!(
+            give(&admin, d.pia, widened).await,
+            (StatusCode::OK, json!({"unassigned": 0}))
+        );
+        assert_eq!(assignee(&d, pia_s).await, json!(d.pia));
+    }
+}

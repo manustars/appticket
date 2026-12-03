@@ -190,11 +190,20 @@ async fn set_role(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Serialize, ToSchema)]
+pub struct CustomerAccessSet {
+    /// Tickets that lost the agent as their assignee: those that are not closed of the customers
+    /// no longer within their access.
+    unassigned: u64,
+}
+
 /// Gives the agent access to all customers or to a list of them, from their next request; a list
-/// is refused for an Administrator, who always has access to all customers, and for oneself.
+/// is refused for an Administrator, who always has access to all customers, and for oneself. Their
+/// tickets that are not closed of the customers not on the list lose their assignee, as when an
+/// agent is deactivated.
 #[utoipa::path(put, path = "/api/admin/agents/{id}/customer-access", tag = "admin",
     params(("id" = Uuid, Path, description = "The agent")), request_body = CustomerAccessChange,
-    responses((status = NO_CONTENT), (status = NOT_FOUND, body = Problem,
+    responses((status = OK, body = CustomerAccessSet), (status = NOT_FOUND, body = Problem,
             description = "No such agent, or a customer of the list does not exist"),
         (status = CONFLICT, body = Problem), (status = FORBIDDEN, body = Problem),
         (status = UNAUTHORIZED, body = Problem)))]
@@ -203,10 +212,11 @@ async fn set_customer_access(
     agent: SignedIn,
     Path(id): Path<Uuid>,
     Json(access): Json<CustomerAccessChange>,
-) -> Result<StatusCode, ApiError> {
+) -> Result<Json<CustomerAccessSet>, ApiError> {
     agent.customer_access.require_all("manage agents")?;
-    agents::set_customer_access(&state.db, &agent.grant, agent.id, id, &access).await?;
-    Ok(StatusCode::NO_CONTENT)
+    let unassigned =
+        agents::set_customer_access(&state.db, &agent.grant, agent.id, id, &access).await?;
+    Ok(Json(CustomerAccessSet { unassigned }))
 }
 
 /// Gives the agent a new, generated password and ends their sessions.
