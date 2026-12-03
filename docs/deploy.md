@@ -157,7 +157,9 @@ it whatever the default, and giving an agent the Administrator role, in the UI o
 `hd agent set-role`, gives it to them too. What belongs to the whole installation needs access to
 all customers, whatever the role allows: an agent with a list of customers has no administration
 (agents, roles, asset kinds, add-ons, the state of the mail and of signing in), and does not add,
-import, offboard or bring back customers.
+import, offboard or bring back customers. A ticket is assigned only to an agent with access to its
+customer: taking a customer away from an agent unassigns their tickets of that customer that are
+not closed, as deactivating them does, and the UI says how many.
 
 ### Signing in through an identity provider
 

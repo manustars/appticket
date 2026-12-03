@@ -669,8 +669,11 @@
   "agents.noCustomers": "Nessun cliente",
   "agents.noCustomersHint": "Senza clienti nell'elenco, l'operatore non vede alcun cliente.",
   "agents.changeCustomerAccess": "Modifica",
-  "agents.customerAccessChanged": "L'accesso ai clienti di {name} è stato modificato. Vale dalla sua prossima richiesta.",
-  "agents.customerAccessHint": "L'accesso ai clienti di un operatore indica i clienti che può vedere e su cui può agire: tutti i clienti, compresi quelli aggiunti in seguito, o un elenco di clienti. Una modifica vale dalla sua prossima richiesta. Un Amministratore ha sempre accesso a tutti i clienti, gestire operatori e ruoli richiede l'accesso a tutti i clienti, e il proprio accesso non si cambia.",
+  "agents.customerAccessChanged": {
+    "one": "L'accesso ai clienti di {name} è stato modificato. Vale dalla sua prossima richiesta. {count} ticket è rimasto senza assegnatario.",
+    "other": "L'accesso ai clienti di {name} è stato modificato. Vale dalla sua prossima richiesta. {count} ticket sono rimasti senza assegnatario."
+  },
+  "agents.customerAccessHint": "L'accesso ai clienti di un operatore indica i clienti che può vedere e su cui può agire: tutti i clienti, compresi quelli aggiunti in seguito, o un elenco di clienti. Una modifica vale dalla sua prossima richiesta. Un Amministratore ha sempre accesso a tutti i clienti, gestire operatori e ruoli richiede l'accesso a tutti i clienti, e il proprio accesso non si cambia. Togliere un cliente lascia senza assegnatario i ticket non chiusi di quel cliente assegnati all'operatore.",
   "agents.signInHint": "Si cambia il modo di accedere degli altri operatori, non il proprio. La password locale si rimuove solo a un operatore che ha già effettuato l'accesso tramite il provider di identità configurato ora, e l'identità si scollega solo a un operatore che ha una password locale.",
   "agents.defaultAccess": "Accesso ai clienti dei nuovi operatori",
   "agents.loadingDefaultAccess": "Caricamento dell'accesso ai clienti dei nuovi operatori…",

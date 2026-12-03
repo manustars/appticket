@@ -515,7 +515,9 @@ export interface paths {
         get?: never;
         /**
          * Gives the agent access to all customers or to a list of them, from their next request; a list
-         *     is refused for an Administrator, who always has access to all customers, and for oneself.
+         *     is refused for an Administrator, who always has access to all customers, and for oneself. Their
+         *     tickets that are not closed of the customers not on the list lose their assignee, as when an
+         *     agent is deactivated.
          */
         put: operations["set_customer_access"];
         post?: never;
@@ -733,7 +735,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Agents who are not deactivated, by name: those a ticket can be assigned to. */
+        /**
+         * Agents who are not deactivated, by name, whatever their customer access: those the ticket list
+         *     can be filtered by. A ticket's choice of assignee is its own list of assignable agents.
+         */
         get: operations["list_agents"];
         put?: never;
         post?: never;
@@ -1850,6 +1855,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tickets/{number}/assignable-agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The agents the ticket can be assigned to, for its choice of assignee: those who are not
+         *     deactivated and have access to its customer, by name.
+         */
+        get: operations["assignable_agents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tickets/{number}/assignee": {
         parameters: {
             query?: never;
@@ -2571,6 +2596,14 @@ export interface components {
             customer_ids: string[];
             /** @enum {string} */
             kind: "list";
+        };
+        CustomerAccessSet: {
+            /**
+             * Format: int64
+             * @description Tickets that lost the agent as their assignee: those that are not closed of the customers
+             *     no longer within their access.
+             */
+            unassigned: number;
         };
         /** @description A customer access as the API shows it: all customers, or the list with the customers' names. */
         CustomerAccessView: {
@@ -4860,11 +4893,13 @@ export interface operations {
             };
         };
         responses: {
-            204: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["CustomerAccessSet"];
+                };
             };
             401: {
                 headers: {
@@ -8554,6 +8589,44 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    assignable_agents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The ticket's number */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentEntry"][];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

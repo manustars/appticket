@@ -177,8 +177,14 @@ export function listInbox(): Promise<InboxMessage[]> {
   return json('GET', '/api/inbox')
 }
 
+/** Every active agent, whatever their customer access: for the filter "assigned to". */
 export function listAgents(): Promise<AgentEntry[]> {
   return json('GET', '/api/agents')
+}
+
+/** The active agents with access to the ticket's customer: those it can be assigned to. */
+export function listAssignableAgents(number: number): Promise<AgentEntry[]> {
+  return json('GET', `${ticketPath(number)}/assignable-agents`)
 }
 
 /** Customers that are not offboarded. */
@@ -645,9 +651,12 @@ export async function setAgentRole(id: string, roleId: string): Promise<void> {
   await call('PUT', `${adminAgentPath(id)}/role`, request)
 }
 
-/** Gives the agent access to all customers or to a list of them, from their next request. */
-export async function setAgentCustomerAccess(id: string, access: CustomerAccessChange): Promise<void> {
-  await call('PUT', `${adminAgentPath(id)}/customer-access`, access)
+/**
+ * Gives the agent access to all customers or to a list of them, from their next request; returns
+ * how many of their tickets lost them as their assignee, those of the customers taken away.
+ */
+export async function setAgentCustomerAccess(id: string, access: CustomerAccessChange): Promise<number> {
+  return (await json<Schemas['CustomerAccessSet']>('PUT', `${adminAgentPath(id)}/customer-access`, access)).unassigned
 }
 
 /** The customer access new agents get: all customers, or none until they are given some. */
