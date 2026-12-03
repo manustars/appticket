@@ -33,7 +33,7 @@ import { DepartedMarker } from './DepartedMarker'
 import { Problem } from './Problem'
 import { requesterLabel } from './people'
 import { customerHref, customersHref, defaultFilters, go, importHref, requesterHref, serviceHref, ticketsHref } from './route'
-import { useSession, type Session } from './session'
+import { canInstallationWide, useSession } from './session'
 import { useAction, useLoad } from './useAction'
 
 /** Domains typed into one box, separated by spaces, commas or semicolons. */
@@ -42,17 +42,11 @@ const splitDomains = (text: string) => text.split(/[\s,;]+/).filter(Boolean)
 const loadAll = () => listAllCustomers()
 const loadServices = () => listServices()
 
-/**
- * Whether the agent adds, imports, offboards and brings back customers: these belong to the whole
- * installation, so they need access to all customers besides managing customers.
- */
-const managesAllCustomers = ({ can, allCustomers }: Pick<Session, 'can' | 'allCustomers'>) =>
-  can('customers.manage') && allCustomers
-
 export function Customers({ onSignedOut }: { onSignedOut: () => void }) {
   const { t, formatNumber } = useI18n()
   const customers = useLoad(loadAll, onSignedOut)
-  const canAdd = managesAllCustomers(useSession())
+  // Adding, importing, offboarding and bringing back customers belong to the whole installation.
+  const canAdd = canInstallationWide(useSession(), 'customers.manage')
   return (
     <div className="page">
       <div className="title-row">
@@ -163,7 +157,7 @@ export function CustomerPage({ id, onChanged, onSignedOut }: PageProps) {
   const readOnly = offboarded || !can('customers.manage')
   const catalogReadOnly = offboarded || !can('catalog.manage')
   // Offboarding and bringing back belong to the whole installation.
-  const offboards = managesAllCustomers(session)
+  const offboards = canInstallationWide(session, 'customers.manage')
   return (
     <div className="page">
       <a className="back" href={customersHref}>{t('customer.back')}</a>
