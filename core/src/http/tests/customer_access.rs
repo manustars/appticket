@@ -503,6 +503,24 @@ async fn set_default_access(api: &Client, access: Value) -> (StatusCode, Value) 
     api.call("PUT", DEFAULT_ACCESS, Some(access)).await
 }
 
+/// Omar, added as `hd agent add` adds an agent, with `role` or else the default role.
+async fn omar_added_with_the_command_line(db: &PgPool, role: Option<&str>) -> Uuid {
+    crate::cli::agent(
+        db,
+        crate::cli::AgentCommand::Add {
+            email: "omar@northgate.test".into(),
+            name: "Omar".into(),
+            role: role.map(str::to_owned),
+            password: crate::secret::AgentPassword::given("omar's password"),
+        },
+    )
+    .await
+    .unwrap();
+    crate::agents::id_by_email(db, "omar@northgate.test")
+        .await
+        .unwrap()
+}
+
 /// The installation's default customer access, the one new agents get, is all customers until an
 /// agent who manages agents sets it to none, and back.
 #[sqlx::test]
@@ -521,7 +539,7 @@ async fn the_default_customer_access_is_all_customers_unless_set_otherwise(db: P
         json!({"kind": "list", "customer_ids": [brightfield]}),
     )
     .await;
-    assert!(status.is_client_error(), "{status}: {body}");
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
     assert_eq!(admin.get(DEFAULT_ACCESS).await, json!({"kind": "none"}));
 
     let (status, body) = set_default_access(&admin, json!({"kind": "all"})).await;
@@ -616,20 +634,7 @@ async fn with_the_default_none_a_new_agent_sees_no_customer_until_given_some(db:
     nina.get(&format!("/api/tickets/{brightfield_ticket}"))
         .await;
 
-    crate::cli::agent(
-        &db,
-        crate::cli::AgentCommand::Add {
-            email: "omar@northgate.test".into(),
-            name: "Omar".into(),
-            role: None,
-            password: crate::secret::AgentPassword::given("omar's password"),
-        },
-    )
-    .await
-    .unwrap();
-    let omar = crate::agents::id_by_email(&db, "omar@northgate.test")
-        .await
-        .unwrap();
+    let omar = omar_added_with_the_command_line(&db, None).await;
     assert_eq!(listed_access(&admin, omar).await, none);
 
     let vera = crate::identities::Identity {
@@ -659,7 +664,7 @@ async fn a_new_administrator_has_access_to_all_customers_whatever_the_default(db
     crate::agents::set_default_customer_access(
         &db,
         &Grant::command_line(),
-        crate::customer_access::DefaultCustomerAccess::None,
+        crate::customer_access::DefaultCustomerAccess::NoCustomer,
     )
     .await
     .unwrap();
@@ -680,19 +685,6 @@ async fn a_new_administrator_has_access_to_all_customers_whatever_the_default(db
     let nina: Uuid = added["id"].as_str().unwrap().parse().unwrap();
     assert_eq!(listed_access(&admin, nina).await, json!({"kind": "all"}));
 
-    crate::cli::agent(
-        &db,
-        crate::cli::AgentCommand::Add {
-            email: "omar@northgate.test".into(),
-            name: "Omar".into(),
-            role: Some("Administrator".into()),
-            password: crate::secret::AgentPassword::given("omar's password"),
-        },
-    )
-    .await
-    .unwrap();
-    let omar = crate::agents::id_by_email(&db, "omar@northgate.test")
-        .await
-        .unwrap();
+    let omar = omar_added_with_the_command_line(&db, Some("Administrator")).await;
     assert_eq!(listed_access(&admin, omar).await, json!({"kind": "all"}));
 }

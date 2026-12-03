@@ -79,10 +79,11 @@ interface Secret {
   password: string
 }
 
-/** What the last change to an agent did, beyond what the list shows. */
+/** What the last change to an agent, or to what new agents get, did beyond what the page shows. */
 type Done =
   | { kind: 'deactivated'; name: string; unassigned: number }
   | { kind: 'reactivated' | 'passwordRemoved' | 'unlinked' | 'customerAccessChanged'; name: string }
+  | { kind: 'defaultAccessChanged' }
 
 /** How the agent signs in: the key of its words. */
 function signsInWith(a: AgentAccount) {
@@ -186,7 +187,8 @@ function Agents({ onSignedOut }: { onSignedOut: () => void }) {
   return (
     <>
       {secret && <SecretNotice secret={secret} onDismiss={() => setSecret(null)} />}
-      {done && (
+      {/* What new agents get is confirmed in its own panel. */}
+      {done && done.kind !== 'defaultAccessChanged' && (
         <p className="done" role="status">
           {done.kind === 'deactivated'
             ? t('agents.deactivated', { name: done.name, count: done.unassigned })
@@ -312,7 +314,8 @@ function Agents({ onSignedOut }: { onSignedOut: () => void }) {
           setSecret(added)
           await agents.reload()
         }} />
-      <DefaultAccess action={action} onSignedOut={onSignedOut} onChange={() => setDone(null)} />
+      <DefaultAccess saved={done?.kind === 'defaultAccessChanged'} onSignedOut={onSignedOut}
+        onSaved={() => setDone({ kind: 'defaultAccessChanged' })} />
     </>
   )
 }
@@ -384,34 +387,29 @@ function AddAgent({ roles, session, action, onAdded }: {
 }
 
 /** The customer access new agents get, set beside the default role: all customers or none. */
-function DefaultAccess({ action, onSignedOut, onChange }: {
-  /** Shared with the list, so that one change runs at a time. */
-  action: Action
+function DefaultAccess({ saved, onSignedOut, onSaved }: {
+  /** Whether the last change on the page was saving it, which this panel confirms. */
+  saved: boolean
   onSignedOut: () => void
-  onChange: () => void
+  onSaved: () => void
 }) {
   const { t } = useI18n()
   const stored = useLoad(loadDefaultAccess, onSignedOut)
+  // Its own, so that a refusal shows in this panel and not in the list of agents.
+  const action = useAction(onSignedOut)
   // null until the agent picks: what is stored, once it has arrived.
   const [chosen, setChosen] = useState<DefaultCustomerAccess['kind'] | null>(null)
-  const [saved, setSaved] = useState(false)
   const id = useId()
   const kind = chosen ?? stored.data?.kind ?? null
-
-  function pick(value: DefaultCustomerAccess['kind']) {
-    setSaved(false)
-    setChosen(value)
-  }
 
   function save(event: FormEvent) {
     event.preventDefault()
     if (kind === null) return
-    onChange()
     void action.run(() => setDefaultCustomerAccess({ kind })).then(async (ok) => {
       if (!ok) return
       await stored.reload()
       setChosen(null)
-      setSaved(true)
+      onSaved()
     })
   }
 
@@ -419,25 +417,24 @@ function DefaultAccess({ action, onSignedOut, onChange }: {
     <section className="panel" aria-labelledby={`${id}-title`}>
       <h2 id={`${id}-title`}>{t('agents.defaultAccess')}</h2>
       <Problem error={stored.error} />
-      {saved && <p className="done" role="status">{t('agents.defaultAccessChanged')}</p>}
+      {saved && chosen === null && <p className="done" role="status">{t('agents.defaultAccessChanged')}</p>}
       {stored.data ? (
-        <form className="customer-access default-access" onSubmit={save}>
-          <fieldset>
+        <form className="default-access" onSubmit={save}>
+          <fieldset className="access-choice">
             <legend className="visually-hidden">{t('agents.defaultAccess')}</legend>
             <label>
-              <input type="radio" name={`${id}-default`} checked={kind === 'all'} onChange={() => pick('all')} />
+              <input type="radio" name={`${id}-default`} checked={kind === 'all'} onChange={() => setChosen('all')} />
               {t('agents.allCustomers')}
             </label>
             <label>
-              <input type="radio" name={`${id}-default`} checked={kind === 'none'} onChange={() => pick('none')} />
+              <input type="radio" name={`${id}-default`} checked={kind === 'none'} onChange={() => setChosen('none')} />
               {t('agents.noCustomers')}
             </label>
           </fieldset>
-          <div className="move-foot">
-            <button type="submit" disabled={action.busy || kind === stored.data.kind}>{t('action.save')}</button>
-          </div>
+          <button type="submit" disabled={action.busy || kind === stored.data.kind}>{t('action.save')}</button>
         </form>
       ) : !stored.error && <p className="muted">{t('agents.loadingDefaultAccess')}</p>}
+      <Problem error={action.error} />
       <p className="hint">{t('agents.defaultAccessHint')}</p>
     </section>
   )
@@ -477,7 +474,7 @@ function CustomerAccessEditor({ agent: a, action, onCancel, onSaved, onSignedOut
 
   return (
     <form className="customer-access" onSubmit={save}>
-      <fieldset>
+      <fieldset className="access-choice">
         <legend>{t('agents.customerAccessOf', { name: a.name })}</legend>
         <label>
           <input type="radio" name={`${id}-access`} checked={all} onChange={() => setAll(true)} />

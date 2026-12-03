@@ -180,7 +180,7 @@ pub async fn default_customer_access(db: &PgPool) -> Result<DefaultCustomerAcces
     Ok(if all {
         DefaultCustomerAccess::All
     } else {
-        DefaultCustomerAccess::None
+        DefaultCustomerAccess::NoCustomer
     })
 }
 
