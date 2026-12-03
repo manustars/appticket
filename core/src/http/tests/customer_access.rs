@@ -405,6 +405,7 @@ async fn a_limited_agent_is_refused_on_every_endpoint_of_agents_and_roles(db: Pg
             "DELETE /api/admin/agents/{id}/password",
             "DELETE /api/admin/roles/{id}",
             "GET /api/admin/agents",
+            "GET /api/admin/agents/default-customer-access",
             "GET /api/admin/roles",
             "POST /api/admin/agents",
             "POST /api/admin/agents/{id}/deactivate",
@@ -412,6 +413,7 @@ async fn a_limited_agent_is_refused_on_every_endpoint_of_agents_and_roles(db: Pg
             "POST /api/admin/agents/{id}/reactivate",
             "POST /api/admin/roles",
             "POST /api/admin/roles/{id}/default",
+            "PUT /api/admin/agents/default-customer-access",
             "PUT /api/admin/agents/{id}",
             "PUT /api/admin/agents/{id}/customer-access",
             "PUT /api/admin/agents/{id}/role",
@@ -421,6 +423,7 @@ async fn a_limited_agent_is_refused_on_every_endpoint_of_agents_and_roles(db: Pg
     // Nothing changed.
     assert_eq!(listed_access(&admin, bo).await, json!({"kind": "all"}));
     assert_eq!(listed_access(&admin, lena.agent).await["kind"], "list");
+    assert_eq!(admin.get(DEFAULT_ACCESS).await, json!({"kind": "all"}));
 
     // The product's list of permissions, and the directory of agents to assign tickets to, are
     // not managing agents or roles.
@@ -492,4 +495,204 @@ async fn the_database_keeps_the_administrator_with_access_to_all_customers(db: P
         .await
         .unwrap();
     assert_eq!(left, 0);
+}
+
+const DEFAULT_ACCESS: &str = "/api/admin/agents/default-customer-access";
+
+async fn set_default_access(api: &Client, access: Value) -> (StatusCode, Value) {
+    api.call("PUT", DEFAULT_ACCESS, Some(access)).await
+}
+
+/// The installation's default customer access, the one new agents get, is all customers until an
+/// agent who manages agents sets it to none, and back.
+#[sqlx::test]
+async fn the_default_customer_access_is_all_customers_unless_set_otherwise(db: PgPool) {
+    let admin = Client::new(&db).await;
+    assert_eq!(admin.get(DEFAULT_ACCESS).await, json!({"kind": "all"}));
+
+    let (status, body) = set_default_access(&admin, json!({"kind": "none"})).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(admin.get(DEFAULT_ACCESS).await, json!({"kind": "none"}));
+
+    // A list is given to an agent, not to every new agent.
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    let (status, body) = set_default_access(
+        &admin,
+        json!({"kind": "list", "customer_ids": [brightfield]}),
+    )
+    .await;
+    assert!(status.is_client_error(), "{status}: {body}");
+    assert_eq!(admin.get(DEFAULT_ACCESS).await, json!({"kind": "none"}));
+
+    let (status, body) = set_default_access(&admin, json!({"kind": "all"})).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(admin.get(DEFAULT_ACCESS).await, json!({"kind": "all"}));
+}
+
+/// Reading and setting the default needs managing agents, beside access to all customers (which
+/// `a_limited_agent_is_refused_on_every_endpoint_of_agents_and_roles` covers): managing roles,
+/// which sets the default role, is not enough.
+#[sqlx::test]
+async fn reading_and_setting_the_default_customer_access_needs_managing_agents(db: PgPool) {
+    let admin = Client::new(&db).await;
+    let all_but_agents: Vec<Permission> = Permission::ALL
+        .into_iter()
+        .filter(|p| *p != Permission::ManageAgents)
+        .collect();
+    let role = role_with(&db, "All but agents", &all_but_agents).await;
+    let rosa = Client::with_role(&db, "rosa@northgate.test", role).await;
+
+    let refused = json!("Your role does not allow managing agents.");
+    let (status, body) = rosa.call("GET", DEFAULT_ACCESS, None).await;
+    assert_eq!((status, &body["error"]), (StatusCode::FORBIDDEN, &refused));
+    let (status, body) = set_default_access(&rosa, json!({"kind": "none"})).await;
+    assert_eq!((status, &body["error"]), (StatusCode::FORBIDDEN, &refused));
+    assert_eq!(admin.get(DEFAULT_ACCESS).await, json!({"kind": "all"}));
+
+    let managers = role_with(&db, "Agent managers", &[Permission::ManageAgents]).await;
+    let max = Client::with_role(&db, "max@northgate.test", managers).await;
+    let (status, body) = set_default_access(&max, json!({"kind": "none"})).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(max.get(DEFAULT_ACCESS).await, json!({"kind": "none"}));
+}
+
+/// With the default set to none, every way an agent is made gives them access to no customer: the
+/// agent API, the command line and a first sign-in through the identity provider. Such an agent
+/// sees no customer until given some; the agents there already keep their access.
+#[sqlx::test]
+async fn with_the_default_none_a_new_agent_sees_no_customer_until_given_some(db: PgPool) {
+    let admin = Client::new(&db).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    let oakmont = testing::customer(&db, "Oakmont").await;
+    let brightfield_ticket =
+        testing::ticket(&db, brightfield, None, "<one@brightfield.test>").await;
+    testing::ticket(&db, oakmont, None, "<two@oakmont.test>").await;
+    let bo = agent_named(&db, "bo@northgate.test", "Bo").await;
+    let (status, body) = set_default_access(&admin, json!({"kind": "none"})).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let none = json!({"kind": "list", "customers": []});
+
+    let (status, added) = admin
+        .call(
+            "POST",
+            "/api/admin/agents",
+            Some(json!({"email": "nina@northgate.test", "name": "Nina"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{added}");
+    let nina_id: Uuid = added["id"].as_str().unwrap().parse().unwrap();
+    assert_eq!(listed_access(&admin, nina_id).await, none);
+    let token = crate::auth::sign_in(
+        &db,
+        "nina@northgate.test",
+        added["password"].as_str().unwrap(),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let nina = Client {
+        cookie: format!("{}={token}", crate::auth::SESSION_COOKIE),
+        ..Client::anonymous(admin.state.clone())
+    };
+    assert_eq!(nina.get("/api/session").await["customer_access"], none);
+    assert_eq!(nina.get("/api/customers").await, json!([]));
+    assert_eq!(nina.get("/api/tickets").await, json!([]));
+    let (status, _) = nina
+        .call("GET", &format!("/api/tickets/{brightfield_ticket}"), None)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let (status, body) = set_access(
+        &admin,
+        nina_id,
+        json!({"kind": "list", "customer_ids": [brightfield]}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(
+        nina.get("/api/customers").await,
+        json!([{"id": brightfield, "name": "Brightfield", "is_help_desk": false}])
+    );
+    nina.get(&format!("/api/tickets/{brightfield_ticket}"))
+        .await;
+
+    crate::cli::agent(
+        &db,
+        crate::cli::AgentCommand::Add {
+            email: "omar@northgate.test".into(),
+            name: "Omar".into(),
+            role: None,
+            password: crate::secret::AgentPassword::given("omar's password"),
+        },
+    )
+    .await
+    .unwrap();
+    let omar = crate::agents::id_by_email(&db, "omar@northgate.test")
+        .await
+        .unwrap();
+    assert_eq!(listed_access(&admin, omar).await, none);
+
+    let vera = crate::identities::Identity {
+        issuer: "https://login.example.com/realms/staff".to_owned(),
+        subject: "sub-vera".to_owned(),
+        email: Some("vera.lind@example.com".to_owned()),
+        email_verified: true,
+        name: Some("Vera Lind".to_owned()),
+        authorized_group: crate::identities::AuthorizedGroup::Member,
+    };
+    let signed_in = crate::identities::sign_in(&db, &vera, time::Duration::hours(12))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(listed_access(&admin, signed_in.agent).await, none);
+
+    for agent in [admin.agent, bo] {
+        assert_eq!(listed_access(&admin, agent).await, json!({"kind": "all"}));
+    }
+}
+
+/// An agent made with the Administrator role has access to all customers whatever the default:
+/// the first agent of an installation, and one given the role through the agent API or the
+/// command line.
+#[sqlx::test]
+async fn a_new_administrator_has_access_to_all_customers_whatever_the_default(db: PgPool) {
+    crate::agents::set_default_customer_access(
+        &db,
+        &Grant::command_line(),
+        crate::customer_access::DefaultCustomerAccess::None,
+    )
+    .await
+    .unwrap();
+    let first = agent_named(&db, "ada@northgate.test", "Ada").await;
+    let admin = Client::new(&db).await;
+    assert_eq!(admin.get(DEFAULT_ACCESS).await, json!({"kind": "none"}));
+    assert_eq!(listed_access(&admin, first).await, json!({"kind": "all"}));
+
+    let administrator = role_id(&admin, true).await;
+    let (status, added) = admin
+        .call(
+            "POST",
+            "/api/admin/agents",
+            Some(json!({"email": "nina@northgate.test", "name": "Nina", "role_id": administrator})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{added}");
+    let nina: Uuid = added["id"].as_str().unwrap().parse().unwrap();
+    assert_eq!(listed_access(&admin, nina).await, json!({"kind": "all"}));
+
+    crate::cli::agent(
+        &db,
+        crate::cli::AgentCommand::Add {
+            email: "omar@northgate.test".into(),
+            name: "Omar".into(),
+            role: Some("Administrator".into()),
+            password: crate::secret::AgentPassword::given("omar's password"),
+        },
+    )
+    .await
+    .unwrap();
+    let omar = crate::agents::id_by_email(&db, "omar@northgate.test")
+        .await
+        .unwrap();
+    assert_eq!(listed_access(&admin, omar).await, json!({"kind": "all"}));
 }

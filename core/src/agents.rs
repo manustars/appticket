@@ -8,7 +8,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::auth;
-use crate::customer_access::{CustomerAccessChange, CustomerAccessView};
+use crate::customer_access::{CustomerAccessChange, CustomerAccessView, DefaultCustomerAccess};
 use crate::error::{Error, Result, rule};
 use crate::roles::{self, Grant, Permission};
 
@@ -171,9 +171,38 @@ pub(crate) async fn default_role(tx: &mut Transaction<'_, Postgres>) -> Result<U
     id.ok_or_else(|| Error::Rule("there is no default role for new agents: name one".into()))
 }
 
+/// The customer access new agents get, beside the default role.
+pub async fn default_customer_access(db: &PgPool) -> Result<DefaultCustomerAccess> {
+    let all: bool =
+        sqlx::query_scalar("SELECT new_agents_have_all_customers FROM installation_settings")
+            .fetch_one(db)
+            .await?;
+    Ok(if all {
+        DefaultCustomerAccess::All
+    } else {
+        DefaultCustomerAccess::None
+    })
+}
+
+/// Sets the customer access new agents get; the agents there already keep theirs. The caller
+/// checks that `by` has access to all customers.
+pub async fn set_default_customer_access(
+    db: &PgPool,
+    by: &Grant,
+    access: DefaultCustomerAccess,
+) -> Result<()> {
+    by.require(Permission::ManageAgents)?;
+    sqlx::query("UPDATE installation_settings SET new_agents_have_all_customers = $1")
+        .bind(access == DefaultCustomerAccess::All)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
 /// Inserts an agent with `role`, and with the hash of their local password or none: every new
 /// agent goes through here, whoever makes them. The address and the name are kept as every
-/// agent's are, and no other agent may have the address.
+/// agent's are, and no other agent may have the address. The agent gets the installation's default
+/// customer access, or access to all customers with the Administrator role.
 pub(crate) async fn insert(
     tx: &mut Transaction<'_, Postgres>,
     email: &str,
@@ -189,7 +218,10 @@ pub(crate) async fn insert(
     }
     let id = Uuid::new_v4();
     sqlx::query(
-        "INSERT INTO agents (id, email, name, password_hash, role_id) VALUES ($1, $2, $3, $4, $5)",
+        "INSERT INTO agents (id, email, name, password_hash, role_id, all_customers)
+         SELECT $1, $2, $3, $4, $5, s.new_agents_have_all_customers
+             OR EXISTS (SELECT 1 FROM roles WHERE id = $5 AND is_administrator)
+         FROM installation_settings s",
     )
     .bind(id)
     .bind(&email)

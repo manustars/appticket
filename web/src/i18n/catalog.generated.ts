@@ -582,6 +582,10 @@ export interface Messages {
   "agents.customerAccessChanged": { plural: false; placeholders: "name"; tags: never }
   "agents.customerAccessHint": { plural: false; placeholders: never; tags: never }
   "agents.signInHint": { plural: false; placeholders: never; tags: never }
+  "agents.defaultAccess": { plural: false; placeholders: never; tags: never }
+  "agents.loadingDefaultAccess": { plural: false; placeholders: never; tags: never }
+  "agents.defaultAccessChanged": { plural: false; placeholders: never; tags: never }
+  "agents.defaultAccessHint": { plural: false; placeholders: never; tags: never }
   "agents.copy": { plural: false; placeholders: never; tags: never }
   "agents.copied": { plural: false; placeholders: never; tags: never }
   "agents.dismiss": { plural: false; placeholders: never; tags: never }

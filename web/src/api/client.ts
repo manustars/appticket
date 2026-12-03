@@ -20,6 +20,7 @@ export type CustomerAccessChange = Schemas['CustomerAccessChange']
 export type CustomerDetail = Schemas['CustomerDetail']
 export type CustomerEntry = Schemas['CustomerEntry']
 export type CustomerSummary = Schemas['CustomerSummary']
+export type DefaultCustomerAccess = Schemas['DefaultCustomerAccess']
 export type Draft = Schemas['Draft']
 export type DraftMode = Schemas['DraftMode']
 export type FailingReply = Schemas['FailingReply']
@@ -647,6 +648,15 @@ export async function setAgentRole(id: string, roleId: string): Promise<void> {
 /** Gives the agent access to all customers or to a list of them, from their next request. */
 export async function setAgentCustomerAccess(id: string, access: CustomerAccessChange): Promise<void> {
   await call('PUT', `${adminAgentPath(id)}/customer-access`, access)
+}
+
+/** The customer access new agents get: all customers, or none until they are given some. */
+export function getDefaultCustomerAccess(): Promise<DefaultCustomerAccess> {
+  return json('GET', '/api/admin/agents/default-customer-access')
+}
+
+export async function setDefaultCustomerAccess(access: DefaultCustomerAccess): Promise<void> {
+  await call('PUT', '/api/admin/agents/default-customer-access', access)
 }
 
 /** Gives the agent a generated password, returned once; their sessions end. */

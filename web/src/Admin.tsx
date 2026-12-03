@@ -9,6 +9,7 @@ import { AdminRoles } from './AdminRoles'
 import {
   addAgent,
   deactivateAgent,
+  getDefaultCustomerAccess,
   listAgentAccounts,
   listAllCustomers,
   listRoles,
@@ -17,10 +18,12 @@ import {
   resetAgentPassword,
   setAgentCustomerAccess,
   setAgentRole,
+  setDefaultCustomerAccess,
   unlinkAgentIdentity,
   type AgentAccount,
   type CustomerAccessChange,
   type CustomerAccessView,
+  type DefaultCustomerAccess,
   type Role,
 } from './api/client'
 import { useI18n } from './i18n/context'
@@ -66,6 +69,7 @@ export function Admin({ tab, onSignedOut }: { tab: AdminTab | null; onSignedOut:
 const loadAgents = () => listAgentAccounts()
 const loadRoles = () => listRoles()
 const loadCustomers = () => listAllCustomers()
+const loadDefaultAccess = () => getDefaultCustomerAccess()
 
 /** A password the core generated, shown once to the agent who asked for it. */
 interface Secret {
@@ -308,6 +312,7 @@ function Agents({ onSignedOut }: { onSignedOut: () => void }) {
           setSecret(added)
           await agents.reload()
         }} />
+      <DefaultAccess action={action} onSignedOut={onSignedOut} onChange={() => setDone(null)} />
     </>
   )
 }
@@ -374,6 +379,66 @@ function AddAgent({ roles, session, action, onAdded }: {
         </button>
       </form>
       <p className="hint">{t('agents.addHint')}</p>
+    </section>
+  )
+}
+
+/** The customer access new agents get, set beside the default role: all customers or none. */
+function DefaultAccess({ action, onSignedOut, onChange }: {
+  /** Shared with the list, so that one change runs at a time. */
+  action: Action
+  onSignedOut: () => void
+  onChange: () => void
+}) {
+  const { t } = useI18n()
+  const stored = useLoad(loadDefaultAccess, onSignedOut)
+  // null until the agent picks: what is stored, once it has arrived.
+  const [chosen, setChosen] = useState<DefaultCustomerAccess['kind'] | null>(null)
+  const [saved, setSaved] = useState(false)
+  const id = useId()
+  const kind = chosen ?? stored.data?.kind ?? null
+
+  function pick(value: DefaultCustomerAccess['kind']) {
+    setSaved(false)
+    setChosen(value)
+  }
+
+  function save(event: FormEvent) {
+    event.preventDefault()
+    if (kind === null) return
+    onChange()
+    void action.run(() => setDefaultCustomerAccess({ kind })).then(async (ok) => {
+      if (!ok) return
+      await stored.reload()
+      setChosen(null)
+      setSaved(true)
+    })
+  }
+
+  return (
+    <section className="panel" aria-labelledby={`${id}-title`}>
+      <h2 id={`${id}-title`}>{t('agents.defaultAccess')}</h2>
+      <Problem error={stored.error} />
+      {saved && <p className="done" role="status">{t('agents.defaultAccessChanged')}</p>}
+      {stored.data ? (
+        <form className="customer-access default-access" onSubmit={save}>
+          <fieldset>
+            <legend className="visually-hidden">{t('agents.defaultAccess')}</legend>
+            <label>
+              <input type="radio" name={`${id}-default`} checked={kind === 'all'} onChange={() => pick('all')} />
+              {t('agents.allCustomers')}
+            </label>
+            <label>
+              <input type="radio" name={`${id}-default`} checked={kind === 'none'} onChange={() => pick('none')} />
+              {t('agents.noCustomers')}
+            </label>
+          </fieldset>
+          <div className="move-foot">
+            <button type="submit" disabled={action.busy || kind === stored.data.kind}>{t('action.save')}</button>
+          </div>
+        </form>
+      ) : !stored.error && <p className="muted">{t('agents.loadingDefaultAccess')}</p>}
+      <p className="hint">{t('agents.defaultAccessHint')}</p>
     </section>
   )
 }

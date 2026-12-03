@@ -661,6 +661,8 @@ tr.addon-state td { padding-top: 0; white-space: normal; }
 .customer-access legend { margin-bottom: 0.3rem; color: var(--muted); font-size: 0.9rem; }
 .customer-access fieldset label { display: flex; gap: 0.5rem; align-items: baseline; }
 .customer-access fieldset input { width: auto; margin: 0; }
+/* The customer access new agents get: the same choice, in its own panel and saved beside it. */
+.customer-access.default-access { grid-template-columns: 1fr auto; align-items: center; padding: 0; background: none; border: 0; }
 
 /* Importing: the preview before the import, and the reason of each row left out. */
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
