@@ -3903,7 +3903,7 @@ mod tests {
         )
         .await;
 
-        crate::requesters::move_to_customer(&db, ada, harbor)
+        crate::requesters::move_to_customer(&db, ada, harbor, &CustomerAccess::All)
             .await
             .unwrap();
         match write_requester(&mut tx, &table, &table.rows[0], &mut so_far, found).await {

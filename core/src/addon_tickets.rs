@@ -874,9 +874,15 @@ mod tests {
         );
 
         let moved = opened("Printer offline").await;
-        crate::tickets::move_to_customer(&db, moved, harbor, crate::tickets::RequesterMove::Remove)
-            .await
-            .unwrap();
+        crate::tickets::move_to_customer(
+            &db,
+            moved,
+            harbor,
+            crate::tickets::RequesterMove::Remove,
+            &crate::customer_access::CustomerAccess::All,
+        )
+        .await
+        .unwrap();
         assert!(worked_on(moved).await, "moved to another customer");
 
         let outage = open(&db, watchtower, &ticket_for(northgate, "Mail relay down"))

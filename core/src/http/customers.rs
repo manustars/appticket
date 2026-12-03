@@ -344,14 +344,16 @@ async fn move_requester(
     Path(id): Path<Uuid>,
     Json(target): Json<RequesterMoveTarget>,
 ) -> Result<Json<Moved>, ApiError> {
-    // Both customers, the requester's and the one moved to, before the permission.
+    // Both customers, the requester's and the one moved to, before the permission; the move checks
+    // the requester's again in its transaction, in case they moved since.
     requesters::require_within(&state.db, id, &agent.customer_access).await?;
     agent
         .customer_access
         .require_customer(target.customer_id, "customer")?;
     agent.grant.require(Permission::MoveTickets)?;
     Ok(Json(
-        requesters::move_to_customer(&state.db, id, target.customer_id).await?,
+        requesters::move_to_customer(&state.db, id, target.customer_id, &agent.customer_access)
+            .await?,
     ))
 }
 

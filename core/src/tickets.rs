@@ -637,12 +637,15 @@ pub struct Moved {
 /// Moves the ticket to another customer. A requester of the old customer either moves along,
 /// taking all of their tickets (closed ones too, see [`crate::requesters::move_requester`]), or
 /// leaves this ticket. Links that do not fit the new customer are removed, and so is the assignee
-/// of a ticket that is not closed when they have no access to the new customer.
+/// of a ticket that is not closed when they have no access to the new customer. A ticket whose
+/// customer is outside `access`, the mover's, is not found, as it is read in the transaction: it
+/// may have moved since the agent's request was checked.
 pub async fn move_to_customer(
     db: &PgPool,
     number: i64,
     customer: Uuid,
     requester: RequesterMove,
+    access: &CustomerAccess,
 ) -> Result<Moved> {
     let mut tx = db.begin().await?;
     // Read before any lock: locks are taken customers first, then requesters, then key
@@ -656,6 +659,7 @@ pub async fn move_to_customer(
         .fetch_optional(&mut *tx)
         .await?
         .ok_or(Error::NotFound("ticket"))?;
+    access.require_customer(current, "ticket")?;
     not_closed(state)?;
     if current == customer {
         return rule("the ticket already belongs to this customer");
@@ -665,17 +669,19 @@ pub async fn move_to_customer(
     match moving {
         // Locks the assignees of the requester's tickets too.
         Some(moving) => {
-            crate::requesters::lock_for_move(&mut tx, moving, customer).await?;
+            crate::requesters::lock_for_move(&mut tx, moving, customer, access, "ticket").await?;
         }
         None => lock_assignees(&mut tx, &[ticket_id]).await?,
     }
     let (_, state) = lock(&mut tx, number).await?;
-    not_closed(state)?;
     let now: (Uuid, Option<Uuid>) =
         sqlx::query_as("SELECT customer_id, requester_id FROM tickets WHERE id = $1")
             .bind(ticket_id)
             .fetch_one(&mut *tx)
             .await?;
+    // Moved out of the access while this move waited for the ticket: not found, before any refusal.
+    access.require_customer(now.0, "ticket")?;
+    not_closed(state)?;
     if now != (current, requester_id) {
         return rule("the ticket has just changed; reload and try again");
     }
@@ -1406,9 +1412,15 @@ mod tests {
             .unwrap();
         let other = testing::ticket(&db, brightfield, None, "o1@brightfield.test").await;
 
-        let moved = move_to_customer(&db, first, harbor, RequesterMove::Move)
-            .await
-            .unwrap();
+        let moved = move_to_customer(
+            &db,
+            first,
+            harbor,
+            RequesterMove::Move,
+            &CustomerAccess::All,
+        )
+        .await
+        .unwrap();
         assert_eq!(moved.moved, 2);
         let customer_of = |n: i64| {
             let db = db.clone();
@@ -1442,10 +1454,16 @@ mod tests {
         let second = testing::ticket(&db, brightfield, Some(r), "a2@brightfield.test").await;
 
         assert_eq!(
-            move_to_customer(&db, first, harbor, RequesterMove::Remove)
-                .await
-                .unwrap()
-                .moved,
+            move_to_customer(
+                &db,
+                first,
+                harbor,
+                RequesterMove::Remove,
+                &CustomerAccess::All
+            )
+            .await
+            .unwrap()
+            .moved,
             1
         );
         let ticket = detail(&db, first).await.unwrap();
@@ -1453,7 +1471,14 @@ mod tests {
         assert!(ticket.requester.is_none());
         assert_eq!(detail(&db, second).await.unwrap().customer.id, brightfield);
         assert!(matches!(
-            move_to_customer(&db, first, harbor, RequesterMove::Remove).await,
+            move_to_customer(
+                &db,
+                first,
+                harbor,
+                RequesterMove::Remove,
+                &CustomerAccess::All
+            )
+            .await,
             Err(Error::Rule(_))
         ));
     }
@@ -1864,7 +1889,7 @@ mod tests {
         }
         let open = testing::ticket(&db, c, Some(ada), "a3@brightfield.test").await;
 
-        crate::requesters::move_to_customer(&db, ada, harbor)
+        crate::requesters::move_to_customer(&db, ada, harbor, &CustomerAccess::All)
             .await
             .unwrap();
         for n in [by_requester, by_asset, open] {
@@ -1948,10 +1973,9 @@ mod tests {
             .await
             .unwrap();
         let other = db.clone();
-        let moving =
-            tokio::spawn(
-                async move { crate::requesters::move_to_customer(&other, ada, harbor).await },
-            );
+        let moving = tokio::spawn(async move {
+            crate::requesters::move_to_customer(&other, ada, harbor, &CustomerAccess::All).await
+        });
         assert!(
             testing::some_statement_waits_for_a_lock(&db).await,
             "the move did not wait for the close"
@@ -2147,7 +2171,9 @@ mod tests {
         let (_, narrowing) = narrowing_bo(&db, &[c, harbor], &[n]).await;
         let moving = tokio::spawn({
             let db = db.clone();
-            async move { move_to_customer(&db, n, harbor, RequesterMove::Remove).await }
+            async move {
+                move_to_customer(&db, n, harbor, RequesterMove::Remove, &CustomerAccess::All).await
+            }
         });
         assert!(testing::some_statement_waits_for_a_lock(&db).await);
         narrowing.commit().await.unwrap();
