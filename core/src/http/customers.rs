@@ -3,7 +3,9 @@
 //!
 //! A customer outside the agent's customer access, and its requesters and sites, are not found,
 //! checked before what the agent's role allows, so that reads and changes answer for them as for
-//! something that does not exist (ADR 0012).
+//! something that does not exist (ADR 0012). Creating, offboarding and bringing back customers
+//! belong to the whole installation and need access to all customers, checked before anything is
+//! looked up.
 
 use axum::{
     Json,
@@ -88,6 +90,7 @@ async fn create(
     agent: SignedIn,
     Json(new): Json<NewCustomer>,
 ) -> Result<(StatusCode, Json<CreatedCustomer>), ApiError> {
+    agent.customer_access.require_all("add customers")?;
     agent.grant.require(Permission::ManageCustomers)?;
     let id = customers::create(&state.db, &new.name, &new.domains).await?;
     Ok((StatusCode::CREATED, Json(CreatedCustomer { id })))
@@ -571,6 +574,7 @@ async fn offboard(
     agent: SignedIn,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, ApiError> {
+    agent.customer_access.require_all("offboard customers")?;
     agent.grant.require(Permission::ManageCustomers)?;
     customers::offboard(&state.db, id).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -587,6 +591,9 @@ async fn bring_back(
     agent: SignedIn,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, ApiError> {
+    agent
+        .customer_access
+        .require_all("bring offboarded customers back")?;
     agent.grant.require(Permission::ManageCustomers)?;
     customers::bring_back(&state.db, id).await?;
     Ok(StatusCode::NO_CONTENT)

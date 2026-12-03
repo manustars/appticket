@@ -217,8 +217,8 @@ pub(crate) async fn create_in(
         .bind(name)
         .execute(&mut **tx)
         .await?;
-    // Creating customers and importing are to need access to all customers (ADR 0012), and the
-    // command line has it: the customer a domain is registered on is named.
+    // Creating customers and importing need access to all customers (ADR 0012), as the command
+    // line has: the customer a domain is registered on is named.
     for domain in domains {
         add_domain_in(tx, id, domain, &CustomerAccess::All).await?;
     }

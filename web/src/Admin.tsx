@@ -1,6 +1,6 @@
 // Administration: the help desk's agents, its roles, its asset kinds, its add-ons and the state of
-// its mail. Each tab needs a permission of its own, and agents and roles access to all customers
-// too; only the tabs the agent may see are shown.
+// its mail. Each tab needs a permission of its own, and every one access to all customers too; only
+// the tabs the agent may see are shown.
 import { Fragment, useId, useState, type FormEvent } from 'react'
 import { AdminAddons } from './AdminAddons'
 import { AdminKinds } from './AdminKinds'
@@ -34,7 +34,8 @@ import { useAction, useLoad, type Action } from './useAction'
 
 export function Admin({ tab, onSignedOut }: { tab: AdminTab | null; onSignedOut: () => void }) {
   const { t } = useI18n()
-  const allowed = allowedAdminTabs(useSession())
+  const session = useSession()
+  const allowed = allowedAdminTabs(session)
   // `#/admin` shows the first tab the agent may see.
   const shown = tab ?? allowed[0] ?? null
   return (
@@ -50,7 +51,7 @@ export function Admin({ tab, onSignedOut }: { tab: AdminTab | null; onSignedOut:
         </nav>
       )}
       {shown === null || !allowed.includes(shown) ? (
-        <p className="notice">{t('admin.notAllowed')}</p>
+        <p className="notice">{t(session.allCustomers ? 'admin.notAllowed' : 'admin.needsAllCustomers')}</p>
       ) : shown === 'agents' ? (
         <Agents onSignedOut={onSignedOut} />
       ) : shown === 'roles' ? (

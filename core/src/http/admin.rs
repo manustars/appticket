@@ -1,9 +1,8 @@
 //! Administration: agents and how they sign in, roles, add-ons, and the state of the mail and of
-//! the identity provider, each behind its permission (ADR 0007). Managing agents and roles needs
-//! access to all customers too, checked first, so that nobody widens their own customer access or
-//! anyone else's; the rest of what belongs to the whole installation is to need it as well (ADR
-//! 0012), and is not checked for it here yet. Secrets never leave: no password hashes, add-on
-//! tokens, mail credentials or client secrets.
+//! the identity provider, each behind its permission (ADR 0007). All of it belongs to the whole
+//! installation and needs access to all customers too, checked first (ADR 0012): for agents and
+//! roles, so that nobody widens their own customer access or anyone else's. Secrets never leave:
+//! no password hashes, add-on tokens, mail credentials or client secrets.
 
 use axum::{
     Json,
@@ -419,6 +418,7 @@ async fn list_addons(
     State(state): State<AppState>,
     agent: SignedIn,
 ) -> Result<Json<Vec<crate::addons::AddonState>>, ApiError> {
+    agent.customer_access.require_all("manage add-ons")?;
     agent.grant.require(Permission::ManageAddons)?;
     Ok(Json(crate::addons::states(&state.db).await?))
 }
@@ -439,6 +439,7 @@ async fn set_addon_enabled(
     Path(name): Path<String>,
     Json(switch): Json<Switch>,
 ) -> Result<StatusCode, ApiError> {
+    agent.customer_access.require_all("manage add-ons")?;
     agent.grant.require(Permission::ManageAddons)?;
     crate::addons::set_enabled(&state.db, &name, switch.enabled).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -463,6 +464,7 @@ async fn set_addon_url(
     Path(name): Path<String>,
     Json(body): Json<AddonUrl>,
 ) -> Result<StatusCode, ApiError> {
+    agent.customer_access.require_all("manage add-ons")?;
     agent.grant.require(Permission::ManageAddons)?;
     crate::addons::set_url(&state.db, &name, &body.url).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -511,6 +513,9 @@ async fn mail_state(
     State(state): State<AppState>,
     agent: SignedIn,
 ) -> Result<Json<MailState>, ApiError> {
+    agent
+        .customer_access
+        .require_all("view the state of the mail and of signing in")?;
     agent.grant.require(Permission::ViewMail)?;
     let (waiting, oldest_waiting_at): (i64, Option<OffsetDateTime>) = sqlx::query_as(
         "SELECT count(*), min(created_at) FROM messages
@@ -568,6 +573,9 @@ async fn identity_provider_state(
     State(state): State<AppState>,
     agent: SignedIn,
 ) -> Result<Json<IdentityProviderState>, ApiError> {
+    agent
+        .customer_access
+        .require_all("view the state of the mail and of signing in")?;
     agent.grant.require(Permission::ViewMail)?;
     let openid_connect = state
         .identity_provider

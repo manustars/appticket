@@ -2792,8 +2792,8 @@ export interface components {
         };
         /**
          * @description CSV files to import, at most one of each kind; they are taken customers first, then sites,
-         *     then requesters, then assets. Importing needs managing customers, and managing the catalog
-         *     too for an assets file.
+         *     then requesters, then assets. Importing needs access to all customers and managing customers,
+         *     and managing the catalog too for an assets file.
          */
         ImportRequest: {
             files: components["schemas"]["ImportFile"][];

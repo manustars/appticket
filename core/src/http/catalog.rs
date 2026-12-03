@@ -71,6 +71,7 @@ async fn create_asset_kind(
     agent: SignedIn,
     Json(fields): Json<AssetKindFields>,
 ) -> Result<(StatusCode, Json<Created>), ApiError> {
+    agent.customer_access.require_all("manage asset kinds")?;
     agent.grant.require(Permission::ManageCatalog)?;
     let id = asset_kinds::create(&state.db, &fields.name, fields.moves_with_holder).await?;
     Ok((StatusCode::CREATED, Json(Created { id })))
@@ -87,6 +88,7 @@ async fn update_asset_kind(
     Path(id): Path<Uuid>,
     Json(fields): Json<AssetKindFields>,
 ) -> Result<StatusCode, ApiError> {
+    agent.customer_access.require_all("manage asset kinds")?;
     agent.grant.require(Permission::ManageCatalog)?;
     asset_kinds::update(&state.db, id, &fields.name, fields.moves_with_holder).await?;
     Ok(StatusCode::NO_CONTENT)
