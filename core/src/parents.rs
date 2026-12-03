@@ -318,6 +318,7 @@ pub async fn resolve_children(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::customer_access::CustomerAccess;
     use crate::testing;
 
     #[sqlx::test]
@@ -519,7 +520,7 @@ mod tests {
             harbor,
             "ada@brightfield.test",
             None,
-            &crate::customer_access::CustomerAccess::All,
+            &CustomerAccess::All,
         )
         .await
         .unwrap();
@@ -542,14 +543,9 @@ mod tests {
         let ada = testing::requester(&db, brightfield, "ada@brightfield.test").await;
         let ivo = testing::requester(&db, harbor, "ivo@harbor.test").await;
         for (requester, address) in [(ada, "ada@home.test"), (ivo, "ivo@home.test")] {
-            crate::requesters::add_address(
-                &db,
-                requester,
-                address,
-                &crate::customer_access::CustomerAccess::All,
-            )
-            .await
-            .unwrap();
+            crate::requesters::add_address(&db, requester, address, &CustomerAccess::All)
+                .await
+                .unwrap();
         }
         let agent = testing::agent(&db, "marco@northgate.test").await;
         let outage = testing::ticket(&db, own, None, "outage@northgate.test").await;

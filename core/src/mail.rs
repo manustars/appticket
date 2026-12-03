@@ -9,6 +9,8 @@ use mail_parser::MessageParser;
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
+use crate::customer_access::CustomerAccess;
+
 /// A received e-mail, reduced to what routing and display need.
 #[derive(Debug, Clone)]
 pub struct Incoming {
@@ -216,15 +218,10 @@ async fn identify_sender(
     let Some(customer_id) = customer else {
         return Ok(None);
     };
-    let requester_id = crate::requesters::create(
-        tx,
-        customer_id,
-        address,
-        name,
-        &crate::customer_access::CustomerAccess::All,
-    )
-    .await
-    .map_err(|e| anyhow::anyhow!("{e}"))?;
+    let requester_id =
+        crate::requesters::create(tx, customer_id, address, name, &CustomerAccess::All)
+            .await
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
     Ok(Some((requester_id, customer_id)))
 }
 
@@ -759,14 +756,9 @@ mod tests {
     async fn every_message_from_a_departed_requester_waits_in_the_inbox(db: PgPool) {
         let brightfield = customer(&db, "Brightfield", Some("brightfield.test")).await;
         let ada = crate::testing::requester(&db, brightfield, "ada@brightfield.test").await;
-        crate::requesters::add_address(
-            &db,
-            ada,
-            "ada@home.test",
-            &crate::customer_access::CustomerAccess::All,
-        )
-        .await
-        .unwrap();
+        crate::requesters::add_address(&db, ada, "ada@home.test", &CustomerAccess::All)
+            .await
+            .unwrap();
         let Routed::NewTicket { ticket_id } = route_one(
             &db,
             &mail("ada@brightfield.test", "a1@brightfield.test", None),
@@ -813,14 +805,9 @@ mod tests {
     async fn any_address_of_a_requester_identifies_them(db: PgPool) {
         let brightfield = customer(&db, "Brightfield", None).await;
         let ada = crate::testing::requester(&db, brightfield, "ada@brightfield.test").await;
-        crate::requesters::add_address(
-            &db,
-            ada,
-            "ada.ferrini@home.test",
-            &crate::customer_access::CustomerAccess::All,
-        )
-        .await
-        .unwrap();
+        crate::requesters::add_address(&db, ada, "ada.ferrini@home.test", &CustomerAccess::All)
+            .await
+            .unwrap();
         let Routed::NewTicket { ticket_id } =
             route_one(&db, &mail("ada.ferrini@home.test", "h1@home.test", None)).await
         else {

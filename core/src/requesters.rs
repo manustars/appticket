@@ -1528,7 +1528,7 @@ mod tests {
             harbor,
             "ada@brightfield.test",
             None,
-            &crate::customer_access::CustomerAccess::All,
+            &CustomerAccess::All,
         )
         .await;
         assert!(ada_again.is_ok(), "{ada_again:?}");

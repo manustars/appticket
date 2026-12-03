@@ -4,6 +4,7 @@
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
+use crate::customer_access::CustomerAccess;
 use crate::error::{Error, Result, rule};
 
 /// The message's sender and subject, locked, if it is still waiting in the inbox.
@@ -64,7 +65,7 @@ pub async fn open_ticket(db: &PgPool, message: Uuid, customer: Uuid) -> Result<i
                 customer,
                 &from,
                 from_name.as_deref(),
-                &crate::customer_access::CustomerAccess::All,
+                &CustomerAccess::All,
             )
             .await?,
         )
