@@ -7,6 +7,7 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::customer_access::CustomerAccess;
 use crate::error::{Error, Result, rule};
 use crate::linked_addons::LinkedAddon;
 use crate::requesters::SiteRef;
@@ -869,6 +870,21 @@ pub(crate) async fn ensure_service_fits(
         }
         Some(_) => Ok(()),
     }
+}
+
+/// Fails as the asset not found unless it exists and its customer is within `access`: for an
+/// agent, an asset of a customer outside their access does not exist. Nothing is read for access
+/// to all customers, so that what is done answers as before.
+pub async fn require_asset_within(db: &PgPool, asset: Uuid, access: &CustomerAccess) -> Result<()> {
+    if access.is_all() {
+        return Ok(());
+    }
+    let customer: Uuid = sqlx::query_scalar("SELECT customer_id FROM assets WHERE id = $1")
+        .bind(asset)
+        .fetch_optional(db)
+        .await?
+        .ok_or(Error::NotFound("asset"))?;
+    access.require_customer(customer, "asset")
 }
 
 /// Links an asset of the ticket's customer to the ticket, or unlinks it.

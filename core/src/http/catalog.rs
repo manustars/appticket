@@ -373,18 +373,7 @@ async fn link_ticket_asset(
     // After the permission, which does not depend on the asset, so that the order tells nothing:
     // an asset outside the access is not found, as one that does not exist, rather than refused
     // by its name as another customer's.
-    if let Some(customers) = agent.customer_access.narrowing() {
-        let within: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM assets WHERE id = $1 AND customer_id = ANY($2))",
-        )
-        .bind(asset)
-        .bind(customers)
-        .fetch_one(&state.db)
-        .await?;
-        if !within {
-            return Err(ApiError::NotFound("asset"));
-        }
-    }
+    catalog::require_asset_within(&state.db, asset, &agent.customer_access).await?;
     catalog::link_asset(&state.db, number, asset, true).await?;
     Ok(StatusCode::NO_CONTENT)
 }
