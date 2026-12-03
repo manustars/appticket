@@ -158,8 +158,8 @@ it whatever the default, and giving an agent the Administrator role, in the UI o
 all customers, whatever the role allows: an agent with a list of customers has no administration
 (agents, roles, asset kinds, add-ons, the state of the mail and of signing in), and does not add,
 import, offboard or bring back customers. A ticket is assigned only to an agent with access to its
-customer: taking a customer away from an agent unassigns their tickets of that customer that are
-not closed, as deactivating them does, and the UI says how many.
+customer: taking a customer away from an agent unassigns the tickets of that customer assigned to
+them that are not closed, as deactivating them does, and the UI says how many.
 
 ### Signing in through an identity provider
 

@@ -234,9 +234,9 @@ async fn an_agent_with_access_to_all_customers_acts_on_the_tickets_of_every_cust
         .filter(|(_, path, _)| from_a_parent(path));
     let to_lena = Some(json!({"agent_id": d.limited_agent.agent}));
     for (method, path, body) in on_oakmont.chain(from_the_parent) {
-        let to_lena = path.ends_with("/assignee") && body == to_lena;
+        let is_to_lena = path.ends_with("/assignee") && body == to_lena;
         let (status, json) = d.all_customers_agent.call(method, &path, body).await;
-        if to_lena {
+        if is_to_lena {
             assert_eq!(status, StatusCode::CONFLICT, "{method} {path}: {json}");
         } else {
             assert!(status.is_success(), "{method} {path}: {status} {json}");
