@@ -5806,7 +5806,7 @@
         "tags": [
           "tickets"
         ],
-        "summary": "A ticket with its messages and notes. Its parent, children and announcements leave out the\ncustomers outside the agent's customer access: a parent of such a customer is given by its\nnumber and title only.",
+        "summary": "A ticket with its messages and notes. Its parent, children and announcements leave out the\ncustomers outside the agent's customer access: a parent of such a customer is given by its\nnumber and title only. On a parent, a limited agent gets only the messages received from\nrequesters of their customers.",
         "operationId": "get_ticket",
         "parameters": [
           {
@@ -7653,7 +7653,7 @@
             "items": {
               "$ref": "#/components/schemas/AnnouncementRecipient"
             },
-            "description": "Who it went to, as they were when it was sent, by customer and address: of the customers\nwithin the agent's customer access, and for one listed on a child from its parent, of the\nchild's customer only."
+            "description": "Who it went to, as they were when it was sent, by customer and address: of the customers\nwithin the agent's customer access, and on a child, for one from its parent or for a\nlimited agent, of the child's customer only."
           },
           "subject": {
             "type": "string"
@@ -11189,7 +11189,7 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/Announcement",
-                "description": "An announcement sent from a parent ticket to the key requesters of the customers the\nfailure affects, with its recipients of the customers within the agent's customer access.\nOn a child, also its parent's announcements that the child's customer's key requesters\nreceived, with those recipients only."
+                "description": "An announcement sent from a parent ticket to the key requesters of the customers the\nfailure affects, with its recipients of the customers within the agent's customer access,\nand for a limited agent only when it reached one of them. On a child, also its parent's\nannouncements that the child's customer's key requesters received, with those recipients\nonly."
               },
               {
                 "type": "object",
@@ -11206,7 +11206,7 @@
                 }
               }
             ],
-            "description": "An announcement sent from a parent ticket to the key requesters of the customers the\nfailure affects, with its recipients of the customers within the agent's customer access.\nOn a child, also its parent's announcements that the child's customer's key requesters\nreceived, with those recipients only."
+            "description": "An announcement sent from a parent ticket to the key requesters of the customers the\nfailure affects, with its recipients of the customers within the agent's customer access,\nand for a limited agent only when it reached one of them. On a child, also its parent's\nannouncements that the child's customer's key requesters received, with those recipients\nonly."
           }
         ]
       },
