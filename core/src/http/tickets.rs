@@ -391,14 +391,10 @@ async fn clear_parent(
     agent.grant.require(Permission::WorkTickets)?;
     // Detaching writes on the parent too, which a limited agent may see the number of but not
     // reach: a parent outside the access is not found, as when attaching.
-    let parent: Option<i64> = sqlx::query_scalar(
-        "SELECT p.number FROM tickets t JOIN tickets p ON p.id = t.parent_id WHERE t.number = $1",
-    )
-    .bind(number)
-    .fetch_optional(&state.db)
-    .await?;
-    if let Some(parent) = parent {
-        tickets::require_within(&state.db, parent, &agent.customer_access).await?;
+    if !agent.customer_access.is_all()
+        && let Some(customer) = crate::parents::customer_of_parent(&state.db, number).await?
+    {
+        agent.customer_access.require_customer(customer, "ticket")?;
     }
     crate::parents::detach(&state.db, number).await?;
     Ok(StatusCode::NO_CONTENT)

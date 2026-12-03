@@ -45,6 +45,17 @@ async fn lock(tx: &mut Transaction<'_, Postgres>, number: i64) -> Result<Row> {
     })
 }
 
+/// The customer of the ticket's parent, if the ticket exists and has one.
+pub async fn customer_of_parent(db: &PgPool, child: i64) -> Result<Option<Uuid>> {
+    Ok(sqlx::query_scalar(
+        "SELECT p.customer_id FROM tickets t JOIN tickets p ON p.id = t.parent_id
+         WHERE t.number = $1",
+    )
+    .bind(child)
+    .fetch_optional(db)
+    .await?)
+}
+
 /// Makes ticket `child` a child of ticket `parent`.
 pub async fn attach(db: &PgPool, child: i64, parent: i64) -> Result<()> {
     if child == parent {

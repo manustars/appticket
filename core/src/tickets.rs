@@ -65,8 +65,12 @@ pub async fn emit_opened(tx: &mut Transaction<'_, Postgres>, number: i64) -> Res
 
 /// Fails as the ticket not found unless it exists and its customer is within `access`: for an
 /// agent, a ticket of a customer outside their access does not exist. Checked before anything is
-/// read or done on the ticket for them.
+/// read or done on the ticket for them. Nothing is read for access to all customers, so that what
+/// is done answers as before, a refusal of the role first.
 pub async fn require_within(db: &PgPool, number: i64, access: &CustomerAccess) -> Result<()> {
+    if access.is_all() {
+        return Ok(());
+    }
     let customer: Uuid = sqlx::query_scalar("SELECT customer_id FROM tickets WHERE number = $1")
         .bind(number)
         .fetch_optional(db)

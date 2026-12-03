@@ -29,12 +29,12 @@ struct Desk {
     /// Oakmont's ticket, of Otto.
     otto_ticket: i64,
     /// The help desk's parent ticket.
-    outage: i64,
+    outage_parent: i64,
     brightfield_pc: Uuid,
     oakmont_pc: Uuid,
     mail: Uuid,
     limited_agent: Client,
-    limited_reader: Client,
+    limited_agent_without_permissions: Client,
     all_customers_agent: Client,
 }
 
@@ -56,7 +56,7 @@ async fn desk(db: &PgPool) -> Desk {
     let ada_ticket = testing::ticket(db, brightfield, Some(ada), "<ada@brightfield.test>").await;
     let otto_ticket = testing::ticket(db, oakmont, Some(otto), "<otto@oakmont.test>").await;
     crate::key_requesters::mark(db, ada, None).await.unwrap();
-    let outage = testing::ticket(db, help_desk, None, "<outage@northgate.test>").await;
+    let outage_parent = testing::ticket(db, help_desk, None, "<outage@northgate.test>").await;
     let brightfield_pc = testing::asset(db, brightfield, "Computer", "PC-BF-01").await;
     let oakmont_pc = testing::asset(db, oakmont, "Computer", "PC-OM-01").await;
     let mail = crate::catalog::create_service(db, "Mail", "")
@@ -68,7 +68,7 @@ async fn desk(db: &PgPool) -> Desk {
             .unwrap();
     }
     let on_tickets = role_with(db, "Support", &ON_TICKETS).await;
-    let nothing = role_with(db, "Reader", &[]).await;
+    let nothing = role_with(db, "No permissions", &[]).await;
     let only_brightfield = CustomerAccess::Only(vec![brightfield]);
     Desk {
         brightfield,
@@ -76,7 +76,7 @@ async fn desk(db: &PgPool) -> Desk {
         help_desk,
         ada_ticket,
         otto_ticket,
-        outage,
+        outage_parent,
         brightfield_pc,
         oakmont_pc,
         mail,
@@ -87,8 +87,13 @@ async fn desk(db: &PgPool) -> Desk {
             &only_brightfield,
         )
         .await,
-        limited_reader: Client::with_access(db, "rita@northgate.test", nothing, &only_brightfield)
-            .await,
+        limited_agent_without_permissions: Client::with_access(
+            db,
+            "rita@northgate.test",
+            nothing,
+            &only_brightfield,
+        )
+        .await,
         all_customers_agent: Client::with_role(db, "omar@northgate.test", on_tickets).await,
     }
 }
@@ -126,7 +131,7 @@ fn actions_on(number: i64, d: &Desk) -> Vec<(&'static str, String, Option<Value>
         (
             "PUT",
             on("parent"),
-            Some(json!({"parent_number": d.outage})),
+            Some(json!({"parent_number": d.outage_parent})),
         ),
         ("DELETE", on("parent"), None),
         (
@@ -170,9 +175,9 @@ async fn every_action_on_a_ticket_outside_the_access_is_not_found_as_on_one_that
             .get(&format!("/api/tickets/{number}"))
             .await
     };
-    let before = [view(d.otto_ticket).await, view(d.outage).await];
-    for agent in [&d.limited_agent, &d.limited_reader] {
-        for outside in [d.otto_ticket, d.outage] {
+    let before = [view(d.otto_ticket).await, view(d.outage_parent).await];
+    for agent in [&d.limited_agent, &d.limited_agent_without_permissions] {
+        for outside in [d.otto_ticket, d.outage_parent] {
             for ((method, path, body), (_, missing, _)) in actions_on(outside, &d)
                 .into_iter()
                 .zip(actions_on(MISSING, &d))
@@ -192,12 +197,15 @@ async fn every_action_on_a_ticket_outside_the_access_is_not_found_as_on_one_that
         }
     }
     assert_eq!(
-        [view(d.otto_ticket).await, view(d.outage).await],
+        [view(d.otto_ticket).await, view(d.outage_parent).await],
         before,
         "nothing changed"
     );
     for (method, path, body) in actions_on(d.ada_ticket, &d) {
-        let (status, json) = d.limited_reader.call(method, &path, body).await;
+        let (status, json) = d
+            .limited_agent_without_permissions
+            .call(method, &path, body)
+            .await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path}: {json}");
     }
 }
@@ -205,7 +213,7 @@ async fn every_action_on_a_ticket_outside_the_access_is_not_found_as_on_one_that
 /// An agent with access to all customers takes every action on Oakmont's ticket, and from the help
 /// desk's parent ticket, as before.
 #[sqlx::test]
-async fn an_agent_with_access_to_all_customers_acts_on_every_customer_s_tickets(db: PgPool) {
+async fn an_agent_with_access_to_all_customers_acts_on_the_tickets_of_every_customer(db: PgPool) {
     let d = desk(&db).await;
     // Brightfield's ticket a child of the help desk's, for the actions taken from a parent.
     let (status, json) = d
@@ -213,14 +221,14 @@ async fn an_agent_with_access_to_all_customers_acts_on_every_customer_s_tickets(
         .call(
             "PUT",
             &format!("/api/tickets/{}/parent", d.ada_ticket),
-            Some(json!({"parent_number": d.outage})),
+            Some(json!({"parent_number": d.outage_parent})),
         )
         .await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
     let on_oakmont = actions_on(d.otto_ticket, &d)
         .into_iter()
         .filter(|(_, path, _)| !from_a_parent(path));
-    let from_the_parent = actions_on(d.outage, &d)
+    let from_the_parent = actions_on(d.outage_parent, &d)
         .into_iter()
         .filter(|(_, path, _)| from_a_parent(path));
     for (method, path, body) in on_oakmont.chain(from_the_parent) {
@@ -229,11 +237,53 @@ async fn an_agent_with_access_to_all_customers_acts_on_every_customer_s_tickets(
     }
 }
 
+/// For an agent with access to all customers, an action on a ticket that does not exist is
+/// refused by their role first, as before, while a limited agent gets "not found" first, as for a
+/// ticket outside their access; so too opening a ticket for a customer that does not exist.
+#[sqlx::test]
+async fn only_a_limited_agent_is_told_first_that_a_ticket_does_not_exist(db: PgPool) {
+    let d = desk(&db).await;
+    let all_customers_agent_without_permissions = Client::with_role(
+        &db,
+        "aldo@northgate.test",
+        role_with(&db, "Nothing on tickets", &[]).await,
+    )
+    .await;
+    for (method, path, body) in actions_on(MISSING, &d) {
+        // Assigning reads the ticket's assignee before the role, as it did.
+        let first = if path.ends_with("/assignee") {
+            StatusCode::NOT_FOUND
+        } else {
+            StatusCode::FORBIDDEN
+        };
+        let (status, json) = all_customers_agent_without_permissions
+            .call(method, &path, body.clone())
+            .await;
+        assert_eq!(status, first, "{method} {path}: {json}");
+        let (status, json) = d
+            .limited_agent_without_permissions
+            .call(method, &path, body)
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{method} {path}: {json}");
+    }
+    let new_ticket = Some(json!({"customer_id": Uuid::new_v4(), "title": "Printer jammed"}));
+    for (agent, first) in [
+        (
+            &all_customers_agent_without_permissions,
+            StatusCode::FORBIDDEN,
+        ),
+        (&d.limited_agent_without_permissions, StatusCode::NOT_FOUND),
+    ] {
+        let (status, json) = agent.call("POST", "/api/tickets", new_ticket.clone()).await;
+        assert_eq!(status, first, "{json}");
+    }
+}
+
 /// On Brightfield's ticket, what an action links at its other end is not found when it is outside
 /// the access, with the answer given for one that does not exist: Oakmont's computer, without its
 /// name, and as a parent the help desk's parent ticket or Oakmont's ticket, while Brightfield's
-/// computer is linked. Unlinking Oakmont's computer answers as for a computer that does not exist. An agent with access to all customers
-/// gets what they got before.
+/// computer is linked. Unlinking Oakmont's computer answers as for a computer that does not exist.
+/// An agent with access to all customers gets what they got before.
 #[sqlx::test]
 async fn what_an_action_links_outside_the_access_is_not_found_as_what_does_not_exist(db: PgPool) {
     let d = desk(&db).await;
@@ -286,7 +336,7 @@ async fn what_an_action_links_outside_the_access_is_not_found_as_what_does_not_e
         .call("PUT", &ada("parent".into()), attach(MISSING))
         .await;
     assert_eq!(attached_to_none.0, StatusCode::NOT_FOUND);
-    for parent in [d.outage, d.otto_ticket] {
+    for parent in [d.outage_parent, d.otto_ticket] {
         assert_eq!(
             d.limited_agent
                 .call("PUT", &ada("parent".into()), attach(parent))
@@ -306,7 +356,7 @@ async fn what_an_action_links_outside_the_access_is_not_found_as_what_does_not_e
     );
     let (status, json) = d
         .all_customers_agent
-        .call("PUT", &ada("parent".into()), attach(d.outage))
+        .call("PUT", &ada("parent".into()), attach(d.outage_parent))
         .await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
 
@@ -325,7 +375,7 @@ async fn what_an_action_links_outside_the_access_is_not_found_as_what_does_not_e
         d.all_customers_agent
             .get(&format!("/api/tickets/{}", d.ada_ticket))
             .await["parent"]["number"],
-        d.outage,
+        d.outage_parent,
         "still attached"
     );
 
@@ -337,7 +387,7 @@ async fn what_an_action_links_outside_the_access_is_not_found_as_what_does_not_e
         &CustomerAccess::Only(vec![d.brightfield, d.help_desk]),
     )
     .await;
-    for (method, body) in [("DELETE", None), ("PUT", attach(d.outage))] {
+    for (method, body) in [("DELETE", None), ("PUT", attach(d.outage_parent))] {
         let (status, json) = with_help_desk
             .call(method, &ada("parent".into()), body)
             .await;
@@ -377,7 +427,7 @@ async fn a_ticket_is_opened_by_hand_only_for_a_customer_within_the_access(db: Pg
         .collect();
     assert_eq!(names, ["Brightfield"]);
 
-    for agent in [&d.limited_agent, &d.limited_reader] {
+    for agent in [&d.limited_agent, &d.limited_agent_without_permissions] {
         let refused = agent
             .call("POST", "/api/tickets", new_ticket(d.oakmont))
             .await;
@@ -391,7 +441,7 @@ async fn a_ticket_is_opened_by_hand_only_for_a_customer_within_the_access(db: Pg
     }
     assert_eq!(oakmont_tickets().await, 1, "none opened");
     let (status, json) = d
-        .limited_reader
+        .limited_agent_without_permissions
         .call("POST", "/api/tickets", new_ticket(d.brightfield))
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{json}");
