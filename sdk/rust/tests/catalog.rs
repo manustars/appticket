@@ -128,6 +128,7 @@ fn laptop() -> SuppliedDetails {
         kind: "Laptop".into(),
         name: "PC-0042".into(),
         serial_number: Some("SN-0042".into()),
+        hardware_uuid: None,
         site: Some("Head office".into()),
     }
 }
@@ -200,6 +201,47 @@ async fn an_addon_supplies_its_assets_in_the_core_shape() {
         )
     );
     assert_eq!(seen[3], (format!("retire {id}"), Value::Null));
+}
+
+/// The core normalises a hardware UUID and drops placeholders, so the SDK sends it as the add-on's
+/// system gave it.
+#[tokio::test]
+async fn an_addon_sends_the_hardware_uuid_as_its_system_gives_it() {
+    let (url, seen) = fake_core().await;
+    let client = Client::new(&url, "token-of-the-test-addon").unwrap();
+    let customer = Uuid::parse_str(CUSTOMER).unwrap();
+    let details = SuppliedDetails {
+        hardware_uuid: Some(" {4C1E8A2D-6F3B-4D9A-A7C5-2E0B9F1D3A68} ".into()),
+        ..laptop()
+    };
+    let asset = SuppliedAsset {
+        reference: "host-1042".into(),
+        customer_id: customer,
+        details: details.clone(),
+    };
+
+    client.supply_asset(&asset).await.unwrap();
+    client
+        .update_asset(Uuid::parse_str(ASSET).unwrap(), &details)
+        .await
+        .unwrap();
+
+    let seen = seen.lock().unwrap();
+    assert_eq!(
+        seen[0].1,
+        json!({"reference": "host-1042", "customer_id": customer, "kind": "Laptop",
+            "name": "PC-0042", "serial_number": "SN-0042",
+            "hardware_uuid": " {4C1E8A2D-6F3B-4D9A-A7C5-2E0B9F1D3A68} ", "site": "Head office"})
+    );
+    assert_eq!(
+        seen[1],
+        (
+            format!("PUT {ASSET}"),
+            json!({"kind": "Laptop", "name": "PC-0042", "serial_number": "SN-0042",
+                "hardware_uuid": " {4C1E8A2D-6F3B-4D9A-A7C5-2E0B9F1D3A68} ",
+                "site": "Head office"})
+        )
+    );
 }
 
 #[tokio::test]

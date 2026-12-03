@@ -26,12 +26,17 @@ Apache-2.0, like the rest of `sdk/`.
   does not say), without giving its notes, so that an add-on resolves only what its rules allow.
   `whoami` lists the `languages` of the agents' UI;
   each `Customer` carries its `external_references`. `api::SuppliedAsset` is an asset as the add-on
-  supplies it, known by its own `reference`; `supply_asset` answers `Supplied::Asset`, telling
-  whether it `created` the asset or updated the one with that reference, or
-  `Supplied::LinkProposed` with the `LinkProposal` the core recorded instead, when the customer
-  already has an asset with the same serial number or name. Once agents accept it, the add-on is
-  linked to that asset: its reference reaches it, unchanged, and an `Asset` lists its
-  `linked_addons` by name, and `retired_at` when supplying it answers one retired meanwhile.
+  supplies it, known by its own `reference`, with its `hardware_uuid`, the system UUID the
+  computer's firmware reports (SMBIOS), as the add-on's system gives it: the core normalises it
+  and stores a placeholder or a value that is no UUID as none, so the add-on sends it unfiltered,
+  and one left as none is not sent, as by add-ons written before it. `supply_asset` answers
+  `Supplied::Asset`, telling whether it `created` the asset or updated the one with that
+  reference, or `Supplied::LinkProposed` with the `LinkProposal` the core recorded instead, when
+  the customer already has an asset with the same hardware UUID, serial number or name, tried in
+  that order (`matched_by`). Once agents accept it, the add-on is linked to that asset: its
+  reference reaches it, unchanged, and an `Asset` lists its `linked_addons` by name, and
+  `retired_at` when supplying it answers one retired meanwhile. An `Asset` carries its
+  `hardware_uuid` as the core keeps it (8-4-4-4-12, lower case), or none.
 - `proposals`: `Content` and `Triage`, the same JSON as the core, and `Rationale`, one sentence
   per language (`{"en": …, "it": …}`) that `propose` sends; `in_english` makes one with only an
   English sentence, which agents in other languages then read.

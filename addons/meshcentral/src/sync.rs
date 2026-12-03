@@ -338,6 +338,7 @@ impl Syncer {
                 kind: self.kinds.kind_of(&traits).to_owned(),
                 name: device.name.clone(),
                 serial_number,
+                hardware_uuid: None,
                 site: None,
             },
         }

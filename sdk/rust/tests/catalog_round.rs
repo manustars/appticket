@@ -168,6 +168,7 @@ fn wanted(reference: &str, customer: Uuid) -> SuppliedAsset {
             kind: "Server".into(),
             name: reference.to_owned(),
             serial_number: None,
+            hardware_uuid: None,
             site: None,
         },
     }
