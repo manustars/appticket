@@ -927,7 +927,7 @@ pub enum TimelineEntry {
     Note(NoteEntry),
     /// An announcement sent from a parent ticket to the key requesters of the customers the
     /// failure affects, with its recipients of the customers within the agent's customer access.
-    /// On a child, its parent's announcements that the child's customer's key requesters
+    /// On a child, also its parent's announcements that the child's customer's key requesters
     /// received, with those recipients only.
     Announcement(crate::announcements::Announcement),
 }

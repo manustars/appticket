@@ -7626,7 +7626,8 @@
           "subject",
           "body",
           "created_at",
-          "recipients"
+          "recipients",
+          "from_parent"
         ],
         "properties": {
           "author_name": {
@@ -7639,6 +7640,10 @@
             "type": "string",
             "format": "date-time"
           },
+          "from_parent": {
+            "type": "boolean",
+            "description": "Sent from the parent of the ticket it is listed on, a child, rather than from that ticket."
+          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -7648,7 +7653,7 @@
             "items": {
               "$ref": "#/components/schemas/AnnouncementRecipient"
             },
-            "description": "Who it went to, as they were when it was sent, by customer and address: on a ticket, of the\ncustomers within the agent's customer access only, and on a child of its customer only."
+            "description": "Who it went to, as they were when it was sent, by customer and address: of the customers\nwithin the agent's customer access, and for one listed on a child from its parent, of the\nchild's customer only."
           },
           "subject": {
             "type": "string"
@@ -11184,7 +11189,7 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/Announcement",
-                "description": "An announcement sent from a parent ticket to the key requesters of the customers the\nfailure affects, with its recipients of the customers within the agent's customer access.\nOn a child, its parent's announcements that the child's customer's key requesters\nreceived, with those recipients only."
+                "description": "An announcement sent from a parent ticket to the key requesters of the customers the\nfailure affects, with its recipients of the customers within the agent's customer access.\nOn a child, also its parent's announcements that the child's customer's key requesters\nreceived, with those recipients only."
               },
               {
                 "type": "object",
@@ -11201,7 +11206,7 @@
                 }
               }
             ],
-            "description": "An announcement sent from a parent ticket to the key requesters of the customers the\nfailure affects, with its recipients of the customers within the agent's customer access.\nOn a child, its parent's announcements that the child's customer's key requesters\nreceived, with those recipients only."
+            "description": "An announcement sent from a parent ticket to the key requesters of the customers the\nfailure affects, with its recipients of the customers within the agent's customer access.\nOn a child, also its parent's announcements that the child's customer's key requesters\nreceived, with those recipients only."
           }
         ]
       },

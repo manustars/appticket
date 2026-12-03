@@ -2431,11 +2431,14 @@ export interface components {
             body: string;
             /** Format: date-time */
             created_at: string;
+            /** @description Sent from the parent of the ticket it is listed on, a child, rather than from that ticket. */
+            from_parent: boolean;
             /** Format: uuid */
             id: string;
             /**
-             * @description Who it went to, as they were when it was sent, by customer and address: on a ticket, of the
-             *     customers within the agent's customer access only, and on a child of its customer only.
+             * @description Who it went to, as they were when it was sent, by customer and address: of the customers
+             *     within the agent's customer access, and for one listed on a child from its parent, of the
+             *     child's customer only.
              */
             recipients: components["schemas"]["AnnouncementRecipient"][];
             subject: string;
