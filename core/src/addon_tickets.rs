@@ -697,9 +697,17 @@ mod tests {
         let marco = testing::agent(&db, "marco@northgate.test").await;
         let watchtower = addon(&db, "watchtower").await;
         let pinger = addon(&db, "pinger").await;
-        let by_hand = crate::tickets::open(&db, brightfield, "Phone call", None, None, marco)
-            .await
-            .unwrap();
+        let by_hand = crate::tickets::open(
+            &db,
+            brightfield,
+            "Phone call",
+            None,
+            None,
+            marco,
+            &crate::customer_access::CustomerAccess::All,
+        )
+        .await
+        .unwrap();
         let raw = "From: Ada <ada@brightfield.test>\r\nTo: helpdesk@helpdesk.test\r\nMessage-ID: <a1@brightfield.test>\r\nSubject: Printer jams\r\n\r\nIt jams.\r\n";
         let mut tx = db.begin().await.unwrap();
         crate::mail::store(&mut tx, 1, raw.as_bytes())
