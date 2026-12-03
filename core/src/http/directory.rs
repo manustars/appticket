@@ -1,4 +1,5 @@
-//! Lists the UI needs to fill its choices: agents to assign, customers to open tickets for.
+//! Lists the UI needs to fill its choices: agents to filter tickets by, customers to open tickets
+//! for.
 
 use axum::{Json, extract::State};
 use serde::Serialize;
@@ -22,7 +23,8 @@ pub struct AgentEntry {
     email: String,
 }
 
-/// Agents who are not deactivated, by name: those a ticket can be assigned to.
+/// Agents who are not deactivated, by name, whatever their customer access: those the ticket list
+/// can be filtered by. A ticket's choice of assignee is its own list of assignable agents.
 #[utoipa::path(get, path = "/api/agents", tag = "directory",
     responses((status = OK, body = Vec<AgentEntry>), (status = UNAUTHORIZED, body = Problem)))]
 async fn list_agents(

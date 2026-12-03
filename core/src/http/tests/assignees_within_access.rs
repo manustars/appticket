@@ -115,3 +115,64 @@ async fn a_ticket_is_assigned_only_to_an_agent_with_access_to_its_customer(db: P
     assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
     assert_eq!(assignee(&d, d.otto_ticket).await, json!(d.pia));
 }
+
+/// The names of the agents in a list of agents, in its order.
+fn names(agents: &Value) -> Vec<&str> {
+    agents
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["name"].as_str().unwrap())
+        .collect()
+}
+
+/// The choice of assignee of a ticket offers the active agents with access to its customer, the
+/// Administrator and those with access to all customers included, by name; a ticket outside the
+/// access is not found as one that does not exist, and so is a ticket that does not exist for an
+/// agent with access to all customers.
+#[sqlx::test]
+async fn the_choice_of_assignee_offers_the_agents_with_access_to_the_ticket_s_customer(db: PgPool) {
+    let d = desk(&db).await;
+    let admin = Client::new(&db).await;
+    let dora = agent_with(&db, "dora@northgate.test", &[], &CustomerAccess::All).await;
+    crate::agents::deactivate(&db, &crate::roles::Grant::command_line(), dora.agent)
+        .await
+        .unwrap();
+    let choice = |number: i64| format!("/api/tickets/{number}/assignable-agents");
+
+    for api in [&d.lena, &d.omar, &admin] {
+        let offered = api.get(&choice(d.ada_ticket)).await;
+        assert_eq!(names(&offered), ["bo", "lena", "marco", "omar"]);
+        assert_eq!(
+            offered[0],
+            json!({"id": d.bo, "name": "bo", "email": "bo@northgate.test"})
+        );
+    }
+    for api in [&d.omar, &admin] {
+        assert_eq!(
+            names(&api.get(&choice(d.otto_ticket)).await),
+            ["marco", "omar", "pia"]
+        );
+    }
+
+    let missing = d.lena.call("GET", &choice(999_999), None).await;
+    assert_eq!(missing.0, StatusCode::NOT_FOUND, "{missing:?}");
+    assert_eq!(
+        d.lena.call("GET", &choice(d.otto_ticket), None).await,
+        missing
+    );
+    assert_eq!(d.omar.call("GET", &choice(999_999), None).await, missing);
+}
+
+/// The filter "assigned to" keeps listing every active agent, for a limited agent too, so that
+/// they can find who works on their customers' tickets.
+#[sqlx::test]
+async fn every_active_agent_is_listed_for_the_filter_assigned_to(db: PgPool) {
+    let d = desk(&db).await;
+    for api in [&d.lena, &d.omar] {
+        assert_eq!(
+            names(&api.get("/api/agents").await),
+            ["bo", "lena", "nadia", "omar", "pia"]
+        );
+    }
+}
