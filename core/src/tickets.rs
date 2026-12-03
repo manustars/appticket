@@ -866,9 +866,11 @@ pub struct TicketDetail {
     pub assets: Vec<crate::catalog::LinkedAsset>,
     /// Services of the help desk the ticket is about.
     pub services: Vec<crate::catalog::LinkedService>,
-    /// The parent ticket tracking the failure this ticket is about, if any.
-    pub parent: Option<crate::parents::RelatedTicket>,
-    /// The customers' tickets about the failure this ticket tracks.
+    /// The parent ticket tracking the failure this ticket is about, if any: by its number and title
+    /// only when its customer is outside the agent's customer access.
+    pub parent: Option<crate::parents::ParentTicket>,
+    /// The customers' tickets about the failure this ticket tracks, those of the customers within
+    /// the agent's customer access.
     pub children: Vec<crate::parents::RelatedTicket>,
     /// Open proposals of add-ons such as the Assistant.
     pub proposals: Vec<crate::proposals::ProposalView>,
@@ -924,7 +926,9 @@ pub enum TimelineEntry {
     /// An internal remark, seen only by agents.
     Note(NoteEntry),
     /// An announcement sent from a parent ticket to the key requesters of the customers the
-    /// failure affects.
+    /// failure affects, with its recipients of the customers within the agent's customer access.
+    /// On a child, its parent's announcements that the child's customer's key requesters
+    /// received, with those recipients only.
     Announcement(crate::announcements::Announcement),
 }
 
@@ -976,7 +980,8 @@ pub async fn detail(db: &PgPool, number: i64) -> Result<TicketDetail> {
     detail_within(db, number, &CustomerAccess::All).await
 }
 
-/// The ticket as an agent with `access` sees it, the ticket's customer being within it.
+/// The ticket as an agent with `access` sees it, the ticket's customer being within it: its
+/// parent, children and announcements are narrowed to the access.
 pub async fn detail_within(
     db: &PgPool,
     number: i64,
@@ -1047,7 +1052,7 @@ pub async fn detail_within(
     .fetch_all(db)
     .await?;
     // An announcement's messages are listed as the announcement, with its recipients.
-    let announcements = crate::announcements::of_ticket(db, row.id).await?;
+    let announcements = crate::announcements::of_ticket(db, row.id, access).await?;
     let mut timeline: Vec<(OffsetDateTime, TimelineEntry)> = messages
         .into_iter()
         .map(|m| (m.created_at, TimelineEntry::Message(m)))
@@ -1064,7 +1069,7 @@ pub async fn detail_within(
         .collect();
     timeline.sort_by_key(|(at, _)| *at);
     let (assets, services) = crate::catalog::ticket_links(db, row.id).await?;
-    let (parent, children) = crate::parents::related(db, row.id).await?;
+    let (parent, children) = crate::parents::related(db, row.id, access).await?;
     let proposals = crate::proposals::open_on_ticket(db, row.id, access).await?;
     let recipient = crate::requesters::recipient(&mut *db.acquire().await?, row.id).await?;
     let key_requesters = crate::key_requesters::of_customer(db, row.customer_id).await?;

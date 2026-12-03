@@ -1,7 +1,8 @@
 //! What belongs to the whole installation needs access to all customers, whatever the role allows
 //! (ADR 0012): add-ons and their conflicts, the state of the mail and of signing in, imports, asset
-//! kinds, creating, changing and retiring services, and creating, offboarding and bringing back
-//! customers. Managing agents and roles, which need it too, are walked in `customer_access`.
+//! kinds, creating, changing and retiring services, creating, offboarding and bringing back
+//! customers, and sending announcements from a parent ticket and resolving its children. Managing
+//! agents and roles, which need it too, are walked in `customer_access`.
 
 use axum::http::StatusCode;
 use serde_json::{Value, json};
@@ -32,6 +33,12 @@ fn refusal(method: &str, path: &str) -> Option<&'static str> {
         ("POST", "/api/customers/all") => Some("add customers"),
         ("POST", "/api/customers/{id}/offboard") => Some("offboard customers"),
         ("POST", "/api/customers/{id}/bring-back") => Some("bring offboarded customers back"),
+        ("POST", "/api/tickets/{number}/announcements") => {
+            Some("send announcements from a parent ticket")
+        }
+        ("POST", "/api/tickets/{number}/resolve-children") => {
+            Some("resolve the children of a parent ticket")
+        }
         // Adding an external reference needs access to all customers only in a system an add-on
         // lists the names of, which the body says, not the path: tested in
         // `references_within_access`.
@@ -80,6 +87,7 @@ async fn a_limited_agent_is_refused_on_every_installation_wide_function(db: PgPo
         .await
         .unwrap();
     let laptop = testing::asset_kind(&db, "Laptop").await;
+    let brightfield_ticket = testing::ticket(&db, brightfield, None, "<a@brightfield.test>").await;
     let lena = agent_with(
         &db,
         "lena@northgate.test",
@@ -109,17 +117,20 @@ async fn a_limited_agent_is_refused_on_every_installation_wide_function(db: PgPo
                 );
                 continue;
             };
-            let uri = path.replace("{name}", "watchtower").replace(
-                "{id}",
-                &if path.starts_with("/api/asset-kinds") {
-                    laptop
-                } else if path.starts_with("/api/services") {
-                    mail
-                } else {
-                    brightfield
-                }
-                .to_string(),
-            );
+            let uri = path
+                .replace("{name}", "watchtower")
+                .replace("{number}", &brightfield_ticket.to_string())
+                .replace(
+                    "{id}",
+                    &if path.starts_with("/api/asset-kinds") {
+                        laptop
+                    } else if path.starts_with("/api/services") {
+                        mail
+                    } else {
+                        brightfield
+                    }
+                    .to_string(),
+                );
             let body = match (method.as_str(), path.as_str()) {
                 ("POST", "/api/customers/all") => {
                     Some(json!({"name": "Harbor Lane", "domains": ["oakmont.test"]}))
@@ -168,6 +179,8 @@ async fn a_limited_agent_is_refused_on_every_installation_wide_function(db: PgPo
             "POST /api/imports/preview",
             "POST /api/services",
             "POST /api/services/{id}/retire",
+            "POST /api/tickets/{number}/announcements",
+            "POST /api/tickets/{number}/resolve-children",
             "PUT /api/admin/addons/{name}/enabled",
             "PUT /api/admin/addons/{name}/url",
             "PUT /api/asset-kinds/{id}",

@@ -9,6 +9,7 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::customer_access::CustomerAccess;
 use crate::error::{Error, Result, rule};
 use crate::outbound::Sender;
 use crate::tickets::{Outgoing, TicketState};
@@ -22,7 +23,8 @@ pub struct Announcement {
     pub body: String,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
-    /// Who it went to, as they were when it was sent, by customer and address.
+    /// Who it went to, as they were when it was sent, by customer and address: on a ticket, of the
+    /// customers within the agent's customer access only, and on a child of its customer only.
     pub recipients: Vec<AnnouncementRecipient>,
 }
 
@@ -177,18 +179,43 @@ pub async fn send(
         message.queue(&mut tx, sender, &key.contact_address).await?;
     }
     tx.commit().await?;
-    let sent = load(db, ticket, Some(id)).await?.pop();
+    // Only an agent with access to all customers sends announcements: every recipient is theirs.
+    let sent = load(db, ticket, Some(id), None, false).await?.pop();
     Ok(sent.expect("the announcement just sent"))
 }
 
-/// The announcements sent from the ticket, oldest first.
-pub async fn of_ticket(db: &PgPool, ticket: Uuid) -> Result<Vec<Announcement>> {
-    load(db, ticket, None).await
+/// The announcements listed on the ticket, oldest first, as an agent with `access` sees them, the
+/// ticket being within it. On a parent, those sent from it, with the recipients of the customers
+/// within the access. On a child, those of its parent that the key requesters of the child's
+/// customer received, with those recipients only, so that the child tells what its customer was
+/// told and nothing of the other customers.
+pub async fn of_ticket(
+    db: &PgPool,
+    ticket: Uuid,
+    access: &CustomerAccess,
+) -> Result<Vec<Announcement>> {
+    let child_of: Option<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT parent_id, customer_id FROM tickets WHERE id = $1 AND parent_id IS NOT NULL",
+    )
+    .bind(ticket)
+    .fetch_optional(db)
+    .await?;
+    match child_of {
+        Some((parent, customer)) => load(db, parent, None, Some(&[customer]), true).await,
+        None => load(db, ticket, None, access.narrowing(), false).await,
+    }
 }
 
 /// The announcements sent from the ticket, oldest first, or only the one with id `only`; each with
-/// its recipients, by customer and address.
-async fn load(db: &PgPool, ticket: Uuid, only: Option<Uuid>) -> Result<Vec<Announcement>> {
+/// its recipients, by customer and address, of the customers `recipients_of` holds, all when
+/// `None`. With `received_only`, only the announcements that went to one of those customers.
+async fn load(
+    db: &PgPool,
+    ticket: Uuid,
+    only: Option<Uuid>,
+    recipients_of: Option<&[Uuid]>,
+    received_only: bool,
+) -> Result<Vec<Announcement>> {
     #[derive(sqlx::FromRow)]
     struct Head {
         id: Uuid,
@@ -207,10 +234,15 @@ async fn load(db: &PgPool, ticket: Uuid, only: Option<Uuid>) -> Result<Vec<Annou
         "SELECT n.id, a.name AS author_name, n.subject, n.body, n.created_at
          FROM announcements n JOIN agents a ON a.id = n.author_id
          WHERE n.ticket_id = $1 AND ($2::uuid IS NULL OR n.id = $2)
+           AND (NOT $4 OR EXISTS (SELECT 1 FROM announcement_recipients r
+                                  WHERE r.announcement_id = n.id
+                                    AND ($3::uuid[] IS NULL OR r.customer_id = ANY($3))))
          ORDER BY n.created_at, n.id",
     )
     .bind(ticket)
     .bind(only)
+    .bind(recipients_of)
+    .bind(received_only)
     .fetch_all(db)
     .await?;
     let recipients: Vec<RecipientOf> = sqlx::query_as(
@@ -221,11 +253,13 @@ async fn load(db: &PgPool, ticket: Uuid, only: Option<Uuid>) -> Result<Vec<Annou
          JOIN customers c ON c.id = r.customer_id
          JOIN messages m ON m.announcement_id = r.announcement_id AND m.to_address = r.address
          WHERE n.ticket_id = $1 AND ($2::uuid IS NULL OR n.id = $2)
+           AND ($4::uuid[] IS NULL OR r.customer_id = ANY($4))
          ORDER BY c.name, r.address",
     )
     .bind(ticket)
     .bind(only)
     .bind(crate::outbound::MAX_ATTEMPTS)
+    .bind(recipients_of)
     .fetch_all(db)
     .await?;
     let mut by_announcement: HashMap<Uuid, Vec<AnnouncementRecipient>> = HashMap::new();
@@ -251,7 +285,6 @@ async fn load(db: &PgPool, ticket: Uuid, only: Option<Uuid>) -> Result<Vec<Annou
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::customer_access::CustomerAccess;
     use crate::parents::attach;
     use crate::testing;
     use crate::tickets::{self, TimelineEntry};

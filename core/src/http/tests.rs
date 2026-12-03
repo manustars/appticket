@@ -26,6 +26,7 @@ mod installation_wide;
 mod live_details;
 mod moves_within_access;
 mod name_lists;
+mod parents_within_access;
 mod proposals_within_access;
 mod references_within_access;
 mod requesters_within_access;

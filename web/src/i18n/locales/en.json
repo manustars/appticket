@@ -151,6 +151,14 @@
     "one": "Sent to {count} key requester",
     "other": "Sent to {count} key requesters"
   },
+  "entry.announcedToCustomer": {
+    "one": "Sent to {count} key requester of this ticket's customer",
+    "other": "Sent to {count} key requesters of this ticket's customer"
+  },
+  "entry.announcedToYours": {
+    "one": "Sent to {count} key requester of your customers",
+    "other": "Sent to {count} key requesters of your customers"
+  },
   "composer.modes": "What you are writing",
   "composer.reply": "Reply to requester",
   "composer.replyKeyRequesters": "Reply to key requesters",
@@ -217,6 +225,7 @@
   "parent.attach": "Attach to parent",
   "parent.attachHint": "A parent ticket is a ticket of the help desk's own organization that tracks one failure affecting several customers.",
   "parent.detach": "Detach",
+  "parent.outsideAccess": "Its customer is outside your customer access.",
   "parent.children": "Child tickets",
   "parent.noChildren": "No child tickets. When a failure affects several customers, attach each customer's ticket to this one from that ticket's page.",
   "parent.resolveChildren": "Resolve children",
