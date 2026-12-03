@@ -1841,6 +1841,7 @@ async fn write_asset(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::customer_access::CustomerAccess;
 
     /// The UI and the import's docs list the columns these files are read with.
     #[test]
@@ -2804,7 +2805,7 @@ mod tests {
     }
 
     async fn id_of(db: &PgPool, name: &str) -> Uuid {
-        crate::customers::list(db, &crate::customer_access::CustomerAccess::All)
+        crate::customers::list(db, &CustomerAccess::All)
             .await
             .unwrap()
             .into_iter()
@@ -3001,7 +3002,7 @@ mod tests {
         assert_eq!(references(&shown), [("Watchtower", "BF-01")]);
         let shown = crate::customers::detail(&db, harbor).await.unwrap();
         assert_eq!(shown.website.as_deref(), Some("https://harbor.test"));
-        let copperleaf = crate::customers::list(&db, &crate::customer_access::CustomerAccess::All)
+        let copperleaf = crate::customers::list(&db, &CustomerAccess::All)
             .await
             .unwrap()
             .into_iter()
@@ -3046,7 +3047,7 @@ mod tests {
         assert_eq!(report.files[0].rows[2].outcome, Outcome::Update);
         let phones: Vec<Option<String>> = {
             let mut phones = Vec::new();
-            for c in crate::customers::list(&db, &crate::customer_access::CustomerAccess::All)
+            for c in crate::customers::list(&db, &CustomerAccess::All)
                 .await
                 .unwrap()
             {
@@ -3191,7 +3192,7 @@ mod tests {
             ["Copperleaf"],
             "no Ninefold without its reference"
         );
-        let copperleaf = crate::customers::list(&db, &crate::customer_access::CustomerAccess::All)
+        let copperleaf = crate::customers::list(&db, &CustomerAccess::All)
             .await
             .unwrap()
             .into_iter()
@@ -4248,13 +4249,12 @@ mod tests {
     }
 
     async fn names(db: &PgPool) -> Vec<String> {
-        let mut names: Vec<String> =
-            crate::customers::list(db, &crate::customer_access::CustomerAccess::All)
-                .await
-                .unwrap()
-                .into_iter()
-                .map(|c| c.name)
-                .collect();
+        let mut names: Vec<String> = crate::customers::list(db, &CustomerAccess::All)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|c| c.name)
+            .collect();
         names.sort();
         names
     }
@@ -4278,7 +4278,7 @@ mod tests {
         assert!(applied.applied);
         assert_eq!(outcomes(&applied), outcomes(&preview));
         assert_eq!(names(&db).await, ["Brightfield", "Harbor Lane"]);
-        let brightfield = crate::customers::list(&db, &crate::customer_access::CustomerAccess::All)
+        let brightfield = crate::customers::list(&db, &CustomerAccess::All)
             .await
             .unwrap()[0]
             .id;
@@ -4298,7 +4298,7 @@ mod tests {
         let file = "\u{feff}name;legal_name\r\nBrightfield;Brightfield Labs, S.r.l.\r\n";
         let report = import(&db, vec![customers(file)], Mode::Apply).await;
         assert_eq!(outcomes(&report), [[(2, Outcome::Create, "Brightfield")]]);
-        let brightfield = crate::customers::list(&db, &crate::customer_access::CustomerAccess::All)
+        let brightfield = crate::customers::list(&db, &CustomerAccess::All)
             .await
             .unwrap()[0]
             .id;
@@ -4504,7 +4504,7 @@ mod tests {
             ]],
             "a row starts on the line after the line ends inside the one before"
         );
-        let harbor = crate::customers::list(&db, &crate::customer_access::CustomerAccess::All)
+        let harbor = crate::customers::list(&db, &CustomerAccess::All)
             .await
             .unwrap()[1]
             .id;
