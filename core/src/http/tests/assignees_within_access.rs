@@ -1,5 +1,8 @@
 //! Assignees within the customer access (ADR 0012): a ticket is assigned only to an agent with
-//! access to its customer, and the choice of assignee offers only them.
+//! access to its customer, and the choice of assignee offers only them. A ticket moved to a
+//! customer its assignee has no access to loses its assignee, and so do an agent's tickets of the
+//! customers taken out of their access, unless they are closed; the filter "assigned to" keeps
+//! every active agent.
 
 use axum::http::StatusCode;
 use serde_json::{Value, json};
@@ -24,7 +27,6 @@ const DISPATCH: [Permission; 3] = [
 struct Desk {
     brightfield: Uuid,
     oakmont: Uuid,
-    ada: Uuid,
     /// Brightfield's ticket, of Ada.
     ada_ticket: i64,
     /// Oakmont's ticket, of Otto.
@@ -46,7 +48,6 @@ async fn desk(db: &PgPool) -> Desk {
     Desk {
         brightfield,
         oakmont,
-        ada,
         ada_ticket: testing::ticket(db, brightfield, Some(ada), "<ada@brightfield.test>").await,
         otto_ticket: testing::ticket(db, oakmont, Some(otto), "<otto@oakmont.test>").await,
         lena: agent_with(db, "lena@northgate.test", &DISPATCH, &only(&[brightfield])).await,
@@ -242,54 +243,51 @@ async fn a_ticket_moved_to_a_customer_its_assignee_has_no_access_to_loses_its_as
     }
 }
 
-/// Ada's tickets, of Brightfield: hers of the desk assigned to Bo, another assigned to Bo and
-/// closed, and one assigned to Omar; returns them in this order.
-async fn ada_s_tickets(db: &PgPool, d: &Desk) -> [i64; 3] {
-    let (status, json) = assign(&d.omar, d.ada_ticket, Some(d.bo)).await;
-    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
-    let closed = assigned_ticket(db, d, d.brightfield, Some(d.ada), d.bo).await;
+/// A new requester of Brightfield at `email` with three tickets: one assigned to Bo, one assigned
+/// to Bo and closed, and one assigned to Omar; returns the requester and the tickets in this order.
+async fn requester_with_tickets(db: &PgPool, d: &Desk, email: &str) -> (Uuid, [i64; 3]) {
+    let requester = testing::requester(db, d.brightfield, email).await;
+    let open = assigned_ticket(db, d, d.brightfield, Some(requester), d.bo).await;
+    let closed = assigned_ticket(db, d, d.brightfield, Some(requester), d.bo).await;
     testing::set_state(db, closed, crate::tickets::TicketState::Closed)
         .await
         .unwrap();
-    let omar_s = assigned_ticket(db, d, d.brightfield, Some(d.ada), d.omar.agent).await;
-    [d.ada_ticket, closed, omar_s]
+    let omar_s = assigned_ticket(db, d, d.brightfield, Some(requester), d.omar.agent).await;
+    (requester, [open, closed, omar_s])
 }
 
-/// Ada's tickets moved with her from one of them lose an assignee who has no access to the new
-/// customer unless they are closed, since a closed ticket never changes; an assignee with access
-/// to all customers stays.
+/// A requester's tickets moved with them, from one of their tickets or from their page, by an
+/// agent limited to both customers or by one with access to all customers, lose an assignee who
+/// has no access to the new customer unless they are closed, since a closed ticket never changes;
+/// an assignee with access to all customers stays.
 #[sqlx::test]
 async fn tickets_moved_with_their_requester_lose_an_assignee_without_access(db: PgPool) {
     let d = desk(&db).await;
-    let [open, closed, omar_s] = ada_s_tickets(&db, &d).await;
-    assert_eq!(
-        move_ticket(&d.ines, open, d.oakmont, "move").await,
-        json!({"moved": 3, "unlinked": 0})
-    );
-    assert_eq!(assignee(&d, open).await, Value::Null);
-    assert_eq!(assignee(&d, closed).await, json!(d.bo));
-    assert_eq!(assignee(&d, omar_s).await, json!(d.omar.agent));
-}
-
-/// Ada moved from her page takes her tickets along, which lose an assignee without access to the
-/// new customer as when she is moved from one of them.
-#[sqlx::test]
-async fn a_requester_s_tickets_moved_from_her_page_lose_an_assignee_without_access(db: PgPool) {
-    let d = desk(&db).await;
-    let [open, closed, omar_s] = ada_s_tickets(&db, &d).await;
-    let (status, json) = d
-        .omar
-        .call(
-            "POST",
-            &format!("/api/requesters/{}/move", d.ada),
-            Some(json!({"customer_id": d.oakmont})),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{json}");
-    assert_eq!(json, json!({"moved": 3, "unlinked": 0}));
-    assert_eq!(assignee(&d, open).await, Value::Null);
-    assert_eq!(assignee(&d, closed).await, json!(d.bo));
-    assert_eq!(assignee(&d, omar_s).await, json!(d.omar.agent));
+    for (from_their_page, mover, email) in [
+        (false, &d.ines, "eva@brightfield.test"),
+        (false, &d.omar, "ugo@brightfield.test"),
+        (true, &d.ines, "ivo@brightfield.test"),
+        (true, &d.omar, "zoe@brightfield.test"),
+    ] {
+        let (requester, [open, closed, omar_s]) = requester_with_tickets(&db, &d, email).await;
+        let moved = if from_their_page {
+            let (status, json) = mover
+                .call(
+                    "POST",
+                    &format!("/api/requesters/{requester}/move"),
+                    Some(json!({"customer_id": d.oakmont})),
+                )
+                .await;
+            assert_eq!(status, StatusCode::OK, "{json}");
+            json
+        } else {
+            move_ticket(mover, open, d.oakmont, "move").await
+        };
+        assert_eq!(moved, json!({"moved": 3, "unlinked": 0}), "{email}");
+        assert_eq!(assignee(&d, open).await, Value::Null, "{email}");
+        assert_eq!(assignee(&d, closed).await, json!(d.bo), "{email}");
+        assert_eq!(assignee(&d, omar_s).await, json!(d.omar.agent), "{email}");
+    }
 }
 
 /// Gives `agent` the customer access `access` as the Administrator `admin`; returns the answer.
