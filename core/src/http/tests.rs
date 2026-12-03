@@ -1246,6 +1246,17 @@ async fn role_with(db: &PgPool, name: &str, permissions: &[crate::roles::Permiss
         .unwrap()
 }
 
+/// Signed in with a role that has `permissions` and the customer access `access`.
+async fn agent_with(
+    db: &PgPool,
+    email: &str,
+    permissions: &[crate::roles::Permission],
+    access: &CustomerAccess,
+) -> Client {
+    let role = role_with(db, &format!("Role of {email}"), permissions).await;
+    Client::with_access(db, email, role, access).await
+}
+
 /// Every request that changes something needs a permission: an agent whose role has none is
 /// refused all of them. A new route without a check fails here.
 #[sqlx::test]

@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{Client, role_with};
+use super::{Client, agent_with};
 use crate::customer_access::CustomerAccess;
 use crate::roles::Permission;
 use crate::supplied_assets::{Supplied, SuppliedDetails, supply};
@@ -28,16 +28,15 @@ struct CatalogFixture {
     to_discard: Uuid,
 }
 
-/// Brightfield and Oakmont, each with its catalog, the computer kind the installation has, and the
-/// add-on watchtower at the fake add-on `addon_url`, whose server of each customer it reports on.
+/// Brightfield and Oakmont, each with its catalog, and the computer kind the installation has.
 struct TwoCatalogs {
     brightfield: CatalogFixture,
     oakmont: CatalogFixture,
     computer_kind: Uuid,
 }
 
-/// An open link proposal of watchtower on `computer`, called `name`: watchtower would supply an
-/// asset with the same name under `reference`.
+/// An open link proposal of watchtower on the asset of `customer` called `name`: watchtower would
+/// supply a computer with the same name under `reference`.
 async fn link_proposal(db: &PgPool, customer: Uuid, name: &str, reference: &str) -> Uuid {
     let details = SuppliedDetails {
         kind: "Computer".to_owned(),
@@ -54,6 +53,9 @@ async fn link_proposal(db: &PgPool, customer: Uuid, name: &str, reference: &str)
     }
 }
 
+/// The customer called `name` with its catalog: the requester at `address`, the site called
+/// `site`, and assets and references named after `prefix`, such as PC-BF-01 and host-BF. The add-on
+/// watchtower is registered already.
 async fn catalog_fixture(
     db: &PgPool,
     name: &str,
@@ -91,6 +93,8 @@ async fn catalog_fixture(
     }
 }
 
+/// Brightfield's and Oakmont's catalogs, with the add-on watchtower at `addon_url`, a fake add-on
+/// that reports on the server of each.
 async fn two_catalogs(db: &PgPool, addon_url: &str) -> TwoCatalogs {
     addon_at(db, "watchtower", addon_url).await;
     TwoCatalogs {
@@ -119,17 +123,6 @@ fn catalog_that_does_not_exist() -> CatalogFixture {
         to_accept: Uuid::new_v4(),
         to_discard: Uuid::new_v4(),
     }
-}
-
-/// Signed in with a role that has `permissions` and the customer access `access`.
-async fn agent_with(
-    db: &PgPool,
-    email: &str,
-    permissions: &[Permission],
-    access: &CustomerAccess,
-) -> Client {
-    let role = role_with(db, &format!("Role of {email}"), permissions).await;
-    Client::with_access(db, email, role, access).await
 }
 
 /// Every request on a customer's assets, their live details and their link proposals, with its
@@ -263,18 +256,18 @@ async fn agents_with_access_to_all_customers_get_the_first_answers_they_got_befo
             },
         ));
     }
-    let refused = ("POST", StatusCode::FORBIDDEN, Value::Null);
+    let refused_post = ("POST", StatusCode::FORBIDDEN, Value::Null);
     assert_eq!(
         answers,
         [
             ("GET", StatusCode::OK, json!([])),
             ("GET", StatusCode::NOT_FOUND, Value::Null),
             ("GET", StatusCode::OK, json!([])),
-            refused.clone(),
+            refused_post.clone(),
             ("PUT", StatusCode::FORBIDDEN, Value::Null),
-            refused.clone(),
-            refused.clone(),
-            refused,
+            refused_post.clone(),
+            refused_post.clone(),
+            refused_post,
         ]
     );
 }
