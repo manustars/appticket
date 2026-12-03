@@ -29,13 +29,13 @@ struct TwoCustomers {
     brightfield: Uuid,
     oakmont: Uuid,
     /// Brightfield's ticket, of Ada at the head office.
-    ada_s: i64,
+    ada_ticket: i64,
     /// Oakmont's ticket, of Otto at the depot.
-    otto_s: i64,
+    otto_ticket: i64,
     otto: Uuid,
     depot: Uuid,
-    limited: Client,
-    everyone_s: Client,
+    limited_agent: Client,
+    all_customers_agent: Client,
 }
 
 async fn two_customers(db: &PgPool) -> TwoCustomers {
@@ -64,17 +64,17 @@ async fn two_customers(db: &PgPool) -> TwoCustomers {
     TwoCustomers {
         brightfield,
         oakmont,
-        ada_s: tickets[0],
-        otto_s: tickets[1],
+        ada_ticket: tickets[0],
+        otto_ticket: tickets[1],
         otto: people[1].0,
         depot: people[1].1,
-        limited: agent_with(
+        limited_agent: agent_with(
             db,
             "lena@northgate.test",
             &CustomerAccess::Only(vec![brightfield]),
         )
         .await,
-        everyone_s: agent_with(db, "omar@northgate.test", &CustomerAccess::All).await,
+        all_customers_agent: agent_with(db, "omar@northgate.test", &CustomerAccess::All).await,
     }
 }
 
@@ -86,43 +86,40 @@ async fn the_ticket_list_its_filters_and_its_search_cover_only_the_customers_wit
     db: PgPool,
 ) {
     let t = two_customers(&db).await;
-    for agent in [&t.limited, &t.everyone_s] {
+    for agent in [&t.limited_agent, &t.all_customers_agent] {
         sqlx::query("UPDATE tickets SET assignee_id = $1")
             .bind(agent.agent)
             .execute(&db)
             .await
             .unwrap();
         // What of Oakmont's the agent finds: its ticket for an agent with access to all customers.
-        let oakmont_s: Vec<i64> = if agent.agent == t.everyone_s.agent {
-            vec![t.otto_s]
+        let found_of_oakmont: Vec<i64> = if agent.agent == t.all_customers_agent.agent {
+            vec![t.otto_ticket]
         } else {
             vec![]
         };
-        let with_brightfield_s = [vec![t.ada_s], oakmont_s.clone()].concat();
-        assert_eq!(
-            numbers(&agent.get("/api/tickets").await),
-            with_brightfield_s
-        );
+        let found = [vec![t.ada_ticket], found_of_oakmont.clone()].concat();
+        assert_eq!(numbers(&agent.get("/api/tickets").await), found);
         for filter in [
             format!("customer={}", t.oakmont),
             format!("requester={}", t.otto),
             format!("site={}", t.depot),
             "q=Oakmont".to_owned(),
             "q=otto%40oakmont".to_owned(),
-            format!("q=%23{}", t.otto_s),
-            format!("q={}", t.otto_s),
-            format!("q=%23{}&customer={}", t.otto_s, t.oakmont),
+            format!("q=%23{}", t.otto_ticket),
+            format!("q={}", t.otto_ticket),
+            format!("q=%23{}&customer={}", t.otto_ticket, t.oakmont),
         ] {
             assert_eq!(
                 numbers(&agent.get(&format!("/api/tickets?{filter}")).await),
-                oakmont_s,
+                found_of_oakmont,
                 "{filter}"
             );
         }
         for filter in ["state=open", "assignee=me", "q=Printer"] {
             assert_eq!(
                 numbers(&agent.get(&format!("/api/tickets?{filter}")).await),
-                with_brightfield_s,
+                found,
                 "{filter}"
             );
         }
@@ -132,7 +129,7 @@ async fn the_ticket_list_its_filters_and_its_search_cover_only_the_customers_wit
                     .get(&format!("/api/tickets?customer={}", t.brightfield))
                     .await
             ),
-            [t.ada_s]
+            [t.ada_ticket]
         );
     }
 }
@@ -166,10 +163,10 @@ async fn the_limit_of_the_list_is_made_of_tickets_within_the_access(db: PgPool) 
         names
     };
 
-    let limited = t.limited.get("/api/tickets?q=disk").await;
+    let limited = t.limited_agent.get("/api/tickets?q=disk").await;
     assert_eq!(limited.as_array().unwrap().len(), 200);
     assert_eq!(customers_listed(limited), ["Brightfield"]);
-    let everyone = t.everyone_s.get("/api/tickets?q=disk").await;
+    let everyone = t.all_customers_agent.get("/api/tickets?q=disk").await;
     assert_eq!(everyone.as_array().unwrap().len(), 200);
     assert_eq!(customers_listed(everyone), ["Oakmont"]);
 }
@@ -179,7 +176,7 @@ const MISSING: i64 = 999_999;
 
 /// The requests on a ticket's view, its draft and its assets' live details, by the ticket's
 /// number, with the body of each.
-fn reads_of(number: i64) -> [(&'static str, String, Option<Value>); 4] {
+fn requests_on(number: i64) -> [(&'static str, String, Option<Value>); 4] {
     [
         ("GET", format!("/api/tickets/{number}"), None),
         ("GET", format!("/api/tickets/{number}/draft"), None),
@@ -202,28 +199,40 @@ fn reads_of(number: i64) -> [(&'static str, String, Option<Value>); 4] {
 #[sqlx::test]
 async fn a_ticket_outside_the_access_is_not_found_as_one_that_does_not_exist(db: PgPool) {
     let t = two_customers(&db).await;
-    for ((method, oakmont_s, body), (_, missing, _)) in
-        reads_of(t.otto_s).into_iter().zip(reads_of(MISSING))
+    for ((method, oakmont_path, body), (_, missing, _)) in requests_on(t.otto_ticket)
+        .into_iter()
+        .zip(requests_on(MISSING))
     {
-        let refused = t.limited.call(method, &oakmont_s, body.clone()).await;
-        assert_eq!(refused.0, StatusCode::NOT_FOUND, "{method} {oakmont_s}");
+        let refused = t
+            .limited_agent
+            .call(method, &oakmont_path, body.clone())
+            .await;
+        assert_eq!(refused.0, StatusCode::NOT_FOUND, "{method} {oakmont_path}");
         assert_eq!(
             refused,
-            t.limited.call(method, &missing, body.clone()).await,
-            "{method} {oakmont_s}"
+            t.limited_agent.call(method, &missing, body.clone()).await,
+            "{method} {oakmont_path}"
         );
-        let (status, json) = t.everyone_s.call(method, &oakmont_s, body).await;
-        assert!(status.is_success(), "{method} {oakmont_s}: {status} {json}");
-    }
-    for (method, brightfield_s, body) in reads_of(t.ada_s) {
-        let (status, json) = t.limited.call(method, &brightfield_s, body).await;
+        let (status, json) = t
+            .all_customers_agent
+            .call(method, &oakmont_path, body)
+            .await;
         assert!(
             status.is_success(),
-            "{method} {brightfield_s}: {status} {json}"
+            "{method} {oakmont_path}: {status} {json}"
+        );
+    }
+    for (method, brightfield_path, body) in requests_on(t.ada_ticket) {
+        let (status, json) = t.limited_agent.call(method, &brightfield_path, body).await;
+        assert!(
+            status.is_success(),
+            "{method} {brightfield_path}: {status} {json}"
         );
     }
     assert_eq!(
-        t.limited.get(&format!("/api/tickets/{}", t.ada_s)).await["customer"]["name"],
+        t.limited_agent
+            .get(&format!("/api/tickets/{}", t.ada_ticket))
+            .await["customer"]["name"],
         "Brightfield"
     );
 }
@@ -234,7 +243,7 @@ async fn a_ticket_outside_the_access_is_not_found_as_one_that_does_not_exist(db:
 async fn a_draft_on_a_ticket_outside_the_access_is_neither_saved_nor_read(db: PgPool) {
     let t = two_customers(&db).await;
     let admin = Client::new(&db).await;
-    let lena = t.limited.agent;
+    let lena = t.limited_agent.agent;
     let give = async |customers: &[Uuid]| {
         let (status, body) = admin
             .call(
@@ -245,9 +254,9 @@ async fn a_draft_on_a_ticket_outside_the_access_is_neither_saved_nor_read(db: Pg
             .await;
         assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
     };
-    let draft = format!("/api/tickets/{}/draft", t.otto_s);
+    let draft = format!("/api/tickets/{}/draft", t.otto_ticket);
     let save = async |body: &str| {
-        t.limited
+        t.limited_agent
             .call("PUT", &draft, Some(json!({"mode": "reply", "body": body})))
             .await
             .0
@@ -256,7 +265,7 @@ async fn a_draft_on_a_ticket_outside_the_access_is_neither_saved_nor_read(db: Pg
     assert_eq!(save("Dear Otto,").await, StatusCode::NOT_FOUND);
     give(&[t.brightfield, t.oakmont]).await;
     assert_eq!(
-        t.limited.get(&draft).await,
+        t.limited_agent.get(&draft).await,
         Value::Null,
         "nothing was saved"
     );
@@ -264,14 +273,17 @@ async fn a_draft_on_a_ticket_outside_the_access_is_neither_saved_nor_read(db: Pg
 
     give(&[t.brightfield]).await;
     assert_eq!(
-        t.limited.call("GET", &draft, None).await.0,
+        t.limited_agent.call("GET", &draft, None).await.0,
         StatusCode::NOT_FOUND
     );
     assert_eq!(save("Overwritten").await, StatusCode::NOT_FOUND);
     assert_eq!(save("").await, StatusCode::NOT_FOUND, "nor removed");
 
     give(&[t.brightfield, t.oakmont]).await;
-    assert_eq!(t.limited.get(&draft).await["body"], "Dear Otto, the depot");
+    assert_eq!(
+        t.limited_agent.get(&draft).await["body"],
+        "Dear Otto, the depot"
+    );
 }
 
 /// The add-ons are not asked about the assets of a ticket outside the access: the live details of
@@ -284,8 +296,8 @@ async fn the_live_details_of_a_ticket_outside_the_access_are_not_asked_for(db: P
     addon_at(&db, "watchtower", &url).await;
     let t = two_customers(&db).await;
     for (customer, name, reference, ticket) in [
-        (t.brightfield, "SRV-01", "host-1042", t.ada_s),
-        (t.oakmont, "SRV-02", "host-2042", t.otto_s),
+        (t.brightfield, "SRV-01", "host-1042", t.ada_ticket),
+        (t.oakmont, "SRV-02", "host-2042", t.otto_ticket),
     ] {
         let asset = supplied_asset(&db, customer, name, "watchtower", reference).await;
         crate::catalog::link_asset(&db, ticket, asset, true)
@@ -302,16 +314,28 @@ async fn the_live_details_of_a_ticket_outside_the_access_are_not_asked_for(db: P
     };
     let live_details = |number: i64| format!("/api/tickets/{number}/assets/live-details");
 
-    let (status, _) = t.limited.call("GET", &live_details(t.otto_s), None).await;
+    let (status, _) = t
+        .limited_agent
+        .call("GET", &live_details(t.otto_ticket), None)
+        .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert!(asked_for().is_empty());
 
-    let brightfield_s = t.limited.get(&live_details(t.ada_s)).await;
-    assert!(!brightfield_s[0]["details"].is_null(), "{brightfield_s}");
+    let brightfield_details = t.limited_agent.get(&live_details(t.ada_ticket)).await;
+    assert!(
+        !brightfield_details[0]["details"].is_null(),
+        "{brightfield_details}"
+    );
     assert_eq!(asked_for(), ["host-1042"]);
 
-    let oakmont_s = t.everyone_s.get(&live_details(t.otto_s)).await;
-    assert!(!oakmont_s[0]["details"].is_null(), "{oakmont_s}");
+    let oakmont_details = t
+        .all_customers_agent
+        .get(&live_details(t.otto_ticket))
+        .await;
+    assert!(
+        !oakmont_details[0]["details"].is_null(),
+        "{oakmont_details}"
+    );
     assert_eq!(asked_for(), ["host-2042"]);
 }
 
@@ -321,22 +345,25 @@ async fn the_live_details_of_a_ticket_outside_the_access_are_not_asked_for(db: P
 #[sqlx::test]
 async fn an_agent_with_access_to_no_customer_gets_an_empty_list(db: PgPool) {
     let t = two_customers(&db).await;
-    let nobody_s = agent_with(&db, "noor@northgate.test", &CustomerAccess::Only(vec![])).await;
+    let no_customers_agent =
+        agent_with(&db, "noor@northgate.test", &CustomerAccess::Only(vec![])).await;
     for filter in [
         String::new(),
         "?state=open".to_owned(),
         format!("?customer={}", t.brightfield),
         "?q=Printer".to_owned(),
-        format!("?q={}", t.ada_s),
+        format!("?q={}", t.ada_ticket),
     ] {
         assert_eq!(
-            nobody_s.get(&format!("/api/tickets{filter}")).await,
+            no_customers_agent
+                .get(&format!("/api/tickets{filter}"))
+                .await,
             json!([]),
             "{filter}"
         );
     }
-    let (status, _) = nobody_s
-        .call("GET", &format!("/api/tickets/{}", t.ada_s), None)
+    let (status, _) = no_customers_agent
+        .call("GET", &format!("/api/tickets/{}", t.ada_ticket), None)
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
