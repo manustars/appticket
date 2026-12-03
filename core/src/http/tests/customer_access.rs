@@ -54,7 +54,7 @@ async fn an_agent_is_given_a_list_of_customers_and_the_list_of_agents_shows_it(d
         json!({"kind": "list", "customer_ids": [oakmont, brightfield]}),
     )
     .await;
-    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(
         listed_access(&admin, bo).await,
         json!({"kind": "list", "customers": [
@@ -69,14 +69,14 @@ async fn an_agent_is_given_a_list_of_customers_and_the_list_of_agents_shows_it(d
         json!({"kind": "list", "customer_ids": [brightfield]}),
     )
     .await;
-    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(
         listed_access(&admin, bo).await["customers"],
         json!([{"id": brightfield, "name": "Brightfield", "is_help_desk": false}])
     );
 
     let (status, body) = set_access(&admin, bo, json!({"kind": "all"})).await;
-    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(listed_access(&admin, bo).await, json!({"kind": "all"}));
 }
 
@@ -110,7 +110,7 @@ async fn a_change_applies_from_the_next_request_without_signing_in_again(db: PgP
     );
 
     let (status, body) = set_access(&admin, lena.agent, json!({"kind": "all"})).await;
-    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(
         lena.get("/api/session").await["customer_access"],
         json!({"kind": "all"})
@@ -123,7 +123,7 @@ async fn a_change_applies_from_the_next_request_without_signing_in_again(db: PgP
         json!({"kind": "list", "customer_ids": [brightfield]}),
     )
     .await;
-    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(status, StatusCode::OK, "{body}");
     let (status, _) = lena.call("GET", "/api/admin/agents", None).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 }
@@ -170,13 +170,13 @@ async fn the_administrator_always_has_access_to_all_customers(db: PgPool) {
     );
     assert_eq!(listed_access(&admin, ada).await, json!({"kind": "all"}));
     let (status, body) = set_access(&admin, ada, json!({"kind": "all"})).await;
-    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(status, StatusCode::OK, "{body}");
 
     // Given the Administrator role, a limited agent gets access to all customers.
     let limited = json!({"kind": "list", "customer_ids": [brightfield]});
     let bo = agent_named(&db, "bo@northgate.test", "Bo").await;
     let (status, body) = set_access(&admin, bo, limited.clone()).await;
-    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(status, StatusCode::OK, "{body}");
     let (status, body) = admin
         .call(
             "PUT",
@@ -189,7 +189,7 @@ async fn the_administrator_always_has_access_to_all_customers(db: PgPool) {
 
     let cy = agent_named(&db, "cy@northgate.test", "Cy").await;
     let (status, body) = set_access(&admin, cy, limited).await;
-    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(status, StatusCode::OK, "{body}");
     crate::cli::agent(
         &db,
         crate::cli::AgentCommand::SetRole {
@@ -234,7 +234,7 @@ async fn the_rules_for_acting_on_an_agent_apply_to_their_customer_access(db: PgP
         "You cannot change your own customer access: another agent who manages agents can."
     );
     let (status, body) = set_access(&admin, max.agent, limited).await;
-    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(status, StatusCode::OK, "{body}");
     let (status, body) = set_access(&admin, Uuid::new_v4(), json!({"kind": "all"})).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
 }
@@ -268,12 +268,12 @@ async fn the_list_holds_existing_customers(db: PgPool) {
         json!({"kind": "list", "customer_ids": [oakmont, brightfield, oakmont]}),
     )
     .await;
-    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(status, StatusCode::OK, "{body}");
     let customers = &listed_access(&admin, bo).await["customers"];
     assert_eq!(customers.as_array().unwrap().len(), 2, "{customers}");
 
     let (status, body) = set_access(&admin, bo, json!({"kind": "list", "customer_ids": []})).await;
-    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(
         listed_access(&admin, bo).await,
         json!({"kind": "list", "customers": []})
@@ -447,7 +447,7 @@ async fn a_limited_agent_is_refused_on_every_endpoint_of_agents_and_roles(db: Pg
         json!({"kind": "list", "customer_ids": [brightfield]}),
     )
     .await;
-    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(status, StatusCode::OK, "{body}");
 }
 
 /// The database keeps the Administrator with access to all customers, and a list only for an
@@ -626,7 +626,7 @@ async fn with_the_default_none_a_new_agent_sees_no_customer_until_given_some(db:
         json!({"kind": "list", "customer_ids": [brightfield]}),
     )
     .await;
-    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(
         nina.get("/api/customers").await,
         json!([{"id": brightfield, "name": "Brightfield", "is_help_desk": false}])

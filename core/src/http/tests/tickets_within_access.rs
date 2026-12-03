@@ -252,7 +252,7 @@ async fn a_draft_on_a_ticket_outside_the_access_is_neither_saved_nor_read(db: Pg
                 Some(json!({"kind": "list", "customer_ids": customers})),
             )
             .await;
-        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+        assert_eq!(status, StatusCode::OK, "{body}");
     };
     let draft = format!("/api/tickets/{}/draft", t.otto_ticket);
     let save = async |body: &str| {

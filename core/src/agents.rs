@@ -349,14 +349,16 @@ pub async fn set_role(db: &PgPool, by: &Grant, agent: Uuid, role: Uuid) -> Resul
 
 /// Gives another agent access to all customers or to a list of them, which applies from their next
 /// request. The Administrator always has access to all customers, so a list is refused for them.
-/// The caller checks that `by` has access to all customers.
+/// The tickets assigned to the agent that are not closed lose their assignee unless their customer
+/// is on the list, as when the agent is deactivated; returns how many did. The caller checks that
+/// `by` has access to all customers.
 pub async fn set_customer_access(
     db: &PgPool,
     by: &Grant,
     actor: Uuid,
     agent: Uuid,
     access: &CustomerAccessChange,
-) -> Result<()> {
+) -> Result<u64> {
     by.require(Permission::ManageAgents)?;
     if actor == agent {
         return rule(
@@ -371,13 +373,14 @@ pub async fn set_customer_access(
         "change the customer access of this agent",
     )
     .await?;
-    match access {
+    let unassigned = match access {
         CustomerAccessChange::All => {
             // The database clears the list (migration 0040).
             sqlx::query("UPDATE agents SET all_customers = true WHERE id = $1")
                 .bind(agent)
                 .execute(&mut *tx)
                 .await?;
+            0
         }
         CustomerAccessChange::List { customer_ids } => {
             if role.administrator {
@@ -413,10 +416,25 @@ pub async fn set_customer_access(
             .bind(&wanted)
             .execute(&mut *tx)
             .await?;
+            unassign(&mut tx, agent, &wanted).await?
         }
-    }
+    };
     tx.commit().await?;
-    Ok(())
+    Ok(unassigned)
+}
+
+/// Takes the agent off the tickets assigned to them that are not closed, but those of the
+/// customers in `keep`: every one of them when `keep` is empty. Returns how many.
+async fn unassign(tx: &mut Transaction<'_, Postgres>, agent: Uuid, keep: &[Uuid]) -> Result<u64> {
+    Ok(sqlx::query(
+        "UPDATE tickets SET assignee_id = NULL, updated_at = now()
+         WHERE assignee_id = $1 AND state <> 'closed' AND NOT customer_id = ANY($2)",
+    )
+    .bind(agent)
+    .bind(keep)
+    .execute(&mut **tx)
+    .await?
+    .rows_affected())
 }
 
 /// Sets another agent's password, the given one or a generated one (returned), and ends all of
@@ -501,14 +519,7 @@ pub async fn deactivate(db: &PgPool, by: &Grant, agent: Uuid) -> Result<u64> {
         .bind(agent)
         .execute(&mut *tx)
         .await?;
-    let unassigned = sqlx::query(
-        "UPDATE tickets SET assignee_id = NULL, updated_at = now()
-         WHERE assignee_id = $1 AND state <> 'closed'",
-    )
-    .bind(agent)
-    .execute(&mut *tx)
-    .await?
-    .rows_affected();
+    let unassigned = unassign(&mut tx, agent, &[]).await?;
     an_administrator_remains(&mut tx).await?;
     tx.commit().await?;
     Ok(unassigned)
