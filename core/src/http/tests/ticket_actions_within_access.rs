@@ -211,7 +211,8 @@ async fn every_action_on_a_ticket_outside_the_access_is_not_found_as_on_one_that
 }
 
 /// An agent with access to all customers takes every action on Oakmont's ticket, and from the help
-/// desk's parent ticket, as before.
+/// desk's parent ticket, as before, but giving Oakmont's ticket to Lena, who has no access to
+/// Oakmont: a ticket is assigned only to an agent with access to its customer.
 #[sqlx::test]
 async fn an_agent_with_access_to_all_customers_acts_on_the_tickets_of_every_customer(db: PgPool) {
     let d = desk(&db).await;
@@ -231,9 +232,15 @@ async fn an_agent_with_access_to_all_customers_acts_on_the_tickets_of_every_cust
     let from_the_parent = actions_on(d.outage_parent, &d)
         .into_iter()
         .filter(|(_, path, _)| from_a_parent(path));
+    let to_lena = Some(json!({"agent_id": d.limited_agent.agent}));
     for (method, path, body) in on_oakmont.chain(from_the_parent) {
+        let to_lena = path.ends_with("/assignee") && body == to_lena;
         let (status, json) = d.all_customers_agent.call(method, &path, body).await;
-        assert!(status.is_success(), "{method} {path}: {status} {json}");
+        if to_lena {
+            assert_eq!(status, StatusCode::CONFLICT, "{method} {path}: {json}");
+        } else {
+            assert!(status.is_success(), "{method} {path}: {status} {json}");
+        }
     }
 }
 
