@@ -3,6 +3,7 @@
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::customer_access::CustomerAccess;
 use crate::error::{Error, Result};
 use crate::outbound::Sender;
 
@@ -127,15 +128,9 @@ pub fn asset_details(
 /// A requester with one address.
 pub async fn requester(db: &PgPool, customer: Uuid, email: &str) -> Uuid {
     let mut tx = db.begin().await.unwrap();
-    let id = crate::requesters::create(
-        &mut tx,
-        customer,
-        email,
-        None,
-        &crate::customer_access::CustomerAccess::All,
-    )
-    .await
-    .unwrap();
+    let id = crate::requesters::create(&mut tx, customer, email, None, &CustomerAccess::All)
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
     id
 }
