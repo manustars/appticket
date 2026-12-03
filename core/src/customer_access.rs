@@ -130,7 +130,8 @@ pub enum DefaultCustomerAccess {
     /// Every customer, those added later included.
     All,
     /// No customer, until they are given some.
-    None,
+    #[serde(rename = "none")]
+    NoCustomer,
 }
 
 #[cfg(test)]

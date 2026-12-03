@@ -257,12 +257,12 @@ How the provider's sign-in finds the agent:
   `email_verified: true` in the ID token links no existing agent: check that yours does.
 - The first time, when no agent has the address and the person is in the authorized group: they
   become an agent with the default role (never the Administrator role, not even on an
-  installation without agents) and the default customer access, linked to the identity and without a local password, with the
-  name and e-mail the provider sends (the e-mail, verified or not, names them when there is no
-  name). Without an e-mail there is nobody to link and nothing to make an agent with. Add the
-  first agent with `hd agent add` before anyone signs in: once an agent exists, `hd agent add`
-  gives the default role too, and `hd agent set-role <e-mail> Administrator` hands out the
-  Administrator role.
+  installation without agents) and the default customer access, linked to the identity and
+  without a local password, with the name and e-mail the provider sends (the e-mail, verified or
+  not, names them when there is no name). Without an e-mail there is nobody to link and nothing
+  to make an agent with. Add the first agent with `hd agent add` before anyone signs in: once an
+  agent exists, `hd agent add` gives the default role too, and
+  `hd agent set-role <e-mail> Administrator` hands out the Administrator role.
 - From then on, by the provider's stable identifier (`sub`), even after the address changed
   there. The agent's name and e-mail follow the provider at every sign-in, the e-mail whether or
   not the provider says it is verified (that matters only the first time). When the provider
