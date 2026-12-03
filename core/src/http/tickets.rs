@@ -582,7 +582,7 @@ async fn set_priority(
 }
 
 /// Accepts a proposal: it is applied as if the agent did it. A draft reply comes back to be put
-/// in the composer; nothing is sent.
+/// in the composer; nothing is sent. A proposal not shown to the agent is not found.
 #[utoipa::path(post, path = "/api/proposals/{id}/accept", tag = "proposals",
     params(("id" = Uuid, Path, description = "The proposal")),
     responses((status = OK, body = crate::proposals::Accepted), (status = NOT_FOUND, body = Problem),
@@ -592,6 +592,7 @@ async fn accept_proposal(
     agent: SignedIn,
     Path(id): Path<Uuid>,
 ) -> Result<Json<crate::proposals::Accepted>, ApiError> {
+    crate::proposals::require_within(&state.db, id, &agent.customer_access).await?;
     agent
         .grant
         .require(crate::proposals::needs(&state.db, id, true).await?)?;
@@ -600,7 +601,7 @@ async fn accept_proposal(
     ))
 }
 
-/// Discards a proposal.
+/// Discards a proposal. A proposal not shown to the agent is not found.
 #[utoipa::path(post, path = "/api/proposals/{id}/discard", tag = "proposals",
     params(("id" = Uuid, Path, description = "The proposal")),
     responses((status = NO_CONTENT), (status = NOT_FOUND, body = Problem),
@@ -610,6 +611,7 @@ async fn discard_proposal(
     agent: SignedIn,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, ApiError> {
+    crate::proposals::require_within(&state.db, id, &agent.customer_access).await?;
     agent
         .grant
         .require(crate::proposals::needs(&state.db, id, false).await?)?;

@@ -4079,7 +4079,7 @@
         "tags": [
           "proposals"
         ],
-        "summary": "Accepts a proposal: it is applied as if the agent did it. A draft reply comes back to be put\nin the composer; nothing is sent.",
+        "summary": "Accepts a proposal: it is applied as if the agent did it. A draft reply comes back to be put\nin the composer; nothing is sent. A proposal not shown to the agent is not found.",
         "operationId": "accept_proposal",
         "parameters": [
           {
@@ -4138,7 +4138,7 @@
         "tags": [
           "proposals"
         ],
-        "summary": "Discards a proposal.",
+        "summary": "Discards a proposal. A proposal not shown to the agent is not found.",
         "operationId": "discard_proposal",
         "parameters": [
           {
@@ -9027,7 +9027,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ProposalView",
-                "description": "The open triage proposal of an add-on, if any."
+                "description": "The open triage proposal of an add-on, if any. An agent limited to some customers gets it\nonly when it opens a ticket for one of them, attaches the message to a ticket of one of\nthem, or discards the message."
               },
               {
                 "type": "null"

@@ -320,33 +320,114 @@ async fn views(db: &PgPool, rows: Vec<Row>) -> Result<Vec<ProposalView>> {
     Ok(out)
 }
 
-/// The open proposals on a ticket.
+/// The SQL condition that the proposal `p` on the ticket `t` still fits the ticket's customer: an
+/// assets proposal names only assets of it. One made before the ticket moved to another customer
+/// names assets of the customer it came from, which a limited agent who sees the ticket now may
+/// not see, and it could not be accepted anyway. Expands to a literal, to put into `concat!`.
+macro_rules! fits_its_ticket {
+    () => {
+        "(p.kind <> 'assets'
+          OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(p.content->'asset_ids')
+                                       AS proposed(asset_id)
+                         LEFT JOIN assets proposed_asset
+                                ON proposed_asset.id = proposed.asset_id::uuid
+                         WHERE proposed_asset.customer_id IS DISTINCT FROM t.customer_id))"
+    };
+}
+
+/// The SQL condition that the triage proposal `p` names nothing outside the customer access bound
+/// as `$2`, as [`CustomerAccess::narrowing`] gives it: it opens a ticket for one of the customers,
+/// attaches the message to a ticket of one of them, or discards the message, which names none.
+/// For a proposal on a message shown to the agent, so that a proposal does not reveal another
+/// customer (ADR 0012); an action not known here is shown to nobody limited. Expands to a
+/// literal, to put into `concat!`.
+macro_rules! triage_within {
+    () => {
+        "($2::uuid[] IS NULL
+          OR CASE p.content->>'action'
+                 WHEN 'open_ticket' THEN (p.content->>'customer_id')::uuid = ANY($2)
+                 WHEN 'attach' THEN EXISTS (
+                     SELECT 1 FROM tickets proposed_ticket
+                     WHERE proposed_ticket.number = (p.content->>'ticket_number')::bigint
+                       AND proposed_ticket.customer_id = ANY($2))
+                 ELSE p.content->>'action' = 'discard'
+             END)"
+    };
+}
+
+/// Fails as the proposal not found unless it exists and is shown to an agent with `access`: one
+/// on a ticket when the ticket's customer is within the access and the proposal still fits it,
+/// one on an inbox message when the message is shown to them and the proposal names nothing
+/// outside the access. Checked before anything is done on the proposal for them. Nothing is read
+/// for access to all customers, so that what is done answers as before, a refusal of the role
+/// first.
+pub async fn require_within(db: &PgPool, id: Uuid, access: &CustomerAccess) -> Result<()> {
+    if access.is_all() {
+        return Ok(());
+    }
+    let shown: Option<bool> = sqlx::query_scalar(concat!(
+        "SELECT coalesce(CASE WHEN p.ticket_id IS NOT NULL
+                              THEN t.customer_id = ANY($2) AND ",
+        fits_its_ticket!(),
+        "                     ELSE ",
+        crate::triage::attributed_customer!(),
+        " = ANY($2) AND ",
+        triage_within!(),
+        "                END, false)
+         FROM proposals p
+         LEFT JOIN tickets t ON t.id = p.ticket_id
+         LEFT JOIN messages m ON m.id = p.message_id
+         WHERE p.id = $1"
+    ))
+    .bind(id)
+    .bind(access.narrowing())
+    .fetch_optional(db)
+    .await?;
+    if shown == Some(true) {
+        Ok(())
+    } else {
+        Err(Error::NotFound("proposal"))
+    }
+}
+
+/// The open proposals on a ticket that still fit its customer.
 pub async fn open_on_ticket(db: &PgPool, ticket: Uuid) -> Result<Vec<ProposalView>> {
-    let rows = sqlx::query_as(
+    let rows = sqlx::query_as(concat!(
         "SELECT p.id, a.name AS addon, p.content, p.rationale, p.created_at
          FROM proposals p JOIN addons a ON a.id = p.addon_id
-         WHERE p.ticket_id = $1 AND p.state = 'open' ORDER BY p.kind",
-    )
+         JOIN tickets t ON t.id = p.ticket_id
+         WHERE p.ticket_id = $1 AND p.state = 'open' AND ",
+        fits_its_ticket!(),
+        " ORDER BY p.kind"
+    ))
     .bind(ticket)
     .fetch_all(db)
     .await?;
     views(db, rows).await
 }
 
-/// The open triage proposal on each of `messages`, by message.
-pub async fn open_on_messages(db: &PgPool, messages: &[Uuid]) -> Result<Vec<(Uuid, ProposalView)>> {
+/// The open triage proposal on each of `messages`, by message, for an agent with `access` to whom
+/// the messages are shown: a proposal that names something outside the access is left out, the
+/// message being shown without it.
+pub async fn open_on_messages(
+    db: &PgPool,
+    messages: &[Uuid],
+    access: &CustomerAccess,
+) -> Result<Vec<(Uuid, ProposalView)>> {
     #[derive(sqlx::FromRow)]
     struct WithMessage {
         message_id: Uuid,
         #[sqlx(flatten)]
         row: Row,
     }
-    let rows: Vec<WithMessage> = sqlx::query_as(
+    let rows: Vec<WithMessage> = sqlx::query_as(concat!(
         "SELECT p.message_id, p.id, a.name AS addon, p.content, p.rationale, p.created_at
          FROM proposals p JOIN addons a ON a.id = p.addon_id
-         WHERE p.message_id = ANY($1) AND p.state = 'open'",
-    )
+         WHERE p.message_id = ANY($1) AND p.state = 'open' AND ",
+        triage_within!()
+    ))
     .bind(messages)
+    .bind(access.narrowing())
     .fetch_all(db)
     .await?;
     let ids: Vec<Uuid> = rows.iter().map(|r| r.message_id).collect();
@@ -561,7 +642,9 @@ mod tests {
             "superseded"
         );
 
-        let views = open_on_messages(&db, &[m]).await.unwrap();
+        let views = open_on_messages(&db, &[m], &CustomerAccess::All)
+            .await
+            .unwrap();
         assert_eq!(views.len(), 1);
         assert_eq!(views[0].1.customer_name.as_deref(), Some("Brightfield"));
 
@@ -577,7 +660,12 @@ mod tests {
                 .id,
             brightfield
         );
-        assert!(open_on_messages(&db, &[m]).await.unwrap().is_empty());
+        assert!(
+            open_on_messages(&db, &[m], &CustomerAccess::All)
+                .await
+                .unwrap()
+                .is_empty()
+        );
         // The message left the inbox: a new triage proposal no longer applies.
         assert!(matches!(
             submit(&db, "assistant", Target::Message(m), &discard, &en("")).await,
