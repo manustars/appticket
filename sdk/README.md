@@ -222,9 +222,10 @@ written on it; `last_picked` is then the address an agent picked for the last re
 `reply_to` when there is one, else `last_picked`, else the first address.
 
 An asset, in a customer's asset list, has its `kind` (a name from the help desk's list of asset
-kinds) and `name`, its `serial_number` and its own `site` (`{"id", "name"}`, one of its customer's
-sites) when it has them, `source_addon`, the add-on it came from, if any, and `linked_addons`, the
-names of the other add-ons linked to it (see [Linked add-ons](#linked-add-ons)), with
+kinds) and `name`, its `serial_number`, its `hardware_uuid` and its own `site` (`{"id", "name"}`,
+one of its customer's sites) when it has them, `source_addon`, the add-on it came from, if any,
+and `linked_addons`, the names of the other add-ons linked to it (see
+[Linked add-ons](#linked-add-ons)), with
 `reference`, the add-on's own reference for it, when the add-on reading it is its source or linked
 to it; another add-on's reference is not given. Add-ons are not told its holder, the requester it
 has been given to, nor the site it is at through them.
@@ -253,7 +254,8 @@ else.
 
 ```json
 { "reference": "host-1042", "customer_id": "…", "kind": "Laptop", "name": "PC-0042",
-  "serial_number": "SN-0042", "site": "Head office" }
+  "serial_number": "SN-0042", "hardware_uuid": "{7D3A9C1E-5B2F-4E8A-9C61-0F2B8D4E6A13}",
+  "site": "Head office" }
 ```
 
 - `reference` is the add-on's own identifier for the asset, such as a host's id in its system,
@@ -266,8 +268,16 @@ else.
   customer's active sites, both compared ignoring case; the add-on maps its own kinds and places
   to them in its configuration. An unknown kind, or a site that is not one of the customer's
   active sites, is refused (409) with a sentence saying which.
-- Each call sends the whole asset: a `serial_number` or `site` left out is cleared. The answer is
-  the asset as add-ons read it, with its `id` and `reference`.
+- `hardware_uuid` is the system UUID the computer's firmware reports (SMBIOS), which identifies
+  the machine across systems. The core keeps it in the 8-4-4-4-12 form, lower case
+  (`7d3a9c1e-5b2f-4e8a-9c61-0f2b8d4e6a13` above), whatever the case, surrounding white space or
+  pair of braces it comes with. A value that is not a UUID in that form, 32 digits without hyphens
+  or a `urn:uuid:` prefix included, and the placeholders some firmware reports
+  (`00000000-0000-0000-0000-000000000000`, `ffffffff-ffff-ffff-ffff-ffffffffffff`,
+  `03000200-0400-0500-0006-000700080009`) are stored as none, and the asset is supplied all the
+  same: send what your system reports, without filtering it.
+- Each call sends the whole asset: a `serial_number`, `hardware_uuid` or `site` left out is
+  cleared. The answer is the asset as add-ons read it, with its `id` and `reference`.
 - `PUT /api/addon/assets/{id}` updates an asset by its id, with the same fields but `reference`
   and `customer_id`; `POST /api/addon/assets/{id}/retire` retires it when it leaves the add-on's
   system (204, also when it is already retired). A retired asset stays on its tickets and loses
@@ -278,7 +288,7 @@ else.
   supplied by another add-on, or one of an offboarded customer, is refused (409) by both calls.
 
 Agents see which add-on an asset comes from; they still give it a holder, but do not change its
-kind, name, serial number or site, nor retire it.
+kind, name, serial number, hardware UUID or site, nor retire it.
 
 An add-on brings the catalog in line with its system in rounds, as often as it chooses. In one
 round it reads its whole system, then the assets it is the source of or linked to from each
@@ -357,7 +367,11 @@ linked add-on changes nothing of the asset: it only supplies live details and li
   answers 200 with the asset, changing nothing, when it sends what the asset has: its kind, name,
   serial number and site, names and serial numbers compared ignoring case as when they matched,
   so that sending again what produced the proposal is safe. Any other change is refused (409), and
-  so is one sent with `PUT /api/addon/assets/{id}`. It never brings back a retired asset: only its
+  so is one sent with `PUT /api/addon/assets/{id}`. A `hardware_uuid` is compared once normalised,
+  and only when both the asset and the add-on have one: a hardware UUID other than the asset's is
+  refused, while one left out (or stored as none, such as a placeholder), or sent for an asset
+  that has none, is not compared and changes nothing, so that an add-on that never sends one, or
+  whose system cannot read it, keeps working. It never brings back a retired asset: only its
   source does. Once the asset is retired, `POST` answers it as it is, retired (`retired_at` set),
   whatever the add-on sends, so that the add-on, which no longer finds it in the customer's asset
   list, learns it is retired and unlinks itself. An add-on whose own name for the asset differs (when the serial number matched)

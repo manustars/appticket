@@ -22,6 +22,12 @@ pub struct SuppliedDetails {
     /// Empty or left out for none.
     #[serde(default)]
     pub serial_number: Option<String>,
+    /// The system UUID the computer's firmware reports (SMBIOS), in any case, with or without
+    /// surrounding braces: kept in the 8-4-4-4-12 form, lower case. A value that is not such a
+    /// UUID, or one of the placeholders some firmware reports (all zeros, all F,
+    /// `03000200-0400-0500-0006-000700080009`), is stored as none; left out for none.
+    #[serde(default)]
+    pub hardware_uuid: Option<String>,
     /// The name of one of its customer's active sites, compared ignoring case; empty or left out
     /// for none.
     #[serde(default)]
@@ -34,8 +40,8 @@ pub enum Supplied {
     /// It created the asset, or updated the one the add-on supplied before with that reference, or
     /// reached unchanged the one the add-on is linked to by it.
     Asset {
-        /// The asset as stored.
-        asset: Asset,
+        /// The asset as stored, boxed as it is far larger than a proposal.
+        asset: Box<Asset>,
         /// Whether supplying it created it.
         created: bool,
     },
@@ -89,7 +95,7 @@ pub async fn supply(
         }
         tx.commit().await?;
         return Ok(Supplied::Asset {
-            asset: crate::catalog::asset(db, id).await?,
+            asset: Box::new(crate::catalog::asset(db, id).await?),
             created: false,
         });
     }
@@ -115,15 +121,16 @@ pub async fn supply(
             }
             let id = Uuid::new_v4();
             sqlx::query(
-                "INSERT INTO assets (id, customer_id, kind_id, name, serial_number, site_id,
-                                     source_addon, source_ref)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+                "INSERT INTO assets (id, customer_id, kind_id, name, serial_number, hardware_uuid,
+                                     site_id, source_addon, source_ref)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
             )
             .bind(id)
             .bind(customer)
             .bind(checked.kind)
             .bind(&checked.name)
             .bind(&checked.serial_number)
+            .bind(checked.hardware_uuid)
             .bind(checked.site)
             .bind(addon)
             .bind(&reference)
@@ -148,7 +155,7 @@ pub async fn supply(
     };
     tx.commit().await?;
     Ok(Supplied::Asset {
-        asset: crate::catalog::asset(db, id).await?,
+        asset: Box::new(crate::catalog::asset(db, id).await?),
         created,
     })
 }
@@ -259,9 +266,18 @@ fn unchanged_by_linked(asset: &StoredAsset, addon: &str, checked: &Checked) -> R
         (Some(a), Some(b)) => same(a, b),
         (a, b) => a == b,
     };
+    // Hardware UUIDs differ only when both exist: an add-on that sends none, as one written
+    // before there were any does, changes nothing, and neither does one sending a UUID for an
+    // asset that has none, which may never get one (agents give an asset none, and its source may
+    // read none).
+    let same_hardware_uuid = match (asset.hardware_uuid, checked.hardware_uuid) {
+        (Some(a), Some(b)) => a == b,
+        _ => true,
+    };
     if asset.kind_id == checked.kind
         && same(&asset.name, &checked.name)
         && same_serial
+        && same_hardware_uuid
         && asset.site_id == checked.site
     {
         return Ok(());
@@ -307,6 +323,7 @@ struct Checked {
     kind: Uuid,
     name: String,
     serial_number: Option<String>,
+    hardware_uuid: Option<Uuid>,
     site: Option<Uuid>,
 }
 
@@ -340,8 +357,41 @@ async fn checked(
         kind,
         name,
         serial_number,
+        hardware_uuid: details.hardware_uuid.as_deref().and_then(hardware_uuid),
         site,
     })
+}
+
+/// The placeholders some firmware reports in place of a hardware UUID: they identify no machine.
+const PLACEHOLDER_UUIDS: [Uuid; 3] = [
+    Uuid::nil(),
+    Uuid::max(),
+    uuid::uuid!("03000200-0400-0500-0006-000700080009"),
+];
+
+/// The hardware UUID an add-on sent, as the core keeps it, or none for a value that is not a UUID
+/// in the 8-4-4-4-12 form, once trimmed and taken out of a pair of braces, in any case, or is a
+/// placeholder. Other spellings a parser would take, 32 digits without hyphens or a `urn:uuid:`
+/// prefix, are none too: firmware reports none of them, and a value that may have been cut or
+/// mangled on the way identifies no machine for certain.
+pub(crate) fn hardware_uuid(sent: &str) -> Option<Uuid> {
+    let trimmed = sent.trim();
+    let bare = match trimmed.strip_prefix('{') {
+        Some(rest) => rest.strip_suffix('}')?,
+        None => trimmed,
+    };
+    let bytes = bare.as_bytes();
+    let hyphenated = bytes.len() == 36
+        && bytes.iter().enumerate().all(|(i, b)| match i {
+            8 | 13 | 18 | 23 => *b == b'-',
+            _ => b.is_ascii_hexdigit(),
+        });
+    if !hyphenated {
+        return None;
+    }
+    Uuid::try_parse(bare)
+        .ok()
+        .filter(|uuid| !PLACEHOLDER_UUIDS.contains(uuid))
 }
 
 /// The active site of `customer` called `name`, ignoring case, locked against being retired.
@@ -385,14 +435,15 @@ async fn site_named(
 /// whom agents choose, stays.
 async fn write(tx: &mut Transaction<'_, Postgres>, id: Uuid, checked: &Checked) -> Result<()> {
     sqlx::query(
-        "UPDATE assets SET kind_id = $2, name = $3, serial_number = $4, site_id = $5,
-                retired_at = NULL
+        "UPDATE assets SET kind_id = $2, name = $3, serial_number = $4, hardware_uuid = $5,
+                site_id = $6, retired_at = NULL
          WHERE id = $1",
     )
     .bind(id)
     .bind(checked.kind)
     .bind(&checked.name)
     .bind(&checked.serial_number)
+    .bind(checked.hardware_uuid)
     .bind(checked.site)
     .execute(&mut **tx)
     .await?;
@@ -432,6 +483,7 @@ mod tests {
             kind: kind.to_owned(),
             name: name.to_owned(),
             serial_number: serial.map(str::to_owned),
+            hardware_uuid: None,
             site: site.map(str::to_owned),
         }
     }

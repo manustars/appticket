@@ -16,7 +16,7 @@
           "add-ons"
         ],
         "summary": "Creates an asset of a customer known by the add-on's reference, or updates the one the add-on\nalready supplied with that reference (bringing it back if it retired it), so that the add-on\ncan send its whole inventory again safely: 201 when created, 200 when updated. Its kind and its\nsite are named; what is left out is cleared, and its holder, whom agents choose, stays.",
-        "description": "When the add-on would create the asset and its customer already has an active one with the same\nserial number, else the same name, both ignoring case, that the add-on is not the source of,\nnothing is created: the answer is 202 with the link proposal recorded for the agents, which\nsays which asset matched. Sending the asset again while the proposal is open answers the same\nproposal, with the name and serial number just sent, even when the asset it matched was renamed\nor retired since; once agents discard it, the next attempt creates the asset.\n\nOnce agents accept it, the add-on is linked to that asset and the reference reaches it: sending\nwhat the asset has answers it with 200 and changes nothing, while any change to its kind, name,\nserial number or site is refused, since only its source changes them. Scope `catalog:write`.",
+        "description": "When the add-on would create the asset and its customer already has an active one with the same\nserial number, else the same name, both ignoring case, that the add-on is not the source of,\nnothing is created: the answer is 202 with the link proposal recorded for the agents, which\nsays which asset matched. Sending the asset again while the proposal is open answers the same\nproposal, with the name and serial number just sent, even when the asset it matched was renamed\nor retired since; once agents discard it, the next attempt creates the asset.\n\nOnce agents accept it, the add-on is linked to that asset and the reference reaches it: sending\nwhat the asset has answers it with 200 and changes nothing, while any change to its kind, name,\nserial number or site is refused, since only its source changes them, and so is a hardware UUID\nother than the asset's; one left out, or sent for an asset that has none, is not compared.\nScope `catalog:write`.",
         "operationId": "supply_asset",
         "requestBody": {
           "content": {
@@ -92,7 +92,7 @@
         "tags": [
           "add-ons"
         ],
-        "summary": "Updates an asset the add-on is the source of, as supplying it again does, but refuses a retired\none, which only supplying it again with its reference brings back; an asset entered by\nhand or supplied by another add-on is refused. For an asset the add-on is linked to, sending\nwhat it has changes nothing, and any change is refused. Scope `catalog:write`.",
+        "summary": "Updates an asset the add-on is the source of, as supplying it again does, but refuses a retired\none, which only supplying it again with its reference brings back; an asset entered by\nhand or supplied by another add-on is refused. For an asset the add-on is linked to, sending\nwhat it has changes nothing, and any change is refused, as when supplying it. Scope\n`catalog:write`.",
         "operationId": "update_supplied_asset",
         "parameters": [
           {
@@ -7092,6 +7092,14 @@
           "customer_name": {
             "type": "string"
           },
+          "hardware_uuid": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The system UUID its firmware reports (SMBIOS), in the 8-4-4-4-12 form, lower case: supplied\nby its source, when it has one."
+          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -7736,6 +7744,14 @@
           },
           "customer_name": {
             "type": "string"
+          },
+          "hardware_uuid": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The system UUID its firmware reports (SMBIOS), which identifies the machine across\nsystems, in the 8-4-4-4-12 form, lower case: supplied by its source, when it has one."
           },
           "holder": {
             "oneOf": [
@@ -10761,6 +10777,13 @@
           "name"
         ],
         "properties": {
+          "hardware_uuid": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The system UUID the computer's firmware reports (SMBIOS), in any case, with or without\nsurrounding braces: kept in the 8-4-4-4-12 form, lower case. A value that is not such a\nUUID, or one of the placeholders some firmware reports (all zeros, all F,\n`03000200-0400-0500-0006-000700080009`), is stored as none; left out for none."
+          },
           "kind": {
             "type": "string",
             "description": "The name of its asset kind, one of the help desk's list, compared ignoring case."

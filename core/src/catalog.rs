@@ -24,6 +24,9 @@ pub struct Asset {
     pub moves_with_holder: bool,
     pub name: String,
     pub serial_number: Option<String>,
+    /// The system UUID its firmware reports (SMBIOS), which identifies the machine across
+    /// systems, in the 8-4-4-4-12 form, lower case: supplied by its source, when it has one.
+    pub hardware_uuid: Option<Uuid>,
     /// Its own site, one of its customer's.
     pub site: Option<SiteRef>,
     /// The requester it has been given to, of its customer and not departed.
@@ -63,6 +66,7 @@ struct AssetRow {
     moves_with_holder: bool,
     name: String,
     serial_number: Option<String>,
+    hardware_uuid: Option<Uuid>,
     site_id: Option<Uuid>,
     site_name: Option<String>,
     holder_id: Option<Uuid>,
@@ -90,6 +94,7 @@ impl From<AssetRow> for Asset {
             moves_with_holder: row.moves_with_holder,
             name: row.name,
             serial_number: row.serial_number,
+            hardware_uuid: row.hardware_uuid,
             site: site(row.site_id, row.site_name),
             holder: row.holder_id.map(|id| Holder {
                 id,
@@ -112,7 +117,7 @@ macro_rules! select_assets {
     ($rest:literal) => {
         concat!(
             "SELECT a.id, a.customer_id, c.name AS customer_name, a.kind_id, k.name AS kind,
-                    k.moves_with_holder, a.name, a.serial_number,
+                    k.moves_with_holder, a.name, a.serial_number, a.hardware_uuid,
                     a.site_id, s.name AS site_name,
                     a.holder_id, h.name AS holder_name,
                     (SELECT ha.address FROM requester_addresses ha WHERE ha.requester_id = h.id
@@ -250,6 +255,7 @@ pub(crate) struct StoredAsset {
     pub kind_id: Uuid,
     pub name: String,
     pub serial_number: Option<String>,
+    pub hardware_uuid: Option<Uuid>,
     pub site_id: Option<Uuid>,
     pub holder_id: Option<Uuid>,
     pub source_addon: Option<String>,
@@ -273,8 +279,8 @@ impl StoredAsset {
 macro_rules! stored_assets {
     ($($rest:literal),+) => {
         concat!(
-            "SELECT id, kind_id, name, serial_number, site_id, holder_id, source_addon,
-                    retired_at IS NOT NULL AS retired
+            "SELECT id, kind_id, name, serial_number, hardware_uuid, site_id, holder_id,
+                    source_addon, retired_at IS NOT NULL AS retired
              FROM assets ",
             $($rest),+
         )
@@ -1360,6 +1366,7 @@ mod tests {
             kind: "Laptop".into(),
             name: "PC-0042".into(),
             serial_number: Some("SN-0042".into()),
+            hardware_uuid: None,
             site: Some("Head office".into()),
         };
         let pc =

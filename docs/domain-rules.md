@@ -236,9 +236,10 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
   configuration. A new help desk starts with Desktop, Laptop (which moves with its holder),
   Network device, Printer and Server, which it can rename and change; a help desk whose database
   was already there keeps its list as it is.
-- An asset has optionally a serial number, a site of its customer and a holder, who is a requester
-  of its customer and not departed. An asset whose kind moves with its holder is at its holder's
-  site while it has a holder, and at its own site otherwise; any other asset is at its own site.
+- An asset has optionally a serial number, a hardware UUID, which only its source supplies (see
+  Add-ons), a site of its customer and a holder, who is a requester of its customer and not
+  departed. An asset whose kind moves with its holder is at its holder's site while it has a
+  holder, and at its own site otherwise; any other asset is at its own site.
 - A ticket that is not closed is at the sites of the assets it links, or, when it links none, at
   its requester's site; a closed ticket stays at the sites it was at when it was closed.
 - A service is linked explicitly to the customers that use it, and optionally to the assets it runs
@@ -268,15 +269,20 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
 ## Add-ons
 
 - An add-on changes only what it is the source of: the assets it supplied (their name, kind,
-  serial number and site, and retiring them when they leave its system), never a holder, an asset
-  entered by hand or one another add-on supplied. Customers and requesters supplied by add-ons
-  will follow the same rule.
+  serial number, hardware UUID and site, and retiring them when they leave its system), never a
+  holder, an asset entered by hand or one another add-on supplied. Customers and requesters
+  supplied by add-ons will follow the same rule.
 - An add-on knows each asset it supplies by a reference of its own, which names one asset of one
   customer for good: supplying an asset with a reference the add-on gave before updates that asset,
   and brings it back if the add-on retired it; nothing else brings back a retired asset. It names
   the kind from the help desk's list and the site from the customer's active sites, and changes
   nothing of an offboarded customer. Agents give a supplied asset a holder, which the add-on
   supplying it again leaves, but change nothing else its source supplied, nor retire it.
+- The core keeps a hardware UUID in the 8-4-4-4-12 form, lower case, whatever the case, surrounding
+  white space or pair of braces the add-on sent it with. A value that is not a UUID in that form,
+  or is a placeholder some firmware reports (all zeros, all F,
+  `03000200-0400-0500-0006-000700080009`), is stored as none, and the asset is supplied all the
+  same: add-ons do not filter what their systems report.
 - An asset has at most one source and can be linked to other add-ons, which only supply live
   details and links. When an add-on would create an asset and its customer already has an active
   one with the same serial number or name (ignoring case), entered by hand or supplied by another
@@ -287,8 +293,10 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
 - Accepting a link proposal links the add-on to that asset, if it is still active, with its
   reference; an add-on is linked to an asset at most once, and never to one it is the source of.
   From then on the reference reaches that asset, and any change the add-on sends to its kind,
-  name, serial number or site is refused (names and serial numbers compared ignoring case),
-  unless the asset is retired, which the reference then reaches as it is, so that the add-on
+  name, serial number or site is refused (names and serial numbers compared ignoring case), and
+  so is a hardware UUID other than the asset's; one the add-on leaves out, or sends for an asset
+  that has none, is not compared, since two hardware UUIDs differ only when both exist. All this
+  holds unless the asset is retired, which the reference then reaches as it is, so that the add-on
   unlinks itself. A linked add-on unlinks itself when the asset leaves its
   system, which never retires the asset; an asset lists its source and its linked add-ons.
 - Agents who manage customers set a customer's external references in an add-on's system,
