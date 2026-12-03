@@ -409,6 +409,8 @@ tr.offboarded td, tr.retired td { color: var(--muted); }
 .data.assets td { padding-left: 0.4rem; padding-right: 0.4rem; }
 .data.assets select { width: 100%; min-width: 6.5rem; }
 .data.assets input { min-width: 5rem; }
+/* Read digit by digit against another system's, so in a font whose digits line up. */
+.hardware-uuid { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 0.85em; }
 .figure { text-align: right; font-variant-numeric: tabular-nums; }
 .row-actions { text-align: right; }
 .row-actions > * + * { margin-left: 0.7rem; }

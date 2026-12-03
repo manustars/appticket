@@ -1,6 +1,6 @@
-// A customer's assets, with their serial number, site and holder, and where each is: an asset whose
-// kind moves with its holder is at its holder's site while it has a holder; any other asset is at
-// its own site.
+// A customer's assets, with their serial number, hardware UUID, site and holder, and where each is:
+// an asset whose kind moves with its holder is at its holder's site while it has a holder; any
+// other asset is at its own site.
 import { useCallback, useId, useState, type FormEvent } from 'react'
 import {
   acceptAssetLinkProposal,
@@ -26,6 +26,13 @@ import { allowedAdminTabs, useSession } from './session'
 import { useAction, useLoad } from './useAction'
 
 const none = <span className="muted">—</span>
+
+/**
+ * The hardware UUID its source supplied, for agents to compare with what the add-ons' systems show.
+ * Nobody types it: an asset entered by hand has none.
+ */
+const hardwareUuid = (a: Asset) =>
+  a.hardware_uuid ? <span className="hardware-uuid">{a.hardware_uuid}</span> : none
 
 /** The add-ons the core asks for an asset's live details: its source, then those linked to it. */
 const asked = (a: Asset): string[] =>
@@ -79,7 +86,8 @@ export function HeldAssets({ assets }: { assets: Asset[] }) {
       <thead>
         <tr>
           <th>{t('assets.kind')}</th><th>{t('assets.name')}</th>
-          <th>{t('assets.serialNumber')}</th><th>{t('assets.whereItIs')}</th>
+          <th>{t('assets.serialNumber')}</th><th>{t('assets.hardwareUuid')}</th>
+          <th>{t('assets.whereItIs')}</th>
         </tr>
       </thead>
       <tbody>
@@ -88,6 +96,7 @@ export function HeldAssets({ assets }: { assets: Asset[] }) {
             <td>{a.kind}</td>
             <td>{a.name}<AssetSource asset={a} /></td>
             <td>{a.serial_number ?? none}</td>
+            <td>{hardwareUuid(a)}</td>
             <td><WhereItIs asset={a} /></td>
           </tr>
         ))}
@@ -291,7 +300,8 @@ export function CustomerAssets({ customer: c, readOnly, onSignedOut }: Props) {
           <thead>
             <tr>
               <th>{t('assets.kind')}</th><th>{t('assets.name')}</th><th>{t('assets.serialNumber')}</th>
-              <th>{t('assets.whereItIs')}</th><th>{t('assets.holder')}</th>
+              <th>{t('assets.hardwareUuid')}</th><th>{t('assets.whereItIs')}</th>
+              <th>{t('assets.holder')}</th>
               <th><span className="visually-hidden">{t('table.actions')}</span></th>
             </tr>
           </thead>
@@ -306,6 +316,7 @@ export function CustomerAssets({ customer: c, readOnly, onSignedOut }: Props) {
                     <td>{a.kind}</td>
                     <td>{a.name}<AssetSource asset={a} /></td>
                     <td>{a.serial_number ?? none}</td>
+                    <td>{hardwareUuid(a)}</td>
                     <td>{a.site?.name ?? none}</td>
                   </>
                 ) : (
@@ -324,6 +335,7 @@ export function CustomerAssets({ customer: c, readOnly, onSignedOut }: Props) {
                       <input form={`${id}-edit`} aria-label={t('assets.serialNumber')} value={editing.serialNumber}
                         onChange={(e) => setEditing({ ...editing, serialNumber: e.target.value })} />
                     </td>
+                    <td>{hardwareUuid(a)}</td>
                     <td>
                       <select form={`${id}-edit`} aria-label={t('assets.ownSite')} value={editing.siteId}
                         onChange={(e) => setEditing({ ...editing, siteId: e.target.value })}>
@@ -364,6 +376,7 @@ export function CustomerAssets({ customer: c, readOnly, onSignedOut }: Props) {
                   )}
                 </td>
                 <td>{a.serial_number ?? none}</td>
+                <td>{hardwareUuid(a)}</td>
                 <td><WhereItIs asset={a} /></td>
                 <td>
                   {a.holder
