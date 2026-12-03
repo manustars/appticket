@@ -9,6 +9,7 @@ use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::{router::OpenApiRouter, routes};
 use uuid::Uuid;
 
+use super::directory::AgentEntry;
 use super::{ApiError, AppState, Problem};
 use crate::auth::SignedIn;
 use crate::requesters::SiteRef;
@@ -27,6 +28,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(accept_proposal))
         .routes(routes!(discard_proposal))
         .routes(routes!(set_assignee))
+        .routes(routes!(assignable_agents))
         .routes(routes!(move_ticket))
         .routes(routes!(set_parent, clear_parent))
         .routes(routes!(resolve_children))
@@ -322,6 +324,39 @@ async fn set_assignee(
     })?;
     tickets::assign(&state.db, number, change.agent_id).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// The agents the ticket can be assigned to, for its choice of assignee: those who are not
+/// deactivated and have access to its customer, by name.
+#[utoipa::path(get, path = "/api/tickets/{number}/assignable-agents", tag = "tickets",
+    params(("number" = i64, Path, description = "The ticket's number")),
+    responses((status = OK, body = Vec<AgentEntry>), (status = NOT_FOUND, body = Problem),
+        (status = UNAUTHORIZED, body = Problem)))]
+async fn assignable_agents(
+    State(state): State<AppState>,
+    agent: SignedIn,
+    Path(number): Path<i64>,
+) -> Result<Json<Vec<AgentEntry>>, ApiError> {
+    tickets::require_within(&state.db, number, &agent.customer_access).await?;
+    let customer: Option<Uuid> =
+        sqlx::query_scalar("SELECT customer_id FROM tickets WHERE number = $1")
+            .bind(number)
+            .fetch_optional(&state.db)
+            .await?;
+    let customer = customer.ok_or(ApiError::NotFound("ticket"))?;
+    Ok(Json(
+        sqlx::query_as(
+            "SELECT a.id, a.name, a.email FROM agents a
+             WHERE a.deactivated_at IS NULL
+               AND (a.all_customers
+                    OR EXISTS (SELECT 1 FROM agent_customers ac
+                               WHERE ac.agent_id = a.id AND ac.customer_id = $1))
+             ORDER BY a.name",
+        )
+        .bind(customer)
+        .fetch_all(&state.db)
+        .await?,
+    ))
 }
 
 #[derive(Deserialize, ToSchema)]
