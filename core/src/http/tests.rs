@@ -21,6 +21,7 @@ mod assets_within_access;
 mod assignees_within_access;
 mod customer_access;
 mod customers_narrowed;
+mod hardware_uuid;
 mod inbox_within_access;
 mod installation_wide;
 mod live_details;

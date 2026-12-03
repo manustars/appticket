@@ -166,6 +166,12 @@ linked to the asset only show their live details. The source identifies the asse
 of its own, which is not an External reference (a customer's name in another system).
 _Avoid_: Origin, owner, provider
 
+**Hardware UUID**:
+The system UUID a computer's firmware reports (SMBIOS), which identifies the machine across systems
+and stays the same when it is renamed or reinstalled; it is not its serial number. An asset has at
+most one, supplied by its source.
+_Avoid_: Machine ID, device ID, product UUID
+
 **Live details**:
 What an add-on says of an asset now, asked when agents look at it and never stored: a state (ok,
 warning or problem), a few labelled values and links into the add-on's system; unavailable when

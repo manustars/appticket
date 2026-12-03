@@ -349,6 +349,7 @@ pub async fn link_addon(db: &PgPool, asset: Uuid, addon: &str, reference: &str) 
         kind: shown.kind,
         name: shown.name,
         serial_number: shown.serial_number,
+        hardware_uuid: None,
         site: None,
     };
     let crate::supplied_assets::Supplied::LinkProposed(proposal) =

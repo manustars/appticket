@@ -164,6 +164,7 @@ mod tests {
             kind: kind.to_owned(),
             name: name.to_owned(),
             serial_number: serial.map(str::to_owned),
+            hardware_uuid: None,
             site: site.map(str::to_owned),
         }
     }

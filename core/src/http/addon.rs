@@ -150,6 +150,9 @@ pub struct AddonAsset {
     kind: String,
     name: String,
     serial_number: Option<String>,
+    /// The system UUID its firmware reports (SMBIOS), in the 8-4-4-4-12 form, lower case: supplied
+    /// by its source, when it has one.
+    hardware_uuid: Option<Uuid>,
     /// Its own site, one of its customer's.
     site: Option<SiteRef>,
     /// The add-on it came from, when an add-on supplies it.
@@ -184,6 +187,7 @@ impl AddonAsset {
             kind: a.kind,
             name: a.name,
             serial_number: a.serial_number,
+            hardware_uuid: a.hardware_uuid,
             site: a.site,
             source_addon: a.source_addon,
             reference,

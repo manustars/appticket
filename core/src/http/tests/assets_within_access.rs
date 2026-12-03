@@ -42,6 +42,7 @@ async fn link_proposal(db: &PgPool, customer: Uuid, name: &str, reference: &str)
         kind: "Computer".to_owned(),
         name: name.to_owned(),
         serial_number: None,
+        hardware_uuid: None,
         site: None,
     };
     match supply(db, "watchtower", customer, reference, &details)

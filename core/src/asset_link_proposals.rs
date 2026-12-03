@@ -356,6 +356,7 @@ mod tests {
             kind: "Laptop".to_owned(),
             name: name.to_owned(),
             serial_number: serial.map(str::to_owned),
+            hardware_uuid: None,
             site: None,
         }
     }

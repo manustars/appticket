@@ -27,7 +27,9 @@ export interface paths {
          *
          *     Once agents accept it, the add-on is linked to that asset and the reference reaches it: sending
          *     what the asset has answers it with 200 and changes nothing, while any change to its kind, name,
-         *     serial number or site is refused, since only its source changes them. Scope `catalog:write`.
+         *     serial number or site is refused, since only its source changes them, and so is a hardware UUID
+         *     other than the asset's; one left out, or sent for an asset that has none, is not compared.
+         *     Scope `catalog:write`.
          */
         post: operations["supply_asset"];
         delete?: never;
@@ -48,7 +50,8 @@ export interface paths {
          * Updates an asset the add-on is the source of, as supplying it again does, but refuses a retired
          *     one, which only supplying it again with its reference brings back; an asset entered by
          *     hand or supplied by another add-on is refused. For an asset the add-on is linked to, sending
-         *     what it has changes nothing, and any change is refused. Scope `catalog:write`.
+         *     what it has changes nothing, and any change is refused, as when supplying it. Scope
+         *     `catalog:write`.
          */
         put: operations["update_supplied_asset"];
         post?: never;
@@ -2234,6 +2237,12 @@ export interface components {
             /** Format: uuid */
             customer_id: string;
             customer_name: string;
+            /**
+             * Format: uuid
+             * @description The system UUID its firmware reports (SMBIOS), in the 8-4-4-4-12 form, lower case: supplied
+             *     by its source, when it has one.
+             */
+            hardware_uuid?: string | null;
             /** Format: uuid */
             id: string;
             /** @description The name of its asset kind: laptop, printer, application, licence… */
@@ -2471,6 +2480,12 @@ export interface components {
             /** Format: uuid */
             customer_id: string;
             customer_name: string;
+            /**
+             * Format: uuid
+             * @description The system UUID its firmware reports (SMBIOS), which identifies the machine across
+             *     systems, in the 8-4-4-4-12 form, lower case: supplied by its source, when it has one.
+             */
+            hardware_uuid?: string | null;
             holder?: components["schemas"]["Holder"] | null;
             /** Format: uuid */
             id: string;
@@ -3565,6 +3580,13 @@ export interface components {
          *     holder, whom agents choose.
          */
         SuppliedDetails: {
+            /**
+             * @description The system UUID the computer's firmware reports (SMBIOS), in any case, with or without
+             *     surrounding braces: kept in the 8-4-4-4-12 form, lower case. A value that is not such a
+             *     UUID, or one of the placeholders some firmware reports (all zeros, all F,
+             *     `03000200-0400-0500-0006-000700080009`), is stored as none; left out for none.
+             */
+            hardware_uuid?: string | null;
             /** @description The name of its asset kind, one of the help desk's list, compared ignoring case. */
             kind: string;
             name: string;
