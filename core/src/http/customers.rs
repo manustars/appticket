@@ -316,10 +316,15 @@ pub struct RequesterMoveTarget {
         (status = UNAUTHORIZED, body = Problem)))]
 async fn preview_requester_move(
     State(state): State<AppState>,
-    _agent: SignedIn,
+    agent: SignedIn,
     Path(id): Path<Uuid>,
     Query(target): Query<RequesterMoveTarget>,
 ) -> Result<Json<requesters::MovePreview>, ApiError> {
+    // Both customers, the requester's and the one moved to, as for the move itself.
+    requesters::require_within(&state.db, id, &agent.customer_access).await?;
+    agent
+        .customer_access
+        .require_customer(target.customer_id, "customer")?;
     Ok(Json(
         requesters::move_preview(&state.db, id, target.customer_id).await?,
     ))
@@ -339,6 +344,11 @@ async fn move_requester(
     Path(id): Path<Uuid>,
     Json(target): Json<RequesterMoveTarget>,
 ) -> Result<Json<Moved>, ApiError> {
+    // Both customers, the requester's and the one moved to, before the permission.
+    requesters::require_within(&state.db, id, &agent.customer_access).await?;
+    agent
+        .customer_access
+        .require_customer(target.customer_id, "customer")?;
     agent.grant.require(Permission::MoveTickets)?;
     Ok(Json(
         requesters::move_to_customer(&state.db, id, target.customer_id).await?,

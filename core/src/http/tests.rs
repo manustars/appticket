@@ -23,6 +23,7 @@ mod customer_access;
 mod customers_narrowed;
 mod installation_wide;
 mod live_details;
+mod moves_within_access;
 mod name_lists;
 mod requesters_within_access;
 mod services_within_access;
