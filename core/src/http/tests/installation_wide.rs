@@ -45,8 +45,10 @@ async fn installation(admin: &Client) -> [Value; 3] {
 /// A limited agent whose role allows everything is refused on every installation-wide function,
 /// on their own customer too, with a refusal that names no other customer: creating a customer
 /// with Oakmont's domain and importing Oakmont do not say that Oakmont exists. Nothing changes.
-/// A new endpoint of the administration of add-ons, mail or signing in without the check fails
-/// here.
+/// The operations walked are those `refusal` names, pinned by the list at the end. Only a new
+/// endpoint under `/api/admin/` fails here by itself, when `refusal` does not name it and it is not
+/// of agents, roles or permissions; a new installation-wide operation elsewhere, such as of asset
+/// kinds, imports or customers, is to be added to `refusal` and to the list.
 #[sqlx::test]
 async fn a_limited_agent_is_refused_on_every_installation_wide_function(db: PgPool) {
     let admin = Client::new(&db).await;

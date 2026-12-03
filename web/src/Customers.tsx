@@ -33,7 +33,7 @@ import { DepartedMarker } from './DepartedMarker'
 import { Problem } from './Problem'
 import { requesterLabel } from './people'
 import { customerHref, customersHref, defaultFilters, go, importHref, requesterHref, serviceHref, ticketsHref } from './route'
-import { useSession } from './session'
+import { useSession, type Session } from './session'
 import { useAction, useLoad } from './useAction'
 
 /** Domains typed into one box, separated by spaces, commas or semicolons. */
@@ -42,13 +42,17 @@ const splitDomains = (text: string) => text.split(/[\s,;]+/).filter(Boolean)
 const loadAll = () => listAllCustomers()
 const loadServices = () => listServices()
 
+/**
+ * Whether the agent adds, imports, offboards and brings back customers: these belong to the whole
+ * installation, so they need access to all customers besides managing customers.
+ */
+const managesAllCustomers = ({ can, allCustomers }: Pick<Session, 'can' | 'allCustomers'>) =>
+  can('customers.manage') && allCustomers
+
 export function Customers({ onSignedOut }: { onSignedOut: () => void }) {
   const { t, formatNumber } = useI18n()
   const customers = useLoad(loadAll, onSignedOut)
-  const { can, allCustomers } = useSession()
-  // Adding customers, by hand or by importing them, belongs to the whole installation: it needs
-  // access to all customers besides managing customers.
-  const canAdd = can('customers.manage') && allCustomers
+  const canAdd = managesAllCustomers(useSession())
   return (
     <div className="page">
       <div className="title-row">
@@ -133,7 +137,8 @@ interface PageProps {
 
 export function CustomerPage({ id, onChanged, onSignedOut }: PageProps) {
   const { t, formatTime, formatNumber } = useI18n()
-  const { can, allCustomers } = useSession()
+  const session = useSession()
+  const { can } = session
   const load = useCallback(() => getCustomer(id), [id])
   const customer = useLoad(load, onSignedOut)
   const { reload } = customer
@@ -154,11 +159,11 @@ export function CustomerPage({ id, onChanged, onSignedOut }: PageProps) {
   // An offboarded customer's history stays as it was: nothing on this page changes it, until those
   // who manage customers bring it back. Otherwise the customer itself is changed by those who
   // manage customers, its assets and the services it uses by those who manage the catalog.
-  // Offboarding and bringing back belong to the whole installation and need access to all
-  // customers too.
   const offboarded = Boolean(c.offboarded_at)
   const readOnly = offboarded || !can('customers.manage')
   const catalogReadOnly = offboarded || !can('catalog.manage')
+  // Offboarding and bringing back belong to the whole installation.
+  const offboards = managesAllCustomers(session)
   return (
     <div className="page">
       <a className="back" href={customersHref}>{t('customer.back')}</a>
@@ -171,7 +176,7 @@ export function CustomerPage({ id, onChanged, onSignedOut }: PageProps) {
       {c.offboarded_at && (
         <p className="notice">{t('customer.offboardedNotice', { date: formatTime(c.offboarded_at) })}</p>
       )}
-      {offboarded && can('customers.manage') && allCustomers && (
+      {offboarded && offboards && (
         <BringBack customer={c} onChanged={changed} onSignedOut={onSignedOut} />
       )}
       <dl className="facts">
@@ -188,7 +193,7 @@ export function CustomerPage({ id, onChanged, onSignedOut }: PageProps) {
       <Requesters customer={c} readOnly={readOnly} onChanged={changed} onSignedOut={onSignedOut} />
       <CustomerAssets customer={c} readOnly={catalogReadOnly} onSignedOut={onSignedOut} />
       <CustomerServices customer={c} readOnly={catalogReadOnly} onSignedOut={onSignedOut} />
-      {!readOnly && allCustomers && <Offboard customer={c} onChanged={changed} onSignedOut={onSignedOut} />}
+      {!offboarded && offboards && <Offboard customer={c} onChanged={changed} onSignedOut={onSignedOut} />}
     </div>
   )
 }
