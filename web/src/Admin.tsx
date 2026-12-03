@@ -203,7 +203,7 @@ function Agents({ onSignedOut }: { onSignedOut: () => void }) {
           <table className="data agents">
             <thead>
               <tr>
-                <th>{t('agents.name')}</th><th>{t('agents.email')}</th><th>{t('agents.role')}</th>
+                <th>{t('agents.name')}</th><th>{t('agents.role')}</th>
                 <th>{t('agents.customerAccess')}</th>
                 <th>{t('agents.signsInWith')}</th><th>{t('agents.lastSignIn')}</th>
                 <th><span className="visually-hidden">{t('table.actions')}</span></th>
@@ -227,8 +227,9 @@ function Agents({ onSignedOut }: { onSignedOut: () => void }) {
                       {a.deactivated_at && (
                         <> <span className="marker retired">{t('agents.deactivatedOn', { date: formatTime(a.deactivated_at) })}</span></>
                       )}
+                      {/* The address under the name, broken only before its @ when it must be. */}
+                      <span className="address">{a.email.replace(/@.*/, '')}<wbr />{a.email.replace(/^[^@]*/, '')}</span>
                     </td>
-                    <td>{a.email}</td>
                     <td>
                       {may && !a.deactivated_at && roles.data ? (
                         <select aria-label={t('agents.roleOf', { name: a.name })} value={a.role_id}
@@ -287,7 +288,7 @@ function Agents({ onSignedOut }: { onSignedOut: () => void }) {
                   </tr>
                   {mayChangeAccess && editingAccess === a.id && (
                     <tr>
-                      <td colSpan={7}>
+                      <td colSpan={6}>
                         <CustomerAccessEditor agent={a} action={action} onSignedOut={onSignedOut}
                           onCancel={() => setEditingAccess(null)}
                           onSaved={async (unassigned) => {

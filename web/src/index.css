@@ -648,6 +648,8 @@ tr.addon-state td { padding-top: 0; white-space: normal; }
 /* Agents: long names, addresses and translated actions wrap instead of widening the panel. */
 .data.agents td { white-space: normal; overflow-wrap: anywhere; }
 .data.agents .row-actions button { white-space: nowrap; }
+/* The address under the name breaks before its @, never letter by letter. */
+.data.agents .address { display: block; color: var(--muted); font-size: 0.85rem; overflow-wrap: break-word; }
 /* An agent's customer access, changed below their row: all customers, or a list of them. */
 .customer-access {
   display: grid;
