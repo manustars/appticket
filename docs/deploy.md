@@ -159,7 +159,9 @@ all customers, whatever the role allows: an agent with a list of customers has n
 (agents, roles, asset kinds, add-ons, the state of the mail and of signing in), does not add,
 import, offboard or bring back customers, and does not add, change or retire services. They see
 every service, but on a service's page only their customers among those that use it and their
-customers' assets among those it runs on, with a count made of their customers. A ticket is
+customers' assets among those it runs on, with a count made of their customers. Of an add-on's
+name list they see only the names their customers have, and they map no name that no customer has
+yet: an agent with access to all customers gives new names to customers. A ticket is
 assigned only to an agent with access to its customer: taking a customer away from an agent
 unassigns the tickets of that customer assigned to them that are not closed, as deactivating them
 does, and the UI says how many.

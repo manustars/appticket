@@ -117,8 +117,9 @@ Decided in [ADR 0012](adr/0012-customer-access-is-on-the-agent-apart-from-the-ro
   their customers' assets.
 - A limited agent who sees a child ticket but not its parent sees the parent's number and title
   only; on a parent, they see only the children and the announcement recipients of their customers.
-- A limited agent sees and changes only the external references of their customers, and a proposal
-  of the Assistant only when it names a customer they have access to.
+- A limited agent sees and changes only the external references of their customers, of an add-on's
+  name list only the names their customers have, and a proposal of the Assistant only when it
+  names a customer they have access to.
 - Add-ons and the command line are not limited by any customer access.
 
 ## Signing in

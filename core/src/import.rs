@@ -1101,7 +1101,9 @@ async fn customer_row(
     if let Some(reference) = &reference
         && named_by(tx, reference).await?.is_none()
     {
-        crate::external_references::add_in(tx, id, reference.system, reference.name).await?;
+        // Importing needs access to all customers.
+        let all = &crate::customer_access::CustomerAccess::All;
+        crate::external_references::add_in(tx, id, reference.system, reference.name, all).await?;
         changes.push("external_name");
     }
     so_far.customers.insert(id, row.line);
@@ -2742,9 +2744,15 @@ mod tests {
         let brightfield = crate::customers::create(db, "Brightfield", &[])
             .await
             .unwrap();
-        crate::external_references::add(db, brightfield, "Watchtower", "BF-01")
-            .await
-            .unwrap();
+        crate::external_references::add(
+            db,
+            brightfield,
+            "Watchtower",
+            "BF-01",
+            &CustomerAccess::All,
+        )
+        .await
+        .unwrap();
         crate::sites::create(db, brightfield, "Head office", "Via dei Tigli 1")
             .await
             .unwrap();
@@ -2961,9 +2969,15 @@ mod tests {
         crate::customers::update(&db, brightfield, &details)
             .await
             .unwrap();
-        crate::external_references::add(&db, brightfield, "Watchtower", "BF-01")
-            .await
-            .unwrap();
+        crate::external_references::add(
+            &db,
+            brightfield,
+            "Watchtower",
+            "BF-01",
+            &CustomerAccess::All,
+        )
+        .await
+        .unwrap();
         let harbor = crate::customers::create(&db, "Harbor Lane", &[])
             .await
             .unwrap();
@@ -3023,7 +3037,7 @@ mod tests {
         let harbor = crate::customers::create(&db, "Harbor Lane", &[])
             .await
             .unwrap();
-        crate::external_references::add(&db, harbor, "Watchtower", "HL")
+        crate::external_references::add(&db, harbor, "Watchtower", "HL", &CustomerAccess::All)
             .await
             .unwrap();
         crate::customers::create(&db, "Copperleaf", &[])
@@ -3250,9 +3264,15 @@ mod tests {
         let brightfield = crate::customers::create(db, "Brightfield", &[])
             .await
             .unwrap();
-        crate::external_references::add(db, brightfield, "Watchtower", "BF-01")
-            .await
-            .unwrap();
+        crate::external_references::add(
+            db,
+            brightfield,
+            "Watchtower",
+            "BF-01",
+            &CustomerAccess::All,
+        )
+        .await
+        .unwrap();
         let customers_file =
             format!("name,external_system,external_name,tax_country\n{customer_row}\n");
         let sites_file = format!(
@@ -3433,7 +3453,7 @@ mod tests {
         let harbor = crate::customers::create(&db, "Harbor Lane", &[])
             .await
             .unwrap();
-        crate::external_references::add(&db, harbor, "Watchtower", "HL")
+        crate::external_references::add(&db, harbor, "Watchtower", "HL", &CustomerAccess::All)
             .await
             .unwrap();
         crate::customers::create(&db, "Copperleaf", &[])
@@ -4363,9 +4383,15 @@ mod tests {
         let brightfield = crate::customers::create(&db, "Brightfield", &[])
             .await
             .unwrap();
-        crate::external_references::add(&db, brightfield, "Watchtower", "BF-01")
-            .await
-            .unwrap();
+        crate::external_references::add(
+            &db,
+            brightfield,
+            "Watchtower",
+            "BF-01",
+            &CustomerAccess::All,
+        )
+        .await
+        .unwrap();
         let file = "customer_external_system,customer_external_name,name,address\n\
             Watchtower,BF-01,Head office,Via dei Tigli 1\n";
         let report = import(&db, vec![sites(file)], Mode::Apply).await;
