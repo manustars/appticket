@@ -5629,7 +5629,7 @@
         "tags": [
           "tickets"
         ],
-        "summary": "Opens a ticket by hand.",
+        "summary": "Opens a ticket by hand for a customer within the agent's customer access.",
         "operationId": "open_ticket",
         "requestBody": {
           "content": {
