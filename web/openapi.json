@@ -5534,7 +5534,7 @@
         "tags": [
           "tickets"
         ],
-        "summary": "Tickets, most recently updated first (at most 200).",
+        "summary": "Tickets within the agent's customer access, most recently updated first (at most 200).",
         "operationId": "list_tickets",
         "parameters": [
           {

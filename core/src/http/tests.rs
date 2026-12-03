@@ -22,6 +22,7 @@ mod customers_narrowed;
 mod live_details;
 mod name_lists;
 mod ticket_references;
+mod tickets_within_access;
 
 /// A client calling with the token of a new add-on called `name` that has `scopes`.
 async fn addon(db: &PgPool, api: &Client, name: &str, scopes: &[&str]) -> Client {
