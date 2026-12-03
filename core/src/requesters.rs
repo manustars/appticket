@@ -667,8 +667,9 @@ pub(crate) async fn lock_for_move(
 /// Moves a requester identified with the wrong customer to `customer`, with all of their tickets,
 /// closed ones included; links that do not fit the new customer are removed. Their site is one of
 /// the old customer's, so they leave it, they stop being a key requester, and the assets they hold
-/// stay with the old customer without a holder. Called with [`lock_for_move`] held. A parent
-/// ticket stays with the help desk's own organization, so a requester of one does not move.
+/// stay with the old customer without a holder. Their tickets that are not closed lose an assignee
+/// who has no access to the new customer. Called with [`lock_for_move`] held. A parent ticket
+/// stays with the help desk's own organization, so a requester of one does not move.
 pub(crate) async fn move_requester(
     tx: &mut Transaction<'_, Postgres>,
     requester: Uuid,
@@ -699,6 +700,7 @@ pub(crate) async fn move_requester(
         .bind(requester)
         .execute(&mut **tx)
         .await?;
+    crate::tickets::unassign_without_access(tx, &tickets).await?;
     Ok(crate::tickets::Moved {
         moved: tickets.len() as i64,
         unlinked,
