@@ -1745,7 +1745,7 @@ export interface paths {
         /** Tickets within the agent's customer access, most recently updated first (at most 200). */
         get: operations["list_tickets"];
         put?: never;
-        /** Opens a ticket by hand. */
+        /** Opens a ticket by hand for a customer within the agent's customer access. */
         post: operations["open_ticket"];
         delete?: never;
         options?: never;

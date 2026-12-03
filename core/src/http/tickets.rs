@@ -207,6 +207,7 @@ async fn add_note(
     Path(number): Path<i64>,
     Json(note): Json<NewNote>,
 ) -> Result<StatusCode, ApiError> {
+    tickets::require_within(&state.db, number, &agent.customer_access).await?;
     agent.grant.require(Permission::WorkTickets)?;
     tickets::add_note(&state.db, number, agent.id, &note.body).await?;
     Ok(StatusCode::CREATED)
@@ -240,6 +241,7 @@ async fn reply(
     Path(number): Path<i64>,
     Json(reply): Json<NewReply>,
 ) -> Result<StatusCode, ApiError> {
+    tickets::require_within(&state.db, number, &agent.customer_access).await?;
     agent.grant.require(Permission::Reply)?;
     let Some(sender) = &state.sender else {
         return Err(ApiError::Conflict(
@@ -276,6 +278,7 @@ async fn set_state(
     Path(number): Path<i64>,
     Json(change): Json<StateChange>,
 ) -> Result<StatusCode, ApiError> {
+    tickets::require_within(&state.db, number, &agent.customer_access).await?;
     agent.grant.require(Permission::WorkTickets)?;
     tickets::set_state(&state.db, number, change.state, agent.id).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -299,6 +302,7 @@ async fn set_assignee(
     Path(number): Path<i64>,
     Json(change): Json<AssigneeChange>,
 ) -> Result<StatusCode, ApiError> {
+    tickets::require_within(&state.db, number, &agent.customer_access).await?;
     // Taking a ticket for oneself, or giving back one's own, is working on it; anything else is
     // assigning to others.
     let current: Option<Option<Uuid>> =
@@ -340,6 +344,7 @@ async fn move_ticket(
     Path(number): Path<i64>,
     Json(change): Json<CustomerChange>,
 ) -> Result<Json<Moved>, ApiError> {
+    tickets::require_within(&state.db, number, &agent.customer_access).await?;
     agent.grant.require(Permission::MoveTickets)?;
     Ok(Json(
         tickets::move_to_customer(&state.db, number, change.customer_id, change.requester).await?,
@@ -364,7 +369,10 @@ async fn set_parent(
     Path(number): Path<i64>,
     Json(change): Json<ParentChange>,
 ) -> Result<StatusCode, ApiError> {
+    tickets::require_within(&state.db, number, &agent.customer_access).await?;
     agent.grant.require(Permission::WorkTickets)?;
+    // After the permission, which does not depend on the parent, so that the order tells nothing.
+    tickets::require_within(&state.db, change.parent_number, &agent.customer_access).await?;
     crate::parents::attach(&state.db, number, change.parent_number).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -379,7 +387,19 @@ async fn clear_parent(
     agent: SignedIn,
     Path(number): Path<i64>,
 ) -> Result<StatusCode, ApiError> {
+    tickets::require_within(&state.db, number, &agent.customer_access).await?;
     agent.grant.require(Permission::WorkTickets)?;
+    // Detaching writes on the parent too, which a limited agent may see the number of but not
+    // reach: a parent outside the access is not found, as when attaching.
+    let parent: Option<i64> = sqlx::query_scalar(
+        "SELECT p.number FROM tickets t JOIN tickets p ON p.id = t.parent_id WHERE t.number = $1",
+    )
+    .bind(number)
+    .fetch_optional(&state.db)
+    .await?;
+    if let Some(parent) = parent {
+        tickets::require_within(&state.db, parent, &agent.customer_access).await?;
+    }
     crate::parents::detach(&state.db, number).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -405,6 +425,7 @@ async fn resolve_children(
     Path(number): Path<i64>,
     Json(request): Json<ResolveChildren>,
 ) -> Result<Json<crate::parents::ResolvedChildren>, ApiError> {
+    tickets::require_within(&state.db, number, &agent.customer_access).await?;
     agent.grant.require(Permission::WorkTickets)?;
     agent.grant.require(Permission::Reply)?;
     let Some(sender) = &state.sender else {
@@ -439,6 +460,7 @@ async fn announce(
     Path(number): Path<i64>,
     Json(request): Json<NewAnnouncement>,
 ) -> Result<(StatusCode, Json<crate::announcements::Announcement>), ApiError> {
+    tickets::require_within(&state.db, number, &agent.customer_access).await?;
     agent.grant.require(Permission::Reply)?;
     let Some(sender) = &state.sender else {
         return Err(ApiError::Conflict(
@@ -467,7 +489,7 @@ pub struct OpenedTicket {
     number: i64,
 }
 
-/// Opens a ticket by hand.
+/// Opens a ticket by hand for a customer within the agent's customer access.
 #[utoipa::path(post, path = "/api/tickets", tag = "tickets", request_body = NewTicket,
     responses((status = CREATED, body = OpenedTicket), (status = NOT_FOUND, body = Problem),
         (status = CONFLICT, body = Problem), (status = UNAUTHORIZED, body = Problem)))]
@@ -476,6 +498,9 @@ async fn open_ticket(
     agent: SignedIn,
     Json(new): Json<NewTicket>,
 ) -> Result<(StatusCode, Json<OpenedTicket>), ApiError> {
+    agent
+        .customer_access
+        .require_customer(new.customer_id, "customer")?;
     agent.grant.require(Permission::OpenTickets)?;
     let number = tickets::open(
         &state.db,
@@ -506,6 +531,7 @@ async fn set_priority(
     Path(number): Path<i64>,
     Json(change): Json<PriorityChange>,
 ) -> Result<StatusCode, ApiError> {
+    tickets::require_within(&state.db, number, &agent.customer_access).await?;
     agent.grant.require(Permission::WorkTickets)?;
     tickets::set_priority(&state.db, number, change.priority).await?;
     Ok(StatusCode::NO_CONTENT)

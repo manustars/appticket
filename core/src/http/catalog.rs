@@ -368,7 +368,23 @@ async fn link_ticket_asset(
     agent: SignedIn,
     Path((number, asset)): Path<(i64, Uuid)>,
 ) -> Result<StatusCode, ApiError> {
+    crate::tickets::require_within(&state.db, number, &agent.customer_access).await?;
     agent.grant.require(Permission::WorkTickets)?;
+    // After the permission, which does not depend on the asset, so that the order tells nothing:
+    // an asset outside the access is not found, as one that does not exist, rather than refused
+    // by its name as another customer's.
+    if let Some(customers) = agent.customer_access.narrowing() {
+        let within: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM assets WHERE id = $1 AND customer_id = ANY($2))",
+        )
+        .bind(asset)
+        .bind(customers)
+        .fetch_one(&state.db)
+        .await?;
+        if !within {
+            return Err(ApiError::NotFound("asset"));
+        }
+    }
     catalog::link_asset(&state.db, number, asset, true).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -384,6 +400,7 @@ async fn unlink_ticket_asset(
     agent: SignedIn,
     Path((number, asset)): Path<(i64, Uuid)>,
 ) -> Result<StatusCode, ApiError> {
+    crate::tickets::require_within(&state.db, number, &agent.customer_access).await?;
     agent.grant.require(Permission::WorkTickets)?;
     catalog::link_asset(&state.db, number, asset, false).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -400,6 +417,7 @@ async fn link_ticket_service(
     agent: SignedIn,
     Path((number, service)): Path<(i64, Uuid)>,
 ) -> Result<StatusCode, ApiError> {
+    crate::tickets::require_within(&state.db, number, &agent.customer_access).await?;
     agent.grant.require(Permission::WorkTickets)?;
     catalog::link_service(&state.db, number, service, true).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -416,6 +434,7 @@ async fn unlink_ticket_service(
     agent: SignedIn,
     Path((number, service)): Path<(i64, Uuid)>,
 ) -> Result<StatusCode, ApiError> {
+    crate::tickets::require_within(&state.db, number, &agent.customer_access).await?;
     agent.grant.require(Permission::WorkTickets)?;
     catalog::link_service(&state.db, number, service, false).await?;
     Ok(StatusCode::NO_CONTENT)
