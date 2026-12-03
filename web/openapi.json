@@ -1296,6 +1296,82 @@
         }
       }
     },
+    "/api/admin/agents/default-customer-access": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "The customer access new agents get, added by hand or at their first sign-in through the\nidentity provider: all customers unless it says none.",
+        "operationId": "default_customer_access",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DefaultCustomerAccess"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Sets the customer access new agents get; the agents there already keep theirs, and an\nAdministrator always gets access to all customers.",
+        "operationId": "set_default_customer_access",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DefaultCustomerAccess"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/agents/{id}": {
       "put": {
         "tags": [
@@ -8404,6 +8480,39 @@
             "minimum": 0
           }
         }
+      },
+      "DefaultCustomerAccess": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "all"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "none"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "The customer access new agents get, an installation setting: all customers unless it says none.\nAn Administrator gets access to all customers whatever it says."
       },
       "DetailField": {
         "type": "object",

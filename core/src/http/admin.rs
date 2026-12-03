@@ -19,13 +19,17 @@ use uuid::Uuid;
 use super::{ApiError, AppState, Problem};
 use crate::agents::{self, AgentAccount};
 use crate::auth::SignedIn;
-use crate::customer_access::CustomerAccessChange;
+use crate::customer_access::{CustomerAccessChange, DefaultCustomerAccess};
 use crate::mail_status::Activity;
 use crate::roles::{self, Permission, Role};
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(list_agents, add_agent))
+        .routes(routes!(
+            default_customer_access,
+            set_default_customer_access
+        ))
         .routes(routes!(edit_agent))
         .routes(routes!(set_role))
         .routes(routes!(set_customer_access))
@@ -109,6 +113,36 @@ async fn add_agent(
         id: added.id,
         password: added.generated_password.unwrap_or_default(),
     }))
+}
+
+/// The customer access new agents get, added by hand or at their first sign-in through the
+/// identity provider: all customers unless it says none.
+#[utoipa::path(get, path = "/api/admin/agents/default-customer-access", tag = "admin",
+    responses((status = OK, body = DefaultCustomerAccess), (status = FORBIDDEN, body = Problem),
+        (status = UNAUTHORIZED, body = Problem)))]
+async fn default_customer_access(
+    State(state): State<AppState>,
+    agent: SignedIn,
+) -> Result<Json<DefaultCustomerAccess>, ApiError> {
+    agent.customer_access.require_all("manage agents")?;
+    agent.grant.require(Permission::ManageAgents)?;
+    Ok(Json(agents::default_customer_access(&state.db).await?))
+}
+
+/// Sets the customer access new agents get; the agents there already keep theirs, and an
+/// Administrator always gets access to all customers.
+#[utoipa::path(put, path = "/api/admin/agents/default-customer-access", tag = "admin",
+    request_body = DefaultCustomerAccess,
+    responses((status = NO_CONTENT), (status = FORBIDDEN, body = Problem),
+        (status = UNAUTHORIZED, body = Problem)))]
+async fn set_default_customer_access(
+    State(state): State<AppState>,
+    agent: SignedIn,
+    Json(access): Json<DefaultCustomerAccess>,
+) -> Result<StatusCode, ApiError> {
+    agent.customer_access.require_all("manage agents")?;
+    agents::set_default_customer_access(&state.db, &agent.grant, access).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize, ToSchema)]

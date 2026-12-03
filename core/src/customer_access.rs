@@ -122,6 +122,17 @@ pub enum CustomerAccessChange {
     List { customer_ids: Vec<Uuid> },
 }
 
+/// The customer access new agents get, an installation setting: all customers unless it says none.
+/// An Administrator gets access to all customers whatever it says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum DefaultCustomerAccess {
+    /// Every customer, those added later included.
+    All,
+    /// No customer, until they are given some.
+    None,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

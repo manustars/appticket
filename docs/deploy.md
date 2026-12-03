@@ -148,9 +148,13 @@ Administrator.
 Every agent also has a customer access
 ([ADR 0012](adr/0012-customer-access-is-on-the-agent-apart-from-the-role.md)): all customers, or
 a list of them, set in the UI under Administration, Agents by an agent who manages agents and has
-access to all customers. Agents there before the upgrade that brought it, and new agents, have
-access to all customers. The Administrator always has it: giving an agent the Administrator role,
-in the UI or with `hd agent set-role`, gives them access to all customers too.
+access to all customers. Agents there before the upgrade that brought it have access to all
+customers. New agents, added in the UI, with `hd agent add` or at their first sign-in through the
+identity provider, get the installation's default customer access, set there too: all customers
+unless it is switched to none, in which case a new agent sees no customer until given some. The
+Administrator always has access to all customers: an agent added with the Administrator role gets
+it whatever the default, and giving an agent the Administrator role, in the UI or with
+`hd agent set-role`, gives it to them too.
 
 ### Signing in through an identity provider
 
@@ -253,7 +257,7 @@ How the provider's sign-in finds the agent:
   `email_verified: true` in the ID token links no existing agent: check that yours does.
 - The first time, when no agent has the address and the person is in the authorized group: they
   become an agent with the default role (never the Administrator role, not even on an
-  installation without agents), linked to the identity and without a local password, with the
+  installation without agents) and the default customer access, linked to the identity and without a local password, with the
   name and e-mail the provider sends (the e-mail, verified or not, names them when there is no
   name). Without an e-mail there is nobody to link and nothing to make an agent with. Add the
   first agent with `hd agent add` before anyone signs in: once an agent exists, `hd agent add`

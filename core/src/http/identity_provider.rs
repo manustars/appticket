@@ -705,6 +705,50 @@ mod tests {
         assert_eq!(agent_count(&db).await, 3);
     }
 
+    /// An agent made at their first sign-in gets the installation's default customer access: set
+    /// to none, they see no customer until given some.
+    #[sqlx::test]
+    #[ignore = "needs the development Keycloak (podman compose up -d keycloak)"]
+    async fn a_first_sign_in_in_the_keycloak_group_gets_the_default_customer_access(db: PgPool) {
+        let _log = show_the_log();
+        let state = state_with_group(&db, GROUP, "groups");
+        let admin = crate::http::tests::Client::new(&db)
+            .await
+            .in_state(state.clone());
+        crate::testing::customer(&db, "Brightfield").await;
+        let (status, body) = admin
+            .call(
+                "PUT",
+                "/api/admin/agents/default-customer-access",
+                Some(serde_json::json!({"kind": "none"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+
+        let answer = sign_in_as(&state, "lena").await;
+        assert_eq!(answer.location, "/");
+        let token = answer.cookie("hd_session").expect("a session");
+        let lena = crate::auth::agent_for(&db, token.trim_start_matches("hd_session="))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            lena.customer_access,
+            crate::customer_access::CustomerAccess::Only(vec![])
+        );
+        let agents = admin.get("/api/admin/agents").await;
+        let listed = agents
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["email"] == "lena.marsh@example.com")
+            .unwrap_or_else(|| panic!("Lena is not listed: {agents}"));
+        assert_eq!(
+            listed["customer_access"],
+            serde_json::json!({"kind": "list", "customers": []})
+        );
+    }
+
     #[sqlx::test]
     #[ignore = "needs the development Keycloak (podman compose up -d keycloak)"]
     async fn keycloak_sign_ins_outside_the_authorized_group_are_refused(db: PgPool) {
