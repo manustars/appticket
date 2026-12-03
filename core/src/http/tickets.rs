@@ -596,7 +596,7 @@ async fn accept_proposal(
         .grant
         .require(crate::proposals::needs(&state.db, id, true).await?)?;
     Ok(Json(
-        crate::proposals::accept(&state.db, id, agent.id).await?,
+        crate::proposals::accept(&state.db, id, agent.id, &agent.customer_access).await?,
     ))
 }
 

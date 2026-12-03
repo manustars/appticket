@@ -1,0 +1,437 @@
+//! The inbox within the customer access (ADR 0012): a limited agent sees, and sorts, only the
+//! messages attributed for certain to one of their customers, towards their customers and their
+//! tickets; messages from unidentified senders are for agents with access to all customers.
+
+use axum::http::StatusCode;
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use super::{Client, agent_with};
+use crate::customer_access::CustomerAccess;
+use crate::roles::Permission;
+use crate::testing;
+
+/// Brightfield and Oakmont, each with its mail domain, a ticket and a departed requester who
+/// wrote to the inbox: Ada of Brightfield and Otto of Oakmont. Other messages wait from senders
+/// that lead to no customer for certain: Cleo, a departed requester of Brightfield who writes
+/// from Oakmont's domain; Bea, registered with Brightfield after she wrote; someone nobody knows;
+/// and a message without a readable sender. Lena, limited to Brightfield, Ines, limited to both,
+/// Nadia, limited to none, and Omar, with access to all customers, sort the inbox; Rita, limited
+/// to Brightfield, may not.
+struct Desk {
+    brightfield: Uuid,
+    oakmont: Uuid,
+    brightfield_ticket: i64,
+    oakmont_ticket: i64,
+    from_ada: Uuid,
+    from_otto: Uuid,
+    from_cleo: Uuid,
+    from_bea: Uuid,
+    from_someone: Uuid,
+    unreadable: Uuid,
+    lena: Client,
+    ines: Client,
+    nadia: Client,
+    rita: Client,
+    omar: Client,
+}
+
+/// Every sender of the desk's messages, in the order they arrived.
+const EVERY_SENDER: [&str; 6] = [
+    "ada@brightfield.test",
+    "otto@oakmont.test",
+    "cleo@oakmont.test",
+    "bea@brightfield.test",
+    "someone@elsewhere.test",
+    "(unreadable)",
+];
+
+async fn departed(db: &PgPool, customer: Uuid, address: &str) {
+    let requester = testing::requester(db, customer, address).await;
+    crate::requesters::depart(db, requester).await.unwrap();
+}
+
+async fn desk(db: &PgPool) -> Desk {
+    let brightfield = testing::customer(db, "Brightfield").await;
+    let oakmont = testing::customer(db, "Oakmont").await;
+    for (customer, domain) in [(brightfield, "brightfield.test"), (oakmont, "oakmont.test")] {
+        crate::customers::add_domain(db, customer, domain, &CustomerAccess::All)
+            .await
+            .unwrap();
+    }
+    departed(db, brightfield, "ada@brightfield.test").await;
+    departed(db, oakmont, "otto@oakmont.test").await;
+    departed(db, brightfield, "cleo@oakmont.test").await;
+    let [
+        from_ada,
+        from_otto,
+        from_cleo,
+        from_bea,
+        from_someone,
+        unreadable,
+    ] = {
+        let mut messages = [Uuid::nil(); 6];
+        for (message, sender) in messages.iter_mut().zip(EVERY_SENDER) {
+            *message = testing::inbox_message(db, sender).await;
+        }
+        messages
+    };
+    testing::requester(db, brightfield, "bea@brightfield.test").await;
+    let brightfield_only = CustomerAccess::Only(vec![brightfield]);
+    let sorter = [Permission::SortInbox];
+    Desk {
+        brightfield,
+        oakmont,
+        brightfield_ticket: testing::ticket(db, brightfield, None, "<b@brightfield.test>").await,
+        oakmont_ticket: testing::ticket(db, oakmont, None, "<o@oakmont.test>").await,
+        from_ada,
+        from_otto,
+        from_cleo,
+        from_bea,
+        from_someone,
+        unreadable,
+        lena: agent_with(db, "lena@northgate.test", &sorter, &brightfield_only).await,
+        ines: agent_with(
+            db,
+            "ines@northgate.test",
+            &sorter,
+            &CustomerAccess::Only(vec![brightfield, oakmont]),
+        )
+        .await,
+        nadia: agent_with(
+            db,
+            "nadia@northgate.test",
+            &sorter,
+            &CustomerAccess::Only(vec![]),
+        )
+        .await,
+        rita: agent_with(db, "rita@northgate.test", &[], &brightfield_only).await,
+        omar: agent_with(db, "omar@northgate.test", &sorter, &CustomerAccess::All).await,
+    }
+}
+
+/// The senders of the messages in `api`'s inbox, in its order; their number is the count the
+/// navigation shows.
+async fn senders(api: &Client) -> Vec<String> {
+    let inbox = api.get("/api/inbox").await;
+    inbox
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["from_address"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// A limited agent's inbox, and so its count, holds only the messages of a departed requester of
+/// their customers; an agent with access to all customers sees every message, with the same
+/// fields as before. Reading needs no permission, sorting does.
+#[sqlx::test]
+async fn a_limited_agent_s_inbox_holds_only_the_messages_attributed_to_their_customers(db: PgPool) {
+    let desk = desk(&db).await;
+    assert_eq!(senders(&desk.lena).await, ["ada@brightfield.test"]);
+    assert_eq!(senders(&desk.rita).await, ["ada@brightfield.test"]);
+    assert_eq!(
+        senders(&desk.ines).await,
+        ["ada@brightfield.test", "otto@oakmont.test"]
+    );
+    assert!(senders(&desk.nadia).await.is_empty());
+    assert_eq!(senders(&desk.omar).await, EVERY_SENDER);
+
+    let everything = desk.omar.get("/api/inbox").await;
+    assert_eq!(everything, Client::new(&db).await.get("/api/inbox").await);
+    let departed_from: Vec<&Value> = everything
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| &m["departed_from"])
+        .collect();
+    assert_eq!(
+        departed_from,
+        [
+            &json!("Brightfield"),
+            &json!("Oakmont"),
+            &json!("Brightfield"),
+            &Value::Null,
+            &Value::Null,
+            &Value::Null
+        ]
+    );
+    assert_eq!(desk.lena.get("/api/inbox").await[0], everything[0]);
+}
+
+/// The address of a requester of an offboarded customer, and an address at its domain, lead to
+/// that customer for certain: its limited agents see their messages, until it is brought back. A
+/// sender who also leads to another customer is still attributed to none.
+#[sqlx::test]
+async fn messages_of_an_offboarded_customer_are_attributed_to_it(db: PgPool) {
+    let desk = desk(&db).await;
+    let from_domain = testing::inbox_message(&db, "new.person@brightfield.test").await;
+    let carla = agent_with(
+        &db,
+        "carla@northgate.test",
+        &[Permission::SortInbox],
+        &CustomerAccess::Only(vec![desk.oakmont]),
+    )
+    .await;
+    crate::customers::offboard(&db, desk.brightfield)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        senders(&desk.lena).await,
+        [
+            "ada@brightfield.test",
+            "bea@brightfield.test",
+            "new.person@brightfield.test"
+        ]
+    );
+    assert_eq!(senders(&carla).await, ["otto@oakmont.test"]);
+    assert_eq!(senders(&desk.omar).await.len(), EVERY_SENDER.len() + 1);
+    let (status, _) = desk
+        .lena
+        .call("POST", &format!("/api/inbox/{from_domain}/discard"), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    crate::customers::bring_back(&db, desk.brightfield)
+        .await
+        .unwrap();
+    assert_eq!(senders(&desk.lena).await, ["ada@brightfield.test"]);
+    assert_eq!(senders(&desk.omar).await, EVERY_SENDER);
+}
+
+/// The ways of sorting an inbox message.
+#[derive(Debug, Clone, Copy)]
+enum Sorting {
+    /// Opening a ticket of a customer for it.
+    OpenTicket { customer: Uuid },
+    /// Attaching it to a ticket.
+    Attach { number: i64 },
+    /// Discarding it.
+    Discard,
+}
+
+impl Sorting {
+    /// Sorts `message` as `api`; returns the answer.
+    async fn take(self, api: &Client, message: Uuid) -> (StatusCode, Value) {
+        let (path, body) = match self {
+            Sorting::OpenTicket { customer } => ("ticket", Some(json!({"customer_id": customer}))),
+            Sorting::Attach { number } => ("attach", Some(json!({"ticket_number": number}))),
+            Sorting::Discard => ("discard", None),
+        };
+        api.call("POST", &format!("/api/inbox/{message}/{path}"), body)
+            .await
+    }
+}
+
+/// A message not shown to a limited agent, whether Oakmont's or from a sender that leads to no
+/// customer for certain, is not found on every way of sorting it, with the very answer given for
+/// a message that does not exist, whether their role sorts the inbox or not; it stays waiting.
+#[sqlx::test]
+async fn sorting_a_message_not_shown_is_not_found_as_one_that_does_not_exist(db: PgPool) {
+    let desk = desk(&db).await;
+    let sortings = [
+        Sorting::OpenTicket {
+            customer: desk.brightfield,
+        },
+        Sorting::Attach {
+            number: desk.brightfield_ticket,
+        },
+        Sorting::Discard,
+    ];
+    let not_shown = [
+        desk.from_otto,
+        desk.from_cleo,
+        desk.from_bea,
+        desk.from_someone,
+        desk.unreadable,
+    ];
+    for api in [&desk.lena, &desk.rita] {
+        for sorting in sortings {
+            let missing = sorting.take(api, Uuid::new_v4()).await;
+            assert_eq!(missing.0, StatusCode::NOT_FOUND, "{sorting:?}");
+            for message in not_shown {
+                assert_eq!(
+                    sorting.take(api, message).await,
+                    missing,
+                    "{sorting:?} {message}"
+                );
+            }
+        }
+    }
+    let (status, _) = Sorting::Discard.take(&desk.nadia, desk.from_ada).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(senders(&desk.omar).await, EVERY_SENDER);
+}
+
+/// A message shown to a limited agent is sorted only towards their customers and their tickets:
+/// another customer, or its ticket, is not found as one that does not exist, before the role's
+/// refusal, and the message stays waiting. On Brightfield, a role that does not sort the inbox is
+/// still refused as forbidden.
+#[sqlx::test]
+async fn sorting_towards_a_customer_or_ticket_outside_the_access_is_not_found(db: PgPool) {
+    let desk = desk(&db).await;
+    for api in [&desk.lena, &desk.rita] {
+        for (outside, missing) in [
+            (
+                Sorting::OpenTicket {
+                    customer: desk.oakmont,
+                },
+                Sorting::OpenTicket {
+                    customer: Uuid::new_v4(),
+                },
+            ),
+            (
+                Sorting::Attach {
+                    number: desk.oakmont_ticket,
+                },
+                Sorting::Attach { number: 999_999 },
+            ),
+        ] {
+            let missing = missing.take(api, desk.from_ada).await;
+            assert_eq!(missing.0, StatusCode::NOT_FOUND, "{outside:?}");
+            assert_eq!(
+                outside.take(api, desk.from_ada).await,
+                missing,
+                "{outside:?}"
+            );
+        }
+    }
+    for sorting in [
+        Sorting::Attach {
+            number: desk.brightfield_ticket,
+        },
+        Sorting::Discard,
+    ] {
+        let (status, _) = sorting.take(&desk.rita, desk.from_ada).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{sorting:?}");
+    }
+    assert_eq!(senders(&desk.omar).await, EVERY_SENDER);
+}
+
+/// Within the access, sorting works as before: Lena attaches Ada's message to Brightfield's
+/// ticket and discards Ada's next one, Ines opens a ticket of Brightfield for Otto's message, and
+/// Omar, with access to all customers, sorts the messages nobody limited sees, towards Oakmont too.
+#[sqlx::test]
+async fn sorting_within_the_access_works_as_before(db: PgPool) {
+    let desk = desk(&db).await;
+    let ada_again = testing::inbox_message(&db, "ada@brightfield.test").await;
+    let (status, json) = Sorting::Attach {
+        number: desk.brightfield_ticket,
+    }
+    .take(&desk.lena, desk.from_ada)
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    let (status, json) = Sorting::Discard.take(&desk.lena, ada_again).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    let (status, opened) = Sorting::OpenTicket {
+        customer: desk.brightfield,
+    }
+    .take(&desk.ines, desk.from_otto)
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{opened}");
+    let ticket = desk
+        .ines
+        .get(&format!("/api/tickets/{}", opened["number"]))
+        .await;
+    assert_eq!(ticket["customer"]["name"], "Brightfield");
+    assert_eq!(
+        ticket["requester"]["addresses"],
+        json!(["otto@oakmont.test"])
+    );
+    assert!(senders(&desk.lena).await.is_empty());
+    assert!(senders(&desk.ines).await.is_empty());
+
+    for (sorting, message, expected) in [
+        (
+            Sorting::OpenTicket {
+                customer: desk.oakmont,
+            },
+            desk.from_cleo,
+            StatusCode::CREATED,
+        ),
+        (
+            Sorting::Attach {
+                number: desk.oakmont_ticket,
+            },
+            desk.from_someone,
+            StatusCode::NO_CONTENT,
+        ),
+        (Sorting::Discard, desk.unreadable, StatusCode::NO_CONTENT),
+    ] {
+        let (status, json) = sorting.take(&desk.omar, message).await;
+        assert_eq!(status, expected, "{sorting:?}: {json}");
+    }
+    assert_eq!(senders(&desk.omar).await, ["bea@brightfield.test"]);
+}
+
+/// An open triage proposal of `addon` on `message`, with `action`; returns its id.
+async fn triage_proposal(db: &PgPool, addon: Uuid, message: Uuid, action: Value) -> Uuid {
+    let proposal = Uuid::new_v4();
+    let mut content = json!({"kind": "triage"});
+    content
+        .as_object_mut()
+        .unwrap()
+        .extend(action.as_object().unwrap().clone());
+    sqlx::query(
+        "INSERT INTO proposals (id, addon_id, message_id, kind, content)
+         VALUES ($1, $2, $3, 'triage', $4)",
+    )
+    .bind(proposal)
+    .bind(addon)
+    .bind(message)
+    .bind(content)
+    .execute(db)
+    .await
+    .unwrap();
+    proposal
+}
+
+/// Accepting a proposal sorts the message as the agent would by hand: a limited agent does not
+/// sort a message not shown to them, nor towards a customer or a ticket outside their access,
+/// which are not found, while an agent with access to all customers accepts every proposal.
+#[sqlx::test]
+async fn accepting_a_proposal_sorts_only_within_the_access(db: PgPool) {
+    let desk = desk(&db).await;
+    let ada_again = testing::inbox_message(&db, "ada@brightfield.test").await;
+    let assistant = crate::addons::register(&db, "assistant", "http://127.0.0.1:9", &[], &[])
+        .await
+        .unwrap()
+        .id;
+    let mut proposals = Vec::new();
+    for (message, action, not_found) in [
+        (
+            desk.from_someone,
+            json!({"action": "open_ticket", "customer_id": desk.brightfield}),
+            "Message not found.",
+        ),
+        (
+            desk.from_ada,
+            json!({"action": "open_ticket", "customer_id": desk.oakmont}),
+            "Customer not found.",
+        ),
+        (
+            ada_again,
+            json!({"action": "attach", "ticket_number": desk.oakmont_ticket}),
+            "Ticket not found.",
+        ),
+    ] {
+        let proposal = triage_proposal(&db, assistant, message, action).await;
+        proposals.push((proposal, not_found));
+    }
+    let accept = |proposal: Uuid| format!("/api/proposals/{proposal}/accept");
+
+    for &(proposal, not_found) in &proposals {
+        let (status, json) = desk.lena.call("POST", &accept(proposal), None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{json}");
+        assert_eq!(json["error"], not_found);
+    }
+    assert_eq!(senders(&desk.lena).await, ["ada@brightfield.test"; 2]);
+    assert_eq!(senders(&desk.omar).await.len(), EVERY_SENDER.len() + 1);
+
+    for (proposal, _) in proposals {
+        let (status, json) = desk.omar.call("POST", &accept(proposal), None).await;
+        assert_eq!(status, StatusCode::OK, "{json}");
+    }
+}

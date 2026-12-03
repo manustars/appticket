@@ -7,6 +7,7 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::customer_access::CustomerAccess;
 use crate::error::{Error, Result, rule};
 use crate::tickets::{Priority, TicketState};
 
@@ -372,7 +373,13 @@ type StoredProposal = (
 
 /// Applies an open proposal through the same operations an agent would use, and records who
 /// accepted it. When the operation is refused (the situation changed), the proposal stays open.
-pub async fn accept(db: &PgPool, id: Uuid, agent: Uuid) -> Result<Accepted> {
+/// Sorting an inbox message goes through the customer access of the agent, `access`.
+pub async fn accept(
+    db: &PgPool,
+    id: Uuid,
+    agent: Uuid,
+    access: &CustomerAccess,
+) -> Result<Accepted> {
     let row: Option<StoredProposal> = sqlx::query_as(
         "SELECT p.content, p.message_id, t.number, p.state
              FROM proposals p LEFT JOIN tickets t ON t.id = p.ticket_id
@@ -390,13 +397,13 @@ pub async fn accept(db: &PgPool, id: Uuid, agent: Uuid) -> Result<Accepted> {
         (Content::Triage(triage), Some(message), _) => match triage {
             Triage::OpenTicket { customer_id } => {
                 accepted.ticket_number =
-                    Some(crate::triage::open_ticket(db, message, customer_id).await?);
+                    Some(crate::triage::open_ticket(db, message, customer_id, access).await?);
             }
             Triage::Attach { ticket_number } => {
-                crate::triage::attach(db, message, ticket_number, agent).await?;
+                crate::triage::attach(db, message, ticket_number, agent, access).await?;
                 accepted.ticket_number = Some(ticket_number);
             }
-            Triage::Discard => crate::triage::discard(db, message).await?,
+            Triage::Discard => crate::triage::discard(db, message, access).await?,
         },
         (Content::Priority { priority }, _, Some(number)) => {
             crate::tickets::set_priority(db, number, priority).await?;
@@ -547,7 +554,10 @@ mod tests {
         .await
         .unwrap();
         assert!(
-            matches!(accept(&db, first, agent).await, Err(Error::Rule(_))),
+            matches!(
+                accept(&db, first, agent, &CustomerAccess::All).await,
+                Err(Error::Rule(_))
+            ),
             "superseded"
         );
 
@@ -555,7 +565,9 @@ mod tests {
         assert_eq!(views.len(), 1);
         assert_eq!(views[0].1.customer_name.as_deref(), Some("Brightfield"));
 
-        let done = accept(&db, second, agent).await.unwrap();
+        let done = accept(&db, second, agent, &CustomerAccess::All)
+            .await
+            .unwrap();
         let number = done.ticket_number.unwrap();
         assert_eq!(
             crate::tickets::detail(&db, number)
@@ -625,7 +637,9 @@ mod tests {
             .unwrap();
         let views = open_on_ticket(&db, ticket_id).await.unwrap();
         assert_eq!(views[0].services[0].name, "Hosted mail");
-        accept(&db, services, agent).await.unwrap();
+        accept(&db, services, agent, &CustomerAccess::All)
+            .await
+            .unwrap();
         assert_eq!(
             crate::tickets::detail(&db, n).await.unwrap().services.len(),
             1
@@ -642,7 +656,9 @@ mod tests {
         )
         .await
         .unwrap();
-        accept(&db, reply, agent).await.unwrap();
+        accept(&db, reply, agent, &CustomerAccess::All)
+            .await
+            .unwrap();
         let draft = crate::drafts::get(&db, n, agent).await.unwrap().unwrap();
         assert_eq!(draft.body, "Buongiorno Ada,");
         assert_eq!(draft.mode, crate::drafts::DraftMode::Reply);
@@ -739,9 +755,15 @@ mod tests {
             .unwrap();
         assert_eq!(open_on_ticket(&db, ticket_id).await.unwrap().len(), 3);
 
-        accept(&db, assets, agent).await.unwrap();
-        accept(&db, priority, agent).await.unwrap();
-        let drafted = accept(&db, reply, agent).await.unwrap();
+        accept(&db, assets, agent, &CustomerAccess::All)
+            .await
+            .unwrap();
+        accept(&db, priority, agent, &CustomerAccess::All)
+            .await
+            .unwrap();
+        let drafted = accept(&db, reply, agent, &CustomerAccess::All)
+            .await
+            .unwrap();
         assert_eq!(drafted.reply_body.as_deref(), Some("Please restart."));
         let ticket = crate::tickets::detail(&db, n).await.unwrap();
         assert_eq!(ticket.priority, Priority::High);
