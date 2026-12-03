@@ -995,7 +995,12 @@ mod tests {
             assert!(why.contains("--left-out"), "{why}");
         }
         assert_eq!(std::fs::read_to_string(&corrected).unwrap(), content);
-        assert!(crate::customers::list(&db).await.unwrap().is_empty());
+        assert!(
+            crate::customers::list(&db, &crate::customer_access::CustomerAccess::All)
+                .await
+                .unwrap()
+                .is_empty()
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -1033,7 +1038,12 @@ mod tests {
             "{shown}"
         );
         assert!(shown.contains("--apply"), "{shown}");
-        assert!(crate::customers::list(&db).await.unwrap().is_empty());
+        assert!(
+            crate::customers::list(&db, &crate::customer_access::CustomerAccess::All)
+                .await
+                .unwrap()
+                .is_empty()
+        );
         let left_out = std::fs::read_to_string(dir.join("customers-left-out.csv")).unwrap();
         assert!(
             left_out.starts_with("name;tax_country;error\r\nHarbor Lane;ITA;"),
@@ -1045,12 +1055,13 @@ mod tests {
         import(&db, args(true), &mut out).await.unwrap();
         let shown = String::from_utf8(out).unwrap();
         assert!(shown.contains("Imported"), "{shown}");
-        let names: Vec<String> = crate::customers::list(&db)
-            .await
-            .unwrap()
-            .into_iter()
-            .map(|c| c.name)
-            .collect();
+        let names: Vec<String> =
+            crate::customers::list(&db, &crate::customer_access::CustomerAccess::All)
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|c| c.name)
+                .collect();
         assert_eq!(names, ["Brightfield"]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -1096,7 +1107,10 @@ mod tests {
             ),
             "{left_out}"
         );
-        let brightfield = crate::customers::list(&db).await.unwrap()[0].id;
+        let brightfield = crate::customers::list(&db, &crate::customer_access::CustomerAccess::All)
+            .await
+            .unwrap()[0]
+            .id;
         let shown = crate::customers::detail(&db, brightfield).await.unwrap();
         assert_eq!(shown.requester_list[0].addresses, ["ada@brightfield.test"]);
         std::fs::remove_dir_all(&dir).unwrap();
@@ -1144,7 +1158,10 @@ mod tests {
             ),
             "{left_out}"
         );
-        let brightfield = crate::customers::list(&db).await.unwrap()[0].id;
+        let brightfield = crate::customers::list(&db, &crate::customer_access::CustomerAccess::All)
+            .await
+            .unwrap()[0]
+            .id;
         let assets = crate::catalog::assets_of(&db, brightfield).await.unwrap();
         assert_eq!(
             assets

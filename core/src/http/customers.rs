@@ -49,14 +49,17 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(bring_back))
 }
 
-/// Every customer, offboarded ones included (last), with counts.
+/// Every customer within the agent's customer access, offboarded ones included (last), with
+/// counts.
 #[utoipa::path(get, path = "/api/customers/all", tag = "customers",
     responses((status = OK, body = Vec<CustomerSummary>), (status = UNAUTHORIZED, body = Problem)))]
 async fn list_all(
     State(state): State<AppState>,
-    _agent: SignedIn,
+    agent: SignedIn,
 ) -> Result<Json<Vec<CustomerSummary>>, ApiError> {
-    Ok(Json(customers::list(&state.db).await?))
+    Ok(Json(
+        customers::list(&state.db, &agent.customer_access).await?,
+    ))
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -86,16 +89,18 @@ async fn create(
     Ok((StatusCode::CREATED, Json(CreatedCustomer { id })))
 }
 
-/// A customer with its domains and requesters.
+/// A customer with its domains and requesters. A customer outside the agent's customer access is
+/// not found, as one that does not exist.
 #[utoipa::path(get, path = "/api/customers/{id}", tag = "customers",
     params(("id" = Uuid, Path, description = "The customer")),
     responses((status = OK, body = CustomerDetail), (status = NOT_FOUND, body = Problem),
         (status = UNAUTHORIZED, body = Problem)))]
 async fn get_customer(
     State(state): State<AppState>,
-    _agent: SignedIn,
+    agent: SignedIn,
     Path(id): Path<Uuid>,
 ) -> Result<Json<CustomerDetail>, ApiError> {
+    agent.customer_access.require_customer(id, "customer")?;
     Ok(Json(customers::detail(&state.db, id).await?))
 }
 

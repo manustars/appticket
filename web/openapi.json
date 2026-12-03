@@ -2603,7 +2603,7 @@
         "tags": [
           "directory"
         ],
-        "summary": "Customers that can get new tickets (offboarded ones are left out), by name.",
+        "summary": "Customers within the agent's customer access that can get new tickets (offboarded ones are\nleft out), by name.",
         "operationId": "list_customers",
         "responses": {
           "200": {
@@ -2635,7 +2635,7 @@
         "tags": [
           "customers"
         ],
-        "summary": "Every customer, offboarded ones included (last), with counts.",
+        "summary": "Every customer within the agent's customer access, offboarded ones included (last), with\ncounts.",
         "operationId": "list_all",
         "responses": {
           "200": {
@@ -2713,7 +2713,7 @@
         "tags": [
           "customers"
         ],
-        "summary": "A customer with its domains and requesters.",
+        "summary": "A customer with its domains and requesters. A customer outside the agent's customer access is\nnot found, as one that does not exist.",
         "operationId": "get_customer",
         "parameters": [
           {

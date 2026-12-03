@@ -46,18 +46,21 @@ pub struct CustomerEntry {
     is_help_desk: bool,
 }
 
-/// Customers that can get new tickets (offboarded ones are left out), by name.
+/// Customers within the agent's customer access that can get new tickets (offboarded ones are
+/// left out), by name.
 #[utoipa::path(get, path = "/api/customers", tag = "directory",
     responses((status = OK, body = Vec<CustomerEntry>), (status = UNAUTHORIZED, body = Problem)))]
 async fn list_customers(
     State(state): State<AppState>,
-    _agent: SignedIn,
+    agent: SignedIn,
 ) -> Result<Json<Vec<CustomerEntry>>, ApiError> {
     Ok(Json(
         sqlx::query_as(
             "SELECT id, name, is_help_desk FROM customers
-             WHERE offboarded_at IS NULL ORDER BY name",
+             WHERE offboarded_at IS NULL AND ($1::uuid[] IS NULL OR id = ANY($1))
+             ORDER BY name",
         )
+        .bind(agent.customer_access.narrowing())
         .fetch_all(&state.db)
         .await?,
     ))
