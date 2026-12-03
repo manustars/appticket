@@ -257,6 +257,7 @@
   "customers.addSubmit": "Add customer",
   "customers.import": "Import from CSV files",
   "import.title": "Import customers, sites, requesters and assets",
+  "import.needsAllCustomers": "Only an agent with access to all customers can import.",
   "import.intro": "Customers, their sites, their requesters and their assets come from CSV files in UTF-8, one file per kind, separated by commas or semicolons, with fixed column names in the first row. A customer is recognised by its external reference, else by its name; a site by its name within its customer; a requester by any of their e-mail addresses; an asset by its serial number within its customer, else by its name. A filled cell sets a value, an empty one leaves it. An import never deletes, retires or offboards anything, never marks a requester departed, and never changes an asset an add-on is the source of.",
   "import.files": "Files",
   "import.file.customers": "Customers file",

@@ -231,6 +231,7 @@ export interface Messages {
   "customers.addSubmit": { plural: false; placeholders: never; tags: never }
   "customers.import": { plural: false; placeholders: never; tags: never }
   "import.title": { plural: false; placeholders: never; tags: never }
+  "import.needsAllCustomers": { plural: false; placeholders: never; tags: never }
   "import.intro": { plural: false; placeholders: never; tags: never }
   "import.files": { plural: false; placeholders: never; tags: never }
   "import.file.customers": { plural: false; placeholders: never; tags: never }

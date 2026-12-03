@@ -54,8 +54,9 @@ function download(name: string, text: string) {
 export function Import({ onSignedOut }: { onSignedOut: () => void }) {
   const { t } = useI18n()
   const id = useId()
+  const { can, allCustomers } = useSession()
   // Assets only for an agent who manages the catalog too.
-  const importsAssets = useSession().can('catalog.manage')
+  const importsAssets = can('catalog.manage')
   const offered = kinds.filter(({ kind }) => kind !== 'assets' || importsAssets)
   const action = useAction(onSignedOut)
   const [chosen, setChosen] = useState<Partial<Record<ImportKind, File>>>({})
@@ -106,6 +107,17 @@ export function Import({ onSignedOut }: { onSignedOut: () => void }) {
   const nothingChosen = !offered.some(({ kind }) => chosen[kind])
   // A request over the core's limit is refused before the core reads it, without its own words.
   const tooLarge = action.error instanceof Refused && action.error.status === 413
+  // Importing belongs to the whole installation: reached by its address, the page says so instead
+  // of offering files the core would refuse.
+  if (!allCustomers) {
+    return (
+      <div className="page">
+        <a className="back" href={customersHref}>{t('customer.back')}</a>
+        <h1>{t('import.title')}</h1>
+        <p className="notice">{t('import.needsAllCustomers')}</p>
+      </div>
+    )
+  }
   return (
     <div className="page">
       <a className="back" href={customersHref}>{t('customer.back')}</a>
