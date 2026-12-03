@@ -234,6 +234,55 @@ async fn placeholders_and_malformed_hardware_uuids_are_stored_as_none(db: PgPool
         [("PC-0042", &Value::Null), ("PC-0042", &Value::Null)],
         "{shown}"
     );
+
+    // A value that is not text at all is a request the add-on got wrong, refused as one with a
+    // serial number that is not text is, and the asset keeps what it had.
+    watchtower
+        .call(
+            "POST",
+            "/api/addon/assets",
+            Some(supplied(
+                brightfield,
+                "host-1042",
+                json!({"hardware_uuid": PC_UUID}),
+            )),
+        )
+        .await;
+    let (serial_status, _) = watchtower
+        .call(
+            "POST",
+            "/api/addon/assets",
+            Some(supplied(
+                brightfield,
+                "host-1042",
+                json!({"serial_number": 42}),
+            )),
+        )
+        .await;
+    let (status, json) = watchtower
+        .call(
+            "POST",
+            "/api/addon/assets",
+            Some(supplied(
+                brightfield,
+                "host-1042",
+                json!({"hardware_uuid": 42}),
+            )),
+        )
+        .await;
+    assert!(status.is_client_error(), "{json}");
+    assert_eq!(status, serial_status, "{json}");
+    let shown = api
+        .get(&format!("/api/customers/{brightfield}/assets"))
+        .await;
+    assert!(
+        shown
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["hardware_uuid"] == PC_UUID),
+        "{shown}"
+    );
 }
 
 /// Brightfield's server SRV-01, whose source netscope supplies it with `hardware_uuid`, and
