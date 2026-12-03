@@ -302,23 +302,37 @@ async fn move_state(
     .await
 }
 
-/// Makes `agent` the ticket's assignee, or leaves it unassigned when `None`.
+/// Makes `agent` the ticket's assignee, or leaves it unassigned when `None`. The assignee must be
+/// active and have access to the ticket's customer; the refusal names no customer, and tells the
+/// caller only what the choice of assignee lists anyway.
 pub async fn assign(db: &PgPool, number: i64, agent: Option<Uuid>) -> Result<()> {
     let mut tx = db.begin().await?;
     let (ticket_id, state) = lock(&mut tx, number).await?;
     not_closed(state)?;
     if let Some(agent) = agent {
-        let active: Option<bool> =
-            sqlx::query_scalar("SELECT deactivated_at IS NULL FROM agents WHERE id = $1")
-                .bind(agent)
-                .fetch_optional(&mut *tx)
-                .await?;
-        match active {
+        let assignee: Option<(bool, bool)> = sqlx::query_as(
+            "SELECT a.deactivated_at IS NULL,
+                    a.all_customers OR EXISTS (
+                        SELECT 1 FROM agent_customers ac JOIN tickets t ON t.id = $2
+                        WHERE ac.agent_id = a.id AND ac.customer_id = t.customer_id)
+             FROM agents a WHERE a.id = $1",
+        )
+        .bind(agent)
+        .bind(ticket_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        match assignee {
             None => return Err(Error::NotFound("agent")),
-            Some(false) => {
+            Some((false, _)) => {
                 return rule("the agent is deactivated: tickets cannot be assigned to them");
             }
-            Some(true) => {}
+            Some((true, false)) => {
+                return rule(
+                    "the agent has no access to the ticket's customer: a ticket is assigned only \
+                     to an agent with access to its customer",
+                );
+            }
+            Some((true, true)) => {}
         }
     }
     sqlx::query("UPDATE tickets SET assignee_id = $2, updated_at = now() WHERE id = $1")
