@@ -338,22 +338,22 @@ async fn assignable_agents(
     Path(number): Path<i64>,
 ) -> Result<Json<Vec<AgentEntry>>, ApiError> {
     tickets::require_within(&state.db, number, &agent.customer_access).await?;
-    let customer: Option<Uuid> =
-        sqlx::query_scalar("SELECT customer_id FROM tickets WHERE number = $1")
+    let exists: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM tickets WHERE number = $1)")
             .bind(number)
-            .fetch_optional(&state.db)
+            .fetch_one(&state.db)
             .await?;
-    let customer = customer.ok_or(ApiError::NotFound("ticket"))?;
+    if !exists {
+        return Err(ApiError::NotFound("ticket"));
+    }
     Ok(Json(
-        sqlx::query_as(
-            "SELECT a.id, a.name, a.email FROM agents a
-             WHERE a.deactivated_at IS NULL
-               AND (a.all_customers
-                    OR EXISTS (SELECT 1 FROM agent_customers ac
-                               WHERE ac.agent_id = a.id AND ac.customer_id = $1))
-             ORDER BY a.name",
-        )
-        .bind(customer)
+        sqlx::query_as(concat!(
+            "SELECT a.id, a.name, a.email FROM agents a, tickets t
+             WHERE t.number = $1 AND a.deactivated_at IS NULL AND ",
+            crate::customer_access::agent_has_ticket_customer!(),
+            " ORDER BY a.name"
+        ))
+        .bind(number)
         .fetch_all(&state.db)
         .await?,
     ))

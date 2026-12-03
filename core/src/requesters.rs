@@ -625,7 +625,9 @@ pub async fn move_to_customer(
 /// customers, by id, which must exist and not be offboarded, then the requester, then their row as
 /// a key requester, if any, then the assets they hold, before any ticket. The assets are locked
 /// only against changes (`FOR NO KEY UPDATE`): linking an asset to a ticket holds the ticket and
-/// then refers to the asset, which such a lock lets it do. Returns the requester's customer.
+/// then refers to the asset, which such a lock lets it do. Then the assignees of their tickets that
+/// are not closed, against changes of their customer access ([`crate::tickets::lock_assignees`]).
+/// Returns the requester's customer.
 pub(crate) async fn lock_for_move(
     tx: &mut Transaction<'_, Postgres>,
     requester: Uuid,
@@ -661,6 +663,12 @@ pub(crate) async fn lock_for_move(
         .bind(requester)
         .execute(&mut **tx)
         .await?;
+    // The assignees of their tickets, which the move may unassign, before any ticket too.
+    let tickets: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM tickets WHERE requester_id = $1")
+        .bind(requester)
+        .fetch_all(&mut **tx)
+        .await?;
+    crate::tickets::lock_assignees(tx, &tickets).await?;
     Ok(current)
 }
 
