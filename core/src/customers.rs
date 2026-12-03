@@ -7,6 +7,7 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::customer_access::CustomerAccess;
 use crate::error::{Error, Result, rule};
 
 #[derive(Serialize, ToSchema, sqlx::FromRow)]
@@ -63,7 +64,8 @@ pub struct RequesterEntry {
     pub contact_address: Option<String>,
 }
 
-/// Customer summaries: all of them (offboarded ones last), or only `$1` when it is not null.
+/// Customer summaries: all of them (offboarded ones last), or only `$1` when it is not null; of
+/// those, only the ones within the narrowing `$2` of a customer access when it is not null.
 const SUMMARIES: &str = "SELECT c.id, c.name, c.is_help_desk, c.offboarded_at,
         coalesce((SELECT array_agg(d.domain ORDER BY d.domain) FROM customer_domains d
                   WHERE d.customer_id = c.id), '{}') AS domains,
@@ -71,13 +73,14 @@ const SUMMARIES: &str = "SELECT c.id, c.name, c.is_help_desk, c.offboarded_at,
         (SELECT count(*) FROM tickets t WHERE t.customer_id = c.id AND t.state <> 'closed')
             AS active_tickets
      FROM customers c
-     WHERE $1::uuid IS NULL OR c.id = $1
+     WHERE ($1::uuid IS NULL OR c.id = $1) AND ($2::uuid[] IS NULL OR c.id = ANY($2))
      ORDER BY c.offboarded_at IS NOT NULL, c.name";
 
-/// Every customer, offboarded ones last.
-pub async fn list(db: &PgPool) -> Result<Vec<CustomerSummary>> {
+/// Every customer within `access`, offboarded ones last.
+pub async fn list(db: &PgPool, access: &CustomerAccess) -> Result<Vec<CustomerSummary>> {
     Ok(sqlx::query_as(SUMMARIES)
         .bind(None::<Uuid>)
+        .bind(access.narrowing())
         .fetch_all(db)
         .await?)
 }
@@ -85,6 +88,7 @@ pub async fn list(db: &PgPool) -> Result<Vec<CustomerSummary>> {
 pub async fn detail(db: &PgPool, id: Uuid) -> Result<CustomerDetail> {
     let summary: CustomerSummary = sqlx::query_as(SUMMARIES)
         .bind(id)
+        .bind(None::<&[Uuid]>)
         .fetch_optional(db)
         .await?
         .ok_or(Error::NotFound("customer"))?;
@@ -724,7 +728,7 @@ mod tests {
 
         let own = testing::help_desk(&db).await;
         assert!(matches!(offboard(&db, own).await, Err(Error::Rule(_))));
-        let names: Vec<String> = list(&db)
+        let names: Vec<String> = list(&db, &CustomerAccess::All)
             .await
             .unwrap()
             .into_iter()

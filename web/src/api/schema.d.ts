@@ -841,7 +841,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Customers that can get new tickets (offboarded ones are left out), by name. */
+        /**
+         * Customers within the agent's customer access that can get new tickets (offboarded ones are
+         *     left out), by name.
+         */
         get: operations["list_customers"];
         put?: never;
         post?: never;
@@ -858,7 +861,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Every customer, offboarded ones included (last), with counts. */
+        /**
+         * Every customer within the agent's customer access, offboarded ones included (last), with
+         *     counts.
+         */
         get: operations["list_all"];
         put?: never;
         /** Adds a customer. */
@@ -876,7 +882,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A customer with its domains and requesters. */
+        /**
+         * A customer with its domains and requesters. A customer outside the agent's customer access is
+         *     not found, as one that does not exist.
+         */
         get: operations["get_customer"];
         /**
          * Corrects a customer's name and details: a legal name, a tax identifier with its country, an

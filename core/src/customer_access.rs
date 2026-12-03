@@ -48,7 +48,6 @@ impl CustomerAccess {
     /// Fails as `what` not found unless `customer` is within the access: a customer outside it
     /// does not exist for the agent, so the answer is the one for something that does not exist,
     /// and it names neither the customer nor that it was the reason.
-    #[cfg_attr(not(test), expect(dead_code, reason = "first caller in #199 and #202"))]
     pub fn require_customer(&self, customer: Uuid, what: &'static str) -> Result<()> {
         match self {
             CustomerAccess::All => Ok(()),
@@ -60,7 +59,6 @@ impl CustomerAccess {
     /// The narrowing of a query to the access, to bind as `$n` with the condition
     /// `($n::uuid[] IS NULL OR <customer column> = ANY($n))`: `None`, bound as null, for all
     /// customers, so that nothing is narrowed; otherwise the customers, an empty list matching none.
-    #[cfg_attr(not(test), expect(dead_code, reason = "first caller in #199 and #202"))]
     pub fn narrowing(&self) -> Option<&[Uuid]> {
         match self {
             CustomerAccess::All => None,
