@@ -476,6 +476,7 @@
   "assets.kind": "Kind",
   "assets.name": "Name",
   "assets.serialNumber": "Serial number",
+  "assets.hardwareUuid": "Hardware UUID",
   "assets.whereItIs": "Where it is",
   "assets.withHolder": "with its holder",
   "assets.ownSite": "Its own site",

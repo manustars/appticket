@@ -488,6 +488,7 @@
   "assets.kind": "Tipo",
   "assets.name": "Nome",
   "assets.serialNumber": "Numero di serie",
+  "assets.hardwareUuid": "UUID hardware",
   "assets.whereItIs": "Dove si trova",
   "assets.withHolder": "con chi lo ha in uso",
   "assets.ownSite": "La sua sede",

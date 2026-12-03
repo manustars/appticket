@@ -402,6 +402,7 @@ export interface Messages {
   "assets.kind": { plural: false; placeholders: never; tags: never }
   "assets.name": { plural: false; placeholders: never; tags: never }
   "assets.serialNumber": { plural: false; placeholders: never; tags: never }
+  "assets.hardwareUuid": { plural: false; placeholders: never; tags: never }
   "assets.whereItIs": { plural: false; placeholders: never; tags: never }
   "assets.withHolder": { plural: false; placeholders: never; tags: never }
   "assets.ownSite": { plural: false; placeholders: never; tags: never }
