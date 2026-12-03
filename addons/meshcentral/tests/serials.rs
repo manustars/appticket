@@ -144,6 +144,7 @@ async fn a_device_whose_serial_number_matches_another_add_on_s_asset_is_proposed
                 kind: "Desktop".into(),
                 name: "Web server".into(),
                 serial_number: Some("hd-seed-0001".into()),
+                hardware_uuid: None,
                 site: None,
             },
         })

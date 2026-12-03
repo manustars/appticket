@@ -133,6 +133,7 @@ impl Syncer {
                     kind: self.kinds.kind_of(&host.traits).to_owned(),
                     name: host.name.clone(),
                     serial_number: host.serial_number.clone(),
+                    hardware_uuid: None,
                     site: None,
                 },
             })

@@ -337,6 +337,7 @@ async fn when_zabbix_does_not_answer_the_details_are_unavailable_in_time() {
                     kind: "Server".into(),
                     name: format!("srv-{}", &reference[..5]),
                     serial_number: None,
+                    hardware_uuid: None,
                     site: None,
                 },
             })

@@ -53,6 +53,11 @@ pub struct Asset {
     /// Empty when it has none, or from a core that predates serial numbers.
     #[serde(default)]
     pub serial_number: Option<String>,
+    /// The system UUID its firmware reports (SMBIOS), as the core keeps it: 8-4-4-4-12, lower
+    /// case. Empty when it has none, the core having stored a placeholder or a value that is no
+    /// UUID as none, or from a core that predates hardware UUIDs.
+    #[serde(default)]
+    pub hardware_uuid: Option<String>,
     /// Its own site, one of its customer's; add-ons are not told its holder, nor the site it is at
     /// through them.
     #[serde(default)]
@@ -83,6 +88,12 @@ pub struct SuppliedDetails {
     pub kind: String,
     pub name: String,
     pub serial_number: Option<String>,
+    /// The system UUID the computer's firmware reports (SMBIOS), as the add-on's system gives it:
+    /// the core keeps it in its own form, whatever the case, surrounding spaces or braces, and
+    /// stores a placeholder or a value that is no UUID as none, so the add-on sends it unfiltered.
+    /// Left out of the request when none, as by an add-on that never sets it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hardware_uuid: Option<String>,
     /// The name of one of the customer's active sites, compared ignoring case.
     pub site: Option<String>,
 }
@@ -105,26 +116,31 @@ pub enum Supplied {
     /// that reference updated (200), or the one it is linked to by that reference, unchanged (200;
     /// its `source_addon` is then another add-on or none).
     Asset { asset: Asset, created: bool },
-    /// Nothing was created (202): the customer already has an asset with the same serial number or
-    /// name, and the core proposes to the agents that the add-on's asset is that one.
+    /// Nothing was created (202): the customer already has an asset with the same hardware UUID,
+    /// serial number or name, and the core proposes to the agents that the add-on's asset is that
+    /// one.
     LinkProposed(LinkProposal),
 }
 
 /// A proposal, waiting for the agents, that the asset an add-on would create is one its customer
 /// already has, entered by hand or supplied by another add-on. Supplying the asset again while it
-/// is open answers the same proposal, with the name and serial number just sent; once agents
-/// discard it, the next attempt creates the asset, and once they accept it, the add-on is linked to
-/// the asset that matched and its reference reaches that asset.
+/// is open answers the same proposal, with the name, serial number and hardware UUID just sent;
+/// once agents discard it, the next attempt creates the asset, and once they accept it, the add-on
+/// is linked to the asset that matched and its reference reaches that asset.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LinkProposal {
     pub id: Uuid,
     /// The add-on's reference for the asset it would supply.
     pub reference: String,
     pub customer_id: Uuid,
-    /// The name and serial number the add-on sent.
+    /// The name, serial number and hardware UUID the add-on sent, the hardware UUID as the core
+    /// keeps it.
     pub name: String,
     #[serde(default)]
     pub serial_number: Option<String>,
+    /// Empty when the add-on sent none, or from a core that predates hardware UUIDs.
+    #[serde(default)]
+    pub hardware_uuid: Option<String>,
     /// What the two assets have in common.
     pub matched_by: MatchedBy,
     /// The asset it matched, and that asset's name.
@@ -133,10 +149,13 @@ pub struct LinkProposal {
 }
 
 /// What an asset an add-on would create has in common with one its customer already has: the
-/// serial number decides over the name, both compared ignoring case.
+/// hardware UUID decides over the serial number, and the serial number over the name, the serial
+/// number and the name compared ignoring case. Two assets whose hardware UUIDs both exist and
+/// differ are two machines, and never match.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MatchedBy {
+    HardwareUuid,
     SerialNumber,
     Name,
 }
@@ -378,6 +397,71 @@ mod tests {
             (older.serial_number, older.site),
             (None, None),
             "from a core that predates them"
+        );
+    }
+
+    #[test]
+    fn an_asset_carries_its_hardware_uuid_as_the_core_keeps_it() {
+        let read = asset(serde_json::json!({
+            "serial_number": "SN-0042",
+            "hardware_uuid": "4c1e8a2d-6f3b-4d9a-a7c5-2e0b9f1d3a68"
+        }))
+        .unwrap();
+        assert_eq!(
+            read.hardware_uuid.as_deref(),
+            Some("4c1e8a2d-6f3b-4d9a-a7c5-2e0b9f1d3a68")
+        );
+
+        let bare = asset(serde_json::json!({"hardware_uuid": null})).unwrap();
+        assert_eq!(bare.hardware_uuid, None);
+        let older = asset(serde_json::json!({"serial_number": "SN-0042"})).unwrap();
+        assert_eq!(older.hardware_uuid, None, "from a core that predates it");
+    }
+
+    fn proposal(details: serde_json::Value) -> Result<LinkProposal, serde_json::Error> {
+        let mut json = serde_json::json!({
+            "id": "3e9b1c7a-2d4f-4a6e-8b0c-5f1d7e3a9c04",
+            "addon": "watchtower",
+            "reference": "host-1042",
+            "customer_id": "0b7f6c1e-2a43-4e7d-8c55-3d2e1f0a9b02",
+            "name": "PC-0042",
+            "serial_number": null,
+            "asset_id": "6f1c2a52-6d0e-4bd6-9a5e-0c1f3f7b9a01",
+            "asset_name": "Reception PC",
+            "created_at": "2026-12-04T09:00:00Z"
+        });
+        json.as_object_mut()
+            .unwrap()
+            .extend(details.as_object().unwrap().clone());
+        serde_json::from_value(json)
+    }
+
+    #[test]
+    fn a_link_proposal_matched_by_hardware_uuid_carries_the_one_sent() {
+        let read = proposal(serde_json::json!({
+            "matched_by": "hardware_uuid",
+            "hardware_uuid": "4c1e8a2d-6f3b-4d9a-a7c5-2e0b9f1d3a68"
+        }))
+        .unwrap();
+        assert_eq!(
+            (read.matched_by, read.hardware_uuid.as_deref()),
+            (
+                MatchedBy::HardwareUuid,
+                Some("4c1e8a2d-6f3b-4d9a-a7c5-2e0b9f1d3a68")
+            )
+        );
+
+        let by_name =
+            proposal(serde_json::json!({"matched_by": "name", "hardware_uuid": null})).unwrap();
+        assert_eq!(
+            (by_name.matched_by, by_name.hardware_uuid),
+            (MatchedBy::Name, None)
+        );
+        let older = proposal(serde_json::json!({"matched_by": "serial_number"})).unwrap();
+        assert_eq!(
+            (older.matched_by, older.hardware_uuid),
+            (MatchedBy::SerialNumber, None),
+            "from a core that predates hardware UUIDs"
         );
     }
 }
