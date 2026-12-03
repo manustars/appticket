@@ -17,7 +17,7 @@ const MISSING: i64 = 999_999;
 
 /// Brightfield, Oakmont and the help desk's own organization, with a ticket each: Brightfield's
 /// of Ada, its key requester, Oakmont's of Otto, and the help desk's a parent ticket tracking an
-/// outage. Oakmont has a computer, and both customers use the help desk's mail service. Two agents
+/// outage. Both customers have a computer and use the help desk's mail service. Two agents
 /// limited to Brightfield, one whose role allows every action on tickets and one whose role allows
 /// none, beside an agent with access to all customers whose role allows them all.
 struct Desk {
@@ -30,6 +30,7 @@ struct Desk {
     otto_ticket: i64,
     /// The help desk's parent ticket.
     outage: i64,
+    brightfield_pc: Uuid,
     oakmont_pc: Uuid,
     mail: Uuid,
     limited_agent: Client,
@@ -56,6 +57,7 @@ async fn desk(db: &PgPool) -> Desk {
     let otto_ticket = testing::ticket(db, oakmont, Some(otto), "<otto@oakmont.test>").await;
     crate::key_requesters::mark(db, ada, None).await.unwrap();
     let outage = testing::ticket(db, help_desk, None, "<outage@northgate.test>").await;
+    let brightfield_pc = testing::asset(db, brightfield, "Computer", "PC-BF-01").await;
     let oakmont_pc = testing::asset(db, oakmont, "Computer", "PC-OM-01").await;
     let mail = crate::catalog::create_service(db, "Mail", "")
         .await
@@ -75,6 +77,7 @@ async fn desk(db: &PgPool) -> Desk {
         ada_ticket,
         otto_ticket,
         outage,
+        brightfield_pc,
         oakmont_pc,
         mail,
         limited_agent: Client::with_access(
@@ -228,8 +231,8 @@ async fn an_agent_with_access_to_all_customers_acts_on_every_customer_s_tickets(
 
 /// On Brightfield's ticket, what an action links at its other end is not found when it is outside
 /// the access, with the answer given for one that does not exist: Oakmont's computer, without its
-/// name, and as a parent the help desk's parent ticket or Oakmont's ticket. Unlinking Oakmont's
-/// computer answers as for a computer that does not exist. An agent with access to all customers
+/// name, and as a parent the help desk's parent ticket or Oakmont's ticket, while Brightfield's
+/// computer is linked. Unlinking Oakmont's computer answers as for a computer that does not exist. An agent with access to all customers
 /// gets what they got before.
 #[sqlx::test]
 async fn what_an_action_links_outside_the_access_is_not_found_as_what_does_not_exist(db: PgPool) {
@@ -264,6 +267,17 @@ async fn what_an_action_links_outside_the_access_is_not_found_as_what_does_not_e
     assert!(
         json["error"].as_str().unwrap().contains("PC-OM-01"),
         "{json}"
+    );
+    let (status, json) = d
+        .limited_agent
+        .call("PUT", &ada(format!("assets/{}", d.brightfield_pc)), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    assert_eq!(
+        d.limited_agent
+            .get(&format!("/api/tickets/{}", d.ada_ticket))
+            .await["assets"][0]["name"],
+        "PC-BF-01"
     );
 
     let attach = |parent: i64| Some(json!({"parent_number": parent}));
