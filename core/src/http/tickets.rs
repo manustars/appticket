@@ -180,7 +180,8 @@ fn optional_id(value: Option<&str>, what: &str) -> Result<Option<Uuid>, ApiError
 
 /// A ticket with its messages and notes. Its parent, children and announcements leave out the
 /// customers outside the agent's customer access: a parent of such a customer is given by its
-/// number and title only.
+/// number and title only. On a parent, a limited agent gets only the messages received from
+/// requesters of their customers.
 #[utoipa::path(get, path = "/api/tickets/{number}", tag = "tickets",
     params(("number" = i64, Path, description = "The ticket's number")),
     responses((status = OK, body = TicketDetail), (status = NOT_FOUND, body = Problem),

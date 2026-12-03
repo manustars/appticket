@@ -1829,7 +1829,8 @@ export interface paths {
         /**
          * A ticket with its messages and notes. Its parent, children and announcements leave out the
          *     customers outside the agent's customer access: a parent of such a customer is given by its
-         *     number and title only.
+         *     number and title only. On a parent, a limited agent gets only the messages received from
+         *     requesters of their customers.
          */
         get: operations["get_ticket"];
         put?: never;
@@ -2437,8 +2438,8 @@ export interface components {
             id: string;
             /**
              * @description Who it went to, as they were when it was sent, by customer and address: of the customers
-             *     within the agent's customer access, and for one listed on a child from its parent, of the
-             *     child's customer only.
+             *     within the agent's customer access, and on a child, for one from its parent or for a
+             *     limited agent, of the child's customer only.
              */
             recipients: components["schemas"]["AnnouncementRecipient"][];
             subject: string;

@@ -926,9 +926,10 @@ pub enum TimelineEntry {
     /// An internal remark, seen only by agents.
     Note(NoteEntry),
     /// An announcement sent from a parent ticket to the key requesters of the customers the
-    /// failure affects, with its recipients of the customers within the agent's customer access.
-    /// On a child, also its parent's announcements that the child's customer's key requesters
-    /// received, with those recipients only.
+    /// failure affects, with its recipients of the customers within the agent's customer access,
+    /// and for a limited agent only when it reached one of them. On a child, also its parent's
+    /// announcements that the child's customer's key requesters received, with those recipients
+    /// only.
     Announcement(crate::announcements::Announcement),
 }
 
@@ -1029,15 +1030,28 @@ pub async fn detail_within(
     .await?
     .ok_or(Error::NotFound("ticket"))?;
 
+    // A parent, which has children or sent announcements, receives the answers of key requesters
+    // of every customer the failure affects. A limited agent sees there only the messages of
+    // requesters of their customers: a sender who is nobody's requester is never guessed, as in
+    // the inbox, and is for agents with access to all customers.
     let messages: Vec<MessageEntry> = sqlx::query_as(
         "SELECT m.id, m.direction, m.from_address, m.from_name, m.to_address,
                 a.name AS author_name, m.subject, m.body_text, m.created_at, m.sent_at, m.last_error,
                 message_gave_up(m, $2) AS gave_up
          FROM messages m LEFT JOIN agents a ON a.id = m.author_id
-         WHERE m.ticket_id = $1 AND m.announcement_id IS NULL",
+         CROSS JOIN LATERAL (
+             SELECT EXISTS (SELECT 1 FROM tickets c WHERE c.parent_id = $1)
+                    OR EXISTS (SELECT 1 FROM announcements n WHERE n.ticket_id = $1) AS yes
+         ) is_parent
+         WHERE m.ticket_id = $1 AND m.announcement_id IS NULL
+           AND ($3::uuid[] IS NULL OR m.direction = 'outbound' OR NOT is_parent.yes
+                OR EXISTS (SELECT 1 FROM requester_addresses ra
+                           JOIN requesters r ON r.id = ra.requester_id
+                           WHERE ra.address = m.from_address AND r.customer_id = ANY($3)))",
     )
     .bind(row.id)
     .bind(crate::outbound::MAX_ATTEMPTS)
+    .bind(access.narrowing())
     .fetch_all(db)
     .await?;
     let notes: Vec<NoteEntry> = sqlx::query_as(
