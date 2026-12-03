@@ -9,6 +9,6 @@ ALTER TABLE assets
         'ffffffff-ffff-ffff-ffff-ffffffffffff',
         '03000200-0400-0500-0006-000700080009'));
 
--- Link proposals look for a customer's assets with the same hardware UUID.
+-- So that link proposals can look for a customer's assets with the same hardware UUID.
 CREATE INDEX assets_customer_hardware_uuid ON assets (customer_id, hardware_uuid)
     WHERE hardware_uuid IS NOT NULL;
