@@ -275,10 +275,10 @@ mod tests {
             .unwrap();
         assert!(preview.key_requester);
 
-        crate::requesters::move_to_customer(&db, ada, harbor)
+        crate::requesters::move_to_customer(&db, ada, harbor, &CustomerAccess::All)
             .await
             .unwrap();
-        tickets::move_to_customer(&db, hers, harbor, RequesterMove::Move)
+        tickets::move_to_customer(&db, hers, harbor, RequesterMove::Move, &CustomerAccess::All)
             .await
             .unwrap();
         assert_eq!(contacts(&db, brightfield).await, []);
@@ -331,7 +331,16 @@ mod tests {
             .unwrap();
         let moving = tokio::spawn({
             let db = db.clone();
-            async move { tickets::move_to_customer(&db, hers, harbor, RequesterMove::Move).await }
+            async move {
+                tickets::move_to_customer(
+                    &db,
+                    hers,
+                    harbor,
+                    RequesterMove::Move,
+                    &CustomerAccess::All,
+                )
+                .await
+            }
         });
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
         assert!(!moving.is_finished(), "moved while being written to");

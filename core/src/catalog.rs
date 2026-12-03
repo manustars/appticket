@@ -1659,9 +1659,10 @@ mod tests {
         link_service(&db, n, mail, true).await.unwrap();
         link_service(&db, n, backup, true).await.unwrap();
 
-        let moved = tickets::move_to_customer(&db, n, harbor, RequesterMove::Move)
-            .await
-            .unwrap();
+        let moved =
+            tickets::move_to_customer(&db, n, harbor, RequesterMove::Move, &CustomerAccess::All)
+                .await
+                .unwrap();
         assert_eq!(
             (moved.moved, moved.unlinked),
             (1, 2),
