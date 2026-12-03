@@ -237,7 +237,7 @@ async fn placeholders_and_malformed_hardware_uuids_are_stored_as_none(db: PgPool
 
     // A value that is not text at all is a request the add-on got wrong, refused as one with a
     // serial number that is not text is, and the asset keeps what it had.
-    watchtower
+    let (status, json) = watchtower
         .call(
             "POST",
             "/api/addon/assets",
@@ -248,6 +248,11 @@ async fn placeholders_and_malformed_hardware_uuids_are_stored_as_none(db: PgPool
             )),
         )
         .await;
+    assert_eq!(
+        (status, &json["hardware_uuid"]),
+        (StatusCode::OK, &json!(PC_UUID)),
+        "{json}"
+    );
     let (serial_status, _) = watchtower
         .call(
             "POST",
