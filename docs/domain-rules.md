@@ -122,10 +122,10 @@ Decided in [ADR 0012](adr/0012-customer-access-is-on-the-agent-apart-from-the-ro
   customer's or one that no customer has yet, a limited agent maps none, all refused alike, so that
   a refusal tells nothing of the list.
 - A limited agent sees a proposal of the Assistant only when it names a customer they have access
-  to: on a ticket of one of their customers, any; on an inbox message they see, one that opens a
-  ticket for one of their customers, attaches the message to one of their tickets or discards it,
-  the message being shown without any other. A proposal not shown is not found, to accept and to
-  discard alike.
+  to: on a ticket of one of their customers, any but one of assets of another customer, made
+  before the ticket moved; on an inbox message they see, one that opens a ticket for one of their
+  customers, attaches the message to one of their tickets or discards it, the message being shown
+  without any other. A proposal not shown is not found, to accept and to discard alike.
 - Add-ons and the command line are not limited by any customer access.
 
 ## Signing in
@@ -364,8 +364,7 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
   language.
 - A message or ticket has at most one open proposal of each kind; a newer one replaces it. A
   proposal that no longer applies (the message left the inbox, the ticket was closed) cannot be
-  accepted. A proposal of assets made before the ticket moved to another customer names assets of
-  the customer it came from, and is shown to nobody.
+  accepted.
 - Its language model is a setting: an external service by default, or one on the help desk's own
   servers. Sending customers' mail to an external service is each help desk's data-protection
   decision, and the configuration says so.

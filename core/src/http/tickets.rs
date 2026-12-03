@@ -189,7 +189,9 @@ async fn get_ticket(
     Path(number): Path<i64>,
 ) -> Result<Json<TicketDetail>, ApiError> {
     tickets::require_within(&state.db, number, &agent.customer_access).await?;
-    Ok(Json(tickets::detail(&state.db, number).await?))
+    Ok(Json(
+        tickets::detail_within(&state.db, number, &agent.customer_access).await?,
+    ))
 }
 
 #[derive(Deserialize, ToSchema)]

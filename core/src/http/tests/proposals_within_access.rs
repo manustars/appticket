@@ -337,10 +337,10 @@ async fn proposals_within_the_access_are_decided_as_before(db: PgPool) {
 }
 
 /// An assets proposal on a ticket that moved to another customer names assets of the customer it
-/// came from, which the ticket no longer fits: it is shown to nobody, so that a limited agent who
-/// sees the ticket now does not learn those assets, and could not be accepted anyway.
+/// came from: a limited agent who sees the ticket now does not see it, nor those assets, and
+/// cannot accept or discard it, while an agent with access to all customers sees it as before.
 #[sqlx::test]
-async fn an_assets_proposal_left_behind_by_a_move_is_shown_to_nobody(db: PgPool) {
+async fn an_assets_proposal_left_behind_by_a_move_is_hidden_from_a_limited_agent(db: PgPool) {
     let desk = desk(&db).await;
     let printer = testing::asset(&db, desk.oakmont, "printer", "OAK-PRN-7").await;
     let assets = propose(
@@ -349,16 +349,10 @@ async fn an_assets_proposal_left_behind_by_a_move_is_shown_to_nobody(db: PgPool)
         json!({"kind": "assets", "asset_ids": [printer]}),
     )
     .await;
+    let both = [assets, desk.oakmont_priority];
     assert_eq!(
-        ticket_proposals(&desk.omar, desk.oakmont_ticket)
-            .await
-            .len(),
-        2
-    );
-    assert!(
-        ticket_proposals(&desk.omar, desk.oakmont_ticket)
-            .await
-            .contains(&assets)
+        ticket_proposals(&desk.omar, desk.oakmont_ticket).await,
+        both
     );
 
     let (status, json) = desk
@@ -371,20 +365,26 @@ async fn an_assets_proposal_left_behind_by_a_move_is_shown_to_nobody(db: PgPool)
         .await;
     assert_eq!(status, StatusCode::OK, "{json}");
 
-    for api in [&desk.lena, &desk.omar] {
-        let ticket = api
-            .get(&format!("/api/tickets/{}", desk.oakmont_ticket))
-            .await;
-        assert!(!ticket.to_string().contains("OAK-PRN-7"), "{ticket}");
-        assert_eq!(
-            ticket_proposals(api, desk.oakmont_ticket).await,
-            [desk.oakmont_priority]
-        );
-    }
-    let (status, json) = desk
+    let ticket = desk
         .lena
-        .call("POST", &format!("/api/proposals/{assets}/accept"), None)
+        .get(&format!("/api/tickets/{}", desk.oakmont_ticket))
         .await;
-    assert_eq!(status, StatusCode::NOT_FOUND, "{json}");
-    assert_eq!(json["error"], "Proposal not found.");
+    assert!(!ticket.to_string().contains("OAK-PRN-7"), "{ticket}");
+    assert_eq!(
+        ticket_proposals(&desk.lena, desk.oakmont_ticket).await,
+        [desk.oakmont_priority]
+    );
+    for decision in ["accept", "discard"] {
+        let (status, json) = desk
+            .lena
+            .call("POST", &format!("/api/proposals/{assets}/{decision}"), None)
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{decision}: {json}");
+        assert_eq!(json["error"], "Proposal not found.");
+    }
+    assert_eq!(
+        ticket_proposals(&desk.omar, desk.oakmont_ticket).await,
+        both,
+        "as before for access to all customers"
+    );
 }

@@ -971,7 +971,17 @@ pub struct NoteEntry {
     pub created_at: OffsetDateTime,
 }
 
+/// The ticket as an agent with access to all customers sees it, and as add-ons do.
 pub async fn detail(db: &PgPool, number: i64) -> Result<TicketDetail> {
+    detail_within(db, number, &CustomerAccess::All).await
+}
+
+/// The ticket as an agent with `access` sees it, the ticket's customer being within it.
+pub async fn detail_within(
+    db: &PgPool,
+    number: i64,
+    access: &CustomerAccess,
+) -> Result<TicketDetail> {
     #[derive(sqlx::FromRow)]
     struct Row {
         id: Uuid,
@@ -1055,7 +1065,7 @@ pub async fn detail(db: &PgPool, number: i64) -> Result<TicketDetail> {
     timeline.sort_by_key(|(at, _)| *at);
     let (assets, services) = crate::catalog::ticket_links(db, row.id).await?;
     let (parent, children) = crate::parents::related(db, row.id).await?;
-    let proposals = crate::proposals::open_on_ticket(db, row.id).await?;
+    let proposals = crate::proposals::open_on_ticket(db, row.id, access).await?;
     let recipient = crate::requesters::recipient(&mut *db.acquire().await?, row.id).await?;
     let key_requesters = crate::key_requesters::of_customer(db, row.customer_id).await?;
 
