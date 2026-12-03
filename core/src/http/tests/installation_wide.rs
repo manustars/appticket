@@ -1,7 +1,7 @@
 //! What belongs to the whole installation needs access to all customers, whatever the role allows
 //! (ADR 0012): add-ons and their conflicts, the state of the mail and of signing in, imports, asset
-//! kinds, and creating, offboarding and bringing back customers. Managing agents and roles, which
-//! need it too, are walked in `customer_access`.
+//! kinds, creating, changing and retiring services, and creating, offboarding and bringing back
+//! customers. Managing agents and roles, which need it too, are walked in `customer_access`.
 
 use axum::http::StatusCode;
 use serde_json::{Value, json};
@@ -25,6 +25,10 @@ fn refusal(method: &str, path: &str) -> Option<&'static str> {
         ("POST" | "PUT", path) if path.starts_with("/api/asset-kinds") => {
             Some("manage asset kinds")
         }
+        // Exact paths: linking a service to a customer or an asset is not installation-wide.
+        ("POST", "/api/services") => Some("add services"),
+        ("PUT", "/api/services/{id}") => Some("change services"),
+        ("POST", "/api/services/{id}/retire") => Some("retire services"),
         ("POST", "/api/customers/all") => Some("add customers"),
         ("POST", "/api/customers/{id}/offboard") => Some("offboard customers"),
         ("POST", "/api/customers/{id}/bring-back") => Some("bring offboarded customers back"),
@@ -34,10 +38,11 @@ fn refusal(method: &str, path: &str) -> Option<&'static str> {
 
 /// What the installation-wide functions read and change, as an agent with access to all customers
 /// reads it.
-async fn installation(admin: &Client) -> [Value; 3] {
+async fn installation(admin: &Client) -> [Value; 4] {
     [
         admin.get("/api/admin/addons").await,
         admin.get("/api/asset-kinds").await,
+        admin.get("/api/services").await,
         admin.get("/api/customers/all").await,
     ]
 }
@@ -48,12 +53,18 @@ async fn installation(admin: &Client) -> [Value; 3] {
 /// The operations walked are those `refusal` names, pinned by the list at the end. Only a new
 /// endpoint under `/api/admin/` fails here by itself, when `refusal` does not name it and it is not
 /// of agents, roles or permissions; a new installation-wide operation elsewhere, such as of asset
-/// kinds, imports or customers, is to be added to `refusal` and to the list.
+/// kinds, services, imports or customers, is to be added to `refusal` and to the list.
 #[sqlx::test]
 async fn a_limited_agent_is_refused_on_every_installation_wide_function(db: PgPool) {
     let admin = Client::new(&db).await;
     let brightfield = testing::customer(&db, "Brightfield").await;
     let oakmont = testing::customer(&db, "Oakmont").await;
+    let mail = crate::catalog::create_service(&db, "Hosted mail", "")
+        .await
+        .unwrap();
+    crate::catalog::use_service(&db, mail, brightfield)
+        .await
+        .unwrap();
     let (status, body) = admin
         .call(
             "POST",
@@ -99,6 +110,8 @@ async fn a_limited_agent_is_refused_on_every_installation_wide_function(db: PgPo
                 "{id}",
                 &if path.starts_with("/api/asset-kinds") {
                     laptop
+                } else if path.starts_with("/api/services") {
+                    mail
                 } else {
                     brightfield
                 }
@@ -150,9 +163,12 @@ async fn a_limited_agent_is_refused_on_every_installation_wide_function(db: PgPo
             "POST /api/customers/{id}/offboard",
             "POST /api/imports",
             "POST /api/imports/preview",
+            "POST /api/services",
+            "POST /api/services/{id}/retire",
             "PUT /api/admin/addons/{name}/enabled",
             "PUT /api/admin/addons/{name}/url",
             "PUT /api/asset-kinds/{id}",
+            "PUT /api/services/{id}",
         ]
     );
     assert_eq!(installation(&admin).await, before);
@@ -220,6 +236,29 @@ async fn an_agent_with_access_to_all_customers_uses_every_installation_wide_func
         )
         .await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+
+    let (status, created) = ines
+        .call(
+            "POST",
+            "/api/services",
+            Some(json!({"name": "Hosted mail"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let service = format!("/api/services/{}", created["id"].as_str().unwrap());
+    let (status, json) = ines
+        .call(
+            "PUT",
+            &service,
+            Some(json!({"name": "Mail", "description": "Mailboxes"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    let (status, json) = ines.call("POST", &format!("{service}/retire"), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    let services = ines.get("/api/services").await;
+    assert_eq!(services[0]["name"], "Mail", "{services}");
+    assert!(services[0]["retired_at"].is_string(), "{services}");
 
     let (status, json) = ines
         .call(

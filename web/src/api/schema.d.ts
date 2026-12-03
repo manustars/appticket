@@ -1108,7 +1108,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The services the customer uses. */
+        /**
+         * The services the customer uses, each with the count of the customers within the agent's
+         *     customer access that use it.
+         */
         get: operations["customer_services"];
         put?: never;
         post?: never;
@@ -1544,10 +1547,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Every service the help desk provides, active ones first. */
+        /**
+         * Every service the help desk provides, active ones first, whatever the agent's customer access;
+         *     the count of the customers that use each is made of those within it.
+         */
         get: operations["list_services"];
         put?: never;
-        /** Adds a service; the help desk's own organization uses it from the start. */
+        /**
+         * Adds a service; the help desk's own organization uses it from the start. Adding, changing and
+         *     retiring a service, which all customers share, needs access to all customers.
+         */
         post: operations["create_service"];
         delete?: never;
         options?: never;
@@ -1562,9 +1571,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A service with the customers that use it and the assets it runs on. */
+        /**
+         * A service with the customers that use it and the assets it runs on, those within the agent's
+         *     customer access.
+         */
         get: operations["get_service"];
-        /** Renames a service or changes its description. */
+        /** Renames a service or changes its description; needs access to all customers. */
         put: operations["update_service"];
         post?: never;
         delete?: never;
@@ -1581,10 +1593,16 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Records that the service runs on the asset. */
+        /**
+         * Records that the service runs on the asset. An asset outside the agent's customer access is not
+         *     found.
+         */
         put: operations["runs_on"];
         post?: never;
-        /** Records that the service no longer runs on the asset. */
+        /**
+         * Records that the service no longer runs on the asset. An asset outside the agent's customer
+         *     access is not found.
+         */
         delete: operations["stops_running_on"];
         options?: never;
         head?: never;
@@ -1599,10 +1617,16 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** The customer starts using the service. */
+        /**
+         * The customer starts using the service. A customer outside the agent's customer access is not
+         *     found.
+         */
         put: operations["use_service"];
         post?: never;
-        /** The customer stops using the service (refused while its tickets refer to it). */
+        /**
+         * The customer stops using the service (refused while its tickets refer to it). A customer
+         *     outside the agent's customer access is not found.
+         */
         delete: operations["stop_using_service"];
         options?: never;
         head?: never;
@@ -1618,7 +1642,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Retires a service: it stays on its tickets but gets no new links or users. */
+        /**
+         * Retires a service: it stays on its tickets but gets no new links or users. Needs access to all
+         *     customers.
+         */
         post: operations["retire_service"];
         delete?: never;
         options?: never;
@@ -3409,7 +3436,8 @@ export interface components {
         Service: {
             /**
              * Format: int64
-             * @description How many customers use it, the help desk's own organization included.
+             * @description How many customers use it, the help desk's own organization included: for an agent with a
+             *     limited customer access, how many of their customers do, so that the total is left out.
              */
             customers: number;
             description: string;
@@ -3420,8 +3448,9 @@ export interface components {
             retired_at?: string | null;
         };
         ServiceDetail: components["schemas"]["Service"] & {
-            /** @description The assets the service runs on. */
+            /** @description The assets the service runs on, those of customers within the agent's customer access. */
             runs_on: components["schemas"]["Asset"][];
+            /** @description The customers that use it, those within the agent's customer access. */
             used_by: components["schemas"]["CustomerRef"][];
         };
         /** @description How agents can sign in, for the sign-in page. */
@@ -6561,6 +6590,14 @@ export interface operations {
                     "application/json": components["schemas"]["Problem"];
                 };
             };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     add_site: {
@@ -7821,6 +7858,14 @@ export interface operations {
                 content?: never;
             };
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

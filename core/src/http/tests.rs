@@ -25,6 +25,7 @@ mod installation_wide;
 mod live_details;
 mod name_lists;
 mod requesters_within_access;
+mod services_within_access;
 mod ticket_actions_within_access;
 mod ticket_references;
 mod tickets_within_access;
