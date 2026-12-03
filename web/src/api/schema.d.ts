@@ -1741,7 +1741,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Tickets, most recently updated first (at most 200). */
+        /** Tickets within the agent's customer access, most recently updated first (at most 200). */
         get: operations["list_tickets"];
         put?: never;
         /** Opens a ticket by hand. */

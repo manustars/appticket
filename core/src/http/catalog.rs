@@ -145,9 +145,11 @@ async fn customer_asset_live_details(
         (status = UNAUTHORIZED, body = Problem)))]
 async fn ticket_asset_live_details(
     State(state): State<AppState>,
-    _agent: SignedIn,
+    agent: SignedIn,
     Path(number): Path<i64>,
 ) -> Result<Json<Vec<AssetLiveDetails>>, ApiError> {
+    // Before anything is read: the add-ons are not asked about another customer's assets.
+    crate::tickets::require_within(&state.db, number, &agent.customer_access).await?;
     Ok(Json(
         live_details::of_ticket(&state.db, &state.addon_client, number).await?,
     ))

@@ -9,6 +9,7 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::customer_access::CustomerAccess;
 use crate::error::{Error, Result, rule};
 use crate::outbound::Sender;
 use crate::requesters::SiteRef;
@@ -60,6 +61,18 @@ pub async fn emit_opened(tx: &mut Transaction<'_, Postgres>, number: i64) -> Res
         serde_json::json!({ "ticket_number": number }),
     )
     .await
+}
+
+/// Fails as the ticket not found unless it exists and its customer is within `access`: for an
+/// agent, a ticket of a customer outside their access does not exist. Checked before anything is
+/// read or done on the ticket for them.
+pub async fn require_within(db: &PgPool, number: i64, access: &CustomerAccess) -> Result<()> {
+    let customer: Uuid = sqlx::query_scalar("SELECT customer_id FROM tickets WHERE number = $1")
+        .bind(number)
+        .fetch_optional(db)
+        .await?
+        .ok_or(Error::NotFound("ticket"))?;
+    access.require_customer(customer, "ticket")
 }
 
 /// The ticket's id and state, locked for the rest of the transaction.

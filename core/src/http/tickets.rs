@@ -75,7 +75,7 @@ pub struct TicketFilter {
     q: Option<String>,
 }
 
-/// Tickets, most recently updated first (at most 200).
+/// Tickets within the agent's customer access, most recently updated first (at most 200).
 #[utoipa::path(get, path = "/api/tickets", tag = "tickets", params(TicketFilter),
     responses((status = OK, body = Vec<TicketSummary>), (status = BAD_REQUEST, body = Problem),
         (status = UNAUTHORIZED, body = Problem)))]
@@ -142,6 +142,7 @@ async fn list_tickets(
                 OR t.title ILIKE $5 OR c.name ILIKE $5
                 OR EXISTS (SELECT 1 FROM requester_addresses ra
                            WHERE ra.requester_id = t.requester_id AND ra.address ILIKE $5))
+           AND ($9::uuid[] IS NULL OR t.customer_id = ANY($9))
          ORDER BY t.updated_at DESC
          LIMIT 200",
     )
@@ -153,6 +154,7 @@ async fn list_tickets(
     .bind(number)
     .bind(requester)
     .bind(site)
+    .bind(agent.customer_access.narrowing())
     .fetch_all(&state.db)
     .await?;
     let ids: Vec<Uuid> = tickets.iter().map(|t| t.id).collect();
@@ -181,9 +183,10 @@ fn optional_id(value: Option<&str>, what: &str) -> Result<Option<Uuid>, ApiError
         (status = UNAUTHORIZED, body = Problem)))]
 async fn get_ticket(
     State(state): State<AppState>,
-    _agent: SignedIn,
+    agent: SignedIn,
     Path(number): Path<i64>,
 ) -> Result<Json<TicketDetail>, ApiError> {
+    tickets::require_within(&state.db, number, &agent.customer_access).await?;
     Ok(Json(tickets::detail(&state.db, number).await?))
 }
 
@@ -554,6 +557,7 @@ async fn get_draft(
     agent: SignedIn,
     Path(number): Path<i64>,
 ) -> Result<Json<Option<crate::drafts::Draft>>, ApiError> {
+    tickets::require_within(&state.db, number, &agent.customer_access).await?;
     Ok(Json(crate::drafts::get(&state.db, number, agent.id).await?))
 }
 
@@ -576,6 +580,7 @@ async fn save_draft(
     Path(number): Path<i64>,
     Json(change): Json<DraftChange>,
 ) -> Result<StatusCode, ApiError> {
+    tickets::require_within(&state.db, number, &agent.customer_access).await?;
     agent.grant.require(match change.mode {
         crate::drafts::DraftMode::Reply => Permission::Reply,
         crate::drafts::DraftMode::Note => Permission::WorkTickets,
