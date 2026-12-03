@@ -5,7 +5,8 @@
 //! Brightfield's child, the announcements that reached Brightfield or Northgate with their
 //! recipients there, and the messages of their requesters. On a child,
 //! the announcements its customer's key requesters received are listed with their recipients only.
-//! Sending an announcement and resolving the children need access to all customers.
+//! Sending an announcement and resolving the children need access to all customers, and so do
+//! reading and writing internal notes on the parent.
 
 use axum::http::StatusCode;
 use serde_json::{Value, json};
@@ -519,4 +520,66 @@ async fn on_a_parent_a_limited_agent_sees_only_the_messages_of_their_customers_r
         received_from(&o.hana, o.ada_ticket).await,
         ["someone@brightfield.test"]
     );
+}
+
+/// The internal notes on a ticket's timeline as `agent` sees it, by body.
+async fn notes(agent: &Client, number: i64) -> Vec<String> {
+    seen(agent, number).await["timeline"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|entry| entry["kind"] == "note")
+        .map(|n| n["body"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// Internal notes on a parent are about every customer the failure affects and belong to none of
+/// them. Hana, limited to Brightfield and Northgate, sees none on the parent and is refused writing
+/// one, though her role allows it; Lena, limited to Brightfield, is told the parent does not exist,
+/// as before. An agent with access to all customers writes and reads them as before. On a ticket of
+/// Northgate that is no parent, Hana writes and reads notes as before.
+#[sqlx::test]
+async fn internal_notes_on_a_parent_need_access_to_all_customers(db: PgPool) {
+    const OLD: &str = "Oakmont's mailboxes are still on the old server.";
+    const FIXED: &str = "Restarted the mail queue.";
+    let o = outage(&db).await;
+    let on = |number: i64| format!("/api/tickets/{number}/notes");
+    let (status, json) = o
+        .omar
+        .call("POST", &on(o.parent), Some(json!({"body": OLD})))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{json}");
+    assert_eq!(notes(&o.omar, o.parent).await, [OLD]);
+    assert!(notes(&o.hana, o.parent).await.is_empty());
+    let page = seen(&o.hana, o.parent).await.to_string();
+    assert!(!page.contains("old server"), "{page}");
+    assert_eq!(seen(&o.hana, o.parent).await["is_parent"], true);
+
+    assert_eq!(
+        o.hana
+            .call("POST", &on(o.parent), Some(json!({"body": FIXED})))
+            .await,
+        (
+            StatusCode::FORBIDDEN,
+            json!({"error": "Only an agent with access to all customers can write internal notes on a parent ticket."})
+        )
+    );
+    assert_eq!(
+        o.lena
+            .call("POST", &on(o.parent), Some(json!({"body": FIXED})))
+            .await,
+        o.lena
+            .call("POST", &on(MISSING), Some(json!({"body": FIXED})))
+            .await
+    );
+    assert_eq!(notes(&o.omar, o.parent).await, [OLD], "nothing written");
+
+    let plain = testing::ticket(&db, o.northgate, Some(o.sara), "<plain@northgate.test>").await;
+    let (status, json) = o
+        .hana
+        .call("POST", &on(plain), Some(json!({"body": FIXED})))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{json}");
+    assert_eq!(notes(&o.hana, plain).await, [FIXED]);
+    assert_eq!(seen(&o.hana, plain).await["is_parent"], false);
 }

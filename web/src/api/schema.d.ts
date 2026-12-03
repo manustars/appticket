@@ -1830,7 +1830,7 @@ export interface paths {
          * A ticket with its messages and notes. Its parent, children and announcements leave out the
          *     customers outside the agent's customer access: a parent of such a customer is given by its
          *     number and title only. On a parent, a limited agent gets only the messages received from
-         *     requesters of their customers.
+         *     requesters of their customers, and no internal note.
          */
         get: operations["get_ticket"];
         put?: never;
@@ -1978,7 +1978,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Adds an internal note, seen only by agents. */
+        /**
+         * Adds an internal note, seen only by agents. On a parent ticket, which has children or sent
+         *     announcements, it needs access to all customers: notes there are about every customer the
+         *     failure affects, and a limited agent does not see them.
+         */
         post: operations["add_note"];
         delete?: never;
         options?: never;
@@ -3619,6 +3623,12 @@ export interface components {
             customer: components["schemas"]["TicketCustomer"];
             /** Format: uuid */
             id: string;
+            /**
+             * @description Whether the ticket is a parent: it has children or sent announcements, also when none of its
+             *     children is within the agent's customer access. A limited agent neither sees nor writes
+             *     internal notes on a parent.
+             */
+            is_parent: boolean;
             /**
              * @description The key requesters of the ticket's customer. Without a requester, a reply on the ticket goes
              *     to each of them, at their contact address; with none either, it cannot be replied to. Given

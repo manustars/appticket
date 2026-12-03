@@ -194,6 +194,7 @@
   "composer.draftSaved": "Bozza salvata",
   "composer.draftNotSaved": "Impossibile salvare la bozza: {error}",
   "composer.notAllowed": "Il proprio ruolo permette di leggere questo ticket, non di scriverci.",
+  "composer.parentNotesNeedAllCustomers": "Le note interne di un ticket padre riguardano tutti i clienti colpiti dal guasto: le legge e le scrive solo un operatore con accesso a tutti i clienti.",
   "move.to": "Spostare questo ticket al cliente",
   "move.requesterBelongs": "Il richiedente {email} appartiene a {customer}.",
   "move.requesterToo": "Il richiedente era associato al cliente sbagliato: spostare anche lui",

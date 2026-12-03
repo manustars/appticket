@@ -69,6 +69,21 @@ pub async fn customer_of_parent(db: &PgPool, child: i64) -> Result<Option<Uuid>>
     .await?)
 }
 
+/// Whether ticket `number` is a parent: it has children, or sent announcements. A parent gathers
+/// what concerns every customer the failure affects, so an agent with a limited customer access
+/// sees less on it than on other tickets. False for a ticket that does not exist.
+pub async fn is_parent(db: &PgPool, number: i64) -> Result<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM tickets c WHERE c.parent_id = t.id)
+                OR EXISTS (SELECT 1 FROM announcements n WHERE n.ticket_id = t.id)
+         FROM tickets t WHERE t.number = $1",
+    )
+    .bind(number)
+    .fetch_optional(db)
+    .await?
+    .unwrap_or(false))
+}
+
 /// Makes ticket `child` a child of ticket `parent`.
 pub async fn attach(db: &PgPool, child: i64, parent: i64) -> Result<()> {
     if child == parent {

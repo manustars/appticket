@@ -48,9 +48,8 @@ interface Props {
 
 export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) {
   const { t, formatTime, errorText } = useI18n()
-  const { agent, can } = useSession()
+  const { agent, can, allCustomers } = useSession()
   const canWork = can('tickets.work')
-  const allowed: Allowed = { reply: can('tickets.reply'), note: canWork }
   const [ticket, setTicket] = useState<TicketDetail | null>(null)
   // Failures are kept as they came and put into words when shown, so they follow the language.
   const [loadError, setLoadError] = useState<unknown>(null)
@@ -202,6 +201,10 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
   // The agents the role lets the agent pick, and the current assignee whoever it is.
   const assignable = agents.filter((a) => a.id === assigneeId || mayAssign(a.id))
   const canChangeAssignee = mayAssign(null) || agents.some((a) => a.id !== assigneeId && mayAssign(a.id))
+  // Notes on a parent are about every customer the failure affects: a limited agent neither sees
+  // nor writes them there.
+  const notesClosed = ticket.is_parent && !allCustomers
+  const allowed: Allowed = { reply: can('tickets.reply'), note: canWork && !notesClosed }
   const writable = allowed.note || replyPossible(ticket, allowed)
   return (
     <div className="ticket">
@@ -320,7 +323,7 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
       {closed && (
         <p className="closed-notice">{t('ticket.closedNotice')}</p>
       )}
-      {!writable && <p className="notice">{t('composer.notAllowed')}</p>}
+      {!writable && <p className="notice">{t(canWork && notesClosed ? 'composer.parentNotesNeedAllCustomers' : 'composer.notAllowed')}</p>}
       {writable && (
         <Composer ticket={ticket} allowed={allowed} body={draft} chosen={chosen} draftFrom={draftFrom}
           caretAsked={caretAsked} saveState={keeper.saveState}

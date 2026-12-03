@@ -173,8 +173,9 @@ number and title only, without opening it; on a parent they see only their custo
 the announcements that reached their customers with only their customers' key requesters, and the
 messages received from their customers' requesters, such as answers to an announcement, not those
 of senders who are nobody's requester. Every agent sees on a child the announcements its
-customer's key requesters received, with those recipients only. Sending an announcement and
-resolving the children of a parent need access to all customers.
+customer's key requesters received, with those recipients only. Sending an announcement, resolving
+the children of a parent, and reading and writing internal notes on a parent need access to all
+customers.
 A ticket is assigned only to an agent with access to its customer: taking a customer away from an
 agent unassigns the tickets of that customer assigned to them that are not closed, as deactivating
 them does, and the UI says how many.

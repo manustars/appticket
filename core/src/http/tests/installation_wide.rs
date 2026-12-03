@@ -41,7 +41,8 @@ fn refusal(method: &str, path: &str) -> Option<&'static str> {
         }
         // Adding an external reference needs access to all customers only in a system an add-on
         // lists the names of, which the body says, not the path: tested in
-        // `references_within_access`.
+        // `references_within_access`. Writing an internal note needs it only on a parent ticket,
+        // which the ticket says, not the path: tested in `parents_within_access`.
         _ => None,
     }
 }
