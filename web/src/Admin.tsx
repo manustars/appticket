@@ -82,8 +82,8 @@ interface Secret {
 
 /** What the last change to an agent, or to what new agents get, did beyond what the page shows. */
 type Done =
-  | { kind: 'deactivated'; name: string; unassigned: number }
-  | { kind: 'reactivated' | 'passwordRemoved' | 'unlinked' | 'customerAccessChanged'; name: string }
+  | { kind: 'deactivated' | 'customerAccessChanged'; name: string; unassigned: number }
+  | { kind: 'reactivated' | 'passwordRemoved' | 'unlinked'; name: string }
   | { kind: 'defaultAccessChanged' }
 
 /** How the agent signs in: the key of its words. */
@@ -191,8 +191,8 @@ function Agents({ onSignedOut }: { onSignedOut: () => void }) {
       {/* What new agents get is confirmed in its own panel. */}
       {done && done.kind !== 'defaultAccessChanged' && (
         <p className="done" role="status">
-          {done.kind === 'deactivated'
-            ? t('agents.deactivated', { name: done.name, count: done.unassigned })
+          {done.kind === 'deactivated' || done.kind === 'customerAccessChanged'
+            ? t(`agents.${done.kind}`, { name: done.name, count: done.unassigned })
             : t(`agents.${done.kind}`, { name: done.name })}
         </p>
       )}
@@ -290,9 +290,9 @@ function Agents({ onSignedOut }: { onSignedOut: () => void }) {
                       <td colSpan={7}>
                         <CustomerAccessEditor agent={a} action={action} onSignedOut={onSignedOut}
                           onCancel={() => setEditingAccess(null)}
-                          onSaved={async () => {
+                          onSaved={async (unassigned) => {
                             setEditingAccess(null)
-                            setDone({ kind: 'customerAccessChanged', name: a.name })
+                            setDone({ kind: 'customerAccessChanged', name: a.name, unassigned })
                             await changed(false)
                           }} />
                       </td>
@@ -455,7 +455,8 @@ function CustomerAccessEditor({ agent: a, action, onCancel, onSaved, onSignedOut
   /** Shared with the list, so that one change runs at a time. */
   action: Action
   onCancel: () => void
-  onSaved: () => Promise<void>
+  /** Told how many of the agent's tickets lost them as their assignee. */
+  onSaved: (unassigned: number) => Promise<void>
   onSignedOut: () => void
 }) {
   const { t } = useI18n()
@@ -468,8 +469,11 @@ function CustomerAccessEditor({ agent: a, action, onCancel, onSaved, onSignedOut
   function save(event: FormEvent) {
     event.preventDefault()
     const access: CustomerAccessChange = all ? { kind: 'all' } : { kind: 'list', customer_ids: chosen }
-    void action.run(() => setAgentCustomerAccess(a.id, access)).then(async (ok) => {
-      if (ok) await onSaved()
+    let unassigned = 0
+    void action.run(async () => {
+      unassigned = await setAgentCustomerAccess(a.id, access)
+    }).then(async (ok) => {
+      if (ok) await onSaved(unassigned)
     })
   }
 

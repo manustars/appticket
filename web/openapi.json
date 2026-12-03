@@ -1447,7 +1447,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Gives the agent access to all customers or to a list of them, from their next request; a list\nis refused for an Administrator, who always has access to all customers, and for oneself.",
+        "summary": "Gives the agent access to all customers or to a list of them, from their next request; a list\nis refused for an Administrator, who always has access to all customers, and for oneself. Their\ntickets that are not closed of the customers not on the list lose their assignee, as when an\nagent is deactivated.",
         "operationId": "set_customer_access",
         "parameters": [
           {
@@ -1472,7 +1472,15 @@
           "required": true
         },
         "responses": {
-          "204": {},
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccessSet"
+                }
+              }
+            }
+          },
           "401": {
             "content": {
               "application/json": {
@@ -2276,7 +2284,7 @@
         "tags": [
           "directory"
         ],
-        "summary": "Agents who are not deactivated, by name: those a ticket can be assigned to.",
+        "summary": "Agents who are not deactivated, by name, whatever their customer access: those the ticket list\ncan be filtered by. A ticket's choice of assignee is its own list of assignable agents.",
         "operationId": "list_agents",
         "responses": {
           "200": {
@@ -6067,6 +6075,59 @@
         }
       }
     },
+    "/api/tickets/{number}/assignable-agents": {
+      "get": {
+        "tags": [
+          "tickets"
+        ],
+        "summary": "The agents the ticket can be assigned to, for its choice of assignee: those who are not\ndeactivated and have access to its customer, by name.",
+        "operationId": "assignable_agents",
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "description": "The ticket's number",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AgentEntry"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/tickets/{number}/assignee": {
       "put": {
         "tags": [
@@ -8182,6 +8243,20 @@
           }
         ],
         "description": "A customer access to give an agent."
+      },
+      "CustomerAccessSet": {
+        "type": "object",
+        "required": [
+          "unassigned"
+        ],
+        "properties": {
+          "unassigned": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Tickets that lost the agent as their assignee: those that are not closed of the customers\nno longer within their access.",
+            "minimum": 0
+          }
+        }
       },
       "CustomerAccessView": {
         "oneOf": [

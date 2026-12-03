@@ -3,7 +3,7 @@ import {
   addNote,
   getDraft,
   getTicket,
-  listAgents,
+  listAssignableAgents,
   listCustomers,
   listCustomerServices,
   moveTicket,
@@ -54,6 +54,7 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
   const [ticket, setTicket] = useState<TicketDetail | null>(null)
   // Failures are kept as they came and put into words when shown, so they follow the language.
   const [loadError, setLoadError] = useState<unknown>(null)
+  // The agents the ticket can be assigned to: those with access to its customer.
   const [agents, setAgents] = useState<AgentEntry[]>([])
   // Customers that can get tickets, for moving the ticket to one of them.
   const [customers, setCustomers] = useState<CustomerEntry[] | null>(null)
@@ -124,9 +125,19 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
   }, [number, fail, known])
 
   useEffect(() => {
-    listAgents().then(setAgents, (error) => fail(error, setActionError))
     listCustomers().then(setCustomers, (error) => fail(error, setActionError))
   }, [fail])
+
+  // The agents with access to the ticket's customer, read again when the ticket moves to another.
+  const customerId = ticket?.customer.id
+  useEffect(() => {
+    if (customerId === undefined) return
+    let gone = false
+    listAssignableAgents(number).then((offered) => {
+      if (!gone) setAgents(offered)
+    }, (error) => fail(error, setActionError))
+    return () => { gone = true }
+  }, [number, customerId, fail])
 
   /** After a change made by one of the parts below: reloads the ticket and the lists. */
   const changed = useCallback(async () => {
