@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{Client, role_with};
+use super::{Client, agent_with};
 use crate::customer_access::CustomerAccess;
 use crate::roles::Permission;
 use crate::testing;
@@ -91,17 +91,6 @@ fn customer_that_does_not_exist() -> CustomerFixture {
         address: "otto@oakmont.test",
         domain: "oakmont.test",
     }
-}
-
-/// Signed in with a role that has `permissions` and the customer access `access`.
-async fn agent_with(
-    db: &PgPool,
-    email: &str,
-    permissions: &[Permission],
-    access: &CustomerAccess,
-) -> Client {
-    let role = role_with(db, &format!("Role of {email}"), permissions).await;
-    Client::with_access(db, email, role, access).await
 }
 
 /// Every request on a customer's details, domains, sites, requesters, their addresses and key
