@@ -359,6 +359,9 @@ function MoveRequester({ requester: r, onChanged, onSignedOut }: Omit<PartProps,
   const [moved, setMoved] = useState<Moved | null>(null)
   const target = customers.data?.find((c) => c.id === customerId)
   const plan = preview.data
+  // No panel without another customer to move to, as for an agent whose customer access holds this
+  // customer alone; it stays after a move, to say what the move did.
+  if (customers.data && moved === null && !customers.data.some((c) => c.id !== r.customer.id)) return null
 
   function move(event: FormEvent) {
     event.preventDefault()

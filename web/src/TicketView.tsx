@@ -214,7 +214,9 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
           <dt>{t('ticket.customer')}</dt>
           <dd>
             {ticket.customer.name}{' '}
-            {!closed && !moving && can('tickets.move') && (
+            {/* Offered only when there is another customer to move it to: an agent whose customer
+                access holds this customer alone has none. */}
+            {!closed && !moving && can('tickets.move') && customers?.some((c) => c.id !== ticket.customer.id) && (
               <button type="button" className="link" disabled={busy} onClick={() => setMoving(true)}>
                 {t('ticket.changeCustomer')}
               </button>
