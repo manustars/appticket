@@ -243,6 +243,42 @@ async fn assets_live_details_and_link_proposals_outside_the_access_are_not_found
     }
 }
 
+/// An agent with access to all customers whose role allows nothing gets the first answers they got
+/// before on a catalog that does not exist: the assets and link proposals of a customer nobody has
+/// are an empty list, its live details are not found, and every change is refused by the role.
+#[sqlx::test]
+async fn agents_with_access_to_all_customers_get_the_first_answers_they_got_before(db: PgPool) {
+    let kind = testing::asset_kind(&db, "Computer").await;
+    let reader = agent_with(&db, "omar@northgate.test", &[], &CustomerAccess::All).await;
+    let mut answers = Vec::new();
+    for (method, uri, body) in requests_on(&catalog_that_does_not_exist(), kind) {
+        let (status, json) = reader.call(method, &uri, body).await;
+        answers.push((
+            method,
+            status,
+            if status == StatusCode::OK {
+                json
+            } else {
+                Value::Null
+            },
+        ));
+    }
+    let refused = ("POST", StatusCode::FORBIDDEN, Value::Null);
+    assert_eq!(
+        answers,
+        [
+            ("GET", StatusCode::OK, json!([])),
+            ("GET", StatusCode::NOT_FOUND, Value::Null),
+            ("GET", StatusCode::OK, json!([])),
+            refused.clone(),
+            ("PUT", StatusCode::FORBIDDEN, Value::Null),
+            refused.clone(),
+            refused.clone(),
+            refused,
+        ]
+    );
+}
+
 /// Within the access, a limited agent looks after their customer's catalog as an agent with access
 /// to all customers looks after any: every read and change succeeds.
 #[sqlx::test]
