@@ -446,7 +446,10 @@ async fn customer_services(
     Path(id): Path<Uuid>,
 ) -> Result<Json<Vec<crate::catalog::Service>>, ApiError> {
     caller.require(DIRECTORY_READ)?;
-    let services = crate::catalog::services_of(&state.db, id).await?;
+    // Add-ons are not limited by any customer access.
+    let services =
+        crate::catalog::services_of(&state.db, id, &crate::customer_access::CustomerAccess::All)
+            .await?;
     Ok(Json(
         services
             .into_iter()

@@ -3484,7 +3484,7 @@
         "tags": [
           "catalog"
         ],
-        "summary": "The services the customer uses.",
+        "summary": "The services the customer uses, each with the count of the customers within the agent's\ncustomer access that use it.",
         "operationId": "customer_services",
         "parameters": [
           {
@@ -3512,6 +3512,15 @@
             }
           },
           "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
             "content": {
               "application/json": {
                 "schema": {
@@ -4812,7 +4821,7 @@
         "tags": [
           "catalog"
         ],
-        "summary": "Every service the help desk provides, active ones first.",
+        "summary": "Every service the help desk provides, active ones first, whatever the agent's customer access;\nthe count of the customers that use each is made of those within it.",
         "operationId": "list_services",
         "responses": {
           "200": {
@@ -4842,7 +4851,7 @@
         "tags": [
           "catalog"
         ],
-        "summary": "Adds a service; the help desk's own organization uses it from the start.",
+        "summary": "Adds a service; the help desk's own organization uses it from the start. Adding, changing and\nretiring a service, which all customers share, needs access to all customers.",
         "operationId": "create_service",
         "requestBody": {
           "content": {
@@ -4890,7 +4899,7 @@
         "tags": [
           "catalog"
         ],
-        "summary": "A service with the customers that use it and the assets it runs on.",
+        "summary": "A service with the customers that use it and the assets it runs on, those within the agent's\ncustomer access.",
         "operationId": "get_service",
         "parameters": [
           {
@@ -4938,7 +4947,7 @@
         "tags": [
           "catalog"
         ],
-        "summary": "Renames a service or changes its description.",
+        "summary": "Renames a service or changes its description; needs access to all customers.",
         "operationId": "update_service",
         "parameters": [
           {
@@ -4999,7 +5008,7 @@
         "tags": [
           "catalog"
         ],
-        "summary": "Records that the service runs on the asset.",
+        "summary": "Records that the service runs on the asset. An asset outside the agent's customer access is not\nfound.",
         "operationId": "runs_on",
         "parameters": [
           {
@@ -5058,7 +5067,7 @@
         "tags": [
           "catalog"
         ],
-        "summary": "Records that the service no longer runs on the asset.",
+        "summary": "Records that the service no longer runs on the asset. An asset outside the agent's customer\naccess is not found.",
         "operationId": "stops_running_on",
         "parameters": [
           {
@@ -5092,6 +5101,15 @@
                 }
               }
             }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
         }
       }
@@ -5101,7 +5119,7 @@
         "tags": [
           "catalog"
         ],
-        "summary": "The customer starts using the service.",
+        "summary": "The customer starts using the service. A customer outside the agent's customer access is not\nfound.",
         "operationId": "use_service",
         "parameters": [
           {
@@ -5160,7 +5178,7 @@
         "tags": [
           "catalog"
         ],
-        "summary": "The customer stops using the service (refused while its tickets refer to it).",
+        "summary": "The customer stops using the service (refused while its tickets refer to it). A customer\noutside the agent's customer access is not found.",
         "operationId": "stop_using_service",
         "parameters": [
           {
@@ -5221,7 +5239,7 @@
         "tags": [
           "catalog"
         ],
-        "summary": "Retires a service: it stays on its tickets but gets no new links or users.",
+        "summary": "Retires a service: it stays on its tickets but gets no new links or users. Needs access to all\ncustomers.",
         "operationId": "retire_service",
         "parameters": [
           {
@@ -10444,7 +10462,7 @@
           "customers": {
             "type": "integer",
             "format": "int64",
-            "description": "How many customers use it, the help desk's own organization included."
+            "description": "How many customers use it, the help desk's own organization included: for an agent with a\nlimited customer access, how many of their customers do, so that the total is left out."
           },
           "description": {
             "type": "string"
@@ -10482,13 +10500,14 @@
                 "items": {
                   "$ref": "#/components/schemas/Asset"
                 },
-                "description": "The assets the service runs on."
+                "description": "The assets the service runs on, those of customers within the agent's customer access."
               },
               "used_by": {
                 "type": "array",
                 "items": {
                   "$ref": "#/components/schemas/CustomerRef"
-                }
+                },
+                "description": "The customers that use it, those within the agent's customer access."
               }
             }
           }
