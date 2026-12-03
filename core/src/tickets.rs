@@ -632,7 +632,8 @@ pub struct Moved {
 
 /// Moves the ticket to another customer. A requester of the old customer either moves along,
 /// taking all of their tickets (closed ones too, see [`crate::requesters::move_requester`]), or
-/// leaves this ticket. Links that do not fit the new customer are removed.
+/// leaves this ticket. Links that do not fit the new customer are removed, and so is the assignee
+/// of a ticket that is not closed when they have no access to the new customer.
 pub async fn move_to_customer(
     db: &PgPool,
     number: i64,
@@ -682,12 +683,36 @@ pub async fn move_to_customer(
             .bind(customer)
             .execute(&mut *tx)
             .await?;
+            unassign_without_access(&mut tx, &[ticket_id]).await?;
             Moved { moved: 1, unlinked }
         }
     };
     worked_on(&mut tx, ticket_id).await?;
     tx.commit().await?;
     Ok(moved)
+}
+
+/// Takes the assignee off those of `tickets`, just moved to another customer, that are not closed
+/// and whose assignee has no access to their customer now: a ticket is assigned only to an agent
+/// with access to its customer, while a closed ticket never changes.
+pub(crate) async fn unassign_without_access(
+    tx: &mut Transaction<'_, Postgres>,
+    tickets: &[Uuid],
+) -> Result<()> {
+    sqlx::query(
+        "UPDATE tickets t SET assignee_id = NULL
+         WHERE t.id = ANY($1) AND t.state <> 'closed' AND t.assignee_id IS NOT NULL
+           AND NOT EXISTS (
+               SELECT 1 FROM agents a
+               WHERE a.id = t.assignee_id
+                 AND (a.all_customers
+                      OR EXISTS (SELECT 1 FROM agent_customers ac
+                                 WHERE ac.agent_id = a.id AND ac.customer_id = t.customer_id)))",
+    )
+    .bind(tickets)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 /// Guards a ticket moving alone: `customer` must exist and not be offboarded, and the ticket must
