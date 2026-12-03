@@ -78,9 +78,9 @@ async fn references(db: &PgPool) -> References {
     }
 }
 
-/// A customer's external references as its page lists them: (system, name).
-async fn listed(admin: &Client, customer: Uuid) -> Vec<(String, String)> {
-    admin.get(&format!("/api/customers/{customer}")).await["external_references"]
+/// A customer's external references as its page lists them to `agent`: (system, name).
+async fn listed(agent: &Client, customer: Uuid) -> Vec<(String, String)> {
+    agent.get(&format!("/api/customers/{customer}")).await["external_references"]
         .as_array()
         .unwrap()
         .iter()
@@ -176,7 +176,8 @@ async fn external_references_of_a_customer_outside_the_access_are_not_found(db: 
 /// has, Riverside/Kiosk at the top since the name it is nested in is not hers to read, and none of
 /// Oakmont's or of those no customer has; she is offered the systems Brightfield's references are
 /// in, spelled as everywhere, and not Tillbook, which only Oakmont uses. Nothing she reads names
-/// Oakmont or its names. Omar, with access to all customers, reads every name and system, as before.
+/// Oakmont or its names. Nell, with no customer, reads the list without names and no system. Omar,
+/// with access to all customers, reads every name and system, as before.
 #[sqlx::test]
 async fn a_limited_agent_reads_only_the_names_and_systems_of_their_customers(db: PgPool) {
     let r = references(&db).await;
@@ -218,6 +219,25 @@ async fn a_limited_agent_reads_only_the_names_and_systems_of_their_customers(db:
             }
         }
     }
+    // Without customers, Watchtower's list is still read, without names, so that a name of it is
+    // not typed by hand.
+    let nobody = agent_with(
+        &db,
+        "nell@northgate.test",
+        &[],
+        &CustomerAccess::Only(vec![]),
+    )
+    .await;
+    let lists = nobody.get("/api/external-references/names").await;
+    assert_eq!(lists.as_array().unwrap().len(), 1, "{lists}");
+    assert_eq!(
+        (&lists[0]["system"], &lists[0]["names"]),
+        (&json!("Watchtower"), &json!([]))
+    );
+    assert_eq!(
+        nobody.get("/api/external-references/systems").await,
+        json!([])
+    );
 
     let omar = agent_with(&db, "omar@northgate.test", &[], &CustomerAccess::All).await;
     let lists = omar.get("/api/external-references/names").await;
@@ -338,7 +358,7 @@ async fn mapping_a_name_no_customer_has_yet_needs_access_to_all_customers(db: Pg
         .await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
     assert_eq!(
-        listed(&r.admin, r.brightfield).await,
+        listed(&lena, r.brightfield).await,
         [
             ("Ledgerly", "BRF-0043"),
             ("Watchtower", "Brightfield"),
