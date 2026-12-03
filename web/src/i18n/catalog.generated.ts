@@ -176,6 +176,7 @@ export interface Messages {
   "composer.draftSaved": { plural: false; placeholders: never; tags: never }
   "composer.draftNotSaved": { plural: false; placeholders: "error"; tags: never }
   "composer.notAllowed": { plural: false; placeholders: never; tags: never }
+  "composer.parentNotesNeedAllCustomers": { plural: false; placeholders: never; tags: never }
   "move.to": { plural: false; placeholders: never; tags: never }
   "move.requesterBelongs": { plural: false; placeholders: "customer" | "email"; tags: never }
   "move.requesterToo": { plural: false; placeholders: never; tags: never }
