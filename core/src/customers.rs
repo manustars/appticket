@@ -681,6 +681,7 @@ mod tests {
             Some("ada@brightfield.test"),
             None,
             agent,
+            &CustomerAccess::All,
         )
         .await
         .unwrap();

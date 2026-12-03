@@ -543,8 +543,9 @@ impl<'a> Outgoing<'a> {
 /// Opens a ticket by hand, for example after a phone call (docs/domain-rules.md, "Incoming
 /// messages"). With a requester's address, that requester is used or, if new, registered with
 /// the customer; a departed requester, and an address that is a requester of another customer, are
-/// refused, unless that requester departed: then the address passes to the new requester. The
-/// optional note records what was said. Returns the ticket's number.
+/// refused, unless that requester departed from a customer within `access`: then the address
+/// passes to the new requester. A refusal names the customer the address belongs to as `access`
+/// lets the agent see it. The optional note records what was said. Returns the ticket's number.
 pub async fn open(
     db: &PgPool,
     customer: Uuid,
@@ -552,6 +553,7 @@ pub async fn open(
     requester_email: Option<&str>,
     note: Option<&str>,
     author: Uuid,
+    access: &CustomerAccess,
 ) -> Result<i64> {
     let title = title.trim();
     if title.is_empty() {
@@ -572,16 +574,7 @@ pub async fn open(
         None => None,
         Some(email) => {
             let email = crate::requesters::clean_address(email)?;
-            Some(
-                crate::requesters::find_or_create(
-                    &mut tx,
-                    customer,
-                    &email,
-                    None,
-                    &CustomerAccess::All,
-                )
-                .await?,
-            )
+            Some(crate::requesters::find_or_create(&mut tx, customer, &email, None, access).await?)
         }
     };
     let id = Uuid::new_v4();
@@ -1400,6 +1393,7 @@ mod tests {
             Some("Ada@Brightfield.test"),
             Some("Called at 9."),
             a,
+            &CustomerAccess::All,
         )
         .await
         .unwrap();
@@ -1413,16 +1407,33 @@ mod tests {
         );
         assert!(!ticket.customer.is_help_desk);
 
-        let planned = open(&db, brightfield, "Renew the certificate", None, None, a)
-            .await
-            .unwrap();
+        let planned = open(
+            &db,
+            brightfield,
+            "Renew the certificate",
+            None,
+            None,
+            a,
+            &CustomerAccess::All,
+        )
+        .await
+        .unwrap();
         assert!(detail(&db, planned).await.unwrap().requester.is_none());
         assert!(matches!(
-            open(&db, brightfield, "x", Some("ivo@harbor.test"), None, a).await,
+            open(
+                &db,
+                brightfield,
+                "x",
+                Some("ivo@harbor.test"),
+                None,
+                a,
+                &CustomerAccess::All
+            )
+            .await,
             Err(Error::Rule(_))
         ));
         assert!(matches!(
-            open(&db, brightfield, "  ", None, None, a).await,
+            open(&db, brightfield, "  ", None, None, a, &CustomerAccess::All).await,
             Err(Error::Rule(_))
         ));
     }
@@ -1442,6 +1453,7 @@ mod tests {
             Some("ada@brightfield.test"),
             None,
             a,
+            &CustomerAccess::All,
         )
         .await
         else {
@@ -1456,6 +1468,7 @@ mod tests {
             Some("ada@brightfield.test"),
             None,
             a,
+            &CustomerAccess::All,
         )
         .await
         .unwrap();

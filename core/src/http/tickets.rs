@@ -505,6 +505,7 @@ async fn open_ticket(
         new.requester_email.as_deref(),
         new.note.as_deref(),
         agent.id,
+        &agent.customer_access,
     )
     .await?;
     Ok((StatusCode::CREATED, Json(OpenedTicket { number })))

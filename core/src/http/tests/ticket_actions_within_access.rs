@@ -279,6 +279,77 @@ async fn only_a_limited_agent_is_told_first_that_a_ticket_does_not_exist(db: PgP
     }
 }
 
+/// Opening a ticket by hand with the address of a requester of a customer outside the access is
+/// refused as an address of "another customer", and the address of a requester who departed from
+/// such a customer does not pass to the new ticket's requester. Agents who see that customer, with
+/// access to all customers or to a list holding it, are told its name and take the departed
+/// requester's address, as before.
+#[sqlx::test]
+async fn opening_a_ticket_with_an_address_of_a_customer_outside_the_access_names_another_customer(
+    db: PgPool,
+) {
+    let d = desk(&db).await;
+    let olga = testing::requester(&db, d.oakmont, "olga@oakmont.test").await;
+    crate::requesters::depart(&db, olga).await.unwrap();
+    let with_oakmont = Client::with_access(
+        &db,
+        "ines@northgate.test",
+        role_with(&db, "Support of two", &ON_TICKETS).await,
+        &CustomerAccess::Only(vec![d.brightfield, d.oakmont]),
+    )
+    .await;
+    let open_with = |address: &str| {
+        Some(json!({
+            "customer_id": d.brightfield,
+            "title": "Printer jammed",
+            "requester_email": address,
+        }))
+    };
+    let refused = |address: &str, owner: &str| {
+        (
+            StatusCode::CONFLICT,
+            json!({"error": format!(
+                "The address {address} already belongs to a requester of {owner}, and an address \
+                 belongs to one requester."
+            )}),
+        )
+    };
+
+    for (agent, owner) in [
+        (&d.limited_agent, "another customer"),
+        (&with_oakmont, "Oakmont"),
+        (&d.all_customers_agent, "Oakmont"),
+    ] {
+        assert_eq!(
+            agent
+                .call("POST", "/api/tickets", open_with("otto@oakmont.test"))
+                .await,
+            refused("otto@oakmont.test", owner)
+        );
+    }
+
+    assert_eq!(
+        d.limited_agent
+            .call("POST", "/api/tickets", open_with("olga@oakmont.test"))
+            .await,
+        refused("olga@oakmont.test", "another customer")
+    );
+    let olga_page = format!("/api/requesters/{olga}");
+    assert_eq!(
+        d.all_customers_agent.get(&olga_page).await["addresses"],
+        json!(["olga@oakmont.test"]),
+        "stays with Oakmont's departed requester"
+    );
+    let (status, json) = with_oakmont
+        .call("POST", "/api/tickets", open_with("olga@oakmont.test"))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{json}");
+    assert_eq!(
+        d.all_customers_agent.get(&olga_page).await["addresses"],
+        json!([])
+    );
+}
+
 /// On Brightfield's ticket, what an action links at its other end is not found when it is outside
 /// the access, with the answer given for one that does not exist: Oakmont's computer, without its
 /// name, and as a parent the help desk's parent ticket or Oakmont's ticket, while Brightfield's
