@@ -320,18 +320,21 @@ async fn views(db: &PgPool, rows: Vec<Row>) -> Result<Vec<ProposalView>> {
     Ok(out)
 }
 
-/// The SQL condition that the proposal `p` on the ticket `t` still fits the ticket's customer: an
-/// assets proposal names only assets of it. One made before the ticket moved to another customer
-/// names assets of the customer it came from, which a limited agent who sees the ticket now may
-/// not see, and it could not be accepted anyway. Expands to a literal, to put into `concat!`.
-macro_rules! fits_its_ticket {
+/// The SQL condition that the proposal `p` on a ticket names no asset outside the customer access
+/// bound as `$2`, as [`CustomerAccess::narrowing`] gives it. An assets proposal names assets of
+/// the ticket's customer when it is made, but one made before the ticket moved to another
+/// customer names assets of the customer it came from, which a limited agent who sees the ticket
+/// now may not see. Expands to a literal, to put into `concat!`.
+macro_rules! assets_within {
     () => {
-        "(p.kind <> 'assets'
+        "($2::uuid[] IS NULL
+          OR p.kind <> 'assets'
           OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(p.content->'asset_ids')
                                        AS proposed(asset_id)
                          LEFT JOIN assets proposed_asset
                                 ON proposed_asset.id = proposed.asset_id::uuid
-                         WHERE proposed_asset.customer_id IS DISTINCT FROM t.customer_id))"
+                         WHERE proposed_asset.customer_id IS NULL
+                            OR NOT proposed_asset.customer_id = ANY($2)))"
     };
 }
 
@@ -356,8 +359,8 @@ macro_rules! triage_within {
 }
 
 /// Fails as the proposal not found unless it exists and is shown to an agent with `access`: one
-/// on a ticket when the ticket's customer is within the access and the proposal still fits it,
-/// one on an inbox message when the message is shown to them and the proposal names nothing
+/// on a ticket when the ticket's customer and the assets it names are within the access, one on
+/// an inbox message when the message is shown to them and the proposal names nothing
 /// outside the access. Checked before anything is done on the proposal for them. Nothing is read
 /// for access to all customers, so that what is done answers as before, a refusal of the role
 /// first.
@@ -368,7 +371,7 @@ pub async fn require_within(db: &PgPool, id: Uuid, access: &CustomerAccess) -> R
     let shown: Option<bool> = sqlx::query_scalar(concat!(
         "SELECT coalesce(CASE WHEN p.ticket_id IS NOT NULL
                               THEN t.customer_id = ANY($2) AND ",
-        fits_its_ticket!(),
+        assets_within!(),
         "                     ELSE ",
         crate::triage::attributed_customer!(),
         " = ANY($2) AND ",
@@ -390,17 +393,22 @@ pub async fn require_within(db: &PgPool, id: Uuid, access: &CustomerAccess) -> R
     }
 }
 
-/// The open proposals on a ticket that still fit its customer.
-pub async fn open_on_ticket(db: &PgPool, ticket: Uuid) -> Result<Vec<ProposalView>> {
+/// The open proposals on a ticket, for an agent with `access` that holds the ticket's customer: a
+/// proposal naming an asset outside the access is left out.
+pub async fn open_on_ticket(
+    db: &PgPool,
+    ticket: Uuid,
+    access: &CustomerAccess,
+) -> Result<Vec<ProposalView>> {
     let rows = sqlx::query_as(concat!(
         "SELECT p.id, a.name AS addon, p.content, p.rationale, p.created_at
          FROM proposals p JOIN addons a ON a.id = p.addon_id
-         JOIN tickets t ON t.id = p.ticket_id
          WHERE p.ticket_id = $1 AND p.state = 'open' AND ",
-        fits_its_ticket!(),
+        assets_within!(),
         " ORDER BY p.kind"
     ))
     .bind(ticket)
+    .bind(access.narrowing())
     .fetch_all(db)
     .await?;
     views(db, rows).await
@@ -723,7 +731,9 @@ mod tests {
             .fetch_one(&db)
             .await
             .unwrap();
-        let views = open_on_ticket(&db, ticket_id).await.unwrap();
+        let views = open_on_ticket(&db, ticket_id, &CustomerAccess::All)
+            .await
+            .unwrap();
         assert_eq!(views[0].services[0].name, "Hosted mail");
         accept(&db, services, agent, &CustomerAccess::All)
             .await
@@ -841,7 +851,13 @@ mod tests {
             .fetch_one(&db)
             .await
             .unwrap();
-        assert_eq!(open_on_ticket(&db, ticket_id).await.unwrap().len(), 3);
+        assert_eq!(
+            open_on_ticket(&db, ticket_id, &CustomerAccess::All)
+                .await
+                .unwrap()
+                .len(),
+            3
+        );
 
         accept(&db, assets, agent, &CustomerAccess::All)
             .await
@@ -862,7 +878,12 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(outbound, 0, "an accepted draft is not sent");
-        assert!(open_on_ticket(&db, ticket_id).await.unwrap().is_empty());
+        assert!(
+            open_on_ticket(&db, ticket_id, &CustomerAccess::All)
+                .await
+                .unwrap()
+                .is_empty()
+        );
 
         let again = submit(
             &db,
