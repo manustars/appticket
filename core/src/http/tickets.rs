@@ -380,6 +380,10 @@ async fn move_ticket(
     Json(change): Json<CustomerChange>,
 ) -> Result<Json<Moved>, ApiError> {
     tickets::require_within(&state.db, number, &agent.customer_access).await?;
+    // The customer moved to, like the ticket's, does not exist for the agent outside their access.
+    agent
+        .customer_access
+        .require_customer(change.customer_id, "customer")?;
     agent.grant.require(Permission::MoveTickets)?;
     Ok(Json(
         tickets::move_to_customer(&state.db, number, change.customer_id, change.requester).await?,
