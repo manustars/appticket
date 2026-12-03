@@ -181,7 +181,7 @@ fn optional_id(value: Option<&str>, what: &str) -> Result<Option<Uuid>, ApiError
 /// A ticket with its messages and notes. Its parent, children and announcements leave out the
 /// customers outside the agent's customer access: a parent of such a customer is given by its
 /// number and title only. On a parent, a limited agent gets only the messages received from
-/// requesters of their customers.
+/// requesters of their customers, and no internal note.
 #[utoipa::path(get, path = "/api/tickets/{number}", tag = "tickets",
     params(("number" = i64, Path, description = "The ticket's number")),
     responses((status = OK, body = TicketDetail), (status = NOT_FOUND, body = Problem),
@@ -202,7 +202,9 @@ pub struct NewNote {
     body: String,
 }
 
-/// Adds an internal note, seen only by agents.
+/// Adds an internal note, seen only by agents. On a parent ticket, which has children or sent
+/// announcements, it needs access to all customers: notes there are about every customer the
+/// failure affects, and a limited agent does not see them.
 #[utoipa::path(post, path = "/api/tickets/{number}/notes", tag = "tickets",
     params(("number" = i64, Path, description = "The ticket's number")),
     request_body = NewNote,
@@ -215,6 +217,11 @@ async fn add_note(
     Json(note): Json<NewNote>,
 ) -> Result<StatusCode, ApiError> {
     tickets::require_within(&state.db, number, &agent.customer_access).await?;
+    if crate::parents::is_parent(&state.db, number).await? {
+        agent
+            .customer_access
+            .require_all("write internal notes on a parent ticket")?;
+    }
     agent.grant.require(Permission::WorkTickets)?;
     tickets::add_note(&state.db, number, agent.id, &note.body).await?;
     Ok(StatusCode::CREATED)

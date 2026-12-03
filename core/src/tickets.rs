@@ -872,6 +872,10 @@ pub struct TicketDetail {
     /// The customers' tickets about the failure this ticket tracks, those of the customers within
     /// the agent's customer access.
     pub children: Vec<crate::parents::RelatedTicket>,
+    /// Whether the ticket is a parent: it has children or sent announcements, also when none of its
+    /// children is within the agent's customer access. A limited agent neither sees nor writes
+    /// internal notes on a parent.
+    pub is_parent: bool,
     /// Open proposals of add-ons such as the Assistant.
     pub proposals: Vec<crate::proposals::ProposalView>,
     #[serde(with = "time::serde::rfc3339")]
@@ -1030,21 +1034,18 @@ pub async fn detail_within(
     .await?
     .ok_or(Error::NotFound("ticket"))?;
 
-    // A parent, which has children or sent announcements, receives the answers of key requesters
-    // of every customer the failure affects. A limited agent sees there only the messages of
-    // requesters of their customers: a sender who is nobody's requester is never guessed, as in
-    // the inbox, and is for agents with access to all customers.
+    let is_parent = crate::parents::is_parent(db, number).await?;
+    // A parent receives the answers of key requesters of every customer the failure affects. A
+    // limited agent sees there only the messages of requesters of their customers: a sender who is
+    // nobody's requester is never guessed, as in the inbox, and is for agents with access to all
+    // customers.
     let messages: Vec<MessageEntry> = sqlx::query_as(
         "SELECT m.id, m.direction, m.from_address, m.from_name, m.to_address,
                 a.name AS author_name, m.subject, m.body_text, m.created_at, m.sent_at, m.last_error,
                 message_gave_up(m, $2) AS gave_up
          FROM messages m LEFT JOIN agents a ON a.id = m.author_id
-         CROSS JOIN LATERAL (
-             SELECT EXISTS (SELECT 1 FROM tickets c WHERE c.parent_id = $1)
-                    OR EXISTS (SELECT 1 FROM announcements n WHERE n.ticket_id = $1) AS yes
-         ) is_parent
          WHERE m.ticket_id = $1 AND m.announcement_id IS NULL
-           AND ($3::uuid[] IS NULL OR m.direction = 'outbound' OR NOT is_parent.yes
+           AND ($3::uuid[] IS NULL OR m.direction = 'outbound' OR NOT $4
                 OR EXISTS (SELECT 1 FROM requester_addresses ra
                            JOIN requesters r ON r.id = ra.requester_id
                            WHERE ra.address = m.from_address AND r.customer_id = ANY($3)))",
@@ -1052,17 +1053,22 @@ pub async fn detail_within(
     .bind(row.id)
     .bind(crate::outbound::MAX_ATTEMPTS)
     .bind(access.narrowing())
+    .bind(is_parent)
     .fetch_all(db)
     .await?;
+    // Notes on a parent are about every customer the failure affects, and belong to none of them:
+    // a limited agent sees none there.
     let notes: Vec<NoteEntry> = sqlx::query_as(
         "SELECT n.id, coalesce(a.name, ad.name) AS author_name, n.addon_id IS NOT NULL AS by_addon,
                 n.body, n.created_at
          FROM notes n
          LEFT JOIN agents a ON a.id = n.author_id
          LEFT JOIN addons ad ON ad.id = n.addon_id
-         WHERE n.ticket_id = $1",
+         WHERE n.ticket_id = $1 AND ($2::uuid[] IS NULL OR NOT $3)",
     )
     .bind(row.id)
+    .bind(access.narrowing())
+    .bind(is_parent)
     .fetch_all(db)
     .await?;
     // An announcement's messages are listed as the announcement, with its recipients.
@@ -1125,6 +1131,7 @@ pub async fn detail_within(
         services,
         parent,
         children,
+        is_parent,
         proposals,
         created_at: row.created_at,
         updated_at: row.updated_at,

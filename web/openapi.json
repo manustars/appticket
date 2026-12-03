@@ -5806,7 +5806,7 @@
         "tags": [
           "tickets"
         ],
-        "summary": "A ticket with its messages and notes. Its parent, children and announcements leave out the\ncustomers outside the agent's customer access: a parent of such a customer is given by its\nnumber and title only. On a parent, a limited agent gets only the messages received from\nrequesters of their customers.",
+        "summary": "A ticket with its messages and notes. Its parent, children and announcements leave out the\ncustomers outside the agent's customer access: a parent of such a customer is given by its\nnumber and title only. On a parent, a limited agent gets only the messages received from\nrequesters of their customers, and no internal note.",
         "operationId": "get_ticket",
         "parameters": [
           {
@@ -6388,7 +6388,7 @@
         "tags": [
           "tickets"
         ],
-        "summary": "Adds an internal note, seen only by agents.",
+        "summary": "Adds an internal note, seen only by agents. On a parent ticket, which has children or sent\nannouncements, it needs access to all customers: notes there are about every customer the\nfailure affects, and a limited agent does not see them.",
         "operationId": "add_note",
         "parameters": [
           {
@@ -10878,6 +10878,7 @@
           "assets",
           "services",
           "children",
+          "is_parent",
           "proposals",
           "created_at",
           "updated_at",
@@ -10918,6 +10919,10 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "is_parent": {
+            "type": "boolean",
+            "description": "Whether the ticket is a parent: it has children or sent announcements, also when none of its\nchildren is within the agent's customer access. A limited agent neither sees nor writes\ninternal notes on a parent."
           },
           "key_requesters": {
             "type": [

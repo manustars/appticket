@@ -190,6 +190,7 @@
   "composer.draftSaved": "Draft saved",
   "composer.draftNotSaved": "The draft could not be saved: {error}",
   "composer.notAllowed": "Your role allows reading this ticket, not writing on it.",
+  "composer.parentNotesNeedAllCustomers": "Internal notes on a parent ticket are about every customer the failure affects: only an agent with access to all customers reads and writes them.",
   "move.to": "Move this ticket to",
   "move.requesterBelongs": "The requester {email} belongs to {customer}.",
   "move.requesterToo": "The requester was assigned to the wrong customer: move them too",
