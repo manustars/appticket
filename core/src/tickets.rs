@@ -568,7 +568,16 @@ pub async fn open(
         None => None,
         Some(email) => {
             let email = crate::requesters::clean_address(email)?;
-            Some(crate::requesters::find_or_create(&mut tx, customer, &email, None).await?)
+            Some(
+                crate::requesters::find_or_create(
+                    &mut tx,
+                    customer,
+                    &email,
+                    None,
+                    &CustomerAccess::All,
+                )
+                .await?,
+            )
         }
     };
     let id = Uuid::new_v4();
@@ -1201,7 +1210,7 @@ mod tests {
         let c = testing::customer(&db, "Brightfield").await;
         let harbor = testing::customer(&db, "Harbor Lane").await;
         let ada = testing::requester(&db, c, "ada@brightfield.test").await;
-        crate::requesters::add_address(&db, ada, "ada@home.test")
+        crate::requesters::add_address(&db, ada, "ada@home.test", &CustomerAccess::All)
             .await
             .unwrap();
         let lena = testing::requester(&db, c, "lena@brightfield.test").await;
@@ -1495,7 +1504,7 @@ mod tests {
         let harbor = testing::customer(&db, "Harbor Lane").await;
         let ada = testing::requester(&db, c, "ada@brightfield.test").await;
         let lena = testing::requester(&db, c, "lena@brightfield.test").await;
-        crate::requesters::add_address(&db, lena, "lena@home.test")
+        crate::requesters::add_address(&db, lena, "lena@home.test", &CustomerAccess::All)
             .await
             .unwrap();
         crate::key_requesters::mark(&db, lena, Some("lena@home.test"))

@@ -446,9 +446,14 @@ mod tests {
         let harbor = testing::customer(&db, "Harbor Lane").await;
         let delta = testing::customer(&db, "Delta Works").await;
         let ada = testing::requester(&db, brightfield, "ada@brightfield.test").await;
-        crate::requesters::add_address(&db, ada, "ada@home.test")
-            .await
-            .unwrap();
+        crate::requesters::add_address(
+            &db,
+            ada,
+            "ada@home.test",
+            &crate::customer_access::CustomerAccess::All,
+        )
+        .await
+        .unwrap();
         crate::key_requesters::mark(&db, ada, Some("ada@brightfield.test"))
             .await
             .unwrap();
@@ -520,9 +525,14 @@ mod tests {
     async fn announcements_stay_out_of_the_parents_conversation(db: PgPool) {
         let own = testing::help_desk(&db).await;
         let sara = testing::requester(&db, own, "sara@northgate.test").await;
-        crate::requesters::add_address(&db, sara, "sara@home.test")
-            .await
-            .unwrap();
+        crate::requesters::add_address(
+            &db,
+            sara,
+            "sara@home.test",
+            &crate::customer_access::CustomerAccess::All,
+        )
+        .await
+        .unwrap();
         crate::key_requesters::mark(&db, sara, Some("sara@home.test"))
             .await
             .unwrap();
@@ -809,9 +819,14 @@ mod tests {
                 .unwrap();
         }
         let ada = testing::requester(&db, brightfield, "ada@brightfield.test").await;
-        crate::requesters::add_address(&db, ada, "ada@home.test")
-            .await
-            .unwrap();
+        crate::requesters::add_address(
+            &db,
+            ada,
+            "ada@home.test",
+            &crate::customer_access::CustomerAccess::All,
+        )
+        .await
+        .unwrap();
         let lena = testing::requester(&db, brightfield, "lena@brightfield.test").await;
         let nora = testing::requester(&db, delta, "nora@delta.test").await;
         let eva = testing::requester(&db, echo, "eva@echo.test").await;

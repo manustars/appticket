@@ -6,7 +6,24 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::customer_access::CustomerAccess;
 use crate::error::{Error, Result, rule};
+
+/// Fails as the site not found unless it exists and its customer is within `access`: for an
+/// agent, a site of a customer outside their access does not exist. Checked before anything is
+/// done on the site for them. Nothing is read for access to all customers, so that what is done
+/// answers as before, a refusal of the role first.
+pub async fn require_within(db: &PgPool, id: Uuid, access: &CustomerAccess) -> Result<()> {
+    if access.is_all() {
+        return Ok(());
+    }
+    let customer: Uuid = sqlx::query_scalar("SELECT customer_id FROM sites WHERE id = $1")
+        .bind(id)
+        .fetch_optional(db)
+        .await?
+        .ok_or(Error::NotFound("site"))?;
+    access.require_customer(customer, "site")
+}
 
 #[derive(Debug, Serialize, ToSchema, sqlx::FromRow)]
 pub struct Site {

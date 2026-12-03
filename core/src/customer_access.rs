@@ -56,6 +56,15 @@ impl CustomerAccess {
         }
     }
 
+    /// How a refusal names `customer`, called `name`: by its name within the access, and as
+    /// "another customer" outside it, since a refusal never names a customer the agent cannot see.
+    pub fn name_in_refusal<'a>(&self, customer: Uuid, name: &'a str) -> &'a str {
+        match self {
+            CustomerAccess::Only(customers) if !customers.contains(&customer) => "another customer",
+            _ => name,
+        }
+    }
+
     /// The narrowing of a query to the access, to bind as `$n` with the condition
     /// `($n::uuid[] IS NULL OR <customer column> = ANY($n))`: `None`, bound as null, for all
     /// customers, so that nothing is narrowed; otherwise the customers, an empty list matching none.

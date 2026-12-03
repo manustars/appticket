@@ -1,5 +1,9 @@
 //! Managing customers, their mail domains, their sites, their external references and their
 //! requesters with their addresses.
+//!
+//! A customer outside the agent's customer access, and its requesters and sites, are not found,
+//! checked before what the agent's role allows, so that reads and changes answer for them as for
+//! something that does not exist (ADR 0012).
 
 use axum::{
     Json,
@@ -116,6 +120,7 @@ async fn update_customer(
     Path(id): Path<Uuid>,
     Json(details): Json<CustomerDetails>,
 ) -> Result<StatusCode, ApiError> {
+    agent.customer_access.require_customer(id, "customer")?;
     agent.grant.require(Permission::ManageCustomers)?;
     customers::update(&state.db, id, &details).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -137,8 +142,9 @@ async fn add_domain(
     Path(id): Path<Uuid>,
     Json(new): Json<NewDomain>,
 ) -> Result<StatusCode, ApiError> {
+    agent.customer_access.require_customer(id, "customer")?;
     agent.grant.require(Permission::ManageCustomers)?;
-    customers::add_domain(&state.db, id, &new.domain).await?;
+    customers::add_domain(&state.db, id, &new.domain, &agent.customer_access).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -153,6 +159,7 @@ async fn remove_domain(
     agent: SignedIn,
     Path((id, domain)): Path<(Uuid, String)>,
 ) -> Result<StatusCode, ApiError> {
+    agent.customer_access.require_customer(id, "customer")?;
     agent.grant.require(Permission::ManageCustomers)?;
     customers::remove_domain(&state.db, id, &domain).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -181,9 +188,16 @@ async fn add_requester(
     Path(id): Path<Uuid>,
     Json(new): Json<NewRequester>,
 ) -> Result<(StatusCode, Json<CreatedRequester>), ApiError> {
+    agent.customer_access.require_customer(id, "customer")?;
     agent.grant.require(Permission::ManageCustomers)?;
-    let requester =
-        customers::add_requester(&state.db, id, &new.email, new.name.as_deref()).await?;
+    let requester = customers::add_requester(
+        &state.db,
+        id,
+        &new.email,
+        new.name.as_deref(),
+        &agent.customer_access,
+    )
+    .await?;
     Ok((
         StatusCode::CREATED,
         Json(CreatedRequester { id: requester }),
@@ -191,16 +205,18 @@ async fn add_requester(
 }
 
 /// A requester's page: their customer, addresses and details. Their tickets are in the ticket
-/// list, by `requester`.
+/// list, by `requester`. A requester of a customer outside the agent's customer access is not
+/// found, as one that does not exist.
 #[utoipa::path(get, path = "/api/requesters/{id}", tag = "customers",
     params(("id" = Uuid, Path, description = "The requester")),
     responses((status = OK, body = requesters::RequesterDetail),
         (status = NOT_FOUND, body = Problem), (status = UNAUTHORIZED, body = Problem)))]
 async fn get_requester(
     State(state): State<AppState>,
-    _agent: SignedIn,
+    agent: SignedIn,
     Path(id): Path<Uuid>,
 ) -> Result<Json<requesters::RequesterDetail>, ApiError> {
+    requesters::require_within(&state.db, id, &agent.customer_access).await?;
     Ok(Json(requesters::detail(&state.db, id).await?))
 }
 
@@ -215,6 +231,7 @@ async fn update_requester(
     Path(id): Path<Uuid>,
     Json(details): Json<requesters::RequesterDetails>,
 ) -> Result<StatusCode, ApiError> {
+    requesters::require_within(&state.db, id, &agent.customer_access).await?;
     agent.grant.require(Permission::ManageCustomers)?;
     requesters::update(&state.db, id, &details).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -231,6 +248,7 @@ async fn depart(
     agent: SignedIn,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, ApiError> {
+    requesters::require_within(&state.db, id, &agent.customer_access).await?;
     agent.grant.require(Permission::ManageCustomers)?;
     requesters::depart(&state.db, id).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -246,6 +264,7 @@ async fn bring_back_requester(
     agent: SignedIn,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, ApiError> {
+    requesters::require_within(&state.db, id, &agent.customer_access).await?;
     agent.grant.require(Permission::ManageCustomers)?;
     requesters::bring_back(&state.db, id).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -272,6 +291,8 @@ async fn merge_requester(
     Path(id): Path<Uuid>,
     Json(merged): Json<MergedRequester>,
 ) -> Result<StatusCode, ApiError> {
+    requesters::require_within(&state.db, id, &agent.customer_access).await?;
+    requesters::require_within(&state.db, merged.requester_id, &agent.customer_access).await?;
     agent.grant.require(Permission::ManageCustomers)?;
     requesters::merge(&state.db, id, merged.requester_id).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -341,6 +362,7 @@ async fn mark_key_requester(
     Path(id): Path<Uuid>,
     Json(mark): Json<KeyRequesterMark>,
 ) -> Result<StatusCode, ApiError> {
+    requesters::require_within(&state.db, id, &agent.customer_access).await?;
     agent.grant.require(Permission::ManageCustomers)?;
     key_requesters::mark(&state.db, id, mark.contact_address.as_deref()).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -356,6 +378,7 @@ async fn unmark_key_requester(
     agent: SignedIn,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, ApiError> {
+    requesters::require_within(&state.db, id, &agent.customer_access).await?;
     agent.grant.require(Permission::ManageCustomers)?;
     key_requesters::unmark(&state.db, id).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -378,8 +401,9 @@ async fn add_address(
     Path(id): Path<Uuid>,
     Json(new): Json<NewAddress>,
 ) -> Result<StatusCode, ApiError> {
+    requesters::require_within(&state.db, id, &agent.customer_access).await?;
     agent.grant.require(Permission::ManageCustomers)?;
-    requesters::add_address(&state.db, id, &new.address).await?;
+    requesters::add_address(&state.db, id, &new.address, &agent.customer_access).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -394,6 +418,7 @@ async fn remove_address(
     agent: SignedIn,
     Path((id, address)): Path<(Uuid, String)>,
 ) -> Result<StatusCode, ApiError> {
+    requesters::require_within(&state.db, id, &agent.customer_access).await?;
     agent.grant.require(Permission::ManageCustomers)?;
     requesters::remove_address(&state.db, id, &address).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -422,6 +447,7 @@ async fn add_site(
     Path(id): Path<Uuid>,
     Json(new): Json<SiteFields>,
 ) -> Result<(StatusCode, Json<CreatedSite>), ApiError> {
+    agent.customer_access.require_customer(id, "customer")?;
     agent.grant.require(Permission::ManageCustomers)?;
     let site = sites::create(&state.db, id, &new.name, &new.address).await?;
     Ok((StatusCode::CREATED, Json(CreatedSite { id: site })))
@@ -438,6 +464,7 @@ async fn update_site(
     Path(id): Path<Uuid>,
     Json(fields): Json<SiteFields>,
 ) -> Result<StatusCode, ApiError> {
+    sites::require_within(&state.db, id, &agent.customer_access).await?;
     agent.grant.require(Permission::ManageCustomers)?;
     sites::update(&state.db, id, &fields.name, &fields.address).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -454,6 +481,7 @@ async fn retire_site(
     agent: SignedIn,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, ApiError> {
+    sites::require_within(&state.db, id, &agent.customer_access).await?;
     agent.grant.require(Permission::ManageCustomers)?;
     sites::retire(&state.db, id).await?;
     Ok(StatusCode::NO_CONTENT)
