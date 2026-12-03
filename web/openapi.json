@@ -3313,7 +3313,7 @@
         "tags": [
           "customers"
         ],
-        "summary": "Registers a requester with the customer. An address of a requester who departed from another\ncustomer passes to the new requester.",
+        "summary": "Registers a requester with the customer. An address of a requester who departed from another\ncustomer within the agent's customer access passes to the new requester.",
         "operationId": "add_requester",
         "parameters": [
           {

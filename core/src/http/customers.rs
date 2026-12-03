@@ -177,7 +177,7 @@ pub struct CreatedRequester {
 }
 
 /// Registers a requester with the customer. An address of a requester who departed from another
-/// customer passes to the new requester.
+/// customer within the agent's customer access passes to the new requester.
 #[utoipa::path(post, path = "/api/customers/{id}/requesters", tag = "customers",
     params(("id" = Uuid, Path, description = "The customer")), request_body = NewRequester,
     responses((status = CREATED, body = CreatedRequester), (status = NOT_FOUND, body = Problem),

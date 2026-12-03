@@ -349,3 +349,60 @@ async fn a_refusal_names_another_customer_only_within_the_access(db: PgPool) {
         assert_eq!(refusals(&agent, &t).await, refused(told), "{email}");
     }
 }
+
+/// The address of a requester who departed from a customer outside the access does not pass to a
+/// requester of the agent's customer, since that would change the other customer's requester: it
+/// is refused as belonging to another customer, and stays where it is. An agent with access to all
+/// customers passes it, as before.
+#[sqlx::test]
+async fn an_address_of_a_departed_requester_outside_the_access_stays_where_it_is(db: PgPool) {
+    let t = two_customers(&db).await;
+    let manage = [Permission::ManageCustomers];
+    let (brightfield, ada, twin) = (
+        t.brightfield.customer,
+        t.brightfield.requester,
+        t.oakmont.twin,
+    );
+    crate::requesters::depart(&db, twin).await.unwrap();
+    let limited = agent_with(
+        &db,
+        "lena@northgate.test",
+        &manage,
+        &CustomerAccess::Only(vec![brightfield]),
+    )
+    .await;
+    let refused = (
+        StatusCode::CONFLICT,
+        json!({"error": "The address twin.otto@oakmont.test already belongs to a requester of \
+                         another customer, and an address belongs to one requester."}),
+    );
+    assert_eq!(
+        limited
+            .call(
+                "POST",
+                &format!("/api/customers/{brightfield}/requesters"),
+                Some(json!({"email": "twin.otto@oakmont.test"})),
+            )
+            .await,
+        refused
+    );
+    let to_ada = (
+        format!("/api/requesters/{ada}/addresses"),
+        Some(json!({"address": "twin.otto@oakmont.test"})),
+    );
+    assert_eq!(
+        limited.call("POST", &to_ada.0, to_ada.1.clone()).await,
+        refused
+    );
+    let admin = Client::new(&db).await;
+    let twin_page = format!("/api/requesters/{twin}");
+    assert_eq!(
+        admin.get(&twin_page).await["addresses"],
+        json!(["twin.otto@oakmont.test"])
+    );
+
+    let all_customers = agent_with(&db, "omar@northgate.test", &manage, &CustomerAccess::All).await;
+    let (status, json) = all_customers.call("POST", &to_ada.0, to_ada.1).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    assert_eq!(admin.get(&twin_page).await["addresses"], json!([]));
+}
