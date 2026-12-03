@@ -8,7 +8,26 @@ use sqlx::{PgPool, Postgres, Transaction};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::customer_access::CustomerAccess;
 use crate::error::{Error, Result, rule};
+
+/// Fails as not found unless the external reference exists and its customer is within `access`:
+/// for an agent, a reference of a customer outside their access does not exist. Checked before
+/// anything is done on the reference for them. Nothing is read for access to all customers, so
+/// that what is done answers as before, a refusal of the role first.
+pub async fn require_within(db: &PgPool, id: Uuid, access: &CustomerAccess) -> Result<()> {
+    if access.is_all() {
+        return Ok(());
+    }
+    // A reference never changes customer, so the check holds for what is done with it next.
+    let customer: Uuid =
+        sqlx::query_scalar("SELECT customer_id FROM external_references WHERE id = $1")
+            .bind(id)
+            .fetch_optional(db)
+            .await?
+            .ok_or(Error::NotFound("external reference"))?;
+    access.require_customer(customer, "external reference")
+}
 
 /// A name another system uses for a customer, such as a group in a monitoring tool.
 #[derive(Debug, Serialize, ToSchema, sqlx::FromRow)]
@@ -83,24 +102,37 @@ pub async fn of_offboarded(db: &PgPool) -> Result<Vec<NameInSystem>> {
     .await?)
 }
 
-/// The systems external references are in, across all customers, so that a system is spelled
-/// alike everywhere: one spelling per system, ignoring case, the first one given.
-pub async fn systems(db: &PgPool) -> Result<Vec<String>> {
+/// The systems the external references of the customers within `access` are in, so that a system
+/// is spelled alike everywhere: one spelling per system, ignoring case, the first one given across
+/// all customers.
+pub async fn systems(db: &PgPool, access: &CustomerAccess) -> Result<Vec<String>> {
     Ok(sqlx::query_scalar(
         "SELECT system FROM (
              SELECT DISTINCT ON (lower(system)) system FROM external_references
              ORDER BY lower(system), created_at) first
+         WHERE $1::uuid[] IS NULL
+            OR EXISTS (SELECT 1 FROM external_references r
+                       WHERE lower(r.system) = lower(first.system) AND r.customer_id = ANY($1))
          ORDER BY lower(system)",
     )
+    .bind(access.narrowing())
     .fetch_all(db)
     .await?)
 }
 
 /// Gives the customer an external reference: a name in another system. A name that already names
-/// a customer in that system, ignoring case, is refused, even when it is this customer.
-pub async fn add(db: &PgPool, customer: Uuid, system: &str, name: &str) -> Result<Uuid> {
+/// a customer in that system, ignoring case, is refused, even when it is this customer, naming
+/// that customer as `access` lets the agent see it. In a system an add-on lists the names of, a
+/// name that no customer has yet is mapped only with access to all customers.
+pub async fn add(
+    db: &PgPool,
+    customer: Uuid,
+    system: &str,
+    name: &str,
+    access: &CustomerAccess,
+) -> Result<Uuid> {
     let mut tx = db.begin().await?;
-    let id = add_in(&mut tx, customer, system, name).await?;
+    let id = add_in(&mut tx, customer, system, name, access).await?;
     tx.commit().await?;
     Ok(id)
 }
@@ -111,6 +143,7 @@ pub(crate) async fn add_in(
     customer: Uuid,
     system: &str,
     name: &str,
+    access: &CustomerAccess,
 ) -> Result<Uuid> {
     let (system, name) = (system.trim(), name.trim());
     if system.is_empty() {
@@ -126,6 +159,15 @@ pub(crate) async fn add_in(
         Some(picked) => (picked.system.as_str(), picked.name.as_str()),
         None => (system, name),
     };
+    // A listed name is either some customer's, and cannot be picked again, or one that no customer
+    // has yet, which needs access to all customers: with a list of customers it is refused either
+    // way, before anything is written, so that a name freed in the meantime is not mapped.
+    if picked.is_some() && !access.is_all() {
+        if let Some(refused) = taken(tx, system, name, access).await? {
+            return rule(refused);
+        }
+        access.require_all("map a name of an add-on's system that no customer has yet")?;
+    }
     let id = Uuid::new_v4();
     // Another customer can take the name at the same time: the database decides.
     let added = sqlx::query(
@@ -140,26 +182,39 @@ pub(crate) async fn add_in(
     .await?
     .rows_affected();
     if added == 0 {
-        let taken: Option<(String, String, String)> = sqlx::query_as(
-            "SELECT r.system, r.name, c.name FROM external_references r
-             JOIN customers c ON c.id = r.customer_id
-             WHERE lower(r.system) = lower($1) AND lower(r.name) = lower($2)",
-        )
-        .bind(system)
-        .bind(name)
-        .fetch_optional(&mut **tx)
-        .await?;
-        return match taken {
-            Some((taken_system, taken, owner)) => {
-                rule(format!("{taken} in {taken_system} already names {owner}"))
-            }
+        return rule(match taken(tx, system, name, access).await? {
+            Some(refused) => refused,
             // The reference that held the name was removed in the meantime.
-            None => rule(format!(
-                "{name} in {system} was in use a moment ago: try again"
-            )),
-        };
+            None => format!("{name} in {system} was in use a moment ago: try again"),
+        });
     }
     Ok(id)
+}
+
+/// Why `name` in `system`, compared ignoring case, cannot be given to a customer: the sentence
+/// naming the customer that has it, as `access` lets the agent see it; none when no customer has
+/// it.
+async fn taken(
+    tx: &mut Transaction<'_, Postgres>,
+    system: &str,
+    name: &str,
+    access: &CustomerAccess,
+) -> Result<Option<String>> {
+    let taken: Option<(String, String, Uuid, String)> = sqlx::query_as(
+        "SELECT r.system, r.name, c.id, c.name FROM external_references r
+         JOIN customers c ON c.id = r.customer_id
+         WHERE lower(r.system) = lower($1) AND lower(r.name) = lower($2)",
+    )
+    .bind(system)
+    .bind(name)
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(taken.map(|(system, name, owner, owner_name)| {
+        format!(
+            "{name} in {system} already names {}",
+            access.name_in_refusal(owner, &owner_name)
+        )
+    }))
 }
 
 /// Takes an external reference from its customer; the name is free again in its system.
@@ -195,13 +250,33 @@ mod tests {
     async fn a_customer_has_external_references(db: PgPool) {
         let brightfield = testing::customer(&db, "Brightfield").await;
         let harbor = testing::customer(&db, "Harbor Lane").await;
-        add(&db, brightfield, " Watchtower ", " Brightfield/Offices ")
-            .await
-            .unwrap();
-        add(&db, brightfield, "Watchtower", "Brightfield/Lab")
-            .await
-            .unwrap();
-        add(&db, brightfield, "Ledgerly", "BRF-0042").await.unwrap();
+        add(
+            &db,
+            brightfield,
+            " Watchtower ",
+            " Brightfield/Offices ",
+            &CustomerAccess::All,
+        )
+        .await
+        .unwrap();
+        add(
+            &db,
+            brightfield,
+            "Watchtower",
+            "Brightfield/Lab",
+            &CustomerAccess::All,
+        )
+        .await
+        .unwrap();
+        add(
+            &db,
+            brightfield,
+            "Ledgerly",
+            "BRF-0042",
+            &CustomerAccess::All,
+        )
+        .await
+        .unwrap();
 
         let listed: Vec<(String, String)> = of(&db, brightfield)
             .await
@@ -224,22 +299,32 @@ mod tests {
     async fn a_name_names_one_customer_within_its_system(db: PgPool) {
         let brightfield = testing::customer(&db, "Brightfield").await;
         let harbor = testing::customer(&db, "Harbor Lane").await;
-        add(&db, brightfield, "Watchtower", "Offices")
-            .await
-            .unwrap();
+        add(
+            &db,
+            brightfield,
+            "Watchtower",
+            "Offices",
+            &CustomerAccess::All,
+        )
+        .await
+        .unwrap();
 
         for (customer, system, name) in [
             (harbor, "Watchtower", "Offices"),
             (harbor, "WATCHTOWER", "offices"),
             (brightfield, "watchtower", "Offices"),
         ] {
-            let Err(Error::Rule(why)) = add(&db, customer, system, name).await else {
+            let Err(Error::Rule(why)) =
+                add(&db, customer, system, name, &CustomerAccess::All).await
+            else {
                 panic!("{name} in {system} accepted a second time");
             };
             assert!(why.contains("Brightfield"), "{why}");
         }
         // The same name in another system is another reference.
-        add(&db, harbor, "Ledgerly", "Offices").await.unwrap();
+        add(&db, harbor, "Ledgerly", "Offices", &CustomerAccess::All)
+            .await
+            .unwrap();
         assert_eq!(of(&db, harbor).await.unwrap().len(), 1);
     }
 
@@ -247,15 +332,28 @@ mod tests {
     async fn the_systems_in_use_are_offered_once_each(db: PgPool) {
         let brightfield = testing::customer(&db, "Brightfield").await;
         let harbor = testing::customer(&db, "Harbor Lane").await;
-        assert!(systems(&db).await.unwrap().is_empty());
-        add(&db, brightfield, "Watchtower", "Offices")
+        assert!(systems(&db, &CustomerAccess::All).await.unwrap().is_empty());
+        add(
+            &db,
+            brightfield,
+            "Watchtower",
+            "Offices",
+            &CustomerAccess::All,
+        )
+        .await
+        .unwrap();
+        add(&db, harbor, "watchtower", "Harbor", &CustomerAccess::All)
             .await
             .unwrap();
-        add(&db, harbor, "watchtower", "Harbor").await.unwrap();
-        add(&db, harbor, "Ledgerly", "HRB-0007").await.unwrap();
+        add(&db, harbor, "Ledgerly", "HRB-0007", &CustomerAccess::All)
+            .await
+            .unwrap();
 
         // One spelling per system, the first one given.
-        assert_eq!(systems(&db).await.unwrap(), ["Ledgerly", "Watchtower"]);
+        assert_eq!(
+            systems(&db, &CustomerAccess::All).await.unwrap(),
+            ["Ledgerly", "Watchtower"]
+        );
     }
 
     #[sqlx::test]
@@ -264,14 +362,21 @@ mod tests {
         for (system, name) in [(" ", "Offices"), ("Watchtower", "\t"), ("", "")] {
             assert!(
                 matches!(
-                    add(&db, brightfield, system, name).await,
+                    add(&db, brightfield, system, name, &CustomerAccess::All).await,
                     Err(Error::Rule(_))
                 ),
                 "{name:?} in {system:?} accepted"
             );
         }
         assert!(matches!(
-            add(&db, Uuid::new_v4(), "Watchtower", "Offices").await,
+            add(
+                &db,
+                Uuid::new_v4(),
+                "Watchtower",
+                "Offices",
+                &CustomerAccess::All
+            )
+            .await,
             Err(Error::NotFound(_))
         ));
     }
@@ -280,10 +385,18 @@ mod tests {
     async fn an_external_reference_is_removed_and_its_name_freed(db: PgPool) {
         let brightfield = testing::customer(&db, "Brightfield").await;
         let harbor = testing::customer(&db, "Harbor Lane").await;
-        let offices = add(&db, brightfield, "Watchtower", "Offices")
+        let offices = add(
+            &db,
+            brightfield,
+            "Watchtower",
+            "Offices",
+            &CustomerAccess::All,
+        )
+        .await
+        .unwrap();
+        add(&db, brightfield, "Watchtower", "Lab", &CustomerAccess::All)
             .await
             .unwrap();
-        add(&db, brightfield, "Watchtower", "Lab").await.unwrap();
 
         remove(&db, offices).await.unwrap();
         let left: Vec<String> = of(&db, brightfield)
@@ -293,7 +406,9 @@ mod tests {
             .map(|r| r.name)
             .collect();
         assert_eq!(left, ["Lab"]);
-        add(&db, harbor, "Watchtower", "Offices").await.unwrap();
+        add(&db, harbor, "Watchtower", "Offices", &CustomerAccess::All)
+            .await
+            .unwrap();
         assert!(matches!(
             remove(&db, offices).await,
             Err(Error::NotFound(_))
@@ -306,20 +421,26 @@ mod tests {
             .await
             .unwrap();
         let harbor = testing::customer(&db, "Harbor Lane").await;
-        let offices = add(&db, brightfield, "Watchtower", "Offices")
-            .await
-            .unwrap();
+        let offices = add(
+            &db,
+            brightfield,
+            "Watchtower",
+            "Offices",
+            &CustomerAccess::All,
+        )
+        .await
+        .unwrap();
         crate::customers::offboard(&db, brightfield).await.unwrap();
 
         assert!(matches!(
-            add(&db, brightfield, "Watchtower", "Lab").await,
+            add(&db, brightfield, "Watchtower", "Lab", &CustomerAccess::All).await,
             Err(Error::Rule(_))
         ));
         assert!(matches!(remove(&db, offices).await, Err(Error::Rule(_))));
         assert_eq!(of(&db, brightfield).await.unwrap().len(), 1);
         // Its names stay taken: the customer can come back with them.
         assert!(matches!(
-            add(&db, harbor, "Watchtower", "Offices").await,
+            add(&db, harbor, "Watchtower", "Offices", &CustomerAccess::All).await,
             Err(Error::Rule(_))
         ));
     }
@@ -342,9 +463,15 @@ mod tests {
         .unwrap();
 
         // Picked in any case, it is spelled as the list spells it, system included.
-        add(&db, brightfield, "watchtower", "brightfield/offices")
-            .await
-            .unwrap();
+        add(
+            &db,
+            brightfield,
+            "watchtower",
+            "brightfield/offices",
+            &CustomerAccess::All,
+        )
+        .await
+        .unwrap();
         let listed: Vec<(String, String)> = of(&db, brightfield)
             .await
             .unwrap()
@@ -357,25 +484,59 @@ mod tests {
         );
 
         assert_eq!(
-            testing::refusal(add(&db, brightfield, "Watchtower", "Brightfield/Lab").await),
+            testing::refusal(
+                add(
+                    &db,
+                    brightfield,
+                    "Watchtower",
+                    "Brightfield/Lab",
+                    &CustomerAccess::All
+                )
+                .await
+            ),
             r#"the name "Brightfield/Lab" is not in the name list the add-on watchtower sends of Watchtower"#
         );
         // A name another customer has cannot be picked; the name it is nested in can.
         assert_eq!(
-            testing::refusal(add(&db, harbor, "Watchtower", "Brightfield/Offices").await),
+            testing::refusal(
+                add(
+                    &db,
+                    harbor,
+                    "Watchtower",
+                    "Brightfield/Offices",
+                    &CustomerAccess::All
+                )
+                .await
+            ),
             "Brightfield/Offices in Watchtower already names Brightfield"
         );
-        add(&db, harbor, "Watchtower", "Brightfield").await.unwrap();
+        add(
+            &db,
+            harbor,
+            "Watchtower",
+            "Brightfield",
+            &CustomerAccess::All,
+        )
+        .await
+        .unwrap();
         // A system no add-on lists takes any name.
-        add(&db, harbor, "Ledgerly", "HRB-0007").await.unwrap();
+        add(&db, harbor, "Ledgerly", "HRB-0007", &CustomerAccess::All)
+            .await
+            .unwrap();
     }
 
     #[sqlx::test]
     async fn references_typed_by_hand_stay_when_an_addon_lists_its_names(db: PgPool) {
         let brightfield = testing::customer(&db, "Brightfield").await;
-        add(&db, brightfield, "watchtower", "BF Offices")
-            .await
-            .unwrap();
+        add(
+            &db,
+            brightfield,
+            "watchtower",
+            "BF Offices",
+            &CustomerAccess::All,
+        )
+        .await
+        .unwrap();
         testing::addon(&db, "watchtower").await;
         crate::name_lists::replace(
             &db,
@@ -385,9 +546,15 @@ mod tests {
         )
         .await
         .unwrap();
-        add(&db, brightfield, "Watchtower", "Brightfield")
-            .await
-            .unwrap();
+        add(
+            &db,
+            brightfield,
+            "Watchtower",
+            "Brightfield",
+            &CustomerAccess::All,
+        )
+        .await
+        .unwrap();
         // The list leaves the name it named.
         crate::name_lists::replace(&db, "watchtower", "Watchtower", &[])
             .await

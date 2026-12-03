@@ -390,6 +390,7 @@ export interface Messages {
   "externalReferences.nameOfThisCustomer": { plural: false; placeholders: "name"; tags: never }
   "externalReferences.listedBy": { plural: false; placeholders: "addon" | "system" | "time"; tags: never }
   "externalReferences.listedNone": { plural: false; placeholders: "addon" | "system" | "time"; tags: never }
+  "externalReferences.listedForAllCustomers": { plural: false; placeholders: "addon" | "system"; tags: never }
   "assets.title": { plural: false; placeholders: never; tags: never }
   "assets.hint": { plural: false; placeholders: never; tags: never }
   "assets.empty": { plural: false; placeholders: never; tags: never }

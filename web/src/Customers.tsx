@@ -427,6 +427,10 @@ function ExternalReferences({ customer: c, readOnly, onChanged, onSignedOut }: P
     (lists.data ?? []).find((l) => l.system.toLowerCase() === typed.trim().toLowerCase())
   const list = listOf(system)
   const nesting = useMemo(() => (list ? depths(list) : new Map<string, number>()), [list])
+  // With a list of customers no listed name can be picked: the names read are their customers',
+  // and one that no customer has yet is given by an agent with access to all customers.
+  const { allCustomers } = useSession()
+  const picks = !list || allCustomers
   // Listed systems first, spelled as their add-on spells them, then the others in use.
   const offered = useMemo(() => {
     const seen = new Set<string>()
@@ -502,7 +506,7 @@ function ExternalReferences({ customer: c, readOnly, onChanged, onSignedOut }: P
           <datalist id={`${id}-systems`}>
             {offered.map((s) => <option key={s} value={s} />)}
           </datalist>
-          <label>
+          {picks && <label>
             {t('externalReferences.name')}
             {list ? (
               <select required value={name} onChange={(e) => setName(e.target.value)}>
@@ -524,15 +528,17 @@ function ExternalReferences({ customer: c, readOnly, onChanged, onSignedOut }: P
             ) : (
               <input required value={name} onChange={(e) => setName(e.target.value)} />
             )}
-          </label>
-          <button type="submit" disabled={action.busy || !system.trim() || !name.trim()}>{t('externalReferences.add')}</button>
+          </label>}
+          <button type="submit" disabled={action.busy || !picks || !system.trim() || !name.trim()}>{t('externalReferences.add')}</button>
         </form>
       )}
       {!readOnly && list && (
         <p className="hint">
-          {list.names.length === 0
-            ? t('externalReferences.listedNone', { addon: list.addon, system: list.system, time: formatTime(list.updated_at) })
-            : t('externalReferences.listedBy', { addon: list.addon, system: list.system, time: formatTime(list.updated_at) })}
+          {!picks
+            ? t('externalReferences.listedForAllCustomers', { addon: list.addon, system: list.system })
+            : list.names.length === 0
+              ? t('externalReferences.listedNone', { addon: list.addon, system: list.system, time: formatTime(list.updated_at) })
+              : t('externalReferences.listedBy', { addon: list.addon, system: list.system, time: formatTime(list.updated_at) })}
         </p>
       )}
       <Problem error={action.error} />

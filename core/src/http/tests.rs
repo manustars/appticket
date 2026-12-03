@@ -25,6 +25,7 @@ mod installation_wide;
 mod live_details;
 mod moves_within_access;
 mod name_lists;
+mod references_within_access;
 mod requesters_within_access;
 mod services_within_access;
 mod ticket_actions_within_access;
@@ -1995,13 +1996,19 @@ async fn the_systems_in_use_are_offered_through_the_api(db: PgPool) {
     let api = Client::new(&db).await;
     let brightfield = testing::customer(&db, "Brightfield").await;
     let harbor = testing::customer(&db, "Harbor Lane").await;
-    crate::external_references::add(&db, brightfield, "Watchtower", "Brightfield/Offices")
+    crate::external_references::add(
+        &db,
+        brightfield,
+        "Watchtower",
+        "Brightfield/Offices",
+        &CustomerAccess::All,
+    )
+    .await
+    .unwrap();
+    crate::external_references::add(&db, harbor, "WATCHTOWER", "Harbor", &CustomerAccess::All)
         .await
         .unwrap();
-    crate::external_references::add(&db, harbor, "WATCHTOWER", "Harbor")
-        .await
-        .unwrap();
-    crate::external_references::add(&db, harbor, "Ledgerly", "HRB-0007")
+    crate::external_references::add(&db, harbor, "Ledgerly", "HRB-0007", &CustomerAccess::All)
         .await
         .unwrap();
 
@@ -2016,9 +2023,10 @@ async fn an_offboarded_customer_s_external_references_are_refused_through_the_ap
     let harbor = crate::customers::create(&db, "Harbor Lane", &[])
         .await
         .unwrap();
-    let reference = crate::external_references::add(&db, harbor, "Watchtower", "Harbor")
-        .await
-        .unwrap();
+    let reference =
+        crate::external_references::add(&db, harbor, "Watchtower", "Harbor", &CustomerAccess::All)
+            .await
+            .unwrap();
     crate::customers::offboard(&db, harbor).await.unwrap();
 
     let (status, json) = api
@@ -2050,10 +2058,16 @@ async fn an_addon_reads_the_external_references_of_the_customers_it_sees(db: PgP
     let harbor = crate::customers::create(&db, "Harbor Lane", &[])
         .await
         .unwrap();
-    crate::external_references::add(&db, brightfield, "Watchtower", "Brightfield/Offices")
-        .await
-        .unwrap();
-    crate::external_references::add(&db, harbor, "Watchtower", "Harbor")
+    crate::external_references::add(
+        &db,
+        brightfield,
+        "Watchtower",
+        "Brightfield/Offices",
+        &CustomerAccess::All,
+    )
+    .await
+    .unwrap();
+    crate::external_references::add(&db, harbor, "Watchtower", "Harbor", &CustomerAccess::All)
         .await
         .unwrap();
     crate::customers::offboard(&db, harbor).await.unwrap();
