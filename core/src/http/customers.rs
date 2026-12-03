@@ -518,9 +518,9 @@ pub struct CreatedExternalReference {
 /// Gives the customer an external reference: a name another system uses for it. A name names
 /// exactly one customer within its system, ignoring case: one already in use is refused. In a
 /// system an add-on lists the names of, the name is one of them, and the reference is spelled as
-/// the list spells the system and the name; mapping a name there that no customer has yet needs
-/// access to all customers. A name of a customer outside the agent's customer access is refused as
-/// naming "another customer".
+/// the list spells the system and the name; mapping a name of such a system needs access to all
+/// customers. A name of a customer outside the agent's customer access is refused as naming
+/// "another customer", spelled as the agent sent it.
 #[utoipa::path(post, path = "/api/customers/{id}/external-references", tag = "customers",
     params(("id" = Uuid, Path, description = "The customer")), request_body = NewExternalReference,
     responses((status = CREATED, body = CreatedExternalReference),
@@ -549,8 +549,8 @@ async fn add_external_reference(
 }
 
 /// The systems the external references of the customers within the agent's customer access are
-/// in: one spelling per system, ignoring case, the first one given across all customers, offered
-/// so that a system is spelled alike everywhere.
+/// in: one spelling per system, ignoring case, the first one given among those customers'
+/// references, offered so that a system is spelled alike everywhere.
 #[utoipa::path(get, path = "/api/external-references/systems", tag = "customers",
     responses((status = OK, body = Vec<String>), (status = UNAUTHORIZED, body = Problem)))]
 async fn external_systems(
@@ -566,8 +566,8 @@ async fn external_systems(
 /// name is an external reference of. In a system an add-on lists, a new external reference is
 /// one of its names, picked when no other customer has it; references typed by hand before stay.
 /// An agent with a list of customers reads every list but only the names those customers have, a
-/// name nested in one they do not read being at the top: mapping a name that no customer has yet
-/// needs access to all customers.
+/// name nested in one they do not read being at the top: mapping a name of a listed system needs
+/// access to all customers.
 #[utoipa::path(get, path = "/api/external-references/names", tag = "customers",
     responses((status = OK, body = Vec<NameList>), (status = UNAUTHORIZED, body = Problem)))]
 async fn listed_names(

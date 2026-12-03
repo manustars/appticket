@@ -32,8 +32,8 @@ fn refusal(method: &str, path: &str) -> Option<&'static str> {
         ("POST", "/api/customers/all") => Some("add customers"),
         ("POST", "/api/customers/{id}/offboard") => Some("offboard customers"),
         ("POST", "/api/customers/{id}/bring-back") => Some("bring offboarded customers back"),
-        // Adding an external reference needs access to all customers only for a name of an
-        // add-on's list that no customer has yet, which the body says, not the path: tested in
+        // Adding an external reference needs access to all customers only in a system an add-on
+        // lists the names of, which the body says, not the path: tested in
         // `references_within_access`.
         _ => None,
     }

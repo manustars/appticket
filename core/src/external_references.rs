@@ -103,16 +103,14 @@ pub async fn of_offboarded(db: &PgPool) -> Result<Vec<NameInSystem>> {
 }
 
 /// The systems the external references of the customers within `access` are in, so that a system
-/// is spelled alike everywhere: one spelling per system, ignoring case, the first one given across
-/// all customers.
+/// is spelled alike everywhere: one spelling per system, ignoring case, the first one given among
+/// those customers' references.
 pub async fn systems(db: &PgPool, access: &CustomerAccess) -> Result<Vec<String>> {
     Ok(sqlx::query_scalar(
         "SELECT system FROM (
              SELECT DISTINCT ON (lower(system)) system FROM external_references
+             WHERE $1::uuid[] IS NULL OR customer_id = ANY($1)
              ORDER BY lower(system), created_at) first
-         WHERE $1::uuid[] IS NULL
-            OR EXISTS (SELECT 1 FROM external_references r
-                       WHERE lower(r.system) = lower(first.system) AND r.customer_id = ANY($1))
          ORDER BY lower(system)",
     )
     .bind(access.narrowing())
@@ -122,8 +120,8 @@ pub async fn systems(db: &PgPool, access: &CustomerAccess) -> Result<Vec<String>
 
 /// Gives the customer an external reference: a name in another system. A name that already names
 /// a customer in that system, ignoring case, is refused, even when it is this customer, naming
-/// that customer as `access` lets the agent see it. In a system an add-on lists the names of, a
-/// name that no customer has yet is mapped only with access to all customers.
+/// that customer as `access` lets the agent see it. A name of a system an add-on lists the names of
+/// is mapped only with access to all customers.
 pub async fn add(
     db: &PgPool,
     customer: Uuid,
@@ -153,21 +151,23 @@ pub(crate) async fn add_in(
         return rule("an external reference needs a name");
     }
     crate::customers::lock_active(tx, customer).await?;
+    // A listed name is either some customer's, and cannot be picked again, or one that no customer
+    // has yet, which needs access to all customers: with a list of customers every name of a listed
+    // system is refused, alike and before the list is read, so that the refusal tells nothing of
+    // the names on it.
+    if !access.is_all() && crate::name_lists::lists(tx, system).await? {
+        access.require_all(MAP_LISTED)?;
+    }
     // In a system an add-on lists the names of, the name is one of them, spelled as it lists it.
     let picked = crate::name_lists::pick_listed(tx, system, name).await?;
+    if picked.is_some() {
+        // A list sent for the system in the meantime.
+        access.require_all(MAP_LISTED)?;
+    }
     let (system, name) = match &picked {
         Some(picked) => (picked.system.as_str(), picked.name.as_str()),
         None => (system, name),
     };
-    // A listed name is either some customer's, and cannot be picked again, or one that no customer
-    // has yet, which needs access to all customers: with a list of customers it is refused either
-    // way, before anything is written, so that a name freed in the meantime is not mapped.
-    if picked.is_some() && !access.is_all() {
-        if let Some(refused) = taken(tx, system, name, access).await? {
-            return rule(refused);
-        }
-        access.require_all("map a name of an add-on's system that no customer has yet")?;
-    }
     let id = Uuid::new_v4();
     // Another customer can take the name at the same time: the database decides.
     let added = sqlx::query(
@@ -191,6 +191,10 @@ pub(crate) async fn add_in(
     Ok(id)
 }
 
+/// What only an agent with access to all customers can do, completing "only an agent with access
+/// to all customers can …".
+const MAP_LISTED: &str = "map a name of an add-on's system";
+
 /// Why `name` in `system`, compared ignoring case, cannot be given to a customer: the sentence
 /// naming the customer that has it, as `access` lets the agent see it; none when no customer has
 /// it.
@@ -209,11 +213,14 @@ async fn taken(
     .bind(name)
     .fetch_optional(&mut **tx)
     .await?;
-    Ok(taken.map(|(system, name, owner, owner_name)| {
-        format!(
-            "{name} in {system} already names {}",
-            access.name_in_refusal(owner, &owner_name)
-        )
+    Ok(taken.map(|(taken_system, taken_name, owner, owner_name)| {
+        if access.includes(owner) {
+            format!("{taken_name} in {taken_system} already names {owner_name}")
+        } else {
+            // Nothing of the reference of a customer outside the access, not even how it is
+            // spelled: what the agent typed.
+            format!("{name} in {system} already names another customer")
+        }
     }))
 }
 

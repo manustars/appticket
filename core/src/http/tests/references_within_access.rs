@@ -1,6 +1,6 @@
 //! External references and add-on names within the customer access (ADR 0012): an agent limited to
 //! Brightfield sees and changes only Brightfield's external references, reads of an add-on's name
-//! list only the names Brightfield has, and maps no name that no customer has yet; Oakmont's
+//! list only the names Brightfield has, and maps no name of an add-on's system; Oakmont's
 //! references are not found, and a refusal caused by a name of Oakmont's names "another customer".
 
 use axum::http::StatusCode;
@@ -27,6 +27,8 @@ struct References {
     brightfield_ledgerly: Uuid,
     /// Oakmont's OAK-0007 in Ledgerly.
     oakmont_ledgerly: Uuid,
+    /// Brightfield's Brightfield/Offices in Watchtower.
+    brightfield_offices: Uuid,
 }
 
 async fn references(db: &PgPool) -> References {
@@ -75,6 +77,7 @@ async fn references(db: &PgPool) -> References {
         oakmont,
         brightfield_ledgerly: added[1],
         oakmont_ledgerly: added[0],
+        brightfield_offices: added[5],
     }
 }
 
@@ -175,8 +178,8 @@ async fn external_references_of_a_customer_outside_the_access_are_not_found(db: 
 /// whether her role manages customers or not, reads of Watchtower's list only the names Brightfield
 /// has, Riverside/Kiosk at the top since the name it is nested in is not hers to read, and none of
 /// Oakmont's or of those no customer has; she is offered the systems Brightfield's references are
-/// in, spelled as everywhere, and not Tillbook, which only Oakmont uses. Nothing she reads names
-/// Oakmont or its names. Nell, with no customer, reads the list without names and no system. Omar,
+/// in, spelled as Brightfield's first one, and not Tillbook, which only Oakmont uses. Nothing she
+/// reads names Oakmont, its names or its spelling LEDGERLY. Nell, with no customer, reads the list without names and no system. Omar,
 /// with access to all customers, reads every name and system, as before.
 #[sqlx::test]
 async fn a_limited_agent_reads_only_the_names_and_systems_of_their_customers(db: PgPool) {
@@ -205,7 +208,7 @@ async fn a_limited_agent_reads_only_the_names_and_systems_of_their_customers(db:
             "{email}"
         );
         let systems = limited.get("/api/external-references/systems").await;
-        assert_eq!(systems, json!(["LEDGERLY", "Watchtower"]), "{email}");
+        assert_eq!(systems, json!(["Ledgerly", "Watchtower"]), "{email}");
         for read in [lists, systems] {
             let read = read.to_string();
             for hidden in [
@@ -214,6 +217,7 @@ async fn a_limited_agent_reads_only_the_names_and_systems_of_their_customers(db:
                 "Brightfield/Lab",
                 "Spare",
                 "Tillbook",
+                "LEDGERLY",
             ] {
                 assert!(!read.contains(hidden), "{hidden} in {read}");
             }
@@ -270,15 +274,17 @@ async fn add(agent: &Client, customer: Uuid, system: &str, name: &str) -> (Statu
     (status, json["error"].clone())
 }
 
-/// Lena, limited to Brightfield, maps on Brightfield no name of Watchtower that no customer has
-/// yet, Brightfield/Lab nested in Brightfield's name included: only an agent with access to all
-/// customers does. A name Oakmont has, in Watchtower or in a system typed by hand, is refused as
-/// naming "another customer", one Brightfield has as naming Brightfield, and one Watchtower does
-/// not list as before; nothing changes. She types a reference in Ledgerly, which no add-on lists,
-/// and removes Brightfield's. Omar, with access to all customers, maps Spare on Brightfield and is
-/// told that Oakmont has Oakmont's names.
+/// Lena, limited to Brightfield, maps on Brightfield no name of Watchtower, whose names an add-on
+/// lists: whether no customer has the name yet, Oakmont has it, Brightfield has it or Watchtower
+/// does not list it, she gets the very same refusal, so that what she is refused tells nothing of
+/// the list; only an agent with access to all customers maps its names. In Tillbook, which no
+/// add-on lists, Oakmont's reference is refused as naming "another customer", echoing what she
+/// typed rather than Oakmont's spelling, and Brightfield's as naming Brightfield; nothing changes.
+/// She types a reference in Ledgerly and removes Brightfield's, and once she removes
+/// Brightfield/Offices she cannot give it back. Omar, with access to all customers, gets the
+/// answers of before and maps Spare and Brightfield/Offices on Brightfield.
 #[sqlx::test]
-async fn mapping_a_name_no_customer_has_yet_needs_access_to_all_customers(db: PgPool) {
+async fn a_name_of_an_addon_s_system_is_mapped_only_with_access_to_all_customers(db: PgPool) {
     let r = references(&db).await;
     let lena = agent_with(
         &db,
@@ -291,60 +297,38 @@ async fn mapping_a_name_no_customer_has_yet_needs_access_to_all_customers(db: Pg
         listed(&r.admin, r.brightfield).await,
         listed(&r.admin, r.oakmont).await,
     );
-    let nobody_s = json!(
-        "Only an agent with access to all customers can map a name of an add-on's system that no \
-         customer has yet."
+    let listed_system = (
+        StatusCode::FORBIDDEN,
+        json!("Only an agent with access to all customers can map a name of an add-on's system."),
     );
+    for (system, name) in [
+        ("Watchtower", "Spare"),
+        ("watchtower", "brightfield/lab"),
+        ("Watchtower", "Riverside"),
+        ("Watchtower", "Brightfield"),
+        ("Watchtower", "Nowhere"),
+    ] {
+        assert_eq!(
+            add(&lena, r.brightfield, system, name).await,
+            listed_system,
+            "{name} in {system}"
+        );
+    }
     for (system, name, refused) in [
-        (
-            "Watchtower",
-            "Spare",
-            (StatusCode::FORBIDDEN, nobody_s.clone()),
-        ),
-        (
-            "watchtower",
-            "brightfield/lab",
-            (StatusCode::FORBIDDEN, nobody_s),
-        ),
-        (
-            "Watchtower",
-            "Riverside",
-            (
-                StatusCode::CONFLICT,
-                json!("Riverside in Watchtower already names another customer."),
-            ),
-        ),
         (
             "tillbook",
             "oak-1",
-            (
-                StatusCode::CONFLICT,
-                json!("OAK-1 in Tillbook already names another customer."),
-            ),
+            "Oak-1 in tillbook already names another customer.",
         ),
         (
-            "Watchtower",
-            "Brightfield",
-            (
-                StatusCode::CONFLICT,
-                json!("Brightfield in Watchtower already names Brightfield."),
-            ),
-        ),
-        (
-            "Watchtower",
-            "Nowhere",
-            (
-                StatusCode::CONFLICT,
-                json!(
-                    "The name \"Nowhere\" is not in the name list the add-on watchtower sends of \
-                     Watchtower."
-                ),
-            ),
+            "ledgerly",
+            "brf-0042",
+            "BRF-0042 in Ledgerly already names Brightfield.",
         ),
     ] {
         assert_eq!(
             add(&lena, r.brightfield, system, name).await,
-            refused,
+            (StatusCode::CONFLICT, json!(refused)),
             "{name} in {system}"
         );
     }
@@ -353,16 +337,20 @@ async fn mapping_a_name_no_customer_has_yet_needs_access_to_all_customers(db: Pg
 
     let (status, json) = add(&lena, r.brightfield, "Ledgerly", "BRF-0043").await;
     assert_eq!(status, StatusCode::CREATED, "{json}");
-    let (status, json) = lena
-        .call("DELETE", &remove(r.brightfield_ledgerly), None)
-        .await;
-    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    for reference in [r.brightfield_ledgerly, r.brightfield_offices] {
+        let (status, json) = lena.call("DELETE", &remove(reference), None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    }
+    assert_eq!(
+        add(&lena, r.brightfield, "Watchtower", "Brightfield/Offices").await,
+        listed_system,
+        "a listed name she removed is not given back by her"
+    );
     assert_eq!(
         listed(&lena, r.brightfield).await,
         [
             ("Ledgerly", "BRF-0043"),
             ("Watchtower", "Brightfield"),
-            ("Watchtower", "Brightfield/Offices"),
             ("Watchtower", "Riverside/Kiosk"),
         ]
         .map(|(system, name)| (system.to_owned(), name.to_owned()))
@@ -375,18 +363,32 @@ async fn mapping_a_name_no_customer_has_yet_needs_access_to_all_customers(db: Pg
         &CustomerAccess::All,
     )
     .await;
-    for (system, name, owner) in [
-        ("Watchtower", "Riverside", "Riverside in Watchtower"),
-        ("Tillbook", "OAK-1", "OAK-1 in Tillbook"),
+    for (system, name, refused) in [
+        (
+            "Watchtower",
+            "Riverside",
+            "Riverside in Watchtower already names Oakmont.",
+        ),
+        (
+            "tillbook",
+            "oak-1",
+            "OAK-1 in Tillbook already names Oakmont.",
+        ),
+        (
+            "Watchtower",
+            "Nowhere",
+            "The name \"Nowhere\" is not in the name list the add-on watchtower sends of \
+             Watchtower.",
+        ),
     ] {
         assert_eq!(
             add(&omar, r.brightfield, system, name).await,
-            (
-                StatusCode::CONFLICT,
-                json!(format!("{owner} already names Oakmont."))
-            )
+            (StatusCode::CONFLICT, json!(refused)),
+            "{name} in {system}"
         );
     }
-    let (status, json) = add(&omar, r.brightfield, "Watchtower", "Spare").await;
-    assert_eq!(status, StatusCode::CREATED, "{json}");
+    for name in ["Spare", "Brightfield/Offices"] {
+        let (status, json) = add(&omar, r.brightfield, "Watchtower", name).await;
+        assert_eq!(status, StatusCode::CREATED, "{name}: {json}");
+    }
 }

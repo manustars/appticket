@@ -333,6 +333,16 @@ async fn refused_by_the_database(
     }
 }
 
+/// Whether an add-on lists the names of `system`, compared ignoring case.
+pub(crate) async fn lists(tx: &mut Transaction<'_, Postgres>, system: &str) -> Result<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM name_lists WHERE lower(system) = lower($1))",
+    )
+    .bind(system)
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
 /// `name` picked in `system` from the name list of the add-on that lists that system's names,
 /// both compared ignoring case: `None` when no add-on lists that system's names, and refused when
 /// the add-on does not list `name`.
