@@ -101,11 +101,12 @@ Each round reads the latest value of those items for all the hosts it supplies, 
 `item.get`, which [its user's role](#its-user-in-zabbix) already allows, and supplies the first
 value it finds as Zabbix has it, trimmed: the core keeps a hardware UUID in one form whatever its
 case or braces, and stores a placeholder or a value that is no UUID as none, so the add-on filters
-nothing. A host without any of the items, or whose items have no value, is supplied without a
-hardware UUID, and is matched by serial number and name as before. A round where Zabbix does not
-answer that call stops before supplying anything, as when it does not answer `host.get`, since an
-asset supplied without its hardware UUID loses it. `hardware_uuid_items = []` reads none, and
-makes no call.
+nothing. A host without any of the items is supplied without a hardware UUID, and is matched by
+serial number and name as before. A host whose items have no value, none yet or none within
+Zabbix's *Max history display period* (see below), keeps the hardware UUID the add-on supplied
+before, if any. A round where Zabbix does not answer that call stops before supplying anything,
+as when it does not answer `host.get`, since an asset supplied without its hardware UUID loses
+it. `hardware_uuid_items = []` reads none, and makes no call.
 
 **On Windows**, add the item to a template linked to your Windows hosts (*Data collection →
 Templates*, the template, *Items*, *Create item*):
@@ -115,10 +116,10 @@ Templates*, the template, *Items*, *Create item*):
 - *Type of information*: *Text*;
 - *Update interval*: long, the UUID changing only with the motherboard, but well within Zabbix's
   *Max history display period* (*Administration → General → GUI*, 24 hours by default), such as
-  `1h`: Zabbix's API answers an item's latest value only while it is within that period, so with an
-  interval of one day the value drops out before the next one comes, and the asset loses its
-  hardware UUID until then. A computer switched off for longer than the period loses it the same
-  way until its next value; the period can be raised to a week;
+  `1h`: Zabbix's API answers an item's latest value only while it is within that period, so with
+  an interval of one day the value drops out before the next one comes, and the rounds read it
+  only part of the time. Meanwhile, as while a computer is switched off for longer than the
+  period, the asset keeps the hardware UUID supplied before. The period can be raised to a week;
 - *History storage period*: anything but *Do not store*, such as `7d`: an item that keeps no
   history has no latest value either.
 
@@ -432,8 +433,8 @@ Administration, Asset kinds. A host of a kind not on the list is refused.
 | `webhook.media_type` | `Help desk` | The name of the media type that sends Zabbix's events to the webhook, whose alerts the [reconciliation](#reconciliation) reads. |
 
 A file that does not fit, such as an unknown setting, a mapping with both a template and a tag, a
-blank item key or an invalid rule, stops the add-on with a sentence naming it. A kind the help desk does not have is refused by the
-core for each host it would be given to, and logged.
+blank item key or an invalid rule, stops the add-on with a sentence naming it. A kind the help
+desk does not have is refused by the core for each host it would be given to, and logged.
 
 The secrets come from the environment, also read from a `.env` file in the working directory or a
 parent:
@@ -785,8 +786,8 @@ raised opens one ticket, its recovery adds a note to the ticket an agent worked 
 agent resolving the ticket acknowledges the event. The add-on runs as a user of its own set up
 as [its user in Zabbix](#its-user-in-zabbix) says: a role of the type *User* with the methods
 listed there, *Read* on the customer's host group alone, and the media type as its media; its
-first round reads the host's hardware UUID, and it logs no warning. The test imports the media type as the test of alerts does, and binds the
-add-on's port as that test binds the webhook's.
+first round reads the host's hardware UUID, and it logs no warning. The test imports the media
+type as the test of alerts does, and binds the add-on's port as that test binds the webhook's.
 
 The tests of the reconciliation and the safety limit raise problems the same way and run the
 reconciliation themselves, with a limit of 2 tickets in 5 minutes so that nothing waits for the

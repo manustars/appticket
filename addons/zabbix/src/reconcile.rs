@@ -312,25 +312,7 @@ mod tests {
     /// A Zabbix whose API answers each method as `answer` says: a result, or `None` for a refusal
     /// such as a role that does not allow the method gives.
     async fn zabbix(answer: fn(&str, &Value) -> Option<Value>) -> crate::zabbix::Zabbix {
-        let app = axum::Router::new().route(
-            "/api_jsonrpc.php",
-            axum::routing::post(move |body: axum::body::Bytes| async move {
-                let call: Value = serde_json::from_slice(&body).unwrap();
-                let method = call["method"].as_str().unwrap_or_default();
-                let mut answered = match answer(method, &call["params"]) {
-                    Some(result) => json!({"result": result}),
-                    None => json!({"error": {"code": -32500, "message": "Application error.",
-                        "data": format!("No permissions to call \"{method}\".")}}),
-                };
-                answered["jsonrpc"] = json!("2.0");
-                answered["id"] = call["id"].clone();
-                axum::Json(answered)
-            }),
-        );
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}", listener.local_addr().unwrap());
-        tokio::spawn(async move { axum::serve(listener, app).await });
-        crate::zabbix::Zabbix::new(&url, "zabbix-token", std::time::Duration::from_secs(5)).unwrap()
+        crate::zabbix::stub(answer).await.0
     }
 
     fn alerts(zabbix: crate::zabbix::Zabbix) -> Alerts {
