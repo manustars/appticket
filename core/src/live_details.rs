@@ -14,6 +14,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::error::Result;
+use crate::remote_access::View;
 
 /// How long the core waits for an add-on's live details: the whole exchange, from connecting to
 /// the last byte of the answer.
@@ -28,6 +29,18 @@ pub struct LiveDetails {
     pub state: DetailState,
     pub fields: Vec<DetailField>,
     pub links: Vec<DetailLink>,
+    /// The remote access the add-on offers on the asset; left out when it offers none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remote_access: Option<RemoteAccess>,
+}
+
+/// The views of the asset an add-on opens through remote access, and whether it can now.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+pub struct RemoteAccess {
+    /// In the product's order, each once; never empty.
+    pub views: Vec<View>,
+    /// Whether the device can be reached now: when not, agents see the views but cannot open them.
+    pub online: bool,
 }
 
 /// How the asset is doing, as the add-on sees it.
@@ -227,7 +240,7 @@ pub fn signed_read(reference: &str) -> String {
 
 /// One read, ended by `deadline`: the live details, or none when they are unavailable, with the
 /// reason in the log. A switched-off add-on is not asked.
-async fn read(
+pub(crate) async fn read(
     client: &reqwest::Client,
     one: &ToAsk,
     deadline: tokio::time::Instant,
@@ -309,6 +322,16 @@ struct AnswerInput {
     fields: Vec<FieldInput>,
     #[serde(default)]
     links: Vec<LinkInput>,
+    #[serde(default)]
+    remote_access: Option<RemoteAccessInput>,
+}
+
+/// Remote access as an add-on declares it: the views by name, those the core does not know left
+/// out.
+#[derive(Deserialize)]
+struct RemoteAccessInput {
+    views: Vec<String>,
+    online: bool,
 }
 
 /// Live details out of an add-on's answer, or why it is not live details: it breaks the
@@ -354,10 +377,21 @@ pub fn parse(body: &[u8]) -> std::result::Result<LiveDetails, String> {
             })
         })
         .collect::<std::result::Result<_, String>>()?;
+    let remote_access = answer.remote_access.and_then(|declared| {
+        let views: Vec<View> = View::ALL
+            .into_iter()
+            .filter(|view| declared.views.iter().any(|name| name == view.as_str()))
+            .collect();
+        (!views.is_empty()).then_some(RemoteAccess {
+            views,
+            online: declared.online,
+        })
+    });
     Ok(LiveDetails {
         state: answer.state,
         fields,
         links,
+        remote_access,
     })
 }
 
@@ -439,6 +473,7 @@ mod tests {
                         label: label(&[("en", "Open in Watchtower")]),
                         url: "https://watchtower.example.com/hosts/1042".into(),
                     }],
+                    remote_access: None,
                 }),
             }]
         );
@@ -526,6 +561,7 @@ mod tests {
                             label: label(&[("en", "Open")]),
                             url: "https://watchtower.example.com/hosts/1042".into(),
                         }],
+                        remote_access: None,
                     }),
                 },
                 AssetLiveDetails {
@@ -803,6 +839,57 @@ mod tests {
         assert_eq!(asked, ["host-1"]);
     }
 
+    /// An add-on that offers remote access on an asset says in its live details which views and
+    /// whether the device can be reached now. The views come in the product's order, each once;
+    /// one the core does not know is left out, so that a newer add-on keeps its details, and an
+    /// add-on that names none, or says nothing of remote access, offers none.
+    #[test]
+    fn live_details_say_which_views_of_remote_access_the_addon_offers() {
+        use crate::remote_access::View;
+        let offered = |remote_access: Value| {
+            parse(
+                json!({"state": "ok", "remote_access": remote_access})
+                    .to_string()
+                    .as_bytes(),
+            )
+            .map(|d| d.remote_access)
+        };
+        assert_eq!(
+            offered(json!({"views": ["files", "desktop", "printer", "desktop"], "online": false})),
+            Ok(Some(RemoteAccess {
+                views: vec![View::Desktop, View::Files],
+                online: false
+            }))
+        );
+        assert_eq!(
+            offered(json!({"views": ["terminal"], "online": true})),
+            Ok(Some(RemoteAccess {
+                views: vec![View::Terminal],
+                online: true
+            }))
+        );
+        assert_eq!(offered(json!({"views": [], "online": true})), Ok(None));
+        assert_eq!(offered(Value::Null), Ok(None));
+        assert_eq!(
+            parse(br#"{"state": "ok"}"#).map(|d| d.remote_access),
+            Ok(None)
+        );
+        for (why, remote_access) in [
+            ("no views", json!({"online": true})),
+            (
+                "views that are no list",
+                json!({"views": "desktop", "online": true}),
+            ),
+            ("no online", json!({"views": ["desktop"]})),
+            (
+                "online that is no boolean",
+                json!({"views": ["desktop"], "online": "yes"}),
+            ),
+        ] {
+            assert!(offered(remote_access).is_err(), "{why}");
+        }
+    }
+
     /// What an add-on answers is checked as a whole: a state of the list, at most 20 fields and
     /// 10 links, labels with language tags, values and links within their length, and links to
     /// http or https only, since agents open them.
@@ -815,7 +902,8 @@ mod tests {
             LiveDetails {
                 state: DetailState::Ok,
                 fields: vec![],
-                links: vec![]
+                links: vec![],
+                remote_access: None,
             }
         );
         let trimmed = parsed(json!({"state": "problem", "fields": [

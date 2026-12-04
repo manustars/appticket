@@ -37,6 +37,7 @@ mod directory;
 mod identity_provider;
 mod imports;
 mod inbox;
+mod remote_access;
 mod tickets;
 mod web;
 
@@ -280,6 +281,7 @@ fn api_router() -> OpenApiRouter<AppState> {
         .merge(customers::routes())
         .merge(imports::routes())
         .merge(catalog::routes())
+        .merge(remote_access::routes())
         .merge(addon::routes())
         .merge(admin::routes())
 }
