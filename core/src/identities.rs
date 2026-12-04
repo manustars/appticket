@@ -2,9 +2,10 @@
 //! ADR 0008).
 
 use sqlx::{PgPool, Postgres, Transaction};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::auth::{self, OpenedWith};
+use crate::auth::{self, IdToken, OpenedWith};
 
 /// Who the identity provider says signed in.
 #[derive(Debug, Clone)]
@@ -19,6 +20,9 @@ pub struct Identity {
     pub name: Option<String>,
     /// What the provider says of the installation's authorized group.
     pub authorized_group: AuthorizedGroup,
+    /// The ID token the provider said all this in, kept with the session for signing out of the
+    /// provider too; none from a provider without one.
+    pub id_token: Option<IdToken>,
 }
 
 /// Whether the person is in the installation's authorized group, checked at every sign-in.
@@ -67,19 +71,19 @@ const FIRST_SIGN_IN_LOCK_CLASS: i32 = 4;
 const AGENTS_EMAIL_CONSTRAINT: &str = "agents_email_key";
 
 /// Signs in the agent the identity is linked to, linking it first by verified e-mail, or making
-/// the agent when the person is in the authorized group and not an agent yet; opens a session
-/// lasting `lifetime`.
+/// the agent when the person is in the authorized group and not an agent yet; opens a session at
+/// `now`, which keeps the identity's ID token.
 pub async fn sign_in(
     db: &PgPool,
     identity: &Identity,
-    lifetime: time::Duration,
+    now: OffsetDateTime,
 ) -> anyhow::Result<Result<SignedIn, Refusal>> {
     // Checked at every sign-in, before anything else: someone outside the group is neither
     // linked, made an agent, nor updated, agent or not.
     if identity.authorized_group == AuthorizedGroup::NotMember {
         return Ok(Err(Refusal::NotInAuthorizedGroup));
     }
-    match sign_in_transaction(db, identity, lifetime).await {
+    match sign_in_transaction(db, identity, now).await {
         // An address another sign-in or change took at the same moment.
         Err(error) if violates(&error, AGENTS_EMAIL_CONSTRAINT) => {
             Ok(Err(Refusal::EmailOfAnotherAgent))
@@ -93,7 +97,7 @@ pub async fn sign_in(
 async fn sign_in_transaction(
     db: &PgPool,
     identity: &Identity,
-    lifetime: time::Duration,
+    now: OffsetDateTime,
 ) -> anyhow::Result<Result<SignedIn, Refusal>> {
     let mut tx = db.begin().await?;
     let email = identity
@@ -134,7 +138,14 @@ async fn sign_in_transaction(
     .bind(&email)
     .execute(&mut *tx)
     .await?;
-    let token = auth::open_session(&mut *tx, agent, OpenedWith::OpenIdConnect, lifetime).await?;
+    let token = auth::open_session(
+        &mut *tx,
+        agent,
+        OpenedWith::OpenIdConnect,
+        identity.id_token.as_ref(),
+        now,
+    )
+    .await?;
     tx.commit().await?;
     Ok(Ok(SignedIn { agent, token }))
 }
@@ -244,11 +255,10 @@ fn violates(error: &anyhow::Error, constraint: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::auth::tests::stored_session;
+    use crate::auth::tests::{now, opened_with};
     use crate::roles::Grant;
 
     const ISSUER: &str = "https://login.example.com/realms/staff";
-    const HOURS_12: time::Duration = time::Duration::hours(12);
 
     async fn agent(db: &PgPool, email: &str, name: &str) -> Uuid {
         crate::agents::add(db, &Grant::command_line(), email, name, None, None)
@@ -265,6 +275,7 @@ mod tests {
             email_verified: verified,
             name: Some(name.to_owned()),
             authorized_group: AuthorizedGroup::NotConfigured,
+            id_token: None,
         }
     }
 
@@ -308,7 +319,7 @@ mod tests {
     #[sqlx::test]
     async fn a_first_sign_in_in_the_authorized_group_creates_an_agent(db: PgPool) {
         let vera = member("sub-vera", " Vera.Lind@example.com", true, " Vera Lind ");
-        let signed_in = sign_in(&db, &vera, HOURS_12).await.unwrap().unwrap();
+        let signed_in = sign_in(&db, &vera, now()).await.unwrap().unwrap();
         assert_eq!(
             stored_agent(&db, signed_in.agent).await,
             (
@@ -319,13 +330,10 @@ mod tests {
             )
         );
         assert_eq!(linked(&db, "sub-vera").await, Some(signed_in.agent));
-        assert_eq!(
-            stored_session(&db, &signed_in.token).await,
-            ("openid_connect".to_owned(), 12.0)
-        );
+        assert_eq!(opened_with(&db, &signed_in.token).await, "openid_connect");
 
         // Later sign-ins find her agent: nobody is made twice.
-        let again = sign_in(&db, &vera, HOURS_12).await.unwrap().unwrap();
+        let again = sign_in(&db, &vera, now()).await.unwrap().unwrap();
         assert_eq!(again.agent, signed_in.agent);
         assert_eq!(agent_count(&db).await, 1);
     }
@@ -337,7 +345,7 @@ mod tests {
         sign_in(
             &db,
             &member("sub-rhea", "rhea.dunn@example.com", true, "Rhea Dunn"),
-            HOURS_12,
+            now(),
         )
         .await
         .unwrap()
@@ -353,7 +361,7 @@ mod tests {
             outsider("sub-nadia", "nadia.quist@example.com", true, "Nadia Quist"),
         ] {
             assert_eq!(
-                sign_in(&db, &refused, HOURS_12).await.unwrap().unwrap_err(),
+                sign_in(&db, &refused, now()).await.unwrap().unwrap_err(),
                 Refusal::NotInAuthorizedGroup,
                 "{}",
                 refused.subject
@@ -376,7 +384,7 @@ mod tests {
         let piet = agent(&db, "piet.oak@example.com", "Piet").await;
         let rhea = agent(&db, "rhea.dunn@example.com", "Rhea").await;
         let rhea_at_provider = member("sub-rhea", "rhea.dunn@example.com", true, "Rhea Dunn");
-        sign_in(&db, &rhea_at_provider, HOURS_12)
+        sign_in(&db, &rhea_at_provider, now())
             .await
             .unwrap()
             .unwrap();
@@ -390,7 +398,7 @@ mod tests {
             member("sub-rhea", "rhea.new@example.com", true, "Rhea New"),
         ] {
             assert_eq!(
-                sign_in(&db, &refused, HOURS_12).await.unwrap().unwrap_err(),
+                sign_in(&db, &refused, now()).await.unwrap().unwrap_err(),
                 Refusal::Deactivated,
                 "{}",
                 refused.subject
@@ -408,7 +416,7 @@ mod tests {
     #[sqlx::test]
     async fn an_unverified_email_makes_an_agent_but_never_picks_one(db: PgPool) {
         let otto = member("sub-otto", "otto.vale@example.com", false, "Otto Vale");
-        let made = sign_in(&db, &otto, HOURS_12).await.unwrap().unwrap();
+        let made = sign_in(&db, &otto, now()).await.unwrap().unwrap();
         assert_eq!(
             name_and_email(&db, made.agent).await,
             ("Otto Vale".to_owned(), "otto.vale@example.com".to_owned())
@@ -417,10 +425,7 @@ mod tests {
         let sam = agent(&db, "sam.reed@example.com", "Sam").await;
         let impostor = member("sub-impostor", "sam.reed@example.com", false, "Not Sam");
         assert_eq!(
-            sign_in(&db, &impostor, HOURS_12)
-                .await
-                .unwrap()
-                .unwrap_err(),
+            sign_in(&db, &impostor, now()).await.unwrap().unwrap_err(),
             Refusal::EmailNotVerified
         );
         assert_eq!(linked(&db, "sub-impostor").await, None);
@@ -442,7 +447,7 @@ mod tests {
                 ..member("sub-vera", "", true, "Vera Lind")
             };
             assert_eq!(
-                sign_in(&db, &without, HOURS_12).await.unwrap().unwrap_err(),
+                sign_in(&db, &without, now()).await.unwrap().unwrap_err(),
                 Refusal::NoEmail
             );
         }
@@ -452,7 +457,7 @@ mod tests {
             name: None,
             ..member("sub-vera", "vera.lind@example.com", true, "")
         };
-        let made = sign_in(&db, &nameless, HOURS_12).await.unwrap().unwrap();
+        let made = sign_in(&db, &nameless, now()).await.unwrap().unwrap();
         assert_eq!(
             name_and_email(&db, made.agent).await,
             (
@@ -485,7 +490,7 @@ mod tests {
             } else {
                 other.clone()
             };
-            async move { sign_in(&db, &who, HOURS_12).await.unwrap() }
+            async move { sign_in(&db, &who, now()).await.unwrap() }
         });
         let answers = futures_util::future::join_all(attempts).await;
         pool.close().await;
@@ -512,21 +517,18 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn a_verified_email_links_the_agent_and_opens_a_session_of_12_hours(db: PgPool) {
+    async fn a_verified_email_links_the_agent_and_opens_a_session(db: PgPool) {
         let lena = agent(&db, "lena.marsh@example.com", "Lena").await;
         let signed_in = sign_in(
             &db,
             &identity("sub-lena", "Lena.Marsh@example.com", true, "Lena Marsh"),
-            time::Duration::hours(12),
+            now(),
         )
         .await
         .unwrap()
         .unwrap();
         assert_eq!(signed_in.agent, lena);
-        assert_eq!(
-            stored_session(&db, &signed_in.token).await,
-            ("openid_connect".to_owned(), 12.0)
-        );
+        assert_eq!(opened_with(&db, &signed_in.token).await, "openid_connect");
         assert_eq!(linked(&db, "sub-lena").await, Some(lena));
     }
 
@@ -542,10 +544,7 @@ mod tests {
         agent(&db, "otto.vale@example.com", "Otto").await;
         let unverified = identity("sub-otto", "otto.vale@example.com", false, "Otto Vale");
         assert_eq!(
-            sign_in(&db, &unverified, HOURS_12)
-                .await
-                .unwrap()
-                .unwrap_err(),
+            sign_in(&db, &unverified, now()).await.unwrap().unwrap_err(),
             Refusal::EmailNotVerified
         );
         let no_email = Identity {
@@ -553,10 +552,7 @@ mod tests {
             ..unverified
         };
         assert_eq!(
-            sign_in(&db, &no_email, HOURS_12)
-                .await
-                .unwrap()
-                .unwrap_err(),
+            sign_in(&db, &no_email, now()).await.unwrap().unwrap_err(),
             Refusal::NoEmail
         );
         assert_eq!(linked(&db, "sub-otto").await, None);
@@ -568,7 +564,7 @@ mod tests {
         agent(&db, "lena.marsh@example.com", "Lena").await;
         let nadia = identity("sub-nadia", "nadia.quist@example.com", true, "Nadia Quist");
         assert_eq!(
-            sign_in(&db, &nadia, HOURS_12).await.unwrap().unwrap_err(),
+            sign_in(&db, &nadia, now()).await.unwrap().unwrap_err(),
             Refusal::NotAnAgent
         );
         let agents: i64 = sqlx::query_scalar("SELECT count(*) FROM agents")
@@ -591,7 +587,7 @@ mod tests {
     async fn later_sign_ins_find_the_agent_by_the_stable_identifier(db: PgPool) {
         let lena = agent(&db, "lena.marsh@example.com", "Lena").await;
         let first = identity("sub-lena", "lena.marsh@example.com", true, "Lena Marsh");
-        sign_in(&db, &first, HOURS_12).await.unwrap().unwrap();
+        sign_in(&db, &first, now()).await.unwrap().unwrap();
         assert_eq!(
             name_and_email(&db, lena).await,
             ("Lena Marsh".to_owned(), "lena.marsh@example.com".to_owned())
@@ -599,7 +595,7 @@ mod tests {
 
         // The provider changed her e-mail address and her name.
         let renamed = identity("sub-lena", "Lena.Brook@example.com", true, " Lena Brook ");
-        let again = sign_in(&db, &renamed, HOURS_12).await.unwrap().unwrap();
+        let again = sign_in(&db, &renamed, now()).await.unwrap().unwrap();
         assert_eq!(again.agent, lena);
         assert_eq!(
             name_and_email(&db, lena).await,
@@ -613,7 +609,7 @@ mod tests {
             ..identity("sub-lena", "Lena@Elsewhere.test", false, "")
         };
         assert_eq!(
-            sign_in(&db, &unverified, HOURS_12)
+            sign_in(&db, &unverified, now())
                 .await
                 .unwrap()
                 .unwrap()
@@ -632,11 +628,7 @@ mod tests {
                 ..identity("sub-lena", "", true, "Lena Brook")
             };
             assert_eq!(
-                sign_in(&db, &without, HOURS_12)
-                    .await
-                    .unwrap()
-                    .unwrap()
-                    .agent,
+                sign_in(&db, &without, now()).await.unwrap().unwrap().agent,
                 lena
             );
             assert_eq!(name_and_email(&db, lena).await.1, "lena@elsewhere.test");
@@ -658,7 +650,7 @@ mod tests {
         let piet = agent(&db, "piet.oak@example.com", "Piet").await;
         let rhea = agent(&db, "rhea.dunn@example.com", "Rhea").await;
         let rhea_at_provider = identity("sub-rhea", "rhea.dunn@example.com", true, "Rhea Dunn");
-        sign_in(&db, &rhea_at_provider, HOURS_12)
+        sign_in(&db, &rhea_at_provider, now())
             .await
             .unwrap()
             .unwrap();
@@ -668,7 +660,7 @@ mod tests {
         // Not linked yet: found by e-mail, and not linked.
         let piet_at_provider = identity("sub-piet", "piet.oak@example.com", true, "Piet Oak");
         assert_eq!(
-            sign_in(&db, &piet_at_provider, HOURS_12)
+            sign_in(&db, &piet_at_provider, now())
                 .await
                 .unwrap()
                 .unwrap_err(),
@@ -677,7 +669,7 @@ mod tests {
         assert_eq!(linked(&db, "sub-piet").await, None);
         // Linked: found by the identifier.
         assert_eq!(
-            sign_in(&db, &rhea_at_provider, HOURS_12)
+            sign_in(&db, &rhea_at_provider, now())
                 .await
                 .unwrap()
                 .unwrap_err(),
@@ -693,7 +685,7 @@ mod tests {
         let lena = agent(&db, "lena.marsh@example.com", "Lena").await;
         let sam = agent(&db, "sam.reed@example.com", "Sam").await;
         let lena_at_provider = identity("sub-lena", "lena.marsh@example.com", true, "Lena Marsh");
-        sign_in(&db, &lena_at_provider, HOURS_12)
+        sign_in(&db, &lena_at_provider, now())
             .await
             .unwrap()
             .unwrap();
@@ -701,7 +693,7 @@ mod tests {
         // Lena's verified address at the provider became Sam's.
         let taken = identity("sub-lena", "Sam.Reed@example.com", true, "Lena Reed");
         assert_eq!(
-            sign_in(&db, &taken, HOURS_12).await.unwrap().unwrap_err(),
+            sign_in(&db, &taken, now()).await.unwrap().unwrap_err(),
             Refusal::EmailOfAnotherAgent
         );
         assert_eq!(
@@ -713,10 +705,7 @@ mod tests {
         // An unverified address is taken over all the same, so it is refused too.
         let unverified = identity("sub-lena", "Sam.Reed@example.com", false, "Lena Reed");
         assert_eq!(
-            sign_in(&db, &unverified, HOURS_12)
-                .await
-                .unwrap()
-                .unwrap_err(),
+            sign_in(&db, &unverified, now()).await.unwrap().unwrap_err(),
             Refusal::EmailOfAnotherAgent
         );
         assert_eq!(
@@ -729,7 +718,7 @@ mod tests {
         // another identity, so it is not linked again.
         let other = identity("sub-impostor", "lena.marsh@example.com", true, "L. Marsh");
         assert_eq!(
-            sign_in(&db, &other, HOURS_12).await.unwrap().unwrap_err(),
+            sign_in(&db, &other, now()).await.unwrap().unwrap_err(),
             Refusal::EmailOfAnotherAgent
         );
         assert_eq!(linked(&db, "sub-impostor").await, None);
@@ -753,13 +742,7 @@ mod tests {
         .execute(&db)
         .await;
         assert!(link.is_err());
-        let session = auth::open_session(
-            &db,
-            piet,
-            OpenedWith::OpenIdConnect,
-            time::Duration::hours(1),
-        )
-        .await;
+        let session = auth::open_session(&db, piet, OpenedWith::OpenIdConnect, None, now()).await;
         assert!(session.is_err());
     }
 

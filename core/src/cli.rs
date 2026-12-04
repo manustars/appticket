@@ -830,7 +830,6 @@ mod tests {
                 Default::default()
             },
             label: None,
-            session_hours: 12,
             authorized_group: None,
             group_claim: "groups".to_owned(),
         };
@@ -868,7 +867,7 @@ mod tests {
             crate::auth::OpenedWith::Password,
             crate::auth::OpenedWith::OpenIdConnect,
         ] {
-            crate::auth::open_session(&db, agent, opened_with, time::Duration::hours(1))
+            crate::auth::open_session(&db, agent, opened_with, None, crate::auth::tests::now())
                 .await
                 .unwrap();
         }

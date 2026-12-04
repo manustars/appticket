@@ -138,15 +138,34 @@ async fn callback(
             return Ok((jar, sign_in_error("failed")));
         }
     };
-    match identities::sign_in(&state.db, &identity, provider.session()).await? {
+    let now = state.session_limits.now();
+    match identities::sign_in(&state.db, &identity, now).await? {
         Ok(signed_in) => {
             tracing::info!(agent = %signed_in.agent, "signed in through the identity provider");
-            let cookie = super::session_cookie(signed_in.token, provider.session());
+            let cookie = super::session_cookie(signed_in.token);
             Ok((jar.add(cookie), Redirect::to("/")))
         }
         Err(refusal) => {
             tracing::info!(subject = %identity.subject, reason = refusal.code(), "sign-in through the identity provider refused");
             Ok((jar, sign_in_error(refusal.code())))
+        }
+    }
+}
+
+/// Where to send the browser for the identity provider to end the session it opened, if the
+/// provider offers it. A provider that cannot be reached leaves the agent signed out of the help
+/// desk only, and shows as failing.
+pub(super) async fn sign_out(state: &AppState, id_token: &crate::auth::IdToken) -> Option<String> {
+    let provider = state.identity_provider.as_ref()?;
+    match provider.sign_out(id_token).await {
+        Ok(url) => url.map(String::from),
+        Err(error) => {
+            tracing::warn!(
+                error = format!("{error:#}"),
+                "the identity provider cannot be reached to end its session"
+            );
+            record_failure(state, &error);
+            None
         }
     }
 }
@@ -179,6 +198,7 @@ mod tests {
     use tower::ServiceExt;
     use uuid::Uuid;
 
+    use crate::http::tests::session_limits::{assert_ends_with_the_browser, session_set_cookie};
     use crate::http::{AppState, router};
     use crate::roles::Grant;
 
@@ -232,12 +252,13 @@ mod tests {
         }
     }
 
-    /// What the core answered: status, Location and the cookies it set, as name=value.
+    /// What the core answered: status, Location and the cookies it set, as name=value, with the
+    /// whole line that set the session cookie.
     struct Answer {
         status: StatusCode,
         location: String,
         cookies: Vec<String>,
-        max_ages: Vec<String>,
+        session_set_cookie: Option<String>,
         retry_after: Option<String>,
     }
 
@@ -249,6 +270,39 @@ mod tests {
                 .filter(|c| c.len() > name.len() + 1)
                 .cloned()
         }
+    }
+
+    /// The agent the session `token` belongs to while it is live, by the core's own clock.
+    async fn signed_in_agent(state: &AppState, token: &str) -> Option<crate::auth::SignedIn> {
+        crate::auth::agent_for(
+            &state.db,
+            token,
+            &state.session_limits,
+            crate::auth::Activity::OwnRefresh,
+        )
+        .await
+        .unwrap()
+    }
+
+    /// Signs out of the help desk with the session `cookie`: the status and the body.
+    async fn sign_out(state: &AppState, cookie: &str) -> (StatusCode, serde_json::Value) {
+        let response = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri("/api/session")
+                    .header(header::COOKIE, cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status = response.status();
+        let bytes = http_body_util::BodyExt::collect(response.into_body())
+            .await
+            .unwrap()
+            .to_bytes();
+        (status, serde_json::from_slice(&bytes).unwrap_or_default())
     }
 
     async fn get(state: &AppState, uri: &str, cookie: Option<&str>) -> Answer {
@@ -273,6 +327,7 @@ mod tests {
             .map(|v| v.to_str().unwrap().to_owned())
             .collect();
         Answer {
+            session_set_cookie: session_set_cookie(response.headers()),
             retry_after: response
                 .headers()
                 .get(header::RETRY_AFTER)
@@ -286,15 +341,6 @@ mod tests {
             cookies: set_cookies
                 .iter()
                 .map(|c| c.split(';').next().unwrap().to_owned())
-                .collect(),
-            max_ages: set_cookies
-                .iter()
-                .filter_map(|c| {
-                    c.split(';')
-                        .map(str::trim)
-                        .find(|part| part.starts_with("Max-Age="))
-                        .map(str::to_owned)
-                })
                 .collect(),
         }
     }
@@ -445,9 +491,12 @@ mod tests {
             .id
     }
 
+    /// Lena signs in through Keycloak, in a session that ends with the browser, and signing out of
+    /// the help desk sends the browser to Keycloak to end her session there too, and back to the
+    /// sign-in page: the next sign-in asks for her password again.
     #[sqlx::test]
     #[ignore = "needs the development Keycloak (podman compose up -d keycloak)"]
-    async fn an_existing_agent_signs_in_through_keycloak_and_out_of_the_product_only(db: PgPool) {
+    async fn an_existing_agent_signs_in_through_keycloak_and_out_of_both(db: PgPool) {
         let state = state(&db);
         agent(&db, "ada@helpdesk.test", "Ada").await;
         let lena = agent(&db, "lena.marsh@example.com", "Lena").await;
@@ -479,41 +528,43 @@ mod tests {
         assert_eq!(signed_in.status, StatusCode::SEE_OTHER);
         assert_eq!(signed_in.location, "/");
         let session = signed_in.cookie("hd_session").expect("a session");
-        assert!(signed_in.max_ages.contains(&"Max-Age=43200".to_owned()));
+        assert_ends_with_the_browser(&signed_in.session_set_cookie.unwrap());
         let token = session.trim_start_matches("hd_session=");
-        let agent = crate::auth::agent_for(&db, token).await.unwrap().unwrap();
+        let agent = signed_in_agent(&state, token).await.unwrap();
         assert_eq!(agent.id, lena);
         assert_eq!(agent.name, "Lena Marsh");
         assert_eq!(
-            crate::auth::tests::stored_session(&db, token).await,
-            ("openid_connect".to_owned(), 12.0)
+            crate::auth::tests::opened_with(&db, token).await,
+            "openid_connect"
         );
 
-        // Signing out ends the product's session only: Keycloak still knows Lena, and lets her
-        // straight back in.
-        let response = router(state.clone())
-            .oneshot(
-                Request::builder()
-                    .method("DELETE")
-                    .uri("/api/session")
-                    .header(header::COOKIE, &session)
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::NO_CONTENT);
-        assert!(crate::auth::agent_for(&db, token).await.unwrap().is_none());
+        let (status, signed_out) = sign_out(&state, &session).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(signed_in_agent(&state, token).await.is_none());
+        let to =
+            url::Url::parse(signed_out["identity_provider_sign_out"].as_str().unwrap()).unwrap();
+        assert!(
+            to.as_str()
+                .starts_with(&format!("{ISSUER}/protocol/openid-connect/logout?")),
+            "{to}"
+        );
+        let query: std::collections::HashMap<_, _> = to.query_pairs().into_owned().collect();
+        assert_eq!(query["post_logout_redirect_uri"], "http://127.0.0.1:8080/");
+        assert_eq!(query["client_id"], "hd-core");
+        assert!(!query["id_token_hint"].is_empty());
+        let back = keycloak.get(to.as_str()).send().await.unwrap();
+        assert!(
+            back.status().is_redirection(),
+            "{}",
+            back.text().await.unwrap()
+        );
+        assert_eq!(back.headers()[header::LOCATION], "http://127.0.0.1:8080/");
+
+        // Keycloak no longer knows Lena: it asks for her password.
         let again = get(&state, "/api/session/identity-provider", None).await;
-        let cookie = again.cookie("hd_sign_in_state").unwrap();
         let page = keycloak.get(&again.location).send().await.unwrap();
-        assert!(page.status().is_redirection(), "Keycloak asked again");
-        let back = page.headers()[header::LOCATION]
-            .to_str()
-            .unwrap()
-            .to_owned();
-        let signed_in = get(&state, &path_of(&back), Some(&cookie)).await;
-        assert!(signed_in.cookie("hd_session").is_some());
+        assert_eq!(page.status(), StatusCode::OK);
+        assert!(page.text().await.unwrap().contains("kc-form-login"));
     }
 
     /// With local sign-in off, agents still sign in through Keycloak, and sessions opened there
@@ -528,13 +579,13 @@ mod tests {
         crate::local_sign_in::switch_off(&db, true).await.unwrap();
 
         let token = before.trim_start_matches("hd_session=");
-        let still = crate::auth::agent_for(&db, token).await.unwrap().unwrap();
+        let still = signed_in_agent(&state, token).await.unwrap();
         assert_eq!(still.id, lena);
         let after = sign_in_as(&state, "lena").await;
         assert_eq!(after.location, "/");
         let session = after.cookie("hd_session").expect("a session");
         let token = session.trim_start_matches("hd_session=");
-        let agent = crate::auth::agent_for(&db, token).await.unwrap().unwrap();
+        let agent = signed_in_agent(&state, token).await.unwrap();
         assert_eq!(agent.id, lena);
     }
 
@@ -673,9 +724,8 @@ mod tests {
         let answer = sign_in_as(&state, "lena").await;
         assert_eq!(answer.location, "/");
         let token = answer.cookie("hd_session").expect("a session");
-        let lena = crate::auth::agent_for(&db, token.trim_start_matches("hd_session="))
+        let lena = signed_in_agent(&state, token.trim_start_matches("hd_session="))
             .await
-            .unwrap()
             .unwrap();
         assert_eq!(lena.email, "lena.marsh@example.com");
         assert_eq!(
@@ -728,9 +778,8 @@ mod tests {
         let answer = sign_in_as(&state, "lena").await;
         assert_eq!(answer.location, "/");
         let token = answer.cookie("hd_session").expect("a session");
-        let lena = crate::auth::agent_for(&db, token.trim_start_matches("hd_session="))
+        let lena = signed_in_agent(&state, token.trim_start_matches("hd_session="))
             .await
-            .unwrap()
             .unwrap();
         assert_eq!(
             lena.customer_access,
@@ -896,6 +945,128 @@ mod tests {
         let answer = sign_in_as(&state, "lena").await;
         assert_eq!(answer.location, "/?sign_in_error=email_of_another_agent");
         assert!(answer.cookie("hd_session").is_none());
+    }
+
+    /// A provider on this machine whose configuration names `end_session` as its end-session
+    /// endpoint, or none: its issuer.
+    async fn provider_offering(end_session: Option<&str>) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let issuer = format!("http://{}", listener.local_addr().unwrap());
+        let mut configuration = serde_json::json!({
+            "issuer": issuer,
+            "authorization_endpoint": format!("{issuer}/auth"),
+            "token_endpoint": format!("{issuer}/token"),
+            "jwks_uri": format!("{issuer}/keys"),
+            "response_types_supported": ["code"],
+            "subject_types_supported": ["public"],
+            "id_token_signing_alg_values_supported": ["RS256"],
+        });
+        if let Some(endpoint) = end_session {
+            configuration["end_session_endpoint"] = endpoint.into();
+        }
+        let app = axum::Router::new()
+            .route(
+                "/.well-known/openid-configuration",
+                axum::routing::get(move || async move { axum::Json(configuration) }),
+            )
+            .route(
+                "/keys",
+                axum::routing::get(|| async { axum::Json(serde_json::json!({"keys": []})) }),
+            );
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        issuer
+    }
+
+    /// Lena signed in through the provider of `state`, whose ID token was `lena-id-token`: her
+    /// session's cookie.
+    async fn lena_through(state: &AppState) -> String {
+        let issuer = state
+            .identity_provider
+            .as_ref()
+            .unwrap()
+            .issuer()
+            .to_owned();
+        let lena = crate::identities::Identity {
+            issuer,
+            subject: LENA.to_owned(),
+            email: Some("lena.marsh@example.com".to_owned()),
+            email_verified: true,
+            name: Some("Lena Marsh".to_owned()),
+            authorized_group: crate::identities::AuthorizedGroup::NotConfigured,
+            id_token: Some(crate::auth::IdToken::new("lena-id-token".to_owned())),
+        };
+        let signed_in = crate::identities::sign_in(&state.db, &lena, state.session_limits.now())
+            .await
+            .unwrap()
+            .unwrap();
+        format!("hd_session={}", signed_in.token)
+    }
+
+    /// Signing out of a session opened through the provider sends the browser to end the
+    /// provider's session too, when the provider offers an end-session endpoint and the session
+    /// is live; otherwise, and when the provider cannot be reached, only the help desk's ends.
+    #[sqlx::test]
+    async fn signing_out_ends_the_provider_s_session_where_it_offers_it(db: PgPool) {
+        agent(&db, "lena.marsh@example.com", "Lena").await;
+        let offering = state_with_issuer(
+            &db,
+            &provider_offering(Some("http://127.0.0.1:9/logout?realm=staff")).await,
+        );
+        let session = lena_through(&offering).await;
+        let (status, signed_out) = sign_out(&offering, &session).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            signed_out,
+            serde_json::json!({"identity_provider_sign_out":
+                "http://127.0.0.1:9/logout?realm=staff&id_token_hint=lena-id-token\
+                 &client_id=hd-core&post_logout_redirect_uri=http%3A%2F%2F127.0.0.1%3A8080%2F"})
+        );
+        let token = session.trim_start_matches("hd_session=");
+        assert!(signed_in_agent(&offering, token).await.is_none());
+        // Signing out twice finds no session, and nothing to end at the provider.
+        let again = sign_out(&offering, &session).await;
+        assert_eq!(
+            again,
+            (
+                StatusCode::OK,
+                serde_json::json!({"identity_provider_sign_out": null})
+            )
+        );
+
+        // A session that ended on its own ends only the help desk's.
+        let session = lena_through(&offering).await;
+        offering
+            .session_limits
+            .clock()
+            .advance(std::time::Duration::from_secs(60 * 60));
+        let ended = sign_out(&offering, &session).await.1;
+        assert_eq!(
+            ended,
+            serde_json::json!({"identity_provider_sign_out": null})
+        );
+
+        let not_offering = state_with_issuer(&db, &provider_offering(None).await);
+        let session = lena_through(&not_offering).await;
+        let signed_out = sign_out(&not_offering, &session).await.1;
+        assert_eq!(
+            signed_out,
+            serde_json::json!({"identity_provider_sign_out": null})
+        );
+        let token = session.trim_start_matches("hd_session=");
+        assert!(signed_in_agent(&not_offering, token).await.is_none());
+
+        let unreachable = state_with_issuer(&db, "http://127.0.0.1:9/realms/nowhere");
+        let session = lena_through(&unreachable).await;
+        let signed_out = sign_out(&unreachable, &session).await;
+        assert_eq!(
+            signed_out,
+            (
+                StatusCode::OK,
+                serde_json::json!({"identity_provider_sign_out": null})
+            )
+        );
+        let token = session.trim_start_matches("hd_session=");
+        assert!(signed_in_agent(&unreachable, token).await.is_none());
     }
 
     /// Each refusal reaches the sign-in page as its own reason, the one the UI shows a message

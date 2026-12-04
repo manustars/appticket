@@ -1,6 +1,7 @@
 //! Signing in through the installation's OpenID Connect identity provider: authorization code
 //! with PKCE, state and nonce checked, the ID token validated against the provider's keys
-//! (docs/domain-rules.md, "Signing in"; ADR 0008).
+//! (docs/domain-rules.md, "Signing in"; ADR 0008); and signing out there too, by RP-Initiated
+//! Logout (ADR 0013).
 
 use std::collections::HashMap;
 use std::net::IpAddr;
@@ -10,15 +11,14 @@ use std::time::Duration;
 use anyhow::{Context, bail};
 use openidconnect::core::{
     CoreAuthDisplay, CoreAuthPrompt, CoreErrorResponseType, CoreGenderClaim, CoreJsonWebKey,
-    CoreJweContentEncryptionAlgorithm, CoreJwsSigningAlgorithm, CoreProviderMetadata,
-    CoreResponseType, CoreRevocableToken, CoreRevocationErrorResponse,
-    CoreTokenIntrospectionResponse, CoreTokenType,
+    CoreJweContentEncryptionAlgorithm, CoreJwsSigningAlgorithm, CoreResponseType,
+    CoreRevocableToken, CoreRevocationErrorResponse, CoreTokenIntrospectionResponse, CoreTokenType,
 };
 use openidconnect::{
     AdditionalClaims, AuthenticationFlow, AuthorizationCode, ClientId, ClientSecret, CsrfToken,
     EmptyExtraTokenFields, EndpointMaybeSet, EndpointNotSet, EndpointSet, IdTokenFields, IssuerUrl,
-    Nonce, PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, Scope, StandardErrorResponse,
-    StandardTokenResponse, TokenResponse,
+    Nonce, PkceCodeChallenge, PkceCodeVerifier, ProviderMetadataWithLogout, RedirectUrl, Scope,
+    StandardErrorResponse, StandardTokenResponse, TokenResponse,
 };
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
@@ -46,7 +46,6 @@ pub mod keycloak {
             client_id: Some(client_id.to_owned()),
             client_secret: crate::secret::OidcClientSecret::given(secret),
             label: None,
-            session_hours: 12,
             authorized_group: None,
             group_claim: "groups".to_owned(),
         }
@@ -73,13 +72,6 @@ pub struct Settings {
     /// What the sign-in button names: "Sign in with <label>".
     #[arg(long = "oidc-label", env = "HD_OIDC_LABEL")]
     pub label: Option<String>,
-    /// How many hours a session opened through the identity provider lasts (1 to 24).
-    #[arg(
-        long = "oidc-session-hours",
-        env = "HD_OIDC_SESSION_HOURS",
-        default_value_t = 12
-    )]
-    pub session_hours: i64,
     /// The authorized group: only those the provider says are in it sign in, checked at every
     /// sign-in, and someone in it who is not an agent yet becomes one. Unset, only existing
     /// agents sign in.
@@ -138,9 +130,10 @@ pub struct Config {
     pub client_secret: ClientSecret,
     /// The callback under the core's public URL.
     pub redirect: RedirectUrl,
+    /// The help desk's sign-in page, at the core's public URL, which the provider sends the
+    /// browser back to once it has ended its session.
+    pub sign_in_page: url::Url,
     pub label: String,
-    /// How long a session opened through the provider lasts.
-    pub session: time::Duration,
     /// The authorized group, when the installation names one.
     pub authorized_group: Option<AuthorizedGroupClaim>,
 }
@@ -187,9 +180,6 @@ impl Config {
         secure_unless_local(&issuer, "HD_OIDC_ISSUER")?;
         let public_url = public_url.unwrap_or_default();
         secure_unless_local(&public_url, "HD_PUBLIC_URL")?;
-        if !(1..=24).contains(&settings.session_hours) {
-            bail!("HD_OIDC_SESSION_HOURS must be between 1 and 24");
-        }
         let authorized_group = match authorized_group {
             None => None,
             Some(value) => {
@@ -205,14 +195,16 @@ impl Config {
                 })
             }
         };
-        let redirect = format!("{}{CALLBACK_PATH}", public_url.trim_end_matches('/'));
+        let public_url = public_url.trim_end_matches('/');
+        let redirect = format!("{public_url}{CALLBACK_PATH}");
         Ok(Some(Config {
+            sign_in_page: url::Url::parse(&format!("{public_url}/"))
+                .context("HD_PUBLIC_URL is not a URL")?,
             issuer: IssuerUrl::new(issuer).context("HD_OIDC_ISSUER is not a URL")?,
             client_id: ClientId::new(client_id.unwrap_or_default()),
             client_secret: ClientSecret::new(client_secret),
             redirect: RedirectUrl::new(redirect).context("HD_PUBLIC_URL is not a URL")?,
             label: given(settings.label).unwrap_or_else(|| "OpenID Connect".to_owned()),
-            session: time::Duration::hours(settings.session_hours),
             authorized_group,
         }))
     }
@@ -243,24 +235,42 @@ impl Provider {
         self.config.issuer.as_str()
     }
 
-    /// How long a session opened through the provider lasts.
-    pub fn session(&self) -> time::Duration {
-        self.config.session
+    /// The provider's endpoints and keys, read from its discovery document every time: a sign-in
+    /// or a sign-out is rare enough, and a key the provider rotated is seen at once.
+    async fn metadata(&self) -> anyhow::Result<ProviderMetadataWithLogout> {
+        let http = |request| send(self.http.clone(), request);
+        ProviderMetadataWithLogout::discover_async(self.config.issuer.clone(), &http)
+            .await
+            .context("reading the identity provider's configuration")
     }
 
-    /// The provider's endpoints and keys, read from its discovery document every time: a sign-in
-    /// is rare enough, and a key the provider rotated is seen at once.
     async fn client(&self) -> anyhow::Result<Client> {
-        let http = |request| send(self.http.clone(), request);
-        let metadata = CoreProviderMetadata::discover_async(self.config.issuer.clone(), &http)
-            .await
-            .context("reading the identity provider's configuration")?;
+        let metadata = self.metadata().await?;
         Ok(Client::from_provider_metadata(
             metadata,
             self.config.client_id.clone(),
             Some(self.config.client_secret.clone()),
         )
         .set_redirect_uri(self.config.redirect.clone()))
+    }
+
+    /// Where to send the browser for the provider to end its session too, once the help desk's
+    /// has ended: its end-session endpoint, with the sign-in's ID token as a hint and the sign-in
+    /// page to come back to. None when the provider offers no end-session endpoint.
+    pub async fn sign_out(&self, id_token: &auth::IdToken) -> anyhow::Result<Option<url::Url>> {
+        let metadata = self.metadata().await?;
+        let Some(endpoint) = &metadata.additional_metadata().end_session_endpoint else {
+            return Ok(None);
+        };
+        let mut url = endpoint.url().clone();
+        url.query_pairs_mut()
+            .append_pair("id_token_hint", id_token.secret())
+            .append_pair("client_id", self.config.client_id.as_str())
+            .append_pair(
+                "post_logout_redirect_uri",
+                self.config.sign_in_page.as_str(),
+            );
+        Ok(Some(url))
     }
 
     /// Sets a sign-in out from `address`: where to send the browser, and the state it must
@@ -400,6 +410,7 @@ impl Provider {
             email: claims.email().map(|email| email.as_str().to_owned()),
             email_verified: claims.email_verified() == Some(true),
             name,
+            id_token: Some(auth::IdToken::new(id_token.to_string())),
             authorized_group: match &self.config.authorized_group {
                 None => AuthorizedGroup::NotConfigured,
                 Some(group) => {
@@ -554,7 +565,6 @@ mod tests {
             client_id: Some("helpdesk".to_owned()),
             client_secret: crate::secret::OidcClientSecret::given("invented-secret"),
             label: None,
-            session_hours: 12,
             authorized_group: None,
             group_claim: "groups".to_owned(),
         }
@@ -704,7 +714,6 @@ mod tests {
             "https://helpdesk.example.com/api/session/identity-provider/callback"
         );
         assert_eq!(config.label, "OpenID Connect");
-        assert_eq!(config.session, time::Duration::hours(12));
         assert!(!format!("{config:?}").contains("invented-secret"));
     }
 
@@ -765,22 +774,9 @@ mod tests {
     }
 
     #[test]
-    fn a_session_lasts_between_one_hour_and_a_day() {
-        for hours in [0, 25] {
-            assert!(
-                Config::from_settings(
-                    Settings {
-                        session_hours: hours,
-                        ..settings()
-                    },
-                    PUBLIC_URL
-                )
-                .is_err()
-            );
-        }
+    fn the_label_is_trimmed() {
         let config = Config::from_settings(
             Settings {
-                session_hours: 8,
                 label: Some(" Northgate ".to_owned()),
                 ..settings()
             },
@@ -788,7 +784,6 @@ mod tests {
         )
         .unwrap()
         .unwrap();
-        assert_eq!(config.session, time::Duration::hours(8));
         assert_eq!(config.label, "Northgate");
     }
 }

@@ -324,8 +324,9 @@ async fn every_new_agent_has_access_to_all_customers(db: PgPool) {
         email_verified: true,
         name: Some("Vera Lind".to_owned()),
         authorized_group: crate::identities::AuthorizedGroup::Member,
+        id_token: None,
     };
-    let signed_in = crate::identities::sign_in(&db, &vera, time::Duration::hours(12))
+    let signed_in = crate::identities::sign_in(&db, &vera, crate::auth::tests::now())
         .await
         .unwrap()
         .unwrap();
@@ -604,6 +605,7 @@ async fn with_the_default_none_a_new_agent_sees_no_customer_until_given_some(db:
         &db,
         "nina@northgate.test",
         added["password"].as_str().unwrap(),
+        crate::auth::tests::now(),
     )
     .await
     .unwrap()
@@ -644,8 +646,9 @@ async fn with_the_default_none_a_new_agent_sees_no_customer_until_given_some(db:
         email_verified: true,
         name: Some("Vera Lind".to_owned()),
         authorized_group: crate::identities::AuthorizedGroup::Member,
+        id_token: None,
     };
-    let signed_in = crate::identities::sign_in(&db, &vera, time::Duration::hours(12))
+    let signed_in = crate::identities::sign_in(&db, &vera, crate::auth::tests::now())
         .await
         .unwrap()
         .unwrap();

@@ -33,6 +33,7 @@ mod proposals_within_access;
 mod references_within_access;
 mod requesters_within_access;
 mod services_within_access;
+pub mod session_limits;
 mod ticket_actions_within_access;
 mod ticket_references;
 mod tickets_within_access;
@@ -100,7 +101,7 @@ impl Client {
             .await
             .unwrap();
         }
-        let token = crate::auth::sign_in(db, email, "pw")
+        let token = crate::auth::sign_in(db, email, "pw", crate::auth::tests::now())
             .await
             .unwrap()
             .unwrap();
@@ -297,7 +298,8 @@ async fn an_agent_without_a_local_password_cannot_sign_in_with_one_through_the_a
         &db,
         vera,
         crate::auth::OpenedWith::OpenIdConnect,
-        time::Duration::HOUR,
+        None,
+        crate::auth::tests::now(),
     )
     .await
     .unwrap();
@@ -386,7 +388,6 @@ async fn with_local_sign_in_off_a_password_is_refused_the_same_way_for_every_acc
         client_id: Some("helpdesk".to_owned()),
         client_secret: crate::secret::OidcClientSecret::given("invented-secret"),
         label: Some("Northgate".to_owned()),
-        session_hours: 12,
         authorized_group: None,
         group_claim: "groups".to_owned(),
     };
@@ -459,7 +460,6 @@ async fn local_sign_in_off_and_an_unreachable_provider_are_recovered_with_the_co
         client_id: Some("helpdesk".to_owned()),
         client_secret: crate::secret::OidcClientSecret::given("invented-secret"),
         label: Some("Northgate".to_owned()),
-        session_hours: 12,
         authorized_group: None,
         group_claim: "groups".to_owned(),
     };
@@ -1434,10 +1434,15 @@ async fn administrators_manage_agents_through_the_api(db: PgPool) {
     assert_eq!(status, StatusCode::OK, "{added}");
     let password = added["password"].as_str().unwrap().to_owned();
     assert!(
-        crate::auth::sign_in(&db, "nina@northgate.test", &password)
-            .await
-            .unwrap()
-            .is_some()
+        crate::auth::sign_in(
+            &db,
+            "nina@northgate.test",
+            &password,
+            crate::auth::tests::now()
+        )
+        .await
+        .unwrap()
+        .is_some()
     );
     let id = added["id"].as_str().unwrap();
     let (status, _) = admin
@@ -2999,7 +3004,6 @@ async fn the_sign_in_page_offers_the_identity_provider_only_when_configured(db: 
         client_id: Some("helpdesk".to_owned()),
         client_secret: crate::secret::OidcClientSecret::given("invented-secret"),
         label: Some("Northgate".to_owned()),
-        session_hours: 12,
         authorized_group: None,
         group_claim: "groups".to_owned(),
     };
@@ -3055,10 +3059,15 @@ async fn sign_in_is_administered_through_the_api(db: PgPool) {
     .await
     .unwrap()
     .id;
-    let with_password = crate::auth::sign_in(&db, "lena.marsh@example.com", "lena's password")
-        .await
-        .unwrap()
-        .unwrap();
+    let with_password = crate::auth::sign_in(
+        &db,
+        "lena.marsh@example.com",
+        "lena's password",
+        crate::auth::tests::now(),
+    )
+    .await
+    .unwrap()
+    .unwrap();
     let at_provider = crate::identities::Identity {
         issuer: ISSUER.to_owned(),
         subject: "sub-lena".to_owned(),
@@ -3066,8 +3075,9 @@ async fn sign_in_is_administered_through_the_api(db: PgPool) {
         email_verified: true,
         name: Some("Lena Marsh".to_owned()),
         authorized_group: crate::identities::AuthorizedGroup::NotConfigured,
+        id_token: None,
     };
-    let through = crate::identities::sign_in(&db, &at_provider, time::Duration::hours(12))
+    let through = crate::identities::sign_in(&db, &at_provider, crate::auth::tests::now())
         .await
         .unwrap()
         .unwrap()
@@ -3088,7 +3098,7 @@ async fn sign_in_is_administered_through_the_api(db: PgPool) {
     assert!(listed["last_signed_in_at"].is_string(), "{listed}");
     let works = |token: String| {
         let db = db.clone();
-        async move { crate::auth::agent_for(&db, &token).await.unwrap().is_some() }
+        async move { crate::auth::tests::works(&db, &token).await }
     };
 
     let (status, json) = admin
@@ -3104,7 +3114,7 @@ async fn sign_in_is_administered_through_the_api(db: PgPool) {
     assert_eq!(lena_listed().await["has_linked_identity"], false);
 
     // Linked again at her next sign-in, by her verified address.
-    let through = crate::identities::sign_in(&db, &at_provider, time::Duration::hours(12))
+    let through = crate::identities::sign_in(&db, &at_provider, crate::auth::tests::now())
         .await
         .unwrap()
         .unwrap()

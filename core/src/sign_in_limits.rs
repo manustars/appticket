@@ -9,6 +9,8 @@ use sqlx::{PgConnection, PgExecutor, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use crate::clock::Clock;
+
 /// The limits, with the clock they are measured by.
 #[derive(Clone)]
 pub struct SignInLimits {
@@ -302,79 +304,6 @@ impl AddressKey {
             IpAddr::V4(v4) => v4.to_string(),
             IpAddr::V6(v6) => ipnet::Ipv6Net::new_assert(v6, 64).trunc().to_string(),
         })
-    }
-}
-
-/// The time limits are measured by, and how a slowed attempt waits.
-#[derive(Clone)]
-pub struct Clock(ClockKind);
-
-#[derive(Clone)]
-enum ClockKind {
-    System,
-    #[cfg(test)]
-    Test(std::sync::Arc<std::sync::Mutex<TestTime>>),
-}
-
-#[cfg(test)]
-struct TestTime {
-    now: time::OffsetDateTime,
-    sleeps: Vec<Duration>,
-}
-
-impl Clock {
-    pub fn system() -> Clock {
-        Clock(ClockKind::System)
-    }
-
-    fn now(&self) -> OffsetDateTime {
-        match &self.0 {
-            ClockKind::System => OffsetDateTime::now_utc(),
-            #[cfg(test)]
-            ClockKind::Test(time) => time.lock().unwrap().now,
-        }
-    }
-
-    async fn sleep(&self, duration: Duration) {
-        match &self.0 {
-            ClockKind::System => tokio::time::sleep(duration).await,
-            #[cfg(test)]
-            ClockKind::Test(time) => {
-                let mut time = time.lock().unwrap();
-                time.now += duration;
-                time.sleeps.push(duration);
-            }
-        }
-    }
-}
-
-#[cfg(test)]
-impl Clock {
-    /// A clock that starts at a fixed time and moves only when told to or when an attempt waits;
-    /// waiting takes no real time.
-    pub fn test() -> Clock {
-        Clock(ClockKind::Test(std::sync::Arc::new(std::sync::Mutex::new(
-            TestTime {
-                now: time::OffsetDateTime::from_unix_timestamp(1_772_442_000).unwrap(),
-                sleeps: Vec::new(),
-            },
-        ))))
-    }
-
-    fn test_time(&self) -> std::sync::MutexGuard<'_, TestTime> {
-        match &self.0 {
-            ClockKind::Test(time) => time.lock().unwrap(),
-            ClockKind::System => panic!("not a test clock"),
-        }
-    }
-
-    pub fn advance(&self, by: Duration) {
-        self.test_time().now += by;
-    }
-
-    /// How long each slowed attempt waited, in order.
-    pub fn sleeps(&self) -> Vec<Duration> {
-        self.test_time().sleeps.clone()
     }
 }
 
