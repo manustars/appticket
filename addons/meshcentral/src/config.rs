@@ -552,6 +552,17 @@ public_url = "https://127.0.0.1:55443"
     }
 
     #[test]
+    fn the_compose_install_s_example_is_valid_with_its_remote_access_uncommented_or_not() {
+        let example = include_str!("../../../deploy/compose/meshcentral.example.toml");
+        assert_eq!(parse(example).unwrap().remote_access, None);
+        let uncommented = example
+            .replace("# [remote_access]", "[remote_access]")
+            .replace("# enabled = true", "enabled = true")
+            .replace("# lifetime_minutes = 60", "lifetime_minutes = 60");
+        assert_eq!(parse(&uncommented).unwrap().remote_access, Some(60));
+    }
+
+    #[test]
     fn what_is_left_out_has_a_default() {
         let config = parse(SMALLEST).unwrap();
         assert_eq!(config.meshcentral_url, "https://127.0.0.1:55443/");
