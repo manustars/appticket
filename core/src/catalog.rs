@@ -1435,7 +1435,9 @@ mod tests {
             Err(Error::Rule(_))
         ));
         retire_asset(&db, pc).await.unwrap();
-        let ticket = tickets::detail(&db, n).await.unwrap();
+        let ticket = tickets::detail_without_remote_sessions(&db, n)
+            .await
+            .unwrap();
         assert_eq!(
             ticket.assets.len(),
             1,
@@ -1675,7 +1677,9 @@ mod tests {
             (1, 2),
             "the asset and backup go, mail stays"
         );
-        let ticket = tickets::detail(&db, n).await.unwrap();
+        let ticket = tickets::detail_without_remote_sessions(&db, n)
+            .await
+            .unwrap();
         assert!(ticket.assets.is_empty());
         assert_eq!(
             ticket.services.iter().map(|s| s.id).collect::<Vec<_>>(),

@@ -600,7 +600,9 @@ mod tests {
         let Routed::Reply { .. } = route_one(&db, &answer).await else {
             panic!("the answer did not join the ticket");
         };
-        let ticket = tickets::detail(&db, number).await.unwrap();
+        let ticket = tickets::detail_without_remote_sessions(&db, number)
+            .await
+            .unwrap();
         assert!(ticket.requester.is_none(), "she became its requester");
         assert_eq!(ticket.state, TicketState::Open);
         assert_eq!(ticket.timeline.len(), 3);

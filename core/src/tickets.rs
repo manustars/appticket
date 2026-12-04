@@ -985,7 +985,7 @@ pub struct NoteEntry {
 
 /// The ticket as an agent with access to all customers sees it, without its remote sessions,
 /// which add-ons, reading it so, are never given.
-pub async fn detail(db: &PgPool, number: i64) -> Result<TicketDetail> {
+pub async fn detail_without_remote_sessions(db: &PgPool, number: i64) -> Result<TicketDetail> {
     detail_of(db, number, &CustomerAccess::All, None).await
 }
 
@@ -1317,7 +1317,7 @@ mod tests {
 
     /// The outbound messages on the ticket: to whom, oldest first.
     async fn sent_to(db: &PgPool, number: i64) -> Vec<String> {
-        detail(db, number)
+        detail_without_remote_sessions(db, number)
             .await
             .unwrap()
             .timeline
@@ -1395,7 +1395,7 @@ mod tests {
         let mut to = sent_to(&db, n).await;
         to.sort();
         assert_eq!(to, ["ada@home.test", "lena@brightfield.test"]);
-        let ticket = detail(&db, n).await.unwrap();
+        let ticket = detail_without_remote_sessions(&db, n).await.unwrap();
         assert!(ticket.requester.is_none());
         assert_eq!(ticket.state, TicketState::Waiting);
     }
@@ -1442,7 +1442,7 @@ mod tests {
         .unwrap();
         assign(&db, n, Some(a)).await.unwrap();
 
-        let ticket = detail(&db, n).await.unwrap();
+        let ticket = detail_without_remote_sessions(&db, n).await.unwrap();
         let kinds: Vec<&str> = ticket
             .timeline
             .iter()
@@ -1460,7 +1460,10 @@ mod tests {
             ticket.requester.map(|r| r.email).as_deref(),
             Some("ada@brightfield.test")
         );
-        assert!(matches!(detail(&db, 9999).await, Err(Error::NotFound(_))));
+        assert!(matches!(
+            detail_without_remote_sessions(&db, 9999).await,
+            Err(Error::NotFound(_))
+        ));
     }
 
     #[sqlx::test]
@@ -1529,10 +1532,17 @@ mod tests {
             .moved,
             1
         );
-        let ticket = detail(&db, first).await.unwrap();
+        let ticket = detail_without_remote_sessions(&db, first).await.unwrap();
         assert_eq!(ticket.customer.id, harbor);
         assert!(ticket.requester.is_none());
-        assert_eq!(detail(&db, second).await.unwrap().customer.id, brightfield);
+        assert_eq!(
+            detail_without_remote_sessions(&db, second)
+                .await
+                .unwrap()
+                .customer
+                .id,
+            brightfield
+        );
         assert!(matches!(
             move_to_customer(
                 &db,
@@ -1564,7 +1574,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let ticket = detail(&db, n).await.unwrap();
+        let ticket = detail_without_remote_sessions(&db, n).await.unwrap();
         assert_eq!(
             ticket.requester.map(|r| r.email).as_deref(),
             Some("ada@brightfield.test")
@@ -1585,7 +1595,13 @@ mod tests {
         )
         .await
         .unwrap();
-        assert!(detail(&db, planned).await.unwrap().requester.is_none());
+        assert!(
+            detail_without_remote_sessions(&db, planned)
+                .await
+                .unwrap()
+                .requester
+                .is_none()
+        );
         assert!(matches!(
             open(
                 &db,
@@ -1639,7 +1655,11 @@ mod tests {
         )
         .await
         .unwrap();
-        let requester = detail(&db, n).await.unwrap().requester.unwrap();
+        let requester = detail_without_remote_sessions(&db, n)
+            .await
+            .unwrap()
+            .requester
+            .unwrap();
         assert_ne!(requester.id, ada, "the address passed to a new requester");
     }
 
@@ -1737,7 +1757,7 @@ mod tests {
 
     /// The names of the sites the ticket is at, in order.
     async fn at(db: &PgPool, number: i64) -> Vec<String> {
-        let ticket = detail(db, number).await.unwrap().id;
+        let ticket = detail_without_remote_sessions(db, number).await.unwrap().id;
         sites(db, &[ticket])
             .await
             .unwrap()

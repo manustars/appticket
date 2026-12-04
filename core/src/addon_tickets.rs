@@ -239,7 +239,7 @@ mod tests {
     use super::*;
 
     use crate::testing;
-    use crate::tickets::{TimelineEntry, detail};
+    use crate::tickets::{TimelineEntry, detail_without_remote_sessions};
 
     async fn addon(db: &PgPool, name: &str) -> Uuid {
         crate::addons::register(
@@ -305,7 +305,7 @@ mod tests {
         .unwrap()
         .number;
 
-        let ticket = detail(&db, number).await.unwrap();
+        let ticket = detail_without_remote_sessions(&db, number).await.unwrap();
         assert_eq!(ticket.title, "SRV-01: disk almost full");
         assert_eq!(ticket.customer.id, brightfield);
         assert!(ticket.requester.is_none());
@@ -337,7 +337,7 @@ mod tests {
             .await
             .unwrap()
             .number;
-        let ticket = detail(&db, plain).await.unwrap();
+        let ticket = detail_without_remote_sessions(&db, plain).await.unwrap();
         assert_eq!(ticket.priority, Priority::Normal, "the default");
         assert!(ticket.timeline.is_empty(), "no description, no note");
     }
@@ -487,7 +487,7 @@ mod tests {
             .await
             .unwrap();
 
-        let notes: Vec<(String, bool, String)> = detail(&db, n)
+        let notes: Vec<(String, bool, String)> = detail_without_remote_sessions(&db, n)
             .await
             .unwrap()
             .timeline
@@ -541,7 +541,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let ticket = detail(&db, n).await.unwrap();
+        let ticket = detail_without_remote_sessions(&db, n).await.unwrap();
         let to: Vec<Option<String>> = ticket
             .timeline
             .into_iter()
@@ -567,7 +567,7 @@ mod tests {
             .await
             .unwrap();
         tx.commit().await.unwrap();
-        let ticket = detail(&db, n).await.unwrap();
+        let ticket = detail_without_remote_sessions(&db, n).await.unwrap();
         assert_eq!(ticket.timeline.len(), 2, "her message joined the ticket");
         assert!(ticket.requester.is_none());
         assert_eq!(ticket.state, TicketState::Open, "her message reopened it");
@@ -757,7 +757,12 @@ mod tests {
         let pinger = addon(&db, "pinger").await;
         let worked_on = |n: i64| {
             let db = db.clone();
-            async move { detail(&db, n).await.unwrap().worked_on_by_agent }
+            async move {
+                detail_without_remote_sessions(&db, n)
+                    .await
+                    .unwrap()
+                    .worked_on_by_agent
+            }
         };
         let opened = |title: &'static str| {
             let db = db.clone();
@@ -796,7 +801,11 @@ mod tests {
         .unwrap();
         resolve(&db, watchtower, untouched).await.unwrap();
         assert_eq!(
-            detail(&db, untouched).await.unwrap().timeline.len(),
+            detail_without_remote_sessions(&db, untouched)
+                .await
+                .unwrap()
+                .timeline
+                .len(),
             4,
             "two notes of add-ons and Lena's message"
         );
@@ -1220,7 +1229,9 @@ mod tests {
                 created: false
             }
         );
-        let ticket = detail(&db, first.number).await.unwrap();
+        let ticket = detail_without_remote_sessions(&db, first.number)
+            .await
+            .unwrap();
         assert_eq!(ticket.title, "SRV-01: disk full");
         assert_eq!(ticket.customer.id, brightfield);
         assert_eq!(ticket.priority, Priority::Normal);

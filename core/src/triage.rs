@@ -277,7 +277,9 @@ mod tests {
         .await
         .unwrap();
         let n = open_ticket(&db, m, c, &CustomerAccess::All).await.unwrap();
-        let ticket = crate::tickets::detail(&db, n).await.unwrap();
+        let ticket = crate::tickets::detail_without_remote_sessions(&db, n)
+            .await
+            .unwrap();
         assert_eq!(ticket.requester.unwrap().name.as_deref(), Some("Lena Moro"));
     }
 
@@ -317,7 +319,7 @@ mod tests {
         let n = open_ticket(&db, m, harbor, &CustomerAccess::All)
             .await
             .unwrap();
-        let requester = crate::tickets::detail(&db, n)
+        let requester = crate::tickets::detail_without_remote_sessions(&db, n)
             .await
             .unwrap()
             .requester

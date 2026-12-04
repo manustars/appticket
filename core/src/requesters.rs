@@ -1097,7 +1097,11 @@ mod tests {
         .unwrap();
 
         remove_address(&db, ada, "ada@home.test").await.unwrap();
-        let requester = tickets::detail(&db, n).await.unwrap().requester.unwrap();
+        let requester = tickets::detail_without_remote_sessions(&db, n)
+            .await
+            .unwrap()
+            .requester
+            .unwrap();
         assert_eq!(requester.reply_to, None);
         assert_eq!(
             requester.last_picked, None,
@@ -1470,7 +1474,7 @@ mod tests {
             "their history stays"
         );
         assert_eq!(
-            crate::tickets::detail(&db, n)
+            crate::tickets::detail_without_remote_sessions(&db, n)
                 .await
                 .unwrap()
                 .requester
@@ -1569,7 +1573,9 @@ mod tests {
         let seen = detail(&db, ada).await.unwrap();
         assert!(seen.addresses.is_empty());
         assert!(seen.departed_at.is_some());
-        let ticket = crate::tickets::detail(&db, n).await.unwrap();
+        let ticket = crate::tickets::detail_without_remote_sessions(&db, n)
+            .await
+            .unwrap();
         assert_eq!(ticket.requester.map(|r| r.id), Some(ada));
 
         // Without an address of her own she cannot come back, until she gets one.
@@ -1668,10 +1674,13 @@ mod tests {
             "the merged requester is gone"
         );
         for n in [hers, twins] {
-            let requester = crate::tickets::detail(&db, n).await.unwrap().requester;
+            let requester = crate::tickets::detail_without_remote_sessions(&db, n)
+                .await
+                .unwrap()
+                .requester;
             assert_eq!(requester.map(|r| (r.id, r.ticket_count)), Some((ada, 2)));
         }
-        let requester = crate::tickets::detail(&db, twins)
+        let requester = crate::tickets::detail_without_remote_sessions(&db, twins)
             .await
             .unwrap()
             .requester
@@ -1712,10 +1721,21 @@ mod tests {
             .unwrap();
         assert_eq!((moved.moved, moved.unlinked), (2, 1));
         for n in [open, closed] {
-            assert_eq!(tickets::detail(&db, n).await.unwrap().customer.id, harbor);
+            assert_eq!(
+                tickets::detail_without_remote_sessions(&db, n)
+                    .await
+                    .unwrap()
+                    .customer
+                    .id,
+                harbor
+            );
         }
         assert_eq!(
-            tickets::detail(&db, other).await.unwrap().customer.id,
+            tickets::detail_without_remote_sessions(&db, other)
+                .await
+                .unwrap()
+                .customer
+                .id,
             brightfield,
             "other requesters' tickets stay"
         );
@@ -1829,7 +1849,9 @@ mod tests {
                 .moved,
             1
         );
-        let ticket = crate::tickets::detail(&db, n).await.unwrap();
+        let ticket = crate::tickets::detail_without_remote_sessions(&db, n)
+            .await
+            .unwrap();
         assert_eq!(ticket.customer.id, harbor);
         assert_eq!(ticket.requester.map(|r| r.id), Some(lena));
     }
@@ -1995,7 +2017,10 @@ mod tests {
         for gone in [ada, twin] {
             assert!(matches!(detail(&db, gone).await, Err(Error::NotFound(_))));
         }
-        let requester = crate::tickets::detail(&db, n).await.unwrap().requester;
+        let requester = crate::tickets::detail_without_remote_sessions(&db, n)
+            .await
+            .unwrap()
+            .requester;
         assert_eq!(requester.map(|r| r.id), Some(third));
     }
 
@@ -2075,7 +2100,7 @@ Prefers phone calls."
             seen.addresses,
             ["ada@brightfield.test", "a.ferrini@home.test"]
         );
-        let requester = crate::tickets::detail(&db, n)
+        let requester = crate::tickets::detail_without_remote_sessions(&db, n)
             .await
             .unwrap()
             .requester

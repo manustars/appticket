@@ -328,7 +328,7 @@ pub struct AddonTicket {
 
 /// The ticket as `caller` reads it.
 async fn seen_by(state: &AppState, caller: &Caller, number: i64) -> Result<AddonTicket, ApiError> {
-    let mut detail = tickets::detail(&state.db, number).await?;
+    let mut detail = tickets::detail_without_remote_sessions(&state.db, number).await?;
     // Internal notes are for agents only; an add-on never sees them. Nor the customer's key
     // requesters and where they are written to, which announcements name too: no add-on needs
     // them. Who reached which device, the remote sessions, is not even read.
