@@ -13,7 +13,7 @@ use sqlx::PgPool;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::addons::{NotWebUrl, read_answer, send, web_url};
+use crate::addons::{NotWebUrl, ToAsk, read_answer, send, web_url};
 use crate::error::Result;
 use crate::remote_access::View;
 
@@ -100,19 +100,6 @@ pub const READS_PER_ADDON: usize = 8;
 /// is for the add-on's own URL, not for wherever that sends it.
 pub fn http_client() -> anyhow::Result<reqwest::Client> {
     crate::http_client::http_client(reqwest::redirect::Policy::none())
-}
-
-/// An add-on to ask for the live details of an asset, with the reference it knows the asset by.
-/// Not `Debug`: it holds the add-on's event secret.
-#[derive(Clone, sqlx::FromRow)]
-pub struct ToAsk {
-    pub asset_id: Uuid,
-    pub addon: String,
-    pub url: String,
-    pub event_secret: String,
-    /// A switched-off add-on is not asked: its details are unavailable.
-    pub enabled: bool,
-    pub reference: String,
 }
 
 /// The one place that says which add-ons are asked for the live details of `assets`, and with
