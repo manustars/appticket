@@ -13,10 +13,11 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::addons::{NotWebUrl, read_answer, send, web_url};
 use crate::clock::Clock;
 use crate::customer_access::CustomerAccess;
 use crate::error::{Error, Result};
-use crate::live_details::ToAsk;
+use crate::live_details::{MAX_URL, ToAsk};
 use crate::roles::{Grant, Permission};
 
 /// How long the core waits for an add-on's link: making one asks the add-on's own system.
@@ -409,6 +410,11 @@ pub async fn open(db: &PgPool, client: &reqwest::Client, opening: &Opening<'_>) 
     // The add-on's identifier stays on an attempt refused after the add-on made a link, so that
     // the share in its system is matched to the attempt.
     let (refusal, made) = match answered {
+        Answered::Unusable { session_id, why } => {
+            tracing::warn!(addon, asset = %opening.asset, session_id, why,
+                "remote access not opened");
+            (Refusal::AddonError, Some(session_id))
+        }
         Answered::Link(link, session_id) => {
             let now = opening.clock.now();
             if link.ends_at <= now || link.ends_at > now + LONGEST_LINK {
@@ -421,7 +427,7 @@ pub async fn open(db: &PgPool, client: &reqwest::Client, opening: &Opening<'_>) 
             } else {
                 tracing::warn!(addon, asset = %opening.asset, session_id,
                     "remote access not opened: the add-on gave an identifier it gave another \
-                     session");
+                     session or attempt");
                 (Refusal::AddonError, None)
             }
         }
@@ -475,7 +481,7 @@ async fn record(
 }
 
 /// Completes the record with the link's end and the add-on's identifier for the session; false,
-/// changing nothing, when the add-on gave that identifier to another session.
+/// changing nothing, when the add-on gave that identifier to another session or attempt.
 async fn complete(
     db: &PgPool,
     id: Uuid,
@@ -514,10 +520,20 @@ async fn refuse_recorded(
             .execute(db)
             .await
     };
-    match refuse(session_id).await {
-        Err(sqlx::Error::Database(e)) if e.is_unique_violation() => refuse(None).await?,
-        refused => refused?,
-    };
+    if let Some(session_id) = session_id {
+        match refuse(Some(session_id)).await {
+            Err(sqlx::Error::Database(e)) if e.is_unique_violation() => {
+                tracing::warn!(remote_session = %id, session_id,
+                    "the add-on's identifier for the refused link was given before to another \
+                     session or attempt: the attempt is recorded without it");
+            }
+            refused => {
+                refused?;
+                return Ok(());
+            }
+        }
+    }
+    refuse(None).await?;
     Ok(())
 }
 
@@ -547,19 +563,16 @@ pub async fn end(db: &PgPool, addon: &str, session_id: &str, now: OffsetDateTime
     }
 }
 
-/// What the core signs for a request for a link to the asset the add-on knows by `reference`, in
-/// place of the body alone: `POST /assets/<reference>/remote-access`, the reference as it is, not
-/// percent-encoded, a line feed and the raw body.
-pub fn signed_request(reference: &str, body: &[u8]) -> Vec<u8> {
-    let mut signed = format!("POST /assets/{reference}/remote-access\n").into_bytes();
-    signed.extend_from_slice(body);
-    signed
-}
-
 /// What the add-on answered a request for a link.
 enum Answered {
     /// The link, with the add-on's identifier for the session.
     Link(Link, String),
+    /// A link the agent's browser is not sent to, with the add-on's identifier for it and why.
+    /// `why` never quotes the link.
+    Unusable {
+        session_id: String,
+        why: String,
+    },
     Refused(Refusal),
 }
 
@@ -570,31 +583,22 @@ async fn ask(
     view: View,
     agent_name: &str,
 ) -> anyhow::Result<Answered> {
-    use crate::live_details::{answer, send};
-    let body = serde_json::to_vec(&RemoteAccessLinkRequest {
+    let request = serde_json::to_vec(&RemoteAccessLinkRequest {
         view,
         agent_name: agent_name.to_owned(),
     })?;
-    let signed = signed_request(&one.reference, &body);
     let exchange = async {
-        let response = send(
-            client,
-            one,
-            reqwest::Method::POST,
-            Some("remote-access"),
-            &signed,
-            Some(body),
-        )
-        .await?;
+        let method = reqwest::Method::POST;
+        let response = send(client, one, method, Some("remote-access"), Some(request)).await?;
         let status = response.status();
-        anyhow::Ok((status, answer(response, MAX_ANSWER_BYTES).await?))
+        anyhow::Ok((status, read_answer(response, MAX_ANSWER_BYTES).await?))
     };
-    let (status, answer) = tokio::time::timeout(LINK_TIMEOUT, exchange)
+    let (status, body) = tokio::time::timeout(LINK_TIMEOUT, exchange)
         .await
         .map_err(|_| anyhow::anyhow!("no answer within {} seconds", LINK_TIMEOUT.as_secs()))??;
     match status {
-        reqwest::StatusCode::OK => parse_link(&answer).map_err(anyhow::Error::msg),
-        reqwest::StatusCode::CONFLICT => parse_refusal(&answer).map_err(anyhow::Error::msg),
+        reqwest::StatusCode::OK => parse_link(&body).map_err(anyhow::Error::msg),
+        reqwest::StatusCode::CONFLICT => parse_refusal(&body).map_err(anyhow::Error::msg),
         other => anyhow::bail!("the add-on answered {other}"),
     }
 }
@@ -610,7 +614,8 @@ pub struct RemoteAccessLinkRequest {
 /// A link to one view of an asset, as the add-on answers it (200).
 #[derive(Deserialize, ToSchema)]
 pub struct RemoteAccessLinkAnswer {
-    /// An `http` or `https` URL of at most 2000 characters that opens the view without signing in.
+    /// An `http` or `https` URL of at most 2000 characters, as written and once percent-encoded,
+    /// that opens the view without signing in.
     url: String,
     /// When the link ends, and with it the session (RFC 3339): later than now, and at most 485
     /// minutes from now.
@@ -638,7 +643,8 @@ pub enum AddonRefusal {
     NotOffered,
 }
 
-/// The link out of an add-on's 200, or why it is no link. The reasons never quote the link.
+/// The link out of an add-on's 200, an unusable one with the add-on's identifier for it, or why it
+/// is no link. The reasons never quote the link.
 fn parse_link(body: &[u8]) -> std::result::Result<Answered, String> {
     let answer: RemoteAccessLinkAnswer = serde_json::from_slice(body).map_err(|e| {
         format!(
@@ -647,18 +653,6 @@ fn parse_link(body: &[u8]) -> std::result::Result<Answered, String> {
             e.column()
         )
     })?;
-    // The agents' browser goes there from a window of the help desk: nothing but a web page, as
-    // it was checked.
-    use crate::live_details::{MAX_URL, NotWebUrl, web_url};
-    let url = match web_url(&answer.url) {
-        Ok(url) => url,
-        Err(NotWebUrl::TooLong) => {
-            return Err(format!("the link is longer than {MAX_URL} characters"));
-        }
-        Err(NotWebUrl::NotUrl | NotWebUrl::NotHttp) => {
-            return Err("the link is not an http or https URL".into());
-        }
-    };
     let id = answer.id.trim();
     if id.is_empty() || id.chars().count() > MAX_SESSION_ID || id.chars().any(char::is_control) {
         return Err(format!(
@@ -666,13 +660,35 @@ fn parse_link(body: &[u8]) -> std::result::Result<Answered, String> {
              characters"
         ));
     }
-    Ok(Answered::Link(
-        Link {
-            url: url.into(),
-            ends_at: answer.ends_at,
-        },
-        id.to_owned(),
-    ))
+    let session_id = id.to_owned();
+    Ok(match browser_url(&answer.url) {
+        Ok(url) => Answered::Link(
+            Link {
+                url,
+                ends_at: answer.ends_at,
+            },
+            session_id,
+        ),
+        Err(why) => Answered::Unusable { session_id, why },
+    })
+}
+
+/// The URL the agents' browser goes to from a window of the help desk, or why it goes to none:
+/// nothing but a web page, of at most [`MAX_URL`] characters as the browser gets it, with what
+/// needs it percent-encoded. The reasons never quote it.
+fn browser_url(given: &str) -> std::result::Result<String, String> {
+    let too_long = || format!("the link is longer than {MAX_URL} characters");
+    let url: String = match web_url(given, MAX_URL) {
+        Ok(url) => url.into(),
+        Err(NotWebUrl::TooLong) => return Err(too_long()),
+        Err(NotWebUrl::NotUrl | NotWebUrl::NotHttp) => {
+            return Err("the link is not an http or https URL".into());
+        }
+    };
+    if url.chars().count() > MAX_URL {
+        return Err(too_long());
+    }
+    Ok(url)
 }
 
 /// The refusal out of an add-on's 409, or why it is none.

@@ -575,27 +575,88 @@ async fn the_addon_s_refusals_and_failures_are_recorded(db: PgPool) {
     );
 }
 
-/// A link the add-on made but whose end the core refuses, past or more than 485 minutes away,
-/// keeps the add-on's identifier on the refused attempt, so that an administrator matches it to
-/// the share in the add-on's system; one the add-on gave another session already is not kept
-/// twice. Such an attempt is no remote session: it is not in the ticket's history, and the
-/// add-on saying that it ended finds no session and changes nothing.
+/// What the core logs on this thread while the guard [`Logs::capture`] returns is kept.
+#[derive(Clone, Default)]
+struct Logs(Arc<Mutex<Vec<u8>>>);
+
+impl Logs {
+    fn capture(&self) -> tracing::subscriber::DefaultGuard {
+        let logs = self.clone();
+        tracing::subscriber::set_default(
+            tracing_subscriber::fmt()
+                .with_writer(move || logs.clone())
+                .with_ansi(false)
+                .finish(),
+        )
+    }
+
+    fn text(&self) -> String {
+        String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
+    }
+}
+
+impl std::io::Write for Logs {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// A link the add-on made but the core refuses keeps the add-on's identifier on the refused
+/// attempt, so that an administrator matches it to the share in the add-on's system: a link whose
+/// end is past or more than 485 minutes away, one that is no web page, and one longer than 2000
+/// characters as the agent's browser would get it. An identifier the add-on gave another session
+/// or attempt already is not kept twice, and the log says so, never quoting the link. Such an
+/// attempt is no remote session: it is not in the ticket's history, and the add-on saying that it
+/// ended finds no session and changes nothing.
 #[sqlx::test]
 async fn a_link_the_core_refuses_keeps_the_addon_s_identifier_but_is_no_session(db: PgPool) {
     let admin = Client::new(&db).await;
     let ends_at = in_an_hour();
+    let link_of = |length: usize| {
+        let start = "https://mesh.example.com/sharing?c=link-of-";
+        format!("{start}{}", "x".repeat(length - start.len()))
+    };
     let stub = stub(
         |_| Answer::Json(offering(&["desktop"], true)),
-        move |reference| LinkAnswer::Opened {
-            id: match reference {
-                "first" | "again" => "share-1".into(),
-                other => format!("share-{other}"),
-            },
-            ends_at: match reference {
-                "ended" => ends_at - time::Duration::hours(2),
-                "endless" => ends_at + time::Duration::hours(8),
-                _ => ends_at,
-            },
+        move |reference| {
+            let answer = |url: String| {
+                LinkAnswer::Other(
+                    StatusCode::OK,
+                    json!({"url": url, "ends_at": ends_at.format(&Rfc3339).unwrap(),
+                           "id": format!("share-{reference}")}),
+                )
+            };
+            match reference {
+                "first" | "again" => LinkAnswer::Opened {
+                    id: "share-1".into(),
+                    ends_at,
+                },
+                "again-ended" => LinkAnswer::Opened {
+                    id: "share-1".into(),
+                    ends_at: ends_at - time::Duration::hours(2),
+                },
+                "ended" => LinkAnswer::Opened {
+                    id: "share-ended".into(),
+                    ends_at: ends_at - time::Duration::hours(2),
+                },
+                "endless" => LinkAnswer::Opened {
+                    id: "share-endless".into(),
+                    ends_at: ends_at + time::Duration::hours(8),
+                },
+                "script" => answer("javascript:alert('link-of-script')".into()),
+                "long" => answer(link_of(2001)),
+                "limit" => answer(link_of(2000)),
+                // Under 2000 characters as written, over once its spaces are percent-encoded.
+                _ => answer(format!(
+                    "https://mesh.example.com/sharing?c=link-of-spaced{}",
+                    " x".repeat(700)
+                )),
+            }
         },
     )
     .await;
@@ -606,11 +667,18 @@ async fn a_link_the_core_refuses_keeps_the_addon_s_identifier_but_is_no_session(
     let meshcentral = Client::new_with_token(&db, &meshcentral.token, admin.agent);
     let brightfield = testing::customer(&db, "Brightfield").await;
     let number = testing::ticket(&db, brightfield, None, "<pc@brightfield.test>").await;
+    let logs = Logs::default();
+    let capturing = logs.capture();
     for (name, reference) in [
         ("PC-0001", "first"),
         ("PC-0002", "again"),
         ("PC-0003", "ended"),
         ("PC-0004", "endless"),
+        ("PC-0005", "again-ended"),
+        ("PC-0006", "script"),
+        ("PC-0007", "long"),
+        ("PC-0008", "spaced"),
+        ("PC-0009", "limit"),
     ] {
         let asset = supplied_asset(&db, brightfield, name, "meshcentral", reference).await;
         let (status, body) = admin
@@ -622,64 +690,66 @@ async fn a_link_the_core_refuses_keeps_the_addon_s_identifier_but_is_no_session(
             .await;
         assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
         let (status, error) = open(&admin, asset, "meshcentral", "desktop", Some(number)).await;
-        let opened = reference == "first";
-        assert_eq!(status == StatusCode::CREATED, opened, "{name}: {error}");
+        if matches!(reference, "first" | "limit") {
+            assert_eq!(status, StatusCode::CREATED, "{name}: {error}");
+        } else {
+            let failed = format!(
+                "Meshcentral could not open remote access to {name}: the core's log says why."
+            );
+            assert_eq!((status, error), (StatusCode::CONFLICT, json!(failed)));
+        }
     }
+    drop(capturing);
 
-    let outcomes = |record: &[Value]| -> Vec<(String, Value, Value, Value)> {
-        record
-            .iter()
-            .rev()
-            .map(|entry| {
-                (
-                    entry["asset_name"].as_str().unwrap().to_owned(),
-                    entry["refused"].clone(),
-                    entry["addon_session_id"].clone(),
-                    entry["link_ends_at"].clone(),
-                )
-            })
-            .collect()
-    };
     let before = record(&admin, "").await;
-    let ends_at = json!(ends_at.format(&Rfc3339).unwrap());
+    let outcomes: Vec<(&str, &Value, &Value, bool)> = before
+        .iter()
+        .rev()
+        .map(|entry| {
+            (
+                entry["asset_name"].as_str().unwrap(),
+                &entry["refused"],
+                &entry["addon_session_id"],
+                entry["link_ends_at"].is_string(),
+            )
+        })
+        .collect();
+    let failed = json!("addon_error");
     assert_eq!(
-        outcomes(&before),
+        outcomes,
         [
-            ("PC-0001".into(), Value::Null, json!("share-1"), ends_at),
+            ("PC-0001", &Value::Null, &json!("share-1"), true),
             // The add-on gave share-1 to PC-0001's session already.
-            (
-                "PC-0002".into(),
-                json!("addon_error"),
-                Value::Null,
-                Value::Null
-            ),
-            (
-                "PC-0003".into(),
-                json!("addon_error"),
-                json!("share-ended"),
-                Value::Null
-            ),
-            (
-                "PC-0004".into(),
-                json!("addon_error"),
-                json!("share-endless"),
-                Value::Null
-            ),
+            ("PC-0002", &failed, &Value::Null, false),
+            ("PC-0003", &failed, &json!("share-ended"), false),
+            ("PC-0004", &failed, &json!("share-endless"), false),
+            ("PC-0005", &failed, &Value::Null, false),
+            ("PC-0006", &failed, &json!("share-script"), false),
+            ("PC-0007", &failed, &json!("share-long"), false),
+            ("PC-0008", &failed, &json!("share-spaced"), false),
+            ("PC-0009", &Value::Null, &json!("share-limit"), true),
         ]
     );
     assert!(before.iter().all(|entry| entry["ended_at"].is_null()));
+    let logs = logs.text();
+    assert!(
+        logs.lines()
+            .any(|line| line.contains("given before") && line.contains("share-1")),
+        "{logs}"
+    );
+    assert!(!logs.contains("link-of-"), "the log quotes no link: {logs}");
 
     let ticket = admin.get(&format!("/api/tickets/{number}")).await;
-    let history: Vec<&Value> = ticket["timeline"]
+    let history: Vec<&str> = ticket["timeline"]
         .as_array()
         .unwrap()
         .iter()
         .filter(|entry| entry["kind"] == "remote_session")
+        .map(|entry| entry["asset_name"].as_str().unwrap())
         .collect();
-    assert_eq!(history.len(), 1, "{ticket}");
-    assert_eq!(history[0]["asset_name"], "PC-0001");
+    assert_eq!(history, ["PC-0001", "PC-0009"], "{ticket}");
 
-    for id in ["share-ended", "share-endless"] {
+    for id in ["share-ended", "share-endless", "share-script", "share-long"] {
         let (status, body) = meshcentral
             .call(
                 "POST",
