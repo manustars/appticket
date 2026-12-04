@@ -46,6 +46,7 @@ export type TicketDetail = Schemas['TicketDetail']
 export type TicketState = Schemas['TicketState']
 export type TicketSummary = Schemas['TicketSummary']
 export type TimelineEntry = Schemas['TimelineEntry']
+export type TimeLeft = Schemas['TimeLeft']
 
 export class Unauthorized extends Error {}
 
@@ -64,12 +65,30 @@ export class Refused extends Error {
   }
 }
 
-async function call(method: string, path: string, body?: unknown, keepalive = false): Promise<Response> {
+/**
+ * Whether a request is one of the UI's own refreshes, which it makes on a timer whatever the agent
+ * does: true sends the header `hd-refresh`, and the core then needs a live session but takes the
+ * request for no activity of the agent, so that a help desk left open in a tab still ends
+ * (ADR 0013). Every refresh on a timer passes true; what the agent asks for, by opening a page or
+ * with a button, passes nothing.
+ */
+export type OwnRefresh = boolean
+
+interface CallOptions {
+  /** The request outlives the page, as a draft saved while leaving it. */
+  keepalive?: boolean
+  ownRefresh?: OwnRefresh
+}
+
+async function call(method: string, path: string, body?: unknown, { keepalive = false, ownRefresh = false }: CallOptions = {}): Promise<Response> {
+  const headers: Record<string, string> = {}
+  if (body !== undefined) headers['content-type'] = 'application/json'
+  if (ownRefresh) headers['hd-refresh'] = '1'
   const response = await fetch(path, {
     method,
     keepalive,
     credentials: 'same-origin',
-    headers: body === undefined ? {} : { 'content-type': 'application/json' },
+    headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   if (response.status === 401) throw new Unauthorized()
@@ -97,13 +116,13 @@ async function problem(response: Response, method: string, path: string): Promis
   return { message, code }
 }
 
-async function json<T>(method: string, path: string, body?: unknown): Promise<T> {
-  return (await (await call(method, path, body)).json()) as T
+async function json<T>(method: string, path: string, body?: unknown, options?: CallOptions): Promise<T> {
+  return (await (await call(method, path, body, options)).json()) as T
 }
 
-export async function currentAgent(): Promise<Agent | null> {
+export async function currentAgent(ownRefresh: OwnRefresh = false): Promise<Agent | null> {
   try {
-    return await json<Agent>('GET', '/api/session')
+    return await json<Agent>('GET', '/api/session', undefined, { ownRefresh })
   } catch (error) {
     if (error instanceof Unauthorized) return null
     throw error
@@ -138,8 +157,22 @@ export function signInOptions(): Promise<Schemas['SignInOptions']> {
  */
 export const identityProviderSignIn = '/api/session/identity-provider'
 
-export async function signOut(): Promise<void> {
-  await call('DELETE', '/api/session')
+/**
+ * Ends the agent's session. For one opened through an identity provider that offers it, returns
+ * where to send the browser so that the provider ends its session too and sends it back to the
+ * sign-in page; null when only the help desk's session ended.
+ */
+export async function signOut(): Promise<string | null> {
+  const signedOut = await json<Schemas['SignedOut']>('DELETE', '/api/session')
+  return signedOut.identity_provider_sign_out ?? null
+}
+
+/**
+ * How long the session has left before each of its limits. As an own refresh it is no activity;
+ * otherwise it is, and keeps the agent signed in.
+ */
+export function getTimeLeft(ownRefresh: OwnRefresh): Promise<TimeLeft> {
+  return json('GET', '/api/session/time-left', undefined, { ownRefresh })
 }
 
 /**
@@ -166,15 +199,15 @@ export interface TicketQuery {
   q?: string
 }
 
-export function listTickets(query: TicketQuery = {}): Promise<TicketSummary[]> {
+export function listTickets(query: TicketQuery = {}, ownRefresh: OwnRefresh = false): Promise<TicketSummary[]> {
   const params = new URLSearchParams()
   for (const [name, value] of Object.entries(query)) if (value) params.set(name, value)
   const search = params.toString()
-  return json('GET', search ? `/api/tickets?${search}` : '/api/tickets')
+  return json('GET', search ? `/api/tickets?${search}` : '/api/tickets', undefined, { ownRefresh })
 }
 
-export function listInbox(): Promise<InboxMessage[]> {
-  return json('GET', '/api/inbox')
+export function listInbox(ownRefresh: OwnRefresh = false): Promise<InboxMessage[]> {
+  return json('GET', '/api/inbox', undefined, { ownRefresh })
 }
 
 /** Every active agent, whatever their customer access: for the filter "assigned to". */
@@ -211,8 +244,8 @@ const customerPath = (id: string) => `/api/customers/${encodeURIComponent(id)}`
 const assetPath = (id: string) => `/api/assets/${encodeURIComponent(id)}`
 const servicePath = (id: string) => `/api/services/${encodeURIComponent(id)}`
 
-export function getTicket(number: number): Promise<TicketDetail> {
-  return json('GET', ticketPath(number))
+export function getTicket(number: number, ownRefresh: OwnRefresh = false): Promise<TicketDetail> {
+  return json('GET', ticketPath(number), undefined, { ownRefresh })
 }
 
 /** A note is internal: it is never sent to anyone. */
@@ -242,7 +275,7 @@ export function getDraft(number: number): Promise<Draft | null> {
  */
 export async function saveDraft(number: number, mode: DraftMode, body: string, keepalive = false): Promise<void> {
   const request: Schemas['DraftChange'] = { mode, body }
-  await call('PUT', `${ticketPath(number)}/draft`, request, keepalive)
+  await call('PUT', `${ticketPath(number)}/draft`, request, { keepalive })
 }
 
 export async function setPriority(number: number, priority: Priority): Promise<void> {
@@ -736,11 +769,11 @@ export async function setAddonUrl(name: string, url: string): Promise<void> {
 }
 
 /** How reading and sending mail went lately, and what waits in the outbox. */
-export function getMailState(): Promise<MailState> {
-  return json('GET', '/api/admin/mail')
+export function getMailState(ownRefresh: OwnRefresh = false): Promise<MailState> {
+  return json('GET', '/api/admin/mail', undefined, { ownRefresh })
 }
 
 /** Whether an identity provider is configured and how signing in through it went lately. */
-export function getIdentityProviderState(): Promise<IdentityProviderState> {
-  return json('GET', '/api/admin/identity-provider')
+export function getIdentityProviderState(ownRefresh: OwnRefresh = false): Promise<IdentityProviderState> {
+  return json('GET', '/api/admin/identity-provider', undefined, { ownRefresh })
 }

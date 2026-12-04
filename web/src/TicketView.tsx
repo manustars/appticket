@@ -15,6 +15,7 @@ import {
   type AgentEntry,
   type CustomerEntry,
   type Moved,
+  type OwnRefresh,
   type Priority,
   type Service,
   type TicketDetail,
@@ -84,10 +85,10 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
     else show(error)
   }, [onSignedOut])
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (ownRefresh: OwnRefresh = false) => {
     const mine = ++latest.current
     try {
-      const detail = await getTicket(number)
+      const detail = await getTicket(number, ownRefresh)
       if (mine !== latest.current) return
       setTicket(detail)
       setLoadError(null)
@@ -97,9 +98,10 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
   }, [number, fail])
 
   useEffect(() => {
-    // Polled like the lists, so that a queued reply shows when it leaves.
-    const first = setTimeout(load, 0)
-    const timer = setInterval(load, 10_000)
+    // Polled like the lists, so that a queued reply shows when it leaves; the polls are no activity
+    // of the agent's, opening the ticket is.
+    const first = setTimeout(() => void load(), 0)
+    const timer = setInterval(() => void load(true), 10_000)
     return () => {
       clearTimeout(first)
       clearInterval(timer)
