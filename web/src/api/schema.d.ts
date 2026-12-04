@@ -345,9 +345,9 @@ export interface paths {
         };
         /**
          * A ticket with its messages and links, without internal notes, announcements, remote sessions
-         *     and its customer's key requesters; `worked_on_by_agent` says whether an agent has worked on it all the same, and
-         *     `reference` is given to the add-on that opened it with a ticket reference. Scope
-         *     `tickets:read`.
+         *     and its customer's key requesters; `worked_on_by_agent` says whether an agent has worked on it
+         *     all the same, and `reference` is given to the add-on that opened it with a ticket reference.
+         *     Scope `tickets:read`.
          */
         get: operations["ticket"];
         put?: never;
@@ -3492,7 +3492,7 @@ export interface components {
          * @description Why an attempt to open remote access was refused.
          * @enum {string}
          */
-        Refusal: "no_permission" | "no_customer_access" | "asset_retired" | "customer_offboarded" | "addon_switched_off" | "addon_unavailable" | "not_offered" | "device_offline" | "addon_no_rights" | "addon_error" | "unanswered";
+        Refusal: "no_permission" | "no_customer_access" | "asset_retired" | "customer_offboarded" | "addon_switched_off" | "addon_unavailable" | "not_offered" | "not_on_ticket" | "device_offline" | "addon_no_rights" | "addon_error" | "unanswered";
         RelatedTicket: {
             customer_name: string;
             /** Format: int64 */
@@ -3520,7 +3520,8 @@ export interface components {
         RemoteAccessLinkAnswer: {
             /**
              * Format: date-time
-             * @description When the link ends, and with it the session (RFC 3339).
+             * @description When the link ends, and with it the session (RFC 3339): later than now, and at most 485
+             *     minutes from now.
              */
             ends_at: string;
             /**

@@ -312,6 +312,7 @@ async fn main() -> anyhow::Result<()> {
                 identity_provider,
                 identity_provider_activity,
                 addon_client: live_details::http_client()?,
+                clock: clock::Clock::system(),
             };
             http::serve(state, listen, web_dir).await
         }

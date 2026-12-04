@@ -305,9 +305,9 @@ async fn without_the_permission_or_the_customer_the_attempt_is_refused_and_recor
 
 /// The core refuses, and records why, an asset that is retired or of an offboarded customer, an
 /// add-on switched off or that does not say what it offers in time, a view the add-on does not
-/// offer and a device it says is offline, all before it asks for a link. What names something
-/// else than an attempt on the asset, an add-on that does not reach it or a ticket that does not
-/// link it, is refused and not recorded.
+/// offer, an add-on that does not reach the asset, a ticket that does not link it and a device the
+/// add-on says is offline, all before it asks for a link. A ticket that does not exist and a view
+/// the contract does not know are refused unrecorded.
 #[sqlx::test]
 async fn the_core_refuses_what_cannot_be_opened_and_records_why(db: PgPool) {
     let admin = Client::new(&db).await;
@@ -327,7 +327,8 @@ async fn the_core_refuses_what_cannot_be_opened_and_records_why(db: PgPool) {
         },
     )
     .await;
-    addon_at(&db, "meshcentral", &stub.url).await;
+    let meshcentral = addon_at(&db, "meshcentral", &stub.url).await;
+    let meshcentral = Client::new_with_token(&db, &meshcentral.token, admin.agent);
     let (inventory_url, inventory_reads) =
         testing::fake_addon(|_| Answer::Json(offering(&["desktop"], true))).await;
     addon_at(&db, "inventory", &inventory_url).await;
@@ -337,12 +338,10 @@ async fn the_core_refuses_what_cannot_be_opened_and_records_why(db: PgPool) {
     let brightfield = testing::customer(&db, "Brightfield").await;
     let harbor = testing::customer(&db, "Harbor Lane").await;
     let retired = supplied_asset(&db, brightfield, "PC-0001", "meshcentral", "retired").await;
-    // As its source retires it when it leaves the add-on's system.
-    sqlx::query("UPDATE assets SET retired_at = now() WHERE id = $1")
-        .bind(retired)
-        .execute(&db)
-        .await
-        .unwrap();
+    let (status, body) = meshcentral
+        .call("POST", &format!("/api/addon/assets/{retired}/retire"), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
     let gone = supplied_asset(&db, harbor, "PC-0002", "meshcentral", "gone").await;
     crate::customers::offboard(&db, harbor).await.unwrap();
     let off = supplied_asset(&db, brightfield, "PC-0003", "inventory", "off").await;
@@ -404,7 +403,6 @@ async fn the_core_refuses_what_cannot_be_opened_and_records_why(db: PgPool) {
             None,
             conflict("PC-0006 is offline: try again once it is back."),
         ),
-        // Not recorded: they name no attempt on the asset.
         (
             pc,
             "inventory",
@@ -419,6 +417,7 @@ async fn the_core_refuses_what_cannot_be_opened_and_records_why(db: PgPool) {
             Some(ticket),
             conflict(&not_linked),
         ),
+        // Not recorded: no ticket of that number exists.
         (
             pc,
             "meshcentral",
@@ -449,14 +448,27 @@ async fn the_core_refuses_what_cannot_be_opened_and_records_why(db: PgPool) {
             refused("PC-0005", "desktop", "not_offered"),
             refused("PC-0007", "terminal", "not_offered"),
             refused("PC-0006", "desktop", "device_offline"),
+            refused("PC-0007", "desktop", "not_offered"),
+            refused("PC-0007", "desktop", "not_on_ticket"),
         ]
+    );
+    let record = record(&admin, &format!("?asset={pc}")).await;
+    assert_eq!(
+        (&record[1]["addon"], &record[1]["ticket_number"]),
+        (&Value::Null, &Value::Null),
+        "inventory does not reach PC-0007"
+    );
+    assert_eq!(
+        (&record[0]["addon"], &record[0]["ticket_number"]),
+        (&json!("meshcentral"), &json!(ticket))
     );
 }
 
 /// The add-on's own refusals are recorded with their reasons, and so is anything else it answers
 /// that is not a link: an error, something that is not a link, a link to something else than a
-/// web page, or an identifier it already gave another session. Agents read a sentence, never what
-/// the add-on sent.
+/// web page, an identifier it already gave another session, or a link that ends in the past or
+/// later than the longest remote session. Agents read a sentence, never what the add-on sent, and
+/// their browser gets no link.
 #[sqlx::test]
 async fn the_addon_s_refusals_and_failures_are_recorded(db: PgPool) {
     let admin = Client::new(&db).await;
@@ -474,6 +486,14 @@ async fn the_addon_s_refusals_and_failures_are_recorded(db: PgPool) {
                 json!({"url": "javascript:alert('link-of-script')",
                        "ends_at": in_an_hour().format(&Rfc3339).unwrap(), "id": "share-9"}),
             ),
+            "ended" => LinkAnswer::Opened {
+                id: "share-10".into(),
+                ends_at: in_an_hour() - time::Duration::hours(2),
+            },
+            "endless" => LinkAnswer::Opened {
+                id: "share-11".into(),
+                ends_at: in_an_hour() + time::Duration::hours(8),
+            },
             _ => LinkAnswer::Opened {
                 id: "share-1".into(),
                 ends_at: in_an_hour(),
@@ -511,6 +531,8 @@ async fn the_addon_s_refusals_and_failures_are_recorded(db: PgPool) {
         ("PC-0007", "script", failed("PC-0007")),
         ("PC-0008", "first", String::new()),
         ("PC-0009", "again", failed("PC-0009")),
+        ("PC-0010", "ended", failed("PC-0010")),
+        ("PC-0011", "endless", failed("PC-0011")),
     ] {
         let asset = supplied_asset(&db, brightfield, name, "meshcentral", reference).await;
         cases.push((asset, answer));
@@ -543,6 +565,8 @@ async fn the_addon_s_refusals_and_failures_are_recorded(db: PgPool) {
             ("PC-0008", &Value::Null),
             // The add-on gave share-1 to PC-0008's session already.
             ("PC-0009", &json!("addon_error")),
+            ("PC-0010", &json!("addon_error")),
+            ("PC-0011", &json!("addon_error")),
         ]
     );
     assert!(
@@ -638,21 +662,20 @@ async fn administration_lists_the_record_by_agent_customer_asset_and_period(db: 
 /// The add-on says that a remote session ended, by its identifier for it, with the scope
 /// `remote_sessions:write`: the record ends it then, once. Saying so again, or after the link's
 /// end, changes nothing; an identifier the add-on never gave, another add-on's included, is not
-/// found. A session the add-on never says ended has ended at the link's end, once that is past.
+/// found. A session the add-on never says ended has ended at the link's end, once that is past:
+/// the test moves the core's clock past it.
 #[sqlx::test]
 async fn a_remote_session_ends_by_the_addon_s_call_or_at_the_link_s_end(db: PgPool) {
     let admin = Client::new(&db).await;
-    let a_minute_ago =
-        OffsetDateTime::now_utc().replace_nanosecond(0).unwrap() - time::Duration::minutes(1);
+    let in_half_an_hour = in_an_hour() - time::Duration::minutes(30);
     let stub = stub(
         |_| Answer::Json(offering(&["desktop"], true)),
         move |reference| LinkAnswer::Opened {
             id: format!("share-{reference}"),
-            // The add-on's clock decides when its link ends: the core takes it as it comes.
-            ends_at: if reference == "past" {
-                a_minute_ago
-            } else {
-                in_an_hour()
+            ends_at: match reference {
+                "past" => in_half_an_hour,
+                "on" => in_an_hour() + time::Duration::hours(2),
+                _ => in_an_hour(),
             },
         },
     )
@@ -661,7 +684,9 @@ async fn a_remote_session_ends_by_the_addon_s_call_or_at_the_link_s_end(db: PgPo
     let meshcentral = crate::addons::register(&db, "meshcentral", &stub.url, &[], &scope)
         .await
         .unwrap();
-    let meshcentral = Client::new_with_token(&db, &meshcentral.token, admin.agent);
+    // The add-on's calls reach the same core, whose clock the test moves.
+    let meshcentral =
+        Client::new_with_token(&db, &meshcentral.token, admin.agent).in_state(admin.state.clone());
     let other = crate::addons::register(&db, "inventory", "http://127.0.0.1:9", &[], &scope)
         .await
         .unwrap();
@@ -692,10 +717,6 @@ async fn a_remote_session_ends_by_the_addon_s_call_or_at_the_link_s_end(db: PgPo
         end(&meshcentral, "share-ended").await.0,
         StatusCode::NO_CONTENT
     );
-    assert_eq!(
-        end(&meshcentral, "share-past").await.0,
-        StatusCode::NO_CONTENT
-    );
     for (addon, id) in [(&meshcentral, "share-unknown"), (&other, "share-on")] {
         let (status, body) = end(addon, id).await;
         assert_eq!(
@@ -713,8 +734,23 @@ async fn a_remote_session_ends_by_the_addon_s_call_or_at_the_link_s_end(db: PgPo
         )
     );
 
+    assert_eq!(
+        record(&admin, "").await,
+        ended,
+        "nothing changed after the first end"
+    );
+
+    // An hour later, share-past's link has ended, and with it the session; saying so then
+    // changes nothing.
+    admin
+        .state
+        .clock
+        .advance(std::time::Duration::from_secs(3600));
+    assert_eq!(
+        end(&meshcentral, "share-past").await.0,
+        StatusCode::NO_CONTENT
+    );
     let record = record(&admin, "").await;
-    assert_eq!(record, ended, "nothing changed after the first end");
     let ends: Vec<(&str, &Value, &Value)> = record
         .iter()
         .rev()
@@ -726,11 +762,11 @@ async fn a_remote_session_ends_by_the_addon_s_call_or_at_the_link_s_end(db: PgPo
             )
         })
         .collect();
-    let past = json!(a_minute_ago.format(&Rfc3339).unwrap());
+    let past = json!(in_half_an_hour.format(&Rfc3339).unwrap());
     assert_eq!(
         ends,
         [
-            ("share-ended", &json!("addon"), &record[2]["ended_at"]),
+            ("share-ended", &json!("addon"), &ended[2]["ended_at"]),
             ("share-past", &json!("link_end"), &past),
             ("share-on", &Value::Null, &Value::Null),
         ]

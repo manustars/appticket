@@ -5,7 +5,8 @@ use std::time::Duration;
 
 use time::OffsetDateTime;
 
-/// The time that failed sign-ins and sessions are measured by, and how a slowed sign-in waits.
+/// The time that failed sign-ins and sessions are measured by, and how a slowed sign-in waits;
+/// remote sessions are recorded and read by it too.
 #[derive(Clone)]
 pub struct Clock(ClockKind);
 
@@ -14,6 +15,9 @@ enum ClockKind {
     System,
     #[cfg(test)]
     Test(std::sync::Arc<std::sync::Mutex<TestTime>>),
+    /// The system's time moved on by what the test says has passed.
+    #[cfg(test)]
+    Shifted(std::sync::Arc<std::sync::Mutex<time::Duration>>),
 }
 
 #[cfg(test)]
@@ -32,6 +36,8 @@ impl Clock {
             ClockKind::System => OffsetDateTime::now_utc(),
             #[cfg(test)]
             ClockKind::Test(time) => time.lock().unwrap().now,
+            #[cfg(test)]
+            ClockKind::Shifted(by) => OffsetDateTime::now_utc() + *by.lock().unwrap(),
         }
     }
 
@@ -44,6 +50,8 @@ impl Clock {
                 time.now += duration;
                 time.sleeps.push(duration);
             }
+            #[cfg(test)]
+            ClockKind::Shifted(_) => self.advance(duration),
         }
     }
 }
@@ -61,15 +69,24 @@ impl Clock {
         ))))
     }
 
+    /// A clock that keeps the system's time until told that some has passed, which takes no real
+    /// time: for what the database's own clock also measures.
+    pub fn shifted() -> Clock {
+        Clock(ClockKind::Shifted(Default::default()))
+    }
+
     fn test_time(&self) -> std::sync::MutexGuard<'_, TestTime> {
         match &self.0 {
             ClockKind::Test(time) => time.lock().unwrap(),
-            ClockKind::System => panic!("not a test clock"),
+            _ => panic!("not a test clock that starts at a fixed time"),
         }
     }
 
     pub fn advance(&self, by: Duration) {
-        self.test_time().now += by;
+        match &self.0 {
+            ClockKind::Shifted(shift) => *shift.lock().unwrap() += by,
+            _ => self.test_time().now += by,
+        }
     }
 
     /// How long each slowed attempt waited, in order.

@@ -193,7 +193,8 @@ async fn get_ticket(
 ) -> Result<Json<TicketDetail>, ApiError> {
     tickets::require_within(&state.db, number, &agent.customer_access).await?;
     Ok(Json(
-        tickets::detail_within(&state.db, number, &agent.customer_access).await?,
+        tickets::detail_within(&state.db, number, &agent.customer_access, state.clock.now())
+            .await?,
     ))
 }
 

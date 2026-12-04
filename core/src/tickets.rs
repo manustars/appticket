@@ -985,15 +985,17 @@ pub struct NoteEntry {
 
 /// The ticket as an agent with access to all customers sees it, and as add-ons do.
 pub async fn detail(db: &PgPool, number: i64) -> Result<TicketDetail> {
-    detail_within(db, number, &CustomerAccess::All).await
+    detail_within(db, number, &CustomerAccess::All, OffsetDateTime::now_utc()).await
 }
 
 /// The ticket as an agent with `access` sees it, the ticket's customer being within it: its
-/// parent, children and announcements are narrowed to the access.
+/// parent, children and announcements are narrowed to the access. Its remote sessions read as
+/// they are at `now`.
 pub async fn detail_within(
     db: &PgPool,
     number: i64,
     access: &CustomerAccess,
+    now: OffsetDateTime,
 ) -> Result<TicketDetail> {
     #[derive(sqlx::FromRow)]
     struct Row {
@@ -1076,7 +1078,7 @@ pub async fn detail_within(
     .await?;
     // An announcement's messages are listed as the announcement, with its recipients.
     let announcements = crate::announcements::of_ticket(db, row.id, access).await?;
-    let remote_sessions = crate::remote_access::of_ticket(db, row.id, access).await?;
+    let remote_sessions = crate::remote_access::of_ticket(db, row.id, access, now).await?;
     let mut timeline: Vec<(OffsetDateTime, TimelineEntry)> = messages
         .into_iter()
         .map(|m| (m.created_at, TimelineEntry::Message(m)))

@@ -277,6 +277,8 @@ pub struct AppState {
     pub identity_provider_activity: Option<crate::mail_status::Tracker>,
     /// The client the core asks add-ons for the live details of assets with.
     pub addon_client: reqwest::Client,
+    /// The time remote sessions are recorded and read by.
+    pub clock: crate::clock::Clock,
 }
 
 #[cfg(test)]
@@ -292,6 +294,7 @@ impl AppState {
             trusted_proxies: TrustedProxies::default(),
             identity_provider: None,
             identity_provider_activity: None,
+            clock: crate::clock::Clock::shifted(),
         }
     }
 }
