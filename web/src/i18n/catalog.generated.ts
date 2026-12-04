@@ -394,8 +394,12 @@ export interface Messages {
   "sites.confirmRetireWithRequestersAndAssets": { plural: true; placeholders: "assets" | "count" | "name" | "requesterCount" | "requesters"; tags: never }
   "externalReferences.title": { plural: false; placeholders: never; tags: never }
   "externalReferences.hint": { plural: false; placeholders: never; tags: never }
+  "externalReferences.hintNamingSystems": { plural: false; placeholders: "systems"; tags: never }
   "externalReferences.empty": { plural: false; placeholders: never; tags: never }
   "externalReferences.system": { plural: false; placeholders: never; tags: never }
+  "externalReferences.chooseSystem": { plural: false; placeholders: never; tags: never }
+  "externalReferences.otherSystem": { plural: false; placeholders: never; tags: never }
+  "externalReferences.otherSystemName": { plural: false; placeholders: never; tags: never }
   "externalReferences.name": { plural: false; placeholders: never; tags: never }
   "externalReferences.add": { plural: false; placeholders: never; tags: never }
   "externalReferences.removeNamed": { plural: false; placeholders: "name" | "system"; tags: never }
