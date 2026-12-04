@@ -194,9 +194,9 @@ async fn read(tx: &mut Transaction<'_, Postgres>, id: Uuid) -> Result<AssetLinkP
 
 /// The active asset of `customer` that `addon` is neither the source of nor linked to with the
 /// `hardware_uuid` the add-on sent, else the serial number, else the name, serial numbers and names
-/// compared ignoring case; the oldest when several have it. An asset whose hardware UUID differs from the one sent is another
-/// machine and never matches, whatever its serial number or name; two hardware UUIDs differ only
-/// when both exist, so a missing one blocks nothing.
+/// compared ignoring case; the oldest when several have it. An asset whose hardware UUID differs
+/// from the one sent is another machine and never matches, whatever its serial number or name; two
+/// hardware UUIDs differ only when both exist, so a missing one blocks nothing.
 async fn matching(
     tx: &mut Transaction<'_, Postgres>,
     addon: &str,
