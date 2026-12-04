@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Checks the chart's values schema (deploy/chart/values.schema.json): a key the chart does not
-# know, misspelt at the top level, in a nested block or in an add-on's block, is refused by
-# `helm lint`, `helm template` and `helm install`, each naming the key, from a values file and
-# from --set alike; a value of another type than the templates expect is refused too, naming its
-# key; and a key that is gone, core.oidc.sessionHours, is refused naming the values that replaced
-# it, core.session's, which are rendered. What stays open is accepted: `global`, at the top level and with the chart as a dependency
-# of another, whose misspelt keys under the chart's name are refused as well, and `enabled`, for a
-# parent's condition hd.enabled; the free-form places, each with keys of its own: annotations,
-# node selectors, tolerations, affinity, resources, extra environment variables, image pull
-# Secrets, NetworkPolicy peers and the CloudNativePG cluster's resources; names the templates
-# quote, given as bare numbers; and NetworkPolicy ports by name. The default values, the staging
-# example and the guides' snippets are rendered against the schema by
-# scripts/chart-database-modes.sh and scripts/chart-guides.sh.
+# Checks the chart's values schema (deploy/chart/values.schema.json): a key the chart does not know,
+# misspelt at the top level, in a nested block or in an add-on's block, is refused by `helm lint`,
+# `helm template` and `helm install`, each naming the key, from a values file and from --set alike;
+# a value of another type than the templates expect is refused too, naming its key; and a key that
+# is gone, core.oidc.sessionHours, is refused naming the values that replaced it, core.session's,
+# which are rendered within the bounds the core keeps them in and refused out of them. What stays
+# open is accepted: `global`, at the top level and with the chart as a dependency of another, whose
+# misspelt keys under the chart's name are refused as well, and `enabled`, for a parent's condition
+# hd.enabled; the free-form places, each with keys of its own: annotations, node selectors,
+# tolerations, affinity, resources, extra environment variables, image pull Secrets, NetworkPolicy
+# peers and the CloudNativePG cluster's resources; names the templates quote, given as bare numbers;
+# and NetworkPolicy ports by name. The default values, the staging example and the guides' snippets
+# are rendered against the schema by scripts/chart-database-modes.sh and scripts/chart-guides.sh.
 #
 # Usage:
 #   bash scripts/chart-values-schema.sh
@@ -134,6 +134,25 @@ expect_lines core.yaml Deployment hd-core '            - name: HD_SESSION_IDLE_M
             - name: HD_SESSION_MAX_HOURS
               value: "8"'
 finish "core.session.idleMinutes and maxHours: rendered as HD_SESSION_IDLE_MINUTES and HD_SESSION_MAX_HOURS"
+
+# The bounds the core keeps them in (5 to 480 minutes, 1 to 24 hours), so that Helm refuses a
+# value out of them rather than the core failing to start; the bounds themselves are accepted.
+# The words: "minimum: got 4, want 5", or "Must be greater than or equal to 5" in older versions
+# of Helm 3, and the same for the maximum.
+below='minimum|greater than or equal'
+above='maximum|less than or equal'
+schema_refuses "core.session.idleMinutes below 5: refused, naming it" \
+  idleMinutes "$below" --set core.session.idleMinutes=4
+schema_refuses "core.session.idleMinutes above 480: refused, naming it" \
+  idleMinutes "$above" --set core.session.idleMinutes=481
+schema_refuses "core.session.maxHours below 1: refused, naming it" \
+  maxHours "$below" --set core.session.maxHours=0
+schema_refuses "core.session.maxHours above 24: refused, naming it" \
+  maxHours "$above" --set core.session.maxHours=25
+render --set core.session.idleMinutes=5 --set core.session.maxHours=1
+finish "core.session at its lower bounds, 5 minutes and 1 hour: accepted"
+render --set core.session.idleMinutes=480 --set core.session.maxHours=24
+finish "core.session at its upper bounds, 480 minutes and 24 hours: accepted"
 
 # ---------------------------------------------------------------------------------------------
 # What stays open
