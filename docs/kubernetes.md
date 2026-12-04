@@ -297,6 +297,7 @@ The most common settings:
 | `core.mail.imap/smtp.existingSecret` | The mail Secrets above. |
 | `ingress.*` | Host, class, annotations and TLS (see [HTTPS](#https)). |
 | `core.signIn.*` | Failed sign-in limits and trusted proxies (see [Failed sign-ins](#failed-sign-ins)). |
+| `core.session.*` | How long an agent's session lasts without activity and at most (see [Sessions](deploy.md#sessions)). |
 | `dumps.*` | Scheduled database dumps to a volume (see [Backups](#backups)). |
 | `postgresql.mode` | Where the database comes from: `standalone` (the default), `cloudnativepg` or `external`. The chart refuses a mode that is not the one of the database it finds (see [The upgrade guard](#the-upgrade-guard)). |
 | `postgresql.standalone.*` | The chart's own PostgreSQL: storage size and class, its password's Secret (see [The chart's own PostgreSQL](#the-charts-own-postgresql)). |
@@ -1311,6 +1312,35 @@ the new major version:
    ```sh
    kubectl delete persistentvolume "$volume"
    ```
+
+### Upgrading from 0.9: sessions end with the browser
+
+Sessions now end when the browser closes, after an hour without the agent's activity and ten
+hours after the sign-in, however the agent signed in
+([Sessions](deploy.md#sessions)); `core.session.idleMinutes` and `core.session.maxHours` change
+the hour and the ten hours. The upgrade ends every session open before it: every agent signs in
+again.
+
+`core.oidc.sessionHours` is gone, and an upgrade whose values still set it is refused, changing
+nothing. Helm 4 prints:
+
+```
+Error: values don't meet the specifications of the schema(s) in the following chart(s):
+hd:
+- at '/core/oidc/sessionHours': value must be 'removed: set core.session.maxHours and core.session.idleMinutes instead'
+```
+
+Remove it from the values file, and set `core.session.maxHours` if its value is to stay the most a
+session lasts. With `--reuse-values` the values the release already has count as well, the older
+chart's defaults among them, `sessionHours: 12` included even when the values never set it; with
+`--reset-then-reuse-values`, those the release was given, such as a `--set`. Upgrade this once
+with `-f` and the whole values file, without either flag.
+
+With an identity provider, signing out now also ends the provider's session, and the provider
+sends the agent back to the help desk's sign-in page: register the public URL followed by `/`,
+such as `https://helpdesk.example.com/`, as a post-logout redirect URI of the client at the
+provider (Keycloak: Valid post logout redirect URIs), or the provider shows an error in place of
+the sign-in page.
 
 ### Upgrading from 0.7: a values schema
 

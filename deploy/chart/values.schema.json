@@ -53,6 +53,14 @@
             "trustedProxies": { "type": "array", "items": { "type": "string" } }
           }
         },
+        "session": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "idleMinutes": { "type": "integer" },
+            "maxHours": { "type": "integer" }
+          }
+        },
         "publicUrl": { "type": "string" },
         "oidc": {
           "type": "object",
@@ -63,7 +71,10 @@
             "existingSecret": { "type": "string" },
             "secretKey": { "type": "string" },
             "label": { "type": "string" },
-            "sessionHours": { "type": "integer" },
+            "sessionHours": {
+              "$comment": "Gone: sessions last the same however the agent signs in. The only value allowed is the message Helm shows when one is set, naming the settings that replace it.",
+              "const": "removed: set core.session.maxHours and core.session.idleMinutes instead"
+            },
             "authorizedGroup": { "$ref": "#/definitions/name" },
             "groupClaim": { "type": "string" }
           }

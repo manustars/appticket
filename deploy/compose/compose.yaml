@@ -66,6 +66,8 @@ services:
       - HD_IMAP_IMPORT_EXISTING
       - HD_SIGN_IN_FAILURES
       - HD_SIGN_IN_WINDOW_SECONDS
+      - HD_SESSION_IDLE_MINUTES
+      - HD_SESSION_MAX_HOURS
       # The install's network (networks:, below) unless .env sets it, empty for none: the proxy
       # on the host and Caddy reach the core from addresses of it (reverse-proxy.md).
       - HD_TRUSTED_PROXIES=${HD_TRUSTED_PROXIES-${HD_SUBNET:-172.16.0.0/24}}
@@ -73,6 +75,8 @@ services:
       - HD_OIDC_CLIENT_ID
       - HD_OIDC_CLIENT_SECRET_${HD_SECRET_OIDC_CLIENT_SECRET:+FILE=/run/secrets/oidc_client_secret}
       - HD_OIDC_LABEL
+      # Gone: passed on only so that the core, which refuses it, says what replaces it
+      # when an older .env still sets it.
       - HD_OIDC_SESSION_HOURS
       - HD_OIDC_AUTHORIZED_GROUP
       - HD_OIDC_GROUP_CLAIM

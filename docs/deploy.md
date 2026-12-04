@@ -180,6 +180,35 @@ A ticket is assigned only to an agent with access to its customer: taking a cust
 agent unassigns the tickets of that customer assigned to them that are not closed, as deactivating
 them does, and the UI says how many.
 
+### Sessions
+
+An agent's session ends at the first of these, the same whether they signed in with a local
+password or through the identity provider
+([ADR 0013](adr/0013-sessions-end-with-the-browser-on-inactivity-and-within-the-day.md)):
+
+- the browser closing: the session cookie carries no expiry;
+- `idleMinutes` without the agent's own activity, 60 unless set otherwise (5 to 480, and not more
+  than `maxHours` allows). Opening a page, saving or typing a reply that is saved as a draft is
+  activity; the UI's own refreshes of the ticket list, the inbox and an open ticket are not, so a
+  help desk left open in a tab still ends;
+- `maxHours` after the sign-in, 10 unless set otherwise (1 to 24), whatever the agent does.
+
+```yaml
+core:
+  session:
+    idleMinutes: 60
+    maxHours: 10
+```
+
+Outside the chart they are `HD_SESSION_IDLE_MINUTES` and `HD_SESSION_MAX_HOURS`. The core keeps
+both limits and reads them at every request, so a change applies to the sessions already open
+once the core has restarted with it; a value out of bounds keeps the core from starting, and says
+which. The UI warns two minutes before the inactivity limit, with a button to stay signed in, and
+five minutes before the maximum, saying when the session ends; that one cannot be extended. Once
+the session has ended, the sign-in page says why and brings the agent back to the page they were
+on. Signing out of a session opened through the identity provider also ends the provider's
+session (see below). No setting keeps a session longer, and there is no "remember me".
+
 ### Signing in through an identity provider
 
 Agents can sign in through the organization's OpenID Connect identity provider (such as
@@ -193,7 +222,9 @@ is not an agent yet becomes one at their first sign-in.
 1. At the provider, register a confidential client for the help desk (authorization code flow;
    the core uses PKCE with S256) with the redirect URI
    `<public URL>/api/session/identity-provider/callback`, such as
-   `https://helpdesk.example.com/api/session/identity-provider/callback`.
+   `https://helpdesk.example.com/api/session/identity-provider/callback`, and the post-logout
+   redirect URI `<public URL>/`, such as `https://helpdesk.example.com/`, where the provider
+   sends the agent back after signing out.
 2. Put its secret in a Secret:
 
    ```sh
@@ -210,7 +241,6 @@ is not an agent yet becomes one at their first sign-in.
        clientId: helpdesk
        existingSecret: hd-oidc
        label: Northgate                        # the button reads "Sign in with Northgate"
-       sessionHours: 12
        authorizedGroup: helpdesk-agents        # empty: only existing agents sign in
        groupClaim: groups
    ```
@@ -221,7 +251,7 @@ is not an agent yet becomes one at their first sign-in.
 Outside the chart the same settings are environment variables: `HD_OIDC_ISSUER`,
 `HD_OIDC_CLIENT_ID`, `HD_OIDC_CLIENT_SECRET` or `HD_OIDC_CLIENT_SECRET_FILE` (a file holding
 the secret, such as a mounted Secret), `HD_PUBLIC_URL`, `HD_OIDC_LABEL` (default `OpenID
-Connect`), `HD_OIDC_SESSION_HOURS` (default 12, at most 24), `HD_OIDC_AUTHORIZED_GROUP` (none by
+Connect`), `HD_OIDC_AUTHORIZED_GROUP` (none by
 default) and `HD_OIDC_GROUP_CLAIM` (default `groups`). The issuer and the public URL
 must be `https://` addresses; `http://` is accepted only for a server on the core's own machine
 (`localhost` or a loopback address), as for the mail servers. Without an issuer, client id and
@@ -300,9 +330,14 @@ How the provider's sign-in finds the agent:
   or not, that belongs to another agent, including the first time an agent already linked to
   another identity of the provider.
 
-A session opened through the provider lasts `sessionHours`, so that an account disabled there
-loses access within hours; one opened with a local password lasts 14 days. Signing out ends the
-help desk's session only, not the one at the provider. Existing agents keep their local password
+A session opened through the provider lasts as one opened with a local password does
+([Sessions](#sessions)), so an account disabled there loses access within `maxHours` at most.
+Signing out also ends the session at the provider, when it offers an end-session endpoint (its
+configuration's `end_session_endpoint`, as Keycloak's does): the help desk sends the agent there
+with the sign-in's ID token, and the provider sends them back to the help desk's sign-in page,
+the post-logout redirect URI registered in step 1. A provider without that endpoint keeps its
+session, and only the help desk's ends; so does a session that ends on its own, through the
+browser closing, inactivity or the maximum. Existing agents keep their local password
 when they are linked. Agents made by a first sign-in have none: while local sign-in is on, a
 password typed for them on the sign-in page is refused as a wrong one is (and counts as a
 [failed sign-in](kubernetes.md#failed-sign-ins)), and `hd agent set-password` or Administration
