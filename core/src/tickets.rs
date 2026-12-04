@@ -882,7 +882,7 @@ pub struct TicketDetail {
     pub created_at: OffsetDateTime,
     #[serde(with = "time::serde::rfc3339")]
     pub updated_at: OffsetDateTime,
-    /// Messages and notes, oldest first.
+    /// Messages, notes, announcements and remote sessions opened from the ticket, oldest first.
     pub timeline: Vec<TimelineEntry>,
 }
 
@@ -935,6 +935,9 @@ pub enum TimelineEntry {
     /// announcements that the child's customer's key requesters received, with those recipients
     /// only.
     Announcement(crate::announcements::Announcement),
+    /// A remote session an agent opened from the ticket, on one of its assets.
+    #[serde(rename = "remote_session")]
+    RemoteSession(crate::remote_access::RemoteSessionEntry),
 }
 
 /// Whether the help desk received a message or sent it.
@@ -1073,6 +1076,7 @@ pub async fn detail_within(
     .await?;
     // An announcement's messages are listed as the announcement, with its recipients.
     let announcements = crate::announcements::of_ticket(db, row.id, access).await?;
+    let remote_sessions = crate::remote_access::of_ticket(db, row.id, access).await?;
     let mut timeline: Vec<(OffsetDateTime, TimelineEntry)> = messages
         .into_iter()
         .map(|m| (m.created_at, TimelineEntry::Message(m)))
@@ -1085,6 +1089,11 @@ pub async fn detail_within(
             announcements
                 .into_iter()
                 .map(|a| (a.created_at, TimelineEntry::Announcement(a))),
+        )
+        .chain(
+            remote_sessions
+                .into_iter()
+                .map(|s| (s.started_at, TimelineEntry::RemoteSession(s))),
         )
         .collect();
     timeline.sort_by_key(|(at, _)| *at);
@@ -1425,6 +1434,7 @@ mod tests {
                 TimelineEntry::Message(_) => "out",
                 TimelineEntry::Note(_) => "note",
                 TimelineEntry::Announcement(_) => "announcement",
+                TimelineEntry::RemoteSession(_) => "remote session",
             })
             .collect();
         assert_eq!(kinds, ["in", "note", "out"]);

@@ -157,6 +157,45 @@ macro_rules! remote_session_columns {
     };
 }
 
+/// A remote session opened from a ticket, as the ticket's history shows it. It holds no link.
+#[derive(Serialize, ToSchema, sqlx::FromRow)]
+pub struct RemoteSessionEntry {
+    pub id: Uuid,
+    pub agent_name: String,
+    pub asset_id: Uuid,
+    pub asset_name: String,
+    pub view: View,
+    pub addon: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub started_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
+    pub link_ends_at: OffsetDateTime,
+    /// When it ended; null while it lasts.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub ended_at: Option<OffsetDateTime>,
+    pub ended_by: Option<EndedBy>,
+}
+
+/// The remote sessions opened from the ticket, those of the customers within `access`: refused
+/// attempts are in Administration only.
+pub async fn of_ticket(
+    db: &PgPool,
+    ticket: Uuid,
+    access: &CustomerAccess,
+) -> Result<Vec<RemoteSessionEntry>> {
+    Ok(sqlx::query_as(concat!(
+        "SELECT ",
+        remote_session_columns!(),
+        " WHERE r.ticket_id = $1 AND r.addon_session_id IS NOT NULL
+            AND ($2::uuid[] IS NULL OR r.customer_id = ANY($2))
+          ORDER BY r.started_at"
+    ))
+    .bind(ticket)
+    .bind(access.narrowing())
+    .fetch_all(db)
+    .await?)
+}
+
 /// The record, the most recent first, at most [`MAX_LISTED`].
 pub async fn list(db: &PgPool, filter: &Filter) -> Result<Vec<RemoteSession>> {
     Ok(sqlx::query_as(concat!(
