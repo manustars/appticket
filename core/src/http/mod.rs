@@ -48,7 +48,11 @@ pub use web::with_web;
 #[openapi(
     info(
         title = "Help desk core API",
-        description = "API of the help desk core."
+        description = "API of the help desk core.\n\nAn agent's requests carry the session \
+            cookie `hd_session`. A request that also carries the header `hd-refresh`, with any \
+            value, is one the UI makes on its own, such as a periodic refresh: it needs a live \
+            session, on every route, but is no activity of the agent's and does not keep the \
+            session open (ADR 0013)."
     ),
     components(schemas(TicketStateChangedEvent, crate::live_details::LiveDetails))
 )]

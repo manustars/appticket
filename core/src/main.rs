@@ -166,8 +166,9 @@ async fn main() -> anyhow::Result<()> {
         .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stderr()))
         .init();
 
+    // Before parsing, which would refuse the flag in its own words, not naming what replaced it.
+    refuse_removed_settings(std::env::args_os())?;
     let cli = Cli::parse();
-    refuse_removed_settings()?;
     // The commands that need no database, so that they work before anything else is set up.
     let command = match cli.command {
         Command::Openapi => {
@@ -317,20 +318,33 @@ async fn main() -> anyhow::Result<()> {
 }
 
 /// Refuses a setting that is gone, rather than giving the deployment another session length than
-/// it asked for: sessions last the same however the agent signs in (ADR 0013). Set to nothing,
-/// as a Compose file passes along a variable .env does not set, it is no setting.
-fn refuse_removed_settings() -> anyhow::Result<()> {
-    let set = std::env::var("HD_OIDC_SESSION_HOURS").is_ok_and(|value| !value.trim().is_empty());
-    if set {
-        anyhow::bail!(
-            "HD_OIDC_SESSION_HOURS is no longer read, as sessions now last the same however the \
-             agent signs in: remove it, and set HD_SESSION_MAX_HOURS (1 to 24 hours from the \
-             sign-in, 10 by default) and HD_SESSION_IDLE_MINUTES (5 to 480 minutes without \
-             activity, 60 by default) if the defaults do not suit; in the chart, \
-             core.session.maxHours and core.session.idleMinutes"
-        );
-    }
-    Ok(())
+/// it asked for: sessions last the same however the agent signs in (ADR 0013). It was the
+/// variable HD_OIDC_SESSION_HOURS or the flag --oidc-session-hours of `args`; the variable set to
+/// nothing, as a Compose file passes along a variable .env does not set, is no setting.
+fn refuse_removed_settings(
+    args: impl IntoIterator<Item = std::ffi::OsString>,
+) -> anyhow::Result<()> {
+    const FLAG: &str = "--oidc-session-hours";
+    let flag = args.into_iter().any(|arg| {
+        arg.to_str()
+            .is_some_and(|arg| arg == FLAG || arg.starts_with(&format!("{FLAG}=")))
+    });
+    let variable =
+        std::env::var("HD_OIDC_SESSION_HOURS").is_ok_and(|value| !value.trim().is_empty());
+    let removed = if flag {
+        FLAG
+    } else if variable {
+        "HD_OIDC_SESSION_HOURS"
+    } else {
+        return Ok(());
+    };
+    anyhow::bail!(
+        "{removed} is no longer read, as sessions now last the same however the agent signs in: \
+         remove it, and set HD_SESSION_MAX_HOURS or --session-max-hours (1 to 24 hours from the \
+         sign-in, 10 by default) and HD_SESSION_IDLE_MINUTES or --session-idle-minutes (5 to 480 \
+         minutes without activity, 60 by default) if the defaults do not suit; in the chart, \
+         core.session.maxHours and core.session.idleMinutes"
+    )
 }
 
 #[cfg(test)]
