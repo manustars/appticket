@@ -55,7 +55,13 @@ pub use web::with_web;
             session, on every route, but is no activity of the agent's and does not keep the \
             session open (ADR 0013)."
     ),
-    components(schemas(TicketStateChangedEvent, crate::live_details::LiveDetails))
+    components(schemas(
+        TicketStateChangedEvent,
+        crate::live_details::LiveDetails,
+        crate::remote_access::RemoteAccessLinkRequest,
+        crate::remote_access::RemoteAccessLinkAnswer,
+        crate::remote_access::RemoteAccessRefused
+    ))
 )]
 struct ApiDoc;
 
@@ -109,26 +115,103 @@ fn with_events(mut spec: utoipa::openapi::OpenApi) -> utoipa::openapi::OpenApi {
                 "live_details",
                 PathItem::new(HttpMethod::Get, live_details()),
             )
+            .path(
+                "remote_access",
+                PathItem::new(HttpMethod::Post, remote_access_link()),
+            )
             .build(),
     );
     spec
 }
 
+/// A path or header parameter of a request the core makes of an add-on.
+fn addon_parameter(
+    name: &str,
+    place: utoipa::openapi::path::ParameterIn,
+    description: &str,
+) -> utoipa::openapi::path::Parameter {
+    use utoipa::openapi::{
+        Required,
+        path::ParameterBuilder,
+        schema::{ObjectBuilder, Type},
+    };
+    ParameterBuilder::new()
+        .name(name)
+        .parameter_in(place)
+        .required(Required::True)
+        .description(Some(description))
+        .schema(Some(ObjectBuilder::new().schema_type(Type::String)))
+        .build()
+}
+
+/// The request the core makes of an add-on for a link to one view of an asset (sdk/README.md,
+/// "Remote access").
+fn remote_access_link() -> utoipa::openapi::path::Operation {
+    use utoipa::openapi::{
+        ContentBuilder, Ref, Required, Response, path::OperationBuilder, path::ParameterIn,
+        request_body::RequestBodyBuilder,
+    };
+    let json = |schema: &str| {
+        ContentBuilder::new()
+            .schema(Some(Ref::from_schema_name(schema)))
+            .build()
+    };
+    OperationBuilder::new()
+        .summary(Some("A link to one view of an asset"))
+        .description(Some(format!(
+            "Asked as `POST <url>/assets/{{reference}}/remote-access` of the add-on an agent opens \
+             remote access through, which offers the view in its live details, once the core has \
+             checked the agent's permission and customer access and recorded the remote session. \
+             The core waits {} seconds at most; any answer but these two, or none in time, is the \
+             add-on's failure, recorded so. The link goes to the agent's browser only: the core \
+             neither keeps nor logs it.",
+            crate::remote_access::LINK_TIMEOUT.as_secs(),
+        )))
+        .parameter(addon_parameter(
+            "reference",
+            ParameterIn::Path,
+            "The add-on's reference for the asset, percent-encoded as one path segment.",
+        ))
+        .parameter(addon_parameter(
+            crate::addons::HEADER_TIMESTAMP,
+            ParameterIn::Header,
+            "Seconds since the Unix epoch when the core asked.",
+        ))
+        .parameter(addon_parameter(
+            crate::addons::HEADER_SIGNATURE,
+            ParameterIn::Header,
+            "`sha256=` and the hex HMAC-SHA-256 of `<hd-timestamp>.POST \
+             /assets/<reference>/remote-access`, a line feed and the raw body, the reference not \
+             percent-encoded, keyed with the add-on's event secret.",
+        ))
+        .request_body(Some(
+            RequestBodyBuilder::new()
+                .content("application/json", json("RemoteAccessLinkRequest"))
+                .required(Some(Required::True))
+                .build(),
+        ))
+        .response(
+            "200",
+            Response::builder()
+                .description("The link, its end and the add-on's identifier for the session.")
+                .content("application/json", json("RemoteAccessLinkAnswer"))
+                .build(),
+        )
+        .response(
+            "409",
+            Response::builder()
+                .description("The add-on gives no link, for the reason it names.")
+                .content("application/json", json("RemoteAccessRefused"))
+                .build(),
+        )
+        .build()
+}
+
 /// The read the core makes of an add-on for an asset's live details (sdk/README.md).
 fn live_details() -> utoipa::openapi::path::Operation {
     use utoipa::openapi::{
-        ContentBuilder, Ref, Required, Response,
-        path::{OperationBuilder, ParameterBuilder, ParameterIn},
-        schema::{ObjectBuilder, Type},
-    };
-    let parameter = |name: &str, place: ParameterIn, description: &str| {
-        ParameterBuilder::new()
-            .name(name)
-            .parameter_in(place)
-            .required(Required::True)
-            .description(Some(description))
-            .schema(Some(ObjectBuilder::new().schema_type(Type::String)))
-            .build()
+        ContentBuilder, Ref, Response,
+        path::{OperationBuilder, ParameterIn},
     };
     OperationBuilder::new()
         .summary(Some("The live details of an asset"))
@@ -143,17 +226,17 @@ fn live_details() -> utoipa::openapi::path::Operation {
             crate::live_details::READS_PER_ADDON,
             crate::live_details::TIMEOUT.as_secs(),
         )))
-        .parameter(parameter(
+        .parameter(addon_parameter(
             "reference",
             ParameterIn::Path,
             "The add-on's reference for the asset, percent-encoded as one path segment.",
         ))
-        .parameter(parameter(
+        .parameter(addon_parameter(
             crate::addons::HEADER_TIMESTAMP,
             ParameterIn::Header,
             "Seconds since the Unix epoch when the core asked.",
         ))
-        .parameter(parameter(
+        .parameter(addon_parameter(
             crate::addons::HEADER_SIGNATURE,
             ParameterIn::Header,
             "`sha256=` and the hex HMAC-SHA-256 of `<hd-timestamp>.GET /assets/<reference>`, \

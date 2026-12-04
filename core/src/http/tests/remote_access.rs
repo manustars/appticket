@@ -852,3 +852,44 @@ async fn a_remote_session_opened_from_a_ticket_shows_in_its_history(db: PgPool) 
         .await;
     assert!(sessions(&read_by_addon).is_empty(), "{read_by_addon}");
 }
+
+/// The specification describes the request for a link the core makes of an add-on, as a webhook
+/// beside the events and the read of live details: `POST <url>/assets/{reference}/remote-access`,
+/// signed, with the view and the agent's name, answered with the link, its end and the add-on's
+/// identifier, or refused with a reason.
+#[test]
+fn the_specification_describes_the_request_for_a_link() {
+    let spec = serde_json::to_value(crate::http::openapi()).unwrap();
+    let operation = &spec["webhooks"]["remote_access"]["post"];
+    let parameters: Vec<&str> = operation["parameters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(parameters, ["reference", "hd-timestamp", "hd-signature"]);
+    let fields = |schema: &Value| -> Vec<String> {
+        let name = schema["$ref"].as_str().unwrap().rsplit('/').next().unwrap();
+        let mut fields: Vec<String> = spec["components"]["schemas"][name]["properties"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect();
+        fields.sort();
+        fields
+    };
+    let json = "/content/application~1json/schema";
+    assert_eq!(
+        fields(operation.pointer(&format!("/requestBody{json}")).unwrap()),
+        ["agent_name", "view"]
+    );
+    assert_eq!(
+        fields(operation.pointer(&format!("/responses/200{json}")).unwrap()),
+        ["ends_at", "id", "url"]
+    );
+    assert_eq!(
+        fields(operation.pointer(&format!("/responses/409{json}")).unwrap()),
+        ["refused"]
+    );
+}
