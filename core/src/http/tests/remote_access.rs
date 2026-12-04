@@ -429,6 +429,8 @@ async fn the_core_refuses_what_cannot_be_opened_and_records_why(db: PgPool) {
     ] {
         assert_eq!(open(&admin, asset, addon, view, from).await, answer);
     }
+    let (status, _) = open(&admin, pc, "meshcentral", "screen", None).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "no such view");
     assert!(
         stub.links.lock().unwrap().is_empty(),
         "no link was asked for"
