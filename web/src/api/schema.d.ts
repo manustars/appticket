@@ -19,14 +19,14 @@ export interface paths {
          *     can send its whole inventory again safely: 201 when created, 200 when updated. Its kind and its
          *     site are named; what is left out is cleared, and its holder, whom agents choose, stays.
          * @description When the add-on would create the asset and its customer already has an active one with the same
-         *     hardware UUID, else the same serial number, else the same name, both ignoring case, that the
-         *     add-on is not the source of, nothing is created: the answer is 202 with the link proposal
-         *     recorded for the agents, which says which asset matched and by what. An asset whose hardware
-         *     UUID differs from the one sent never matches, whatever its serial number or name; a hardware
-         *     UUID missing on either side blocks nothing. Sending the asset again while the proposal is open
-         *     answers the same proposal, with the name, serial number and hardware UUID just sent, even when
-         *     the asset it matched was renamed or retired since; once agents discard it, the next attempt
-         *     creates the asset.
+         *     hardware UUID, else the same serial number, else the same name, serial numbers and names
+         *     compared ignoring case, that the add-on is not the source of, nothing is created: the answer is
+         *     202 with the link proposal recorded for the agents, which says which asset matched and by what.
+         *     An asset whose hardware UUID differs from the one sent never matches, whatever its serial number
+         *     or name; a hardware UUID missing on either side blocks nothing. Sending the asset again while
+         *     the proposal is open answers the same proposal, with the name, serial number and hardware UUID
+         *     just sent, even when the asset it matched was renamed or retired since; once agents discard it,
+         *     the next attempt creates the asset.
          *
          *     Once agents accept it, the add-on is linked to that asset and the reference reaches it: sending
          *     what the asset has answers it with 200 and changes nothing, while any change to its kind, name,
@@ -801,8 +801,10 @@ export interface paths {
         /**
          * Accepts an open link proposal: the add-on is linked to the asset it matched, with its
          *     reference, which from then on reaches that asset without changing anything of it. Refused when
-         *     the asset was retired meanwhile or the add-on is linked to it already by another reference.
-         *     Needs managing the catalog; an offboarded customer's proposals are not accepted.
+         *     the asset was retired meanwhile, when the add-on is linked to it already by another reference,
+         *     or when the hardware UUID the add-on sent last and the asset's both exist and differ by now:
+         *     they are two machines, and the proposal can only be discarded. Needs managing the catalog; an
+         *     offboarded customer's proposals are not accepted.
          */
         post: operations["accept_asset_link_proposal"];
         delete?: never;

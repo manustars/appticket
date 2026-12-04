@@ -1,11 +1,11 @@
 //! Link proposals (docs/domain-rules.md, "Add-ons"; ADR 0002): when an add-on would create an asset
 //! and its customer already has an active one with the same hardware UUID, else the same serial
-//! number, else the same name, both ignoring case, entered by hand or supplied by another add-on,
-//! the core records a proposal that the add-on's asset is that one instead of creating a second.
-//! Two hardware UUIDs that both exist and differ are two machines, never proposed as one. Agents
-//! who manage the catalog accept it, linking the add-on to that asset with its reference (see
-//! linked_addons), or discard it, and the add-on's next attempt with that reference then creates
-//! its own asset.
+//! number, else the same name, serial numbers and names compared ignoring case, entered by hand or
+//! supplied by another add-on, the core records a proposal that the add-on's asset is that one
+//! instead of creating a second. Two hardware UUIDs that both exist and differ are two machines,
+//! never proposed as one. Agents who manage the catalog accept it, linking the add-on to that asset
+//! with its reference (see linked_addons), or discard it, and the add-on's next attempt with that
+//! reference then creates its own asset.
 
 use serde::Serialize;
 use sqlx::{PgPool, Postgres, Transaction};
@@ -193,8 +193,8 @@ async fn read(tx: &mut Transaction<'_, Postgres>, id: Uuid) -> Result<AssetLinkP
 }
 
 /// The active asset of `customer` that `addon` is neither the source of nor linked to with the
-/// `hardware_uuid` the add-on sent, else the serial number, else the name, both ignoring case; the
-/// oldest when several have it. An asset whose hardware UUID differs from the one sent is another
+/// `hardware_uuid` the add-on sent, else the serial number, else the name, serial numbers and names
+/// compared ignoring case; the oldest when several have it. An asset whose hardware UUID differs from the one sent is another
 /// machine and never matches, whatever its serial number or name; two hardware UUIDs differ only
 /// when both exist, so a missing one blocks nothing.
 async fn matching(
@@ -291,7 +291,8 @@ pub async fn require_within(db: &PgPool, id: Uuid, access: &CustomerAccess) -> R
 
 /// Accepts an open link proposal, for `agent`: the add-on is linked to the asset it matched, with
 /// its reference, and from then on finds that asset by it, changing nothing of it. Refused when the
-/// asset was retired meanwhile, or when the add-on is linked to it already by another reference;
+/// asset was retired meanwhile, when the add-on is linked to it already by another reference, or
+/// when the hardware UUID the add-on sent last and the asset's both exist and differ by now;
 /// agents do not change an offboarded customer's catalog.
 pub async fn accept(db: &PgPool, id: Uuid, agent: Uuid) -> Result<()> {
     let mut tx = db.begin().await?;
@@ -312,6 +313,17 @@ pub async fn accept(db: &PgPool, id: Uuid, agent: Uuid) -> Result<()> {
             open.addon, stored.name
         ));
     }
+    // Two hardware UUIDs differ only when both exist; then the add-on's asset and this one are two
+    // machines, and the add-on, once linked, would be refused every supply for sending another.
+    if let (Some(sent), Some(its)) = (open.hardware_uuid, stored.hardware_uuid)
+        && sent != its
+    {
+        return rule(format!(
+            "{} sends the hardware UUID {sent} and {} has {its}: they are two machines, so the \
+             link proposal can only be discarded",
+            open.addon, stored.name
+        ));
+    }
     // Accepted first: the database makes a link only for an accepted proposal.
     decide(&mut tx, id, agent, State::Accepted).await?;
     crate::linked_addons::link(&mut tx, id, &open.addon, &open.reference, &stored).await?;
@@ -329,14 +341,16 @@ pub async fn discard(db: &PgPool, id: Uuid, agent: Uuid) -> Result<()> {
     Ok(())
 }
 
-/// An open proposal, locked: its add-on, the reference it would supply an asset with, and the asset
-/// it matched.
+/// An open proposal, locked: its add-on, the reference it would supply an asset with, the asset it
+/// matched and the hardware UUID the add-on sent last.
 #[derive(sqlx::FromRow)]
 struct OpenProposal {
     state: State,
     addon: String,
     reference: String,
     asset: Uuid,
+    /// The hardware UUID the add-on sent last.
+    hardware_uuid: Option<Uuid>,
 }
 
 /// Locks the proposal's customer, refused when offboarded, then the proposal, refused unless it is
@@ -352,7 +366,8 @@ async fn lock_open(tx: &mut Transaction<'_, Postgres>, id: Uuid) -> Result<OpenP
             .ok_or(Error::NotFound("link proposal"))?;
     crate::customers::lock_active(tx, customer).await?;
     let proposal: OpenProposal = sqlx::query_as(
-        "SELECT state, addon, reference, asset_id AS asset FROM asset_link_proposals
+        "SELECT state, addon, reference, asset_id AS asset, hardware_uuid
+         FROM asset_link_proposals
          WHERE id = $1
          FOR UPDATE",
     )

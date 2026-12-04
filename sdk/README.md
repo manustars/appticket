@@ -362,16 +362,17 @@ that the add-on's asset is that existing one, and answers 202 with it:
   sent, so that agents compare what the add-on sends now. It stays open, proposing the same asset
   for the same reason, even when that asset was renamed or retired meanwhile, or what the add-on
   sends now would match another asset or none: an agent decides. When `hardware_uuid` and
-  `asset_hardware_uuid` both exist and differ by then, agents are told that the two are two
-  machines. The reference stays with its customer meanwhile: sending it for another customer is
-  refused (409).
+  `asset_hardware_uuid` both exist and differ by then, the two are two machines: agents are told
+  so, and can only discard the proposal. The reference stays with its customer meanwhile: sending
+  it for another customer is refused (409).
 - Agents who manage the catalog see the proposal on the customer's assets and accept or discard
   it. Once discarded, the add-on's next attempt with that reference creates its own asset (201),
   and later ones update it as usual. Once accepted, the add-on is linked to the asset that matched,
   with that reference (see below). Updating an asset by its id (`PUT`) never proposes a link.
 - An asset the add-on is linked to matches none of its other references, as its own assets do not.
   Agents cannot accept a proposal on an asset retired meanwhile, nor a second proposal of the same
-  add-on on an asset it is already linked to; they discard it instead.
+  add-on on an asset it is already linked to, nor one whose `hardware_uuid` and
+  `asset_hardware_uuid` both exist and differ; they discard it instead.
 
 ### Linked add-ons
 

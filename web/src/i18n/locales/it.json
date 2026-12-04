@@ -517,7 +517,7 @@
   "assets.sameHardwareUuid": "stesso UUID hardware",
   "assets.sameSerialNumber": "stesso numero di serie, {serialNumber}",
   "assets.sameName": "stesso nome",
-  "assets.hardwareUuidsDiffer": "Ora gli UUID hardware sono diversi, quindi sono due macchine: {addon} invia {sent}, {asset} ha {current}.",
+  "assets.hardwareUuidsDiffer": "Ora gli UUID hardware sono diversi, quindi sono due macchine e la proposta si può solo scartare: {addon} invia {sent}, {asset} ha {current}.",
   "assets.acceptLink": "Accetta",
   "assets.acceptLinkNamed": "Accetta la proposta di collegamento per {name}",
   "assets.confirmAcceptLink": "Collegare {addon} a {asset}? Da allora {addon} trova {asset} con il suo riferimento {reference}, e non ne cambia nulla.",

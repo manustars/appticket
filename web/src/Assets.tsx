@@ -17,6 +17,7 @@ import {
   type CustomerDetail,
 } from './api/client'
 import { useI18n } from './i18n/context'
+import type { I18n } from './i18n/translate'
 import { liveDetailsByAsset } from './addon'
 import { LiveDetails } from './LiveDetails'
 import { requesterLabel } from './people'
@@ -146,11 +147,22 @@ interface Props {
 }
 
 /**
+ * What a link proposal says of what the two assets have in common, for each value of `matched_by`:
+ * one the core adds fails type-checking here until it is given its words.
+ */
+const sameAs: Record<AssetLinkProposal['matched_by'], (t: I18n['t'], p: AssetLinkProposal) => string> = {
+  hardware_uuid: (t) => t('assets.sameHardwareUuid'),
+  serial_number: (t, p) => t('assets.sameSerialNumber', { serialNumber: p.serial_number ?? '' }),
+  name: (t) => t('assets.sameName'),
+}
+
+/**
  * The open link proposals on the customer's assets: an add-on would create an asset with the same
  * hardware UUID, serial number or name as one the customer has, and the core asked the agents
  * instead. Every agent sees them; those who manage the catalog accept them, linking the add-on to
  * that asset, or discard them, and the add-on then creates its own asset. A proposal whose hardware
- * UUIDs differ by now, as either changed since it was recorded, says so: those are two machines.
+ * UUIDs differ by now, as either changed since it was recorded, says so and is only discarded:
+ * those are two machines.
  */
 function LinkProposals({ proposals, readOnly, busy, onAccept, onDiscard }: {
   proposals: AssetLinkProposal[]
@@ -167,51 +179,57 @@ function LinkProposals({ proposals, readOnly, busy, onAccept, onDiscard }: {
       <h3 id={`${id}-title`}>{t('assets.linkProposals')}</h3>
       <p className="hint">{t('assets.linkProposalsHint')}</p>
       <ul className="proposal-list">
-        {proposals.map((p) => (
-          <li key={p.id} className="proposal">
-            <span>
-              {rich('assets.linkProposal', {
-                addon: p.addon,
-                name: p.name,
-                reference: p.reference,
-                asset: p.asset_name,
-                strong: (inner) => <strong>{inner}</strong>,
-              })}
-              {' '}
-              <span className="muted">
-                · {p.matched_by === 'hardware_uuid'
-                  ? t('assets.sameHardwareUuid')
-                  : p.matched_by === 'serial_number'
-                    ? t('assets.sameSerialNumber', { serialNumber: p.serial_number ?? '' })
-                    : t('assets.sameName')}
-              </span>
-            </span>
-            {p.hardware_uuid && p.asset_hardware_uuid && p.hardware_uuid !== p.asset_hardware_uuid && (
-              <p className="warning" role="note">
-                {t('assets.hardwareUuidsDiffer', {
+        {proposals.map((p) => {
+          // Two hardware UUIDs that both exist and differ are two machines: the core refuses to
+          // accept such a proposal, which can only be discarded.
+          const twoMachines = p.hardware_uuid && p.asset_hardware_uuid
+            && p.hardware_uuid !== p.asset_hardware_uuid
+            ? { sent: p.hardware_uuid, current: p.asset_hardware_uuid }
+            : null
+          return (
+            <li key={p.id} className="proposal">
+              <span>
+                {rich('assets.linkProposal', {
                   addon: p.addon,
-                  sent: p.hardware_uuid,
+                  name: p.name,
+                  reference: p.reference,
                   asset: p.asset_name,
-                  current: p.asset_hardware_uuid,
+                  strong: (inner) => <strong>{inner}</strong>,
                 })}
-              </p>
-            )}
-            {!readOnly && (
-              <div className="proposal-actions">
-                <button type="button" disabled={busy}
-                  aria-label={t('assets.acceptLinkNamed', { name: p.name })}
-                  onClick={() => onAccept(p)}>
-                  {t('assets.acceptLink')}
-                </button>
-                <button type="button" className="quiet" disabled={busy}
-                  aria-label={t('assets.discardLinkNamed', { name: p.name })}
-                  onClick={() => onDiscard(p)}>
-                  {t('assets.discardLink')}
-                </button>
-              </div>
-            )}
-          </li>
-        ))}
+                {' '}
+                <span className="muted">
+                  · {sameAs[p.matched_by](t, p)}
+                </span>
+              </span>
+              {twoMachines && (
+                <p className="warning" role="note">
+                  {t('assets.hardwareUuidsDiffer', {
+                    addon: p.addon,
+                    sent: twoMachines.sent,
+                    asset: p.asset_name,
+                    current: twoMachines.current,
+                  })}
+                </p>
+              )}
+              {!readOnly && (
+                <div className="proposal-actions">
+                  {!twoMachines && (
+                    <button type="button" disabled={busy}
+                      aria-label={t('assets.acceptLinkNamed', { name: p.name })}
+                      onClick={() => onAccept(p)}>
+                      {t('assets.acceptLink')}
+                    </button>
+                  )}
+                  <button type="button" className="quiet" disabled={busy}
+                    aria-label={t('assets.discardLinkNamed', { name: p.name })}
+                    onClick={() => onDiscard(p)}>
+                    {t('assets.discardLink')}
+                  </button>
+                </div>
+              )}
+            </li>
+          )
+        })}
       </ul>
     </section>
   )
