@@ -410,7 +410,7 @@ function Entry({ entry }: { entry: TimelineEntry }) {
           {t('entry.remoteSessionBody', {
             view: t(`remoteAccess.${entry.view}`), asset: entry.asset_name, addon: addonName(entry.addon),
           })}{' '}
-          <span className="muted">{remoteSessionEnd({ t, formatTime }, entry)}</span>
+          <span className="muted">{remoteSessionEnd({ t, formatTime }, entry, entry.link_ends_at)}</span>
         </p>
       </li>
     )

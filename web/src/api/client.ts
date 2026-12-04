@@ -188,7 +188,7 @@ export async function changeOwnPassword(currentPassword: string, newPassword: st
 }
 
 /** What the ticket list is narrowed to; a field left out or empty does not narrow it. */
-export interface TicketQuery {
+export type TicketQuery = {
   /** Comma-separated states. */
   state?: string
   /** `me`, `none` or an agent's id. */
@@ -206,7 +206,7 @@ export function listTickets(query: TicketQuery = {}, ownRefresh: OwnRefresh = fa
 }
 
 /** `path` with the parts of `query` that are set as its query string, if any. */
-function withQuery(path: string, query: TicketQuery | RemoteSessionQuery): string {
+function withQuery(path: string, query: Readonly<Record<string, string | undefined>>): string {
   const params = new URLSearchParams()
   for (const [name, value] of Object.entries(query)) if (value) params.set(name, value)
   const search = params.toString()
@@ -791,7 +791,7 @@ export async function setAddonUrl(name: string, url: string): Promise<void> {
 }
 
 /** What the record of remote sessions is narrowed to; a field left out or empty does not narrow it. */
-export interface RemoteSessionQuery {
+export type RemoteSessionQuery = {
   agent?: string
   customer?: string
   asset?: string

@@ -176,5 +176,5 @@ function Outcome({ session: s }: { session: RemoteSession }) {
   const i18n = useI18n()
   if (s.refused) return <>{i18n.t(`refusal.${s.refused}`)}</>
   if (!s.link_ends_at) return <>{i18n.t('remoteSessions.opening')}</>
-  return <>{remoteSessionEnd(i18n, { ...s, link_ends_at: s.link_ends_at })}</>
+  return <>{remoteSessionEnd(i18n, s, s.link_ends_at)}</>
 }
