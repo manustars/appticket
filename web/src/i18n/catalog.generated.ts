@@ -558,7 +558,7 @@ export interface Messages {
   "admin.kinds": { plural: false; placeholders: never; tags: never }
   "admin.addons": { plural: false; placeholders: never; tags: never }
   "admin.mail": { plural: false; placeholders: never; tags: never }
-  "admin.remote": { plural: false; placeholders: never; tags: never }
+  "admin.remote-sessions": { plural: false; placeholders: never; tags: never }
   "admin.notAllowed": { plural: false; placeholders: never; tags: never }
   "admin.needsAllCustomers": { plural: false; placeholders: never; tags: never }
   "admin.refresh": { plural: false; placeholders: never; tags: never }

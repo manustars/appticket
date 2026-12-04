@@ -34,7 +34,7 @@ const adminTabPermission = {
   kinds: 'catalog.manage',
   addons: 'addons.manage',
   mail: 'mail.view',
-  remote: null,
+  'remote-sessions': null,
 } as const satisfies Record<AdminTab, Permission | null>
 
 /**
