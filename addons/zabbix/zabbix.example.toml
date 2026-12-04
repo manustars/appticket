@@ -30,6 +30,11 @@ interval_minutes = 5
 # The asset kind of a host no mapping below matches: one of the help desk's list, which a new help
 # desk starts with: Desktop, Laptop, Network device, Printer, Server.
 default_kind = "Server"
+# The keys of the items whose latest value is a host's hardware UUID, tried in order, each written
+# as in Zabbix; [] reads none. The default is the WMI query below, which Zabbix's agent on Windows
+# answers once a template has the item (README, "Hardware UUID"). In single quotes, a TOML literal
+# string, the backslash and the double quotes stay as they are.
+hardware_uuid_items = ['wmi.get[root\cimv2,"select UUID from Win32_ComputerSystemProduct"]']
 
 # The first mapping that matches a host decides its kind: by a template it is linked to (its
 # visible name), or by a tag, with or without a value; names and values compared ignoring case.

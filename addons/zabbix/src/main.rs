@@ -56,7 +56,8 @@ async fn main() -> anyhow::Result<()> {
         zabbix,
         config.system.clone(),
         config.kinds.clone(),
-    );
+    )
+    .with_hardware_uuid_items(config.hardware_uuid_items.clone());
     tracing::info!(
         system = %config.system,
         interval_seconds = config.interval.as_secs(),

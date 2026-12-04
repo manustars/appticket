@@ -17,7 +17,7 @@ use uuid::Uuid;
 use crate::conflicts;
 use crate::coverage::{Covered, Placement};
 use crate::kinds::Kinds;
-use crate::zabbix::{Host, Zabbix};
+use crate::zabbix::{Host, WMI_HARDWARE_UUID_ITEM, Zabbix};
 
 /// The add-on's own reference for the asset of a host of a customer: a reference names one asset
 /// of one customer for good, so a host that moves to another customer becomes another asset.
@@ -40,6 +40,8 @@ pub struct Syncer {
     /// The system's name as external references name it.
     system: String,
     kinds: Kinds,
+    /// The keys of the items whose latest value is a host's hardware UUID, in order.
+    hardware_uuid_items: Vec<String>,
 }
 
 /// What a round did.
@@ -65,13 +67,22 @@ pub struct Round {
 }
 
 impl Syncer {
+    /// The add-on's work, reading the hardware UUID from the item of
+    /// [`WMI_HARDWARE_UUID_ITEM`], as the configuration does by default.
     pub fn new(core: Client, zabbix: Zabbix, system: impl Into<String>, kinds: Kinds) -> Self {
         Syncer {
             core,
             zabbix,
             system: system.into(),
             kinds,
+            hardware_uuid_items: vec![WMI_HARDWARE_UUID_ITEM.to_owned()],
         }
+    }
+
+    /// Reads the hardware UUID from the items with these keys, tried in order; none reads none.
+    pub fn with_hardware_uuid_items(mut self, keys: Vec<String>) -> Self {
+        self.hardware_uuid_items = keys;
+        self
     }
 
     /// One round: the name list, the assets of the hosts customers cover, and the conflicts.
@@ -124,6 +135,14 @@ impl Syncer {
             }
         }
 
+        // Read before anything is supplied: an asset supplied without its hardware UUID loses
+        // the one it had.
+        let host_ids: Vec<String> = wanted.iter().map(|(_, host)| host.id.clone()).collect();
+        let mut hardware_uuids = self
+            .zabbix
+            .hardware_uuids(&host_ids, &self.hardware_uuid_items)
+            .await
+            .context("reading the hosts' hardware UUIDs")?;
         let assets: Vec<SuppliedAsset> = wanted
             .iter()
             .map(|(customer, host)| SuppliedAsset {
@@ -133,7 +152,9 @@ impl Syncer {
                     kind: self.kinds.kind_of(&host.traits).to_owned(),
                     name: host.name.clone(),
                     serial_number: host.serial_number.clone(),
-                    hardware_uuid: None,
+                    // As Zabbix has it: the core keeps it canonical, and stores a placeholder or
+                    // a value that is no UUID as none.
+                    hardware_uuid: hardware_uuids.remove(&host.id),
                     site: None,
                 },
             })

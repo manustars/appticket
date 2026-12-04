@@ -30,6 +30,25 @@ fn readme_role() -> Value {
     })
 }
 
+/// The role the acceptance test gives the add-on's user is the one the README's section "Its
+/// user in Zabbix" describes: every method it allows is listed there.
+#[test]
+fn the_readme_lists_every_method_of_the_role_the_test_gives() {
+    let readme = include_str!("../README.md");
+    let section = readme
+        .split("## Its user in Zabbix")
+        .nth(1)
+        .and_then(|s| s.split("\n## ").next())
+        .expect("the README has the section");
+    for method in readme_role()["api"].as_array().unwrap() {
+        let method = method.as_str().unwrap();
+        assert!(
+            section.contains(&format!("`{method}`")),
+            "the README does not list {method}"
+        );
+    }
+}
+
 /// The add-on's binary, run in a directory of its own with the configuration file it is given
 /// and nothing of the test's environment but its secrets; stopped with it.
 struct Addon {
@@ -125,6 +144,19 @@ async fn a_problem_raised_in_zabbix_opens_one_ticket_its_recovery_adds_a_note_an
         .await;
     let srv = zabbix.name("SRV-01");
     let host = zabbix.host("srv-01", &[&group], json!({"name": srv})).await;
+    // The item of the hardware UUID under the default key, with its value before the add-on's
+    // first round, which reads it.
+    let uuid_item = zabbix
+        .item(
+            &host,
+            "Hardware UUID",
+            json!({"key_": hd_zabbix::zabbix::WMI_HARDWARE_UUID_ITEM, "type": 2,
+                   "value_type": 4}),
+        )
+        .await;
+    zabbix
+        .push_latest(&uuid_item, "{E7C41B09-8D26-4F3A-9B5E-0A2C6D8F1374}")
+        .await;
     let key = "queue";
     let item = zabbix
         .item(&host, key, json!({"key_": key, "type": 2, "value_type": 3}))
@@ -188,7 +220,8 @@ media_type = "{media_type_name}"
         media_type_name = zabbix.name("Help desk"),
     );
     let mut addon = Addon::start(&config, &secret, &core, &api_token);
-    // Its first round makes the host an asset of Brightfield.
+    // Its first round makes the host an asset of Brightfield, with the hardware UUID it read
+    // under the README's role.
     wait_for(
         &mut addon,
         Duration::from_secs(60),
@@ -199,6 +232,13 @@ media_type = "{media_type_name}"
         },
     )
     .await;
+    assert_eq!(
+        core.hardware_uuids(brightfield).await,
+        [(
+            srv.clone(),
+            Some("e7c41b09-8d26-4f3a-9b5e-0a2c6d8f1374".to_owned())
+        )]
+    );
 
     // A problem raised: Zabbix sends it, and the add-on opens one ticket.
     let event = zabbix.raise(&item, &trigger, "500").await;

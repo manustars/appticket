@@ -234,6 +234,73 @@ impl Zabbix {
             .await?;
         Ok(hosts.into_iter().map(Host::from).collect())
     }
+
+    /// The hardware UUID of each of the hosts with these ids that has one, by host id: the
+    /// latest value of the first of the items with these keys, in their order, that has one,
+    /// trimmed. Read in one call for all the hosts, and in none for no host or no key.
+    pub async fn hardware_uuids(
+        &self,
+        host_ids: &[String],
+        keys: &[String],
+    ) -> anyhow::Result<HashMap<String, String>> {
+        // Without hostids, item.get answers the items of every host.
+        if host_ids.is_empty() || keys.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let items: Vec<RawItemValue> = self
+            .call(
+                "item.get",
+                json!({
+                    "output": ["hostid", "key_", "lastvalue", "lastclock"],
+                    "hostids": host_ids,
+                    // An exact match of each key, as the help desk wrote it.
+                    "filter": {"key_": keys},
+                }),
+            )
+            .await?;
+        Ok(first_values(items, keys))
+    }
+}
+
+/// The default key of the item whose value is a host's hardware UUID: the SMBIOS UUID that
+/// Windows reports through WMI, which Zabbix's agent on Windows reads.
+pub const WMI_HARDWARE_UUID_ITEM: &str =
+    r#"wmi.get[root\cimv2,"select UUID from Win32_ComputerSystemProduct"]"#;
+
+/// An item with its latest value, as `item.get` answers it.
+#[derive(Deserialize)]
+struct RawItemValue {
+    hostid: String,
+    key_: String,
+    /// Empty when the item has no value within the frontend's *Max history display period* (24
+    /// hours by default): never had one, or none since.
+    #[serde(default)]
+    lastvalue: String,
+    /// `0` when it has none.
+    #[serde(default)]
+    lastclock: String,
+}
+
+/// The value of each host's item whose key comes first in `keys` among those with a value, by
+/// host id, trimmed; a host none of whose items has a value is left out.
+fn first_values(items: Vec<RawItemValue>, keys: &[String]) -> HashMap<String, String> {
+    let mut found: HashMap<String, (usize, String)> = HashMap::new();
+    for item in items {
+        let value = item.lastvalue.trim();
+        if value.is_empty() || matches!(item.lastclock.as_str(), "" | "0") {
+            continue;
+        }
+        let Some(rank) = keys.iter().position(|k| *k == item.key_) else {
+            continue;
+        };
+        if found.get(&item.hostid).is_none_or(|(r, _)| rank < *r) {
+            found.insert(item.hostid, (rank, value.to_owned()));
+        }
+    }
+    found
+        .into_iter()
+        .map(|(host, (_, value))| (host, value))
+        .collect()
 }
 
 impl RawHost {
@@ -821,6 +888,7 @@ impl Zabbix {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::{Arc, Mutex};
 
     /// An event as Zabbix 7.0 answers `event.get` with the fields the add-on asks for.
     #[test]
@@ -955,6 +1023,151 @@ mod tests {
                 },
             ]
         );
+    }
+
+    /// Items as Zabbix 7.0 answers `item.get` with the fields the add-on asks for, in no order
+    /// in particular: an item without a value, one never pushed to and one whose value is older
+    /// than the frontend's *Max history display period*, has an empty `lastvalue` and a
+    /// `lastclock` of `0`.
+    #[test]
+    fn a_host_s_hardware_uuid_is_the_first_value_of_the_items_keys_in_their_order() {
+        let keys = [
+            WMI_HARDWARE_UUID_ITEM.to_owned(),
+            "system.hw.uuid".to_owned(),
+        ];
+        let item = |host: &str, key: &str, value: &str, clock: &str| {
+            json!({"itemid": "1", "hostid": host, "key_": key, "lastvalue": value,
+                   "lastclock": clock})
+        };
+        let raw: Vec<RawItemValue> = serde_json::from_value(json!([
+            // A value, as read, but for surrounding white space.
+            item(
+                "10683",
+                WMI_HARDWARE_UUID_ITEM,
+                " 9B2E4F71-3C8D-4A06-B5E2-7D1F0A6C4E93 ",
+                "1796349390"
+            ),
+            // Both keys: the first, though Zabbix answers it last.
+            item(
+                "10684",
+                "system.hw.uuid",
+                "6a0d3e58-1f4c-4b97-8e2a-c35b9d7f1046",
+                "1796349390"
+            ),
+            item(
+                "10684",
+                WMI_HARDWARE_UUID_ITEM,
+                "E7C41B09-8D26-4F3A-9B5E-0A2C6D8F1374",
+                "1796349390"
+            ),
+            // The first without a value yet, or with a blank one: the next.
+            item("10685", WMI_HARDWARE_UUID_ITEM, "", "0"),
+            item(
+                "10685",
+                "system.hw.uuid",
+                "3f9a7c20-5e1b-4d84-a6c3-b20e8d4f7a15",
+                "1796349390"
+            ),
+            item("10686", WMI_HARDWARE_UUID_ITEM, "  ", "1796349390"),
+            item(
+                "10686",
+                "system.hw.uuid",
+                "c18e5b3d-7a2f-4096-b4d1-e95f0c2a6b87",
+                "1796349390"
+            ),
+            // No value at all.
+            item("10687", WMI_HARDWARE_UUID_ITEM, "", "0"),
+            item("10687", "system.hw.uuid", "", "0"),
+            // A key not asked for.
+            item(
+                "10688",
+                "system.uname",
+                "Windows WS-07 10.0.19045",
+                "1796349390"
+            ),
+        ]))
+        .unwrap();
+        assert_eq!(
+            first_values(raw, &keys),
+            HashMap::from([
+                (
+                    "10683".to_owned(),
+                    "9B2E4F71-3C8D-4A06-B5E2-7D1F0A6C4E93".to_owned()
+                ),
+                (
+                    "10684".to_owned(),
+                    "E7C41B09-8D26-4F3A-9B5E-0A2C6D8F1374".to_owned()
+                ),
+                (
+                    "10685".to_owned(),
+                    "3f9a7c20-5e1b-4d84-a6c3-b20e8d4f7a15".to_owned()
+                ),
+                (
+                    "10686".to_owned(),
+                    "c18e5b3d-7a2f-4096-b4d1-e95f0c2a6b87".to_owned()
+                ),
+            ]),
+            "a host without any of the items, or without a value, has none"
+        );
+    }
+
+    /// A Zabbix at a port of the test's own that answers every call with `result`, and the
+    /// requests it received.
+    async fn answering(result: Value) -> (String, Arc<Mutex<Vec<Value>>>) {
+        let received = Arc::new(Mutex::new(Vec::new()));
+        let kept = received.clone();
+        let app = axum::Router::new().route(
+            "/api_jsonrpc.php",
+            axum::routing::post(move |body: String| {
+                let kept = kept.clone();
+                let result = result.clone();
+                async move {
+                    let request: Value = serde_json::from_str(&body).unwrap();
+                    let id = request["id"].clone();
+                    kept.lock().unwrap().push(request);
+                    axum::Json(json!({"jsonrpc": "2.0", "result": result, "id": id}))
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        (url, received)
+    }
+
+    #[tokio::test]
+    async fn the_hardware_uuids_of_all_the_hosts_take_one_call_and_no_key_none() {
+        let (url, received) = answering(json!([
+            {"itemid": "50740", "hostid": "10683", "key_": "system.hw.uuid",
+             "lastvalue": "9b2e4f71-3c8d-4a06-b5e2-7d1f0a6c4e93", "lastclock": "1796349390"},
+            {"itemid": "50741", "hostid": "10684", "key_": "system.hw.uuid",
+             "lastvalue": "e7c41b09-8d26-4f3a-9b5e-0a2c6d8f1374", "lastclock": "1796349390"}
+        ]))
+        .await;
+        let zabbix = Zabbix::new(&url, "a-token", Duration::from_secs(10)).unwrap();
+        let hosts = ["10683".to_owned(), "10684".to_owned()];
+        let keys = ["system.hw.uuid".to_owned()];
+
+        // No key, or no host: nothing to read, and no call.
+        assert_eq!(
+            zabbix.hardware_uuids(&hosts, &[]).await.unwrap(),
+            HashMap::new()
+        );
+        assert_eq!(
+            zabbix.hardware_uuids(&[], &keys).await.unwrap(),
+            HashMap::new()
+        );
+        assert!(received.lock().unwrap().is_empty());
+
+        let read = zabbix.hardware_uuids(&hosts, &keys).await.unwrap();
+        assert_eq!(read.len(), 2, "{read:?}");
+        let received = received.lock().unwrap();
+        let [call] = &received[..] else {
+            panic!("one call for every host, not {received:?}");
+        };
+        assert_eq!(call["method"], "item.get");
+        assert_eq!(call["params"]["hostids"], json!(hosts));
+        assert_eq!(call["params"]["filter"], json!({"key_": keys}));
     }
 
     /// Hosts as Zabbix 7.0 answers `host.get` with the fields the add-on asks for: an inventory
