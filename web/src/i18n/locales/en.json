@@ -505,6 +505,7 @@
   "assets.sameHardwareUuid": "same hardware UUID",
   "assets.sameSerialNumber": "same serial number, {serialNumber}",
   "assets.sameName": "same name",
+  "assets.hardwareUuidsDiffer": "The hardware UUIDs now differ, so these are two machines: {addon} sends {sent}, {asset} has {current}.",
   "assets.acceptLink": "Accept",
   "assets.acceptLinkNamed": "Accept the link proposal for {name}",
   "assets.confirmAcceptLink": "Link {addon} to {asset}? From then on {addon} finds {asset} by its reference {reference}, and changes nothing of it.",

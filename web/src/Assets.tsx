@@ -149,7 +149,8 @@ interface Props {
  * The open link proposals on the customer's assets: an add-on would create an asset with the same
  * hardware UUID, serial number or name as one the customer has, and the core asked the agents
  * instead. Every agent sees them; those who manage the catalog accept them, linking the add-on to
- * that asset, or discard them, and the add-on then creates its own asset.
+ * that asset, or discard them, and the add-on then creates its own asset. A proposal whose hardware
+ * UUIDs differ by now, as either changed since it was recorded, says so: those are two machines.
  */
 function LinkProposals({ proposals, readOnly, busy, onAccept, onDiscard }: {
   proposals: AssetLinkProposal[]
@@ -185,6 +186,16 @@ function LinkProposals({ proposals, readOnly, busy, onAccept, onDiscard }: {
                     : t('assets.sameName')}
               </span>
             </span>
+            {p.hardware_uuid && p.asset_hardware_uuid && p.hardware_uuid !== p.asset_hardware_uuid && (
+              <p className="warning" role="note">
+                {t('assets.hardwareUuidsDiffer', {
+                  addon: p.addon,
+                  sent: p.hardware_uuid,
+                  asset: p.asset_name,
+                  current: p.asset_hardware_uuid,
+                })}
+              </p>
+            )}
             {!readOnly && (
               <div className="proposal-actions">
                 <button type="button" disabled={busy}

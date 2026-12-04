@@ -40,14 +40,14 @@ pub enum Supplied {
     /// It created the asset, or updated the one the add-on supplied before with that reference, or
     /// reached unchanged the one the add-on is linked to by it.
     Asset {
-        /// The asset as stored, boxed as it is far larger than a proposal.
+        /// The asset as stored, boxed as the proposal is: both are large.
         asset: Box<Asset>,
         /// Whether supplying it created it.
         created: bool,
     },
     /// The customer already has an asset with the same hardware UUID, serial number or name, which
     /// the add-on's asset is proposed to be instead of a second one: nothing was created.
-    LinkProposed(AssetLinkProposal),
+    LinkProposed(Box<AssetLinkProposal>),
 }
 
 /// Creates the asset of `customer` that `addon` knows by `reference`, or, when the add-on already
@@ -118,7 +118,7 @@ pub async fn supply(
             .await?
             {
                 tx.commit().await?;
-                return Ok(Supplied::LinkProposed(proposal));
+                return Ok(Supplied::LinkProposed(Box::new(proposal)));
             }
             let id = Uuid::new_v4();
             sqlx::query(

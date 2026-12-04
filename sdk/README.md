@@ -337,10 +337,13 @@ that the add-on's asset is that existing one, and answers 202 with it:
 { "id": "…", "addon": "watchtower", "reference": "host-1042", "customer_id": "…",
   "name": "PC-FRONTDESK", "serial_number": null,
   "hardware_uuid": "7d3a9c1e-5b2f-4e8a-9c61-0f2b8d4e6a13", "matched_by": "hardware_uuid",
-  "asset_id": "…", "asset_name": "WIN-3K2F8QJ1", "created_at": "2026-11-27T09:00:00Z" }
+  "asset_id": "…", "asset_name": "WIN-3K2F8QJ1",
+  "asset_hardware_uuid": "7d3a9c1e-5b2f-4e8a-9c61-0f2b8d4e6a13",
+  "created_at": "2026-11-27T09:00:00Z" }
 ```
 
-- `asset_id` and `asset_name` name the asset that matched, and `matched_by` says by what:
+- `asset_id` and `asset_name` name the asset that matched, `asset_hardware_uuid` is its hardware
+  UUID as it is now, and `matched_by` says by what:
   `hardware_uuid`, `serial_number` or `name`. The hardware UUID decides over the serial number,
   which decides over the name, when they match different assets; among several, the oldest asset
   is proposed. `hardware_uuid` is the one the add-on sent, as the core keeps it (see
@@ -358,8 +361,10 @@ that the add-on's asset is that existing one, and answers 202 with it:
   the same proposal, still 202, now with the `name`, `serial_number` and `hardware_uuid` just
   sent, so that agents compare what the add-on sends now. It stays open, proposing the same asset
   for the same reason, even when that asset was renamed or retired meanwhile, or what the add-on
-  sends now would match another asset or none: an agent decides. The reference stays with its
-  customer meanwhile: sending it for another customer is refused (409).
+  sends now would match another asset or none: an agent decides. When `hardware_uuid` and
+  `asset_hardware_uuid` both exist and differ by then, agents are told that the two are two
+  machines. The reference stays with its customer meanwhile: sending it for another customer is
+  refused (409).
 - Agents who manage the catalog see the proposal on the customer's assets and accept or discard
   it. Once discarded, the add-on's next attempt with that reference creates its own asset (201),
   and later ones update it as usual. Once accepted, the add-on is linked to the asset that matched,

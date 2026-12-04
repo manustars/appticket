@@ -2555,6 +2555,13 @@ export interface components {
             addon: string;
             /**
              * Format: uuid
+             * @description That asset's hardware UUID as it is now, if any: when both it and `hardware_uuid` exist and
+             *     differ, as they may once either changed after the proposal was recorded, the two assets are
+             *     two machines.
+             */
+            asset_hardware_uuid?: string | null;
+            /**
+             * Format: uuid
              * @description The asset it matched, of the same customer.
              */
             asset_id: string;

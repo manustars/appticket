@@ -61,6 +61,10 @@ pub struct AssetLinkProposal {
     pub asset_id: Uuid,
     /// That asset's name as it is now.
     pub asset_name: String,
+    /// That asset's hardware UUID as it is now, if any: when both it and `hardware_uuid` exist and
+    /// differ, as they may once either changed after the proposal was recorded, the two assets are
+    /// two machines.
+    pub asset_hardware_uuid: Option<Uuid>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
 }
@@ -71,7 +75,8 @@ macro_rules! select_proposals {
     ($rest:literal) => {
         concat!(
             "SELECT p.id, p.addon, p.reference, p.customer_id, p.name, p.serial_number,
-                    p.hardware_uuid, p.matched_by, p.asset_id, a.name AS asset_name, p.created_at
+                    p.hardware_uuid, p.matched_by, p.asset_id, a.name AS asset_name,
+                    a.hardware_uuid AS asset_hardware_uuid, p.created_at
              FROM asset_link_proposals p
              JOIN assets a ON a.id = p.asset_id
              ",
@@ -398,7 +403,7 @@ mod tests {
     /// The proposal supplying gave instead of an asset, failing the test on anything else.
     fn proposal(supplied: Supplied) -> AssetLinkProposal {
         match supplied {
-            Supplied::LinkProposed(proposal) => proposal,
+            Supplied::LinkProposed(proposal) => *proposal,
             other => panic!("no link proposal: {other:?}"),
         }
     }
