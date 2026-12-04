@@ -12,7 +12,6 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::error::{Error, Result, rule};
-use crate::live_details::ToAsk;
 
 /// Event kinds the core records.
 pub const EVENT_KINDS: &[&str] = &[MESSAGE_RECEIVED, TICKET_OPENED, TICKET_STATE_CHANGED];
@@ -314,8 +313,24 @@ pub fn signature(secret: &str, timestamp: u64, body: &[u8]) -> String {
     format!("sha256={}", hex::encode(mac.finalize().into_bytes()))
 }
 
+/// An add-on to ask about an asset, for its live details or a link to it, with the reference it
+/// knows the asset by.
+/// Not `Debug`: it holds the add-on's event secret.
+#[derive(Clone, sqlx::FromRow)]
+pub struct ToAsk {
+    pub asset_id: Uuid,
+    pub addon: String,
+    pub url: String,
+    pub event_secret: String,
+    /// A switched-off add-on is not asked: its details are unavailable.
+    pub enabled: bool,
+    pub reference: String,
+}
+
 /// Sends the add-on `one` a request about the asset it knows by its reference: `method` to
-/// `<url>/assets/<reference>`, then `path_after_asset` if any, with `body` as JSON if any. It is
+/// `<url>/assets/<reference>`, then `path_after_asset` if any, with `body` as JSON if any. The path
+/// after the asset is one segment the core fixes, such as `remote-access`, with nothing to
+/// percent-encode, so that it is sent as it is signed. It is
 /// signed as event deliveries are, with the add-on's event secret, over what is sent in place of
 /// the body alone: the method, a space, the path from `/assets/` with the reference as it is, not
 /// percent-encoded, and with a body a line feed and the body, such as `GET /assets/<reference>`
@@ -324,7 +339,7 @@ pub(crate) async fn send(
     client: &reqwest::Client,
     one: &ToAsk,
     method: reqwest::Method,
-    path_after_asset: Option<&str>,
+    path_after_asset: Option<&'static str>,
     body: Option<Vec<u8>>,
 ) -> anyhow::Result<reqwest::Response> {
     use anyhow::Context;
