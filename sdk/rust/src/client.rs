@@ -486,4 +486,26 @@ impl Client {
             .await?;
         Self::read_nothing(response).await
     }
+
+    /// Says that the remote session the add-on knows as `id`, the identifier it answered with the
+    /// link ([`crate::remote_access::RemoteLink::id`]), has ended, such as when its system reports
+    /// that the agent closed it: the help desk's record ends it now. Saying so again, or after the
+    /// link's end, changes nothing. The core answers 404 for an identifier the add-on gave no
+    /// session, as that of a link the core refused. Optional: a session the add-on never says
+    /// ended has ended at the link's end. Scope `remote_sessions:write`, which an add-on registered
+    /// without it never gets: its sessions end at their links' end.
+    pub async fn end_remote_session(&self, id: &str) -> Result<(), Error> {
+        #[derive(Serialize)]
+        struct Ended<'a> {
+            id: &'a str,
+        }
+        let response = self
+            .http
+            .post(self.url("/remote-sessions/end"))
+            .bearer_auth(&self.token)
+            .json(&Ended { id })
+            .send()
+            .await?;
+        Self::read_nothing(response).await
+    }
 }

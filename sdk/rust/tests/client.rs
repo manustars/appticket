@@ -196,6 +196,25 @@ async fn fake_core() -> (String, Posted) {
                     Ok(StatusCode::NO_CONTENT)
                 }
             }),
+        )
+        .route(
+            "/api/addon/remote-sessions/end",
+            post({
+                let posted = posted.clone();
+                move |headers: HeaderMap, Json(body): Json<Value>| async move {
+                    if !authorized(&headers) {
+                        return Err(problem(StatusCode::UNAUTHORIZED, "Not signed in."));
+                    }
+                    if body != json!({"id": "share-a1b2c3"}) {
+                        return Err(problem(
+                            StatusCode::NOT_FOUND,
+                            "Remote session not found.",
+                        ));
+                    }
+                    posted.lock().unwrap().push(json!({"ended": body}));
+                    Ok(StatusCode::NO_CONTENT)
+                }
+            }),
         );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
@@ -453,4 +472,25 @@ async fn an_addon_resolves_a_ticket_nobody_worked_on() {
     );
 
     assert_eq!(posted.lock().unwrap()[..], [json!({"resolved": 31})]);
+}
+
+/// The add-on says that a remote session ended by the identifier it gave the session with the
+/// link; the core answers 404 for one it gave no session, such as that of a link the core refused.
+#[tokio::test]
+async fn an_addon_says_that_a_remote_session_ended() {
+    let (url, posted) = fake_core().await;
+    let client = Client::new(&url, TOKEN).unwrap();
+
+    client.end_remote_session("share-a1b2c3").await.unwrap();
+    let unknown = client.end_remote_session("share-zzz").await.unwrap_err();
+    assert_eq!(unknown.status(), Some(404));
+    assert_eq!(
+        unknown.to_string(),
+        "the core answered 404: Remote session not found."
+    );
+
+    assert_eq!(
+        posted.lock().unwrap()[..],
+        [json!({"ended": {"id": "share-a1b2c3"}})]
+    );
 }
