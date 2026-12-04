@@ -411,6 +411,9 @@ function depths(list: NameList): Map<string, number> {
   return depth
 }
 
+/** The value of the choice "Other…" among the systems: none of them, whose names the core trims. */
+const OTHER_SYSTEM = ' other'
+
 function ExternalReferences({ customer: c, readOnly, onChanged, onSignedOut }: PartProps) {
   const { t, formatTime } = useI18n()
   const action = useAction(onSignedOut)
@@ -441,11 +444,23 @@ function ExternalReferences({ customer: c, readOnly, onChanged, onSignedOut }: P
       return true
     })
   }, [lists.data, systems.data])
+  // "Other…" was chosen, to type a system with no add-on, such as one only imports use.
+  const [other, setOther] = useState(false)
+  // With no system to offer there is nothing to pick: the system is typed.
+  const noneOffered = lists.data !== null && systems.data !== null && offered.length === 0
+  // A system chosen that is no longer offered, its last reference removed, stays typed, so that
+  // the dropdown never shows a system other than the one added.
+  const typing = noneOffered || other || (system !== '' && !offered.includes(system))
 
   // A name typed for one system is no name picked from another's list, nor the other way round.
   function chooseSystem(typed: string) {
     if (listOf(typed) !== list) setName('')
     setSystem(typed)
+  }
+
+  function pickSystem(value: string) {
+    setOther(value === OTHER_SYSTEM)
+    chooseSystem(value === OTHER_SYSTEM ? '' : value)
   }
 
   function add(event: FormEvent) {
@@ -467,7 +482,12 @@ function ExternalReferences({ customer: c, readOnly, onChanged, onSignedOut }: P
   return (
     <section className="panel" aria-labelledby={`${id}-title`}>
       <h2 id={`${id}-title`}>{t('externalReferences.title')}</h2>
-      <p className="hint">{t('externalReferences.hint')}</p>
+      <p className="hint">
+        {/* The systems named are those installed, through the add-ons that list their names. */}
+        {lists.data?.length
+          ? t('externalReferences.hintNamingSystems', { systems: lists.data.map((l) => l.system).join(', ') })
+          : t('externalReferences.hint')}
+      </p>
       {c.external_references.length === 0 ? (
         <p className="empty">{t('externalReferences.empty')}</p>
       ) : (
@@ -499,13 +519,18 @@ function ExternalReferences({ customer: c, readOnly, onChanged, onSignedOut }: P
       )}
       {!readOnly && (
         <form className="inline-form" onSubmit={add}>
-          <label>
+          {!noneOffered && <label>
             {t('externalReferences.system')}
-            <input required value={system} list={`${id}-systems`} onChange={(e) => chooseSystem(e.target.value)} />
-          </label>
-          <datalist id={`${id}-systems`}>
-            {offered.map((s) => <option key={s} value={s} />)}
-          </datalist>
+            <select required value={typing ? OTHER_SYSTEM : system} onChange={(e) => pickSystem(e.target.value)}>
+              <option value="">{t('externalReferences.chooseSystem')}</option>
+              {offered.map((s) => <option key={s} value={s}>{s}</option>)}
+              <option value={OTHER_SYSTEM}>{t('externalReferences.otherSystem')}</option>
+            </select>
+          </label>}
+          {typing && <label>
+            {noneOffered ? t('externalReferences.system') : t('externalReferences.otherSystemName')}
+            <input required value={system} onChange={(e) => chooseSystem(e.target.value)} />
+          </label>}
           {canPickName && <label>
             {t('externalReferences.name')}
             {list ? (
