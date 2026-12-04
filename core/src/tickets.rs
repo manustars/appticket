@@ -983,9 +983,10 @@ pub struct NoteEntry {
     pub created_at: OffsetDateTime,
 }
 
-/// The ticket as an agent with access to all customers sees it, and as add-ons do.
+/// The ticket as an agent with access to all customers sees it, without its remote sessions: as
+/// add-ons read it, which are never given those.
 pub async fn detail(db: &PgPool, number: i64) -> Result<TicketDetail> {
-    detail_within(db, number, &CustomerAccess::All, OffsetDateTime::now_utc()).await
+    detail_of(db, number, &CustomerAccess::All, None).await
 }
 
 /// The ticket as an agent with `access` sees it, the ticket's customer being within it: its
@@ -996,6 +997,17 @@ pub async fn detail_within(
     number: i64,
     access: &CustomerAccess,
     now: OffsetDateTime,
+) -> Result<TicketDetail> {
+    detail_of(db, number, access, Some(now)).await
+}
+
+/// The ticket as an agent with `access` sees it, with its remote sessions as they are at
+/// `sessions_at`, or without them when there is none.
+async fn detail_of(
+    db: &PgPool,
+    number: i64,
+    access: &CustomerAccess,
+    sessions_at: Option<OffsetDateTime>,
 ) -> Result<TicketDetail> {
     #[derive(sqlx::FromRow)]
     struct Row {
@@ -1078,7 +1090,10 @@ pub async fn detail_within(
     .await?;
     // An announcement's messages are listed as the announcement, with its recipients.
     let announcements = crate::announcements::of_ticket(db, row.id, access).await?;
-    let remote_sessions = crate::remote_access::of_ticket(db, row.id, access, now).await?;
+    let remote_sessions = match sessions_at {
+        Some(now) => crate::remote_access::of_ticket(db, row.id, access, now).await?,
+        None => Vec::new(),
+    };
     let mut timeline: Vec<(OffsetDateTime, TimelineEntry)> = messages
         .into_iter()
         .map(|m| (m.created_at, TimelineEntry::Message(m)))
