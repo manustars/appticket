@@ -983,8 +983,8 @@ pub struct NoteEntry {
     pub created_at: OffsetDateTime,
 }
 
-/// The ticket as an agent with access to all customers sees it, without its remote sessions: as
-/// add-ons read it, which are never given those.
+/// The ticket as an agent with access to all customers sees it, without its remote sessions,
+/// which add-ons, reading it so, are never given.
 pub async fn detail(db: &PgPool, number: i64) -> Result<TicketDetail> {
     detail_of(db, number, &CustomerAccess::All, None).await
 }

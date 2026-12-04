@@ -2,7 +2,10 @@
 import type { RemoteSession } from './api/client'
 import type { I18n } from './i18n/translate'
 
-/** How long a remote session lasted: until it ended, by the add-on's call or at its link's end, or until its link's end. */
+/**
+ * When a remote session ended, by the add-on's call or at its link's end, or that it is open until
+ * its link's end.
+ */
 export function remoteSessionEnd(
   { t, formatTime }: Pick<I18n, 't' | 'formatTime'>,
   session: Pick<RemoteSession, 'ended_at' | 'ended_by'> & { link_ends_at: string },
