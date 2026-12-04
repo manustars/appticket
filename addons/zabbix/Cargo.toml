@@ -1,6 +1,6 @@
 [package]
 name = "hd-zabbix"
-version = "0.8.0"
+version = "0.9.0"
 description = "The Zabbix add-on: the hosts of the host groups customers have become assets of the help desk's catalog, with their live details from Zabbix, and the alerts its rules open become tickets."
 edition.workspace = true
 license.workspace = true
