@@ -14,9 +14,10 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::customer_access::CustomerAccess;
-use crate::error::{Error, Result, rule};
+use crate::error::{Error, Result};
 use crate::live_details::ToAsk;
 use crate::roles::{Grant, Permission};
+use crate::clock::Clock;
 
 /// How long the core waits for an add-on's link: making one asks the add-on's own system.
 pub const LINK_TIMEOUT: Duration = Duration::from_secs(10);
@@ -24,6 +25,13 @@ pub const LINK_TIMEOUT: Duration = Duration::from_secs(10);
 pub const MAX_ANSWER_BYTES: usize = 16 * 1024;
 /// The longest identifier an add-on gives a remote session, in characters.
 pub const MAX_SESSION_ID: usize = 255;
+/// The latest a link may end after the add-on gives it: the longest a remote session lasts, 480
+/// minutes (ADR 0014), and five more for the clocks of the core and the add-on to differ.
+pub const LONGEST_LINK: time::Duration = time::Duration::minutes(485);
+/// How long after an attempt is recorded its outcome is still waited for: the add-on is asked
+/// right after, for at most [`LINK_TIMEOUT`], and the rest is time for recording the outcome.
+const UNANSWERED_AFTER: time::Duration =
+    time::Duration::seconds(LINK_TIMEOUT.as_secs() as i64 + 50);
 
 /// What of a device remote access opens.
 #[derive(
@@ -63,8 +71,11 @@ pub enum Refusal {
     AddonSwitchedOff,
     /// The add-on did not give the asset's live details in time, or gave something else.
     AddonUnavailable,
-    /// The add-on offers no remote access to the asset, or not that view.
+    /// The add-on offers no remote access to the asset, or not that view, or is not one that
+    /// reaches the asset.
     NotOffered,
+    /// The ticket it was to be opened from does not link the asset.
+    NotOnTicket,
     /// The add-on says the device cannot be reached now.
     DeviceOffline,
     /// The add-on says its account in its system lacks the rights to open it.
@@ -136,24 +147,32 @@ pub struct Filter {
 
 /// The columns of a remote session as it reads now: a session the add-on did not say ended has
 /// ended at the link's end once that is past, and an attempt whose outcome was never recorded
-/// reads as unanswered once it is no longer waited for.
+/// reads as unanswered once it is no longer waited for. `$now` is the parameter that holds the
+/// time now, and `$waited` the one before which an outcome is no longer waited for.
 macro_rules! remote_session_columns {
-    () => {
-        "r.id, r.agent_id, ag.name AS agent_name, r.asset_id, a.name AS asset_name, r.customer_id,
-         c.name AS customer_name, r.view, r.addon, t.number AS ticket_number, r.started_at,
-         CASE WHEN r.refused IS NOT NULL THEN r.refused
-              WHEN r.addon_session_id IS NULL AND r.started_at < now() - interval '1 minute'
-              THEN 'unanswered' END AS refused,
-         r.addon_session_id, r.link_ends_at,
-         coalesce(r.ended_at, CASE WHEN r.link_ends_at <= now() THEN r.link_ends_at END)
-             AS ended_at,
-         CASE WHEN r.ended_at IS NOT NULL THEN 'addon'
-              WHEN r.link_ends_at <= now() THEN 'link_end' END AS ended_by
-         FROM remote_sessions r
-         JOIN agents ag ON ag.id = r.agent_id
-         JOIN assets a ON a.id = r.asset_id
-         JOIN customers c ON c.id = r.customer_id
-         LEFT JOIN tickets t ON t.id = r.ticket_id"
+    ($now:literal, $waited:literal) => {
+        concat!(
+            "r.id, r.agent_id, ag.name AS agent_name, r.asset_id, a.name AS asset_name,
+             r.customer_id, c.name AS customer_name, r.view, r.addon, t.number AS ticket_number,
+             r.started_at,
+             CASE WHEN r.refused IS NOT NULL THEN r.refused
+                  WHEN r.addon_session_id IS NULL AND r.started_at < ",
+            $waited,
+            " THEN 'unanswered' END AS refused,
+             r.addon_session_id, r.link_ends_at,
+             coalesce(r.ended_at, CASE WHEN r.link_ends_at <= ",
+            $now,
+            " THEN r.link_ends_at END) AS ended_at,
+             CASE WHEN r.ended_at IS NOT NULL THEN 'addon'
+                  WHEN r.link_ends_at <= ",
+            $now,
+            " THEN 'link_end' END AS ended_by
+             FROM remote_sessions r
+             JOIN agents ag ON ag.id = r.agent_id
+             JOIN assets a ON a.id = r.asset_id
+             JOIN customers c ON c.id = r.customer_id
+             LEFT JOIN tickets t ON t.id = r.ticket_id"
+        )
     };
 }
 
@@ -177,30 +196,33 @@ pub struct RemoteSessionEntry {
 }
 
 /// The remote sessions opened from the ticket, those of the customers within `access`: refused
-/// attempts are in Administration only.
+/// attempts are in Administration only. They read as they are at `now`.
 pub async fn of_ticket(
     db: &PgPool,
     ticket: Uuid,
     access: &CustomerAccess,
+    now: OffsetDateTime,
 ) -> Result<Vec<RemoteSessionEntry>> {
     Ok(sqlx::query_as(concat!(
         "SELECT ",
-        remote_session_columns!(),
+        remote_session_columns!("$3", "$4"),
         " WHERE r.ticket_id = $1 AND r.addon_session_id IS NOT NULL
             AND ($2::uuid[] IS NULL OR r.customer_id = ANY($2))
           ORDER BY r.started_at"
     ))
     .bind(ticket)
     .bind(access.narrowing())
+    .bind(now)
+    .bind(now - UNANSWERED_AFTER)
     .fetch_all(db)
     .await?)
 }
 
-/// The record, the most recent first, at most [`MAX_LISTED`].
-pub async fn list(db: &PgPool, filter: &Filter) -> Result<Vec<RemoteSession>> {
+/// The record, the most recent first, at most [`MAX_LISTED`], as it is at `now`.
+pub async fn list(db: &PgPool, filter: &Filter, now: OffsetDateTime) -> Result<Vec<RemoteSession>> {
     Ok(sqlx::query_as(concat!(
         "SELECT ",
-        remote_session_columns!(),
+        remote_session_columns!("$7", "$8"),
         " WHERE ($1::uuid IS NULL OR r.agent_id = $1)
             AND ($2::uuid IS NULL OR r.customer_id = $2)
             AND ($3::uuid IS NULL OR r.asset_id = $3)
@@ -215,6 +237,8 @@ pub async fn list(db: &PgPool, filter: &Filter) -> Result<Vec<RemoteSession>> {
     .bind(filter.from)
     .bind(filter.to)
     .bind(MAX_LISTED)
+    .bind(now)
+    .bind(now - UNANSWERED_AFTER)
     .fetch_all(db)
     .await?)
 }
@@ -232,6 +256,8 @@ pub struct Opening<'a> {
     pub view: View,
     /// The ticket it is opened from, which links the asset.
     pub ticket: Option<i64>,
+    /// The time the attempt is recorded and the link's end is checked by.
+    pub clock: &'a Clock,
 }
 
 /// A link to a view of an asset, for the agent's browser only. Not `Debug`, so that it does not
@@ -241,8 +267,7 @@ pub struct Link {
     pub ends_at: OffsetDateTime,
 }
 
-/// What the core knows of the asset an opening is for, and of the ticket it names when that ticket
-/// links the asset.
+/// What the core knows of the asset an opening is for, and of the ticket it names.
 #[derive(sqlx::FromRow)]
 struct Target {
     name: String,
@@ -251,14 +276,18 @@ struct Target {
     offboarded: bool,
     /// Whether the add-on named is the asset's source or linked to it.
     reached: bool,
+    /// The ticket named, when it exists.
     ticket_id: Option<Uuid>,
     ticket_customer: Option<Uuid>,
+    /// Whether the ticket named links the asset.
+    on_ticket: bool,
 }
 
 /// Opens remote access as `opening` asks: checks the agent's permission and customer access, that
 /// the asset is active, that its add-on is switched on and offers the view on a device it can
 /// reach now, records the remote session and asks the add-on for the link. Every refusal of an
-/// asset that exists is recorded with its reason, and so is one by the add-on.
+/// asset that exists is recorded with its reason, and so is one by the add-on; a ticket that does
+/// not exist is not found, unrecorded.
 pub async fn open(db: &PgPool, client: &reqwest::Client, opening: &Opening<'_>) -> Result<Link> {
     let target: Option<Target> = sqlx::query_as(
         "SELECT a.name, a.customer_id, a.retired_at IS NOT NULL AS retired,
@@ -266,12 +295,12 @@ pub async fn open(db: &PgPool, client: &reqwest::Client, opening: &Opening<'_>) 
                 coalesce(a.source_addon = $2 AND a.source_ref IS NOT NULL, false)
                 OR EXISTS (SELECT 1 FROM asset_linked_addons l
                            WHERE l.asset_id = a.id AND l.addon = $2) AS reached,
-                t.id AS ticket_id, t.customer_id AS ticket_customer
+                t.id AS ticket_id, t.customer_id AS ticket_customer,
+                EXISTS (SELECT 1 FROM ticket_assets ta
+                        WHERE ta.ticket_id = t.id AND ta.asset_id = a.id) AS on_ticket
          FROM assets a
          JOIN customers c ON c.id = a.customer_id
          LEFT JOIN tickets t ON t.number = $3
-              AND EXISTS (SELECT 1 FROM ticket_assets ta
-                          WHERE ta.ticket_id = t.id AND ta.asset_id = a.id)
          WHERE a.id = $1",
     )
     .bind(opening.asset)
@@ -287,28 +316,18 @@ pub async fn open(db: &PgPool, client: &reqwest::Client, opening: &Opening<'_>) 
         return Err(refused);
     }
     let target = target.ok_or(Error::NotFound("asset"))?;
-    let within = opening.access.includes(target.customer_id)
-        && target
-            .ticket_customer
-            .is_none_or(|customer| opening.access.includes(customer));
-    if !within {
+    if !opening.access.includes(target.customer_id) {
         record(db, opening, &target, Some(Refusal::NoCustomerAccess)).await?;
         return Err(Error::NotFound("asset"));
     }
-    if let Some(number) = opening.ticket
-        && target.ticket_id.is_none()
-    {
-        require_ticket_within(db, number, opening.access).await?;
-        return rule(format!(
-            "{} is not one of the assets of ticket #{number}",
-            target.name
-        ));
-    }
-    if !target.reached {
-        return rule(format!(
-            "{} is not reached through an add-on called {}",
-            target.name, opening.addon
-        ));
+    if opening.ticket.is_some() {
+        let Some(customer) = target.ticket_customer else {
+            return Err(Error::NotFound("ticket"));
+        };
+        if !opening.access.includes(customer) {
+            record(db, opening, &target, Some(Refusal::NoCustomerAccess)).await?;
+            return Err(Error::NotFound("ticket"));
+        }
     }
     let asset = target.name.as_str();
     let addon = opening.addon;
@@ -316,6 +335,23 @@ pub async fn open(db: &PgPool, client: &reqwest::Client, opening: &Opening<'_>) 
         record(db, opening, &target, Some(refusal)).await?;
         Err(Error::Rule(why))
     };
+    if let Some(number) = opening.ticket
+        && !target.on_ticket
+    {
+        return refuse(
+            Refusal::NotOnTicket,
+            format!("{asset} is not one of the assets of ticket #{number}"),
+        )
+        .await;
+    }
+    if !target.reached {
+        // Recorded without the add-on, which does not reach the asset.
+        return refuse(
+            Refusal::NotOffered,
+            format!("{asset} is not reached through an add-on called {addon}"),
+        )
+        .await;
+    }
     if target.retired {
         return refuse(Refusal::AssetRetired, format!("{asset} is retired")).await;
     }
@@ -371,12 +407,20 @@ pub async fn open(db: &PgPool, client: &reqwest::Client, opening: &Opening<'_>) 
     };
     let refusal = match answered {
         Answered::Link(link, session_id) => {
-            if complete(db, id, &session_id, link.ends_at).await? {
+            let now = opening.clock.now();
+            if link.ends_at <= now || link.ends_at > now + LONGEST_LINK {
+                tracing::warn!(addon, asset = %opening.asset, ends_at = %link.ends_at,
+                    "remote access not opened: the link ends in the past or more than {} minutes \
+                     from now", LONGEST_LINK.whole_minutes());
+                Refusal::AddonError
+            } else if complete(db, id, &session_id, link.ends_at).await? {
                 return Ok(link);
+            } else {
+                tracing::warn!(addon, asset = %opening.asset,
+                    "remote access not opened: the add-on gave an identifier it gave another \
+                     session");
+                Refusal::AddonError
             }
-            tracing::warn!(addon, asset = %opening.asset,
-                "remote access not opened: the add-on gave an identifier it gave another session");
-            Refusal::AddonError
         }
         Answered::Refused(refusal) => refusal,
     };
@@ -400,16 +444,6 @@ fn not_offered(addon: &str, view: View, asset: &str) -> String {
     format!("{addon} offers no {} on {asset}", view.as_str())
 }
 
-/// Not found unless the ticket exists within `access`.
-async fn require_ticket_within(db: &PgPool, number: i64, access: &CustomerAccess) -> Result<()> {
-    let customer: Uuid = sqlx::query_scalar("SELECT customer_id FROM tickets WHERE number = $1")
-        .bind(number)
-        .fetch_optional(db)
-        .await?
-        .ok_or(Error::NotFound("ticket"))?;
-    access.require_customer(customer, "ticket")
-}
-
 /// Records an attempt, refused with `refused` or about to be asked for a link.
 async fn record(
     db: &PgPool,
@@ -420,8 +454,8 @@ async fn record(
     let id = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO remote_sessions
-             (id, agent_id, asset_id, customer_id, view, addon, ticket_id, refused)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+             (id, agent_id, asset_id, customer_id, view, addon, ticket_id, refused, started_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
     )
     .bind(id)
     .bind(opening.agent)
@@ -431,6 +465,7 @@ async fn record(
     .bind(target.reached.then_some(opening.addon))
     .bind(target.ticket_id)
     .bind(refused)
+    .bind(opening.clock.now())
     .execute(db)
     .await?;
     Ok(id)
@@ -472,18 +507,19 @@ async fn refuse_recorded(db: &PgPool, id: Uuid, refusal: Refusal) -> Result<()> 
 /// Ends the remote session `addon` knows as `session_id`, as the add-on says it ended: the record
 /// ends it now, unless it ended already, by an earlier call or at the link's end, which stays.
 /// Not found when the add-on gave no session that identifier.
-pub async fn end(db: &PgPool, addon: &str, session_id: &str) -> Result<()> {
+pub async fn end(db: &PgPool, addon: &str, session_id: &str, now: OffsetDateTime) -> Result<()> {
     let found: bool = sqlx::query_scalar(
         "WITH found AS (
              SELECT id FROM remote_sessions WHERE addon = $1 AND addon_session_id = $2
          ), ended AS (
-             UPDATE remote_sessions r SET ended_at = now()
-             FROM found WHERE r.id = found.id AND r.ended_at IS NULL AND r.link_ends_at > now()
+             UPDATE remote_sessions r SET ended_at = $3
+             FROM found WHERE r.id = found.id AND r.ended_at IS NULL AND r.link_ends_at > $3
          )
          SELECT EXISTS (SELECT 1 FROM found)",
     )
     .bind(addon)
     .bind(session_id.trim())
+    .bind(now)
     .fetch_one(db)
     .await?;
     if found {
@@ -579,7 +615,8 @@ pub struct RemoteAccessLinkRequest {
 pub struct RemoteAccessLinkAnswer {
     /// An `http` or `https` URL of at most 2000 characters that opens the view without signing in.
     url: String,
-    /// When the link ends, and with it the session (RFC 3339).
+    /// When the link ends, and with it the session (RFC 3339): later than now, and at most 485
+    /// minutes from now.
     #[serde(with = "time::serde::rfc3339")]
     ends_at: OffsetDateTime,
     /// The add-on's identifier for the session, at most 255 characters, given to no other
@@ -613,17 +650,17 @@ fn parse_link(body: &[u8]) -> std::result::Result<Answered, String> {
             e.column()
         )
     })?;
-    let url = answer.url.trim();
-    if url.chars().count() > crate::live_details::MAX_URL {
+    // The agents' browser goes there from a window of the help desk: nothing but a web page, as
+    // it was checked.
+    let url = match url::Url::parse(answer.url.trim()) {
+        Ok(parsed) if matches!(parsed.scheme(), "http" | "https") => parsed,
+        _ => return Err("the link is not an http or https URL".into()),
+    };
+    if url.as_str().chars().count() > crate::live_details::MAX_URL {
         return Err(format!(
             "the link is longer than {} characters",
             crate::live_details::MAX_URL
         ));
-    }
-    // The agents' browser goes there from a window of the help desk: nothing but a web page.
-    match url::Url::parse(url) {
-        Ok(parsed) if matches!(parsed.scheme(), "http" | "https") => {}
-        _ => return Err("the link is not an http or https URL".into()),
     }
     let id = answer.id.trim();
     if id.is_empty() || id.chars().count() > MAX_SESSION_ID || id.chars().any(char::is_control) {
@@ -634,7 +671,7 @@ fn parse_link(body: &[u8]) -> std::result::Result<Answered, String> {
     }
     Ok(Answered::Link(
         Link {
-            url: url.to_owned(),
+            url: url.into(),
             ends_at: answer.ends_at,
         },
         id.to_owned(),

@@ -343,9 +343,9 @@ async fn seen_by(state: &AppState, caller: &Caller, number: i64) -> Result<Addon
 }
 
 /// A ticket with its messages and links, without internal notes, announcements, remote sessions
-/// and its customer's key requesters; `worked_on_by_agent` says whether an agent has worked on it all the same, and
-/// `reference` is given to the add-on that opened it with a ticket reference. Scope
-/// `tickets:read`.
+/// and its customer's key requesters; `worked_on_by_agent` says whether an agent has worked on it
+/// all the same, and `reference` is given to the add-on that opened it with a ticket reference.
+/// Scope `tickets:read`.
 #[utoipa::path(get, path = "/api/addon/tickets/{number}", tag = "add-ons",
     params(("number" = i64, Path, description = "The ticket's number")),
     responses((status = OK, body = AddonTicket), (status = NOT_FOUND, body = Problem),

@@ -30,8 +30,8 @@ CREATE TABLE remote_sessions (
     started_at        timestamptz NOT NULL DEFAULT now(),
     refused           text CHECK (refused IN (
         'no_permission', 'no_customer_access', 'asset_retired', 'customer_offboarded',
-        'addon_switched_off', 'addon_unavailable', 'not_offered', 'device_offline',
-        'addon_no_rights', 'addon_error')),
+        'addon_switched_off', 'addon_unavailable', 'not_offered', 'not_on_ticket',
+        'device_offline', 'addon_no_rights', 'addon_error')),
     -- The add-on's identifier for the session, such as the tool's share, with the link's end.
     addon_session_id  text CHECK (addon_session_id ~ '^\S(.*\S)?$'
                                   AND char_length(addon_session_id) <= 255),

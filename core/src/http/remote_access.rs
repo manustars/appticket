@@ -46,7 +46,7 @@ async fn end(
     Json(ended): Json<EndedRemoteSession>,
 ) -> Result<StatusCode, ApiError> {
     caller.require(REMOTE_SESSIONS_WRITE)?;
-    remote_access::end(&state.db, &caller.name, &ended.id).await?;
+    remote_access::end(&state.db, &caller.name, &ended.id, state.clock.now()).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -108,6 +108,7 @@ async fn open(
             addon: request.addon.trim(),
             view: request.view,
             ticket: request.ticket_number,
+            clock: &state.clock,
         },
     )
     .await?;
@@ -174,6 +175,7 @@ async fn list(
                 from: filter.from,
                 to: filter.to,
             },
+            state.clock.now(),
         )
         .await?,
     ))
