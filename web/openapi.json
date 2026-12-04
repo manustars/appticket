@@ -5376,10 +5376,18 @@
         "tags": [
           "session"
         ],
-        "summary": "Signs the agent out.",
+        "summary": "Signs the agent out of the help desk, and says where the browser goes to sign out of the\nidentity provider too.",
         "operationId": "sign_out",
         "responses": {
-          "204": {}
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignedOut"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -5526,6 +5534,49 @@
             }
           },
           "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/session/time-left": {
+      "get": {
+        "tags": [
+          "session"
+        ],
+        "summary": "How long the session has left, for the UI to warn before either limit. Asked with the header\n`hd-refresh`, as the UI's periodic refreshes ask, it is no activity; asked without, it is, and\nkeeps the agent signed in.",
+        "operationId": "time_left",
+        "parameters": [
+          {
+            "name": "hd-refresh",
+            "in": "header",
+            "description": "Any value: a request the UI makes on its own, which is no activity",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimeLeft"
+                }
+              }
+            }
+          },
+          "401": {
             "content": {
               "application/json": {
                 "schema": {
@@ -10625,6 +10676,19 @@
           }
         }
       },
+      "SignedOut": {
+        "type": "object",
+        "description": "What is left to do once the help desk's session has ended.",
+        "properties": {
+          "identity_provider_sign_out": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where to send the browser for the identity provider to end its session too, which then\nsends it back to the sign-in page: for a live session opened through a provider that\noffers it. Null otherwise, and when the provider cannot be reached."
+          }
+        }
+      },
       "Site": {
         "type": "object",
         "required": [
@@ -11179,6 +11243,26 @@
           "updated_at": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "TimeLeft": {
+        "type": "object",
+        "description": "How long the session has left before it ends, in whole seconds.",
+        "required": [
+          "inactivity_seconds",
+          "maximum_seconds"
+        ],
+        "properties": {
+          "inactivity_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Until the session ends unless the agent does something, whichever tab they do it in."
+          },
+          "maximum_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Until the session reaches its maximum from the sign-in, which nothing extends."
           }
         }
       },

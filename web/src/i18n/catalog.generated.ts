@@ -23,6 +23,8 @@ export interface Messages {
   "signIn.refused.notAnAgent": { plural: false; placeholders: never; tags: never }
   "signIn.refused.deactivated": { plural: false; placeholders: never; tags: never }
   "signIn.refused.failed": { plural: false; placeholders: never; tags: never }
+  "signIn.ended.inactivity": { plural: false; placeholders: never; tags: never }
+  "signIn.ended.maximum": { plural: false; placeholders: never; tags: never }
   "desk.tickets": { plural: false; placeholders: never; tags: never }
   "desk.inbox": { plural: false; placeholders: never; tags: never }
   "desk.customers": { plural: false; placeholders: never; tags: never }
@@ -30,6 +32,9 @@ export interface Messages {
   "desk.admin": { plural: false; placeholders: never; tags: never }
   "desk.account": { plural: false; placeholders: never; tags: never }
   "desk.signOut": { plural: false; placeholders: never; tags: never }
+  "session.inactivitySoon": { plural: false; placeholders: "left"; tags: never }
+  "session.staySignedIn": { plural: false; placeholders: never; tags: never }
+  "session.maximumSoon": { plural: false; placeholders: "time"; tags: never }
   "action.save": { plural: false; placeholders: never; tags: never }
   "action.cancel": { plural: false; placeholders: never; tags: never }
   "action.edit": { plural: false; placeholders: never; tags: never }

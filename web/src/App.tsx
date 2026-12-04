@@ -13,6 +13,7 @@ import {
   Unauthorized,
   type Agent,
   type InboxMessage,
+  type OwnRefresh,
   type TicketSummary,
 } from './api/client'
 import { CustomerPage, Customers } from './Customers'
@@ -35,6 +36,8 @@ import {
 } from './route'
 import { ServicePage, Services } from './Services'
 import { allowedAdminTabs, SessionContext, type Session } from './session'
+import { endReason, type Deadlines, type EndReason } from './sessionEnd'
+import { SessionWarnings } from './SessionWarnings'
 import { Tickets } from './Tickets'
 import { RequesterPage } from './Requester'
 import { TicketView } from './TicketView'
@@ -44,17 +47,65 @@ function App() {
   const { t } = useI18n()
   const [agent, setAgent] = useState<Agent | null | undefined>(undefined)
   const [unreachable, setUnreachable] = useState(false)
+  // When the session ends by each limit, as the core last said, and why the last one ended.
+  const deadlines = useRef<Deadlines | null>(null)
+  const [ended, setEnded] = useState<EndReason | null>(null)
 
   useEffect(() => {
-    currentAgent().then(setAgent, () => setUnreachable(true))
+    currentAgent().then((signedIn) => {
+      if (signedIn) returnToWhereSignInStarted()
+      setAgent(signedIn)
+    }, () => setUnreachable(true))
   }, [])
 
-  const signedOut = useCallback(() => setAgent(null), [])
+  // The core refused the session: it ended on its own, or was ended, as when the agent was
+  // deactivated; the deadlines say which. Several screens may find out at once: the first one tells.
+  const signedOut = useCallback(() => {
+    if (deadlines.current) setEnded(endReason(deadlines.current, Date.now()))
+    deadlines.current = null
+    setAgent(null)
+  }, [])
+  const left = useCallback(() => {
+    setEnded(null)
+    deadlines.current = null
+    setAgent(null)
+  }, [])
+  const signedIn = useCallback((again: Agent) => {
+    setEnded(null)
+    setAgent(again)
+  }, [])
+  const noteDeadlines = useCallback((fresh: Deadlines) => { deadlines.current = fresh }, [])
 
   if (unreachable) return <main className="center"><p className="error">{t('error.unreachable')}</p></main>
   if (agent === undefined) return null
-  if (agent === null) return <SignIn onSignedIn={setAgent} />
-  return <Desk agent={agent} onAgent={setAgent} onSignedOut={signedOut} />
+  if (agent === null) return <SignIn ended={ended} onSignedIn={signedIn} />
+  return <Desk agent={agent} onAgent={setAgent} onSignedOut={signedOut} onLeft={left} onDeadlines={noteDeadlines} />
+}
+
+/**
+ * Where the agent was when they went to the identity provider to sign in, kept for this tab only:
+ * the provider sends them back to the help desk's first page, and the page they were on is put back.
+ */
+const signInStartedAt = 'hd.signInStartedAt'
+
+function rememberWhereSignInStarted() {
+  try {
+    sessionStorage.setItem(signInStartedAt, window.location.hash)
+  } catch {
+    // Storage refused, as in some private windows: the agent lands on the first page.
+  }
+}
+
+function returnToWhereSignInStarted() {
+  try {
+    const hash = sessionStorage.getItem(signInStartedAt)
+    sessionStorage.removeItem(signInStartedAt)
+    if (hash && !window.location.hash) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search + hash)
+    }
+  } catch {
+    // As above.
+  }
 }
 
 /** The same agent with the same role, as far as the screen shows it. */
@@ -90,7 +141,13 @@ function dropProviderErrorFromAddress() {
 
 type SignInOptions = Awaited<ReturnType<typeof signInOptions>>
 
-function SignIn({ onSignedIn }: { onSignedIn: (agent: Agent) => void }) {
+/** Why the session ended, as the sign-in page says it. */
+const endedMessages = {
+  inactivity: 'signIn.ended.inactivity',
+  maximum: 'signIn.ended.maximum',
+} as const
+
+function SignIn({ ended, onSignedIn }: { ended: EndReason | null; onSignedIn: (agent: Agent) => void }) {
   const { t } = useI18n()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -137,10 +194,13 @@ function SignIn({ onSignedIn }: { onSignedIn: (agent: Agent) => void }) {
     <main className="center">
       <form className="sign-in" onSubmit={submit}>
         <h1>{t('app.title')}</h1>
+        {ended && !providerError && <p className="notice" role="status">{t(endedMessages[ended])}</p>}
         {providerError && <p className="error" role="alert">{t(providerErrors[providerError])}</p>}
         {provider !== null && (
           <>
-            <a className="button provider" href={identityProviderSignIn}>{t('signIn.with', { provider })}</a>
+            <a className="button provider" href={identityProviderSignIn} onClick={rememberWhereSignInStarted}>
+              {t('signIn.with', { provider })}
+            </a>
             {localSignIn && <p className="hint">{t('signIn.orPassword')}</p>}
           </>
         )}
@@ -176,18 +236,22 @@ function SignIn({ onSignedIn }: { onSignedIn: (agent: Agent) => void }) {
   )
 }
 
-function Desk({ agent, onAgent, onSignedOut }: {
+function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
   agent: Agent
   /** The core answered with the agent again: their role may have changed meanwhile. */
   onAgent: (agent: Agent) => void
+  /** The core no longer knows the session. */
   onSignedOut: () => void
+  /** The agent signed out, of the help desk only. */
+  onLeft: () => void
+  onDeadlines: (deadlines: Deadlines) => void
 }) {
   const { t, formatNumber } = useI18n()
   const route = useRoute()
   // A change to the agent's role applies from their next request, so the screen asks again with
   // every refresh, and at once after a change made here.
-  const refreshAgent = useCallback(async () => {
-    const now = await currentAgent()
+  const refreshAgent = useCallback(async (ownRefresh: OwnRefresh = false) => {
+    const now = await currentAgent(ownRefresh)
     if (now === null) onSignedOut()
     else if (!sameAgent(now, agent)) onAgent(now)
   }, [agent, onAgent, onSignedOut])
@@ -195,7 +259,7 @@ function Desk({ agent, onAgent, onSignedOut }: {
     agent,
     can: (permission) => agent.permissions.includes(permission),
     allCustomers: agent.customer_access.kind === 'all',
-    refresh: refreshAgent,
+    refresh: () => refreshAgent(),
   }), [agent, refreshAgent])
   // The filters of the list last shown, kept while a ticket or another screen is open, so that the
   // way back finds the list as it was.
@@ -212,10 +276,15 @@ function Desk({ agent, onAgent, onSignedOut }: {
   // Only the latest list may be shown: an answer for filters changed since must not overwrite it.
   const latest = useRef(0)
 
-  const refresh = useCallback(async () => {
+  // On a timer it is one of the UI's own refreshes, no activity of the agent's; after a change, or
+  // with other filters, it is.
+  const refresh = useCallback(async (ownRefresh: OwnRefresh = false) => {
     const mine = ++latest.current
-    void refreshAgent().catch(() => {})
-    const [list, waiting] = await Promise.allSettled([listTickets(ticketQuery(filters)), listInbox()])
+    void refreshAgent(ownRefresh).catch(() => {})
+    const [list, waiting] = await Promise.allSettled([
+      listTickets(ticketQuery(filters), ownRefresh),
+      listInbox(ownRefresh),
+    ])
     if ([list, waiting].some((r) => r.status === 'rejected' && r.reason instanceof Unauthorized)) {
       onSignedOut()
       return
@@ -240,8 +309,8 @@ function Desk({ agent, onAgent, onSignedOut }: {
 
   useEffect(() => {
     // Mail is read every few seconds, so the lists follow it.
-    const first = setTimeout(refresh, 0)
-    const timer = setInterval(refresh, 10_000)
+    const first = setTimeout(() => void refresh(), 0)
+    const timer = setInterval(() => void refresh(true), 10_000)
     return () => {
       clearTimeout(first)
       clearInterval(timer)
@@ -249,9 +318,13 @@ function Desk({ agent, onAgent, onSignedOut }: {
   }, [refresh])
 
   async function leave() {
-    await signOut().catch(() => {})
-    onSignedOut()
+    // The session may be gone already: the sign-in page follows all the same.
+    const atProvider = await signOut().catch(() => null)
+    // The provider ends its session too, then sends the browser back to the sign-in page.
+    if (atProvider) window.location.assign(atProvider)
+    else onLeft()
   }
+  const changed = useCallback(() => void refresh(), [refresh])
 
   const section = route.view === 'ticket' ? 'tickets'
     : route.view === 'customer' || route.view === 'requester' || route.view === 'import' ? 'customers'
@@ -288,20 +361,21 @@ function Desk({ agent, onAgent, onSignedOut }: {
           <button className="quiet" onClick={leave}>{t('desk.signOut')}</button>
         </header>
         <main>
+          <SessionWarnings onDeadlines={onDeadlines} onSignedOut={onSignedOut} />
           {inboxFailed && <p className="error" role="alert">{t('error.loadFailed')}</p>}
           {route.view === 'ticket' ? (
-            <TicketView key={route.number} number={route.number} backHref={listHref} onChanged={refresh}
+            <TicketView key={route.number} number={route.number} backHref={listHref} onChanged={changed}
               onSignedOut={onSignedOut} />
           ) : route.view === 'inbox' ? (
-            <Inbox messages={inbox} onChanged={refresh} onSignedOut={onSignedOut} />
+            <Inbox messages={inbox} onChanged={changed} onSignedOut={onSignedOut} />
           ) : route.view === 'customers' ? (
             <Customers onSignedOut={onSignedOut} />
           ) : route.view === 'import' ? (
             <Import onSignedOut={onSignedOut} />
           ) : route.view === 'customer' ? (
-            <CustomerPage key={route.id} id={route.id} onChanged={refresh} onSignedOut={onSignedOut} />
+            <CustomerPage key={route.id} id={route.id} onChanged={changed} onSignedOut={onSignedOut} />
           ) : route.view === 'requester' ? (
-            <RequesterPage key={route.id} id={route.id} onChanged={refresh} onSignedOut={onSignedOut} />
+            <RequesterPage key={route.id} id={route.id} onChanged={changed} onSignedOut={onSignedOut} />
           ) : route.view === 'services' ? (
             <Services onSignedOut={onSignedOut} />
           ) : route.view === 'service' ? (

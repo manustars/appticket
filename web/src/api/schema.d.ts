@@ -1688,7 +1688,10 @@ export interface paths {
          *     off every attempt is refused before anything is checked, the same way for every account.
          */
         post: operations["sign_in"];
-        /** Signs the agent out. */
+        /**
+         * Signs the agent out of the help desk, and says where the browser goes to sign out of the
+         *     identity provider too.
+         */
         delete: operations["sign_out"];
         options?: never;
         head?: never;
@@ -1765,6 +1768,27 @@ export interface paths {
          *     without a local password.
          */
         put: operations["change_password"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/session/time-left": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How long the session has left, for the UI to warn before either limit. Asked with the header
+         *     `hd-refresh`, as the UI's periodic refreshes ask, it is no activity; asked without, it is, and
+         *     keeps the agent signed in.
+         */
+        get: operations["time_left"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -3536,6 +3560,15 @@ export interface components {
             email: string;
             password: string;
         };
+        /** @description What is left to do once the help desk's session has ended. */
+        SignedOut: {
+            /**
+             * @description Where to send the browser for the identity provider to end its session too, which then
+             *     sends it back to the sign-in page: for a live session opened through a provider that
+             *     offers it. Null otherwise, and when the provider cannot be reached.
+             */
+            identity_provider_sign_out?: string | null;
+        };
         Site: {
             address: string;
             /** Format: uuid */
@@ -3760,6 +3793,19 @@ export interface components {
             title: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        /** @description How long the session has left before it ends, in whole seconds. */
+        TimeLeft: {
+            /**
+             * Format: int64
+             * @description Until the session ends unless the agent does something, whichever tab they do it in.
+             */
+            inactivity_seconds: number;
+            /**
+             * Format: int64
+             * @description Until the session reaches its maximum from the sign-in, which nothing extends.
+             */
+            maximum_seconds: number;
         };
         TimelineEntry: (components["schemas"]["MessageEntry"] & {
             /** @enum {string} */
@@ -8181,11 +8227,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            204: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["SignedOut"];
+                };
             };
         };
     };
@@ -8312,6 +8360,36 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    time_left: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Any value: a request the UI makes on its own, which is no activity */
+                "hd-refresh"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeLeft"];
+                };
+            };
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
