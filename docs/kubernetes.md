@@ -1331,10 +1331,9 @@ hd:
 ```
 
 Remove it from the values file, and set `core.session.maxHours` if its value is to stay the most a
-session lasts. With `--reuse-values` the values the release already has count as well, the older
-chart's defaults among them, `sessionHours: 12` included even when the values never set it; with
-`--reset-then-reuse-values`, those the release was given, such as a `--set`. Upgrade this once
-with `-f` and the whole values file, without either flag.
+session lasts. With `--reuse-values` or `--reset-then-reuse-values` the values the release already
+has count as well, and may hold `sessionHours`: upgrade this once with `-f` and the whole values
+file, without either flag.
 
 With an identity provider, signing out now also ends the provider's session, and the provider
 sends the agent back to the help desk's sign-in page: register the public URL followed by `/`,
