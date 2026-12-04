@@ -330,14 +330,11 @@ pub struct AddonTicket {
 async fn seen_by(state: &AppState, caller: &Caller, number: i64) -> Result<AddonTicket, ApiError> {
     let mut detail = tickets::detail(&state.db, number).await?;
     // Internal notes are for agents only; an add-on never sees them. Nor the customer's key
-    // requesters and where they are written to, which announcements name too: no add-on needs
-    // them.
-    detail.timeline.retain(|entry| {
-        !matches!(
-            entry,
-            tickets::TimelineEntry::Note(_) | tickets::TimelineEntry::Announcement(_)
-        )
-    });
+    // requesters and where they are written to, which announcements name too, nor who reached
+    // which device: no add-on needs them.
+    detail
+        .timeline
+        .retain(|entry| matches!(entry, tickets::TimelineEntry::Message(_)));
     detail.key_requesters = None;
     Ok(AddonTicket {
         detail,
@@ -345,8 +342,8 @@ async fn seen_by(state: &AppState, caller: &Caller, number: i64) -> Result<Addon
     })
 }
 
-/// A ticket with its messages and links, without internal notes, announcements and its customer's
-/// key requesters; `worked_on_by_agent` says whether an agent has worked on it all the same, and
+/// A ticket with its messages and links, without internal notes, announcements, remote sessions
+/// and its customer's key requesters; `worked_on_by_agent` says whether an agent has worked on it all the same, and
 /// `reference` is given to the add-on that opened it with a ticket reference. Scope
 /// `tickets:read`.
 #[utoipa::path(get, path = "/api/addon/tickets/{number}", tag = "add-ons",

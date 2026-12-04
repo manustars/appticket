@@ -762,3 +762,93 @@ fn the_api_neither_changes_nor_deletes_the_record() {
         ]
     );
 }
+
+/// A remote session opened from a ticket, of one of its assets, shows in the ticket's history
+/// with the agent, the asset, the view, its start and, once it ended, its end; refused attempts
+/// and sessions opened elsewhere do not, nor does any link. Add-ons reading the ticket see none.
+#[sqlx::test]
+async fn a_remote_session_opened_from_a_ticket_shows_in_its_history(db: PgPool) {
+    let admin = Client::new(&db).await;
+    let ends_at = in_an_hour();
+    let stub = stub(
+        |_| Answer::Json(offering(&["desktop"], true)),
+        move |reference| LinkAnswer::Opened {
+            id: format!("share-{reference}"),
+            ends_at,
+        },
+    )
+    .await;
+    let scope = [
+        crate::addons::REMOTE_SESSIONS_WRITE.to_owned(),
+        crate::addons::TICKETS_READ.to_owned(),
+    ];
+    let meshcentral = crate::addons::register(&db, "meshcentral", &stub.url, &[], &scope)
+        .await
+        .unwrap();
+    let meshcentral = Client::new_with_token(&db, &meshcentral.token, admin.agent);
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    let pc = supplied_asset(&db, brightfield, "PC-0042", "meshcentral", "pc").await;
+    let other = supplied_asset(&db, brightfield, "PC-0043", "meshcentral", "other").await;
+    let number = testing::ticket(&db, brightfield, None, "<pc@brightfield.test>").await;
+    let (status, body) = admin
+        .call("PUT", &format!("/api/tickets/{number}/assets/{pc}"), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+
+    let (status, error) = open(&admin, pc, "meshcentral", "desktop", Some(number)).await;
+    assert_eq!(status, StatusCode::CREATED, "{error}");
+    let (status, _) = open(&admin, pc, "meshcentral", "terminal", Some(number)).await;
+    assert_eq!(status, StatusCode::CONFLICT, "not offered: refused");
+    let (status, error) = open(&admin, other, "meshcentral", "desktop", None).await;
+    assert_eq!(status, StatusCode::CREATED, "{error}");
+
+    let sessions = |ticket: &Value| -> Vec<Value> {
+        ticket["timeline"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|entry| entry["kind"] == "remote_session")
+            .cloned()
+            .collect()
+    };
+    let ticket = admin.get(&format!("/api/tickets/{number}")).await;
+    let history = sessions(&ticket);
+    assert_eq!(
+        history,
+        [json!({
+            "kind": "remote_session",
+            "id": history[0]["id"],
+            "agent_name": "marco",
+            "asset_id": pc,
+            "asset_name": "PC-0042",
+            "view": "desktop",
+            "addon": "meshcentral",
+            "started_at": history[0]["started_at"],
+            "link_ends_at": ends_at.format(&Rfc3339).unwrap(),
+            "ended_at": null,
+            "ended_by": null,
+        })]
+    );
+    assert!(!ticket.to_string().contains("link-of-"));
+    assert_eq!(
+        record(&admin, &format!("?asset={pc}")).await[1]["ticket_number"],
+        json!(number)
+    );
+
+    let (status, _) = meshcentral
+        .call(
+            "POST",
+            "/api/addon/remote-sessions/end",
+            Some(json!({"id": "share-pc"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let history = sessions(&admin.get(&format!("/api/tickets/{number}")).await);
+    assert_eq!(history[0]["ended_by"], "addon");
+    assert!(history[0]["ended_at"].is_string());
+
+    let read_by_addon = meshcentral
+        .get(&format!("/api/addon/tickets/{number}"))
+        .await;
+    assert!(sessions(&read_by_addon).is_empty(), "{read_by_addon}");
+}
