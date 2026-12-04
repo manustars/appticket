@@ -257,9 +257,9 @@ export interface paths {
         /**
          * Says that a remote session the add-on opened has ended, such as when its system reports that
          *     the agent closed it: the record ends it now. Saying so again, or after the link's end, which
-         *     ended it already, changes nothing (204 again). An identifier the add-on gave no session is not
-         *     found. Optional: a session the add-on never says ended has ended at the link's end. Scope
-         *     `remote_sessions:write`.
+         *     ended it already, changes nothing (204 again). An identifier the add-on gave no session, as
+         *     that of a link the core refused, is not found. Optional: a session the add-on never says ended
+         *     has ended at the link's end. Scope `remote_sessions:write`.
          */
         post: operations["end"];
         delete?: never;
@@ -3562,7 +3562,8 @@ export interface components {
             addon?: string | null;
             /**
              * @description The add-on's identifier for the session, as its system's log names it (with MeshCentral,
-             *     the share); null unless it opened.
+             *     the share); null unless it opened, or was refused as the add-on's failure after the add-on
+             *     made a link the core did not hand over.
              */
             addon_session_id?: string | null;
             /** Format: uuid */

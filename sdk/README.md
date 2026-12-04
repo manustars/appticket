@@ -260,9 +260,11 @@ or 409 with the reason it gives no link:
 The core waits 10 seconds and follows no redirect. Anything else (another status, no answer in
 time, a link that is not `http` or `https`, an `ends_at` already past or too far ahead, an `id`
 given before, more than 16 KiB) is the add-on's failure: the record says so, the agent reads that
-the core's log says why, and the log does, and the agent's browser gets no link. The link itself
-goes to the agent's browser and nowhere else: the core neither keeps nor logs it, and an add-on
-should keep it no longer than its system needs to end the session.
+the core's log says why, and the log does, and the agent's browser gets no link. A link whose
+`ends_at` the core refuses keeps its `id` in the record, unless given before, so that what the
+add-on made in its system is matched to the attempt, which is no session. The link itself goes to
+the agent's browser and nowhere else: the core neither keeps nor logs it, and an add-on should
+keep it no longer than its system needs to end the session.
 
 ### The end
 
@@ -278,11 +280,11 @@ POST /api/addon/remote-sessions/end
 ```
 
 The core ends the session in its record then (204). Saying so again, or after the link's end,
-changes nothing (204 again); an `id` the add-on gave no session, another add-on's included, is not
-found (404). The call is optional: a session whose end the add-on never says has ended at the
-link's end, which the record says. The scopes of a registered add-on do not change (see
-[Registering](#registering)), so an add-on registered without this one tells the core nothing,
-and its sessions end at their links' end.
+changes nothing (204 again); an `id` the add-on gave no session, another add-on's or that of a
+link the core refused included, is not found (404). The call is optional: a session whose end the
+add-on never says has ended at the link's end, which the record says. The scopes of a registered
+add-on do not change (see [Registering](#registering)), so an add-on registered without this one
+tells the core nothing, and its sessions end at their links' end.
 
 ## Calls: add-on to core
 

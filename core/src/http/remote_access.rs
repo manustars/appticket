@@ -33,9 +33,9 @@ pub struct EndedRemoteSession {
 
 /// Says that a remote session the add-on opened has ended, such as when its system reports that
 /// the agent closed it: the record ends it now. Saying so again, or after the link's end, which
-/// ended it already, changes nothing (204 again). An identifier the add-on gave no session is not
-/// found. Optional: a session the add-on never says ended has ended at the link's end. Scope
-/// `remote_sessions:write`.
+/// ended it already, changes nothing (204 again). An identifier the add-on gave no session, as
+/// that of a link the core refused, is not found. Optional: a session the add-on never says ended
+/// has ended at the link's end. Scope `remote_sessions:write`.
 #[utoipa::path(post, path = "/api/addon/remote-sessions/end", tag = "add-ons",
     request_body = EndedRemoteSession,
     responses((status = NO_CONTENT), (status = NOT_FOUND, body = Problem),
