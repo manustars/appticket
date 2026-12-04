@@ -1,9 +1,11 @@
 //! A device's serial number, from the system info its agent sent (`getsysinfo`,
 //! `docs/research/meshcentral.md`, section 3), in an order that depends on its OS, with the
-//! placeholders firmware leaves there discarded, so that they produce no false link proposals.
+//! placeholders firmware leaves there discarded, so that they produce no false link proposals; and
+//! its hardware UUID, from the same system info, as read, which the core filters itself.
 //! And the wait for that system info: the first supply of a device's asset is the only one that
 //! can propose a link, so a device with an agent is left out of the rounds until its system info
-//! arrives, for up to [`WAIT_FOR_SYSTEM_INFO`] from its first connection.
+//! arrives, with its serial number and hardware UUID, for up to [`WAIT_FOR_SYSTEM_INFO`] from its
+//! first connection.
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -116,11 +118,35 @@ pub fn serial_to_supply(
     }
 }
 
-/// Whether the system info of `device` may hold its serial number: that of a Windows, Linux or
-/// macOS agent, so not a local device, which has the agent type of its OS but never system info,
-/// nor an IP-KVM port or a device of Intel AMT only, which have no agent (MeshCentral 1.3.2's
-/// `amtmanager.js` writes the latter system info from Intel AMT, with no serial the add-on
-/// reads). A device whose record does not say its group type may.
+/// The hardware UUID of a device in its `system_info`, MeshCentral's answer to `getsysinfo`: the
+/// `product_uuid` its agent reports among the identifiers on every OS, the SMBIOS system UUID, as
+/// read. The core keeps it in its own form and stores a placeholder or a value that is no UUID as
+/// none, so the add-on does not filter it.
+pub fn hardware_uuid(system_info: &Value) -> Option<String> {
+    system_info["hardware"]["identifiers"]["product_uuid"]
+        .as_str()
+        .map(str::to_owned)
+}
+
+/// The hardware UUID to supply for a device: the one of its `system_info` when MeshCentral gives
+/// it, else the one it was supplied with before (`supplied_before`), if any, for the reason
+/// [`serial_to_supply`] gives.
+pub fn hardware_uuid_to_supply(
+    system_info: Option<&Value>,
+    supplied_before: Option<&str>,
+) -> Option<String> {
+    match system_info {
+        Some(info) => hardware_uuid(info),
+        None => supplied_before.map(str::to_owned),
+    }
+}
+
+/// Whether the system info of `device` may hold its serial number, and its hardware UUID: that of
+/// a Windows, Linux or macOS agent, so not a local device, which has the agent type of its OS but
+/// never system info, nor an IP-KVM port or a device of Intel AMT only, which have no agent
+/// (MeshCentral 1.3.2's `amtmanager.js` writes the latter system info from Intel AMT, with no
+/// serial or UUID the add-on reads), nor an agent of another OS, whose identifiers MeshCentral's
+/// agent does not read. A device whose record does not say its group type may.
 pub fn may_have_serial_number(device: &Device) -> bool {
     !matches!(
         device.mtype,
@@ -132,7 +158,7 @@ pub fn may_have_serial_number(device: &Device) -> bool {
 /// the round at `now`: a device with an agent (of a group of [`group_type::AGENTS`]) whose system
 /// info has not come yet, until [`WAIT_FOR_SYSTEM_INFO`] has passed from its first connection.
 /// Devices that never have system info, local ones, of Intel AMT only or IP-KVM ports, never
-/// wait, nor does a device of an OS whose system info has no serial number, nor one whose first
+/// wait, nor does a device of an OS whose system info has no identifiers, nor one whose first
 /// connection MeshCentral does not give, or gives so far in the future that no time can count
 /// from it.
 pub fn waits_for_system_info(device: &Device, has_system_info: bool, now: SystemTime) -> bool {
@@ -403,6 +429,98 @@ mod tests {
             Some("BIOS-0004".into())
         );
         assert_eq!(serial_to_supply(Os::Linux, None, None, &ignored), None);
+    }
+
+    /// System info as MeshCentral answers `getsysinfo` for a device of `os`, its agent having
+    /// sent `identifiers`.
+    fn answered(os: &str, identifiers: Value) -> Value {
+        json!({"action": "getsysinfo", "nodeid": "node//uuid", "hash": "seeded-uuid",
+               "time": FIRST_CONNECT,
+               "hardware": {"identifiers": identifiers, os: {"cpu_name": "x86-64"}}})
+    }
+
+    #[test]
+    fn the_hardware_uuid_is_the_product_uuid_of_the_system_info_as_read_whatever_the_os() {
+        let windows = answered(
+            "windows",
+            json!({"bios_serial": "BIOS-0006",
+                   "product_uuid": "8F3A61C2-4D7E-4B19-A05C-E2D94B7F1036"}),
+        );
+        assert_eq!(
+            hardware_uuid(&windows),
+            Some("8F3A61C2-4D7E-4B19-A05C-E2D94B7F1036".into())
+        );
+        let linux = answered(
+            "linux",
+            json!({"product_uuid": "2b9e4d70-6a1c-4f85-93d2-7c40e18b5fa9"}),
+        );
+        assert_eq!(
+            hardware_uuid(&linux),
+            Some("2b9e4d70-6a1c-4f85-93d2-7c40e18b5fa9".into())
+        );
+        // Whatever its spelling: the core keeps it in its own form.
+        let mac = answered(
+            "darwin",
+            json!({"board_serial": "BOARD-0006",
+                   "product_uuid": " {D51C07A8-93E2-4F6B-8A14-60B3C9E2F7D5} "}),
+        );
+        assert_eq!(
+            hardware_uuid(&mac),
+            Some(" {D51C07A8-93E2-4F6B-8A14-60B3C9E2F7D5} ".into())
+        );
+    }
+
+    #[test]
+    fn a_placeholder_hardware_uuid_is_supplied_as_read_for_the_core_to_discard() {
+        for placeholder in [
+            "03000200-0400-0500-0006-000700080009",
+            "00000000-0000-0000-0000-000000000000",
+            "FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF",
+            "Not Settable",
+        ] {
+            let info = answered("windows", json!({"product_uuid": placeholder}));
+            assert_eq!(
+                hardware_uuid(&info),
+                Some(placeholder.into()),
+                "{placeholder:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn system_info_without_a_product_uuid_has_no_hardware_uuid() {
+        let without = answered("linux", json!({"bios_serial": "BIOS-0007"}));
+        assert_eq!(hardware_uuid(&without), None);
+        let number = answered("linux", json!({"product_uuid": 7}));
+        assert_eq!(hardware_uuid(&number), None);
+        // Only identifiers count, not the DMI files of hardware.linux.
+        let dmi = json!({"hardware": {"identifiers": {},
+            "linux": {"product_uuid": "2b9e4d70-6a1c-4f85-93d2-7c40e18b5fa9"}}});
+        assert_eq!(hardware_uuid(&dmi), None);
+        assert_eq!(hardware_uuid(&json!({"hardware": null})), None);
+        assert_eq!(hardware_uuid(&json!({})), None);
+    }
+
+    #[test]
+    fn without_system_info_a_device_keeps_the_hardware_uuid_it_was_supplied_with() {
+        let before = "2b9e4d70-6a1c-4f85-93d2-7c40e18b5fa9";
+        let info = answered(
+            "linux",
+            json!({"product_uuid": "6E0D3B95-C472-4A18-9F6E-1B85D2A40C37"}),
+        );
+        // MeshCentral gives its system info: that decides, even to none.
+        assert_eq!(
+            hardware_uuid_to_supply(Some(&info), Some(before)),
+            Some("6E0D3B95-C472-4A18-9F6E-1B85D2A40C37".into())
+        );
+        let without = answered("linux", json!({"bios_serial": "BIOS-0007"}));
+        assert_eq!(hardware_uuid_to_supply(Some(&without), Some(before)), None);
+        // It no longer does, as when the add-on's account lost Device Details: it stays.
+        assert_eq!(
+            hardware_uuid_to_supply(None, Some(before)),
+            Some(before.into())
+        );
+        assert_eq!(hardware_uuid_to_supply(None, None), None);
     }
 
     #[test]

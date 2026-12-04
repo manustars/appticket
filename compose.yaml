@@ -99,15 +99,16 @@ services:
   # password meshcentral-dev-admin, and adds the devices with an agent of dev/meshcentral/seed.jq,
   # with their system info, in a device group of the administrator's; the add-on's tests make their
   # own accounts, device groups, devices and login tokens through it, and link their accounts to
-  # that group. A volume made before the seeded devices gets them the next time meshcentral-accounts
-  # runs with the server stopped (docs/development.md says how). The settings are in
-  # dev/meshcentral/config.json: the default domain has no paging (maxDeviceView) and no URL key
-  # (loginKey); the domains paged, keyed and twofactor (https://127.0.0.1:55443/<domain>/) have one
-  # each, or force2factor, for the tests of what the add-on refuses, each with an account hd-addon
-  # that meshcentral-accounts makes with the administrator's password. Nothing is kept once the
-  # containers and their volumes are removed: `podman compose --profile meshcentral rm -sfv
-  # meshcentral meshcentral-accounts` and `podman volume rm hd-dev_meshcentral-data` (not `down -v`,
-  # which would also remove the help desk's own database volume).
+  # that group. A volume made before the seeded devices, or seeded by another version of seed.jq,
+  # gets them the next time meshcentral-accounts runs with the server stopped (docs/development.md
+  # says how). The settings are in dev/meshcentral/config.json: the default domain has no paging
+  # (maxDeviceView) and no URL key (loginKey); the domains paged, keyed and twofactor
+  # (https://127.0.0.1:55443/<domain>/) have one each, or force2factor, for the tests of what the
+  # add-on refuses, each with an account hd-addon that meshcentral-accounts makes with the
+  # administrator's password. Nothing is kept once the containers and their volumes are removed:
+  # `podman compose --profile meshcentral rm -sfv meshcentral meshcentral-accounts` and
+  # `podman volume rm hd-dev_meshcentral-data` (not `down -v`, which would also remove the help
+  # desk's own database volume).
   meshcentral-accounts:
     image: ghcr.io/ylianst/meshcentral:1.3.2-slim
     profiles: [meshcentral]
@@ -132,11 +133,14 @@ services:
         fi
         # The devices with an agent of dev/meshcentral/seed.jq, which no command adds: the
         # database exported, the devices appended, and imported again, which replaces it whole.
-        if [ ! -f "$$data/devices-seeded" ]; then
+        # The marker holds the checksum of the seed.jq that seeded the volume, so that a volume
+        # seeded by another version of it is seeded again, its devices replaced.
+        seed=$$(sha256sum /opt/meshcentral/seed.jq | cut -d ' ' -f 1)
+        if [ "$$(cat "$$data/devices-seeded" 2> /dev/null)" != "$$seed" ]; then
           $$mc --dbexport /tmp/db.json
           jq -f /opt/meshcentral/seed.jq /tmp/db.json > /tmp/seeded.json
           $$mc --dbimport /tmp/seeded.json
-          touch "$$data/devices-seeded"
+          echo "$$seed" > "$$data/devices-seeded"
         fi
     volumes: &meshcentral-volumes
       - meshcentral-data:/opt/meshcentral/meshcentral-data

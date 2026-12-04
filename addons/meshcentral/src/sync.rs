@@ -1,12 +1,12 @@
 //! One round of the add-on's work: MeshCentral's device groups go to the core as the name list of
 //! its system, and the devices of the groups customers cover become their assets through the
-//! SDK's catalog round, each of the kind the rules give and with the serial number of its system
-//! info; what left them is retired. A device with an agent whose system info has not come yet is
-//! left out of the round, and its asset as it is, for up to 30 minutes from its first connection
-//! (`crate::serials`). The devices of groups that share a name, ignoring case, are reported as
-//! conflicts and left as they are. A group a customer has that the add-on's account no longer
-//! sees is reported as a conflict too, and none of that customer's assets is retired until no
-//! external reference has it (ADR 0011).
+//! SDK's catalog round, each of the kind the rules give and with the serial number and hardware
+//! UUID of its system info; what left them is retired. A device with an agent whose system info
+//! has not come yet is left out of the round, and its asset as it is, for up to 30 minutes from
+//! its first connection (`crate::serials`). The devices of groups that share a name, ignoring
+//! case, are reported as conflicts and left as they are. A group a customer has that the add-on's
+//! account no longer sees is reported as a conflict too, and none of that customer's assets is
+//! retired until no external reference has it (ADR 0011).
 //! Nothing is sent unless MeshCentral answered every read, so that a failure retires nothing and
 //! never empties the lists.
 
@@ -103,6 +103,13 @@ struct Covered {
     device: Device,
     group: String,
     system_info: Option<Value>,
+}
+
+/// What the add-on supplied before for a device's asset, as the core keeps it.
+#[derive(Debug)]
+struct Before {
+    serial_number: Option<String>,
+    hardware_uuid: Option<String>,
 }
 
 /// What a round reads of the devices.
@@ -242,13 +249,12 @@ impl Syncer {
             .iter()
             .map(|covered| reference(&covered.device.id, covered.customer))
             .collect();
-        let before = self.serials_before(&me.name, &supplied).await?;
+        let before = self.supplied_before(&me.name, &supplied).await?;
         let assets: Vec<SuppliedAsset> = supplied
             .into_iter()
             .map(|covered| {
                 let reference = reference(&covered.device.id, covered.customer);
-                let before = before.get(&reference).map(String::as_str);
-                self.asset(covered, before)
+                self.asset(covered, before.get(&reference))
             })
             .collect();
         round.devices = assets.len();
@@ -288,15 +294,16 @@ impl Syncer {
         })
     }
 
-    /// The serial numbers the add-on `addon` supplied before, by reference, of the devices of
-    /// `supplied` whose system info MeshCentral does not give though it may hold one, which they
-    /// keep ([`serials::serial_to_supply`]): read from the assets of their customers alone, and
-    /// only when there are such devices, as when the add-on's account lost Device Details.
-    async fn serials_before(
+    /// The serial numbers and hardware UUIDs the add-on `addon` supplied before, by reference, of
+    /// the devices of `supplied` whose system info MeshCentral does not give though it may hold
+    /// them, which they keep ([`serials::serial_to_supply`], [`serials::hardware_uuid_to_supply`]):
+    /// read from the assets of their customers alone, and only when there are such devices, as
+    /// when the add-on's account lost Device Details.
+    async fn supplied_before(
         &self,
         addon: &str,
         supplied: &[&Covered],
-    ) -> anyhow::Result<HashMap<String, String>> {
+    ) -> anyhow::Result<HashMap<String, Before>> {
         let customers: HashSet<Uuid> = supplied
             .iter()
             .filter(|c| c.system_info.is_none() && serials::may_have_serial_number(&c.device))
@@ -306,30 +313,42 @@ impl Syncer {
         for customer in customers {
             let assets = self.core.customer_assets(customer).await.with_context(|| {
                 format!(
-                    "reading the serial numbers the add-on supplied before of customer {customer}"
+                    "reading the serial numbers and hardware UUIDs the add-on supplied before of \
+                     customer {customer}"
                 )
             })?;
             before.extend(
                 assets
                     .into_iter()
                     .filter(|a| a.source_addon.as_deref() == Some(addon))
-                    .filter_map(|a| Some((a.reference?, a.serial_number?))),
+                    .filter_map(|a| {
+                        let before = Before {
+                            serial_number: a.serial_number,
+                            hardware_uuid: a.hardware_uuid,
+                        };
+                        Some((a.reference?, before))
+                    }),
             );
         }
         Ok(before)
     }
 
     /// The asset of a device a customer covers: its name as MeshCentral shows it, the kind the
-    /// rules give, and the serial number of its system info for its OS, if any, else the one it
-    /// was supplied with `before`, if any; no site.
-    fn asset(&self, covered: &Covered, before: Option<&str>) -> SuppliedAsset {
+    /// rules give, and the serial number of its system info for its OS and its hardware UUID, if
+    /// any, else those it was supplied with `before`, if any; no site.
+    fn asset(&self, covered: &Covered, before: Option<&Before>) -> SuppliedAsset {
         let device = &covered.device;
         let traits = DeviceTraits::of(device, &covered.group);
+        let system_info = covered.system_info.as_ref();
         let serial_number = serials::serial_to_supply(
             traits.os,
-            covered.system_info.as_ref(),
-            before,
+            system_info,
+            before.and_then(|b| b.serial_number.as_deref()),
             &self.ignored_serials,
+        );
+        let hardware_uuid = serials::hardware_uuid_to_supply(
+            system_info,
+            before.and_then(|b| b.hardware_uuid.as_deref()),
         );
         SuppliedAsset {
             reference: reference(&device.id, covered.customer),
@@ -338,7 +357,7 @@ impl Syncer {
                 kind: self.kinds.kind_of(&traits).to_owned(),
                 name: device.name.clone(),
                 serial_number,
-                hardware_uuid: None,
+                hardware_uuid,
                 site: None,
             },
         }
@@ -364,7 +383,8 @@ pub async fn read(session: &mut Session) -> anyhow::Result<Read> {
             groups = ?without,
             "the add-on's account lacks the right Device Details on these device groups, so \
              MeshCentral gives none of their devices' system info: their assets keep the serial \
-             number they have, and new ones get none. Give the account Device Details on them"
+             number and hardware UUID they have, and new ones get none. Give the account Device \
+             Details on them"
         );
     }
     Ok(Read {
