@@ -2,22 +2,118 @@
 
 use std::sync::LazyLock;
 
-use anyhow::anyhow;
+use anyhow::{anyhow, bail};
 use argon2::{
     Argon2,
     password_hash::{PasswordHasher, PasswordVerifier, phc::PasswordHash},
 };
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
+use crate::clock::Clock;
 use crate::customer_access::CustomerAccess;
 use crate::roles::Grant;
 
 /// Name of the cookie that carries an agent's session token.
 pub const SESSION_COOKIE: &str = "hd_session";
-/// How long a session opened with a local password lasts.
-pub const SESSION_DAYS: i32 = 14;
+
+/// How long a session lasts, the same however it was opened (docs/domain-rules.md, "Signing in";
+/// ADR 0013): it ends after a time without the agent's activity, and at the latest a time after
+/// the sign-in. Both are measured by the clock, and read from the settings at every request.
+#[derive(Clone)]
+pub struct SessionLimits {
+    idle: Duration,
+    maximum: Duration,
+    clock: Clock,
+}
+
+impl SessionLimits {
+    /// Sessions that end after `idle_minutes` without activity (HD_SESSION_IDLE_MINUTES, 5 to
+    /// 480) and `max_hours` after the sign-in (HD_SESSION_MAX_HOURS, 1 to 24), the first not
+    /// more than the second.
+    pub fn new(idle_minutes: u32, max_hours: u32) -> anyhow::Result<SessionLimits> {
+        if !(5..=480).contains(&idle_minutes) {
+            bail!("HD_SESSION_IDLE_MINUTES must be between 5 and 480");
+        }
+        if !(1..=24).contains(&max_hours) {
+            bail!("HD_SESSION_MAX_HOURS must be between 1 and 24");
+        }
+        if idle_minutes > max_hours * 60 {
+            bail!(
+                "HD_SESSION_IDLE_MINUTES is {idle_minutes}, more than HD_SESSION_MAX_HOURS \
+                 ({max_hours} hours) allows a session to last: set it to {} at most",
+                max_hours * 60
+            );
+        }
+        Ok(SessionLimits {
+            idle: Duration::minutes(idle_minutes.into()),
+            maximum: Duration::hours(max_hours.into()),
+            clock: Clock::system(),
+        })
+    }
+
+    /// The time now, by the clock the limits are measured by.
+    pub fn now(&self) -> OffsetDateTime {
+        self.clock.now()
+    }
+
+    /// The times a session must have opened after and been active after to be live `now`.
+    fn live_since(&self, now: OffsetDateTime) -> (OffsetDateTime, OffsetDateTime) {
+        (now - self.maximum, now - self.idle)
+    }
+}
+
+#[cfg(test)]
+impl SessionLimits {
+    /// The same limits, measured by `clock`.
+    pub fn with_clock(self, clock: Clock) -> SessionLimits {
+        SessionLimits { clock, ..self }
+    }
+
+    /// The limits by default, 60 minutes without activity and 10 hours at most, measured by a
+    /// test clock.
+    pub fn for_tests() -> SessionLimits {
+        SessionLimits::new(60, 10)
+            .expect("the limits by default")
+            .with_clock(Clock::test())
+    }
+
+    pub fn clock(&self) -> &Clock {
+        &self.clock
+    }
+}
+
+/// Whether a request is the agent's activity, or a refresh the UI makes on its own: the latter
+/// needs a live session, but does not keep it open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Activity {
+    Agent,
+    OwnRefresh,
+}
+
+/// The ID token of a sign-in through the identity provider, kept with its session to end the
+/// provider's session too when the agent signs out (ADR 0013). It says who the agent is to the
+/// provider, so it is never shown nor logged.
+#[derive(Clone, PartialEq, Eq)]
+pub struct IdToken(String);
+
+impl IdToken {
+    pub fn new(token: String) -> IdToken {
+        IdToken(token)
+    }
+
+    pub fn secret(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for IdToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("IdToken(***)")
+    }
+}
 
 /// How a session was opened (docs/domain-rules.md, "Signing in").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,26 +131,61 @@ impl OpenedWith {
     }
 }
 
-/// Opens a session for the agent, lasting `lifetime`. Returns its token.
+/// Opens a session for the agent at `now`, keeping the ID token of a sign-in through the identity
+/// provider. Returns its token.
 pub async fn open_session(
     db: impl sqlx::PgExecutor<'_>,
     agent: Uuid,
     opened_with: OpenedWith,
-    lifetime: time::Duration,
+    id_token: Option<&IdToken>,
+    now: OffsetDateTime,
 ) -> anyhow::Result<String> {
     let token = crate::agents::generate_password();
     sqlx::query(
-        "INSERT INTO agent_sessions (token_hash, agent_id, opened_with, expires_at)
-         VALUES ($1, $2, $3, now() + make_interval(secs => $4))",
+        "INSERT INTO agent_sessions
+             (token_hash, agent_id, opened_with, id_token, created_at, last_active_at)
+         VALUES ($1, $2, $3, $4, $5, $5)",
     )
     .bind(token_hash(&token))
     .bind(agent)
     .bind(opened_with.as_str())
-    .bind(lifetime.as_seconds_f64())
+    .bind(id_token.map(IdToken::secret))
+    .bind(now)
     .execute(db)
     .await
     .map_err(crate::local_sign_in::refused_when_off)?;
     Ok(token)
+}
+
+/// Deletes the sessions that have ended, with the ID tokens they kept, without waiting for a row
+/// another request holds; rows it leaves go with a later call. A failure is only logged.
+pub async fn forget_ended_sessions(db: &PgPool, limits: &SessionLimits) {
+    let (opened_since, active_since) = limits.live_since(limits.now());
+    let deleted = sqlx::query(
+        "DELETE FROM agent_sessions WHERE token_hash IN (
+             SELECT token_hash FROM agent_sessions
+             WHERE created_at <= $1 OR last_active_at <= $2
+             LIMIT 1000 FOR UPDATE SKIP LOCKED)",
+    )
+    .bind(opened_since)
+    .bind(active_since)
+    .execute(db)
+    .await;
+    if let Err(error) = deleted {
+        tracing::warn!(%error, "deleting ended sessions");
+    }
+}
+
+/// Deletes the sessions that have ended, again and again, `every` so often.
+pub async fn forget_ended_sessions_every(
+    db: PgPool,
+    limits: SessionLimits,
+    every: std::time::Duration,
+) {
+    loop {
+        forget_ended_sessions(&db, &limits).await;
+        tokio::time::sleep(every).await;
+    }
 }
 
 pub fn hash_password(password: &str) -> anyhow::Result<String> {
@@ -78,9 +209,14 @@ pub(crate) fn token_hash(token: &str) -> Vec<u8> {
     Sha256::digest(token.as_bytes()).to_vec()
 }
 
-/// Checks the credentials and opens a session. Returns the session token. An agent without a
-/// local password is answered as a wrong password is.
-pub async fn sign_in(db: &PgPool, email: &str, password: &str) -> anyhow::Result<Option<String>> {
+/// Checks the credentials and opens a session at `now`. Returns the session token. An agent
+/// without a local password is answered as a wrong password is.
+pub async fn sign_in(
+    db: &PgPool,
+    email: &str,
+    password: &str,
+    now: OffsetDateTime,
+) -> anyhow::Result<Option<String>> {
     let agent: Option<(Uuid, Option<String>)> = sqlx::query_as(
         "SELECT id, password_hash FROM agents WHERE email = $1 AND deactivated_at IS NULL",
     )
@@ -96,30 +232,61 @@ pub async fn sign_in(db: &PgPool, email: &str, password: &str) -> anyhow::Result
     if !verify_password(password, &hash) {
         return Ok(None);
     }
-    let lifetime = time::Duration::days(SESSION_DAYS.into());
-    let token = open_session(db, agent_id, OpenedWith::Password, lifetime).await?;
+    let token = open_session(db, agent_id, OpenedWith::Password, None, now).await?;
     Ok(Some(token))
 }
 
-pub async fn sign_out(db: &PgPool, token: &str) -> anyhow::Result<()> {
-    sqlx::query("DELETE FROM agent_sessions WHERE token_hash = $1")
-        .bind(token_hash(token))
-        .execute(db)
-        .await?;
-    Ok(())
+/// Ends the session. Returns the ID token it kept when it was still live, for signing out of the
+/// identity provider too: a session that had ended on its own ends only the help desk's.
+pub async fn sign_out(
+    db: &PgPool,
+    token: &str,
+    limits: &SessionLimits,
+) -> anyhow::Result<Option<IdToken>> {
+    let (opened_since, active_since) = limits.live_since(limits.now());
+    let ended: Option<Option<String>> = sqlx::query_scalar(
+        "DELETE FROM agent_sessions WHERE token_hash = $1
+         RETURNING CASE WHEN created_at > $2 AND last_active_at > $3 THEN id_token END",
+    )
+    .bind(token_hash(token))
+    .bind(opened_since)
+    .bind(active_since)
+    .fetch_optional(db)
+    .await?;
+    Ok(ended.flatten().map(IdToken))
 }
 
 /// The agent a session token belongs to, with what their role allows and their customer access
-/// now, if the session is still valid and the agent not deactivated.
-pub async fn agent_for(db: &PgPool, token: &str) -> anyhow::Result<Option<SignedIn>> {
+/// now, if the session is live and the agent not deactivated. A request of the agent's
+/// (`Activity::Agent`) starts the time without activity again.
+pub async fn agent_for(
+    db: &PgPool,
+    token: &str,
+    limits: &SessionLimits,
+    activity: Activity,
+) -> anyhow::Result<Option<SignedIn>> {
+    let now = limits.now();
+    let (opened_since, active_since) = limits.live_since(now);
+    // The update and the read see the session as it was: the read gives the time of the last
+    // activity before this one.
     let row: Option<SessionRow> = sqlx::query_as(
-        "SELECT a.id, a.email, a.name, a.password_hash IS NOT NULL, r.name, r.is_administrator,
+        "WITH active AS (
+             UPDATE agent_sessions SET last_active_at = greatest(last_active_at, $2)
+             WHERE token_hash = $1 AND $5 AND created_at > $3 AND last_active_at > $4
+         )
+         SELECT a.id, a.email, a.name, a.password_hash IS NOT NULL, r.name, r.is_administrator,
                 r.permissions, a.all_customers,
-                array(SELECT ac.customer_id FROM agent_customers ac WHERE ac.agent_id = a.id)
+                array(SELECT ac.customer_id FROM agent_customers ac WHERE ac.agent_id = a.id),
+                s.created_at, s.last_active_at
          FROM agent_sessions s JOIN agents a ON a.id = s.agent_id JOIN roles r ON r.id = a.role_id
-         WHERE s.token_hash = $1 AND s.expires_at > now() AND a.deactivated_at IS NULL",
+         WHERE s.token_hash = $1 AND s.created_at > $3 AND s.last_active_at > $4
+             AND a.deactivated_at IS NULL",
     )
     .bind(token_hash(token))
+    .bind(now)
+    .bind(opened_since)
+    .bind(active_since)
+    .bind(activity == Activity::Agent)
     .fetch_optional(db)
     .await?;
     Ok(row.map(
@@ -133,15 +300,27 @@ pub async fn agent_for(db: &PgPool, token: &str) -> anyhow::Result<Option<Signed
             permissions,
             all_customers,
             customers,
-        )| SignedIn {
-            id,
-            email,
-            name,
-            has_local_password,
-            role_name,
-            grant: Grant::from_stored(administrator, &permissions),
-            customer_access: CustomerAccess::from_stored(all_customers, customers),
-            token: token.to_owned(),
+            opened_at,
+            last_active_at,
+        )| {
+            let last_active_at = match activity {
+                Activity::Agent => last_active_at.max(now),
+                Activity::OwnRefresh => last_active_at,
+            };
+            SignedIn {
+                id,
+                email,
+                name,
+                has_local_password,
+                role_name,
+                grant: Grant::from_stored(administrator, &permissions),
+                customer_access: CustomerAccess::from_stored(all_customers, customers),
+                token: token.to_owned(),
+                time_left: TimeLeft {
+                    inactivity: last_active_at + limits.idle - now,
+                    maximum: opened_at + limits.maximum - now,
+                },
+            }
         },
     ))
 }
@@ -156,7 +335,18 @@ type SessionRow = (
     Vec<String>,
     bool,
     Vec<Uuid>,
+    OffsetDateTime,
+    OffsetDateTime,
 );
+
+/// How long a session has left, as of the request.
+#[derive(Debug, Clone, Copy)]
+pub struct TimeLeft {
+    /// Until it ends unless the agent does something.
+    pub inactivity: Duration,
+    /// Until its maximum from the sign-in, which nothing extends.
+    pub maximum: Duration,
+}
 
 #[derive(Debug, Clone)]
 pub struct SignedIn {
@@ -172,6 +362,8 @@ pub struct SignedIn {
     pub customer_access: CustomerAccess,
     /// The session's token, so that changing one's password can keep this session.
     pub token: String,
+    /// How long the session has left.
+    pub time_left: TimeLeft,
 }
 
 /// A hash with the same cost as real ones, checked when the e-mail is unknown.
@@ -194,17 +386,27 @@ pub(crate) mod tests {
         assert!(PasswordHash::new(&DUMMY_HASH).is_ok());
     }
 
-    /// How a session was opened and how long it lasts, as stored.
-    pub async fn stored_session(db: &PgPool, token: &str) -> (String, f64) {
-        sqlx::query_as(
-            "SELECT opened_with,
-                    extract(epoch FROM expires_at - created_at)::float8 / 3600
-             FROM agent_sessions WHERE token_hash = $1",
-        )
-        .bind(token_hash(token))
-        .fetch_one(db)
-        .await
-        .unwrap()
+    /// How a session was opened, as stored.
+    pub async fn opened_with(db: &PgPool, token: &str) -> String {
+        sqlx::query_scalar("SELECT opened_with FROM agent_sessions WHERE token_hash = $1")
+            .bind(token_hash(token))
+            .fetch_one(db)
+            .await
+            .unwrap()
+    }
+
+    /// The time every test clock starts at, which sessions opened outside the API open at, so
+    /// that the API's limits find them just opened.
+    pub fn now() -> OffsetDateTime {
+        Clock::test().now()
+    }
+
+    /// Whether the session is live, by the limits by default, without counting as activity.
+    pub async fn works(db: &PgPool, token: &str) -> bool {
+        agent_for(db, token, &SessionLimits::for_tests(), Activity::OwnRefresh)
+            .await
+            .unwrap()
+            .is_some()
     }
 
     /// An agent without a local password, as a first sign-in through an identity provider makes.
@@ -227,7 +429,7 @@ pub(crate) mod tests {
         agent_without_local_password(&db, "vera.lind@example.com").await;
         for password in ["", "any password at all"] {
             assert!(
-                sign_in(&db, "vera.lind@example.com", password)
+                sign_in(&db, "vera.lind@example.com", password, now())
                     .await
                     .unwrap()
                     .is_none()
@@ -254,7 +456,7 @@ pub(crate) mod tests {
     }
 
     #[sqlx::test]
-    async fn a_local_password_opens_a_session_of_14_days(db: PgPool) {
+    async fn a_local_password_opens_a_session_opened_with_it(db: PgPool) {
         crate::agents::add(
             &db,
             &Grant::command_line(),
@@ -265,14 +467,11 @@ pub(crate) mod tests {
         )
         .await
         .unwrap();
-        let token = sign_in(&db, "ada@helpdesk.test", "ada's password")
+        let token = sign_in(&db, "ada@helpdesk.test", "ada's password", now())
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(
-            stored_session(&db, &token).await,
-            ("password".to_owned(), 14.0 * 24.0)
-        );
+        assert_eq!(opened_with(&db, &token).await, "password");
     }
 
     /// A sign-in whose password is checked as local sign-in goes off opens no session, and says
@@ -294,7 +493,7 @@ pub(crate) mod tests {
             .execute(&db)
             .await
             .unwrap();
-        let refused = sign_in(&db, "ada@helpdesk.test", "ada's password").await;
+        let refused = sign_in(&db, "ada@helpdesk.test", "ada's password", now()).await;
         assert!(
             matches!(&refused, Err(e) if e.is::<crate::local_sign_in::Off>()),
             "{refused:?}"

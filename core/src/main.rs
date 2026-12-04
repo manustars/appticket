@@ -16,6 +16,7 @@ mod asset_link_proposals;
 mod auth;
 mod catalog;
 mod cli;
+mod clock;
 mod conflicts;
 mod customer_access;
 mod customers;
@@ -111,6 +112,13 @@ enum Command {
         #[arg(long, env = "HD_TRUSTED_PROXIES", default_value = "", hide_default_value = true,
             value_parser = http::parse_proxies)]
         trusted_proxies: http::TrustedProxies,
+        /// Minutes without the agent's activity after which their session ends (5 to 480, and
+        /// not more than HD_SESSION_MAX_HOURS). The UI's own refreshes are no activity.
+        #[arg(long, env = "HD_SESSION_IDLE_MINUTES", default_value_t = 60)]
+        session_idle_minutes: u32,
+        /// Hours after the sign-in at which a session ends, whatever the agent does (1 to 24).
+        #[arg(long, env = "HD_SESSION_MAX_HOURS", default_value_t = 10)]
+        session_max_hours: u32,
         /// The address agents open the help desk at, such as https://helpdesk.example.com:
         /// https:// unless on this machine. The identity provider sends agents back to it after
         /// they sign in; needed with an identity provider.
@@ -159,6 +167,7 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let cli = Cli::parse();
+    refuse_removed_settings()?;
     // The commands that need no database, so that they work before anything else is set up.
     let command = match cli.command {
         Command::Openapi => {
@@ -205,9 +214,12 @@ async fn main() -> anyhow::Result<()> {
             sign_in_failures,
             sign_in_window_seconds,
             trusted_proxies,
+            session_idle_minutes,
+            session_max_hours,
             public_url,
             identity_provider,
         } => {
+            let session_limits = auth::SessionLimits::new(session_idle_minutes, session_max_hours)?;
             // A provider configured in part stops the core; one that is down at startup does not,
             // since it is asked only when an agent signs in through it.
             let (identity_provider, identity_provider_activity) = match oidc::Config::from_settings(
@@ -277,6 +289,11 @@ async fn main() -> anyhow::Result<()> {
                 addons::http_client()?,
                 Duration::from_secs(5),
             ));
+            tokio::spawn(auth::forget_ended_sessions_every(
+                db.clone(),
+                session_limits.clone(),
+                Duration::from_secs(60),
+            ));
             if trusted_proxies.is_empty() {
                 tracing::info!("HD_TRUSTED_PROXIES is not set: X-Forwarded-For is ignored");
             }
@@ -288,6 +305,7 @@ async fn main() -> anyhow::Result<()> {
                     sign_in_failures,
                     Duration::from_secs(sign_in_window_seconds),
                 ),
+                session_limits,
                 trusted_proxies,
                 identity_provider,
                 identity_provider_activity,
@@ -296,6 +314,23 @@ async fn main() -> anyhow::Result<()> {
             http::serve(state, listen, web_dir).await
         }
     }
+}
+
+/// Refuses a setting that is gone, rather than giving the deployment another session length than
+/// it asked for: sessions last the same however the agent signs in (ADR 0013). Set to nothing,
+/// as a Compose file passes along a variable .env does not set, it is no setting.
+fn refuse_removed_settings() -> anyhow::Result<()> {
+    let set = std::env::var("HD_OIDC_SESSION_HOURS").is_ok_and(|value| !value.trim().is_empty());
+    if set {
+        anyhow::bail!(
+            "HD_OIDC_SESSION_HOURS is no longer read, as sessions now last the same however the \
+             agent signs in: remove it, and set HD_SESSION_MAX_HOURS (1 to 24 hours from the \
+             sign-in, 10 by default) and HD_SESSION_IDLE_MINUTES (5 to 480 minutes without \
+             activity, 60 by default) if the defaults do not suit; in the chart, \
+             core.session.maxHours and core.session.idleMinutes"
+        );
+    }
+    Ok(())
 }
 
 #[cfg(test)]

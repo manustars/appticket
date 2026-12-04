@@ -19,7 +19,7 @@ use utoipa::{OpenApi, ToSchema};
 use utoipa_axum::{router::OpenApiRouter, routes};
 use uuid::Uuid;
 
-use crate::auth::{self, SESSION_COOKIE, SESSION_DAYS, SignedIn};
+use crate::auth::{self, Activity, SESSION_COOKIE, SessionLimits, SignedIn};
 use crate::mail_status::MailStatus;
 use crate::outbound::Sender;
 use crate::sign_in_limits::{Guarded, SignInLimits};
@@ -179,6 +179,8 @@ pub struct AppState {
     pub mail: MailStatus,
     /// The limits on failed sign-ins.
     pub sign_in_limits: SignInLimits,
+    /// How long agents' sessions last.
+    pub session_limits: SessionLimits,
     /// The reverse proxies whose forwarded client addresses are believed.
     pub trusted_proxies: TrustedProxies,
     /// The OpenID Connect identity provider agents may sign in through, when configured.
@@ -198,6 +200,7 @@ impl AppState {
             sender: Some(crate::testing::sender()),
             mail: MailStatus::default(),
             sign_in_limits: SignInLimits::for_tests(5, std::time::Duration::from_secs(15 * 60)),
+            session_limits: SessionLimits::for_tests(),
             trusted_proxies: TrustedProxies::default(),
             identity_provider: None,
             identity_provider_activity: None,
@@ -263,6 +266,7 @@ fn api_router() -> OpenApiRouter<AppState> {
     OpenApiRouter::with_openapi(with_events(ApiDoc::openapi()))
         .routes(routes!(health))
         .routes(routes!(current_session, sign_in, sign_out))
+        .routes(routes!(time_left))
         .routes(routes!(change_password))
         .routes(routes!(sign_in_options))
         .merge(identity_provider::routes())
@@ -410,7 +414,13 @@ pub enum ProblemCode {
     LocalSignInOff,
 }
 
-/// Requires a signed-in agent.
+/// The header with which the UI says that a request is one it makes on its own, such as a
+/// periodic refresh, and not the agent's activity: whatever its value, the request needs a live
+/// session but does not keep it open (ADR 0013).
+pub const REFRESH_HEADER: &str = "hd-refresh";
+
+/// Requires a signed-in agent, in a live session. Unless the request carries [`REFRESH_HEADER`],
+/// it is the agent's activity, and starts the time without activity again.
 impl FromRequestParts<AppState> for SignedIn {
     type Rejection = ApiError;
 
@@ -422,7 +432,12 @@ impl FromRequestParts<AppState> for SignedIn {
         let Some(cookie) = jar.get(SESSION_COOKIE) else {
             return Err(ApiError::Unauthorized);
         };
-        auth::agent_for(&state.db, cookie.value())
+        let activity = if parts.headers.contains_key(REFRESH_HEADER) {
+            Activity::OwnRefresh
+        } else {
+            Activity::Agent
+        };
+        auth::agent_for(&state.db, cookie.value(), &state.session_limits, activity)
             .await?
             .ok_or(ApiError::Unauthorized)
     }
@@ -496,6 +511,29 @@ async fn current_session(
         has_local_password: agent.has_local_password,
         role_name: agent.role_name,
     }))
+}
+
+/// How long the session has left before it ends, in whole seconds.
+#[derive(Serialize, ToSchema)]
+struct TimeLeft {
+    /// Until the session ends unless the agent does something, whichever tab they do it in.
+    inactivity_seconds: i64,
+    /// Until the session reaches its maximum from the sign-in, which nothing extends.
+    maximum_seconds: i64,
+}
+
+/// How long the session has left, for the UI to warn before either limit. Asked with the header
+/// `hd-refresh`, as the UI's periodic refreshes ask, it is no activity; asked without, it is, and
+/// keeps the agent signed in.
+#[utoipa::path(get, path = "/api/session/time-left", tag = "session",
+    params(("hd-refresh" = Option<String>, Header,
+        description = "Any value: a request the UI makes on its own, which is no activity")),
+    responses((status = OK, body = TimeLeft), (status = UNAUTHORIZED, body = Problem)))]
+async fn time_left(agent: SignedIn) -> Json<TimeLeft> {
+    Json(TimeLeft {
+        inactivity_seconds: agent.time_left.inactivity.whole_seconds(),
+        maximum_seconds: agent.time_left.maximum.whole_seconds(),
+    })
 }
 
 /// How agents can sign in, for the sign-in page.
@@ -576,7 +614,8 @@ async fn sign_in(
     if !crate::local_sign_in::is_on(&state.db).await? {
         return Err(ApiError::LocalSignInOff);
     }
-    let check = auth::sign_in(&state.db, &request.email, &request.password);
+    let now = state.session_limits.now();
+    let check = auth::sign_in(&state.db, &request.email, &request.password, now);
     let token = match state
         .sign_in_limits
         .guard(&state.db, &request.email, address, check)
@@ -593,33 +632,50 @@ async fn sign_in(
         }
         Err(error) => return Err(error.into()),
     };
-    let cookie = session_cookie(token, time::Duration::days(SESSION_DAYS.into()));
+    let cookie = session_cookie(token);
     Ok((jar.add(cookie), StatusCode::NO_CONTENT))
 }
 
-/// The cookie that carries a session's token, for as long as the session lasts.
-fn session_cookie(token: String, lifetime: time::Duration) -> Cookie<'static> {
+/// The cookie that carries a session's token. It has no expiry, so that the browser forgets it
+/// when it closes; how long the session lasts is the core's to say (ADR 0013).
+fn session_cookie(token: String) -> Cookie<'static> {
     Cookie::build((SESSION_COOKIE, token))
         .path("/")
         .http_only(true)
         .secure(true)
         .same_site(SameSite::Lax)
-        .max_age(lifetime)
         .build()
 }
 
-/// Signs the agent out.
-#[utoipa::path(delete, path = "/api/session", tag = "session", responses((status = NO_CONTENT)))]
+/// What is left to do once the help desk's session has ended.
+#[derive(Serialize, ToSchema)]
+struct SignedOut {
+    /// Where to send the browser for the identity provider to end its session too, which then
+    /// sends it back to the sign-in page: for a live session opened through a provider that
+    /// offers it. Null otherwise, and when the provider cannot be reached.
+    identity_provider_sign_out: Option<String>,
+}
+
+/// Signs the agent out of the help desk, and says where the browser goes to sign out of the
+/// identity provider too.
+#[utoipa::path(delete, path = "/api/session", tag = "session",
+    responses((status = OK, body = SignedOut)))]
 async fn sign_out(
     State(state): State<AppState>,
     jar: CookieJar,
-) -> Result<(CookieJar, StatusCode), ApiError> {
-    if let Some(cookie) = jar.get(SESSION_COOKIE) {
-        auth::sign_out(&state.db, cookie.value()).await?;
+) -> Result<(CookieJar, Json<SignedOut>), ApiError> {
+    let mut identity_provider_sign_out = None;
+    if let Some(cookie) = jar.get(SESSION_COOKIE)
+        && let Some(id_token) =
+            auth::sign_out(&state.db, cookie.value(), &state.session_limits).await?
+    {
+        identity_provider_sign_out = identity_provider::sign_out(&state, &id_token).await;
     }
     Ok((
         jar.remove(Cookie::build(SESSION_COOKIE).path("/")),
-        StatusCode::NO_CONTENT,
+        Json(SignedOut {
+            identity_provider_sign_out,
+        }),
     ))
 }
 

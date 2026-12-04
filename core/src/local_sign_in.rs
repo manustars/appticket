@@ -116,8 +116,8 @@ mod tests {
             (b"idp", "openid_connect"),
         ] {
             sqlx::query(
-                "INSERT INTO agent_sessions (token_hash, agent_id, opened_with, expires_at)
-                 VALUES ($1, $2, $3, now() + interval '1 hour')",
+                "INSERT INTO agent_sessions (token_hash, agent_id, opened_with, last_active_at)
+                 VALUES ($1, $2, $3, now())",
             )
             .bind(hash)
             .bind(agent)
@@ -150,8 +150,8 @@ mod tests {
         assert_eq!(sessions(&db).await, ["openid_connect"]);
 
         let opened = sqlx::query(
-            "INSERT INTO agent_sessions (token_hash, agent_id, opened_with, expires_at)
-             VALUES ('\\x01', $1, 'password', now() + interval '1 hour')",
+            "INSERT INTO agent_sessions (token_hash, agent_id, opened_with, last_active_at)
+             VALUES ('\\x01', $1, 'password', now())",
         )
         .bind(agent)
         .execute(&db)
@@ -170,8 +170,8 @@ mod tests {
             .await
             .unwrap();
         sqlx::query(
-            "INSERT INTO agent_sessions (token_hash, agent_id, opened_with, expires_at)
-             VALUES ('\\x01', $1, 'password', now() + interval '1 hour')",
+            "INSERT INTO agent_sessions (token_hash, agent_id, opened_with, last_active_at)
+             VALUES ('\\x01', $1, 'password', now())",
         )
         .bind(agent)
         .execute(&db)
@@ -186,8 +186,8 @@ mod tests {
         let agent = crate::testing::agent(&db, "ada@northgate.test").await;
         let open = move |hash: &'static [u8]| {
             sqlx::query(
-                "INSERT INTO agent_sessions (token_hash, agent_id, opened_with, expires_at)
-                 VALUES ($1, $2, 'password', now() + interval '1 hour')",
+                "INSERT INTO agent_sessions (token_hash, agent_id, opened_with, last_active_at)
+                 VALUES ($1, $2, 'password', now())",
             )
             .bind(hash)
             .bind(agent)
