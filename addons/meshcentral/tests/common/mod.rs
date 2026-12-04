@@ -152,6 +152,8 @@ pub struct Asset {
     pub site: Option<String>,
     pub holder: Option<String>,
     pub serial_number: Option<String>,
+    /// As the core keeps it.
+    pub hardware_uuid: Option<String>,
     pub retired: bool,
 }
 
@@ -167,6 +169,7 @@ impl Asset {
             site: None,
             holder: None,
             serial_number: None,
+            hardware_uuid: None,
             retired,
         }
     }
@@ -175,6 +178,14 @@ impl Asset {
     pub fn with_serial(self, serial: &str) -> Asset {
         Asset {
             serial_number: Some(serial.to_owned()),
+            ..self
+        }
+    }
+
+    /// The asset with the hardware UUID `uuid`.
+    pub fn with_hardware_uuid(self, uuid: &str) -> Asset {
+        Asset {
+            hardware_uuid: Some(uuid.to_owned()),
             ..self
         }
     }
@@ -405,6 +416,7 @@ impl Core {
                 site: a["site"]["name"].as_str().map(str::to_owned),
                 holder: a["holder"]["id"].as_str().map(str::to_owned),
                 serial_number: a["serial_number"].as_str().map(str::to_owned),
+                hardware_uuid: a["hardware_uuid"].as_str().map(str::to_owned),
                 retired: !a["retired_at"].is_null(),
             })
             .collect();
@@ -523,35 +535,42 @@ pub const MACOS: u64 = 29;
 pub const SEEDED_GROUP: &str = "Seeded MeshAgent devices";
 pub const SEEDED_GROUP_ID: &str =
     "mesh//qQnu1xn1hE7oFEnPqAj3$DMleyxofXMu9iKo3tdUYrYfnKp3OSAkxH5wr3iCiqw4";
-/// Its devices, as seed.jq writes them: a name, a node id and the serial number the add-on
-/// should supply for each. web-01, Linux, has a BIOS serial; ws-02, Windows, the placeholder
-/// "To be filled by O.E.M." in its chassis serial and a BIOS serial; mac-03, macOS, a board
-/// serial; nas-04, Linux, zeros in its BIOS serial and a DMI chassis serial. Each has a board
-/// serial too, but the Mac. new-05, Linux, has no system info yet.
-pub const SEEDED: [(&str, &str, Option<&str>); 5] = [
+/// Its devices, as seed.jq writes them: a name, a node id, and the serial number and hardware UUID
+/// the add-on should supply for each, the latter as the core keeps it. web-01, Linux, has a BIOS
+/// serial and a product UUID in lower case; ws-02, Windows, the placeholder "To be filled by
+/// O.E.M." in its chassis serial, a BIOS serial and a product UUID in upper case; mac-03, macOS, a
+/// board serial and no product UUID; nas-04, Linux, zeros in its BIOS serial, a DMI chassis serial
+/// and a placeholder product UUID, which the core stores as none. Each has a board serial too, but
+/// the Mac. new-05, Linux, has no system info yet.
+pub const SEEDED: [(&str, &str, Option<&str>, Option<&str>); 5] = [
     (
         "web-01",
         "node//joIzLHIni5wwQ5YJ2Sv4SlYeFcXvr8C26ZWNDceifstyHxQoWmL3@hRqeYXmkhC9",
         Some("HD-SEED-0001"),
+        Some("3f6b1d2e-8a47-4c95-b0e3-5d18a7c4e926"),
     ),
     (
         "ws-02",
         "node//HKGLv6080wBsd3HaydaPML5Oo4CV5$xjmZncIPVmHJ8U6qkin71BbLK@J8$P5UiA",
         Some("HD-SEED-0002"),
+        Some("a7c2e5f1-4b38-4d6a-9e17-c8f03b2d6a54"),
     ),
     (
         "mac-03",
         "node//$wvqsmyoP@TLDdZtw59Gm6CA2NJYadZR5IJWi2hDEYJieJTXNyAC9i$0iE0Q81DI",
         Some("HD-SEED-0003"),
+        None,
     ),
     (
         "nas-04",
         "node//pVDGhKnrb7DOorgtYbpMh0pcjqFAh0$VIOLmpZQATWz43lUgDhVxGVZWzQFp8KSy",
         Some("HD-SEED-0004"),
+        None,
     ),
     (
         "new-05",
         "node//s@NvIEqqNI65ERERhsfExwMnyGuvoj3koA40nzZbNBTubU3ggFgQK3W@3OHRJ1gJ",
+        None,
         None,
     ),
 ];
