@@ -622,6 +622,24 @@ says.
 A version that moves the install's PostgreSQL to a new major version says so in its notes, with
 the dump and the restore it takes.
 
+### Upgrading from 0.9: sessions end with the browser
+
+Sessions now end when the browser closes, after an hour without the agent's activity and ten
+hours after the sign-in, however the agent signed in
+([Sessions](deploy.md#sessions)); `HD_SESSION_IDLE_MINUTES` and `HD_SESSION_MAX_HOURS` in `.env`
+change the hour and the ten hours. The upgrade ends every session open before it: every agent
+signs in again.
+
+`HD_OIDC_SESSION_HOURS` is gone. A `.env` that still sets it keeps the core from starting, with a
+message naming the settings that replace it: remove it from `.env`, and set
+`HD_SESSION_MAX_HOURS` if its value is to stay the most a session lasts.
+
+With an identity provider, signing out now also ends the provider's session, and the provider
+sends the agent back to the help desk's sign-in page: register `HD_PUBLIC_URL` followed by `/`,
+such as `https://helpdesk.example.com/`, as a post-logout redirect URI of the client at the
+provider (Keycloak: Valid post logout redirect URIs), or the provider shows an error in place of
+the sign-in page.
+
 ## Restore
 
 A dump restores into a database before the core first starts on it, with the version of the help
@@ -746,8 +764,9 @@ comes along: it is all in the database. In this order:
    | `HD_MAIL_FROM`, `HD_MAIL_FROM_NAME` | `core.mail.from`, `core.mail.fromName` |
    | `HD_IMAP_POLL_SECONDS`, `HD_IMAP_IMPORT_EXISTING` | `core.mail.pollSeconds`, `core.mail.importExisting` |
    | `HD_SIGN_IN_FAILURES`, `HD_SIGN_IN_WINDOW_SECONDS` | `core.signIn.failures`, `core.signIn.windowSeconds` |
+   | `HD_SESSION_IDLE_MINUTES`, `HD_SESSION_MAX_HOURS` | `core.session.idleMinutes`, `core.session.maxHours` |
    | `HD_TRUSTED_PROXIES` | `core.signIn.trustedProxies`, with the addresses of the ingress controller's pods rather than `HD_SUBNET` ([Failed sign-ins](kubernetes.md#failed-sign-ins)) |
-   | `HD_OIDC_ISSUER`, `HD_OIDC_CLIENT_ID`, `HD_OIDC_LABEL`, `HD_OIDC_SESSION_HOURS`, `HD_OIDC_AUTHORIZED_GROUP`, `HD_OIDC_GROUP_CLAIM` | `core.oidc.issuer`, `clientId`, `label`, `sessionHours`, `authorizedGroup`, `groupClaim` |
+   | `HD_OIDC_ISSUER`, `HD_OIDC_CLIENT_ID`, `HD_OIDC_LABEL`, `HD_OIDC_AUTHORIZED_GROUP`, `HD_OIDC_GROUP_CLAIM` | `core.oidc.issuer`, `clientId`, `label`, `authorizedGroup`, `groupClaim` |
    | `HD_LOG` | `core.log` |
    | `HD_DUMPS_TIME`, `HD_DUMPS_KEEP`, `HD_DUMPS_IMAGE_TAG` | `dumps.schedule`, a cron expression in the cluster's time zone (`"30 2 * * *"` for 02:30), `dumps.keep`, `dumps.image.tag` |
    | `HD_DATABASE_HOST`, `HD_DATABASE_PORT`, `HD_DATABASE_NAME`, `HD_DATABASE_USER`, `HD_DATABASE_SSLMODE` | with `external` only: `postgresql.external.host`, `port`, `name`, `user`, and `core.database.sslMode` |

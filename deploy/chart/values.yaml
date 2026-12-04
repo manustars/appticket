@@ -84,6 +84,16 @@ core:
     # every sign-in counts under the controller's address.
     trustedProxies: []
 
+  # How long an agent's session lasts (docs/deploy.md, "Sessions"), the same with a local password
+  # and through the identity provider. Its cookie ends with the browser in any case.
+  session:
+    # HD_SESSION_IDLE_MINUTES: minutes without the agent's activity after which the session ends
+    # (5 to 480, and not more than maxHours). The UI's own refreshes are no activity.
+    idleMinutes: 60
+    # HD_SESSION_MAX_HOURS: hours after the sign-in at which the session ends, whatever the agent
+    # does (1 to 24).
+    maxHours: 10
+
   # HD_PUBLIC_URL: the address agents open the help desk at, such as
   # https://helpdesk.example.com; the identity provider sends them back to it. Empty: https:// and
   # ingress.host when the Ingress is enabled; required with an identity provider otherwise.
@@ -101,8 +111,6 @@ core:
     secretKey: client-secret
     # HD_OIDC_LABEL: the sign-in button reads "Sign in with <label>". Empty: "OpenID Connect".
     label: ""
-    # HD_OIDC_SESSION_HOURS: how long a session opened through the provider lasts (1 to 24).
-    sessionHours: 12
     # HD_OIDC_AUTHORIZED_GROUP: only the provider's users in this group sign in, checked at
     # every sign-in, and someone in it who is not an agent yet becomes one with the default role.
     # Empty: only existing agents sign in.

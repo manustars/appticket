@@ -126,6 +126,10 @@ spec:
               value: {{ $core.signIn.failures | quote }}
             - name: HD_SIGN_IN_WINDOW_SECONDS
               value: {{ $core.signIn.windowSeconds | quote }}
+            - name: HD_SESSION_IDLE_MINUTES
+              value: {{ $core.session.idleMinutes | quote }}
+            - name: HD_SESSION_MAX_HOURS
+              value: {{ $core.session.maxHours | quote }}
             {{- with $core.signIn.trustedProxies }}
             - name: HD_TRUSTED_PROXIES
               value: {{ join "," . | quote }}
@@ -151,8 +155,6 @@ spec:
             - name: HD_OIDC_LABEL
               value: {{ . | quote }}
             {{- end }}
-            - name: HD_OIDC_SESSION_HOURS
-              value: {{ .sessionHours | quote }}
             {{- with .authorizedGroup }}
             - name: HD_OIDC_AUTHORIZED_GROUP
               value: {{ . | quote }}

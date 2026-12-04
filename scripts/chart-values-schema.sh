@@ -3,7 +3,8 @@
 # know, misspelt at the top level, in a nested block or in an add-on's block, is refused by
 # `helm lint`, `helm template` and `helm install`, each naming the key, from a values file and
 # from --set alike; a value of another type than the templates expect is refused too, naming its
-# key. What stays open is accepted: `global`, at the top level and with the chart as a dependency
+# key; and a key that is gone, core.oidc.sessionHours, is refused naming the values that replaced
+# it, core.session's, which are rendered. What stays open is accepted: `global`, at the top level and with the chart as a dependency
 # of another, whose misspelt keys under the chart's name are refused as well, and `enabled`, for a
 # parent's condition hd.enabled; the free-form places, each with keys of its own: annotations,
 # node selectors, tolerations, affinity, resources, extra environment variables, image pull
@@ -116,6 +117,23 @@ schema_refuses "a map given as a list (core.podAnnotations): refused, naming it"
 # there as %!s(int64=1001) before the schema.
 schema_refuses "the test mailbox's login as a number (greenmail.user=1001): refused, naming it" \
   user "$wrong_type" --set greenmail.user=1001
+
+# ---------------------------------------------------------------------------------------------
+# A key that is gone
+# ---------------------------------------------------------------------------------------------
+
+# How long a session through the identity provider lasted: sessions now last the same however
+# the agent signs in (ADR 0013), by core.session, which the refusal names.
+printf '%s\n' 'core:' '  oidc:' '    sessionHours: 12' > "$work/session-hours.yaml"
+schema_refuses "core.oidc.sessionHours, gone: refused, naming core.session.maxHours and idleMinutes" \
+  sessionHours 'core\.session\.maxHours and core\.session\.idleMinutes' -f "$work/session-hours.yaml"
+
+render --set core.session.idleMinutes=30 --set core.session.maxHours=8
+expect_lines core.yaml Deployment hd-core '            - name: HD_SESSION_IDLE_MINUTES
+              value: "30"
+            - name: HD_SESSION_MAX_HOURS
+              value: "8"'
+finish "core.session.idleMinutes and maxHours: rendered as HD_SESSION_IDLE_MINUTES and HD_SESSION_MAX_HOURS"
 
 # ---------------------------------------------------------------------------------------------
 # What stays open
