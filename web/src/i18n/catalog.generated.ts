@@ -154,9 +154,6 @@ export interface Messages {
   "entry.retrying": { plural: false; placeholders: "error"; tags: never }
   "entry.remoteSession": { plural: false; placeholders: never; tags: never }
   "entry.remoteSessionBody": { plural: false; placeholders: "addon" | "asset" | "view"; tags: never }
-  "entry.remoteSessionOpenUntil": { plural: false; placeholders: "time"; tags: never }
-  "entry.remoteSessionEnded": { plural: false; placeholders: "time"; tags: never }
-  "entry.remoteSessionEndedAtLinkEnd": { plural: false; placeholders: "time"; tags: never }
   "entry.announcement": { plural: false; placeholders: never; tags: never }
   "entry.announcedTo": { plural: true; placeholders: "count"; tags: never }
   "entry.announcedToCustomer": { plural: true; placeholders: "count"; tags: never }
@@ -594,6 +591,7 @@ export interface Messages {
   "refusal.addon_switched_off": { plural: false; placeholders: never; tags: never }
   "refusal.addon_unavailable": { plural: false; placeholders: never; tags: never }
   "refusal.not_offered": { plural: false; placeholders: never; tags: never }
+  "refusal.not_on_ticket": { plural: false; placeholders: never; tags: never }
   "refusal.device_offline": { plural: false; placeholders: never; tags: never }
   "refusal.addon_no_rights": { plural: false; placeholders: never; tags: never }
   "refusal.addon_error": { plural: false; placeholders: never; tags: never }

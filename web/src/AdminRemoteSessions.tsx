@@ -153,7 +153,7 @@ function Row({ session: s }: { session: RemoteSession }) {
   const { t, formatTime } = useI18n()
   const none = <span className="muted">—</span>
   return (
-    <tr className={s.refused ? 'retired' : ''}>
+    <tr className={s.refused ? 'refused' : ''}>
       <td><time dateTime={s.started_at}>{formatTime(s.started_at)}</time></td>
       <td>{s.agent_name}</td>
       <td>
