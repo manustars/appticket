@@ -13,11 +13,11 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::clock::Clock;
 use crate::customer_access::CustomerAccess;
 use crate::error::{Error, Result};
 use crate::live_details::ToAsk;
 use crate::roles::{Grant, Permission};
-use crate::clock::Clock;
 
 /// How long the core waits for an add-on's link: making one asks the add-on's own system.
 pub const LINK_TIMEOUT: Duration = Duration::from_secs(10);
