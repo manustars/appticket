@@ -59,7 +59,8 @@ Rules agreed with the maintainer that the ticket schema must respect. Terms are 
   services, parent and child tickets, taking a ticket for oneself), reply to requesters, open
   tickets by hand, assign tickets to others, move tickets to another customer, sort the inbox,
   manage customers, manage the catalog (assets and services), manage agents, manage roles, manage
-  add-ons, and view the state of the mail and of signing in. The help desk defines the roles.
+  add-ons, view the state of the mail and of signing in, and control assets remotely. The help
+  desk defines the roles.
 - Managing customers covers their sites, external references, requesters and key requesters;
   managing the catalog covers asset kinds and every detail of an asset, its holder included.
 - Permissions apply to every customer of the agent's customer access.
@@ -100,10 +101,10 @@ Decided in [ADR 0012](adr/0012-customer-access-is-on-the-agent-apart-from-the-ro
   suggestions leave it out, its tickets, requesters, sites and assets are not found, and a refusal
   caused by it never names it.
 - Needs access to all customers, whatever the role allows: managing agents and roles, add-ons,
-  viewing the state of the mail and of signing in, importing, asset kinds, creating, changing and
-  removing services, creating, offboarding and bringing back customers, mapping a name of an
-  add-on's system that no customer has yet, sending an announcement from a parent ticket and
-  resolving its children.
+  viewing the state of the mail and of signing in, reading the record of remote sessions,
+  importing, asset kinds, creating, changing and removing services, creating, offboarding and
+  bringing back customers, mapping a name of an add-on's system that no customer has yet, sending
+  an announcement from a parent ticket and resolving its children.
 - A limited agent sees in the inbox only the messages whose sender leads to one of their customers
   for certain (a departed requester, an address or domain of an offboarded customer, with nothing
   about the sender leading to another customer), and sorts them only towards their customers.

@@ -408,8 +408,14 @@ pub async fn role(db: &PgPool, command: RoleCommand) -> anyhow::Result<()> {
             }
         }
         RoleCommand::Permissions => {
+            let width = Permission::ALL
+                .iter()
+                .map(|p| p.as_str().len())
+                .max()
+                .unwrap_or(0)
+                + 2;
             for p in Permission::ALL {
-                println!("{:<18}{}", p.as_str(), p.doing());
+                println!("{:<width$}{}", p.as_str(), p.doing());
             }
         }
         RoleCommand::Add { name, permissions } => {
