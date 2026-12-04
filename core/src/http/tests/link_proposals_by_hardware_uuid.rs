@@ -572,6 +572,184 @@ async fn the_same_hardware_uuid_at_another_customer_proposes_nothing(db: PgPool)
     }
 }
 
+/// The hardware UUID step, as the others, leaves out retired assets, the add-on's own and those it
+/// is linked to: the same hardware UUID on them proposes nothing, and the add-on creates its own
+/// asset.
+#[sqlx::test]
+async fn retired_own_and_linked_assets_with_the_same_hardware_uuid_propose_nothing(db: PgPool) {
+    let api = Client::new(&db).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    testing::asset_kind(&db, "Laptop").await;
+    let netscope = addon(&db, &api, "netscope", &[CATALOG_WRITE]).await;
+    let watchtower = addon(&db, &api, "watchtower", &[CATALOG_WRITE]).await;
+    // Retired by its source.
+    let retired = created(
+        &netscope,
+        brightfield,
+        "n-1",
+        "WIN-3K2F8QJ1",
+        json!({"hardware_uuid": FRONT_DESK_UUID}),
+    )
+    .await;
+    let (status, json) = netscope
+        .call("POST", &format!("/api/addon/assets/{retired}/retire"), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    // Watchtower's own.
+    created(
+        &watchtower,
+        brightfield,
+        "host-1",
+        "PC-BACKOFFICE",
+        json!({"hardware_uuid": OTHER_MACHINE_UUID}),
+    )
+    .await;
+    // One watchtower is linked to, by accepting the proposal by hardware UUID it got.
+    created(
+        &netscope,
+        brightfield,
+        "n-2",
+        "WIN-7Q4M2ZK8",
+        json!({"hardware_uuid": NEW_BOARD_UUID}),
+    )
+    .await;
+    let proposal = proposed(
+        &watchtower,
+        brightfield,
+        "host-2",
+        "PC-STORE",
+        json!({"hardware_uuid": NEW_BOARD_UUID}),
+    )
+    .await;
+    let (status, json) = api
+        .call(
+            "POST",
+            &format!(
+                "/api/asset-link-proposals/{}/accept",
+                proposal["id"].as_str().unwrap()
+            ),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+
+    for (reference, uuid) in [
+        ("host-3", FRONT_DESK_UUID),
+        ("host-4", OTHER_MACHINE_UUID),
+        ("host-5", NEW_BOARD_UUID),
+    ] {
+        let (status, json) = supply(
+            &watchtower,
+            brightfield,
+            reference,
+            &format!("PC-{reference}"),
+            json!({"hardware_uuid": uuid}),
+        )
+        .await;
+        assert_eq!(
+            (status, &json["source_addon"]),
+            (StatusCode::CREATED, &json!("watchtower")),
+            "{reference}: {json}"
+        );
+    }
+    assert_eq!(
+        api.get(&format!(
+            "/api/customers/{brightfield}/asset-link-proposals"
+        ))
+        .await,
+        json!([])
+    );
+}
+
+/// A proposal recorded by name whose add-on then sends a hardware UUID other than the asset's is
+/// between two machines: agents may only discard it, since accepting is refused, and the asset is
+/// left as it was.
+#[sqlx::test]
+async fn a_proposal_whose_hardware_uuids_come_to_differ_is_refused_acceptance_but_discarded(
+    db: PgPool,
+) {
+    let api = Client::new(&db).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    testing::asset_kind(&db, "Laptop").await;
+    let netscope = addon(&db, &api, "netscope", &[CATALOG_WRITE]).await;
+    let watchtower = addon(&db, &api, "watchtower", &[CATALOG_WRITE]).await;
+    let pc = created(
+        &netscope,
+        brightfield,
+        "n-1",
+        "PC-0050",
+        json!({"hardware_uuid": FRONT_DESK_UUID}),
+    )
+    .await;
+    let first = proposed(&watchtower, brightfield, "host-1", "pc-0050", json!({})).await;
+    let again = proposed(
+        &watchtower,
+        brightfield,
+        "host-1",
+        "pc-0050",
+        json!({"hardware_uuid": OTHER_MACHINE_UUID}),
+    )
+    .await;
+    assert_eq!(
+        (&again["id"], reason(&again), &again["asset_hardware_uuid"]),
+        (
+            &first["id"],
+            (&json!(pc), &json!("name"), &json!(OTHER_MACHINE_UUID)),
+            &json!(FRONT_DESK_UUID)
+        ),
+        "{again}"
+    );
+    let shown_before = api
+        .get(&format!("/api/customers/{brightfield}/assets"))
+        .await;
+
+    let id = first["id"].as_str().unwrap();
+    let (status, json) = api
+        .call(
+            "POST",
+            &format!("/api/asset-link-proposals/{id}/accept"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{json}");
+    assert_eq!(
+        json["error"],
+        format!(
+            "Watchtower sends the hardware UUID {OTHER_MACHINE_UUID} and PC-0050 has \
+             {FRONT_DESK_UUID}: they are two machines, so the link proposal can only be discarded."
+        )
+    );
+    assert_eq!(
+        api.get(&format!("/api/customers/{brightfield}/assets"))
+            .await,
+        shown_before,
+        "the asset is left as it was, without a linked add-on"
+    );
+    let open = api
+        .get(&format!(
+            "/api/customers/{brightfield}/asset-link-proposals"
+        ))
+        .await;
+    assert_eq!(open[0]["id"], first["id"], "still open: {open}");
+
+    let (status, json) = api
+        .call(
+            "POST",
+            &format!("/api/asset-link-proposals/{id}/discard"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    created(
+        &watchtower,
+        brightfield,
+        "host-1",
+        "pc-0050",
+        json!({"hardware_uuid": OTHER_MACHINE_UUID}),
+    )
+    .await;
+}
+
 /// The two proposals by hardware UUID watchtower gets at `customer`, whose computers netscope
 /// supplied first: one to accept and one to discard.
 async fn two_proposals_by_hardware_uuid(
