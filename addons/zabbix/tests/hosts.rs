@@ -570,14 +570,12 @@ async fn a_group_the_addon_can_no_longer_read_retires_nothing_of_its_customer_un
     zabbix.host("pc-02", &[&bf], json!({})).await;
     let leaving = zabbix.host("pc-03", &[&bf], json!({})).await;
     let crane = zabbix.host("crane-04", &[&hl], json!({})).await;
-    // The add-on's own user, of the type User, reading the customers' groups alone, with the
-    // methods a round calls: item.get for the hardware UUIDs.
+    // The add-on's own user, of the type User, reading the customers' groups alone.
     let role = zabbix
         .role_of_type(
             "Catalog reader",
             1,
-            json!({"api.access": 1, "api.mode": 1,
-                   "api": ["hostgroup.get", "host.get", "item.get"]}),
+            json!({"api.access": 1, "api.mode": 1, "api": ["hostgroup.get", "host.get"]}),
         )
         .await;
     let read = |groups: &[&str]| -> Value {
@@ -596,7 +594,11 @@ async fn a_group_the_addon_can_no_longer_read_retires_nothing_of_its_customer_un
         )
         .await;
     let token = zabbix.token_of(&user).await;
-    let addon = zabbix.addon_with(&token, &core, kinds("none"));
+    // Its role does not allow item.get: the hardware UUIDs are not read, as with
+    // `assets.hardware_uuid_items = []`.
+    let addon = zabbix
+        .addon_with(&token, &core, kinds("none"))
+        .with_hardware_uuid_items(vec![]);
     addon.run().await.unwrap();
     core.reference(brightfield, &zabbix.name("Brightfield"))
         .await;
@@ -831,10 +833,85 @@ async fn a_host_s_hardware_uuid_is_the_value_of_its_item_under_the_configured_ke
         (0, 2, 0),
         "{round:?}"
     );
+    let with = vec![
+        (
+            pc.clone(),
+            Some("9b2e4f71-3c8d-4a06-b5e2-7d1f0a6c4e93".to_owned()),
+        ),
+        (printer.clone(), None),
+    ];
+    assert_eq!(core.hardware_uuids(brightfield).await, with);
+
+    // Read from an item of the host without a value, as Zabbix answers one whose value is older
+    // than its Max history display period: the asset keeps the hardware UUID supplied before.
+    zabbix
+        .item(
+            &frontdesk,
+            "Hardware UUID, aged",
+            json!({"key_": "hd.uuid.aged", "type": 2, "value_type": 4}),
+        )
+        .await;
+    let aged = zabbix
+        .addon(&core, kinds("none"))
+        .with_hardware_uuid_items(vec!["hd.uuid.aged".into()]);
+    let round = aged.run().await.unwrap();
+    assert_eq!((round.updated, round.refused), (2, 0), "{round:?}");
+    assert_eq!(core.hardware_uuids(brightfield).await, with);
+
+    // A role without item.get: the round stops before supplying anything, saying what to do.
+    zabbix.host("pc-reception", &[&bf], json!({})).await;
+    let role = zabbix
+        .role_of_type(
+            "Hosts reader",
+            1,
+            json!({"api.access": 1, "api.mode": 1, "api": ["hostgroup.get", "host.get"]}),
+        )
+        .await;
+    let readers = zabbix
+        .user_group("Hosts readers", json!([{"id": bf, "permission": 2}]))
+        .await;
+    let user = zabbix
+        .user(
+            "hosts",
+            json!({"roleid": role, "usrgrps": [{"usrgrpid": readers}]}),
+        )
+        .await;
+    let token = zabbix.token_of(&user).await;
+    let refused = zabbix
+        .addon_with(&token, &core, kinds("none"))
+        .run()
+        .await
+        .unwrap_err();
+    let refused = format!("{refused:#}");
+    assert!(
+        refused.starts_with(
+            "reading the hosts' hardware UUIDs with item.get, which the role of the add-on's \
+             Zabbix user must allow; assets.hardware_uuid_items = [] reads none: Zabbix refused \
+             item.get: "
+        ),
+        "{refused}"
+    );
+    assert_eq!(
+        core.hardware_uuids(brightfield).await,
+        with,
+        "nothing supplied"
+    );
+
+    // Items under none of the keys read: none, as for a host that no longer has them.
+    let elsewhere = zabbix
+        .addon(&core, kinds("none"))
+        .with_hardware_uuid_items(vec!["hd.uuid.elsewhere".into()]);
+    let round = elsewhere.run().await.unwrap();
+    assert_eq!(
+        (round.created, round.updated, round.refused),
+        (1, 2, 0),
+        "{round:?}"
+    );
     assert_eq!(
         core.hardware_uuids(brightfield).await,
         [
-            (pc, Some("9b2e4f71-3c8d-4a06-b5e2-7d1f0a6c4e93".to_owned())),
+            (pc, None),
+            (zabbix.host_name("pc-reception"), None),
             (printer, None),
         ]
     );

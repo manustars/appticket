@@ -5,7 +5,7 @@
 //! user no longer reads is reported as a conflict too, and none of that customer's assets is
 //! retired until no external reference has it (ADR 0011).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use anyhow::Context;
 use hd_addon_sdk::Client;
@@ -17,7 +17,7 @@ use uuid::Uuid;
 use crate::conflicts;
 use crate::coverage::{Covered, Placement};
 use crate::kinds::Kinds;
-use crate::zabbix::{Host, WMI_HARDWARE_UUID_ITEM, Zabbix};
+use crate::zabbix::{HardwareUuidItems, Host, Refused, Zabbix, default_hardware_uuid_items};
 
 /// The add-on's own reference for the asset of a host of a customer: a reference names one asset
 /// of one customer for good, so a host that moves to another customer becomes another asset.
@@ -67,15 +67,15 @@ pub struct Round {
 }
 
 impl Syncer {
-    /// The add-on's work, reading the hardware UUID from the item of
-    /// [`WMI_HARDWARE_UUID_ITEM`], as the configuration does by default.
+    /// The add-on's work, reading the hardware UUID from the items the configuration reads by
+    /// default.
     pub fn new(core: Client, zabbix: Zabbix, system: impl Into<String>, kinds: Kinds) -> Self {
         Syncer {
             core,
             zabbix,
             system: system.into(),
             kinds,
-            hardware_uuid_items: vec![WMI_HARDWARE_UUID_ITEM.to_owned()],
+            hardware_uuid_items: default_hardware_uuid_items(),
         }
     }
 
@@ -142,24 +142,31 @@ impl Syncer {
             .zabbix
             .hardware_uuids(&host_ids, &self.hardware_uuid_items)
             .await
-            .context(
-                "reading the hosts' hardware UUIDs with item.get, which the role of the add-on's \
-                 Zabbix user must allow; assets.hardware_uuid_items = [] reads none",
-            )?;
+            .map_err(hardware_uuids_unread)?;
+        let mut before = self
+            .supplied_before(&me.name, &wanted, &hardware_uuids)
+            .await?;
         let assets: Vec<SuppliedAsset> = wanted
             .iter()
-            .map(|(customer, host)| SuppliedAsset {
-                reference: reference(&host.id, *customer),
-                customer_id: *customer,
-                details: SuppliedDetails {
-                    kind: self.kinds.kind_of(&host.traits).to_owned(),
-                    name: host.name.clone(),
-                    serial_number: host.serial_number.clone(),
-                    // As Zabbix has it: the core keeps it canonical, and stores a placeholder or
-                    // a value that is no UUID as none.
-                    hardware_uuid: hardware_uuids.remove(&host.id),
-                    site: None,
-                },
+            .map(|(customer, host)| {
+                let reference = reference(&host.id, *customer);
+                // As Zabbix has it: the core keeps it canonical, and stores a placeholder or a
+                // value that is no UUID as none.
+                let hardware_uuid = hardware_uuid_to_supply(
+                    hardware_uuids.remove(&host.id),
+                    before.remove(&reference).flatten(),
+                );
+                SuppliedAsset {
+                    reference,
+                    customer_id: *customer,
+                    details: SuppliedDetails {
+                        kind: self.kinds.kind_of(&host.traits).to_owned(),
+                        name: host.name.clone(),
+                        serial_number: host.serial_number.clone(),
+                        hardware_uuid,
+                        site: None,
+                    },
+                }
             })
             .collect();
         round.hosts = assets.len();
@@ -196,6 +203,67 @@ impl Syncer {
             ..round
         })
     }
+
+    /// The hardware UUIDs the add-on `addon` supplied before, by reference, of the hosts of
+    /// `wanted` that have items of the hardware UUID none of which has a value, which they keep
+    /// ([`hardware_uuid_to_supply`]): read from the assets of their customers alone, and only
+    /// when there are such hosts.
+    async fn supplied_before(
+        &self,
+        addon: &str,
+        wanted: &[(Uuid, &Host)],
+        hardware_uuids: &HashMap<String, HardwareUuidItems>,
+    ) -> anyhow::Result<HashMap<String, Option<String>>> {
+        let customers: HashSet<Uuid> = wanted
+            .iter()
+            .filter(|(_, host)| hardware_uuids.get(&host.id) == Some(&HardwareUuidItems::NoValue))
+            .map(|(customer, _)| *customer)
+            .collect();
+        let mut before = HashMap::new();
+        for customer in customers {
+            let assets = self.core.customer_assets(customer).await.with_context(|| {
+                format!(
+                    "reading the hardware UUIDs the add-on supplied before of customer {customer}"
+                )
+            })?;
+            before.extend(
+                assets
+                    .into_iter()
+                    .filter(|a| a.source_addon.as_deref() == Some(addon))
+                    .filter_map(|a| Some((a.reference?, a.hardware_uuid))),
+            );
+        }
+        Ok(before)
+    }
+}
+
+/// The hardware UUID to supply for a host whose items of the hardware UUID hold `items` (`None`
+/// for a host with none of them): the value they hold; else, when they hold none, as when it is
+/// older than Zabbix's *Max history display period* or the computer has been switched off for
+/// longer, the one the host was supplied with before, if any, so that the asset does not lose it
+/// meanwhile; else none.
+fn hardware_uuid_to_supply(
+    items: Option<HardwareUuidItems>,
+    supplied_before: Option<String>,
+) -> Option<String> {
+    match items {
+        Some(HardwareUuidItems::Value(value)) => Some(value),
+        Some(HardwareUuidItems::NoValue) => supplied_before,
+        None => None,
+    }
+}
+
+/// The error of a round whose read of the hardware UUIDs failed: when Zabbix refused it, it says
+/// what to do, since a role that does not allow `item.get` refuses it at every round.
+fn hardware_uuids_unread(error: anyhow::Error) -> anyhow::Error {
+    if error.downcast_ref::<Refused>().is_some() {
+        error.context(
+            "reading the hosts' hardware UUIDs with item.get, which the role of the add-on's \
+             Zabbix user must allow; assets.hardware_uuid_items = [] reads none",
+        )
+    } else {
+        error.context("reading the hosts' hardware UUIDs")
+    }
 }
 
 /// Logs each call of the catalog round that the core refused, with its sentence.
@@ -219,6 +287,69 @@ fn log(refused: &[Refusal], assets: &[SuppliedAsset]) {
             Refusal::Conflicts { error } => {
                 tracing::error!(error = %error, "the core did not take the list of conflicts");
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_host_whose_items_hold_no_value_keeps_the_hardware_uuid_supplied_before() {
+        let before = || Some("9b2e4f71-3c8d-4a06-b5e2-7d1f0a6c4e93".to_owned());
+        let read = HardwareUuidItems::Value("E7C41B09-8D26-4F3A-9B5E-0A2C6D8F1374".into());
+        // A value: it, whatever was supplied before.
+        assert_eq!(
+            hardware_uuid_to_supply(Some(read.clone()), before()).as_deref(),
+            Some("E7C41B09-8D26-4F3A-9B5E-0A2C6D8F1374")
+        );
+        assert_eq!(
+            hardware_uuid_to_supply(Some(read), None).as_deref(),
+            Some("E7C41B09-8D26-4F3A-9B5E-0A2C6D8F1374")
+        );
+        // The items, without a value: the one supplied before, if any.
+        assert_eq!(
+            hardware_uuid_to_supply(Some(HardwareUuidItems::NoValue), before()),
+            before()
+        );
+        assert_eq!(
+            hardware_uuid_to_supply(Some(HardwareUuidItems::NoValue), None),
+            None
+        );
+        // None of the items, or none to read: none, as the host no longer says it has one.
+        assert_eq!(hardware_uuid_to_supply(None, before()), None);
+    }
+
+    #[tokio::test]
+    async fn a_refused_read_of_the_hardware_uuids_says_to_allow_item_get_and_another_failure_not() {
+        let hosts = ["10683".to_owned()];
+        let keys = ["system.hw.uuid".to_owned()];
+        let (refusing, _) = crate::zabbix::stub(|_, _| None).await;
+        let refused = refusing.hardware_uuids(&hosts, &keys).await.unwrap_err();
+        assert_eq!(
+            format!("{:#}", hardware_uuids_unread(refused)),
+            "reading the hosts' hardware UUIDs with item.get, which the role of the add-on's \
+             Zabbix user must allow; assets.hardware_uuid_items = [] reads none: Zabbix refused \
+             item.get: Application error. No permissions to call \"item.get\". (-32500)"
+        );
+
+        // A Zabbix that does not answer, or answers what is no list of items.
+        let unreachable = Zabbix::new(
+            "http://127.0.0.1:9",
+            "a-token",
+            std::time::Duration::from_secs(5),
+        )
+        .unwrap();
+        let (unreadable, _) = crate::zabbix::stub(|_, _| Some(json!({"not": "items"}))).await;
+        for zabbix in [unreachable, unreadable] {
+            let failed = zabbix.hardware_uuids(&hosts, &keys).await.unwrap_err();
+            let said = format!("{:#}", hardware_uuids_unread(failed));
+            assert!(
+                said.starts_with("reading the hosts' hardware UUIDs: ") && !said.contains("role"),
+                "{said}"
+            );
         }
     }
 }

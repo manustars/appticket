@@ -12,7 +12,7 @@ use serde::Deserialize;
 use crate::kinds::{KindMapping, Kinds};
 use crate::rules::Rules;
 use crate::safety::Limit;
-use crate::zabbix::WMI_HARDWARE_UUID_ITEM;
+use crate::zabbix::default_hardware_uuid_items;
 
 /// The add-on's settings.
 #[derive(Clone)]
@@ -161,10 +161,6 @@ struct AssetsSection {
     kinds: Vec<KindMapping>,
     #[serde(default = "default_hardware_uuid_items")]
     hardware_uuid_items: Vec<String>,
-}
-
-fn default_hardware_uuid_items() -> Vec<String> {
-    vec![WMI_HARDWARE_UUID_ITEM.to_owned()]
 }
 
 #[derive(Deserialize)]
@@ -444,6 +440,7 @@ fn checked_url(setting: &str, raw: &str) -> anyhow::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::zabbix::WMI_HARDWARE_UUID_ITEM;
     use std::collections::HashMap;
 
     const FULL: &str = r#"
