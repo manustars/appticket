@@ -883,3 +883,70 @@ async fn a_limited_agent_sees_and_decides_proposals_by_hardware_uuid_only_for_th
         "Oakmont's unchanged: {still_open}"
     );
 }
+
+/// An add-on built on the SDK reads the core's 202 for a proposal by hardware UUID: matched by it,
+/// with the hardware UUID the core kept.
+#[sqlx::test]
+async fn an_addon_built_on_the_sdk_reads_a_proposal_by_hardware_uuid(db: PgPool) {
+    use hd_addon_sdk::Client as Sdk;
+    use hd_addon_sdk::api::{MatchedBy, Supplied, SuppliedAsset, SuppliedDetails};
+
+    let api = Client::new(&db).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    testing::asset_kind(&db, "Laptop").await;
+    let netscope = addon(&db, &api, "netscope", &[CATALOG_WRITE]).await;
+    let pc = created(
+        &netscope,
+        brightfield,
+        "n-1",
+        "WIN-3K2F8QJ1",
+        json!({"hardware_uuid": FRONT_DESK_UUID}),
+    )
+    .await;
+    let registered = crate::addons::register(
+        &db,
+        "watchtower",
+        "http://127.0.0.1:9",
+        &[],
+        &[CATALOG_WRITE.to_owned()],
+    )
+    .await
+    .unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let app = crate::http::router(crate::http::AppState::for_tests(&db));
+    tokio::spawn(async move {
+        axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+        )
+        .await
+    });
+    let sdk = Sdk::new(&url, &registered.token).unwrap();
+
+    let supplied = sdk
+        .supply_asset(&SuppliedAsset {
+            reference: "host-1042".into(),
+            customer_id: brightfield,
+            details: SuppliedDetails {
+                kind: "Laptop".into(),
+                name: "PC-FRONTDESK".into(),
+                serial_number: None,
+                hardware_uuid: Some("{5E1C7A92-3D4B-4F86-A0E9-71B2C8D6F304}".into()),
+                site: None,
+            },
+        })
+        .await
+        .unwrap();
+    let Supplied::LinkProposed(proposal) = supplied else {
+        panic!("no link proposal: {supplied:?}");
+    };
+    assert_eq!(
+        (
+            proposal.asset_id.to_string(),
+            proposal.matched_by,
+            proposal.hardware_uuid.as_deref()
+        ),
+        (pc, MatchedBy::HardwareUuid, Some(FRONT_DESK_UUID))
+    );
+}
