@@ -1,8 +1,14 @@
 //! Endpoints for axum (feature `axum`) that check the core's signature before the add-on's
-//! handler runs: `POST /events`, which parses each delivery's envelope, and `GET
-//! /assets/{reference}`, which answers the live details of an asset, or, for an add-on that offers
-//! remote access, the same with `POST /assets/{reference}/remote-access`, which answers the core's
-//! requests for a link. Merge them into one router to serve both.
+//! handler runs, in three routers:
+//!
+//! - [`events_router`], `POST /events`, which parses each delivery's envelope;
+//! - [`live_details_router`], `GET /assets/{reference}`, which answers the live details of an
+//!   asset;
+//! - [`remote_access_router`], for an add-on that offers remote access in place of the one before:
+//!   the same `GET /assets/{reference}`, with the remote access offered, and `POST
+//!   /assets/{reference}/remote-access`, which answers the core's requests for a link.
+//!
+//! Merge the events router with one of the other two to serve both.
 //!
 //! The core waits at most 10 seconds for an event's answer and delivers one event at a time, so a
 //! handler that has slow work to do should start it in the background and return at once. It
@@ -27,7 +33,9 @@ use crate::remote_access::{LinkAnswer, LinkRequest, Offering, Refusal, View};
 use crate::signature::{Verifier, VerifyError, signed_link_request, signed_read};
 
 /// What a handler returns when it could not take an event: the core delivers it again later.
-/// From a handler of live details: the core shows them as unavailable.
+/// From a handler of live details: the core shows them as unavailable. From a handler of
+/// requests for a link: the router answers 503, which the core records as the add-on's failure.
+/// The router logs it, so it must not quote a link.
 pub type HandlerError = Box<dyn std::error::Error + Send + Sync>;
 
 /// A router with `GET /assets/{reference}`. Each read reaches `handler`, with the reference
@@ -108,6 +116,25 @@ where
     L: Fn(String, LinkRequest) -> LF + Clone + Send + Sync + 'static,
     LF: Future<Output = Result<LinkAnswer, HandlerError>> + Send + 'static,
 {
+    Router::new()
+        .route(
+            "/assets/{reference}",
+            details_route(verifier.clone(), details),
+        )
+        .route(
+            "/assets/{reference}/remote-access",
+            link_route(verifier, link),
+        )
+}
+
+/// `POST /assets/{reference}/remote-access`: each request for a link reaches `handler`, with the
+/// reference decoded and the request parsed, only after its signature and timestamp check out,
+/// and what it gives is answered as [`remote_access_router`] says.
+fn link_route<H, F>(verifier: Verifier, handler: H) -> MethodRouter
+where
+    H: Fn(String, LinkRequest) -> F + Clone + Send + Sync + 'static,
+    F: Future<Output = Result<LinkAnswer, HandlerError>> + Send + 'static,
+{
     /// A view by name, the SDK's or another a newer core may name.
     #[derive(Deserialize)]
     #[serde(untagged)]
@@ -122,59 +149,57 @@ where
         agent_name: String,
     }
 
-    Router::new()
-        .route("/assets/{reference}", details_route(verifier.clone(), details))
-        .route(
-            "/assets/{reference}/remote-access",
-            post(
-                move |Path(reference): Path<String>, headers: HeaderMap, body: Bytes| {
-                    let verifier = verifier.clone();
-                    let link = link.clone();
-                    async move {
-                        if let Err(why) =
-                            verify(&verifier, &headers, &signed_link_request(&reference, &body))
-                        {
-                            tracing::warn!(%why, "refused a request for a link");
-                            return StatusCode::UNAUTHORIZED.into_response();
-                        }
-                        let request: LinkRequestInput = match serde_json::from_slice(&body) {
-                            Ok(request) => request,
-                            Err(error) => {
-                                tracing::warn!(%error, "refused a request for a link that is not one");
-                                return StatusCode::BAD_REQUEST.into_response();
-                            }
-                        };
-                        let refused = |refusal: Refusal| {
-                            (
-                                StatusCode::CONFLICT,
-                                Json(serde_json::json!({ "refused": refusal })),
-                            )
-                                .into_response()
-                        };
-                        let view = match request.view {
-                            ViewInput::Known(view) => view,
-                            ViewInput::Unknown(view) => {
-                                tracing::warn!(%reference, view,
-                                    "refused a request for a link to a view the add-on does not know");
-                                return refused(Refusal::NotOffered);
-                            }
-                        };
-                        let request = LinkRequest {
-                            view,
-                            agent_name: request.agent_name,
-                        };
-                        match link(reference.clone(), request).await {
-                            Ok(LinkAnswer::Link(link)) => Json(link).into_response(),
-                            Ok(LinkAnswer::Refused(refusal)) => refused(refusal),
-                            Err(error) => {
-                                tracing::warn!(%reference, error, "could not give a link");
-                                StatusCode::SERVICE_UNAVAILABLE.into_response()
-                            }
-                        }
+    /// The body of a 409.
+    #[derive(Serialize)]
+    struct Refused {
+        refused: Refusal,
+    }
+
+    fn refused(refusal: Refusal) -> Response {
+        (StatusCode::CONFLICT, Json(Refused { refused: refusal })).into_response()
+    }
+
+    post(
+        move |Path(reference): Path<String>, headers: HeaderMap, body: Bytes| {
+            let verifier = verifier.clone();
+            let handler = handler.clone();
+            async move {
+                if let Err(why) =
+                    verify(&verifier, &headers, &signed_link_request(&reference, &body))
+                {
+                    tracing::warn!(%why, "refused a request for a link");
+                    return StatusCode::UNAUTHORIZED.into_response();
+                }
+                let request: LinkRequestInput = match serde_json::from_slice(&body) {
+                    Ok(request) => request,
+                    Err(error) => {
+                        tracing::warn!(%error, "refused a request for a link that is not one");
+                        return StatusCode::BAD_REQUEST.into_response();
                     }
-                },
-            ),
-        )
+                };
+                let view = match request.view {
+                    ViewInput::Known(view) => view,
+                    ViewInput::Unknown(view) => {
+                        tracing::warn!(%reference, view,
+                            "refused a request for a link to a view the add-on does not know");
+                        return refused(Refusal::NotOffered);
+                    }
+                };
+                let request = LinkRequest {
+                    view,
+                    agent_name: request.agent_name,
+                };
+                match handler(reference.clone(), request).await {
+                    Ok(LinkAnswer::Link(link)) => Json(link).into_response(),
+                    Ok(LinkAnswer::Refused(refusal)) => refused(refusal),
+                    Err(error) => {
+                        tracing::warn!(%reference, error, "could not give a link");
+                        StatusCode::SERVICE_UNAVAILABLE.into_response()
+                    }
+                }
+            }
+        },
+    )
 }
 
 /// `GET /assets/{reference}`: each read reaches `handler`, with the reference decoded, only after
@@ -236,15 +261,7 @@ where
             let verifier = verifier.clone();
             let handler = handler.clone();
             async move {
-                let header = |name| {
-                    headers
-                        .get(name)
-                        .and_then(|v| v.to_str().ok())
-                        .unwrap_or_default()
-                };
-                if let Err(why) =
-                    verifier.verify(header(HEADER_TIMESTAMP), header(HEADER_SIGNATURE), &body)
-                {
+                if let Err(why) = verify(&verifier, &headers, &body) {
                     tracing::warn!(%why, "refused an event");
                     return StatusCode::UNAUTHORIZED;
                 }

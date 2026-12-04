@@ -37,7 +37,7 @@ pub enum View {
 }
 
 /// The remote access an add-on offers on an asset now.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RemoteAccess {
     /// The views it opens on the asset; an empty list offers none.
     pub views: Vec<View>,
@@ -50,16 +50,17 @@ pub struct RemoteAccess {
 /// that offers remote access answers the core's reads with. Without remote access it is the same
 /// JSON as the [`LiveDetails`] alone, as for an asset the add-on reaches but offers nothing on,
 /// such as a device without the agent that remote access needs.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Offering {
     #[serde(flatten)]
     pub details: LiveDetails,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub remote_access: Option<RemoteAccess>,
 }
 
-/// The core's request for a link to one view of an asset.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// The core's request for a link to one view of an asset, as the router of remote access parses
+/// it for its handler.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinkRequest {
     pub view: View,
     /// The agent the link is for: label the session with it in the add-on's system, so that its
@@ -68,15 +69,21 @@ pub struct LinkRequest {
 }
 
 /// A link that opens one view of one device without signing in, as the add-on answers the core.
-/// The core checks it and refuses, as the add-on's failure, a URL that is not `http` or `https` or
-/// is longer than 2000 characters (as written and once percent-encoded), an end not later than
-/// now or more than 485 minutes from now (the longest session, 480 minutes, and five for the
-/// clocks to differ), and an identifier that is empty, longer than 255 characters or given to
-/// another session before. A link refused so keeps its identifier in the help desk's record,
-/// unless given before, so that what the add-on made in its system is matched to the attempt.
+/// The core checks it, the URL and the identifier trimmed, and refuses as the add-on's failure:
+///
+/// - a URL that is not a URL, not `http` or `https`, or longer than 2000 characters as written or
+///   once percent-encoded, as the agent's browser gets it;
+/// - an end not later than now, or more than 485 minutes from now (the longest session, 480
+///   minutes, and five for the clocks to differ);
+/// - an identifier that is empty, longer than 255 characters, has control characters, or was
+///   given before to another session or attempt.
+///
+/// A link refused for its URL or its end keeps its identifier in the help desk's record, unless
+/// given before, so that what the add-on made in its system is matched to the attempt; a link
+/// whose identifier is refused keeps none.
 ///
 /// Its `Debug` leaves the URL out.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize)]
 pub struct RemoteLink {
     /// Where the agent's browser goes, in a window of its own.
     pub url: String,
@@ -110,14 +117,15 @@ impl fmt::Debug for RemoteLink {
 }
 
 /// Why the add-on gives no link.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Refusal {
     /// The device cannot be reached now.
     Offline,
     /// The add-on's account in its system lacks the rights to open it.
     NoRights,
-    /// The add-on no longer offers that view on the asset, or does not know the asset.
+    /// The add-on no longer offers that view on the asset, or does not know the asset by that
+    /// reference.
     NotOffered,
 }
 
@@ -166,10 +174,6 @@ mod tests {
         });
         assert_eq!(serde_json::to_value(&offering).unwrap(), expected);
         assert_eq!(
-            serde_json::from_value::<Offering>(expected).unwrap(),
-            offering
-        );
-        assert_eq!(
             serde_json::to_string(&Offering {
                 details: details.clone(),
                 remote_access: None
@@ -180,20 +184,10 @@ mod tests {
         );
     }
 
-    /// The core's request names the view and the agent; the link answers with the URL, its end
-    /// (RFC 3339) and the add-on's identifier, and a refusal with its reason.
+    /// The link answers with the URL, its end (RFC 3339) and the add-on's identifier, and a
+    /// refusal with its reason.
     #[test]
-    fn the_request_and_the_answer_have_the_core_json() {
-        assert_eq!(
-            serde_json::from_value::<LinkRequest>(
-                json!({"view": "files", "agent_name": "Marco Bellini"})
-            )
-            .unwrap(),
-            LinkRequest {
-                view: View::Files,
-                agent_name: "Marco Bellini".into()
-            }
-        );
+    fn the_answer_has_the_core_json() {
         let link = RemoteLink::new(
             "https://mesh.example.com/sharing?c=a1b2",
             at_ten(),
