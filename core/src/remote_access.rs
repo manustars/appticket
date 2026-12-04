@@ -524,7 +524,10 @@ async fn ask(
         .push("assets")
         .push(&one.reference)
         .push("remote-access");
-    let body = serde_json::to_vec(&serde_json::json!({"view": view, "agent_name": agent_name}))?;
+    let body = serde_json::to_vec(&RemoteAccessLinkRequest {
+        view,
+        agent_name: agent_name.to_owned(),
+    })?;
     let timestamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)?
         .as_secs();
@@ -563,17 +566,47 @@ async fn ask(
     }
 }
 
-#[derive(Deserialize)]
-struct LinkInput {
+/// The core's request for a link to one view of an asset, as the add-on receives it.
+#[derive(Serialize, ToSchema)]
+pub struct RemoteAccessLinkRequest {
+    pub view: View,
+    /// The agent the link is for, to label the session with in the add-on's system.
+    pub agent_name: String,
+}
+
+/// A link to one view of an asset, as the add-on answers it (200).
+#[derive(Deserialize, ToSchema)]
+pub struct RemoteAccessLinkAnswer {
+    /// An `http` or `https` URL of at most 2000 characters that opens the view without signing in.
     url: String,
+    /// When the link ends, and with it the session (RFC 3339).
     #[serde(with = "time::serde::rfc3339")]
     ends_at: OffsetDateTime,
+    /// The add-on's identifier for the session, at most 255 characters, given to no other
+    /// session: the add-on names it when it says that the session ended.
     id: String,
+}
+
+/// Why the add-on gives no link (409).
+#[derive(Deserialize, ToSchema)]
+pub struct RemoteAccessRefused {
+    refused: AddonRefusal,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AddonRefusal {
+    /// The device cannot be reached now.
+    Offline,
+    /// The add-on's account in its system lacks the rights to open it.
+    NoRights,
+    /// The add-on no longer offers that view on the asset.
+    NotOffered,
 }
 
 /// The link out of an add-on's 200, or why it is no link. The reasons never quote the link.
 fn parse_link(body: &[u8]) -> std::result::Result<Answered, String> {
-    let answer: LinkInput = serde_json::from_slice(body).map_err(|e| {
+    let answer: RemoteAccessLinkAnswer = serde_json::from_slice(body).map_err(|e| {
         format!(
             "the answer is not a link with url, ends_at and id (line {}, column {})",
             e.line(),
@@ -608,20 +641,16 @@ fn parse_link(body: &[u8]) -> std::result::Result<Answered, String> {
     ))
 }
 
-/// The refusal out of an add-on's 409: `{"refused": "offline" | "no_rights" | "not_offered"}`.
+/// The refusal out of an add-on's 409, or why it is none.
 fn parse_refusal(body: &[u8]) -> std::result::Result<Answered, String> {
-    #[derive(Deserialize)]
-    struct RefusalInput {
-        refused: String,
-    }
-    let answer: RefusalInput = serde_json::from_slice(body)
-        .map_err(|_| "the add-on answered 409 without saying why it refused".to_owned())?;
-    match answer.refused.as_str() {
-        "offline" => Ok(Answered::Refused(Refusal::DeviceOffline)),
-        "no_rights" => Ok(Answered::Refused(Refusal::AddonNoRights)),
-        "not_offered" => Ok(Answered::Refused(Refusal::NotOffered)),
-        _ => Err("the add-on refused for a reason the core does not know".into()),
-    }
+    let answer: RemoteAccessRefused = serde_json::from_slice(body).map_err(|_| {
+        "the add-on answered 409 without a reason the core knows for refusing".to_owned()
+    })?;
+    Ok(Answered::Refused(match answer.refused {
+        AddonRefusal::Offline => Refusal::DeviceOffline,
+        AddonRefusal::NoRights => Refusal::AddonNoRights,
+        AddonRefusal::NotOffered => Refusal::NotOffered,
+    }))
 }
 
 #[cfg(test)]
