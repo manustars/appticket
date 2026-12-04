@@ -1,8 +1,9 @@
 //! What belongs to the whole installation needs access to all customers, whatever the role allows
-//! (ADR 0012): add-ons and their conflicts, the state of the mail and of signing in, imports, asset
-//! kinds, creating, changing and retiring services, creating, offboarding and bringing back
-//! customers, and sending announcements from a parent ticket and resolving its children. Managing
-//! agents and roles, which need it too, are walked in `customer_access`.
+//! (ADR 0012): add-ons and their conflicts, the state of the mail and of signing in, the record of
+//! remote sessions, imports, asset kinds, creating, changing and retiring services, creating,
+//! offboarding and bringing back customers, and sending announcements from a parent ticket and
+//! resolving its children. Managing agents and roles, which need it too, are walked in
+//! `customer_access`.
 
 use axum::http::StatusCode;
 use serde_json::{Value, json};
@@ -22,6 +23,7 @@ fn refusal(method: &str, path: &str) -> Option<&'static str> {
         ("GET", "/api/admin/mail" | "/api/admin/identity-provider") => {
             Some("view the state of the mail and of signing in")
         }
+        ("GET", "/api/admin/remote-sessions") => Some("read the record of remote sessions"),
         ("POST", "/api/imports" | "/api/imports/preview") => Some("import"),
         ("POST" | "PUT", path) if path.starts_with("/api/asset-kinds") => {
             Some("manage asset kinds")
@@ -172,6 +174,7 @@ async fn a_limited_agent_is_refused_on_every_installation_wide_function(db: PgPo
             "GET /api/admin/addons",
             "GET /api/admin/identity-provider",
             "GET /api/admin/mail",
+            "GET /api/admin/remote-sessions",
             "POST /api/asset-kinds",
             "POST /api/customers/all",
             "POST /api/customers/{id}/bring-back",
@@ -230,6 +233,7 @@ async fn an_agent_with_access_to_all_customers_uses_every_installation_wide_func
     }
     ines.get("/api/admin/mail").await;
     ines.get("/api/admin/identity-provider").await;
+    ines.get("/api/admin/remote-sessions").await;
 
     let import = json!({"files": [{"kind": "customers", "content": "name\nHarbor Lane\n"}]});
     for uri in ["/api/imports/preview", "/api/imports"] {
