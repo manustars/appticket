@@ -10,9 +10,8 @@ their role in the product: no group of the identity provider maps to a role.
 An identity is linked to an existing agent by verified e-mail once, then by the provider's stable
 identifier, and the linked agent's name and e-mail follow the provider. Local passwords stay as a
 fallback that the installation can switch off; the command line can always switch them back on,
-so an unreachable identity provider never locks the help desk out. Sessions opened through an
-identity provider last a working day, so that an account disabled there loses access within
-hours. Repeated failed sign-ins are refused before a directory's own lockout would trigger, so that
+so an unreachable identity provider never locks the help desk out. How long a session lasts, and
+that signing out also ends the identity provider's session, is ADR 0013. Repeated failed sign-ins are refused before a directory's own lockout would trigger, so that
 guessing at the product's sign-in page cannot lock a person out of the rest of their organization.
 
 ## Considered options

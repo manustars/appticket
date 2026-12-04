@@ -156,8 +156,17 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
   switched off while no identity provider is configured.
 - A password is checked by one system only: a linked agent's against the directory, an agent
   without a link against the local password, an unknown name against the directory.
-- A session opened through an identity provider lasts 12 hours by default; one opened with a
-  local password lasts 14 days. Signing out ends only the product's session.
+- A session ends at the first of: the browser closing; a time without activity of the agent's
+  (60 minutes unless the installation says otherwise); a maximum from sign-in (10 hours unless
+  the installation says otherwise), the same for a local password and an identity provider
+  ([ADR 0013](adr/0013-sessions-end-with-the-browser-on-inactivity-and-within-the-day.md)).
+  Activity is what the agent does, saving a draft included; the refreshes the UI makes on its own
+  are not. The UI warns before either limit, and the warning before the inactivity limit lets the
+  agent stay signed in; the maximum cannot be extended. After either the agent signs in again and
+  comes back to the page they were on.
+- Signing out ends the product's session and, for a session opened through an identity provider
+  that offers it, the provider's session too. A session that ends on its own ends only the
+  product's.
 - Repeated failed sign-ins, local or LDAP, are slowed and then refused for a while, per account
   and per address, before a directory's own lockout would trigger. The address is that of the
   connection; behind a reverse proxy it is taken from the forwarded headers only when the
