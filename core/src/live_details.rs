@@ -13,6 +13,7 @@ use sqlx::PgPool;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::addons::{NotWebUrl, read_answer, send, web_url};
 use crate::error::Result;
 use crate::remote_access::View;
 
@@ -231,13 +232,6 @@ pub async fn of_ticket(
     of_assets(db, client, &assets).await
 }
 
-/// What the core signs for a read of the live details of the asset an add-on knows by
-/// `reference`, in place of a body: `GET /assets/<reference>`, the reference as it is, not
-/// percent-encoded.
-pub fn signed_read(reference: &str) -> String {
-    format!("GET /assets/{reference}")
-}
-
 /// One read, ended by `deadline`: the live details, or none when they are unavailable, with the
 /// reason in the log. A switched-off add-on is not asked.
 pub(crate) async fn read(
@@ -260,95 +254,11 @@ pub(crate) async fn read(
 
 /// Asks one add-on; anything but a 200 with live details is an error.
 async fn ask(client: &reqwest::Client, one: &ToAsk) -> anyhow::Result<LiveDetails> {
-    let signed = signed_read(&one.reference);
-    let response = send(
-        client,
-        one,
-        reqwest::Method::GET,
-        None,
-        signed.as_bytes(),
-        None,
-    )
-    .await?;
+    let response = send(client, one, reqwest::Method::GET, None, None).await?;
     if response.status() != reqwest::StatusCode::OK {
         anyhow::bail!("the add-on answered {}", response.status());
     }
-    parse(&answer(response, MAX_ANSWER_BYTES).await?).map_err(anyhow::Error::msg)
-}
-
-/// Sends `one` a request about the asset it knows by its reference, to `<url>/assets/<reference>`
-/// and `then` after it, if any: with the time and the signature by its event secret over
-/// `signed`, and `body` as JSON, if any. The answer's body is still to be read.
-pub(crate) async fn send(
-    client: &reqwest::Client,
-    one: &ToAsk,
-    method: reqwest::Method,
-    then: Option<&str>,
-    signed: &[u8],
-    body: Option<Vec<u8>>,
-) -> anyhow::Result<reqwest::Response> {
-    use anyhow::Context;
-    let mut url = url::Url::parse(&one.url).context("the add-on's URL")?;
-    {
-        let mut path = url
-            .path_segments_mut()
-            .map_err(|()| anyhow::anyhow!("the add-on's URL cannot have a path"))?;
-        path.pop_if_empty().push("assets").push(&one.reference);
-        if let Some(then) = then {
-            path.push(then);
-        }
-    }
-    let timestamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)?
-        .as_secs();
-    let mut request = client
-        .request(method, url)
-        .header(reqwest::header::ACCEPT, "application/json")
-        .header(crate::addons::HEADER_TIMESTAMP, timestamp.to_string())
-        .header(
-            crate::addons::HEADER_SIGNATURE,
-            crate::addons::signature(&one.event_secret, timestamp, signed),
-        );
-    if let Some(body) = body {
-        request = request
-            .header(reqwest::header::CONTENT_TYPE, "application/json")
-            .body(body);
-    }
-    Ok(request.send().await?)
-}
-
-/// The body of an add-on's answer; one larger than `max` bytes is an error, and is not read on.
-pub(crate) async fn answer(mut response: reqwest::Response, max: usize) -> anyhow::Result<Vec<u8>> {
-    let mut body = Vec::new();
-    while let Some(chunk) = response.chunk().await? {
-        if body.len() + chunk.len() > max {
-            anyhow::bail!("the answer is larger than {max} bytes");
-        }
-        body.extend_from_slice(&chunk);
-    }
-    Ok(body)
-}
-
-/// Why what an add-on gave is not a URL an agent's browser goes to. It never holds the URL, which
-/// may be a link that must not reach the log.
-pub(crate) enum NotWebUrl {
-    TooLong,
-    NotUrl,
-    NotHttp,
-}
-
-/// `given`, trimmed, parsed as a URL an agent's browser goes to: `http` or `https`, of at most
-/// [`MAX_URL`] characters as given.
-pub(crate) fn web_url(given: &str) -> std::result::Result<url::Url, NotWebUrl> {
-    let given = given.trim();
-    if given.chars().count() > MAX_URL {
-        return Err(NotWebUrl::TooLong);
-    }
-    let parsed = url::Url::parse(given).map_err(|_| NotWebUrl::NotUrl)?;
-    if !matches!(parsed.scheme(), "http" | "https") {
-        return Err(NotWebUrl::NotHttp);
-    }
-    Ok(parsed)
+    parse(&read_answer(response, MAX_ANSWER_BYTES).await?).map_err(anyhow::Error::msg)
 }
 
 /// A label as an add-on sends it: one per language, or a single one taken as English.
@@ -420,7 +330,7 @@ pub fn parse(body: &[u8]) -> std::result::Result<LiveDetails, String> {
         .into_iter()
         .map(|link| {
             let url = link.url.trim();
-            match web_url(url) {
+            match web_url(url, MAX_URL) {
                 Ok(_) => {}
                 Err(NotWebUrl::TooLong) => {
                     return Err(format!("a link is longer than {MAX_URL} characters"));

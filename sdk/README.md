@@ -245,7 +245,7 @@ add-on answers 200 with:
 
 | Field | Meaning |
 |---|---|
-| `url` | An `http` or `https` URL, at most 2000 characters, that opens that view of that device without signing in. The agent's browser goes there in a window of its own. |
+| `url` | An `http` or `https` URL, at most 2000 characters as written and once percent-encoded, that opens that view of that device without signing in. The agent's browser goes there in a window of its own. |
 | `ends_at` | When the link ends (RFC 3339), and with it the session: the add-on chooses, 60 minutes unless it is set otherwise. It must be later than now and at most 485 minutes from now: the longest session, 480 minutes, and five for the clocks to differ. |
 | `id` | The add-on's identifier for the session, such as the share's id in its system, at most 255 characters and given to no other session. The help desk's record keeps it, so that a session in the add-on's system's log is matched to the agent. |
 
@@ -260,11 +260,11 @@ or 409 with the reason it gives no link:
 The core waits 10 seconds and follows no redirect. Anything else (another status, no answer in
 time, a link that is not `http` or `https`, an `ends_at` already past or too far ahead, an `id`
 given before, more than 16 KiB) is the add-on's failure: the record says so, the agent reads that
-the core's log says why, and the log does, and the agent's browser gets no link. A link whose
-`ends_at` the core refuses keeps its `id` in the record, unless given before, so that what the
-add-on made in its system is matched to the attempt, which is no session. The link itself goes to
-the agent's browser and nowhere else: the core neither keeps nor logs it, and an add-on should
-keep it no longer than its system needs to end the session.
+the core's log says why, and the log does, and the agent's browser gets no link. A link the core
+refuses for its `url` or its `ends_at` keeps its `id` in the record, unless given before, so that
+what the add-on made in its system is matched to the attempt, which is no session. The link itself
+goes to the agent's browser and nowhere else: the core neither keeps nor logs it, and an add-on
+should keep it no longer than its system needs to end the session.
 
 ### The end
 

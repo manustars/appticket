@@ -3529,7 +3529,10 @@ export interface components {
              *     session: the add-on names it when it says that the session ended.
              */
             id: string;
-            /** @description An `http` or `https` URL of at most 2000 characters that opens the view without signing in. */
+            /**
+             * @description An `http` or `https` URL of at most 2000 characters, as written and once percent-encoded,
+             *     that opens the view without signing in.
+             */
             url: string;
         };
         /** @description The core's request for a link to one view of an asset, as the add-on receives it. */

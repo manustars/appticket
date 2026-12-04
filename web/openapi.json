@@ -10572,7 +10572,7 @@
           },
           "url": {
             "type": "string",
-            "description": "An `http` or `https` URL of at most 2000 characters that opens the view without signing in."
+            "description": "An `http` or `https` URL of at most 2000 characters, as written and once percent-encoded,\nthat opens the view without signing in."
           }
         }
       },
