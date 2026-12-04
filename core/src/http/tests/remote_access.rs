@@ -575,6 +575,127 @@ async fn the_addon_s_refusals_and_failures_are_recorded(db: PgPool) {
     );
 }
 
+/// A link the add-on made but whose end the core refuses, past or more than 485 minutes away,
+/// keeps the add-on's identifier on the refused attempt, so that an administrator matches it to
+/// the share in the add-on's system; one the add-on gave another session already is not kept
+/// twice. Such an attempt is no remote session: it is not in the ticket's history, and the
+/// add-on saying that it ended finds no session and changes nothing.
+#[sqlx::test]
+async fn a_link_the_core_refuses_keeps_the_addon_s_identifier_but_is_no_session(db: PgPool) {
+    let admin = Client::new(&db).await;
+    let ends_at = in_an_hour();
+    let stub = stub(
+        |_| Answer::Json(offering(&["desktop"], true)),
+        move |reference| LinkAnswer::Opened {
+            id: match reference {
+                "first" | "again" => "share-1".into(),
+                other => format!("share-{other}"),
+            },
+            ends_at: match reference {
+                "ended" => ends_at - time::Duration::hours(2),
+                "endless" => ends_at + time::Duration::hours(8),
+                _ => ends_at,
+            },
+        },
+    )
+    .await;
+    let scope = [crate::addons::REMOTE_SESSIONS_WRITE.to_owned()];
+    let meshcentral = crate::addons::register(&db, "meshcentral", &stub.url, &[], &scope)
+        .await
+        .unwrap();
+    let meshcentral = Client::new_with_token(&db, &meshcentral.token, admin.agent);
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    let number = testing::ticket(&db, brightfield, None, "<pc@brightfield.test>").await;
+    for (name, reference) in [
+        ("PC-0001", "first"),
+        ("PC-0002", "again"),
+        ("PC-0003", "ended"),
+        ("PC-0004", "endless"),
+    ] {
+        let asset = supplied_asset(&db, brightfield, name, "meshcentral", reference).await;
+        let (status, body) = admin
+            .call(
+                "PUT",
+                &format!("/api/tickets/{number}/assets/{asset}"),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+        let (status, error) = open(&admin, asset, "meshcentral", "desktop", Some(number)).await;
+        let opened = reference == "first";
+        assert_eq!(status == StatusCode::CREATED, opened, "{name}: {error}");
+    }
+
+    let outcomes = |record: &[Value]| -> Vec<(String, Value, Value, Value)> {
+        record
+            .iter()
+            .rev()
+            .map(|entry| {
+                (
+                    entry["asset_name"].as_str().unwrap().to_owned(),
+                    entry["refused"].clone(),
+                    entry["addon_session_id"].clone(),
+                    entry["link_ends_at"].clone(),
+                )
+            })
+            .collect()
+    };
+    let before = record(&admin, "").await;
+    let ends_at = json!(ends_at.format(&Rfc3339).unwrap());
+    assert_eq!(
+        outcomes(&before),
+        [
+            ("PC-0001".into(), Value::Null, json!("share-1"), ends_at),
+            // The add-on gave share-1 to PC-0001's session already.
+            (
+                "PC-0002".into(),
+                json!("addon_error"),
+                Value::Null,
+                Value::Null
+            ),
+            (
+                "PC-0003".into(),
+                json!("addon_error"),
+                json!("share-ended"),
+                Value::Null
+            ),
+            (
+                "PC-0004".into(),
+                json!("addon_error"),
+                json!("share-endless"),
+                Value::Null
+            ),
+        ]
+    );
+    assert!(before.iter().all(|entry| entry["ended_at"].is_null()));
+
+    let ticket = admin.get(&format!("/api/tickets/{number}")).await;
+    let history: Vec<&Value> = ticket["timeline"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|entry| entry["kind"] == "remote_session")
+        .collect();
+    assert_eq!(history.len(), 1, "{ticket}");
+    assert_eq!(history[0]["asset_name"], "PC-0001");
+
+    for id in ["share-ended", "share-endless"] {
+        let (status, body) = meshcentral
+            .call(
+                "POST",
+                "/api/addon/remote-sessions/end",
+                Some(json!({"id": id})),
+            )
+            .await;
+        assert_eq!(
+            (status, &body["error"]),
+            (StatusCode::NOT_FOUND, &json!("Remote session not found.")),
+            "{id}"
+        );
+    }
+    assert_eq!(record(&admin, "").await, before, "nothing ended");
+}
+
 /// Administration lists the record, the most recent first, narrowed to an agent, a customer, an
 /// asset and a period, alone or together.
 #[sqlx::test]

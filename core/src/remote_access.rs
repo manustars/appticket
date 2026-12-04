@@ -123,7 +123,8 @@ pub struct RemoteSession {
     /// Why it was refused; null for a remote session that opened, or is being opened.
     pub refused: Option<Refusal>,
     /// The add-on's identifier for the session, as its system's log names it (with MeshCentral,
-    /// the share); null unless it opened.
+    /// the share); null unless it opened, or was refused as the add-on's failure after the add-on
+    /// made a link the core did not hand over.
     pub addon_session_id: Option<String>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub link_ends_at: Option<OffsetDateTime>,
@@ -156,7 +157,7 @@ macro_rules! remote_session_columns {
              r.customer_id, c.name AS customer_name, r.view, r.addon, t.number AS ticket_number,
              r.started_at,
              CASE WHEN r.refused IS NOT NULL THEN r.refused
-                  WHEN r.addon_session_id IS NULL AND r.started_at < ",
+                  WHEN r.link_ends_at IS NULL AND r.started_at < ",
             $waited,
             " THEN 'unanswered' END AS refused,
              r.addon_session_id, r.link_ends_at,
@@ -206,7 +207,7 @@ pub async fn of_ticket(
     Ok(sqlx::query_as(concat!(
         "SELECT ",
         remote_session_columns!("$3", "$4"),
-        " WHERE r.ticket_id = $1 AND r.addon_session_id IS NOT NULL
+        " WHERE r.ticket_id = $1 AND r.link_ends_at IS NOT NULL
             AND ($2::uuid[] IS NULL OR r.customer_id = ANY($2))
           ORDER BY r.started_at"
     ))
@@ -405,26 +406,28 @@ pub async fn open(db: &PgPool, client: &reqwest::Client, opening: &Opening<'_>) 
             Answered::Refused(Refusal::AddonError)
         }
     };
-    let refusal = match answered {
+    // The add-on's identifier stays on an attempt refused after the add-on made a link, so that
+    // the share in its system is matched to the attempt.
+    let (refusal, made) = match answered {
         Answered::Link(link, session_id) => {
             let now = opening.clock.now();
             if link.ends_at <= now || link.ends_at > now + LONGEST_LINK {
-                tracing::warn!(addon, asset = %opening.asset, ends_at = %link.ends_at,
+                tracing::warn!(addon, asset = %opening.asset, session_id, ends_at = %link.ends_at,
                     "remote access not opened: the link ends in the past or more than {} minutes \
                      from now", LONGEST_LINK.whole_minutes());
-                Refusal::AddonError
+                (Refusal::AddonError, Some(session_id))
             } else if complete(db, id, &session_id, link.ends_at).await? {
                 return Ok(link);
             } else {
-                tracing::warn!(addon, asset = %opening.asset,
+                tracing::warn!(addon, asset = %opening.asset, session_id,
                     "remote access not opened: the add-on gave an identifier it gave another \
                      session");
-                Refusal::AddonError
+                (Refusal::AddonError, None)
             }
         }
-        Answered::Refused(refusal) => refusal,
+        Answered::Refused(refusal) => (refusal, None),
     };
-    refuse_recorded(db, id, refusal).await?;
+    refuse_recorded(db, id, refusal, made.as_deref()).await?;
     Err(Error::Rule(match refusal {
         Refusal::DeviceOffline => offline(asset),
         Refusal::NotOffered => not_offered(addon, opening.view, asset),
@@ -494,23 +497,38 @@ async fn complete(
     }
 }
 
-/// Completes the record of a session the add-on was asked for as refused, with `refusal`.
-async fn refuse_recorded(db: &PgPool, id: Uuid, refusal: Refusal) -> Result<()> {
-    sqlx::query("UPDATE remote_sessions SET refused = $2 WHERE id = $1")
-        .bind(id)
-        .bind(refusal)
-        .execute(db)
-        .await?;
+/// Completes the record of a session the add-on was asked for as refused, with `refusal` and the
+/// add-on's identifier for the link it made, if any; without it when the add-on gave that
+/// identifier to another session or attempt.
+async fn refuse_recorded(
+    db: &PgPool,
+    id: Uuid,
+    refusal: Refusal,
+    session_id: Option<&str>,
+) -> Result<()> {
+    let refuse = async |session_id: Option<&str>| {
+        sqlx::query("UPDATE remote_sessions SET refused = $2, addon_session_id = $3 WHERE id = $1")
+            .bind(id)
+            .bind(refusal)
+            .bind(session_id)
+            .execute(db)
+            .await
+    };
+    match refuse(session_id).await {
+        Err(sqlx::Error::Database(e)) if e.is_unique_violation() => refuse(None).await?,
+        refused => refused?,
+    };
     Ok(())
 }
 
 /// Ends the remote session `addon` knows as `session_id`, as the add-on says it ended: the record
 /// ends it now, unless it ended already, by an earlier call or at the link's end, which stays.
-/// Not found when the add-on gave no session that identifier.
+/// Not found when the add-on gave no session that identifier, as for a link the core refused.
 pub async fn end(db: &PgPool, addon: &str, session_id: &str, now: OffsetDateTime) -> Result<()> {
     let found: bool = sqlx::query_scalar(
         "WITH found AS (
-             SELECT id FROM remote_sessions WHERE addon = $1 AND addon_session_id = $2
+             SELECT id FROM remote_sessions
+             WHERE addon = $1 AND addon_session_id = $2 AND link_ends_at IS NOT NULL
          ), ended AS (
              UPDATE remote_sessions r SET ended_at = $3
              FROM found WHERE r.id = found.id AND r.ended_at IS NULL AND r.link_ends_at > $3
@@ -774,6 +792,34 @@ mod tests {
         ] {
             assert!(!change(statement, refused).await, "{statement}");
         }
+
+        // A link the add-on made but the core refused keeps the add-on's identifier, written with
+        // the refusal, and nothing more after it.
+        let failed = session(None).await;
+        for statement in [
+            "UPDATE remote_sessions SET addon_session_id = 'share-4' WHERE id = $1",
+            "UPDATE remote_sessions SET refused = 'device_offline', addon_session_id = 'share-4'
+                 WHERE id = $1",
+        ] {
+            assert!(!change(statement, failed).await, "{statement}");
+        }
+        assert!(
+            change(
+                "UPDATE remote_sessions SET refused = 'addon_error', addon_session_id = 'share-4'
+                     WHERE id = $1",
+                failed
+            )
+            .await
+        );
+        for statement in [
+            "UPDATE remote_sessions SET link_ends_at = now() + interval '1 hour' WHERE id = $1",
+            "UPDATE remote_sessions SET addon_session_id = 'share-5' WHERE id = $1",
+            "UPDATE remote_sessions SET refused = NULL WHERE id = $1",
+            "UPDATE remote_sessions SET ended_at = now() WHERE id = $1",
+            "DELETE FROM remote_sessions WHERE id = $1",
+        ] {
+            assert!(!change(statement, failed).await, "{statement}");
+        }
         assert!(
             sqlx::query("TRUNCATE remote_sessions")
                 .execute(&db)
@@ -784,6 +830,6 @@ mod tests {
             .fetch_one(&db)
             .await
             .unwrap();
-        assert_eq!(left, 2);
+        assert_eq!(left, 3);
     }
 }
