@@ -431,6 +431,7 @@ export interface Messages {
   "assets.sameHardwareUuid": { plural: false; placeholders: never; tags: never }
   "assets.sameSerialNumber": { plural: false; placeholders: "serialNumber"; tags: never }
   "assets.sameName": { plural: false; placeholders: never; tags: never }
+  "assets.hardwareUuidsDiffer": { plural: false; placeholders: "addon" | "asset" | "current" | "sent"; tags: never }
   "assets.acceptLink": { plural: false; placeholders: never; tags: never }
   "assets.acceptLinkNamed": { plural: false; placeholders: "name"; tags: never }
   "assets.confirmAcceptLink": { plural: false; placeholders: "addon" | "asset" | "reference"; tags: never }

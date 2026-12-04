@@ -7927,6 +7927,14 @@
             "type": "string",
             "description": "The add-on that would supply the asset."
           },
+          "asset_hardware_uuid": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "That asset's hardware UUID as it is now, if any: when both it and `hardware_uuid` exist and\ndiffer, as they may once either changed after the proposal was recorded, the two assets are\ntwo machines."
+          },
           "asset_id": {
             "type": "string",
             "format": "uuid",

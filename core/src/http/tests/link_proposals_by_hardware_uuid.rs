@@ -16,6 +16,8 @@ use crate::testing;
 const FRONT_DESK_UUID: &str = "5e1c7a92-3d4b-4f86-a0e9-71b2c8d6f304";
 /// Another one, of another machine.
 const OTHER_MACHINE_UUID: &str = "c94f2b17-8a6e-4d30-b5c1-2e7d9f0a6b48";
+/// The front desk computer's, once its motherboard was replaced.
+const NEW_BOARD_UUID: &str = "2b6f0d48-91c3-4a7e-b5d2-6e8f1a3c9b07";
 
 /// Supplies, as `addon`, the laptop of `customer` it knows by `reference` called `name`, with
 /// `extra` fields; returns the status and the answer.
@@ -436,7 +438,8 @@ async fn without_a_hardware_uuid_on_both_sides_serial_number_and_name_match_as_b
 
 /// Sending the asset again while its proposal is open updates the hardware UUID it shows, as the
 /// name and serial number, and leaves the asset it proposes and the reason: an agent decides, even
-/// when the hardware UUID sent now is another machine's or none.
+/// when the hardware UUID sent now is another machine's or none. Beside it, the proposal shows the
+/// hardware UUID the asset it proposes has now, so that agents see when the two differ.
 #[sqlx::test]
 async fn an_open_proposal_shows_the_hardware_uuid_the_addon_sent_last(db: PgPool) {
     let api = Client::new(&db).await;
@@ -495,14 +498,25 @@ async fn an_open_proposal_shows_the_hardware_uuid_the_addon_sent_last(db: PgPool
     ] {
         let again = proposed(&watchtower, brightfield, "host-2", "PC-FRONTDESK", extra).await;
         assert_eq!(
-            (&again["id"], reason(&again)),
+            (&again["id"], reason(&again), &again["asset_hardware_uuid"]),
             (
                 &by_uuid["id"],
-                (&json!(same_machine), &json!("hardware_uuid"), &sent)
+                (&json!(same_machine), &json!("hardware_uuid"), &sent),
+                &json!(FRONT_DESK_UUID)
             ),
             "{again}"
         );
     }
+    // The source of the asset it proposes supplies another hardware UUID, of a new motherboard.
+    let (status, json) = supply(
+        &netscope,
+        brightfield,
+        "n-1",
+        "WIN-3K2F8QJ1",
+        json!({"hardware_uuid": NEW_BOARD_UUID}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{json}");
     let open = api
         .get(&format!(
             "/api/customers/{brightfield}/asset-link-proposals"
@@ -512,11 +526,11 @@ async fn an_open_proposal_shows_the_hardware_uuid_the_addon_sent_last(db: PgPool
         open.as_array()
             .unwrap()
             .iter()
-            .map(|p| (&p["id"], &p["hardware_uuid"]))
+            .map(|p| (&p["id"], &p["hardware_uuid"], &p["asset_hardware_uuid"]))
             .collect::<Vec<_>>(),
         [
-            (&first["id"], &json!(FRONT_DESK_UUID)),
-            (&by_uuid["id"], &Value::Null)
+            (&first["id"], &json!(FRONT_DESK_UUID), &Value::Null),
+            (&by_uuid["id"], &Value::Null, &json!(NEW_BOARD_UUID))
         ],
         "agents see what the add-on sent last: {open}"
     );

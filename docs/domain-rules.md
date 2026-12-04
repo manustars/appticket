@@ -292,9 +292,10 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
   from the one the add-on sent is never proposed, whatever its serial number or name, while a
   hardware UUID missing on either side blocks nothing. It stays a proposal, even when the hardware
   UUIDs are the same: only agents link. A reference of an add-on has at most one open link
-  proposal, which shows the name, serial number and hardware UUID the add-on sent last. Every agent
-  sees it on the customer's assets; accepting or discarding it needs managing the catalog, and once
-  it is discarded the add-on's next attempt with that reference creates its own asset.
+  proposal, which shows the name, serial number and hardware UUID the add-on sent last, and says
+  when that hardware UUID and the asset's, both present, differ by then. Every agent sees it on the
+  customer's assets; accepting or discarding it needs managing the catalog, and once it is
+  discarded the add-on's next attempt with that reference creates its own asset.
 - Accepting a link proposal links the add-on to that asset, if it is still active, with its
   reference; an add-on is linked to an asset at most once, and never to one it is the source of.
   From then on the reference reaches that asset, and any change the add-on sends to its kind,
