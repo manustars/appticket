@@ -153,7 +153,7 @@ async fn only_agents_read_live_details(db: PgPool) {
 
 /// The specification describes the call the core makes to an add-on for live details, as a
 /// webhook beside the events: `GET <url>/assets/{reference}`, signed, answered with the state,
-/// fields and links.
+/// fields, links and the remote access the add-on offers.
 #[test]
 fn the_specification_describes_the_live_details_an_addon_serves() {
     let spec = serde_json::to_value(crate::http::openapi()).unwrap();
@@ -174,5 +174,5 @@ fn the_specification_describes_the_live_details_an_addon_serves() {
         .map(String::as_str)
         .collect();
     fields.sort();
-    assert_eq!(fields, ["fields", "links", "state"]);
+    assert_eq!(fields, ["fields", "links", "remote_access", "state"]);
 }

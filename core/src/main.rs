@@ -42,6 +42,7 @@ mod outbound;
 mod parents;
 mod postgres_version;
 mod proposals;
+mod remote_access;
 mod requesters;
 mod roles;
 mod secret;

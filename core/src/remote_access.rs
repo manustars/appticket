@@ -1,0 +1,459 @@
+//! Remote access (docs/domain-rules.md, "Add-ons"; ADR 0014): an add-on that offers it opens one
+//! view of an asset for an agent through a link that ends after a while, made at each opening;
+//! the help desk decides who may open it and records every remote session and refused attempt.
+//!
+//! The link is passed to the agent's browser and to nothing else: it is never stored, logged nor
+//! put in an error, since whoever holds it reaches the device until it ends.
+
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use sqlx::PgPool;
+use time::OffsetDateTime;
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use crate::customer_access::CustomerAccess;
+use crate::error::{Error, Result, rule};
+use crate::live_details::ToAsk;
+use crate::roles::{Grant, Permission};
+
+/// How long the core waits for an add-on's link: making one asks the add-on's own system.
+pub const LINK_TIMEOUT: Duration = Duration::from_secs(10);
+/// The most an add-on's answer to a request for a link may weigh.
+pub const MAX_ANSWER_BYTES: usize = 16 * 1024;
+/// The longest identifier an add-on gives a remote session, in characters.
+pub const MAX_SESSION_ID: usize = 255;
+
+/// What of a device remote access opens.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ToSchema, sqlx::Type,
+)]
+#[serde(rename_all = "lowercase")]
+#[sqlx(type_name = "text", rename_all = "lowercase")]
+pub enum View {
+    Desktop,
+    Terminal,
+    Files,
+}
+
+impl View {
+    pub const ALL: [View; 3] = [View::Desktop, View::Terminal, View::Files];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            View::Desktop => "desktop",
+            View::Terminal => "terminal",
+            View::Files => "files",
+        }
+    }
+}
+
+/// Why an attempt to open remote access was refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema, sqlx::Type)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+pub enum Refusal {
+    /// The agent's role does not allow controlling assets remotely.
+    NoPermission,
+    /// The asset's customer, or the ticket's, is outside the agent's customer access.
+    NoCustomerAccess,
+    AssetRetired,
+    CustomerOffboarded,
+    AddonSwitchedOff,
+    /// The add-on did not give the asset's live details in time, or gave something else.
+    AddonUnavailable,
+    /// The add-on offers no remote access to the asset, or not that view.
+    NotOffered,
+    /// The add-on says the device cannot be reached now.
+    DeviceOffline,
+    /// The add-on says its account in its system lacks the rights to open it.
+    AddonNoRights,
+    /// The add-on failed to give a link: it did not answer in time, answered an error or
+    /// something that is not a link.
+    AddonError,
+    /// The add-on was asked for a link and the outcome was never recorded, as when the core
+    /// stopped meanwhile. Never stored: read so.
+    Unanswered,
+}
+
+/// An agent's request to open remote access.
+pub struct Opening<'a> {
+    pub agent: Uuid,
+    /// The agent's name, which the add-on shows in its system as the session's label.
+    pub agent_name: &'a str,
+    pub grant: &'a Grant,
+    pub access: &'a CustomerAccess,
+    pub asset: Uuid,
+    /// The add-on to open it through: the asset's source or an add-on linked to it.
+    pub addon: &'a str,
+    pub view: View,
+    /// The ticket it is opened from, which links the asset.
+    pub ticket: Option<i64>,
+}
+
+/// A link to a view of an asset, for the agent's browser only. Not `Debug`, so that it does not
+/// reach the log by mistake.
+pub struct Link {
+    pub url: String,
+    pub ends_at: OffsetDateTime,
+}
+
+/// What the core knows of the asset an opening is for, and of the ticket it names when that ticket
+/// links the asset.
+#[derive(sqlx::FromRow)]
+struct Target {
+    name: String,
+    customer_id: Uuid,
+    retired: bool,
+    offboarded: bool,
+    /// Whether the add-on named is the asset's source or linked to it.
+    reached: bool,
+    ticket_id: Option<Uuid>,
+    ticket_customer: Option<Uuid>,
+}
+
+/// Opens remote access as `opening` asks: checks the agent's permission and customer access, that
+/// the asset is active, that its add-on is switched on and offers the view on a device it can
+/// reach now, records the remote session and asks the add-on for the link. Every refusal of an
+/// asset that exists is recorded with its reason, and so is one by the add-on.
+pub async fn open(db: &PgPool, client: &reqwest::Client, opening: &Opening<'_>) -> Result<Link> {
+    let target: Option<Target> = sqlx::query_as(
+        "SELECT a.name, a.customer_id, a.retired_at IS NOT NULL AS retired,
+                c.offboarded_at IS NOT NULL AS offboarded,
+                coalesce(a.source_addon = $2 AND a.source_ref IS NOT NULL, false)
+                OR EXISTS (SELECT 1 FROM asset_linked_addons l
+                           WHERE l.asset_id = a.id AND l.addon = $2) AS reached,
+                t.id AS ticket_id, t.customer_id AS ticket_customer
+         FROM assets a
+         JOIN customers c ON c.id = a.customer_id
+         LEFT JOIN tickets t ON t.number = $3
+              AND EXISTS (SELECT 1 FROM ticket_assets ta
+                          WHERE ta.ticket_id = t.id AND ta.asset_id = a.id)
+         WHERE a.id = $1",
+    )
+    .bind(opening.asset)
+    .bind(opening.addon)
+    .bind(opening.ticket)
+    .fetch_optional(db)
+    .await?;
+    // Before anything else: the permission is the first thing an agent without it is told.
+    if let Err(refused) = opening.grant.require(Permission::ControlAssetsRemotely) {
+        if let Some(target) = &target {
+            record(db, opening, target, Some(Refusal::NoPermission)).await?;
+        }
+        return Err(refused);
+    }
+    let target = target.ok_or(Error::NotFound("asset"))?;
+    let within = opening.access.includes(target.customer_id)
+        && target
+            .ticket_customer
+            .is_none_or(|customer| opening.access.includes(customer));
+    if !within {
+        record(db, opening, &target, Some(Refusal::NoCustomerAccess)).await?;
+        return Err(Error::NotFound("asset"));
+    }
+    if let Some(number) = opening.ticket
+        && target.ticket_id.is_none()
+    {
+        require_ticket_within(db, number, opening.access).await?;
+        return rule(format!(
+            "{} is not one of the assets of ticket #{number}",
+            target.name
+        ));
+    }
+    if !target.reached {
+        return rule(format!(
+            "{} is not reached through an add-on called {}",
+            target.name, opening.addon
+        ));
+    }
+    let asset = target.name.as_str();
+    let addon = opening.addon;
+    let refuse = async |refusal: Refusal, why: String| -> Result<Link> {
+        record(db, opening, &target, Some(refusal)).await?;
+        Err(Error::Rule(why))
+    };
+    if target.retired {
+        return refuse(Refusal::AssetRetired, format!("{asset} is retired")).await;
+    }
+    if target.offboarded {
+        return refuse(
+            Refusal::CustomerOffboarded,
+            format!("the customer of {asset} is offboarded"),
+        )
+        .await;
+    }
+    let to_ask = crate::live_details::addons_to_ask(db, &[opening.asset])
+        .await?
+        .into_iter()
+        .find(|one| one.addon == addon);
+    let Some(to_ask) = to_ask else {
+        // Retired, offboarded or unlinked since it was read.
+        return refuse(Refusal::NotOffered, not_offered(addon, opening.view, asset)).await;
+    };
+    if !to_ask.enabled {
+        return refuse(
+            Refusal::AddonSwitchedOff,
+            format!("{addon} is switched off"),
+        )
+        .await;
+    }
+    // What the add-on offers now, as agents saw it in its live details.
+    let deadline = tokio::time::Instant::now() + crate::live_details::TIMEOUT;
+    let Some(details) = crate::live_details::read(client, &to_ask, deadline).await else {
+        return refuse(
+            Refusal::AddonUnavailable,
+            format!("{addon} did not say what it offers on {asset}: try again in a moment"),
+        )
+        .await;
+    };
+    match details.remote_access {
+        Some(offered) if offered.views.contains(&opening.view) => {
+            if !offered.online {
+                return refuse(Refusal::DeviceOffline, offline(asset)).await;
+            }
+        }
+        _ => return refuse(Refusal::NotOffered, not_offered(addon, opening.view, asset)).await,
+    }
+
+    // Recorded before the add-on is asked: a session the agent may open is never left out.
+    let id = record(db, opening, &target, None).await?;
+    let answered = match ask(client, &to_ask, opening.view, opening.agent_name).await {
+        Ok(answered) => answered,
+        Err(why) => {
+            tracing::warn!(addon, asset = %opening.asset, why = format!("{why:#}"),
+                "remote access not opened");
+            Answered::Refused(Refusal::AddonError)
+        }
+    };
+    let refusal = match answered {
+        Answered::Link(link, session_id) => {
+            if complete(db, id, &session_id, link.ends_at).await? {
+                return Ok(link);
+            }
+            tracing::warn!(addon, asset = %opening.asset,
+                "remote access not opened: the add-on gave an identifier it gave another session");
+            Refusal::AddonError
+        }
+        Answered::Refused(refusal) => refusal,
+    };
+    refuse_recorded(db, id, refusal).await?;
+    Err(Error::Rule(match refusal {
+        Refusal::DeviceOffline => offline(asset),
+        Refusal::NotOffered => not_offered(addon, opening.view, asset),
+        Refusal::AddonNoRights => format!(
+            "{addon} has no rights to open remote access to {asset} in its system: those who \
+             manage it there can give them"
+        ),
+        _ => format!("{addon} could not open remote access to {asset}: the core's log says why"),
+    }))
+}
+
+fn offline(asset: &str) -> String {
+    format!("{asset} is offline: try again once it is back")
+}
+
+fn not_offered(addon: &str, view: View, asset: &str) -> String {
+    format!("{addon} offers no {} on {asset}", view.as_str())
+}
+
+/// Not found unless the ticket exists within `access`.
+async fn require_ticket_within(db: &PgPool, number: i64, access: &CustomerAccess) -> Result<()> {
+    let customer: Uuid = sqlx::query_scalar("SELECT customer_id FROM tickets WHERE number = $1")
+        .bind(number)
+        .fetch_optional(db)
+        .await?
+        .ok_or(Error::NotFound("ticket"))?;
+    access.require_customer(customer, "ticket")
+}
+
+/// Records an attempt, refused with `refused` or about to be asked for a link.
+async fn record(
+    db: &PgPool,
+    opening: &Opening<'_>,
+    target: &Target,
+    refused: Option<Refusal>,
+) -> Result<Uuid> {
+    let id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO remote_sessions
+             (id, agent_id, asset_id, customer_id, view, addon, ticket_id, refused)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+    )
+    .bind(id)
+    .bind(opening.agent)
+    .bind(opening.asset)
+    .bind(target.customer_id)
+    .bind(opening.view)
+    .bind(target.reached.then_some(opening.addon))
+    .bind(target.ticket_id)
+    .bind(refused)
+    .execute(db)
+    .await?;
+    Ok(id)
+}
+
+/// Completes the record with the link's end and the add-on's identifier for the session; false,
+/// changing nothing, when the add-on gave that identifier to another session.
+async fn complete(
+    db: &PgPool,
+    id: Uuid,
+    session_id: &str,
+    ends_at: OffsetDateTime,
+) -> Result<bool> {
+    let completed = sqlx::query(
+        "UPDATE remote_sessions SET addon_session_id = $2, link_ends_at = $3 WHERE id = $1",
+    )
+    .bind(id)
+    .bind(session_id)
+    .bind(ends_at)
+    .execute(db)
+    .await;
+    match completed {
+        Ok(_) => Ok(true),
+        Err(sqlx::Error::Database(e)) if e.is_unique_violation() => Ok(false),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Completes the record of a session the add-on was asked for as refused, with `refusal`.
+async fn refuse_recorded(db: &PgPool, id: Uuid, refusal: Refusal) -> Result<()> {
+    sqlx::query("UPDATE remote_sessions SET refused = $2 WHERE id = $1")
+        .bind(id)
+        .bind(refusal)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// What the core signs for a request for a link to the asset the add-on knows by `reference`, in
+/// place of the body alone: `POST /assets/<reference>/remote-access`, the reference as it is, not
+/// percent-encoded, a line feed and the raw body.
+pub fn signed_request(reference: &str, body: &[u8]) -> Vec<u8> {
+    let mut signed = format!("POST /assets/{reference}/remote-access\n").into_bytes();
+    signed.extend_from_slice(body);
+    signed
+}
+
+/// What the add-on answered a request for a link.
+enum Answered {
+    /// The link, with the add-on's identifier for the session.
+    Link(Link, String),
+    Refused(Refusal),
+}
+
+/// Asks the add-on for a link to `view` of the asset, labelled with the agent's name.
+async fn ask(
+    client: &reqwest::Client,
+    one: &ToAsk,
+    view: View,
+    agent_name: &str,
+) -> anyhow::Result<Answered> {
+    use anyhow::{Context, bail};
+    let mut url = url::Url::parse(&one.url).context("the add-on's URL")?;
+    url.path_segments_mut()
+        .map_err(|()| anyhow::anyhow!("the add-on's URL cannot have a path"))?
+        .pop_if_empty()
+        .push("assets")
+        .push(&one.reference)
+        .push("remote-access");
+    let body = serde_json::to_vec(&serde_json::json!({"view": view, "agent_name": agent_name}))?;
+    let timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_secs();
+    let signature = crate::addons::signature(
+        &one.event_secret,
+        timestamp,
+        &signed_request(&one.reference, &body),
+    );
+    let exchange = async {
+        let mut response = client
+            .post(url)
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .header(reqwest::header::ACCEPT, "application/json")
+            .header(crate::addons::HEADER_TIMESTAMP, timestamp.to_string())
+            .header(crate::addons::HEADER_SIGNATURE, signature)
+            .body(body)
+            .send()
+            .await?;
+        let status = response.status();
+        let mut answer = Vec::new();
+        while let Some(chunk) = response.chunk().await? {
+            if answer.len() + chunk.len() > MAX_ANSWER_BYTES {
+                bail!("the answer is larger than {MAX_ANSWER_BYTES} bytes");
+            }
+            answer.extend_from_slice(&chunk);
+        }
+        Ok((status, answer))
+    };
+    let (status, answer) = tokio::time::timeout(LINK_TIMEOUT, exchange)
+        .await
+        .map_err(|_| anyhow::anyhow!("no answer within {} seconds", LINK_TIMEOUT.as_secs()))??;
+    match status {
+        reqwest::StatusCode::OK => parse_link(&answer).map_err(anyhow::Error::msg),
+        reqwest::StatusCode::CONFLICT => parse_refusal(&answer).map_err(anyhow::Error::msg),
+        other => bail!("the add-on answered {other}"),
+    }
+}
+
+#[derive(Deserialize)]
+struct LinkInput {
+    url: String,
+    #[serde(with = "time::serde::rfc3339")]
+    ends_at: OffsetDateTime,
+    id: String,
+}
+
+/// The link out of an add-on's 200, or why it is no link. The reasons never quote the link.
+fn parse_link(body: &[u8]) -> std::result::Result<Answered, String> {
+    let answer: LinkInput = serde_json::from_slice(body).map_err(|e| {
+        format!(
+            "the answer is not a link with url, ends_at and id (line {}, column {})",
+            e.line(),
+            e.column()
+        )
+    })?;
+    let url = answer.url.trim();
+    if url.chars().count() > crate::live_details::MAX_URL {
+        return Err(format!(
+            "the link is longer than {} characters",
+            crate::live_details::MAX_URL
+        ));
+    }
+    // The agents' browser goes there from a window of the help desk: nothing but a web page.
+    match url::Url::parse(url) {
+        Ok(parsed) if matches!(parsed.scheme(), "http" | "https") => {}
+        _ => return Err("the link is not an http or https URL".into()),
+    }
+    let id = answer.id.trim();
+    if id.is_empty() || id.chars().count() > MAX_SESSION_ID || id.chars().any(char::is_control) {
+        return Err(format!(
+            "the session's id is empty, longer than {MAX_SESSION_ID} characters or has control \
+             characters"
+        ));
+    }
+    Ok(Answered::Link(
+        Link {
+            url: url.to_owned(),
+            ends_at: answer.ends_at,
+        },
+        id.to_owned(),
+    ))
+}
+
+/// The refusal out of an add-on's 409: `{"refused": "offline" | "no_rights" | "not_offered"}`.
+fn parse_refusal(body: &[u8]) -> std::result::Result<Answered, String> {
+    #[derive(Deserialize)]
+    struct RefusalInput {
+        refused: String,
+    }
+    let answer: RefusalInput = serde_json::from_slice(body)
+        .map_err(|_| "the add-on answered 409 without saying why it refused".to_owned())?;
+    match answer.refused.as_str() {
+        "offline" => Ok(Answered::Refused(Refusal::DeviceOffline)),
+        "no_rights" => Ok(Answered::Refused(Refusal::AddonNoRights)),
+        "not_offered" => Ok(Answered::Refused(Refusal::NotOffered)),
+        _ => Err("the add-on refused for a reason the core does not know".into()),
+    }
+}

@@ -31,6 +31,7 @@ mod name_lists;
 mod parents_within_access;
 mod proposals_within_access;
 mod references_within_access;
+mod remote_access;
 mod requesters_within_access;
 mod services_within_access;
 pub mod session_limits;
@@ -139,6 +140,17 @@ impl Client {
     }
 
     pub async fn call(&self, method: &str, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+        let (status, _, json) = self.call_with_headers(method, uri, body).await;
+        (status, json)
+    }
+
+    /// As [`Client::call`], with the headers of the answer.
+    pub async fn call_with_headers(
+        &self,
+        method: &str,
+        uri: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, axum::http::HeaderMap, Value) {
         let mut request = Request::builder()
             .method(method)
             .uri(uri)
@@ -159,13 +171,14 @@ impl Client {
             .await
             .unwrap();
         let status = response.status();
+        let headers = response.headers().clone();
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
         let json = if bytes.is_empty() {
             Value::Null
         } else {
             serde_json::from_slice(&bytes).unwrap_or(Value::Null)
         };
-        (status, json)
+        (status, headers, json)
     }
 
     pub async fn get(&self, uri: &str) -> Value {
