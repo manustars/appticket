@@ -78,6 +78,8 @@
   "permissionHint.addons.manage": "Attivare e disattivare gli add-on, cambiare l'URL a cui il core li raggiunge e vedere come procede la consegna degli eventi.",
   "permission.mail.view": "Vedere lo stato della posta e dell'accesso",
   "permissionHint.mail.view": "Vedere se la lettura e l'invio della posta funzionano, cosa aspetta nella posta in uscita e se l'accesso tramite il provider di identità funziona.",
+  "permission.assets.remote_control": "Controllare gli asset da remoto",
+  "permissionHint.assets.remote_control": "Aprire il desktop, il terminale o i file di un asset tramite l'add-on che offre l'accesso remoto, per i clienti del proprio accesso ai clienti. Ogni sessione remota viene registrata.",
   "customer.helpDesk": "{name} (help desk)",
   "customer.choose": "Scegliere un cliente…",
   "customer.loading": "Caricamento dei clienti…",
