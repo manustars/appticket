@@ -28,6 +28,7 @@ import { useDraftKeeper, type SaveState } from './drafts'
 import { TicketProposals } from './Proposals'
 import { DepartedMarker } from './DepartedMarker'
 import { requesterLabel } from './people'
+import { remoteSessionEnd } from './remoteSession'
 import { requesterHref } from './route'
 import { useSession } from './session'
 import { TicketAssets, TicketFamily, TicketServices } from './TicketLinks'
@@ -398,10 +399,6 @@ function Entry({ entry }: { entry: TimelineEntry }) {
     )
   }
   if (entry.kind === 'remote_session') {
-    const ended = entry.ended_at
-      ? t(entry.ended_by === 'link_end' ? 'remoteSessions.endedAtLinkEnd' : 'remoteSessions.ended',
-        { time: formatTime(entry.ended_at) })
-      : t('remoteSessions.openUntil', { time: formatTime(entry.link_ends_at) })
     return (
       <li className="entry remote-session">
         <div className="entry-head">
@@ -413,7 +410,7 @@ function Entry({ entry }: { entry: TimelineEntry }) {
           {t('entry.remoteSessionBody', {
             view: t(`remoteAccess.${entry.view}`), asset: entry.asset_name, addon: addonName(entry.addon),
           })}{' '}
-          <span className="muted">{ended}</span>
+          <span className="muted">{remoteSessionEnd({ t, formatTime }, entry)}</span>
         </p>
       </li>
     )
