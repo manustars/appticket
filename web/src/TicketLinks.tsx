@@ -88,7 +88,8 @@ export function TicketAssets({ ticket, onChanged, onSignedOut }: Props) {
                   {t('action.unlink')}
                 </button>
               )}
-              <LiveDetails details={liveByAsset?.get(a.id)} />
+              <LiveDetails details={liveByAsset?.get(a.id)} ticketNumber={ticket.number}
+                onOpened={onChanged} onSignedOut={onSignedOut} />
             </li>
           ))}
         </ul>

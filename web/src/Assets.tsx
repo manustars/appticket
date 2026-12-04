@@ -414,7 +414,7 @@ export function CustomerAssets({ customer: c, readOnly, onSignedOut }: Props) {
                   )}
                   {!a.retired_at && (
                     <LiveDetails details={liveByAsset?.get(a.id) ?? (liveByAsset ? [] : undefined)}
-                      asking={live.error ? [] : asked(a)} />
+                      asking={live.error ? [] : asked(a)} onSignedOut={onSignedOut} />
                   )}
                 </td>
                 <td>{a.serial_number ?? none}{hardwareUuid(a)}</td>
