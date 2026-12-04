@@ -150,7 +150,10 @@ interface Props {
  * What a link proposal says of what the two assets have in common, for each value of `matched_by`:
  * one the core adds fails type-checking here until it is given its words.
  */
-const sameAs: Record<AssetLinkProposal['matched_by'], (t: I18n['t'], p: AssetLinkProposal) => string> = {
+const sameAs: Record<
+  AssetLinkProposal['matched_by'],
+  (t: I18n['t'], p: AssetLinkProposal) => string
+> = {
   hardware_uuid: (t) => t('assets.sameHardwareUuid'),
   serial_number: (t, p) => t('assets.sameSerialNumber', { serialNumber: p.serial_number ?? '' }),
   name: (t) => t('assets.sameName'),
