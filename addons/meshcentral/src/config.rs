@@ -53,6 +53,9 @@ pub struct Config {
     /// The values of `assets.ignored_serials`, ignored as no serial number besides the fixed
     /// placeholders.
     pub ignored_serials: IgnoredSerials,
+    /// How many minutes a link of remote access lasts, and a session through it, when the add-on
+    /// offers remote access (`remote_access.enabled`); none when it does not.
+    pub remote_access: Option<u32>,
 }
 
 /// Everything but the secrets.
@@ -69,6 +72,7 @@ impl std::fmt::Debug for Config {
             .field("interval", &self.interval)
             .field("kinds", &self.kinds)
             .field("ignored_serials", &self.ignored_serials)
+            .field("remote_access", &self.remote_access)
             .finish_non_exhaustive()
     }
 }
@@ -96,7 +100,35 @@ struct File {
     assets: AssetsSection,
     #[serde(default)]
     addon: AddonSection,
+    #[serde(default)]
+    remote_access: RemoteAccessSection,
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RemoteAccessSection {
+    #[serde(default)]
+    enabled: bool,
+    #[serde(default = "default_lifetime_minutes")]
+    lifetime_minutes: u64,
+}
+
+impl Default for RemoteAccessSection {
+    fn default() -> Self {
+        RemoteAccessSection {
+            enabled: false,
+            lifetime_minutes: default_lifetime_minutes(),
+        }
+    }
+}
+
+fn default_lifetime_minutes() -> u64 {
+    60
+}
+
+/// The lifetimes a link of remote access may have, in minutes: the core takes an end at most 480
+/// minutes ahead (`sdk/README.md`, "Remote access: core to add-on").
+const LIFETIME_MINUTES: std::ops::RangeInclusive<u64> = 5..=480;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -246,6 +278,16 @@ impl Config {
             &meshcentral.public_url,
             "agents sign in to MeshCentral through the links",
         )?;
+        // Checked also when off, so that turning it on later does not uncover a mistake.
+        let lifetime = file.remote_access.lifetime_minutes;
+        if !LIFETIME_MINUTES.contains(&lifetime) {
+            bail!(
+                "remote_access.lifetime_minutes is {lifetime}: give {} to {} minutes, the longest \
+                 a link to a device, and a session through it, may last",
+                LIFETIME_MINUTES.start(),
+                LIFETIME_MINUTES.end()
+            );
+        }
         let listen = file.addon.listen.trim();
         let listen: SocketAddr = listen.parse().map_err(|_| {
             anyhow::anyhow!("addon.listen is {listen:?}, not an address such as 127.0.0.1:8092")
@@ -271,6 +313,10 @@ impl Config {
                 default: default_kind,
             },
             ignored_serials: IgnoredSerials::new(&file.assets.ignored_serials),
+            remote_access: file
+                .remote_access
+                .enabled
+                .then(|| u32::try_from(lifetime).unwrap_or(u32::MAX)),
         })
     }
 
@@ -493,11 +539,16 @@ public_url = "https://127.0.0.1:55443"
 
     #[test]
     fn the_example_in_the_readme_s_folder_is_a_valid_configuration() {
-        let config = parse(include_str!("../meshcentral.example.toml")).unwrap();
+        let example = include_str!("../meshcentral.example.toml");
+        let config = parse(example).unwrap();
         assert_eq!(config.system, "MeshCentral");
         assert_eq!(config.kinds.rules.len(), 3);
         assert_eq!(config.kinds.default, "Desktop");
         assert!(config.ignored_serials.ignores("chassis serial number"));
+        assert_eq!(config.remote_access, None);
+        // Turned on, its links last the 60 minutes it shows.
+        let turned_on = example.replace("enabled = false", "enabled = true");
+        assert_eq!(parse(&turned_on).unwrap().remote_access, Some(60));
     }
 
     #[test]
@@ -582,6 +633,43 @@ public_url = "https://127.0.0.1:55443"
                 "{refused}"
             );
         }
+    }
+
+    #[test]
+    fn remote_access_is_off_unless_turned_on_and_its_links_last_60_minutes_by_default() {
+        assert_eq!(parse(SMALLEST).unwrap().remote_access, None);
+        let off = format!("{SMALLEST}\n[remote_access]\nenabled = false\nlifetime_minutes = 30\n");
+        assert_eq!(parse(&off).unwrap().remote_access, None);
+        let on = format!("{SMALLEST}\n[remote_access]\nenabled = true\n");
+        assert_eq!(parse(&on).unwrap().remote_access, Some(60));
+        for minutes in [5, 120, 480] {
+            let set = format!(
+                "{SMALLEST}\n[remote_access]\nenabled = true\nlifetime_minutes = {minutes}\n"
+            );
+            assert_eq!(parse(&set).unwrap().remote_access, Some(minutes));
+        }
+    }
+
+    #[test]
+    fn a_link_lifetime_outside_5_to_480_minutes_is_refused_on_or_off() {
+        for (enabled, minutes) in [(true, 4), (true, 481), (false, 0), (true, 100_000)] {
+            let text = format!(
+                "{SMALLEST}\n[remote_access]\nenabled = {enabled}\nlifetime_minutes = {minutes}\n"
+            );
+            assert_eq!(
+                error(&text),
+                format!(
+                    "remote_access.lifetime_minutes is {minutes}: give 5 to 480 minutes, the \
+                     longest a link to a device, and a session through it, may last"
+                )
+            );
+        }
+        let unknown = format!("{SMALLEST}\n[remote_access]\nenabled = true\nview_only = true\n");
+        let refused = error(&unknown);
+        assert!(
+            refused.contains("meshcentral.toml") && refused.contains("view_only"),
+            "{refused}"
+        );
     }
 
     #[test]

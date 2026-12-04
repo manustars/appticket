@@ -124,6 +124,55 @@ once MeshCentral refuses the login, wants a second factor, or the domain is one 
 not work on, neither signs in again for 15 minutes, and the session opens again as soon as a
 round is let in.
 
+## Remote access
+
+The add-on can also offer [remote access](../../sdk/README.md#remote-access) to devices, which is
+off unless `remote_access.enabled` turns it on. Turned on, its account needs more rights (see
+[Setting up MeshCentral](#setting-up-meshcentral)), and **its login token is then worth remote
+control of every device of the groups it has them on**, as the add-on's own token and event
+secret on the core are worth the links it makes: keep them as such.
+
+With it on, the live details of a device with an agent (of a MeshAgent device group) offer
+**Desktop**, **Terminal** and **Files**, those its account's rights on the group open, and say
+whether the device is online, from the same cache as the rest of the details. Agents see the
+views of a device that is offline but cannot open them. Local devices, those of Intel AMT only and
+IP-KVM ports have none, nor has any device while the cache's session is down.
+
+When an agent opens a view, the core asks the add-on for a link, signed as its reads of live
+details are, and the add-on, within 8 seconds of the core's 10:
+
+1. checks that it offers that view on that device and that the device is online, from the cache,
+   and refuses otherwise (`not_offered`, `offline`);
+2. opens a session on MeshCentral's control channel and makes a **device share**
+   (`createDeviceShareLink`) of that device for that one view, as its own account: Terminal is
+   `p` 1, Desktop 2 and Files 4, with full control, not view-only. The share's guest name is the
+   agent's name followed by ` (help desk)`, such as *Marco Bellini (help desk)*, which MeshCentral
+   shows in its events and its log and passes to the device's agent with each connection;
+3. answers the share's link, at `meshcentral.public_url` (`<public_url>sharing?c=…`), with the
+   share's end and its public id as the session's id, which the help desk's record keeps. When
+   MeshCentral answers that the account lacks the rights there (*Access denied*), it refuses with
+   `no_rights`; when it no longer knows the device, with `not_offered`.
+
+The share lasts `remote_access.lifetime_minutes` (60 by default, 5 to 480), unless the domain's
+`guestDeviceSharing.maxSessionTime` is shorter, and so does the session: MeshCentral closes a
+share's connections at its end, and refuses it afterwards. A share is a link that opens the device
+without signing in for as long as it lasts, so the add-on keeps it only in the answer: it never
+logs it, puts it in an error, or stores it. Every **consent** setting of the device group (and of
+the domain) applies: the add-on asks for no consent of its own on the share (`consent` 0), and
+MeshCentral adds the group's settings to it at each connection, as it does for its own users, so a
+group that prompts the user before a desktop session prompts for the help desk's too.
+
+MeshCentral does not say when a guest leaves a share: its events of a connection that ended do
+not name the share, and the share's page connects and disconnects each view as the guest likes,
+until the share's end. So the add-on does not tell the core that a session ended (it needs no
+`remote_sessions:write`), and the help desk's record ends each session at its link's end. Within
+30 seconds of a share's end, the add-on removes it from MeshCentral (`removeDeviceShare`), which
+it remembers in memory alone: a share whose end comes while the add-on is stopped stays in
+MeshCentral's list until the device's shares are next listed or changed, refused all the same.
+
+When the domain sets `guestDeviceSharing` to `false`, MeshCentral answers no share at all, and
+the core shows the attempt as the add-on's failure, which the add-on's log says may be why.
+
 ## Asset kinds
 
 The kind of each device's asset, its [asset kind](../../GLOSSARY.md#what-tickets-refer-to), is
@@ -332,7 +381,7 @@ no port of the add-on on the host.
 ## Setting up MeshCentral
 
 The add-on needs MeshCentral **1.1.57** or later; it is tested against 1.3.2. Its account is used
-for reading only, so give it no more rights than below. The commands use MeshCentral's `meshctrl`
+for reading only, unless remote access is on, so give it no more rights than below. The commands use MeshCentral's `meshctrl`
 (`node meshctrl.js` in MeshCentral's folder) as an administrator; the web UI does the same.
 
 1. **A dedicated account with no server rights.** Do not make it an administrator, nor give it
@@ -369,6 +418,17 @@ for reading only, so give it no more rights than below. The commands use MeshCen
    permissions of a user on a group have a *Device Details* checkbox that does the same: check it
    alone. Give no other group right: the add-on needs none, and Full Rights would also show it
    BitLocker recovery keys.
+
+   **With [remote access](#remote-access) on**, the add-on needs on each group whose devices it
+   offers it **Device Details, Remote Control and Guest Sharing** (`0x180008`), and no other;
+   `MC_REMOTE_ACCESS=1` makes the script grant those, replacing the rights of an account already
+   linked. In the web UI they are *Device Details*, *Remote Control & Relay* and *Guest Sharing*.
+   They must be on the account's own link to the group, since the add-on does not read rights
+   given through a user group, and without *Limited Input* or *Remote View Only*, which leave
+   the group without remote access; *No Terminal*, *No Files* and *No Desktop* each leave that
+   view out. On a group where its rights open no view, the add-on offers none and says so in its
+   log at each round. Those rights let anyone with the account's login token control every
+   device of those groups, and make links that do, as long as the token is valid.
 3. **A login token of that account.** Sign in as the account (*My Account → Login Tokens*), or
    with `meshctrl` as the account itself, since MeshCentral makes a token only for the account
    signed in:
@@ -423,7 +483,9 @@ secret, with which the core signs them.
 
 `directory:read` reads the customers, their external references and the assets the add-on
 supplied; `catalog:write` supplies and retires assets; `names:write` and `conflicts:write` send
-the two lists. The URL is where the core asks for live details, the add-on's `addon.listen`. The
+the two lists. [Remote access](#remote-access) needs no other scope, so an add-on registered
+before can turn it on: it never tells the core that a session ended (`remote_sessions:write`). The
+URL is where the core asks for live details, and links, the add-on's `addon.listen`. The
 command prints the add-on's token, its `HD_MESHCENTRAL_TOKEN`, and its event secret, its
 `HD_MESHCENTRAL_EVENT_SECRET`, with which the core signs those reads.
 
@@ -446,6 +508,8 @@ the add-on does not know refuses the file, so a misspelt one is never ignored.
 | `assets.default_kind` | The asset kind of a device no rule matches, one of the help desk's list (required). |
 | `[[assets.kinds]]` | The rules that give a device's asset kind, in order: `os`, `os_description` and `group`, one or more, and `kind` (see *Asset kinds*). |
 | `assets.ignored_serials` | Values that are no serial number, besides the fixed ones, compared ignoring case (see *Serial numbers and hardware UUIDs*; default none). |
+| `remote_access.enabled` | Whether the add-on offers [remote access](#remote-access) to devices, which needs more rights of its account (default `false`). |
+| `remote_access.lifetime_minutes` | How long a link to a device lasts, and with it the session through it, 5 to 480 (default 60); checked also while remote access is off. |
 
 The secrets are not in the file. Each is given in its variable, or read from the file its
 `_FILE` variant names (such as a mounted secret), not both; a `.env` file in the working
@@ -489,7 +553,8 @@ Its account sees 4 device groups, listed as 3 names of the system MeshCentral:
 - "Shared", the name of 2 device groups: covered by Harbor Lane; their devices are conflicts, neither imported nor updated, until the groups have different names.
 ```
 
-When its account has more rights than it needs, it lists them after the first line. When it does
+When its account has more rights than it needs, it lists them after the first line: beyond Device
+Details, or with remote access on beyond Device Details, Remote Control and Guest Sharing. When it does
 not get in, it says why and what to fix, and exits with an error: MeshCentral unreachable, a
 certificate it does not trust, the login token refused (`noauth` for a wrong, revoked or expired
 one), or a domain it does not work on.
@@ -522,4 +587,7 @@ MeshCentral, on the add-on's schedule alone. The tests of live details serve the
 own, where the core asks for them, and one cuts the add-on's connection to MeshCentral through a
 forwarder of its own. Since no device of the test MeshCentral is ever online, the online state and
 MeshCentral's `nodeconnect` and `changenode` events are tested without it, on answers shaped as
-MeshCentral 1.3.2 gives them.
+MeshCentral 1.3.2 gives them. The test of remote access makes a real share of a seeded device,
+which MeshCentral makes whether or not the device is online, after a `nodeconnect` event shaped
+as MeshCentral's marks it online in the add-on's cache; it opens the share's page, not a session,
+and removes the share.

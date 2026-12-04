@@ -332,8 +332,11 @@ meshcentral:
 
   # The configuration file (meshcentral.toml) without the sections [core] and [addon], which the
   # chart writes from the values below: [meshcentral] with url and public_url, [assets] with
-  # default_kind, and optionally [sync] and the kinds' rules (addons/meshcentral/README.md,
-  # "Configuration"). Required when enabled. Such as:
+  # default_kind, and optionally [sync], the kinds' rules and [remote_access], off unless its
+  # enabled = true, with lifetime_minutes from 5 to 480 (60 by default): the add-on's MeshCentral
+  # account then needs Device Details, Remote Control and Guest Sharing on the groups, and its
+  # login token is worth remote control of their devices (addons/meshcentral/README.md,
+  # "Configuration" and "Remote access"). Required when enabled. Such as:
   #   config: |
   #     [meshcentral]
   #     url = "https://meshcentral.example.com/"

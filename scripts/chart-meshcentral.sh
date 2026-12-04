@@ -127,6 +127,25 @@ expect_lines meshcentral.yaml Deployment hd-meshcentral '            - name: HD_
               value: "debug"'
 finish "meshcentral.coreUrl and meshcentral.log, when set, are the add-on's"
 
+# Remote access is a section of the add-on's own configuration, which the chart writes as given:
+# the core reaches the add-on at its Service for links as for live details, and agents' browsers
+# reach MeshCentral itself, so nothing else of what it renders changes.
+cp "$work/config.toml" "$work/remote-access.toml"
+printf '%s\n' '' '[remote_access]' 'enabled = true' 'lifetime_minutes = 30' \
+  >> "$work/remote-access.toml"
+render "${meshcentral[@]}" --set-file "meshcentral.config=$work/remote-access.toml" \
+  --set networkPolicy.enabled=true
+expect_lines meshcentral.yaml ConfigMap hd-meshcentral '    [assets]
+    default_kind = "Desktop"'
+expect_lines meshcentral.yaml ConfigMap hd-meshcentral '    [remote_access]
+    enabled = true
+    lifetime_minutes = 30'
+expect_lines meshcentral.yaml Service hd-meshcentral '    - name: http
+      port: 8092
+      targetPort: http'
+expect_kind Ingress 0
+finish "remote access: its section of meshcentral.config is the add-on's, with no Ingress"
+
 render "${with_ca[@]}"
 expect_lines meshcentral.yaml Deployment hd-meshcentral '            - name: HD_MESHCENTRAL_CA_FILE
               value: /etc/hd/meshcentral-ca/ca.crt'

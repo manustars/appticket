@@ -165,7 +165,9 @@ with access to all customers. An add-on offers remote access only once it is set
 account in its own system then needs the rights to control those devices remotely and to share
 them: its token and credentials are worth that much. It says when a session ended with the scope
 `remote_sessions:write`, which only registering it gives; otherwise a session ends in the record
-at the link's end.
+at the link's end. The MeshCentral add-on offers it with `[remote_access]` in its configuration
+([Remote access](../addons/meshcentral/README.md#remote-access)), and never says when a session
+ended.
 
 Every agent also has a customer access
 ([ADR 0012](adr/0012-customer-access-is-on-the-agent-apart-from-the-role.md)): all customers, or

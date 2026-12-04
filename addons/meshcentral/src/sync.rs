@@ -27,7 +27,7 @@ use crate::details::Cache;
 use crate::groups::DeviceGroups;
 use crate::kinds::{DeviceTraits, Kinds};
 use crate::meshcentral::{Device, MeshCentral, Session};
-use crate::rights::{self, Excess};
+use crate::rights::{self, Excess, GroupViews, Lacking, Needs};
 use crate::serials::{self, IgnoredSerials};
 
 /// The add-on's own reference for the asset of a device of a customer, `<node id>@<customer id>`:
@@ -57,6 +57,8 @@ pub struct Syncer {
     ignored_serials: IgnoredSerials,
     /// The cache of the devices' live state, told what each round supplies.
     details: Option<Arc<Cache>>,
+    /// What the add-on needs on each group: more with remote access on.
+    needs: Needs,
 }
 
 /// What a round did.
@@ -93,6 +95,12 @@ pub struct Read {
     pub groups: DeviceGroups,
     /// The rights the session's account has beyond what it needs, already logged as a warning.
     pub excess_rights: Vec<Excess>,
+    /// With remote access on, the views it opens on the devices of each group, by the group's id;
+    /// none when it is off.
+    pub remote_views: Option<GroupViews>,
+    /// With remote access on, the names of the groups where it opens none, with why, in name
+    /// order, already logged as warnings.
+    pub lacking_remote_access: Vec<(String, Lacking)>,
 }
 
 /// A device of a group a customer covers, with its group's name and, for a device with an
@@ -130,6 +138,8 @@ struct WholeRead {
     /// Who covers each group's name.
     coverage: Coverage,
     devices: Devices,
+    /// With remote access on, the views it opens on the devices of each group, by the group's id.
+    remote_views: Option<GroupViews>,
 }
 
 impl Syncer {
@@ -146,6 +156,18 @@ impl Syncer {
             kinds,
             ignored_serials: IgnoredSerials::default(),
             details: None,
+            needs: Needs::DeviceDetails,
+        }
+    }
+
+    /// The syncer of an add-on that offers remote access: each round reads which views it opens on
+    /// each group, from the rights of the account's link to it, tells the cache, and warns about
+    /// the groups where it opens none; Remote Control and Guest Sharing are then rights the
+    /// account needs, not more than it needs.
+    pub fn with_remote_access(self) -> Self {
+        Syncer {
+            needs: Needs::RemoteAccess,
+            ..self
         }
     }
 
@@ -196,14 +218,25 @@ impl Syncer {
             .connect()
             .await
             .context("reading MeshCentral's device groups")?;
-        let read = read_all(&mut session, &self.system, &customers, &offboarded).await;
+        let read = read_all(
+            &mut session,
+            self.needs,
+            &self.system,
+            &customers,
+            &offboarded,
+        )
+        .await;
         session.close().await;
         let WholeRead {
             groups,
             coverage,
             devices,
+            remote_views,
         } = read.context("reading MeshCentral's device groups")?;
         if let Some(cache) = &self.details {
+            if let Some(views) = remote_views {
+                cache.remote_views(views);
+            }
             cache.round(
                 devices
                     .covered
@@ -364,11 +397,13 @@ impl Syncer {
     }
 }
 
-/// The device groups the session's account sees and the account's rights beyond what it needs,
-/// which it logs as a warning as soon as it knows them, whatever the rest of the round does.
-pub async fn read(session: &mut Session) -> anyhow::Result<Read> {
+/// The device groups the session's account sees and the account's rights beyond what the add-on
+/// `needs`, which it logs as a warning as soon as it knows them, whatever the rest of the round
+/// does; with remote access, also the views it opens on each group, and a warning naming the
+/// groups where it opens none.
+pub async fn read(session: &mut Session, needs: Needs) -> anyhow::Result<Read> {
     let listed = session.groups().await?;
-    let excess_rights = rights::excess(&session.account, &listed);
+    let excess_rights = rights::excess(&session.account, &listed, needs);
     if !excess_rights.is_empty() {
         let excess: Vec<String> = excess_rights.iter().map(ToString::to_string).collect();
         tracing::warn!(
@@ -387,9 +422,27 @@ pub async fn read(session: &mut Session) -> anyhow::Result<Read> {
              Details on them"
         );
     }
+    let (remote_views, lacking_remote_access) = match needs {
+        Needs::DeviceDetails => (None, vec![]),
+        Needs::RemoteAccess => {
+            let (views, lacking) = rights::remote_access(&session.account, &listed);
+            for (group, why) in &lacking {
+                tracing::warn!(
+                    %group,
+                    why = %why,
+                    "remote access is offered on none of the devices of this device group. Give \
+                     the add-on's account Remote Control and Guest Sharing on it, without Limited \
+                     Input or Remote View Only, on a link of its own"
+                );
+            }
+            (Some(views), lacking)
+        }
+    };
     Ok(Read {
         groups: DeviceGroups::new(listed),
         excess_rights,
+        remote_views,
+        lacking_remote_access,
     })
 }
 
@@ -399,11 +452,16 @@ pub async fn read(session: &mut Session) -> anyhow::Result<Read> {
 /// and those that share a name, whoever covers it.
 async fn read_all(
     session: &mut Session,
+    needs: Needs,
     system: &str,
     customers: &[Customer],
     offboarded: &[hd_addon_sdk::api::ExternalReference],
 ) -> anyhow::Result<WholeRead> {
-    let Read { groups, .. } = read(session).await?;
+    let Read {
+        groups,
+        remote_views,
+        ..
+    } = read(session, needs).await?;
     let coverage = groups.coverage(system, customers, offboarded);
     let mut devices = Devices::default();
     let shared: HashSet<String> = groups
@@ -452,6 +510,7 @@ async fn read_all(
         groups,
         coverage,
         devices,
+        remote_views,
     })
 }
 

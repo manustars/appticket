@@ -25,6 +25,14 @@ public_url = "https://meshcentral.example.com/"
 # Laptop, Network device, Printer and Server.
 default_kind = "Desktop"
 
+# Remote access to devices through device share links, off unless turned on here: the add-on's
+# MeshCentral account then needs Device Details, Remote Control and Guest Sharing on the groups,
+# and its login token is worth remote control of their devices (addons/meshcentral/README.md,
+# "Remote access").
+# [remote_access]
+# enabled = true
+# lifetime_minutes = 60
+
 [addon]
 # Every address of the container: the core reaches it at http://meshcentral:8092, the URL it is
 # registered with.

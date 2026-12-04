@@ -23,6 +23,7 @@ use anyhow::{Context, bail};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use futures_util::{SinkExt, StreamExt};
+use hd_addon_sdk::remote_access::{Refusal, RemoteLink, View};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::net::TcpStream;
@@ -525,7 +526,19 @@ impl Session {
     /// closes the gate for every session.
     pub async fn request_taking(
         &mut self,
+        command: Value,
+        other: impl FnMut(&Value),
+    ) -> Result<Option<Value>, Error> {
+        self.exchange(command, None, other).await
+    }
+
+    /// As [`Session::request_taking`], also taking as the reply a message with the action
+    /// `refused_as` and the command's id, as MeshCentral answers some refusals of a command under
+    /// another action than the command's.
+    async fn exchange(
+        &mut self,
         mut command: Value,
+        refused_as: Option<&str>,
         mut other: impl FnMut(&Value),
     ) -> Result<Option<Value>, Error> {
         let action = action_of(&command)?.to_owned();
@@ -547,7 +560,11 @@ impl Session {
                 return Ok(None);
             };
             let message = message?;
-            if !answers(&action, &id, &message) {
+            let refused = refused_as.is_some_and(|refused_as| {
+                message["action"].as_str() == Some(refused_as)
+                    && message["responseid"].as_str() == Some(&id)
+            });
+            if !refused && !answers(&action, &id, &message) {
                 other(&message);
                 continue;
             }
@@ -665,6 +682,41 @@ impl Session {
         system_info_of(node, reply)
     }
 
+    /// Makes a device share link to one `view` of the device `node`, labelled `guest`, that ends
+    /// in `minutes` ([`share_command`]), as the session's account, and answers it as a link on
+    /// `public_url` ([`share_of`]), or MeshCentral's refusal. Whoever holds the link reaches the
+    /// device until it ends: it is in no error, and the link's `Debug` leaves it out.
+    pub async fn share(
+        &mut self,
+        node: &str,
+        view: View,
+        guest: &str,
+        minutes: u32,
+        public_url: &str,
+    ) -> Result<Result<RemoteLink, Refusal>, Error> {
+        let reply = self
+            .exchange(
+                share_command(node, view, guest, minutes),
+                Some(REFUSED_SHARE),
+                |_| {},
+            )
+            .await?
+            .ok_or_else(|| late(SHARE, self.timeout))?;
+        share_of(&reply, public_url)
+    }
+
+    /// Removes the device share `publicid` of the device `node`: true when it removed it, false
+    /// when MeshCentral had none such, as one already removed.
+    pub async fn remove_share(&mut self, node: &str, publicid: &str) -> Result<bool, Error> {
+        let command = json!({"action": "removeDeviceShare", "nodeid": node, "publicid": publicid});
+        let reply = self
+            .exchange(command, Some(REFUSED_SHARE), |_| {})
+            .await?
+            .ok_or_else(|| late("removeDeviceShare", self.timeout))?;
+        removal_of(&reply)
+            .map_err(|refused| Error::Answer(format!("removeDeviceShare answered {refused:?}")))
+    }
+
     /// Ends the session.
     pub async fn close(mut self) {
         let _ = tokio::time::timeout(self.timeout, self.socket.close(None)).await;
@@ -710,6 +762,99 @@ pub fn system_info_of(node: &str, reply: Value) -> Result<Option<Value>, Error> 
         return Ok(None);
     }
     Ok(Some(reply))
+}
+
+/// The command that makes a device share link (`docs/research/meshcentral.md`, section 9.5).
+const SHARE: &str = "createDeviceShareLink";
+
+/// The action MeshCentral 1.3.2 answers a refused `createDeviceShareLink` or `removeDeviceShare`
+/// under, with the command's id: `Access denied` when the account lacks the rights on the
+/// device, `Invalid node id` when it does not see it.
+const REFUSED_SHARE: &str = "deviceShares";
+
+/// The command that makes a device share link to the device `node` for one `view`, labelled
+/// `guest`, that ends in `minutes`: `p` is 1 for the terminal, 2 for the desktop and 4 for the
+/// files, never a sum, and there is no `viewOnly`. `consent` is 0, nothing beyond the device
+/// group's own: MeshCentral adds the group's consent flags, and the domain's `userConsentFlags`,
+/// to the share's whenever a session through it starts (`meshrelay.js`, `sendAgentMessage`), so
+/// the group's settings as they are then apply.
+pub fn share_command(node: &str, view: View, guest: &str, minutes: u32) -> Value {
+    let p = match view {
+        View::Terminal => 1,
+        View::Desktop => 2,
+        View::Files => 4,
+    };
+    json!({"action": SHARE, "nodeid": node, "guestname": guest, "p": p, "consent": 0,
+           "expire": minutes})
+}
+
+/// MeshCentral's `reply` to [`share_command`], as a link on `public_url`, the domain's address as
+/// agents' browsers reach it, ending in `/`; or why MeshCentral made none.
+///
+/// MeshCentral answers the command it got, with `url`, `publicid`, and `expire` turned into the
+/// share's end in milliseconds, already shortened to the domain's
+/// `guestDeviceSharing.maxSessionTime`. Its `url` is made of its certificate's name and its own
+/// port, which agents may not reach; the link is its cookie on `public_url`, as the links of the
+/// live details are. `Access denied` is a refusal for rights, `Invalid node id` one for a device
+/// the account does not see. No error quotes the reply, which holds the link.
+pub fn share_of(reply: &Value, public_url: &str) -> Result<Result<RemoteLink, Refusal>, Error> {
+    let result = reply["result"].as_str();
+    if reply["action"].as_str() == Some(REFUSED_SHARE) {
+        return match result {
+            Some("Access denied") => Ok(Err(Refusal::NoRights)),
+            Some("Invalid node id") => Ok(Err(Refusal::NotOffered)),
+            other => Err(Error::Answer(format!(
+                "{SHARE} answered {:?}",
+                other.unwrap_or_default()
+            ))),
+        };
+    }
+    if let Some(result) = result
+        && !result.eq_ignore_ascii_case("ok")
+    {
+        return Err(Error::Answer(format!("{SHARE} answered {result:?}")));
+    }
+    let unreadable = |what: &str| Error::Answer(format!("{SHARE} answered a share without {what}"));
+    let id = reply["publicid"]
+        .as_str()
+        .filter(|id| !id.trim().is_empty())
+        .ok_or_else(|| unreadable("its publicid"))?;
+    let ends_at = reply["expire"]
+        .as_i64()
+        .and_then(|ms| {
+            time::OffsetDateTime::from_unix_timestamp_nanos(i128::from(ms) * 1_000_000).ok()
+        })
+        .ok_or_else(|| unreadable("its end"))?;
+    // The cookie as MeshCentral wrote it: `c=` and nothing else.
+    let cookie = reply["url"]
+        .as_str()
+        .and_then(|url| url::Url::parse(url).ok())
+        .filter(|url| url.path().ends_with("/sharing"))
+        .and_then(|url| url.query().map(str::to_owned))
+        .filter(|query| query.len() > 2 && query.starts_with("c=") && !query.contains('&'))
+        .ok_or_else(|| unreadable("a link to its sharing page"))?;
+    let mut link = url::Url::parse(public_url)
+        .and_then(|url| url.join("sharing"))
+        .map_err(|_| unreadable("a link on the public address"))?;
+    link.set_query(Some(&cookie));
+    Ok(Ok(RemoteLink::new(link.to_string(), ends_at, id)))
+}
+
+/// MeshCentral's first reply to `removeDeviceShare`: true when it carries the share it removed,
+/// false when it carries none, as when the share was already gone; MeshCentral's refusal, such as
+/// `Access denied`, otherwise. The share removed holds its link, which nothing here quotes.
+pub fn removal_of(reply: &Value) -> Result<bool, String> {
+    if reply["action"].as_str() != Some(REFUSED_SHARE)
+        && let Some(removed) = reply.get("removed")
+    {
+        return Ok(removed.is_object());
+    }
+    match reply["result"].as_str() {
+        Some("OK") => Ok(true),
+        Some("Invalid device share identifier.") => Ok(false),
+        Some(refused) => Err(refused.to_owned()),
+        None => Err("neither the share removed nor a result".to_owned()),
+    }
 }
 
 /// The `action` of a command.
@@ -959,6 +1104,131 @@ mod tests {
             "hd-2",
             &json!({"action": "nodes", "responseid": "hd-1", "tag": "hd-1"})
         ));
+    }
+
+    const NODE: &str = "node//HKGLv6080wBsd3HaydaPML5Oo4CV5$xjmZncIPVmHJ8U6qkin71BbLK@J8$P5UiA";
+    /// A share's cookie as MeshCentral writes it, base64 with `@` and `$`; whoever holds it
+    /// reaches the device.
+    const COOKIE: &str = "Secret$Cookie@0123456789abcdef";
+
+    /// `createDeviceShareLink` as MeshCentral 1.3.2 answers it (`meshuser.js`, from `case
+    /// 'createDeviceShareLink'`): the command sent, with `expire` turned into the share's end in
+    /// milliseconds, `url` made of its certificate's name and its port, `publicid` and `result`.
+    fn made(url: &str) -> Value {
+        json!({"action": "createDeviceShareLink", "nodeid": NODE,
+               "guestname": "Ada Admin (help desk)", "p": 2, "consent": 0,
+               "start": 1_796_385_600_000_u64, "expire": 1_796_389_200_000_u64,
+               "responseid": "hd-1", "tag": "hd-1", "url": url, "publicid": "Pub1icId",
+               "result": "OK"})
+    }
+
+    #[test]
+    fn a_share_is_one_view_of_one_device_for_the_lifetime_given() {
+        assert_eq!(
+            share_command(NODE, View::Terminal, "Ada Admin (help desk)", 60),
+            json!({"action": "createDeviceShareLink", "nodeid": NODE,
+                   "guestname": "Ada Admin (help desk)", "p": 1, "consent": 0, "expire": 60})
+        );
+        let p = |view| share_command(NODE, view, "x", 5)["p"].clone();
+        assert_eq!(
+            [p(View::Terminal), p(View::Desktop), p(View::Files)],
+            [1, 2, 4]
+        );
+    }
+
+    #[test]
+    fn a_made_share_is_a_link_on_the_public_address_with_meshcentral_s_end_and_public_id() {
+        let link = share_of(
+            &made(&format!("https://meshcentral.test:443/sharing?c={COOKIE}")),
+            "https://remote.example.com/desk/",
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            link.url,
+            format!("https://remote.example.com/desk/sharing?c={COOKIE}")
+        );
+        assert_eq!(link.id, "Pub1icId");
+        // 2026-12-04 11:00:00 UTC, an hour after the start.
+        assert_eq!(link.ends_at.unix_timestamp(), 1_796_389_200);
+        // Of a domain without a name of its own, the same once public_url names the domain.
+        let domain = share_of(
+            &made(&format!(
+                "https://meshcentral.test:443/branch/sharing?c={COOKIE}"
+            )),
+            "https://remote.example.com/branch/",
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            domain.url,
+            format!("https://remote.example.com/branch/sharing?c={COOKIE}")
+        );
+    }
+
+    #[test]
+    fn a_share_meshcentral_refuses_is_a_refusal_or_an_error_that_says_why() {
+        // MeshCentral answers these under the action deviceShares, with the command's id.
+        let denied = json!({"action": "deviceShares", "responseid": "hd-1",
+                            "result": "Access denied"});
+        assert_eq!(share_of(&denied, PUBLIC).unwrap(), Err(Refusal::NoRights));
+        let unknown = json!({"action": "deviceShares", "responseid": "hd-1",
+                             "result": "Invalid node id"});
+        assert_eq!(
+            share_of(&unknown, PUBLIC).unwrap(),
+            Err(Refusal::NotOffered)
+        );
+        let invalid = json!({"action": "createDeviceShareLink", "responseid": "hd-1",
+                             "result": "Invalid guest name"});
+        let failed = share_of(&invalid, PUBLIC).unwrap_err();
+        assert_eq!(
+            failed.to_string(),
+            "MeshCentral answered what the add-on cannot read: createDeviceShareLink answered \
+             \"Invalid guest name\""
+        );
+    }
+
+    const PUBLIC: &str = "https://remote.example.com/";
+
+    #[test]
+    fn a_share_s_link_is_in_no_error_nor_in_the_link_s_debug() {
+        let url = format!("https://meshcentral.test:443/sharing?c={COOKIE}");
+        let mut broken = Vec::new();
+        for missing in ["publicid", "expire", "url"] {
+            let mut reply = made(&url);
+            reply.as_object_mut().unwrap().remove(missing);
+            broken.push(reply);
+        }
+        let mut not_a_link = made("sharing?c=");
+        not_a_link["url"] = json!(format!("not a URL {COOKIE}"));
+        broken.push(not_a_link);
+        broken.push(made(&format!(
+            "https://meshcentral.test:443/other?c={COOKIE}"
+        )));
+        broken.push(made("https://meshcentral.test:443/sharing?d=1"));
+        for reply in broken {
+            let failed = share_of(&reply, PUBLIC).unwrap_err();
+            let shown = format!("{failed} {failed:?}");
+            assert!(!shown.contains(COOKIE), "{shown}");
+            assert!(shown.contains("createDeviceShareLink"), "{shown}");
+        }
+        let link = share_of(&made(&url), PUBLIC).unwrap().unwrap();
+        assert!(!format!("{link:?}").contains(COOKIE));
+    }
+
+    #[test]
+    fn a_removed_share_is_told_apart_from_one_that_was_gone() {
+        // The first answer carries the share removed, its link included, or null.
+        let removed = json!({"action": "removeDeviceShare", "responseid": "hd-1", "nodeid": NODE,
+            "publicid": "Pub1icId", "removed": {"publicid": "Pub1icId", "guestName": "x",
+            "url": format!("https://meshcentral.test:443/sharing?c={COOKIE}")}});
+        assert_eq!(removal_of(&removed), Ok(true));
+        let gone = json!({"action": "removeDeviceShare", "responseid": "hd-1", "nodeid": NODE,
+                          "publicid": "Pub1icId", "removed": null});
+        assert_eq!(removal_of(&gone), Ok(false));
+        let denied = json!({"action": "deviceShares", "responseid": "hd-1",
+                            "result": "Access denied"});
+        assert_eq!(removal_of(&denied), Err("Access denied".to_owned()));
     }
 
     #[test]
