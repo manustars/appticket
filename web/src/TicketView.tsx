@@ -399,9 +399,9 @@ function Entry({ entry }: { entry: TimelineEntry }) {
   }
   if (entry.kind === 'remote_session') {
     const ended = entry.ended_at
-      ? t(entry.ended_by === 'link_end' ? 'entry.remoteSessionEndedAtLinkEnd' : 'entry.remoteSessionEnded',
+      ? t(entry.ended_by === 'link_end' ? 'remoteSessions.endedAtLinkEnd' : 'remoteSessions.ended',
         { time: formatTime(entry.ended_at) })
-      : t('entry.remoteSessionOpenUntil', { time: formatTime(entry.link_ends_at) })
+      : t('remoteSessions.openUntil', { time: formatTime(entry.link_ends_at) })
     return (
       <li className="entry remote-session">
         <div className="entry-head">
@@ -419,7 +419,7 @@ function Entry({ entry }: { entry: TimelineEntry }) {
     )
   }
   const outbound = entry.direction === 'outbound'
-  const sender =entry.from_name ? `${entry.from_name} <${entry.from_address}>` : entry.from_address
+  const sender = entry.from_name ? `${entry.from_name} <${entry.from_address}>` : entry.from_address
   return (
     <li className={`entry message ${outbound ? 'outbound' : 'inbound'}`}>
       <div className="entry-head">
