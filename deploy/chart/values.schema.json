@@ -57,8 +57,8 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "idleMinutes": { "type": "integer" },
-            "maxHours": { "type": "integer" }
+            "idleMinutes": { "type": "integer", "minimum": 5, "maximum": 480 },
+            "maxHours": { "type": "integer", "minimum": 1, "maximum": 24 }
           }
         },
         "publicUrl": { "type": "string" },
