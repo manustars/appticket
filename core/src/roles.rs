@@ -50,10 +50,14 @@ pub enum Permission {
     /// Seeing the state of reading and sending mail, and of the identity provider.
     #[serde(rename = "mail.view")]
     ViewMail,
+    /// Opening remote access to an asset, such as its desktop, through the add-on that offers it
+    /// (ADR 0014).
+    #[serde(rename = "assets.remote_control")]
+    ControlAssetsRemotely,
 }
 
 impl Permission {
-    pub const ALL: [Permission; 12] = [
+    pub const ALL: [Permission; 13] = [
         Permission::WorkTickets,
         Permission::Reply,
         Permission::OpenTickets,
@@ -66,6 +70,7 @@ impl Permission {
         Permission::ManageRoles,
         Permission::ManageAddons,
         Permission::ViewMail,
+        Permission::ControlAssetsRemotely,
     ];
 
     /// The name stored in the database and used in the API.
@@ -83,6 +88,7 @@ impl Permission {
             Permission::ManageRoles => "roles.manage",
             Permission::ManageAddons => "addons.manage",
             Permission::ViewMail => "mail.view",
+            Permission::ControlAssetsRemotely => "assets.remote_control",
         }
     }
 
@@ -105,6 +111,7 @@ impl Permission {
             Permission::ManageRoles => "managing roles",
             Permission::ManageAddons => "managing add-ons",
             Permission::ViewMail => "seeing the state of the mail",
+            Permission::ControlAssetsRemotely => "controlling assets remotely",
         }
     }
 }
@@ -511,5 +518,48 @@ mod tests {
         assert!(roles.iter().any(|r| r.name == "Inbox" && r.default));
         assert_eq!(roles.iter().filter(|r| r.default).count(), 1);
         remove(&db, &cli, default).await.unwrap();
+    }
+
+    /// Controlling assets remotely came with remote access: after the upgrade only the
+    /// Administrator, which allows every permission, has it. The roles there before, the default
+    /// one and one that held every permission of then included, keep what they held and no more.
+    #[sqlx::test(migrations = false)]
+    async fn after_the_upgrade_only_the_administrator_controls_assets_remotely(db: PgPool) {
+        let migrator = sqlx::migrate!();
+        let this = migrator
+            .iter()
+            .find(|m| &*m.description == "remote access")
+            .unwrap()
+            .version;
+        migrator.run_to(this - 1, &db).await.unwrap();
+        let before: Vec<String> = Permission::ALL
+            .into_iter()
+            .filter(|p| *p != Permission::ControlAssetsRemotely)
+            .map(|p| p.as_str().to_owned())
+            .collect();
+        // Written directly: the code of today knows a permission this schema does not have yet.
+        sqlx::query(
+            "INSERT INTO roles (id, name, permissions) VALUES (gen_random_uuid(), 'Everything', $1)",
+        )
+        .bind(&before)
+        .execute(&db)
+        .await
+        .unwrap();
+
+        migrator.run(&db).await.unwrap();
+        let roles = list(&db).await.unwrap();
+        assert_eq!(roles.len(), 3);
+        for role in roles {
+            let grant = Grant {
+                administrator: role.administrator,
+                permissions: role.permissions,
+            };
+            assert_eq!(
+                grant.has(Permission::ControlAssetsRemotely),
+                role.administrator,
+                "{}",
+                role.name
+            );
+        }
     }
 }

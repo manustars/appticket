@@ -78,6 +78,8 @@
   "permissionHint.addons.manage": "Switch add-ons on and off, change the URL the core reaches them at, and see how delivering events to them goes.",
   "permission.mail.view": "View the state of the mail and of signing in",
   "permissionHint.mail.view": "See whether reading and sending mail work, what waits in the outbox, and whether signing in through the identity provider works.",
+  "permission.assets.remote_control": "Control assets remotely",
+  "permissionHint.assets.remote_control": "Open an asset's desktop, terminal or files through the add-on that offers remote access, for the customers of one's customer access. Every remote session is recorded.",
   "customer.helpDesk": "{name} (help desk)",
   "customer.choose": "Choose a customer…",
   "customer.loading": "Loading customers…",
