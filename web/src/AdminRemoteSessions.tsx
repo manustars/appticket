@@ -16,6 +16,7 @@ import {
 } from './api/client'
 import { useI18n } from './i18n/context'
 import { Problem } from './Problem'
+import { remoteSessionEnd } from './remoteSession'
 import { ticketHref } from './route'
 import { useLoad } from './useAction'
 
@@ -172,12 +173,8 @@ function Row({ session: s }: { session: RemoteSession }) {
 
 /** How the attempt went: refused and why, being opened, open until its link's end, or ended. */
 function Outcome({ session: s }: { session: RemoteSession }) {
-  const { t, formatTime } = useI18n()
-  if (s.refused) return <>{t(`refusal.${s.refused}`)}</>
-  if (!s.link_ends_at) return <>{t('remoteSessions.opening')}</>
-  if (s.ended_at) {
-    return <>{t(s.ended_by === 'link_end' ? 'remoteSessions.endedAtLinkEnd' : 'remoteSessions.ended',
-      { time: formatTime(s.ended_at) })}</>
-  }
-  return <>{t('remoteSessions.openUntil', { time: formatTime(s.link_ends_at) })}</>
+  const i18n = useI18n()
+  if (s.refused) return <>{i18n.t(`refusal.${s.refused}`)}</>
+  if (!s.link_ends_at) return <>{i18n.t('remoteSessions.opening')}</>
+  return <>{remoteSessionEnd(i18n, { ...s, link_ends_at: s.link_ends_at })}</>
 }
