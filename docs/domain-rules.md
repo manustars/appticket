@@ -346,6 +346,18 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
   that add-on's reference when the asset is shown, and only for an active asset of a customer
   that is not offboarded; when an add-on does not answer within 2 seconds, answers with an error
   or is switched off, they are unavailable, and nothing else changes or waits for it.
+- An add-on that offers remote access opens one view of an asset, such as its desktop, terminal or
+  files, through a link that ends after a while (60 minutes unless the add-on is set otherwise),
+  made at each opening and never shown nor kept by the help desk
+  ([ADR 0014](adr/0014-remote-access-by-short-lived-links-an-add-on-makes-for-one-device.md)).
+  Opening it needs the permission to control assets remotely, which only the Administrator has
+  until it is given to another role, and access to the asset's customer; it is offered only for
+  an active asset whose add-on can reach it now, and for a device that is offline it is shown but
+  not offered. The help desk records every remote session, and every refused attempt with its
+  reason: agent, asset, customer, view, start, end (or the link's expiry), the ticket it was
+  opened from and the add-on's identifier for it. Nobody changes or deletes that record. A remote
+  session opened from a ticket shows in the ticket's history; the whole record is read in
+  Administration by an agent with access to all customers.
 - An add-on allowed to work tickets opens tickets without a requester for a customer, with a
   priority, assets and services; it adds notes to any ticket and resolves the tickets it opened,
   when they are open or waiting. It never replies and changes nothing else on tickets. It reads

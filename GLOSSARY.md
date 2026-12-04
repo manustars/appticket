@@ -178,6 +178,16 @@ warning or problem), a few labelled values and links into the add-on's system; u
 the add-on does not answer in time.
 _Avoid_: Status, telemetry, live data
 
+**Remote access**:
+An add-on's capability to open for an agent one view of an asset, such as its desktop, terminal or
+files, through a link that ends after a while; who may use it is the help desk's to say.
+_Avoid_: Remote control (the permission's name only), connection, share
+
+**Remote session**:
+One opening of remote access, recorded by the help desk with the agent, the asset, the view, its
+start and its end; refused attempts are recorded too.
+_Avoid_: Connection, remote control session, share
+
 **Link proposal**:
 A proposal, recorded by the core, that an asset an add-on would create is one its customer already
 has, with the same hardware UUID, else serial number, else name; two assets whose hardware UUIDs
