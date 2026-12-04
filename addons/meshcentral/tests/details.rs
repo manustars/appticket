@@ -12,13 +12,11 @@ mod common;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use common::{Core, LOCAL_DEVICES, SYSTEM, TestMeshCentral, ca_file, meshcentral_url};
 use hd_addon_sdk::Verifier;
-use hd_addon_sdk::events::{HEADER_SIGNATURE, HEADER_TIMESTAMP};
 use hd_addon_sdk::live_details::TIMEOUT;
-use hd_addon_sdk::signature::{sign, signed_read};
 use hd_meshcentral::details::{self, Cache};
 use hd_meshcentral::meshcentral::MeshCentral;
 use hd_meshcentral::sync::Syncer;
@@ -113,22 +111,8 @@ async fn signed_read_of(
     event_secret: &str,
     reference: &str,
 ) -> (reqwest::StatusCode, Duration) {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_secs();
     // Made before the clock starts: only the add-on's answer is timed.
-    let request = hd_addon_sdk::http_client(Duration::from_secs(10))
-        .unwrap()
-        .get(format!(
-            "{url}/assets/{}",
-            url::form_urlencoded::byte_serialize(reference.as_bytes()).collect::<String>()
-        ))
-        .header(HEADER_TIMESTAMP, now.to_string())
-        .header(
-            HEADER_SIGNATURE,
-            sign(event_secret, now, signed_read(reference).as_bytes()),
-        );
+    let request = common::signed_read_request(url, event_secret, reference);
     let started = Instant::now();
     let status = request.send().await.unwrap().status();
     (status, started.elapsed())

@@ -206,24 +206,31 @@ pub enum Lacking {
 
 impl std::fmt::Display for Lacking {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let why = match self {
-            Lacking::RemoteControlOrGuestSharing => {
-                "lacks Remote Control or Guest Sharing (0x80008) on its own link to the group; \
-                 rights through a user group are not read"
-            }
-            Lacking::LimitedInput => {
-                "has Limited Input (0x1000) on the group, with which MeshCentral makes no share"
-            }
-            Lacking::ViewOnly => {
-                "has Remote View Only (0x100) on the group, with which every share would be \
-                 view-only"
-            }
-            Lacking::EveryView => {
-                "has No Desktop, No Terminal and No Files (0x10600) on the group, so a share \
-                 would open nothing"
-            }
-        };
-        write!(f, "the add-on's account {why}")
+        f.write_str("the add-on's account ")?;
+        match self {
+            Lacking::RemoteControlOrGuestSharing => write!(
+                f,
+                "lacks Remote Control or Guest Sharing ({:#x}) on its own link to the group; \
+                 rights through a user group are not read",
+                REMOTE_CONTROL | GUEST_SHARING
+            ),
+            Lacking::LimitedInput => write!(
+                f,
+                "has Limited Input ({LIMITED_INPUT:#x}) on the group, with which MeshCentral \
+                 makes no share"
+            ),
+            Lacking::ViewOnly => write!(
+                f,
+                "has Remote View Only ({REMOTE_VIEW_ONLY:#x}) on the group, with which every \
+                 share would be view-only"
+            ),
+            Lacking::EveryView => write!(
+                f,
+                "has No Desktop, No Terminal and No Files ({:#x}) on the group, so a share would \
+                 open nothing",
+                NO_DESKTOP | NO_TERMINAL | NO_FILES
+            ),
+        }
     }
 }
 
@@ -493,6 +500,13 @@ mod tests {
             "the add-on's account lacks Remote Control or Guest Sharing (0x80008) on its own link \
              to the group; rights through a user group are not read"
         );
+        for (lacking, rights) in [
+            (Lacking::LimitedInput, "(0x1000)"),
+            (Lacking::ViewOnly, "(0x100)"),
+            (Lacking::EveryView, "(0x10600)"),
+        ] {
+            assert!(lacking.to_string().contains(rights), "{lacking}");
+        }
     }
 
     #[test]

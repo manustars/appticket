@@ -685,7 +685,8 @@ impl Session {
     /// Makes a device share link to one `view` of the device `node`, labelled `guest`, that ends
     /// in `minutes` ([`share_command`]), as the session's account, and answers it as a link on
     /// `public_url` ([`share_of`]), or MeshCentral's refusal. Whoever holds the link reaches the
-    /// device until it ends: it is in no error, and the link's `Debug` leaves it out.
+    /// device until it ends: it is in no error, and the link's `Debug` leaves it out. A share
+    /// made whose answer cannot be read is removed at once, since its link reaches nobody.
     pub async fn share(
         &mut self,
         node: &str,
@@ -701,8 +702,15 @@ impl Session {
                 |_| {},
             )
             .await?
-            .ok_or_else(|| late(SHARE, self.timeout))?;
-        share_of(&reply, public_url)
+            .ok_or_else(|| unanswered_share(self.timeout))?;
+        let made = share_of(&reply, public_url);
+        if made.is_err()
+            && let Some(publicid) = reply["publicid"].as_str()
+        {
+            // Best effort: MeshCentral refuses it from its end all the same.
+            let _ = self.remove_share(node, publicid).await;
+        }
+        made
     }
 
     /// Removes the device share `publicid` of the device `node`: true when it removed it, false
@@ -771,6 +779,18 @@ const SHARE: &str = "createDeviceShareLink";
 /// under, with the command's id: `Access denied` when the account lacks the rights on the
 /// device, `Invalid node id` when it does not see it.
 const REFUSED_SHARE: &str = "deviceShares";
+
+/// What a `createDeviceShareLink` MeshCentral does not answer may come from.
+pub const GUEST_SHARING_OFF: &str =
+    "MeshCentral answers nothing when its domain sets guestDeviceSharing to false";
+
+/// The error of a `createDeviceShareLink` MeshCentral did not answer within `timeout`.
+fn unanswered_share(timeout: Duration) -> Error {
+    Error::Connection(anyhow::anyhow!(
+        "MeshCentral did not answer {SHARE} within {} seconds. {GUEST_SHARING_OFF}",
+        timeout.as_secs()
+    ))
+}
 
 /// The command that makes a device share link to the device `node` for one `view`, labelled
 /// `guest`, that ends in `minutes`: `p` is 1 for the terminal, 2 for the desktop and 4 for the
@@ -1163,6 +1183,18 @@ mod tests {
         assert_eq!(
             domain.url,
             format!("https://remote.example.com/branch/sharing?c={COOKIE}")
+        );
+    }
+
+    #[test]
+    fn a_share_meshcentral_does_not_answer_says_what_it_may_come_from() {
+        // Whatever ends first: the session's own timeout, here shorter than the add-on's
+        // deadline for a link, or that deadline.
+        let unanswered = unanswered_share(Duration::from_secs(5)).to_string();
+        assert!(
+            unanswered.contains("did not answer createDeviceShareLink within 5 seconds")
+                && unanswered.contains("guestDeviceSharing to false"),
+            "{unanswered}"
         );
     }
 

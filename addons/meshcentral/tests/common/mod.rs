@@ -24,6 +24,43 @@ use serde_json::{Value, json};
 use sqlx::{AssertSqlSafe, Connection, PgConnection};
 use uuid::Uuid;
 
+/// Seconds since 1970, as the core's signatures carry them.
+pub fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+}
+
+/// The add-on's address of the asset of `reference`, under its `url`, with the reference
+/// percent-encoded as one path segment, as the core makes it.
+pub fn asset_path(url: &str, reference: &str) -> String {
+    format!(
+        "{url}/assets/{}",
+        url::form_urlencoded::byte_serialize(reference.as_bytes()).collect::<String>()
+    )
+}
+
+/// The core's read of the live details of `reference` from the add-on at `url`, signed with
+/// `event_secret` as the core signs it, ready to send.
+pub fn signed_read_request(
+    url: &str,
+    event_secret: &str,
+    reference: &str,
+) -> reqwest::RequestBuilder {
+    use hd_addon_sdk::events::{HEADER_SIGNATURE, HEADER_TIMESTAMP};
+    use hd_addon_sdk::signature::{sign, signed_read};
+    let now = unix_now();
+    hd_addon_sdk::http_client(Duration::from_secs(10))
+        .unwrap()
+        .get(asset_path(url, reference))
+        .header(HEADER_TIMESTAMP, now.to_string())
+        .header(
+            HEADER_SIGNATURE,
+            sign(event_secret, now, signed_read(reference).as_bytes()),
+        )
+}
+
 /// The address of the MeshCentral the tests use.
 pub fn meshcentral_url() -> String {
     std::env::var("HD_TEST_MESHCENTRAL_URL").unwrap_or_else(|_| "https://127.0.0.1:55443".into())

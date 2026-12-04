@@ -102,7 +102,8 @@ Each label is in English and Italian. The **links** open the device in MeshCentr
 `meshcentral.url`, which the add-on connects to and which may be an address only it reaches:
 
 - a device with an agent (of a MeshAgent device group) has **Desktop**, **Terminal** and
-  **Files**, `<public_url>?gotonode=<id>&viewmode=11`, `12` and `13`, also while it is offline;
+  **Files**, `<public_url>?gotonode=<id>&viewmode=11`, `12` and `13`, also while it is offline,
+  unless the add-on offers [remote access](#remote-access) on it instead;
 - any other device, local, of Intel AMT only or an IP-KVM port, has **Open in MeshCentral**,
   `<public_url>?gotonode=<id>&viewmode=10`, its General tab.
 
@@ -127,16 +128,19 @@ round is let in.
 ## Remote access
 
 The add-on can also offer [remote access](../../sdk/README.md#remote-access-core-to-add-on) to
-devices, which is off unless `remote_access.enabled` turns it on. Turned on, its account needs more rights (see
-[Setting up MeshCentral](#setting-up-meshcentral)), and **its login token is then worth remote
-control of every device of the groups it has them on**, as the add-on's own token and event
-secret on the core are worth the links it makes: keep them as such.
+devices, which is off unless `remote_access.enabled` turns it on. Turned on, its account needs
+more rights (see [Setting up MeshCentral](#setting-up-meshcentral)), and **its login token is
+then worth remote control of every device of the groups it has them on**, as the add-on's own
+token and event secret on the core are worth the links it makes: keep them as such.
 
 With it on, the live details of a device with an agent (of a MeshAgent device group) offer
 **Desktop**, **Terminal** and **Files**, those its account's rights on the group open, and say
 whether the device is online, from the same cache as the rest of the details. Agents see the
 views of a device that is offline but cannot open them. Local devices, those of Intel AMT only and
-IP-KVM ports have none, nor has any device while the cache's session is down.
+IP-KVM ports have none, nor has any device while the cache's session is down. A device that has
+them has no [links](#live-details-and-links) to MeshCentral's own Desktop, Terminal and Files,
+which would open it around the help desk's permission and its record of remote sessions; a
+device of a group where the account's rights open no view keeps them, as with remote access off.
 
 When an agent opens a view, the core asks the add-on for a link, signed as its reads of live
 details are, and the add-on, within 8 seconds of the core's 10:
@@ -168,10 +172,15 @@ until the share's end. So the add-on does not tell the core that a session ended
 `remote_sessions:write`), and the help desk's record ends each session at its link's end. Within
 30 seconds of a share's end, the add-on removes it from MeshCentral (`removeDeviceShare`), which
 it remembers in memory alone: a share whose end comes while the add-on is stopped stays in
-MeshCentral's list until the device's shares are next listed or changed, refused all the same.
+MeshCentral's list until the device's shares are next listed or changed, refused all the same. A
+share MeshCentral did not answer for is tried again 30 seconds later, and holds back none of the
+others.
 
-When the domain sets `guestDeviceSharing` to `false`, MeshCentral answers no share at all, and
-the core shows the attempt as the add-on's failure, which the add-on's log says may be why.
+When MeshCentral has not made the share within the 8 seconds, the core shows the attempt as the
+add-on's failure; a share MeshCentral makes later is kept and removed at its end all the same, and
+one whose answer the add-on cannot read is removed at once. When the domain sets
+`guestDeviceSharing` to `false`, MeshCentral answers no share at all, which the add-on's log says
+may be why, whether the 8 seconds or `meshcentral.timeout_seconds` end first.
 
 ## Asset kinds
 
