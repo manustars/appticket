@@ -3,7 +3,7 @@
 # --dbexport, this program and --dbimport (docs/research/meshcentral.md, section 6, route 2). The
 # device group "Seeded MeshAgent devices" is the administrator's, who links each test's account to
 # it; its devices have the system info their agents would have sent, such as serial numbers and
-# product UUIDs, but new-05, whose agent has not sent it yet, first connected at
+# hardware UUIDs, but new-05, whose agent has not sent it yet, first connected at
 # 2026-01-01T00:00:00Z. No device is ever online. The tests know the ids, serial numbers and UUIDs
 # below (addons/meshcentral/tests). The records it adds replace those of the same ids, so that a
 # database seeded by an earlier version of this program can be seeded again.

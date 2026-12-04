@@ -337,8 +337,8 @@ All commands are JSON objects with an `action`. Most handlers echo `responseid` 
     | OS | `chassis_serial` | `bios_serial` | `board_serial` | Other |
     |---|---|---|---|---|
     | Windows ([#L522-L559][ci-win]) | `Win32_SystemEnclosure.SerialNumber` | `Win32_BIOS.SerialNumber` | `Win32_BaseBoard.SerialNumber` | `product_uuid`, `chassis_assettag` |
-    | Linux ([#L69-L213][ci-linux]) | not in `identifiers` | DMI `product_serial` | DMI `board_serial` | every readable `/sys/class/dmi/id` file is also in `hardware.linux`, so DMI `chassis_serial` appears as `hardware.linux.chassis_serial` |
-    | Raspberry Pi ([#L82-L87][ci-linux]) | none | none | device-tree serial | |
+    | Linux ([#L69-L213][ci-linux]) | not in `identifiers` | DMI `product_serial` | DMI `board_serial` | `product_uuid` (DMI `product_uuid`, readable only by root); every readable `/sys/class/dmi/id` file is also in `hardware.linux`, so DMI `chassis_serial` appears as `hardware.linux.chassis_serial` |
+    | Raspberry Pi ([#L82-L87][ci-linux]), WSL ([#L78-L80][ci-linux]) | none | none | Raspberry Pi: device-tree serial; WSL: none | no `product_uuid` |
     | macOS ([#L726-L745][ci-mac]) | none | none | `IOPlatformSerialNumber` (the Mac's serial) | `product_uuid` |
     | others | the module throws "Unsupported Platform" ([#L953-L965][ci-exports]) | | | |
 

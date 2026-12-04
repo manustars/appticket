@@ -136,6 +136,11 @@ services:
         # The marker holds the checksum of the seed.jq that seeded the volume, so that a volume
         # seeded by another version of it is seeded again, its devices replaced.
         seed=$$(sha256sum /opt/meshcentral/seed.jq | cut -d ' ' -f 1)
+        # Empty, it would equal the missing marker of a new volume and skip the seeding.
+        if [ -z "$$seed" ]; then
+          echo "meshcentral-accounts: no checksum of /opt/meshcentral/seed.jq" >&2
+          exit 1
+        fi
         if [ "$$(cat "$$data/devices-seeded" 2> /dev/null)" != "$$seed" ]; then
           $$mc --dbexport /tmp/db.json
           jq -f /opt/meshcentral/seed.jq /tmp/db.json > /tmp/seeded.json
