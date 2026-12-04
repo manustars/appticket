@@ -650,7 +650,7 @@
   "admin.kinds": "Tipi di asset",
   "admin.addons": "Add-on",
   "admin.mail": "Posta e accesso",
-  "admin.remote-sessions": "Sessioni remote",
+  "admin.remoteSessions": "Sessioni remote",
   "admin.notAllowed": "Il proprio ruolo non permette questa parte dell'amministrazione.",
   "admin.needsAllCustomers": "Solo un operatore con accesso a tutti i clienti può usare l'amministrazione.",
   "admin.refresh": "Aggiorna",

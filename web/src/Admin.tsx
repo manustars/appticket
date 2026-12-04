@@ -27,11 +27,22 @@ import {
   type DefaultCustomerAccess,
   type Role,
 } from './api/client'
+import type { Key } from './i18n/catalog'
 import { useI18n } from './i18n/context'
 import { Problem } from './Problem'
 import { adminHref, type AdminTab } from './route'
 import { allowedAdminTabs, covers, roleLabel, useSession, type Session } from './session'
 import { useAction, useLoad, type Action } from './useAction'
+
+/** The name of each tab, by its id. */
+const tabLabel = {
+  agents: 'admin.agents',
+  roles: 'admin.roles',
+  kinds: 'admin.kinds',
+  addons: 'admin.addons',
+  mail: 'admin.mail',
+  'remote-sessions': 'admin.remoteSessions',
+} as const satisfies Record<AdminTab, Key>
 
 export function Admin({ tab, onSignedOut }: { tab: AdminTab | null; onSignedOut: () => void }) {
   const { t } = useI18n()
@@ -46,7 +57,7 @@ export function Admin({ tab, onSignedOut }: { tab: AdminTab | null; onSignedOut:
         <nav className="tabs" aria-label={t('admin.title')}>
           {allowed.map((tab) => (
             <a key={tab} href={adminHref(tab)} aria-current={tab === shown ? 'page' : undefined}>
-              {t(`admin.${tab}`)}
+              {t(tabLabel[tab])}
             </a>
           ))}
         </nav>

@@ -638,7 +638,7 @@
   "admin.kinds": "Asset kinds",
   "admin.addons": "Add-ons",
   "admin.mail": "Mail and sign-in",
-  "admin.remote-sessions": "Remote sessions",
+  "admin.remoteSessions": "Remote sessions",
   "admin.notAllowed": "Your role does not allow this part of the administration.",
   "admin.needsAllCustomers": "Only an agent with access to all customers can use the administration.",
   "admin.refresh": "Refresh",
