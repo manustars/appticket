@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use super::{Client, addon};
-use crate::addons::{CATALOG_WRITE, DIRECTORY_READ};
+use crate::addons::{CATALOG_WRITE, CONFLICTS_WRITE, DIRECTORY_READ};
 use crate::testing;
 
 /// An invented hardware UUID, as the core keeps it.
@@ -288,6 +288,206 @@ async fn placeholders_and_malformed_hardware_uuids_are_stored_as_none(db: PgPool
             .any(|a| a["hardware_uuid"] == PC_UUID),
         "{shown}"
     );
+}
+
+/// The SDK's call reaches the core: the catalog round passes the hardware UUID through as the
+/// add-on's system gives it, and the core keeps it in its own form, or none for a placeholder;
+/// each round updates it, as the serial number, and an asset supplied without one has none.
+#[sqlx::test]
+async fn an_addon_built_on_the_sdk_supplies_hardware_uuids_and_reads_back_what_the_core_kept(
+    db: PgPool,
+) {
+    use hd_addon_sdk::Client as Sdk;
+    use hd_addon_sdk::api::{Customer, SuppliedAsset, SuppliedDetails};
+    use hd_addon_sdk::catalog::{Round, Summary};
+    use hd_addon_sdk::conflicts::{English, Gender, Italian, Noun, Terms};
+    use uuid::Uuid;
+
+    /// A monitoring tool's hosts in host groups.
+    const HOSTS: Terms = Terms {
+        english: English {
+            thing: "host",
+            things: "hosts",
+            name: "host group",
+            names: "host groups",
+            names_again: "groups",
+        },
+        italian: Italian {
+            the_thing: Noun {
+                with_article: "L'host",
+                gender: Gender::Masculine,
+            },
+            things: "host",
+            the_name: Noun {
+                with_article: "Il gruppo di host",
+                gender: Gender::Masculine,
+            },
+            names: "gruppi di host",
+            in_the_names_again: "nei gruppi",
+        },
+    };
+
+    /// A laptop of `customer` the add-on knows by `reference`, with that hardware UUID.
+    fn laptop(reference: &str, customer: Uuid, hardware_uuid: Option<&str>) -> SuppliedAsset {
+        SuppliedAsset {
+            reference: reference.to_owned(),
+            customer_id: customer,
+            details: SuppliedDetails {
+                kind: "Laptop".into(),
+                name: format!("PC-{reference}"),
+                serial_number: Some(format!("SN-{reference}")),
+                hardware_uuid: hardware_uuid.map(String::from),
+                site: None,
+            },
+        }
+    }
+
+    async fn round(sdk: &Sdk, customers: &[Customer], assets: Vec<SuppliedAsset>) -> Summary {
+        Round {
+            addon: "watchtower",
+            customers,
+            assets,
+            in_conflict: &|_| false,
+            unseen: &[],
+            terms: &HOSTS,
+            conflicts: vec![],
+        }
+        .run(sdk)
+        .await
+        .unwrap()
+    }
+
+    /// The name, serial number and hardware UUID of each asset of `customer`, as the add-on reads
+    /// them, by name.
+    async fn kept(sdk: &Sdk, customer: Uuid) -> Vec<(String, Option<String>, Option<String>)> {
+        let mut read: Vec<_> = sdk
+            .customer_assets(customer)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|a| (a.name, a.serial_number, a.hardware_uuid))
+            .collect();
+        read.sort();
+        read
+    }
+
+    fn row(name: &str, hardware_uuid: Option<&str>) -> (String, Option<String>, Option<String>) {
+        (
+            format!("PC-{name}"),
+            Some(format!("SN-{name}")),
+            hardware_uuid.map(String::from),
+        )
+    }
+
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    testing::asset_kind(&db, "Laptop").await;
+    let scopes = [DIRECTORY_READ, CATALOG_WRITE, CONFLICTS_WRITE].map(String::from);
+    let registered = crate::addons::register(&db, "watchtower", "http://127.0.0.1:9", &[], &scopes)
+        .await
+        .unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let app = crate::http::router(crate::http::AppState::for_tests(&db));
+    tokio::spawn(async move {
+        axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+        )
+        .await
+    });
+    let sdk = Sdk::new(&url, &registered.token).unwrap();
+    let customers = sdk.customers().await.unwrap();
+
+    let first = round(
+        &sdk,
+        &customers,
+        vec![
+            laptop(
+                "1042",
+                brightfield,
+                Some(" {7D3A9C1E-5B2F-4E8A-9C61-0F2B8D4E6A13} "),
+            ),
+            laptop(
+                "1043",
+                brightfield,
+                Some("00000000-0000-0000-0000-000000000000"),
+            ),
+            laptop("1044", brightfield, None),
+        ],
+    )
+    .await;
+    assert_eq!((first.created, first.refused.len()), (3, 0), "{first:?}");
+    assert_eq!(
+        kept(&sdk, brightfield).await,
+        [
+            row("1042", Some(PC_UUID)),
+            row("1043", None),
+            row("1044", None)
+        ]
+    );
+
+    // PC-1042's motherboard is replaced, and PC-1043's source reads its real UUID at last.
+    let second = round(
+        &sdk,
+        &customers,
+        vec![
+            laptop(
+                "1042",
+                brightfield,
+                Some("2B6F0D48-91C3-4A7E-B5D2-6E8F1A3C9B07"),
+            ),
+            laptop("1043", brightfield, Some(PC_UUID)),
+            laptop("1044", brightfield, None),
+        ],
+    )
+    .await;
+    assert_eq!((second.updated, second.refused.len()), (3, 0), "{second:?}");
+    assert_eq!(
+        kept(&sdk, brightfield).await,
+        [
+            row("1042", Some(NEW_BOARD_UUID)),
+            row("1043", Some(PC_UUID)),
+            row("1044", None)
+        ]
+    );
+
+    // The source no longer reads them: left out, they are cleared.
+    let third = round(
+        &sdk,
+        &customers,
+        ["1042", "1043", "1044"]
+            .map(|reference| laptop(reference, brightfield, None))
+            .into(),
+    )
+    .await;
+    assert_eq!((third.updated, third.refused.len()), (3, 0), "{third:?}");
+    assert_eq!(
+        kept(&sdk, brightfield).await,
+        [row("1042", None), row("1043", None), row("1044", None)]
+    );
+
+    // Updating the asset by its id sends it the same way.
+    let id = sdk
+        .customer_assets(brightfield)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|a| a.name == "PC-1042")
+        .unwrap()
+        .id;
+    let updated = sdk
+        .update_asset(
+            id,
+            &laptop(
+                "1042",
+                brightfield,
+                Some("{2B6F0D48-91C3-4A7E-B5D2-6E8F1A3C9B07}"),
+            )
+            .details,
+        )
+        .await
+        .unwrap();
+    assert_eq!(updated.hardware_uuid.as_deref(), Some(NEW_BOARD_UUID));
 }
 
 /// Brightfield's server SRV-01, whose source netscope supplies it with `hardware_uuid`, and
