@@ -145,6 +145,28 @@ in has it, `hd agent set-role <e-mail> Administrator` gives it back; the command
 limited by roles. Upgrading from a version without roles makes every existing agent an
 Administrator.
 
+Controlling assets remotely (`assets.remote_control`) opens the desktop, terminal or files of an
+asset, beside its live details, through an add-on that offers remote access
+([ADR 0014](adr/0014-remote-access-by-short-lived-links-an-add-on-makes-for-one-device.md)). Only
+the Administrator has it: the upgrade that brings it gives it to no other role, the default role
+included, so other agents get it from a role that holds it (`hd role set` replaces a role's
+permissions, so it names those the role keeps too):
+
+```sh
+hd role set Agent --permission tickets.work --permission tickets.reply --permission tickets.open \
+  --permission tickets.assign --permission tickets.move --permission inbox.triage \
+  --permission assets.remote_control
+```
+
+The help desk records every remote session and every refused attempt with its reason, and nobody
+changes or deletes the record: a session opened from a ticket shows in its history, and
+Administration, Remote sessions lists them all, by agent, customer, asset and period, for agents
+with access to all customers. An add-on offers remote access only once it is set to, and its
+account in its own system then needs the rights to control those devices remotely and to share
+them: its token and credentials are worth that much. It says when a session ended with the scope
+`remote_sessions:write`, which only registering it gives; otherwise a session ends in the record
+at the link's end.
+
 Every agent also has a customer access
 ([ADR 0012](adr/0012-customer-access-is-on-the-agent-apart-from-the-role.md)): all customers, or
 a list of them, set in the UI under Administration, Agents by an agent who manages agents and has
@@ -156,8 +178,9 @@ Administrator always has access to all customers: an agent added with the Admini
 it whatever the default, and giving an agent the Administrator role, in the UI or with
 `hd agent set-role`, gives it to them too. What belongs to the whole installation needs access to
 all customers, whatever the role allows: an agent with a list of customers has no administration
-(agents, roles, asset kinds, add-ons, the state of the mail and of signing in), does not add,
-import, offboard or bring back customers, and does not add, change or retire services. They see
+(agents, roles, asset kinds, add-ons, the state of the mail and of signing in, the record of remote
+sessions), does not add, import, offboard or bring back customers, and does not add, change or
+retire services. They see
 every service, but on a service's page only their customers among those that use it and their
 customers' assets among those it runs on, with a count made of their customers. Of an add-on's name
 list they see only the names their customers have, and they give a customer none of its names,
