@@ -202,10 +202,15 @@ export interface TicketQuery {
 }
 
 export function listTickets(query: TicketQuery = {}, ownRefresh: OwnRefresh = false): Promise<TicketSummary[]> {
+  return json('GET', withQuery('/api/tickets', query), undefined, { ownRefresh })
+}
+
+/** `path` with the parts of `query` that are set as its query string, if any. */
+function withQuery(path: string, query: TicketQuery | RemoteSessionQuery): string {
   const params = new URLSearchParams()
   for (const [name, value] of Object.entries(query)) if (value) params.set(name, value)
   const search = params.toString()
-  return json('GET', search ? `/api/tickets?${search}` : '/api/tickets', undefined, { ownRefresh })
+  return search ? `${path}?${search}` : path
 }
 
 export function listInbox(ownRefresh: OwnRefresh = false): Promise<InboxMessage[]> {
@@ -798,10 +803,7 @@ export interface RemoteSessionQuery {
 
 /** Remote sessions and refused attempts, the most recent first, up to the core's limit. */
 export function listRemoteSessions(query: RemoteSessionQuery = {}): Promise<RemoteSession[]> {
-  const params = new URLSearchParams()
-  for (const [name, value] of Object.entries(query)) if (value) params.set(name, value)
-  const search = params.toString()
-  return json('GET', search ? `/api/admin/remote-sessions?${search}` : '/api/admin/remote-sessions')
+  return json('GET', withQuery('/api/admin/remote-sessions', query))
 }
 
 /** How reading and sending mail went lately, and what waits in the outbox. */
