@@ -31,7 +31,6 @@ mod parents_within_access;
 mod proposals_within_access;
 mod references_within_access;
 mod requesters_within_access;
-mod sdk_catalog_round;
 mod services_within_access;
 mod ticket_actions_within_access;
 mod ticket_references;
