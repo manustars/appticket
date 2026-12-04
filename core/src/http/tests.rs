@@ -24,6 +24,7 @@ mod customers_narrowed;
 mod hardware_uuid;
 mod inbox_within_access;
 mod installation_wide;
+mod link_proposals_by_hardware_uuid;
 mod live_details;
 mod moves_within_access;
 mod name_lists;

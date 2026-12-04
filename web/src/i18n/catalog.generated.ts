@@ -428,6 +428,7 @@ export interface Messages {
   "assets.linkedHint": { plural: false; placeholders: never; tags: never }
   "assets.linkProposalsHint": { plural: false; placeholders: never; tags: never }
   "assets.linkProposal": { plural: false; placeholders: "addon" | "asset" | "name" | "reference"; tags: "strong" }
+  "assets.sameHardwareUuid": { plural: false; placeholders: never; tags: never }
   "assets.sameSerialNumber": { plural: false; placeholders: "serialNumber"; tags: never }
   "assets.sameName": { plural: false; placeholders: never; tags: never }
   "assets.acceptLink": { plural: false; placeholders: never; tags: never }
