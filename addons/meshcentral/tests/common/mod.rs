@@ -537,10 +537,10 @@ pub const SEEDED_GROUP_ID: &str =
     "mesh//qQnu1xn1hE7oFEnPqAj3$DMleyxofXMu9iKo3tdUYrYfnKp3OSAkxH5wr3iCiqw4";
 /// Its devices, as seed.jq writes them: a name, a node id, and the serial number and hardware UUID
 /// the add-on should supply for each, the latter as the core keeps it. web-01, Linux, has a BIOS
-/// serial and a product UUID in lower case; ws-02, Windows, the placeholder "To be filled by
-/// O.E.M." in its chassis serial, a BIOS serial and a product UUID in upper case; mac-03, macOS, a
-/// board serial and no product UUID; nas-04, Linux, zeros in its BIOS serial, a DMI chassis serial
-/// and a placeholder product UUID, which the core stores as none. Each has a board serial too, but
+/// serial and a hardware UUID in lower case; ws-02, Windows, the placeholder "To be filled by
+/// O.E.M." in its chassis serial, a BIOS serial and a hardware UUID in upper case; mac-03, macOS, a
+/// board serial and no hardware UUID; nas-04, Linux, zeros in its BIOS serial, a DMI chassis serial
+/// and a placeholder hardware UUID, which the core stores as none. Each has a board serial too, but
 /// the Mac. new-05, Linux, has no system info yet.
 pub const SEEDED: [(&str, &str, Option<&str>, Option<&str>); 5] = [
     (

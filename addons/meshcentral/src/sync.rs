@@ -306,7 +306,7 @@ impl Syncer {
     ) -> anyhow::Result<HashMap<String, Before>> {
         let customers: HashSet<Uuid> = supplied
             .iter()
-            .filter(|c| c.system_info.is_none() && serials::may_have_serial_number(&c.device))
+            .filter(|c| c.system_info.is_none() && serials::may_have_system_info(&c.device))
             .map(|c| c.customer)
             .collect();
         let mut before = HashMap::new();
@@ -432,7 +432,7 @@ async fn read_all(
             continue;
         };
         for device in session.devices(&group.id).await? {
-            let system_info = if serials::may_have_serial_number(&device) {
+            let system_info = if serials::may_have_system_info(&device) {
                 session.system_info(&device.id).await?
             } else {
                 None

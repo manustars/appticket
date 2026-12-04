@@ -54,7 +54,7 @@ domains the add-on refuses, `paged` (`maxDeviceView`), `keyed` (`loginKey`) and 
 (`force2factor`), at `https://127.0.0.1:55443/<domain>/`, each with an account `hd-addon` of the
 same password and no second factor. It also adds the devices with an agent that no command can
 add, since only a MeshAgent makes them: those of `dev/meshcentral/seed.jq`, with the system info
-their agents would have sent, such as serial numbers and product UUIDs, in the device group
+their agents would have sent, such as serial numbers and hardware UUIDs, in the device group
 *Seeded MeshAgent devices* of `admin`, by exporting the database, appending them and importing it
 again (`--dbexport`, `jq`, `--dbimport`). They are never online. `meshcentral-accounts` makes each
 set of accounts, and the seeded devices, once, with a marker file on the volume for each, the

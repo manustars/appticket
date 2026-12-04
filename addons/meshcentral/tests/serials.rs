@@ -151,22 +151,17 @@ async fn a_device_with_an_agent_has_the_hardware_uuid_of_its_system_info_and_a_l
     addon.run_at(after(60)).await.unwrap();
     // web-01's in lower case, and ws-02's in upper case, which the core keeps in lower case;
     // nas-04's a placeholder, which the core stores as none; mac-03's system info has none.
-    let assets = core.assets(brightfield).await;
     assert_eq!(
-        assets,
+        core.assets(brightfield).await,
         [
             seeded("mac-03", brightfield),
             seeded("nas-04", brightfield),
             seeded("new-05", brightfield),
+            // A local device never has system info, and so no hardware UUID.
             Asset::supplied("pc-06", "Desktop", &pc, brightfield, false),
             seeded("web-01", brightfield),
             seeded("ws-02", brightfield),
         ]
-    );
-    // A local device never has system info, and so no hardware UUID.
-    assert_eq!(
-        (assets[3].name.as_str(), assets[3].hardware_uuid.as_deref()),
-        ("pc-06", None)
     );
     mc.clean_up().await;
 }

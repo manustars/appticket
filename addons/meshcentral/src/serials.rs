@@ -141,13 +141,13 @@ pub fn hardware_uuid_to_supply(
     }
 }
 
-/// Whether the system info of `device` may hold its serial number, and its hardware UUID: that of
-/// a Windows, Linux or macOS agent, so not a local device, which has the agent type of its OS but
-/// never system info, nor an IP-KVM port or a device of Intel AMT only, which have no agent
-/// (MeshCentral 1.3.2's `amtmanager.js` writes the latter system info from Intel AMT, with no
-/// serial or UUID the add-on reads), nor an agent of another OS, whose identifiers MeshCentral's
-/// agent does not read. A device whose record does not say its group type may.
-pub fn may_have_serial_number(device: &Device) -> bool {
+/// Whether `device` may have system info with identifiers, its serial number and hardware UUID,
+/// which the add-on then reads and waits for: a Windows, Linux or macOS agent may; a local device,
+/// which has the agent type of its OS but never system info, an IP-KVM port or a device of Intel
+/// AMT only, which have no agent (MeshCentral 1.3.2's `amtmanager.js` writes the latter's system
+/// info from Intel AMT, without them), and an agent of another OS, whose identifiers MeshCentral's
+/// agent does not read, do not. A device whose record does not say its group type may.
+pub fn may_have_system_info(device: &Device) -> bool {
     !matches!(
         device.mtype,
         Some(group_type::AMT_ONLY | group_type::LOCAL | group_type::IP_KVM)
@@ -162,9 +162,7 @@ pub fn may_have_serial_number(device: &Device) -> bool {
 /// connection MeshCentral does not give, or gives so far in the future that no time can count
 /// from it.
 pub fn waits_for_system_info(device: &Device, has_system_info: bool, now: SystemTime) -> bool {
-    if has_system_info
-        || device.mtype != Some(group_type::AGENTS)
-        || !may_have_serial_number(device)
+    if has_system_info || device.mtype != Some(group_type::AGENTS) || !may_have_system_info(device)
     {
         return false;
     }
@@ -357,19 +355,19 @@ mod tests {
     }
 
     #[test]
-    fn system_info_is_read_of_the_devices_whose_serial_number_it_may_hold() {
-        assert!(may_have_serial_number(&device(2, true)));
+    fn system_info_is_read_of_the_devices_that_may_have_it() {
+        assert!(may_have_system_info(&device(2, true)));
         // Intel AMT only, local, IP-KVM, though a local device has the agent type of its OS.
         for mtype in [1, 3, 4] {
-            assert!(!may_have_serial_number(&device(mtype, true)));
+            assert!(!may_have_system_info(&device(mtype, true)));
         }
         // FreeBSD.
-        assert!(!may_have_serial_number(&of_agent(2, true, 30)));
+        assert!(!may_have_system_info(&of_agent(2, true, 30)));
         // A record without its group type, with an agent.
         let untyped: Device = serde_json::from_value(json!({
             "_id": "node//old", "name": "old-01", "agent": {"ver": 0, "id": 4, "caps": 15}}))
         .unwrap();
-        assert!(may_have_serial_number(&untyped));
+        assert!(may_have_system_info(&untyped));
     }
 
     fn after(minutes: u64, seconds: u64) -> SystemTime {
