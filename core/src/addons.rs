@@ -31,6 +31,7 @@ pub const SCOPES: &[&str] = &[
     TICKETS_WRITE,
     NAMES_WRITE,
     CONFLICTS_WRITE,
+    REMOTE_SESSIONS_WRITE,
 ];
 /// Read customers and their assets.
 pub const DIRECTORY_READ: &str = "directory:read";
@@ -48,6 +49,8 @@ pub const NAMES_WRITE: &str = "names:write";
 /// Replace the list of conflicts the add-on reports, which those who manage add-ons read in its
 /// state.
 pub const CONFLICTS_WRITE: &str = "conflicts:write";
+/// Say that a remote session the add-on opened has ended.
+pub const REMOTE_SESSIONS_WRITE: &str = "remote_sessions:write";
 
 /// After this many failed attempts a delivery stops being retried.
 pub const MAX_ATTEMPTS: i32 = 12;

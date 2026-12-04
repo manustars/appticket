@@ -430,6 +430,30 @@ async fn refuse_recorded(db: &PgPool, id: Uuid, refusal: Refusal) -> Result<()> 
     Ok(())
 }
 
+/// Ends the remote session `addon` knows as `session_id`, as the add-on says it ended: the record
+/// ends it now, unless it ended already, by an earlier call or at the link's end, which stays.
+/// Not found when the add-on gave no session that identifier.
+pub async fn end(db: &PgPool, addon: &str, session_id: &str) -> Result<()> {
+    let found: bool = sqlx::query_scalar(
+        "WITH found AS (
+             SELECT id FROM remote_sessions WHERE addon = $1 AND addon_session_id = $2
+         ), ended AS (
+             UPDATE remote_sessions r SET ended_at = now()
+             FROM found WHERE r.id = found.id AND r.ended_at IS NULL AND r.link_ends_at > now()
+         )
+         SELECT EXISTS (SELECT 1 FROM found)",
+    )
+    .bind(addon)
+    .bind(session_id.trim())
+    .fetch_one(db)
+    .await?;
+    if found {
+        Ok(())
+    } else {
+        Err(Error::NotFound("remote session"))
+    }
+}
+
 /// What the core signs for a request for a link to the asset the add-on knows by `reference`, in
 /// place of the body alone: `POST /assets/<reference>/remote-access`, the reference as it is, not
 /// percent-encoded, a line feed and the raw body.
@@ -558,5 +582,103 @@ fn parse_refusal(body: &[u8]) -> std::result::Result<Answered, String> {
         "no_rights" => Ok(Answered::Refused(Refusal::AddonNoRights)),
         "not_offered" => Ok(Answered::Refused(Refusal::NotOffered)),
         _ => Err("the add-on refused for a reason the core does not know".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing;
+
+    /// The database keeps the record whatever code writes to it: what is written stays, the
+    /// outcome and then the end are written once, and nothing is deleted.
+    #[sqlx::test]
+    async fn the_database_neither_changes_nor_deletes_the_record(db: PgPool) {
+        testing::addon(&db, "meshcentral").await;
+        let brightfield = testing::customer(&db, "Brightfield").await;
+        let pc = testing::supplied_asset(&db, brightfield, "PC-0042", "meshcentral", "pc").await;
+        let agent: Uuid = sqlx::query_scalar(
+            "INSERT INTO agents (id, email, name, password_hash, role_id)
+             VALUES (gen_random_uuid(), 'marco@northgate.test', 'Marco', 'x',
+                     (SELECT id FROM roles WHERE is_administrator))
+             RETURNING id",
+        )
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        let session = |refused: Option<&str>| {
+            let db = db.clone();
+            let refused = refused.map(str::to_owned);
+            async move {
+                let id = Uuid::new_v4();
+                sqlx::query(
+                    "INSERT INTO remote_sessions (id, agent_id, asset_id, customer_id, view, addon,
+                                                  refused)
+                     VALUES ($1, $2, $3, $4, 'desktop', 'meshcentral', $5)",
+                )
+                .bind(id)
+                .bind(agent)
+                .bind(pc)
+                .bind(brightfield)
+                .bind(refused)
+                .execute(&db)
+                .await
+                .unwrap();
+                id
+            }
+        };
+        let change = async |statement: &'static str, id: Uuid| {
+            sqlx::query(statement).bind(id).execute(&db).await.is_ok()
+        };
+
+        let opened = session(None).await;
+        assert!(
+            change(
+                "UPDATE remote_sessions SET addon_session_id = 'share-1',
+                     link_ends_at = now() + interval '1 hour' WHERE id = $1",
+                opened
+            )
+            .await
+        );
+        assert!(
+            change(
+                "UPDATE remote_sessions SET ended_at = now() WHERE id = $1",
+                opened
+            )
+            .await
+        );
+        for statement in [
+            "UPDATE remote_sessions SET ended_at = now() + interval '1 minute' WHERE id = $1",
+            "UPDATE remote_sessions SET link_ends_at = now() WHERE id = $1",
+            "UPDATE remote_sessions SET addon_session_id = 'share-2' WHERE id = $1",
+            "UPDATE remote_sessions SET view = 'files' WHERE id = $1",
+            "UPDATE remote_sessions SET started_at = now() - interval '1 day' WHERE id = $1",
+            "UPDATE remote_sessions SET refused = 'addon_error' WHERE id = $1",
+            "DELETE FROM remote_sessions WHERE id = $1",
+        ] {
+            assert!(!change(statement, opened).await, "{statement}");
+        }
+
+        let refused = session(Some("device_offline")).await;
+        for statement in [
+            "UPDATE remote_sessions SET refused = 'addon_error' WHERE id = $1",
+            "UPDATE remote_sessions SET addon_session_id = 'share-3',
+                 link_ends_at = now() + interval '1 hour' WHERE id = $1",
+            "UPDATE remote_sessions SET addon = NULL WHERE id = $1",
+            "DELETE FROM remote_sessions WHERE id = $1",
+        ] {
+            assert!(!change(statement, refused).await, "{statement}");
+        }
+        assert!(
+            sqlx::query("TRUNCATE remote_sessions")
+                .execute(&db)
+                .await
+                .is_err()
+        );
+        let left: i64 = sqlx::query_scalar("SELECT count(*) FROM remote_sessions")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!(left, 2);
     }
 }

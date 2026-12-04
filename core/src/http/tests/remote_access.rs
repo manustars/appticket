@@ -632,3 +632,133 @@ async fn administration_lists_the_record_by_agent_customer_asset_and_period(db: 
         [opened("PC-0001", "desktop")]
     );
 }
+
+/// The add-on says that a remote session ended, by its identifier for it, with the scope
+/// `remote_sessions:write`: the record ends it then, once. Saying so again, or after the link's
+/// end, changes nothing; an identifier the add-on never gave, another add-on's included, is not
+/// found. A session the add-on never says ended has ended at the link's end, once that is past.
+#[sqlx::test]
+async fn a_remote_session_ends_by_the_addon_s_call_or_at_the_link_s_end(db: PgPool) {
+    let admin = Client::new(&db).await;
+    let a_minute_ago =
+        OffsetDateTime::now_utc().replace_nanosecond(0).unwrap() - time::Duration::minutes(1);
+    let stub = stub(
+        |_| Answer::Json(offering(&["desktop"], true)),
+        move |reference| LinkAnswer::Opened {
+            id: format!("share-{reference}"),
+            // The add-on's clock decides when its link ends: the core takes it as it comes.
+            ends_at: if reference == "past" {
+                a_minute_ago
+            } else {
+                in_an_hour()
+            },
+        },
+    )
+    .await;
+    let scope = [crate::addons::REMOTE_SESSIONS_WRITE.to_owned()];
+    let meshcentral = crate::addons::register(&db, "meshcentral", &stub.url, &[], &scope)
+        .await
+        .unwrap();
+    let meshcentral = Client::new_with_token(&db, &meshcentral.token, admin.agent);
+    let other = crate::addons::register(&db, "inventory", "http://127.0.0.1:9", &[], &scope)
+        .await
+        .unwrap();
+    let other = Client::new_with_token(&db, &other.token, admin.agent);
+    let unscoped = super::addon(&db, &admin, "printers", &[]).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    for (name, reference) in [("PC-0001", "ended"), ("PC-0002", "past"), ("PC-0003", "on")] {
+        let asset = supplied_asset(&db, brightfield, name, "meshcentral", reference).await;
+        let (status, error) = open(&admin, asset, "meshcentral", "desktop", None).await;
+        assert_eq!(status, StatusCode::CREATED, "{error}");
+    }
+    let end = async |addon: &Client, id: &str| {
+        addon
+            .call(
+                "POST",
+                "/api/addon/remote-sessions/end",
+                Some(json!({"id": id})),
+            )
+            .await
+    };
+
+    assert_eq!(
+        end(&meshcentral, " share-ended ").await.0,
+        StatusCode::NO_CONTENT
+    );
+    let ended = record(&admin, "").await;
+    assert_eq!(
+        end(&meshcentral, "share-ended").await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        end(&meshcentral, "share-past").await.0,
+        StatusCode::NO_CONTENT
+    );
+    for (addon, id) in [(&meshcentral, "share-unknown"), (&other, "share-on")] {
+        let (status, body) = end(addon, id).await;
+        assert_eq!(
+            (status, &body["error"]),
+            (StatusCode::NOT_FOUND, &json!("Remote session not found.")),
+            "{id}"
+        );
+    }
+    let (status, body) = end(&unscoped, "share-on").await;
+    assert_eq!(
+        (status, &body["error"]),
+        (
+            StatusCode::CONFLICT,
+            &json!("The add-on printers lacks the scope remote_sessions:write.")
+        )
+    );
+
+    let record = record(&admin, "").await;
+    assert_eq!(record, ended, "nothing changed after the first end");
+    let ends: Vec<(&str, &Value, &Value)> = record
+        .iter()
+        .rev()
+        .map(|entry| {
+            (
+                entry["addon_session_id"].as_str().unwrap(),
+                &entry["ended_by"],
+                &entry["ended_at"],
+            )
+        })
+        .collect();
+    let past = json!(a_minute_ago.format(&Rfc3339).unwrap());
+    assert_eq!(
+        ends,
+        [
+            ("share-ended", &json!("addon"), &record[2]["ended_at"]),
+            ("share-past", &json!("link_end"), &past),
+            ("share-on", &Value::Null, &Value::Null),
+        ]
+    );
+    let parse = |at: &Value| OffsetDateTime::parse(at.as_str().unwrap(), &Rfc3339).unwrap();
+    let first = &record[2];
+    assert!(parse(&first["started_at"]) <= parse(&first["ended_at"]));
+    assert!(parse(&first["ended_at"]) < parse(&first["link_ends_at"]));
+}
+
+/// Nobody changes or deletes the record: the API reads it, records an opening and lets the add-on
+/// say a session ended, and has nothing else for it.
+#[test]
+fn the_api_neither_changes_nor_deletes_the_record() {
+    let spec = serde_json::to_value(crate::http::openapi()).unwrap();
+    let mut operations = Vec::new();
+    for (path, methods) in spec["paths"].as_object().unwrap() {
+        if path.contains("remote-session") {
+            for method in methods.as_object().unwrap().keys() {
+                operations.push(format!("{} {path}", method.to_uppercase()));
+            }
+        }
+    }
+    operations.sort();
+    assert_eq!(
+        operations,
+        [
+            "GET /api/admin/remote-sessions",
+            "POST /api/addon/remote-sessions/end",
+            "POST /api/assets/{id}/remote-sessions",
+        ]
+    );
+}
