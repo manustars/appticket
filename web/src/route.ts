@@ -35,7 +35,7 @@ export type Route =
   | { view: 'admin'; tab: AdminTab | null }
   | { view: 'account' }
 
-export const adminTabs = ['agents', 'roles', 'kinds', 'addons', 'mail', 'remote'] as const
+export const adminTabs = ['agents', 'roles', 'kinds', 'addons', 'mail', 'remote-sessions'] as const
 export type AdminTab = (typeof adminTabs)[number]
 
 export const ticketHref = (number: number) => `#/tickets/${number}`
@@ -99,7 +99,7 @@ export function parseRoute(hash: string): Route {
   if (hash === servicesHref) return { view: 'services' }
   if (hash === accountHref) return { view: 'account' }
   if (hash === adminHref()) return { view: 'admin', tab: null }
-  const admin = /^#\/admin\/([a-z]+)$/.exec(hash)
+  const admin = /^#\/admin\/([a-z-]+)$/.exec(hash)
   if (admin) {
     const tab = adminTabs.find((t) => t === admin[1])
     return { view: 'admin', tab: tab ?? null }
