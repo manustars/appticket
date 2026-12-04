@@ -395,6 +395,7 @@ export interface Messages {
   "externalReferences.title": { plural: false; placeholders: never; tags: never }
   "externalReferences.hint": { plural: false; placeholders: never; tags: never }
   "externalReferences.hintNamingSystems": { plural: false; placeholders: "systems"; tags: never }
+  "externalReferences.hintUse": { plural: false; placeholders: never; tags: never }
   "externalReferences.empty": { plural: false; placeholders: never; tags: never }
   "externalReferences.system": { plural: false; placeholders: never; tags: never }
   "externalReferences.chooseSystem": { plural: false; placeholders: never; tags: never }

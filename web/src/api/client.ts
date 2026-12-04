@@ -440,13 +440,13 @@ export async function addExternalReference(customer: string, system: string, nam
 }
 
 /** The systems external references are in, across all customers, one spelling each. */
-export function listExternalSystems(): Promise<string[]> {
-  return json('GET', '/api/external-references/systems')
+export function listExternalSystems(ownRefresh: OwnRefresh = false): Promise<string[]> {
+  return json('GET', '/api/external-references/systems', undefined, { ownRefresh })
 }
 
 /** The latest list of names each add-on sent of its system, with the customer each name names. */
-export function listNameLists(): Promise<NameList[]> {
-  return json('GET', '/api/external-references/names')
+export function listNameLists(ownRefresh: OwnRefresh = false): Promise<NameList[]> {
+  return json('GET', '/api/external-references/names', undefined, { ownRefresh })
 }
 
 /** What importing `files` would create, update and leave out; nothing changes. */

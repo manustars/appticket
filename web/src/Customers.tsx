@@ -35,6 +35,7 @@ import { requesterLabel } from './people'
 import { customerHref, customersHref, defaultFilters, go, importHref, requesterHref, serviceHref, ticketsHref } from './route'
 import { canInstallationWide, useSession } from './session'
 import { useAction, useLoad } from './useAction'
+import { usePoll } from './usePoll'
 
 /** Domains typed into one box, separated by spaces, commas or semicolons. */
 const splitDomains = (text: string) => text.split(/[\s,;]+/).filter(Boolean)
@@ -411,7 +412,8 @@ function depths(list: NameList): Map<string, number> {
   return depth
 }
 
-/** The value of the choice "Other…" among the systems: none of them, whose names the core trims. */
+/** The value of the choice "Other…" among the systems: no system's name starts with a space, since
+ * the core trims them. */
 const OTHER_SYSTEM = ' other'
 
 function ExternalReferences({ customer: c, readOnly, onChanged, onSignedOut }: PartProps) {
@@ -426,6 +428,9 @@ function ExternalReferences({ customer: c, readOnly, onChanged, onSignedOut }: P
   // The names add-ons list of their systems: in such a system a name is picked, not typed.
   const lists = useLoad(listNameLists, onSignedOut)
   const { reload: reloadLists } = lists
+  // Both follow the add-ons while the page is open: a new add-on's system is offered once the
+  // add-on sends its list.
+  usePoll((ownRefresh) => Promise.all([reloadSystems(ownRefresh), reloadLists(ownRefresh)]))
   const listOf = (typed: string) =>
     (lists.data ?? []).find((l) => l.system.toLowerCase() === typed.trim().toLowerCase())
   const list = listOf(system)
@@ -434,23 +439,33 @@ function ExternalReferences({ customer: c, readOnly, onChanged, onSignedOut }: P
   // and one that no customer has yet is given by an agent with access to all customers.
   const { allCustomers } = useSession()
   const canPickName = !list || allCustomers
-  // Listed systems first, spelled as their add-on spells them, then the others in use.
+  // The systems whose add-ons list names, spelled as their add-on spells them; an add-on whose
+  // list is empty lists none.
+  const listedSystems = useMemo(
+    () => (lists.data ?? []).filter((l) => l.names.length > 0).map((l) => l.system),
+    [lists.data],
+  )
+  // Listed systems first, then the others in use.
   const offered = useMemo(() => {
     const seen = new Set<string>()
-    return [...(lists.data ?? []).map((l) => l.system), ...(systems.data ?? [])].filter((s) => {
+    return [...listedSystems, ...(systems.data ?? [])].filter((s) => {
       const key = s.toLowerCase()
       if (seen.has(key)) return false
       seen.add(key)
       return true
     })
-  }, [lists.data, systems.data])
+  }, [listedSystems, systems.data])
+  // The system offered as `typed`, ignoring case, as it is offered: a list loaded after the
+  // systems in use can spell a system another way.
+  const offeredAs = (typed: string) =>
+    offered.find((s) => s.toLowerCase() === typed.trim().toLowerCase())
   // "Other…" was chosen, to type a system with no add-on, such as one only imports use.
-  const [other, setOther] = useState(false)
+  const [otherChosen, setOtherChosen] = useState(false)
   // With no system to offer there is nothing to pick: the system is typed.
   const noneOffered = lists.data !== null && systems.data !== null && offered.length === 0
   // A system chosen that is no longer offered, its last reference removed, stays typed, so that
   // the dropdown never shows a system other than the one added.
-  const typing = noneOffered || other || (system !== '' && !offered.includes(system))
+  const systemTyped = noneOffered || otherChosen || (system !== '' && !offeredAs(system))
 
   // A name typed for one system is no name picked from another's list, nor the other way round.
   function chooseSystem(typed: string) {
@@ -459,15 +474,22 @@ function ExternalReferences({ customer: c, readOnly, onChanged, onSignedOut }: P
   }
 
   function pickSystem(value: string) {
-    setOther(value === OTHER_SYSTEM)
+    setOtherChosen(value === OTHER_SYSTEM)
     chooseSystem(value === OTHER_SYSTEM ? '' : value)
   }
 
   function add(event: FormEvent) {
     event.preventDefault()
     if (!system.trim() || !name.trim()) return
-    void action.run(() => addExternalReference(c.id, system.trim(), name.trim())).then(async (ok) => {
+    // A system offered is added as it is offered, also when typed after "Other…" in another case.
+    // It is matched here rather than while typing, where picking it would take the field away
+    // from an agent typing a longer name that begins the same.
+    const spelled = offeredAs(system) ?? system.trim()
+    void action.run(() => addExternalReference(c.id, spelled, name.trim())).then(async (ok) => {
       if (!ok) return
+      // The system added is in use from now on: the dropdown shows it, as its own spelling.
+      setOtherChosen(false)
+      setSystem(spelled)
       setName('')
       await Promise.all([onChanged(), reloadSystems(), reloadLists()])
     })
@@ -484,9 +506,10 @@ function ExternalReferences({ customer: c, readOnly, onChanged, onSignedOut }: P
       <h2 id={`${id}-title`}>{t('externalReferences.title')}</h2>
       <p className="hint">
         {/* The systems named are those installed, through the add-ons that list their names. */}
-        {lists.data?.length
-          ? t('externalReferences.hintNamingSystems', { systems: lists.data.map((l) => l.system).join(', ') })
-          : t('externalReferences.hint')}
+        {listedSystems.length > 0
+          ? t('externalReferences.hintNamingSystems', { systems: listedSystems.join(', ') })
+          : t('externalReferences.hint')}{' '}
+        {t('externalReferences.hintUse')}
       </p>
       {c.external_references.length === 0 ? (
         <p className="empty">{t('externalReferences.empty')}</p>
@@ -521,13 +544,13 @@ function ExternalReferences({ customer: c, readOnly, onChanged, onSignedOut }: P
         <form className="inline-form" onSubmit={add}>
           {!noneOffered && <label>
             {t('externalReferences.system')}
-            <select required value={typing ? OTHER_SYSTEM : system} onChange={(e) => pickSystem(e.target.value)}>
+            <select required value={systemTyped ? OTHER_SYSTEM : (offeredAs(system) ?? '')} onChange={(e) => pickSystem(e.target.value)}>
               <option value="">{t('externalReferences.chooseSystem')}</option>
               {offered.map((s) => <option key={s} value={s}>{s}</option>)}
               <option value={OTHER_SYSTEM}>{t('externalReferences.otherSystem')}</option>
             </select>
           </label>}
-          {typing && <label>
+          {systemTyped && <label>
             {noneOffered ? t('externalReferences.system') : t('externalReferences.otherSystemName')}
             <input required value={system} onChange={(e) => chooseSystem(e.target.value)} />
           </label>}
