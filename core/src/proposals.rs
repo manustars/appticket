@@ -661,7 +661,7 @@ mod tests {
             .unwrap();
         let number = done.ticket_number.unwrap();
         assert_eq!(
-            crate::tickets::detail(&db, number)
+            crate::tickets::detail_without_remote_sessions(&db, number)
                 .await
                 .unwrap()
                 .customer
@@ -739,7 +739,11 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(
-            crate::tickets::detail(&db, n).await.unwrap().services.len(),
+            crate::tickets::detail_without_remote_sessions(&db, n)
+                .await
+                .unwrap()
+                .services
+                .len(),
             1
         );
 
@@ -869,7 +873,9 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(drafted.reply_body.as_deref(), Some("Please restart."));
-        let ticket = crate::tickets::detail(&db, n).await.unwrap();
+        let ticket = crate::tickets::detail_without_remote_sessions(&db, n)
+            .await
+            .unwrap();
         assert_eq!(ticket.priority, Priority::High);
         assert_eq!(ticket.assets.len(), 1);
         let outbound: i64 =

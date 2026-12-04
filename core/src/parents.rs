@@ -497,7 +497,11 @@ mod tests {
     async fn sent(db: &PgPool, children: &[i64]) -> Vec<(i64, String)> {
         let mut sent = Vec::new();
         for &child in children {
-            for entry in tickets::detail(db, child).await.unwrap().timeline {
+            for entry in tickets::detail_without_remote_sessions(db, child)
+                .await
+                .unwrap()
+                .timeline
+            {
                 if let tickets::TimelineEntry::Message(m) = entry
                     && m.direction == tickets::Direction::Outbound
                 {
