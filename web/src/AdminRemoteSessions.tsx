@@ -121,7 +121,7 @@ export function AdminRemoteSessions({ onSignedOut }: { onSignedOut: () => void }
           <input type="date" value={filters.to} min={filters.from || undefined}
             onChange={(e) => change({ to: e.target.value })} />
         </label>
-        {filters !== noFilters && (
+        {Object.values(filters).some(Boolean) && (
           <button type="button" className="link" onClick={() => setFilters(noFilters)}>
             {t('remoteSessions.clear')}
           </button>
