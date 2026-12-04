@@ -1,5 +1,6 @@
-//! Remote access (ADR 0014): agents open a view of an asset through the add-on that offers it, and
-//! those with access to all customers read the record of remote sessions in Administration.
+//! Remote access (ADR 0014): agents open a view of an asset through the add-on that offers it,
+//! the add-on says when a remote session ended, and those with access to all customers read the
+//! record of remote sessions in Administration.
 
 use axum::{
     Json,
@@ -13,6 +14,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 use uuid::Uuid;
 
 use super::{ApiError, AppState, Problem};
+use crate::addons::{Caller, REMOTE_SESSIONS_WRITE};
 use crate::auth::SignedIn;
 use crate::remote_access::{self, Filter, MAX_LISTED, Opening, RemoteSession, View};
 
@@ -20,6 +22,32 @@ pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(open))
         .routes(routes!(list))
+        .routes(routes!(end))
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct EndedRemoteSession {
+    /// The add-on's identifier for the session, as it answered the core's request for the link.
+    id: String,
+}
+
+/// Says that a remote session the add-on opened has ended, such as when its system reports that
+/// the agent closed it: the record ends it now. Saying so again, or after the link's end, which
+/// ended it already, changes nothing (204 again). An identifier the add-on gave no session is not
+/// found. Optional: a session the add-on never says ended has ended at the link's end. Scope
+/// `remote_sessions:write`.
+#[utoipa::path(post, path = "/api/addon/remote-sessions/end", tag = "add-ons",
+    request_body = EndedRemoteSession,
+    responses((status = NO_CONTENT), (status = NOT_FOUND, body = Problem),
+        (status = CONFLICT, body = Problem), (status = UNAUTHORIZED, body = Problem)))]
+async fn end(
+    State(state): State<AppState>,
+    caller: Caller,
+    Json(ended): Json<EndedRemoteSession>,
+) -> Result<StatusCode, ApiError> {
+    caller.require(REMOTE_SESSIONS_WRITE)?;
+    remote_access::end(&state.db, &caller.name, &ended.id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize, ToSchema)]
