@@ -4,9 +4,11 @@ Agents reach a computer from the help desk, such as its desktop through MeshCent
 signing in to the remote access tool again and without longer sessions anywhere (ADR 0013). The
 help desk asks the add-on, at each click, for a link to that device and that view (desktop,
 terminal or files) that ends after a while, 60 minutes unless the add-on is set otherwise, and opens
-it in a window of its own. With MeshCentral the link is a device share link, which the add-on
-removes when MeshCentral says the session ended and which ends the session when it expires; the
-help desk never shows it nor keeps it.
+it in a window of its own. With MeshCentral the link is a device share link, which ends the
+session when it expires; MeshCentral 1.3.2 says when a guest's session ends but not through which
+share, so the session ends at the link's end, when the add-on removes the share
+([research](../research/meshcentral.md#95-device-share-links)). The help desk never shows the
+link nor keeps it.
 
 The help desk decides who may open what, as it does for everything else (ADR 0008): a permission of
 the role, remote control of assets, which only the Administrator has until an administrator gives
