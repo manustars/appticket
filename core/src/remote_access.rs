@@ -72,9 +72,112 @@ pub enum Refusal {
     /// The add-on failed to give a link: it did not answer in time, answered an error or
     /// something that is not a link.
     AddonError,
-    /// The add-on was asked for a link and the outcome was never recorded, as when the core
-    /// stopped meanwhile. Never stored: read so.
+    /// The add-on was asked for a link longer ago than it is waited for, and the outcome was
+    /// never recorded, as when the core stopped meanwhile. Never stored: read so.
     Unanswered,
+}
+
+/// How a remote session ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema, sqlx::Type)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+pub enum EndedBy {
+    /// The add-on said the session ended.
+    Addon,
+    /// The add-on did not say so before the link's end, which ended it.
+    LinkEnd,
+}
+
+/// The most remote sessions and refused attempts Administration lists at once, the most recent.
+pub const MAX_LISTED: i64 = 500;
+
+/// A remote session or a refused attempt, as Administration lists it. It holds no link.
+#[derive(Serialize, ToSchema, sqlx::FromRow)]
+pub struct RemoteSession {
+    pub id: Uuid,
+    pub agent_id: Uuid,
+    pub agent_name: String,
+    pub asset_id: Uuid,
+    pub asset_name: String,
+    /// The asset's customer when it was opened.
+    pub customer_id: Uuid,
+    pub customer_name: String,
+    pub view: View,
+    /// The add-on asked; null when the add-on named does not reach the asset.
+    pub addon: Option<String>,
+    /// The ticket it was opened from.
+    pub ticket_number: Option<i64>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub started_at: OffsetDateTime,
+    /// Why it was refused; null for a remote session that opened, or is being opened.
+    pub refused: Option<Refusal>,
+    /// The add-on's identifier for the session, as its system's log names it (with MeshCentral,
+    /// the share); null unless it opened.
+    pub addon_session_id: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub link_ends_at: Option<OffsetDateTime>,
+    /// When it ended; null while it lasts.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub ended_at: Option<OffsetDateTime>,
+    pub ended_by: Option<EndedBy>,
+}
+
+/// What Administration narrows the record to; every part is optional.
+#[derive(Debug, Default)]
+pub struct Filter {
+    pub agent: Option<Uuid>,
+    pub customer: Option<Uuid>,
+    pub asset: Option<Uuid>,
+    /// Started at or after.
+    pub from: Option<OffsetDateTime>,
+    /// Started before.
+    pub to: Option<OffsetDateTime>,
+}
+
+/// The columns of a remote session as it reads now: a session the add-on did not say ended has
+/// ended at the link's end once that is past, and an attempt whose outcome was never recorded
+/// reads as unanswered once it is no longer waited for.
+macro_rules! remote_session_columns {
+    () => {
+        "r.id, r.agent_id, ag.name AS agent_name, r.asset_id, a.name AS asset_name, r.customer_id,
+         c.name AS customer_name, r.view, r.addon, t.number AS ticket_number, r.started_at,
+         CASE WHEN r.refused IS NOT NULL THEN r.refused
+              WHEN r.addon_session_id IS NULL AND r.started_at < now() - interval '1 minute'
+              THEN 'unanswered' END AS refused,
+         r.addon_session_id, r.link_ends_at,
+         coalesce(r.ended_at, CASE WHEN r.link_ends_at <= now() THEN r.link_ends_at END)
+             AS ended_at,
+         CASE WHEN r.ended_at IS NOT NULL THEN 'addon'
+              WHEN r.link_ends_at <= now() THEN 'link_end' END AS ended_by
+         FROM remote_sessions r
+         JOIN agents ag ON ag.id = r.agent_id
+         JOIN assets a ON a.id = r.asset_id
+         JOIN customers c ON c.id = r.customer_id
+         LEFT JOIN tickets t ON t.id = r.ticket_id"
+    };
+}
+
+/// The record, the most recent first, at most [`MAX_LISTED`].
+pub async fn list(db: &PgPool, filter: &Filter) -> Result<Vec<RemoteSession>> {
+    Ok(sqlx::query_as(concat!(
+        "SELECT ",
+        remote_session_columns!(),
+        " WHERE ($1::uuid IS NULL OR r.agent_id = $1)
+            AND ($2::uuid IS NULL OR r.customer_id = $2)
+            AND ($3::uuid IS NULL OR r.asset_id = $3)
+            AND ($4::timestamptz IS NULL OR r.started_at >= $4)
+            AND ($5::timestamptz IS NULL OR r.started_at < $5)
+          ORDER BY r.started_at DESC, r.id
+          LIMIT $6"
+    ))
+    .bind(filter.agent)
+    .bind(filter.customer)
+    .bind(filter.asset)
+    .bind(filter.from)
+    .bind(filter.to)
+    .bind(MAX_LISTED)
+    .fetch_all(db)
+    .await?)
 }
 
 /// An agent's request to open remote access.

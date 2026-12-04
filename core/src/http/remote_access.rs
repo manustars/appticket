@@ -1,22 +1,25 @@
-//! Remote access (ADR 0014): agents open a view of an asset through the add-on that offers it.
+//! Remote access (ADR 0014): agents open a view of an asset through the add-on that offers it, and
+//! those with access to all customers read the record of remote sessions in Administration.
 
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{StatusCode, header},
 };
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::{router::OpenApiRouter, routes};
 use uuid::Uuid;
 
 use super::{ApiError, AppState, Problem};
 use crate::auth::SignedIn;
-use crate::remote_access::{self, Opening, View};
+use crate::remote_access::{self, Filter, MAX_LISTED, Opening, RemoteSession, View};
 
 pub fn routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new().routes(routes!(open))
+    OpenApiRouter::new()
+        .routes(routes!(open))
+        .routes(routes!(list))
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -87,5 +90,63 @@ async fn open(
             url: link.url,
             ends_at: link.ends_at,
         }),
+    ))
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct RemoteSessionFilter {
+    /// Those of this agent.
+    agent: Option<Uuid>,
+    /// Those on assets of this customer.
+    customer: Option<Uuid>,
+    /// Those on this asset.
+    asset: Option<Uuid>,
+    /// Those started at or after this time (RFC 3339).
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    #[param(value_type = Option<String>, format = DateTime)]
+    from: Option<OffsetDateTime>,
+    /// Those started before this time (RFC 3339).
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    #[param(value_type = Option<String>, format = DateTime)]
+    to: Option<OffsetDateTime>,
+}
+
+/// The description of the list, with its limit.
+fn list_description() -> String {
+    format!(
+        "Every remote session and refused attempt to open one, the most recent first, at most \
+         {MAX_LISTED}: narrow by agent, customer, asset and period to see older ones. A session \
+         the add-on did not say ended has ended at its link's end once that is past. Nobody \
+         changes or deletes them. Needs access to all customers, whatever the role allows."
+    )
+}
+
+#[utoipa::path(get, path = "/api/admin/remote-sessions", tag = "admin",
+    summary = "The record of remote sessions",
+    description = list_description(),
+    params(RemoteSessionFilter),
+    responses((status = OK, body = Vec<RemoteSession>), (status = FORBIDDEN, body = Problem),
+        (status = UNAUTHORIZED, body = Problem)))]
+async fn list(
+    State(state): State<AppState>,
+    agent: SignedIn,
+    Query(filter): Query<RemoteSessionFilter>,
+) -> Result<Json<Vec<RemoteSession>>, ApiError> {
+    agent
+        .customer_access
+        .require_all("read the record of remote sessions")?;
+    Ok(Json(
+        remote_access::list(
+            &state.db,
+            &Filter {
+                agent: filter.agent,
+                customer: filter.customer,
+                asset: filter.asset,
+                from: filter.from,
+                to: filter.to,
+            },
+        )
+        .await?,
     ))
 }

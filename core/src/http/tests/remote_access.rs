@@ -10,31 +10,42 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-use super::Client;
-use crate::testing::{self, Answer, addon_at, fake_addon_routes, serve, supplied_asset};
+use super::{Client, agent_with};
+use crate::customer_access::CustomerAccess;
+use crate::roles::Permission;
+use crate::testing::{self, Answer, Asked, addon_at, fake_addon_routes, serve, supplied_asset};
 
 /// What the stub add-on answers a request for a link.
 #[derive(Clone)]
 enum LinkAnswer {
     /// 200 with a link to `https://mesh.example.com/sharing?c=link-of-<id>` that ends at
     /// `ends_at`, the add-on knowing it as `id`.
-    Opened {
-        id: &'static str,
-        ends_at: OffsetDateTime,
-    },
+    Opened { id: String, ends_at: OffsetDateTime },
+    /// 409 with `{"refused": <reason>}`.
+    Refused(&'static str),
+    /// This status and body.
+    Other(StatusCode, Value),
 }
 
 /// The requests for a link the stub received: the reference, the headers and the raw body.
 type LinkRequests = Arc<Mutex<Vec<(String, HeaderMap, Bytes)>>>;
+
+/// A stub add-on on a local port.
+struct Stub {
+    url: String,
+    /// The references it was asked the live details of.
+    reads: Asked,
+    links: LinkRequests,
+}
 
 /// A stub add-on that answers reads of live details as `details` says for the reference, and
 /// requests for a link as `link` says for it.
 async fn stub(
     details: impl Fn(&str) -> Answer + Clone + Send + Sync + 'static,
     link: impl Fn(&str) -> LinkAnswer + Clone + Send + Sync + 'static,
-) -> (String, LinkRequests) {
+) -> Stub {
     use axum::response::IntoResponse;
-    let (reads, _) = fake_addon_routes(details);
+    let (reads, asked) = fake_addon_routes(details);
     let requests = LinkRequests::default();
     let links = axum::Router::new().route(
         "/assets/{reference}/remote-access",
@@ -54,11 +65,65 @@ async fn stub(
                         "id": id,
                     }))
                     .into_response(),
+                    LinkAnswer::Refused(reason) => {
+                        (StatusCode::CONFLICT, axum::Json(json!({"refused": reason})))
+                            .into_response()
+                    }
+                    LinkAnswer::Other(status, body) => (status, axum::Json(body)).into_response(),
                 }
             }
         }),
     );
-    (serve(reads.merge(links)).await, requests)
+    Stub {
+        url: serve(reads.merge(links)).await,
+        reads: asked,
+        links: requests,
+    }
+}
+
+/// The record as an agent with access to all customers reads it in Administration, filtered by
+/// `query`, the most recent first.
+async fn record(admin: &Client, query: &str) -> Vec<Value> {
+    admin
+        .get(&format!("/api/admin/remote-sessions{query}"))
+        .await
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+/// The asset's name, the view and why it was refused of each entry, oldest first.
+fn outcomes(record: &[Value]) -> Vec<(String, String, Value)> {
+    record
+        .iter()
+        .rev()
+        .map(|entry| {
+            (
+                entry["asset_name"].as_str().unwrap().to_owned(),
+                entry["view"].as_str().unwrap().to_owned(),
+                entry["refused"].clone(),
+            )
+        })
+        .collect()
+}
+
+/// Asks to open `view` of `asset` through `addon`, from the ticket `ticket` if any; the status
+/// and the error the agent reads.
+async fn open(
+    api: &Client,
+    asset: uuid::Uuid,
+    addon: &str,
+    view: &str,
+    ticket: Option<i64>,
+) -> (StatusCode, Value) {
+    let (status, body) = api
+        .call(
+            "POST",
+            &format!("/api/assets/{asset}/remote-sessions"),
+            Some(json!({"addon": addon, "view": view, "ticket_number": ticket})),
+        )
+        .await;
+    (status, body["error"].clone())
 }
 
 /// Live details that offer `views`, the device reachable now or not.
@@ -76,20 +141,21 @@ fn in_an_hour() -> OffsetDateTime {
 /// An agent whose role controls assets remotely opens a view of an asset: the core asks the add-on
 /// that offers it for a link, signed with the add-on's event secret, with the reference it knows
 /// the asset by, the view and the agent's name, and answers the link and its end, which no cache
-/// keeps.
+/// keeps. The record holds the remote session, with the add-on's identifier and the link's end but
+/// not the link.
 #[sqlx::test]
 async fn an_agent_opens_a_view_of_an_asset_through_the_addon_that_offers_it(db: PgPool) {
     let api = Client::new(&db).await;
     let ends_at = in_an_hour();
-    let (url, requests) = stub(
+    let stub = stub(
         |_| Answer::Json(offering(&["desktop", "terminal", "files"], true)),
         move |_| LinkAnswer::Opened {
-            id: "share-1",
+            id: "share-1".into(),
             ends_at,
         },
     )
     .await;
-    let meshcentral = addon_at(&db, "meshcentral", &url).await;
+    let meshcentral = addon_at(&db, "meshcentral", &stub.url).await;
     let brightfield = testing::customer(&db, "Brightfield").await;
     let pc = supplied_asset(&db, brightfield, "PC-0042", "meshcentral", "node//pc 42").await;
 
@@ -108,7 +174,7 @@ async fn an_agent_opens_a_view_of_an_asset_through_the_addon_that_offers_it(db: 
     );
     assert_eq!(headers[header::CACHE_CONTROL], "no-store");
 
-    let requests = requests.lock().unwrap();
+    let requests = stub.links.lock().unwrap().clone();
     assert_eq!(requests.len(), 1);
     let (reference, headers, raw) = &requests[0];
     assert_eq!(reference, "node//pc 42", "one path segment, decoded");
@@ -126,5 +192,443 @@ async fn an_agent_opens_a_view_of_an_asset_through_the_addon_that_offers_it(db: 
     assert_eq!(
         headers[crate::addons::HEADER_SIGNATURE].to_str().unwrap(),
         crate::addons::signature(&meshcentral.event_secret, timestamp, &signed)
+    );
+
+    let record = record(&api, "").await;
+    assert_eq!(
+        record,
+        [json!({
+            "id": record[0]["id"],
+            "agent_id": api.agent,
+            "agent_name": "marco",
+            "asset_id": pc,
+            "asset_name": "PC-0042",
+            "customer_id": brightfield,
+            "customer_name": "Brightfield",
+            "view": "terminal",
+            "addon": "meshcentral",
+            "ticket_number": null,
+            "started_at": record[0]["started_at"],
+            "refused": null,
+            "addon_session_id": "share-1",
+            "link_ends_at": ends_at.format(&Rfc3339).unwrap(),
+            "ended_at": null,
+            "ended_by": null,
+        })]
+    );
+}
+
+/// An agent whose role does not control assets remotely is refused, and the attempt recorded,
+/// before the add-on is asked anything; so is one without access to the asset's customer, who is
+/// answered as for an asset that does not exist, which is not recorded, there being nothing to
+/// record it on.
+#[sqlx::test]
+async fn without_the_permission_or_the_customer_the_attempt_is_refused_and_recorded(db: PgPool) {
+    let admin = Client::new(&db).await;
+    let stub = stub(
+        |_| Answer::Json(offering(&["desktop"], true)),
+        move |_| LinkAnswer::Opened {
+            id: "share-1".into(),
+            ends_at: in_an_hour(),
+        },
+    )
+    .await;
+    addon_at(&db, "meshcentral", &stub.url).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    let oakmont = testing::customer(&db, "Oakmont").await;
+    let pc = supplied_asset(&db, brightfield, "PC-0042", "meshcentral", "pc-42").await;
+    let without = agent_with(
+        &db,
+        "rita@northgate.test",
+        &[Permission::WorkTickets, Permission::ManageCatalog],
+        &CustomerAccess::All,
+    )
+    .await;
+    let elsewhere = agent_with(
+        &db,
+        "lena@northgate.test",
+        &[Permission::ControlAssetsRemotely],
+        &CustomerAccess::Only(vec![oakmont]),
+    )
+    .await;
+
+    assert_eq!(
+        open(&without, pc, "meshcentral", "desktop", None).await,
+        (
+            StatusCode::FORBIDDEN,
+            json!("Your role does not allow controlling assets remotely.")
+        )
+    );
+    let unknown = open(
+        &elsewhere,
+        uuid::Uuid::new_v4(),
+        "meshcentral",
+        "desktop",
+        None,
+    )
+    .await;
+    assert_eq!(unknown, (StatusCode::NOT_FOUND, json!("Asset not found.")));
+    assert_eq!(
+        open(&elsewhere, pc, "meshcentral", "desktop", None).await,
+        unknown
+    );
+    assert!(stub.reads.lock().unwrap().is_empty());
+    assert!(stub.links.lock().unwrap().is_empty());
+
+    let record = record(&admin, "").await;
+    let refused: Vec<(&str, &str, &str)> = record
+        .iter()
+        .rev()
+        .map(|entry| {
+            (
+                entry["agent_name"].as_str().unwrap(),
+                entry["asset_name"].as_str().unwrap(),
+                entry["refused"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        refused,
+        [
+            ("rita", "PC-0042", "no_permission"),
+            ("lena", "PC-0042", "no_customer_access"),
+        ]
+    );
+    // A refused attempt was given no link.
+    for entry in &record {
+        assert_eq!(
+            (&entry["addon_session_id"], &entry["link_ends_at"]),
+            (&Value::Null, &Value::Null)
+        );
+    }
+}
+
+/// The core refuses, and records why, an asset that is retired or of an offboarded customer, an
+/// add-on switched off or that does not say what it offers in time, a view the add-on does not
+/// offer and a device it says is offline, all before it asks for a link. What names something
+/// else than an attempt on the asset, an add-on that does not reach it or a ticket that does not
+/// link it, is refused and not recorded.
+#[sqlx::test]
+async fn the_core_refuses_what_cannot_be_opened_and_records_why(db: PgPool) {
+    let admin = Client::new(&db).await;
+    let stub = stub(
+        |reference| match reference {
+            "silent" => Answer::Late(
+                std::time::Duration::from_secs(3),
+                offering(&["desktop"], true),
+            ),
+            "plain" => Answer::Json(json!({"state": "ok"})),
+            "offline" => Answer::Json(offering(&["desktop"], false)),
+            _ => Answer::Json(offering(&["desktop", "files"], true)),
+        },
+        move |_| LinkAnswer::Opened {
+            id: "share-1".into(),
+            ends_at: in_an_hour(),
+        },
+    )
+    .await;
+    addon_at(&db, "meshcentral", &stub.url).await;
+    let (inventory_url, inventory_reads) =
+        testing::fake_addon(|_| Answer::Json(offering(&["desktop"], true))).await;
+    addon_at(&db, "inventory", &inventory_url).await;
+    crate::addons::set_enabled(&db, "inventory", false)
+        .await
+        .unwrap();
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    let harbor = testing::customer(&db, "Harbor Lane").await;
+    let retired = supplied_asset(&db, brightfield, "PC-0001", "meshcentral", "retired").await;
+    // As its source retires it when it leaves the add-on's system.
+    sqlx::query("UPDATE assets SET retired_at = now() WHERE id = $1")
+        .bind(retired)
+        .execute(&db)
+        .await
+        .unwrap();
+    let gone = supplied_asset(&db, harbor, "PC-0002", "meshcentral", "gone").await;
+    crate::customers::offboard(&db, harbor).await.unwrap();
+    let off = supplied_asset(&db, brightfield, "PC-0003", "inventory", "off").await;
+    let silent = supplied_asset(&db, brightfield, "PC-0004", "meshcentral", "silent").await;
+    let plain = supplied_asset(&db, brightfield, "PC-0005", "meshcentral", "plain").await;
+    let offline = supplied_asset(&db, brightfield, "PC-0006", "meshcentral", "offline").await;
+    let pc = supplied_asset(&db, brightfield, "PC-0007", "meshcentral", "pc-7").await;
+    let ticket = testing::ticket(&db, brightfield, None, "<pc@brightfield.test>").await;
+
+    let conflict = |why: &str| (StatusCode::CONFLICT, json!(why));
+    let not_linked = format!("PC-0007 is not one of the assets of ticket #{ticket}.");
+    for (asset, addon, view, from, answer) in [
+        (
+            retired,
+            "meshcentral",
+            "desktop",
+            None,
+            conflict("PC-0001 is retired."),
+        ),
+        (
+            gone,
+            "meshcentral",
+            "desktop",
+            None,
+            conflict("The customer of PC-0002 is offboarded."),
+        ),
+        (
+            off,
+            "inventory",
+            "desktop",
+            None,
+            conflict("Inventory is switched off."),
+        ),
+        (
+            silent,
+            "meshcentral",
+            "desktop",
+            None,
+            conflict("Meshcentral did not say what it offers on PC-0004: try again in a moment."),
+        ),
+        (
+            plain,
+            "meshcentral",
+            "desktop",
+            None,
+            conflict("Meshcentral offers no desktop on PC-0005."),
+        ),
+        (
+            pc,
+            "meshcentral",
+            "terminal",
+            None,
+            conflict("Meshcentral offers no terminal on PC-0007."),
+        ),
+        (
+            offline,
+            "meshcentral",
+            "desktop",
+            None,
+            conflict("PC-0006 is offline: try again once it is back."),
+        ),
+        // Not recorded: they name no attempt on the asset.
+        (
+            pc,
+            "inventory",
+            "desktop",
+            None,
+            conflict("PC-0007 is not reached through an add-on called inventory."),
+        ),
+        (
+            pc,
+            "meshcentral",
+            "desktop",
+            Some(ticket),
+            conflict(&not_linked),
+        ),
+        (
+            pc,
+            "meshcentral",
+            "desktop",
+            Some(999_999),
+            (StatusCode::NOT_FOUND, json!("Ticket not found.")),
+        ),
+    ] {
+        assert_eq!(open(&admin, asset, addon, view, from).await, answer);
+    }
+    assert!(
+        stub.links.lock().unwrap().is_empty(),
+        "no link was asked for"
+    );
+    assert!(inventory_reads.lock().unwrap().is_empty(), "switched off");
+
+    let refused =
+        |asset: &str, view: &str, why: &str| (asset.to_owned(), view.to_owned(), json!(why));
+    assert_eq!(
+        outcomes(&record(&admin, "").await),
+        [
+            refused("PC-0001", "desktop", "asset_retired"),
+            refused("PC-0002", "desktop", "customer_offboarded"),
+            refused("PC-0003", "desktop", "addon_switched_off"),
+            refused("PC-0004", "desktop", "addon_unavailable"),
+            refused("PC-0005", "desktop", "not_offered"),
+            refused("PC-0007", "terminal", "not_offered"),
+            refused("PC-0006", "desktop", "device_offline"),
+        ]
+    );
+}
+
+/// The add-on's own refusals are recorded with their reasons, and so is anything else it answers
+/// that is not a link: an error, something that is not a link, a link to something else than a
+/// web page, or an identifier it already gave another session. Agents read a sentence, never what
+/// the add-on sent.
+#[sqlx::test]
+async fn the_addon_s_refusals_and_failures_are_recorded(db: PgPool) {
+    let admin = Client::new(&db).await;
+    let stub = stub(
+        |_| Answer::Json(offering(&["desktop"], true)),
+        move |reference| match reference {
+            "rights" => LinkAnswer::Refused("no_rights"),
+            "asleep" => LinkAnswer::Refused("offline"),
+            "stale" => LinkAnswer::Refused("not_offered"),
+            "puzzled" => LinkAnswer::Refused("maintenance"),
+            "failing" => LinkAnswer::Other(StatusCode::INTERNAL_SERVER_ERROR, json!({})),
+            "garbage" => LinkAnswer::Other(StatusCode::OK, json!({"link": "somewhere"})),
+            "script" => LinkAnswer::Other(
+                StatusCode::OK,
+                json!({"url": "javascript:alert('link-of-script')",
+                       "ends_at": in_an_hour().format(&Rfc3339).unwrap(), "id": "share-9"}),
+            ),
+            _ => LinkAnswer::Opened {
+                id: "share-1".into(),
+                ends_at: in_an_hour(),
+            },
+        },
+    )
+    .await;
+    addon_at(&db, "meshcentral", &stub.url).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    let failed = |asset: &str| {
+        format!("Meshcentral could not open remote access to {asset}: the core's log says why.")
+    };
+    let mut cases = Vec::new();
+    for (name, reference, answer) in [
+        (
+            "PC-0001",
+            "rights",
+            "Meshcentral has no rights to open remote access to PC-0001 in its system: those who \
+             manage it there can give them."
+                .to_owned(),
+        ),
+        (
+            "PC-0002",
+            "asleep",
+            "PC-0002 is offline: try again once it is back.".to_owned(),
+        ),
+        (
+            "PC-0003",
+            "stale",
+            "Meshcentral offers no desktop on PC-0003.".to_owned(),
+        ),
+        ("PC-0004", "puzzled", failed("PC-0004")),
+        ("PC-0005", "failing", failed("PC-0005")),
+        ("PC-0006", "garbage", failed("PC-0006")),
+        ("PC-0007", "script", failed("PC-0007")),
+        ("PC-0008", "first", String::new()),
+        ("PC-0009", "again", failed("PC-0009")),
+    ] {
+        let asset = supplied_asset(&db, brightfield, name, "meshcentral", reference).await;
+        cases.push((asset, answer));
+    }
+    for (asset, answer) in cases {
+        let (status, error) = open(&admin, asset, "meshcentral", "desktop", None).await;
+        if answer.is_empty() {
+            assert_eq!(status, StatusCode::CREATED, "{error}");
+        } else {
+            assert_eq!((status, error), (StatusCode::CONFLICT, json!(answer)));
+        }
+    }
+
+    let record = record(&admin, "").await;
+    let refused: Vec<(&str, &Value)> = record
+        .iter()
+        .rev()
+        .map(|entry| (entry["asset_name"].as_str().unwrap(), &entry["refused"]))
+        .collect();
+    assert_eq!(
+        refused,
+        [
+            ("PC-0001", &json!("addon_no_rights")),
+            ("PC-0002", &json!("device_offline")),
+            ("PC-0003", &json!("not_offered")),
+            ("PC-0004", &json!("addon_error")),
+            ("PC-0005", &json!("addon_error")),
+            ("PC-0006", &json!("addon_error")),
+            ("PC-0007", &json!("addon_error")),
+            ("PC-0008", &Value::Null),
+            // The add-on gave share-1 to PC-0008's session already.
+            ("PC-0009", &json!("addon_error")),
+        ]
+    );
+    assert!(
+        !Value::Array(record).to_string().contains("link-of-"),
+        "the record holds no link"
+    );
+}
+
+/// Administration lists the record, the most recent first, narrowed to an agent, a customer, an
+/// asset and a period, alone or together.
+#[sqlx::test]
+async fn administration_lists_the_record_by_agent_customer_asset_and_period(db: PgPool) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let admin = Client::new(&db).await;
+    let shares = Arc::new(AtomicUsize::new(0));
+    let stub = stub(
+        |_| Answer::Json(offering(&["desktop", "terminal", "files"], true)),
+        move |_| LinkAnswer::Opened {
+            id: format!("share-{}", shares.fetch_add(1, Ordering::SeqCst)),
+            ends_at: in_an_hour(),
+        },
+    )
+    .await;
+    addon_at(&db, "meshcentral", &stub.url).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    let oakmont = testing::customer(&db, "Oakmont").await;
+    let pc = supplied_asset(&db, brightfield, "PC-0001", "meshcentral", "pc-1").await;
+    let laptop = supplied_asset(&db, brightfield, "PC-0002", "meshcentral", "pc-2").await;
+    let srv = supplied_asset(&db, oakmont, "SRV-01", "meshcentral", "srv-1").await;
+    let ines = agent_with(
+        &db,
+        "ines@northgate.test",
+        &[Permission::ControlAssetsRemotely],
+        &CustomerAccess::All,
+    )
+    .await;
+    for (api, asset, view) in [
+        (&admin, pc, "desktop"),
+        (&ines, srv, "terminal"),
+        (&ines, pc, "files"),
+        (&admin, laptop, "desktop"),
+    ] {
+        let (status, error) = open(api, asset, "meshcentral", view, None).await;
+        assert_eq!(status, StatusCode::CREATED, "{error}");
+    }
+    let opened = |asset: &str, view: &str| (asset.to_owned(), view.to_owned(), Value::Null);
+
+    let everything = record(&admin, "").await;
+    assert_eq!(
+        outcomes(&everything),
+        [
+            opened("PC-0001", "desktop"),
+            opened("SRV-01", "terminal"),
+            opened("PC-0001", "files"),
+            opened("PC-0002", "desktop"),
+        ]
+    );
+    assert_eq!(
+        outcomes(&record(&admin, &format!("?agent={}", ines.agent)).await),
+        [opened("SRV-01", "terminal"), opened("PC-0001", "files")]
+    );
+    assert_eq!(
+        outcomes(&record(&admin, &format!("?customer={oakmont}")).await),
+        [opened("SRV-01", "terminal")]
+    );
+    assert_eq!(
+        outcomes(&record(&admin, &format!("?asset={pc}")).await),
+        [opened("PC-0001", "desktop"), opened("PC-0001", "files")]
+    );
+    assert_eq!(
+        outcomes(
+            &record(
+                &admin,
+                &format!("?customer={brightfield}&agent={}", admin.agent)
+            )
+            .await
+        ),
+        [opened("PC-0001", "desktop"), opened("PC-0002", "desktop")]
+    );
+    // From the third one started on, and before it: the time as the record gives it.
+    let third = everything[1]["started_at"].as_str().unwrap();
+    let encoded = third.replace(':', "%3A").replace('+', "%2B");
+    assert_eq!(
+        outcomes(&record(&admin, &format!("?from={encoded}")).await),
+        [opened("PC-0001", "files"), opened("PC-0002", "desktop")]
+    );
+    assert_eq!(
+        outcomes(&record(&admin, &format!("?to={encoded}&asset={pc}")).await),
+        [opened("PC-0001", "desktop")]
     );
 }
