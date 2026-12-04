@@ -255,7 +255,7 @@ or 409 with the reason it gives no link:
 |---|---|
 | `offline` | The device cannot be reached now. |
 | `no_rights` | The add-on's account in its system lacks the rights to open it. |
-| `not_offered` | The add-on no longer offers that view on the asset. |
+| `not_offered` | The add-on no longer offers that view on the asset, or does not know the asset by that reference. |
 
 The core waits 10 seconds and follows no redirect. Anything else (another status, no answer in
 time, a link that is not `http` or `https` or is longer than 2000 characters, an `ends_at` already
