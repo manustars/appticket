@@ -37,6 +37,8 @@ export type NameList = Schemas['NameList']
 export type Permission = Schemas['Permission']
 export type Priority = Schemas['Priority']
 export type Proposal = Schemas['ProposalView']
+export type RemoteAccessView = Schemas['View']
+export type RemoteSession = Schemas['RemoteSession']
 export type RequesterDetail = Schemas['RequesterDetail']
 export type ResolvedChildren = Schemas['ResolvedChildren']
 export type Role = Schemas['Role']
@@ -595,6 +597,21 @@ export function listTicketAssetLiveDetails(number: number): Promise<AssetLiveDet
   return json('GET', `${ticketPath(number)}/assets/live-details`)
 }
 
+/**
+ * Opens a view of an asset through the add-on that offers it, from a ticket or not: the core checks
+ * the agent's permission and customer access, records the remote session and answers a link that
+ * ends after a while. Go there in a window of its own; never show the link nor keep it.
+ */
+export function openRemoteAccess(
+  assetId: string,
+  addon: string,
+  view: RemoteAccessView,
+  ticketNumber: number | null,
+): Promise<Schemas['RemoteAccessLink']> {
+  const request: Schemas['RemoteAccessRequest'] = { addon, view, ticket_number: ticketNumber }
+  return json('POST', `${assetPath(assetId)}/remote-sessions`, request)
+}
+
 /** The open link proposals on the customer's assets, oldest first. */
 export function listAssetLinkProposals(customerId: string): Promise<AssetLinkProposal[]> {
   return json('GET', `${customerPath(customerId)}/asset-link-proposals`)
@@ -766,6 +783,25 @@ export async function setAddonEnabled(name: string, enabled: boolean): Promise<v
 export async function setAddonUrl(name: string, url: string): Promise<void> {
   const request: Schemas['AddonUrl'] = { url }
   await call('PUT', `/api/admin/addons/${encodeURIComponent(name)}/url`, request)
+}
+
+/** What the record of remote sessions is narrowed to; a field left out or empty does not narrow it. */
+export interface RemoteSessionQuery {
+  agent?: string
+  customer?: string
+  asset?: string
+  /** Started at or after this time (RFC 3339). */
+  from?: string
+  /** Started before this time (RFC 3339). */
+  to?: string
+}
+
+/** Remote sessions and refused attempts, the most recent first, up to the core's limit. */
+export function listRemoteSessions(query: RemoteSessionQuery = {}): Promise<RemoteSession[]> {
+  const params = new URLSearchParams()
+  for (const [name, value] of Object.entries(query)) if (value) params.set(name, value)
+  const search = params.toString()
+  return json('GET', search ? `/api/admin/remote-sessions?${search}` : '/api/admin/remote-sessions')
 }
 
 /** How reading and sending mail went lately, and what waits in the outbox. */

@@ -397,8 +397,29 @@ function Entry({ entry }: { entry: TimelineEntry }) {
       </li>
     )
   }
+  if (entry.kind === 'remote_session') {
+    const ended = entry.ended_at
+      ? t(entry.ended_by === 'link_end' ? 'entry.remoteSessionEndedAtLinkEnd' : 'entry.remoteSessionEnded',
+        { time: formatTime(entry.ended_at) })
+      : t('entry.remoteSessionOpenUntil', { time: formatTime(entry.link_ends_at) })
+    return (
+      <li className="entry remote-session">
+        <div className="entry-head">
+          <span className="tag">{t('entry.remoteSession')}</span>
+          <span className="who">{entry.agent_name}</span>
+          <time className="when" dateTime={entry.started_at}>{formatTime(entry.started_at)}</time>
+        </div>
+        <p className="body">
+          {t('entry.remoteSessionBody', {
+            view: t(`remoteAccess.${entry.view}`), asset: entry.asset_name, addon: addonName(entry.addon),
+          })}{' '}
+          <span className="muted">{ended}</span>
+        </p>
+      </li>
+    )
+  }
   const outbound = entry.direction === 'outbound'
-  const sender = entry.from_name ? `${entry.from_name} <${entry.from_address}>` : entry.from_address
+  const sender =entry.from_name ? `${entry.from_name} <${entry.from_address}>` : entry.from_address
   return (
     <li className={`entry message ${outbound ? 'outbound' : 'inbound'}`}>
       <div className="entry-head">

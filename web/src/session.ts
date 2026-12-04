@@ -24,22 +24,29 @@ export function useSession(): Session {
   return session
 }
 
-/** The permission behind each administration screen. */
+/**
+ * The permission behind each administration screen; none for the record of remote sessions, which
+ * every agent with access to all customers reads.
+ */
 const adminTabPermission = {
   agents: 'agents.manage',
   roles: 'roles.manage',
   kinds: 'catalog.manage',
   addons: 'addons.manage',
   mail: 'mail.view',
-} as const satisfies Record<AdminTab, Permission>
+  remote: null,
+} as const satisfies Record<AdminTab, Permission | null>
 
 /**
  * The administration screens the agent may see, in the order of their tabs: each needs its
- * permission, and all of them access to all customers, as what belongs to the whole installation
- * does (ADR 0012).
+ * permission, if any, and all of them access to all customers, as what belongs to the whole
+ * installation does (ADR 0012).
  */
 export const allowedAdminTabs = ({ can, allCustomers }: Pick<Session, 'can' | 'allCustomers'>): AdminTab[] =>
-  allCustomers ? adminTabs.filter((tab) => can(adminTabPermission[tab])) : []
+  allCustomers ? adminTabs.filter((tab) => {
+    const permission = adminTabPermission[tab]
+    return permission === null || can(permission)
+  }) : []
 
 /**
  * Whether the agent may do what belongs to the whole installation with `permission`, such as adding

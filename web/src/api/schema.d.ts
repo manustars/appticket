@@ -245,6 +245,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/addon/remote-sessions/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Says that a remote session the add-on opened has ended, such as when its system reports that
+         *     the agent closed it: the record ends it now. Saying so again, or after the link's end, which
+         *     ended it already, changes nothing (204 again). An identifier the add-on gave no session is not
+         *     found. Optional: a session the add-on never says ended has ended at the link's end. Scope
+         *     `remote_sessions:write`.
+         */
+        post: operations["end"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/addon/tickets": {
         parameters: {
             query?: never;
@@ -321,8 +344,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * A ticket with its messages and links, without internal notes, announcements and its customer's
-         *     key requesters; `worked_on_by_agent` says whether an agent has worked on it all the same, and
+         * A ticket with its messages and links, without internal notes, announcements, remote sessions
+         *     and its customer's key requesters; `worked_on_by_agent` says whether an agent has worked on it all the same, and
          *     `reference` is given to the add-on that opened it with a ticket reference. Scope
          *     `tickets:read`.
          */
@@ -681,6 +704,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/remote-sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The record of remote sessions
+         * @description Every remote session and refused attempt to open one, the most recent first, at most 500: narrow by agent, customer, asset and period to see older ones. A session the add-on did not say ended has ended at its link's end once that is past. Nobody changes or deletes them. Needs access to all customers, whatever the role allows.
+         */
+        get: operations["list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/roles": {
         parameters: {
             query?: never;
@@ -848,6 +891,30 @@ export interface paths {
          */
         put: operations["update_asset"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assets/{id}/remote-sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Opens a view of an asset through the add-on that offers it: the core checks that the agent's
+         *     role controls assets remotely and that the asset's customer is within the agent's customer
+         *     access (not found otherwise), that the asset is active and the add-on switched on and offering
+         *     the view on a device it can reach now; it records the remote session, then asks the add-on for
+         *     a link. Every refusal of an asset that exists is recorded with its reason, the add-on's too.
+         *     The answer is not to be cached nor shown: the browser goes to the link in a window of its own.
+         */
+        post: operations["open"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2183,6 +2250,66 @@ export interface webhooks {
         patch?: never;
         trace?: never;
     };
+    remote_access: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A link to one view of an asset
+         * @description Asked as `POST <url>/assets/{reference}/remote-access` of the add-on an agent opens remote access through, which offers the view in its live details, once the core has checked the agent's permission and customer access and recorded the remote session. The core waits 10 seconds at most; any answer but these two, or none in time, is the add-on's failure, recorded so. The link goes to the agent's browser only: the core neither keeps nor logs it.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description Seconds since the Unix epoch when the core asked. */
+                    "hd-timestamp": string;
+                    /** @description `sha256=` and the hex HMAC-SHA-256 of `<hd-timestamp>.POST /assets/<reference>/remote-access`, a line feed and the raw body, the reference not percent-encoded, keyed with the add-on's event secret. */
+                    "hd-signature": string;
+                };
+                path: {
+                    /** @description The add-on's reference for the asset, percent-encoded as one path segment. */
+                    reference: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["RemoteAccessLinkRequest"];
+                };
+            };
+            responses: {
+                /** @description The link, its end and the add-on's identifier for the session. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RemoteAccessLinkAnswer"];
+                    };
+                };
+                /** @description The add-on gives no link, for the reason it names. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RemoteAccessRefused"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "ticket.state_changed": {
         parameters: {
             query?: never;
@@ -2344,6 +2471,8 @@ export interface components {
         AddonNote: {
             body: string;
         };
+        /** @enum {string} */
+        AddonRefusal: "offline" | "no_rights" | "not_offered";
         /** @description An add-on as the command line and those who manage add-ons see it; never its secrets. */
         AddonRow: {
             enabled: boolean;
@@ -2855,6 +2984,15 @@ export interface components {
          * @enum {string}
          */
         DraftMode: "reply" | "note";
+        /**
+         * @description How a remote session ended.
+         * @enum {string}
+         */
+        EndedBy: "addon" | "link_end";
+        EndedRemoteSession: {
+            /** @description The add-on's identifier for the session, as it answered the core's request for the link. */
+            id: string;
+        };
         /** @description A name another system uses for a customer, such as a group in a monitoring tool. */
         ExternalReference: {
             /** Format: uuid */
@@ -3018,6 +3156,7 @@ export interface components {
         LiveDetails: {
             fields: components["schemas"]["DetailField"][];
             links: components["schemas"]["DetailLink"][];
+            remote_access?: components["schemas"]["RemoteAccess"] | null;
             state: components["schemas"]["DetailState"];
         };
         MailState: {
@@ -3287,7 +3426,7 @@ export interface components {
          *     stored permissions against it (migration 0012), so a new one needs a migration too.
          * @enum {string}
          */
-        Permission: "tickets.work" | "tickets.reply" | "tickets.open" | "tickets.assign" | "tickets.move" | "inbox.triage" | "customers.manage" | "catalog.manage" | "agents.manage" | "roles.manage" | "addons.manage" | "mail.view";
+        Permission: "tickets.work" | "tickets.reply" | "tickets.open" | "tickets.assign" | "tickets.move" | "inbox.triage" | "customers.manage" | "catalog.manage" | "agents.manage" | "roles.manage" | "addons.manage" | "mail.view" | "assets.remote_control";
         /**
          * @description How soon a ticket needs attention.
          * @enum {string}
@@ -3349,12 +3488,134 @@ export interface components {
             /** @description What the sign-in button names. */
             label: string;
         };
+        /**
+         * @description Why an attempt to open remote access was refused.
+         * @enum {string}
+         */
+        Refusal: "no_permission" | "no_customer_access" | "asset_retired" | "customer_offboarded" | "addon_switched_off" | "addon_unavailable" | "not_offered" | "device_offline" | "addon_no_rights" | "addon_error" | "unanswered";
         RelatedTicket: {
             customer_name: string;
             /** Format: int64 */
             number: number;
             state: components["schemas"]["TicketState"];
             title: string;
+        };
+        /** @description The views of the asset an add-on opens through remote access, and whether it can now. */
+        RemoteAccess: {
+            /** @description Whether the device can be reached now: when not, agents see the views but cannot open them. */
+            online: boolean;
+            /** @description In the product's order, each once; never empty. */
+            views: components["schemas"]["View"][];
+        };
+        /** @description A link to open in a window of its own, at once: it is shown nowhere and kept nowhere. */
+        RemoteAccessLink: {
+            /**
+             * Format: date-time
+             * @description When the link ends, and with it the remote session.
+             */
+            ends_at: string;
+            url: string;
+        };
+        /** @description A link to one view of an asset, as the add-on answers it (200). */
+        RemoteAccessLinkAnswer: {
+            /**
+             * Format: date-time
+             * @description When the link ends, and with it the session (RFC 3339).
+             */
+            ends_at: string;
+            /**
+             * @description The add-on's identifier for the session, at most 255 characters, given to no other
+             *     session: the add-on names it when it says that the session ended.
+             */
+            id: string;
+            /** @description An `http` or `https` URL of at most 2000 characters that opens the view without signing in. */
+            url: string;
+        };
+        /** @description The core's request for a link to one view of an asset, as the add-on receives it. */
+        RemoteAccessLinkRequest: {
+            /** @description The agent the link is for, to label the session with in the add-on's system. */
+            agent_name: string;
+            view: components["schemas"]["View"];
+        };
+        /** @description Why the add-on gives no link (409). */
+        RemoteAccessRefused: {
+            refused: components["schemas"]["AddonRefusal"];
+        };
+        RemoteAccessRequest: {
+            /**
+             * @description The add-on to open it through, which offers the view in its live details: the asset's
+             *     source or an add-on linked to it.
+             */
+            addon: string;
+            /**
+             * Format: int64
+             * @description The ticket it is opened from, which links the asset: the remote session shows in its
+             *     history.
+             */
+            ticket_number?: number | null;
+            view: components["schemas"]["View"];
+        };
+        /** @description A remote session or a refused attempt, as Administration lists it. It holds no link. */
+        RemoteSession: {
+            /** @description The add-on asked; null when the add-on named does not reach the asset. */
+            addon?: string | null;
+            /**
+             * @description The add-on's identifier for the session, as its system's log names it (with MeshCentral,
+             *     the share); null unless it opened.
+             */
+            addon_session_id?: string | null;
+            /** Format: uuid */
+            agent_id: string;
+            agent_name: string;
+            /** Format: uuid */
+            asset_id: string;
+            asset_name: string;
+            /**
+             * Format: uuid
+             * @description The asset's customer when it was opened.
+             */
+            customer_id: string;
+            customer_name: string;
+            /**
+             * Format: date-time
+             * @description When it ended; null while it lasts.
+             */
+            ended_at?: string | null;
+            ended_by?: components["schemas"]["EndedBy"] | null;
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            link_ends_at?: string | null;
+            refused?: components["schemas"]["Refusal"] | null;
+            /** Format: date-time */
+            started_at: string;
+            /**
+             * Format: int64
+             * @description The ticket it was opened from.
+             */
+            ticket_number?: number | null;
+            view: components["schemas"]["View"];
+        };
+        /** @description A remote session opened from a ticket, as the ticket's history shows it. It holds no link. */
+        RemoteSessionEntry: {
+            addon: string;
+            agent_name: string;
+            /** Format: uuid */
+            asset_id: string;
+            asset_name: string;
+            /**
+             * Format: date-time
+             * @description When it ended; null while it lasts.
+             */
+            ended_at?: string | null;
+            ended_by?: components["schemas"]["EndedBy"] | null;
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            link_ends_at: string;
+            /** Format: date-time */
+            started_at: string;
+            view: components["schemas"]["View"];
         };
         /** @description A conflict as the add-on reports it. */
         ReportedConflict: {
@@ -3722,7 +3983,7 @@ export interface components {
             /** @description Services of the help desk the ticket is about. */
             services: components["schemas"]["LinkedService"][];
             state: components["schemas"]["TicketState"];
-            /** @description Messages and notes, oldest first. */
+            /** @description Messages, notes, announcements and remote sessions opened from the ticket, oldest first. */
             timeline: components["schemas"]["TimelineEntry"][];
             title: string;
             /** Format: date-time */
@@ -3816,6 +4077,9 @@ export interface components {
         }) | (components["schemas"]["Announcement"] & {
             /** @enum {string} */
             kind: "announcement";
+        }) | (components["schemas"]["RemoteSessionEntry"] & {
+            /** @enum {string} */
+            kind: "remote_session";
         });
         Triage: {
             /** @enum {string} */
@@ -3843,6 +4107,11 @@ export interface components {
             /** @description The name it is nested in; none at the top. */
             parent?: string | null;
         };
+        /**
+         * @description What of a device remote access opens.
+         * @enum {string}
+         */
+        View: "desktop" | "terminal" | "files";
     };
     responses: never;
     parameters: never;
@@ -4316,6 +4585,51 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Problem"];
                 };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    end: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EndedRemoteSession"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             401: {
                 headers: {
@@ -5498,6 +5812,52 @@ export interface operations {
             };
         };
     };
+    list: {
+        parameters: {
+            query?: {
+                /** @description Those of this agent. */
+                agent?: string;
+                /** @description Those on assets of this customer. */
+                customer?: string;
+                /** @description Those on this asset. */
+                asset?: string;
+                /** @description Those started at or after this time (RFC 3339). */
+                from?: string;
+                /** @description Those started before this time (RFC 3339). */
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemoteSession"][];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     list_roles: {
         parameters: {
             query?: never;
@@ -6008,6 +6368,64 @@ export interface operations {
                 content?: never;
             };
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    open: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The asset */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RemoteAccessRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemoteAccessLink"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
