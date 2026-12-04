@@ -85,15 +85,36 @@ enum By {
 
 /// Asks the core for `uri` with the session `cookie`: the status and the body.
 async fn get(state: &AppState, uri: &str, cookie: &str, by: By) -> (StatusCode, serde_json::Value) {
+    send(state, "GET", uri, cookie, None, by).await
+}
+
+/// Sends `method` to `uri` with the session `cookie` and a JSON `body`, if any: the status and the
+/// body of the answer.
+async fn send(
+    state: &AppState,
+    method: &str,
+    uri: &str,
+    cookie: &str,
+    body: Option<serde_json::Value>,
+    by: By,
+) -> (StatusCode, serde_json::Value) {
     let mut request = Request::builder()
+        .method(method)
         .uri(uri)
         .header(header::COOKIE, cookie)
         .extension(connection_from("192.0.2.1"));
     if let By::Refresh = by {
         request = request.header(crate::http::REFRESH_HEADER, "1");
     }
+    let body = match body {
+        Some(json) => {
+            request = request.header(header::CONTENT_TYPE, "application/json");
+            Body::from(json.to_string())
+        }
+        None => Body::empty(),
+    };
     let response = router(state.clone())
-        .oneshot(request.body(Body::empty()).unwrap())
+        .oneshot(request.body(body).unwrap())
         .await
         .unwrap();
     let status = response.status();
@@ -196,6 +217,99 @@ async fn the_ui_s_own_refreshes_are_no_activity(db: PgPool) {
     // Nor does the agent bring it back.
     let (status, _) = get(&state, "/api/tickets", &session, By::Agent).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+/// Saving a draft is the agent's activity, though the UI saves it as they type, without a click:
+/// writing a long reply keeps the session open.
+#[sqlx::test]
+async fn saving_a_draft_is_activity(db: PgPool) {
+    ada(&db).await;
+    let brightfield = crate::testing::customer(&db, "Brightfield").await;
+    let state = AppState::for_tests(&db);
+    let session = cookie_of(&sign_in(&state).await);
+    let new_ticket = serde_json::json!({"customer_id": brightfield, "title": "Printer jammed"});
+    let (status, opened) = send(
+        &state,
+        "POST",
+        "/api/tickets",
+        &session,
+        Some(new_ticket),
+        By::Agent,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{opened}");
+    let draft = format!("/api/tickets/{}/draft", opened["number"]);
+    let mut reply = String::from("Dear Ada,");
+    for _ in 0..3 {
+        later(&state, 59);
+        reply.push_str(" the toner");
+        let body = serde_json::json!({"mode": "reply", "body": reply});
+        let (status, _) = send(&state, "PUT", &draft, &session, Some(body), By::Agent).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+    }
+    later(&state, 59);
+    let (status, _) = get(&state, "/api/session", &session, By::Refresh).await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+/// Ended sessions are deleted, with the ID token a sign-in through the identity provider kept;
+/// live ones stay.
+#[sqlx::test]
+async fn ended_sessions_are_deleted_with_their_id_tokens(db: PgPool) {
+    ada(&db).await;
+    crate::agents::add(
+        &db,
+        &Grant::command_line(),
+        "lena.marsh@example.com",
+        "Lena Marsh",
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    let state = AppState::for_tests(&db);
+    let lena = crate::identities::Identity {
+        issuer: "https://login.example.com/realms/staff".to_owned(),
+        subject: "lena".to_owned(),
+        email: Some("lena.marsh@example.com".to_owned()),
+        email_verified: true,
+        name: None,
+        authorized_group: crate::identities::AuthorizedGroup::NotConfigured,
+        id_token: Some(crate::auth::IdToken::new("lena-id-token".to_owned())),
+    };
+    let through_provider = crate::identities::sign_in(&db, &lena, state.session_limits.now())
+        .await
+        .unwrap()
+        .unwrap();
+    let ada = cookie_of(&sign_in(&state).await);
+    let stored = async || -> (i64, i64) {
+        sqlx::query_as("SELECT count(*), count(id_token) FROM agent_sessions")
+            .fetch_one(&db)
+            .await
+            .unwrap()
+    };
+    assert_eq!(stored().await, (2, 1));
+
+    // Ada goes on working; Lena's session ends without her activity.
+    later(&state, 50);
+    assert_eq!(
+        get(&state, "/api/session", &ada, By::Agent).await.0,
+        StatusCode::OK
+    );
+    crate::auth::forget_ended_sessions(&db, &state.session_limits).await;
+    assert_eq!(stored().await, (2, 1), "both live");
+    later(&state, 10);
+    crate::auth::forget_ended_sessions(&db, &state.session_limits).await;
+    assert_eq!(stored().await, (1, 0), "Lena's has ended");
+    let lena_session = format!("hd_session={}", through_provider.token);
+    assert_eq!(
+        get(&state, "/api/session", &lena_session, By::Agent).await,
+        unknown(&state).await
+    );
+    assert_eq!(
+        get(&state, "/api/session", &ada, By::Agent).await.0,
+        StatusCode::OK
+    );
 }
 
 /// The core says how long the session has left before each limit, for the UI to warn in every
