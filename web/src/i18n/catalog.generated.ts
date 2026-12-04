@@ -32,7 +32,8 @@ export interface Messages {
   "desk.admin": { plural: false; placeholders: never; tags: never }
   "desk.account": { plural: false; placeholders: never; tags: never }
   "desk.signOut": { plural: false; placeholders: never; tags: never }
-  "session.inactivitySoon": { plural: false; placeholders: "left"; tags: never }
+  "session.inactivitySoon": { plural: false; placeholders: never; tags: never }
+  "session.timeLeft": { plural: false; placeholders: "left"; tags: never }
   "session.staySignedIn": { plural: false; placeholders: never; tags: never }
   "session.maximumSoon": { plural: false; placeholders: "time"; tags: never }
   "action.save": { plural: false; placeholders: never; tags: never }

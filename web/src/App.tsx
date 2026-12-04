@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Account } from './Account'
 import { Admin } from './Admin'
 import {
@@ -41,6 +41,7 @@ import { SessionWarnings } from './SessionWarnings'
 import { Tickets } from './Tickets'
 import { RequesterPage } from './Requester'
 import { TicketView } from './TicketView'
+import { usePoll } from './usePoll'
 
 function App() {
   // undefined: still asking the core; null: nobody signed in.
@@ -307,15 +308,19 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
     }
   }, [filters, onSignedOut, refreshAgent])
 
+  // The first load, when the desk opens, and the load with other filters are the agent's doing, and
+  // count as their activity. Nothing else loads here: `refresh` also changes when a poll finds the
+  // agent's role changed, which the agent did not cause, and asks nothing then.
+  const latestRefresh = useRef(refresh)
+  useLayoutEffect(() => {
+    latestRefresh.current = refresh
+  })
   useEffect(() => {
-    // Mail is read every few seconds, so the lists follow it.
-    const first = setTimeout(() => void refresh(), 0)
-    const timer = setInterval(() => void refresh(true), 10_000)
-    return () => {
-      clearTimeout(first)
-      clearInterval(timer)
-    }
-  }, [refresh])
+    const first = setTimeout(() => void latestRefresh.current(), 0)
+    return () => clearTimeout(first)
+  }, [filters])
+  // Mail is read every few seconds, so the lists follow it.
+  usePoll(refresh)
 
   async function leave() {
     // The session may be gone already: the sign-in page follows all the same.
