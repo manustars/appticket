@@ -147,9 +147,9 @@ interface Props {
 
 /**
  * The open link proposals on the customer's assets: an add-on would create an asset with the same
- * serial number or name as one the customer has, and the core asked the agents instead. Every agent
- * sees them; those who manage the catalog accept them, linking the add-on to that asset, or discard
- * them, and the add-on then creates its own asset.
+ * hardware UUID, serial number or name as one the customer has, and the core asked the agents
+ * instead. Every agent sees them; those who manage the catalog accept them, linking the add-on to
+ * that asset, or discard them, and the add-on then creates its own asset.
  */
 function LinkProposals({ proposals, readOnly, busy, onAccept, onDiscard }: {
   proposals: AssetLinkProposal[]
@@ -178,9 +178,11 @@ function LinkProposals({ proposals, readOnly, busy, onAccept, onDiscard }: {
               })}
               {' '}
               <span className="muted">
-                · {p.matched_by === 'serial_number'
-                  ? t('assets.sameSerialNumber', { serialNumber: p.serial_number ?? '' })
-                  : t('assets.sameName')}
+                · {p.matched_by === 'hardware_uuid'
+                  ? t('assets.sameHardwareUuid')
+                  : p.matched_by === 'serial_number'
+                    ? t('assets.sameSerialNumber', { serialNumber: p.serial_number ?? '' })
+                    : t('assets.sameName')}
               </span>
             </span>
             {!readOnly && (

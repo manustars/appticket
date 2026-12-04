@@ -502,6 +502,7 @@
   "assets.linkedHint": "An add-on linked to an asset only supplies its live details and links: it changes nothing of the asset, and unlinks itself when the asset leaves its system.",
   "assets.linkProposalsHint": "An add-on would supply an asset this customer seems to have already, so it created nothing. Accepting a proposal links the add-on to the existing asset; discarding it lets the add-on create an asset of its own.",
   "assets.linkProposal": "<strong>{addon}</strong> would supply {name} (its reference {reference}), which may be <strong>{asset}</strong>.",
+  "assets.sameHardwareUuid": "same hardware UUID",
   "assets.sameSerialNumber": "same serial number, {serialNumber}",
   "assets.sameName": "same name",
   "assets.acceptLink": "Accept",

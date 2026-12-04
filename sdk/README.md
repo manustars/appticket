@@ -328,27 +328,38 @@ add-on's own.
 ### Link proposals
 
 When `POST /api/addon/assets` would create an asset (a reference the add-on has not given before)
-and the customer already has an active asset with the same serial number or the same name, both
-compared ignoring case, entered by hand or supplied by another add-on, the core does not create a
-second one. It records a link proposal, that the add-on's asset is that existing one, and answers
-202 with it:
+and the customer already has an active asset with the same hardware UUID, else the same serial
+number, else the same name, serial numbers and names compared ignoring case, entered by hand or
+supplied by another add-on, the core does not create a second one. It records a link proposal,
+that the add-on's asset is that existing one, and answers 202 with it:
 
 ```json
 { "id": "…", "addon": "watchtower", "reference": "host-1042", "customer_id": "…",
-  "name": "PC-0042", "serial_number": "SN-0042", "matched_by": "serial_number",
-  "asset_id": "…", "asset_name": "PC-0042", "created_at": "2026-11-27T09:00:00Z" }
+  "name": "PC-FRONTDESK", "serial_number": null,
+  "hardware_uuid": "7d3a9c1e-5b2f-4e8a-9c61-0f2b8d4e6a13", "matched_by": "hardware_uuid",
+  "asset_id": "…", "asset_name": "WIN-3K2F8QJ1", "created_at": "2026-11-27T09:00:00Z" }
 ```
 
 - `asset_id` and `asset_name` name the asset that matched, and `matched_by` says by what:
-  `serial_number` or `name`. When one asset has the serial number and another the name, the serial
-  number decides; among several, the oldest asset is proposed.
+  `hardware_uuid`, `serial_number` or `name`. The hardware UUID decides over the serial number,
+  which decides over the name, when they match different assets; among several, the oldest asset
+  is proposed. `hardware_uuid` is the one the add-on sent, as the core keeps it (see
+  [Supplying assets](#supplying-assets)), or null.
+- Two hardware UUIDs that both exist and differ are two machines: an asset whose hardware UUID
+  differs from the one the add-on sent never matches, whatever its serial number or name, and is
+  left out before the oldest is taken. A hardware UUID missing on either side, or stored as none,
+  blocks nothing: the serial number and the name match as without it, so an add-on that never
+  sends one sees no change.
+- It is always a proposal, even when the hardware UUIDs are the same: only agents link an add-on
+  to an asset.
 - The add-on's own assets never match: two assets with the same name in the add-on's system are
   two assets. Retired assets and assets of other customers do not match either.
 - Sending the asset again while the proposal is open records no second proposal: the answer is
-  the same proposal, still 202, now with the `name` and `serial_number` just sent, so that agents
-  compare what the add-on sends now. It stays open, proposing the same asset, even when that asset
-  was renamed or retired meanwhile: an agent decides. The reference stays with its customer
-  meanwhile: sending it for another customer is refused (409).
+  the same proposal, still 202, now with the `name`, `serial_number` and `hardware_uuid` just
+  sent, so that agents compare what the add-on sends now. It stays open, proposing the same asset
+  for the same reason, even when that asset was renamed or retired meanwhile, or what the add-on
+  sends now would match another asset or none: an agent decides. The reference stays with its
+  customer meanwhile: sending it for another customer is refused (409).
 - Agents who manage the catalog see the proposal on the customer's assets and accept or discard
   it. Once discarded, the add-on's next attempt with that reference creates its own asset (201),
   and later ones update it as usual. Once accepted, the add-on is linked to the asset that matched,
@@ -374,9 +385,10 @@ linked add-on changes nothing of the asset: it only supplies live details and li
   whose system cannot read it, keeps working. It never brings back a retired asset: only its
   source does. Once the asset is retired, `POST` answers it as it is, retired (`retired_at` set),
   whatever the add-on sends, so that the add-on, which no longer finds it in the customer's asset
-  list, learns it is retired and unlinks itself. An add-on whose own name for the asset differs (when the serial number matched)
-  should leave the assets it is linked to out of its inventory, recognising them in a customer's
-  asset list by its `reference` when it is not their `source_addon`.
+  list, learns it is retired and unlinks itself. An add-on whose own name or serial number for the
+  asset differs (when the hardware UUID or the serial number matched) should leave the assets it is
+  linked to out of its inventory, recognising them in a customer's asset list by its `reference`
+  when it is not their `source_addon`.
 - `POST /api/addon/assets/{id}/retire` is refused (409) to a linked add-on. When the asset leaves
   its system it unlinks itself with `POST /api/addon/assets/{id}/unlink` (204, also when it has
   already unlinked itself): the asset stays as it was, and the reference no longer reaches it. An

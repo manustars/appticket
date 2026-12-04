@@ -163,7 +163,7 @@ async fn ticket_asset_live_details(
 }
 
 /// The open link proposals on the customer's assets, oldest first: an add-on would supply an asset
-/// that has the same serial number or name as one of them.
+/// that has the same hardware UUID, serial number or name as one of them.
 #[utoipa::path(get, path = "/api/customers/{id}/asset-link-proposals", tag = "catalog",
     params(("id" = Uuid, Path, description = "The customer")),
     responses((status = OK, body = Vec<AssetLinkProposal>), (status = NOT_FOUND, body = Problem),

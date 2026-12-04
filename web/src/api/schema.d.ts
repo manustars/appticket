@@ -19,11 +19,14 @@ export interface paths {
          *     can send its whole inventory again safely: 201 when created, 200 when updated. Its kind and its
          *     site are named; what is left out is cleared, and its holder, whom agents choose, stays.
          * @description When the add-on would create the asset and its customer already has an active one with the same
-         *     serial number, else the same name, both ignoring case, that the add-on is not the source of,
-         *     nothing is created: the answer is 202 with the link proposal recorded for the agents, which
-         *     says which asset matched. Sending the asset again while the proposal is open answers the same
-         *     proposal, with the name and serial number just sent, even when the asset it matched was renamed
-         *     or retired since; once agents discard it, the next attempt creates the asset.
+         *     hardware UUID, else the same serial number, else the same name, both ignoring case, that the
+         *     add-on is not the source of, nothing is created: the answer is 202 with the link proposal
+         *     recorded for the agents, which says which asset matched and by what. An asset whose hardware
+         *     UUID differs from the one sent never matches, whatever its serial number or name; a hardware
+         *     UUID missing on either side blocks nothing. Sending the asset again while the proposal is open
+         *     answers the same proposal, with the name, serial number and hardware UUID just sent, even when
+         *     the asset it matched was renamed or retired since; once agents discard it, the next attempt
+         *     creates the asset.
          *
          *     Once agents accept it, the add-on is linked to that asset and the reference reaches it: sending
          *     what the asset has answers it with 200 and changes nothing, while any change to its kind, name,
@@ -940,7 +943,7 @@ export interface paths {
         };
         /**
          * The open link proposals on the customer's assets, oldest first: an add-on would supply an asset
-         *     that has the same serial number or name as one of them.
+         *     that has the same hardware UUID, serial number or name as one of them.
          */
         get: operations["customer_asset_link_proposals"];
         put?: never;
@@ -2561,11 +2564,16 @@ export interface components {
             created_at: string;
             /** Format: uuid */
             customer_id: string;
+            /**
+             * Format: uuid
+             * @description The hardware UUID the add-on sent last, as the core keeps it, if any.
+             */
+            hardware_uuid?: string | null;
             /** Format: uuid */
             id: string;
             /**
-             * @description What the two assets had in common when the proposal was recorded: when both a serial number
-             *     and a name match, the serial number decides.
+             * @description What the two assets had in common when the proposal was recorded: a hardware UUID decides
+             *     over a serial number, which decides over a name.
              */
             matched_by: components["schemas"]["MatchedBy"];
             /** @description The name the add-on sent last. */
@@ -2990,7 +2998,7 @@ export interface components {
          * @description What the asset the add-on would supply has in common with the asset it matched.
          * @enum {string}
          */
-        MatchedBy: "serial_number" | "name";
+        MatchedBy: "hardware_uuid" | "serial_number" | "name";
         MergedRequester: {
             /**
              * Format: uuid

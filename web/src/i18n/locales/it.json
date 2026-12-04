@@ -514,6 +514,7 @@
   "assets.linkedHint": "Un add-on collegato a un asset ne fornisce solo i dettagli in tempo reale e i link: non cambia nulla dell'asset, e si scollega quando l'asset esce dal suo sistema.",
   "assets.linkProposalsHint": "Un add-on fornirebbe un asset che questo cliente sembra avere già, quindi non ha creato nulla. Accettando la proposta, l'add-on viene collegato all'asset esistente; scartandola, l'add-on crea un asset suo.",
   "assets.linkProposal": "<strong>{addon}</strong> fornirebbe {name} (suo riferimento {reference}), che potrebbe essere <strong>{asset}</strong>.",
+  "assets.sameHardwareUuid": "stesso UUID hardware",
   "assets.sameSerialNumber": "stesso numero di serie, {serialNumber}",
   "assets.sameName": "stesso nome",
   "assets.acceptLink": "Accetta",

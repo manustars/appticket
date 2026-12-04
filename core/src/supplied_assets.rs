@@ -45,8 +45,8 @@ pub enum Supplied {
         /// Whether supplying it created it.
         created: bool,
     },
-    /// The customer already has an asset with the same name or serial number, which the add-on's
-    /// asset is proposed to be instead of a second one: nothing was created.
+    /// The customer already has an asset with the same hardware UUID, serial number or name, which
+    /// the add-on's asset is proposed to be instead of a second one: nothing was created.
     LinkProposed(AssetLinkProposal),
 }
 
@@ -113,6 +113,7 @@ pub async fn supply(
                 &reference,
                 &checked.name,
                 checked.serial_number.as_deref(),
+                checked.hardware_uuid,
             )
             .await?
             {

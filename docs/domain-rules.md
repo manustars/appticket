@@ -285,11 +285,16 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
   same: add-ons do not filter what their systems report.
 - An asset has at most one source and can be linked to other add-ons, which only supply live
   details and links. When an add-on would create an asset and its customer already has an active
-  one with the same serial number or name (ignoring case), entered by hand or supplied by another
-  add-on, the core records a link proposal instead of a second asset; the serial number decides
-  over the name. A reference of an add-on has at most one open link proposal. Every agent sees it
-  on the customer's assets; accepting or discarding it needs managing the catalog, and once it is
-  discarded the add-on's next attempt with that reference creates its own asset.
+  one with the same hardware UUID, else the same serial number, else the same name (serial numbers
+  and names ignoring case), entered by hand or supplied by another add-on, the core records a link
+  proposal instead of a second asset; when several match by the same, the oldest is proposed. Two
+  hardware UUIDs that both exist and differ are two machines: an asset whose hardware UUID differs
+  from the one the add-on sent is never proposed, whatever its serial number or name, while a
+  hardware UUID missing on either side blocks nothing. It stays a proposal, even when the hardware
+  UUIDs are the same: only agents link. A reference of an add-on has at most one open link
+  proposal, which shows the name, serial number and hardware UUID the add-on sent last. Every agent
+  sees it on the customer's assets; accepting or discarding it needs managing the catalog, and once
+  it is discarded the add-on's next attempt with that reference creates its own asset.
 - Accepting a link proposal links the add-on to that asset, if it is still active, with its
   reference; an add-on is linked to an asset at most once, and never to one it is the source of.
   From then on the reference reaches that asset, and any change the add-on sends to its kind,
