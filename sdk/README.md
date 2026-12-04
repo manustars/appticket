@@ -260,8 +260,9 @@ or 409 with the reason it gives no link:
 The core waits 10 seconds and follows no redirect. Anything else (another status, no answer in
 time, a link that is not `http` or `https`, an `ends_at` already past or too far ahead, an `id`
 given before, more than 16 KiB) is the add-on's failure: the record says so, the agent reads that
-the core's log says why, and the log does, and the agent's browser gets no link. The link itself goes to the agent's browser and nowhere else: the core neither keeps nor
-logs it, and an add-on should keep it no longer than its system needs to end the session.
+the core's log says why, and the log does, and the agent's browser gets no link. The link itself
+goes to the agent's browser and nowhere else: the core neither keeps nor logs it, and an add-on
+should keep it no longer than its system needs to end the session.
 
 ### The end
 
