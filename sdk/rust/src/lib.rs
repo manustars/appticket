@@ -12,8 +12,12 @@
 //!   state, and the sentences of those between customers;
 //! - [`catalog`]: the round with which an add-on brings the catalog in line with its system;
 //! - [`live_details`]: what the add-on answers when the core asks for an asset's live details;
+//! - [`remote_access`]: the views of an asset an add-on offers, the link it answers the core's
+//!   request with or its refusal, and [`Client::end_remote_session`] to say a session ended;
 //! - `server` (feature `axum`): a ready `/events` endpoint that verifies events for a handler,
-//!   and a ready `/assets/{reference}` endpoint that verifies the core's reads of live details.
+//!   a ready `/assets/{reference}` endpoint that verifies the core's reads of live details, and
+//!   for an add-on that offers remote access, one that also answers the core's verified requests
+//!   for a link.
 
 pub mod api;
 pub mod catalog;
@@ -24,6 +28,7 @@ pub mod events;
 pub mod live_details;
 pub mod names;
 pub mod proposals;
+pub mod remote_access;
 #[cfg(feature = "axum")]
 pub mod server;
 pub mod signature;

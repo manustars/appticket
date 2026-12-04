@@ -1,6 +1,7 @@
 //! The signature of an event: `sha256=` and the hex HMAC-SHA-256 of `<hd-timestamp>.<raw body>`,
 //! keyed with the event secret the core printed when the add-on was registered. The core signs
-//! its reads of live details the same way, over [`signed_read`] in place of a body.
+//! its reads of live details the same way, over [`signed_read`] in place of a body, and its
+//! requests for a link over [`signed_link_request`].
 
 use std::fmt;
 use std::sync::Arc;
@@ -59,6 +60,16 @@ pub fn sign(secret: &str, timestamp: u64, body: &[u8]) -> String {
 /// gave it. Check a read with [`Verifier::verify`] over these bytes.
 pub fn signed_read(reference: &str) -> String {
     format!("GET /assets/{reference}")
+}
+
+/// What the core signs, in place of the body alone, when it asks for a link to a view of the asset
+/// the add-on knows by `reference` (see [`crate::remote_access`]): `POST
+/// /assets/<reference>/remote-access`, the reference decoded, as the add-on gave it, a line feed
+/// and the raw `body`. Check a request with [`Verifier::verify`] over these bytes.
+pub fn signed_link_request(reference: &str, body: &[u8]) -> Vec<u8> {
+    let mut signed = format!("POST /assets/{reference}/remote-access\n").into_bytes();
+    signed.extend_from_slice(body);
+    signed
 }
 
 /// Checks an event against its `hd-timestamp` and `hd-signature` headers and its raw body, as
@@ -152,6 +163,17 @@ mod tests {
         assert_eq!(
             verify_at(SECRET, &SENT.to_string(), &signature, body, at(SENT + 3)),
             Ok(())
+        );
+    }
+
+    /// The core signs its request for a link over the method, the path with the reference as the
+    /// add-on gave it, a line feed and the raw body (sdk/README.md, "The link").
+    #[test]
+    fn a_request_for_a_link_is_signed_over_its_path_and_body() {
+        let body = br#"{"view":"desktop","agent_name":"Marco Bellini"}"#;
+        assert_eq!(
+            signed_link_request("node//pc 42", body),
+            b"POST /assets/node//pc 42/remote-access\n{\"view\":\"desktop\",\"agent_name\":\"Marco Bellini\"}"
         );
     }
 

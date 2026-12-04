@@ -1082,6 +1082,152 @@ async fn a_remote_session_opened_from_a_ticket_shows_in_its_history(db: PgPool) 
     assert!(sessions(&read_by_addon).is_empty(), "{read_by_addon}");
 }
 
+/// An add-on built on the Rust SDK offers remote access in its live details, answers the core's
+/// requests for a link and says that a remote session ended: the SDK's router checks the core's
+/// signature with the event secret and hands its handler the reference as the add-on gave it, the
+/// view and the agent's name; the core opens the link it answers, records its refusal, and does
+/// not ask about a device it says is offline; and the SDK's client ends the session in the record.
+#[sqlx::test]
+async fn an_addon_built_on_the_sdk_opens_and_ends_remote_sessions(db: PgPool) {
+    use hd_addon_sdk::live_details::{DetailState, LiveDetails};
+    use hd_addon_sdk::remote_access::{
+        LinkAnswer, LinkRequest, Offering, Refusal, RemoteAccess, RemoteLink, View,
+    };
+    let api = Client::new(&db).await;
+    let ends_at = in_an_hour();
+    let scope = [crate::addons::REMOTE_SESSIONS_WRITE.to_owned()];
+    let meshcentral =
+        crate::addons::register(&db, "meshcentral", "http://127.0.0.1:9", &[], &scope)
+            .await
+            .unwrap();
+    let asked: Arc<Mutex<Vec<(String, LinkRequest)>>> = Arc::default();
+    let addon = hd_addon_sdk::server::remote_access_router(
+        hd_addon_sdk::Verifier::new(meshcentral.event_secret.clone()),
+        |reference: String| async move {
+            Ok(Some(Offering {
+                details: LiveDetails {
+                    state: DetailState::Ok,
+                    fields: vec![],
+                    links: vec![],
+                },
+                remote_access: Some(RemoteAccess {
+                    views: vec![View::Desktop, View::Terminal],
+                    online: reference != "node//pc 43",
+                }),
+            }))
+        },
+        {
+            let asked = asked.clone();
+            move |reference: String, request: LinkRequest| {
+                let view = request.view;
+                asked.lock().unwrap().push((reference, request));
+                async move {
+                    Ok(match view {
+                        View::Desktop => LinkAnswer::Link(RemoteLink::new(
+                            "https://mesh.example.com/sharing?c=a1b2",
+                            ends_at,
+                            "share-a1b2c3",
+                        )),
+                        _ => LinkAnswer::Refused(Refusal::NoRights),
+                    })
+                }
+            }
+        },
+    );
+    sqlx::query("UPDATE addons SET url = $1")
+        .bind(serve(addon).await)
+        .execute(&db)
+        .await
+        .unwrap();
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    let pc = supplied_asset(&db, brightfield, "PC-0042", "meshcentral", "node//pc 42").await;
+    let away = supplied_asset(&db, brightfield, "PC-0043", "meshcentral", "node//pc 43").await;
+
+    let (status, link) = api
+        .call(
+            "POST",
+            &format!("/api/assets/{pc}/remote-sessions"),
+            Some(json!({"addon": "meshcentral", "view": "desktop"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{link}");
+    assert_eq!(
+        link,
+        json!({"url": "https://mesh.example.com/sharing?c=a1b2",
+               "ends_at": ends_at.format(&Rfc3339).unwrap()})
+    );
+    let (status, error) = open(&api, pc, "meshcentral", "terminal", None).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(
+        error,
+        json!(
+            "Meshcentral has no rights to open remote access to PC-0042 in its system: those \
+             who manage it there can give them."
+        )
+    );
+    let (status, _) = open(&api, away, "meshcentral", "desktop", None).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let asked = asked.lock().unwrap().clone();
+    assert_eq!(
+        asked,
+        [
+            (
+                "node//pc 42".to_owned(),
+                LinkRequest {
+                    view: View::Desktop,
+                    agent_name: "marco".into()
+                }
+            ),
+            (
+                "node//pc 42".to_owned(),
+                LinkRequest {
+                    view: View::Terminal,
+                    agent_name: "marco".into()
+                }
+            ),
+        ],
+        "the offline device is not asked about"
+    );
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let core = format!("http://{}", listener.local_addr().unwrap());
+    let app = crate::http::router(crate::http::AppState::for_tests(&db));
+    tokio::spawn(async move {
+        axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+        )
+        .await
+    });
+    let sdk = hd_addon_sdk::Client::new(&core, &meshcentral.token).unwrap();
+    sdk.end_remote_session("share-a1b2c3").await.unwrap();
+    let unknown = sdk.end_remote_session("share-zzz").await.unwrap_err();
+    assert_eq!(unknown.status(), Some(404));
+
+    let record = record(&api, "").await;
+    assert_eq!(
+        outcomes(&record),
+        [
+            ("PC-0042".to_owned(), "desktop".to_owned(), Value::Null),
+            (
+                "PC-0042".to_owned(),
+                "terminal".to_owned(),
+                json!("addon_no_rights")
+            ),
+            (
+                "PC-0043".to_owned(),
+                "desktop".to_owned(),
+                json!("device_offline")
+            ),
+        ]
+    );
+    let opened = &record[2];
+    assert_eq!(
+        (&opened["addon_session_id"], &opened["ended_by"]),
+        (&json!("share-a1b2c3"), &json!("addon"))
+    );
+}
+
 /// The specification describes the request for a link the core makes of an add-on, as a webhook
 /// beside the events and the read of live details: `POST <url>/assets/{reference}/remote-access`,
 /// signed, with the view and the agent's name, answered with the link, its end and the add-on's
