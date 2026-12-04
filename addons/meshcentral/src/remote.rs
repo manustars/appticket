@@ -23,7 +23,7 @@ use hd_addon_sdk::remote_access::{self, LinkAnswer, LinkRequest};
 use time::OffsetDateTime;
 
 use crate::details::Cache;
-use crate::meshcentral::{Error, MeshCentral};
+use crate::meshcentral::{Error, GUEST_SHARING_OFF, MeshCentral};
 
 /// How long making a link may take, from signing in to MeshCentral to its answer: less than the
 /// core waits ([`remote_access::TIMEOUT`]), so that the core gets the add-on's own error.
@@ -38,13 +38,18 @@ const GUEST_SUFFIX: &str = " (help desk)";
 /// The longest guest name MeshCentral takes, in UTF-16 code units as JavaScript counts them.
 const GUEST_NAME_LENGTH: usize = 128;
 
-/// The guest name of a share made for the agent `agent`: their name and " (help desk)", without
-/// control characters, the name shortened so that the whole fits MeshCentral's 128 characters.
+/// The guest name of a share made for the agent `agent`: their name and " (help desk)", each
+/// control character a space and each run of spaces one, the name shortened so that the whole
+/// fits MeshCentral's 128 characters.
 pub fn guest_name(agent: &str) -> String {
     let room = GUEST_NAME_LENGTH - GUEST_SUFFIX.len();
+    let words: Vec<&str> = agent
+        .split(|c: char| c.is_whitespace() || c.is_control())
+        .filter(|word| !word.is_empty())
+        .collect();
     let mut name = String::new();
     let mut length = 0;
-    for c in agent.trim().chars().filter(|c| !c.is_control()) {
+    for c in words.join(" ").chars() {
         length += c.len_utf16();
         if length > room {
             break;
@@ -96,9 +101,9 @@ impl Shares {
         self.open().retain(|share| share.publicid != publicid);
     }
 
-    /// Removes from MeshCentral the shares that have ended by `now`, in a session of their own;
-    /// answers how many MeshCentral still had. A share MeshCentral no longer has, or refuses to
-    /// remove, is forgotten; one the session could not reach is kept for the next time.
+    /// Removes from MeshCentral the shares that have ended by `now`, all in one session of their
+    /// own, each whatever came of the others ([`Shares::settle`]); answers how many MeshCentral
+    /// still had. An error is one of opening the session, which removed none.
     pub async fn remove_due(
         &self,
         meshcentral: &MeshCentral,
@@ -110,31 +115,48 @@ impl Shares {
         }
         let mut session = meshcentral.connect().await?;
         let mut removed = 0;
-        let mut failed = None;
         for share in due {
-            match session.remove_share(&share.node, &share.publicid).await {
-                Ok(had_it) => {
-                    self.forget(&share.publicid);
-                    removed += usize::from(had_it);
-                    tracing::info!(node = %share.node, share = %share.publicid,
-                        "removed a device share link at its end");
-                }
-                Err(Error::Answer(why)) => {
-                    self.forget(&share.publicid);
-                    tracing::warn!(node = %share.node, share = %share.publicid, why,
-                        "MeshCentral did not remove a device share link at its end, which it \
-                         refuses all the same from then on");
-                }
-                Err(error) => {
-                    failed = Some(error);
-                    break;
-                }
-            }
+            let outcome = session.remove_share(&share.node, &share.publicid).await;
+            removed += usize::from(self.settle(&share, outcome));
         }
         session.close().await;
-        match failed {
-            Some(error) => Err(error),
-            None => Ok(removed),
+        Ok(removed)
+    }
+
+    /// Takes what came of removing `share`, and logs it: true when MeshCentral still had it. A
+    /// share MeshCentral no longer has, or refuses to remove, is forgotten; one it did not answer
+    /// for, or the session could not reach it about, is kept for the next time.
+    fn settle(&self, share: &OpenShare, outcome: Result<bool, Error>) -> bool {
+        match outcome {
+            Ok(true) => {
+                self.forget(&share.publicid);
+                tracing::info!(node = %share.node, share = %share.publicid,
+                    "removed a device share link at its end");
+                true
+            }
+            Ok(false) => {
+                self.forget(&share.publicid);
+                tracing::info!(node = %share.node, share = %share.publicid,
+                    "a device share link was already gone from MeshCentral at its end");
+                false
+            }
+            Err(Error::Answer(why)) => {
+                self.forget(&share.publicid);
+                tracing::warn!(node = %share.node, share = %share.publicid, why,
+                    "MeshCentral did not remove a device share link at its end, which it \
+                     refuses all the same from then on");
+                false
+            }
+            Err(error) => {
+                tracing::warn!(
+                    node = %share.node,
+                    share = %share.publicid,
+                    error = format!("{error:#}"),
+                    "could not remove a device share link at its end, which MeshCentral \
+                     refuses all the same; the add-on tries again"
+                );
+                false
+            }
         }
     }
 }
@@ -199,14 +221,54 @@ impl Links {
     /// The answer to the core's request for a link to a view of the asset of `reference`: a
     /// device share link for that device and view, labelled with [`guest_name`]; refused as not
     /// offered or offline from the cache alone ([`Cache::link_target`]), or as MeshCentral refuses
-    /// it. An error says why there is neither, never quoting the link.
-    pub async fn link(&self, reference: &str, request: LinkRequest) -> Result<LinkAnswer, String> {
+    /// it. An error says why there is neither, never quoting the link. The share is made in a
+    /// task of its own, which the answer waits for [`LINK_DEADLINE`] at most: a share MeshCentral
+    /// makes after that is still kept in [`Shares`], and removed at its end, though its link
+    /// reaches nobody.
+    pub async fn link(
+        self: &Arc<Self>,
+        reference: &str,
+        request: LinkRequest,
+    ) -> Result<LinkAnswer, String> {
         let node = match self.cache.link_target(reference, request.view)? {
             Ok(node) => node,
             Err(refusal) => return Ok(LinkAnswer::Refused(refusal)),
         };
+        let mut making = tokio::spawn(self.clone().share(reference.to_owned(), node, request));
+        match tokio::time::timeout(LINK_DEADLINE, &mut making).await {
+            Ok(Ok(made)) => made,
+            Ok(Err(failed)) => Err(format!("making a device share link failed: {failed}")),
+            Err(_) => {
+                // What comes of it is logged here, since the core no longer waits for it.
+                let reference = reference.to_owned();
+                tokio::spawn(async move {
+                    match making.await {
+                        Ok(Ok(_)) => {}
+                        Ok(Err(error)) => tracing::warn!(%reference, error,
+                            "could not give a link, after the core stopped waiting"),
+                        Err(failed) => tracing::warn!(%reference, %failed,
+                            "making a device share link failed, after the core stopped waiting"),
+                    }
+                });
+                Err(format!(
+                    "MeshCentral did not make a device share link within {} seconds; one it makes \
+                     later is removed at its end. {GUEST_SHARING_OFF}",
+                    LINK_DEADLINE.as_secs()
+                ))
+            }
+        }
+    }
+
+    /// Makes the share of [`Links::link`] for the device `node`, and keeps it in [`Shares`] and
+    /// logs it, whether the answer still waits for it or not.
+    async fn share(
+        self: Arc<Self>,
+        reference: String,
+        node: String,
+        request: LinkRequest,
+    ) -> Result<LinkAnswer, String> {
         let guest = guest_name(&request.agent_name);
-        let made = tokio::time::timeout(LINK_DEADLINE, async {
+        let made = async {
             let mut session = self.meshcentral.connect().await?;
             let made = session
                 .share(
@@ -220,15 +282,8 @@ impl Links {
             // Closed apart: the answer does not wait for it.
             tokio::spawn(session.close());
             made
-        })
+        }
         .await
-        .map_err(|_| {
-            format!(
-                "MeshCentral did not make a device share link within {} seconds. It answers \
-                 nothing when its domain sets guestDeviceSharing to false",
-                LINK_DEADLINE.as_secs()
-            )
-        })?
         .map_err(|error| format!("making a device share link in MeshCentral: {error:#}"))?;
         match made {
             Ok(link) => {
@@ -276,7 +331,10 @@ mod tests {
     #[test]
     fn a_share_is_labelled_with_the_agent_s_name_and_help_desk() {
         assert_eq!(guest_name("Ada Admin"), "Ada Admin (help desk)");
-        assert_eq!(guest_name("  Ada\tAdmin\n"), "AdaAdmin (help desk)");
+        // A control character is a space, and a run of spaces one.
+        assert_eq!(guest_name("  Ada\tAdmin\n"), "Ada Admin (help desk)");
+        assert_eq!(guest_name("Ada\u{0}\u{7f} Admin"), "Ada Admin (help desk)");
+        assert_eq!(guest_name("Ada    Admin"), "Ada Admin (help desk)");
         assert_eq!(guest_name(""), "(help desk)");
         // Shortened to MeshCentral's 128, counted as JavaScript counts: an emoji is two.
         let long = "é".repeat(200);
@@ -312,5 +370,46 @@ mod tests {
         assert_eq!(shares.due(at(120)).len(), 2);
         shares.forget("first");
         assert_eq!(shares.due(at(120)), [share("second", at(90))]);
+    }
+
+    #[test]
+    fn a_share_meshcentral_does_not_answer_for_is_kept_and_holds_back_none_of_the_others() {
+        let shares = Shares::default();
+        for (id, end) in [
+            ("unanswered", at(10)),
+            ("removed", at(20)),
+            ("gone", at(30)),
+            ("refused", at(40)),
+            ("later", at(90)),
+        ] {
+            shares.opened(share(id, end));
+        }
+        // As remove_due takes them, in order, each whatever came of those before.
+        let settled: Vec<bool> = shares
+            .due(at(60))
+            .iter()
+            .map(|due| {
+                let outcome = match due.publicid.as_str() {
+                    "unanswered" => Err(Error::Connection(anyhow::anyhow!(
+                        "MeshCentral did not answer removeDeviceShare within 30 seconds"
+                    ))),
+                    "gone" => Ok(false),
+                    "refused" => Err(Error::Answer(
+                        "removeDeviceShare answered \"Access denied\"".into(),
+                    )),
+                    _ => Ok(true),
+                };
+                shares.settle(due, outcome)
+            })
+            .collect();
+        // Only the one MeshCentral still had counts as removed.
+        assert_eq!(settled, [false, true, false, false]);
+        // The one MeshCentral did not answer for is kept for the next time, first still, and
+        // the others it answered for are forgotten.
+        assert_eq!(shares.due(at(60)), [share("unanswered", at(10))]);
+        assert_eq!(
+            shares.due(at(90)),
+            [share("unanswered", at(10)), share("later", at(90))]
+        );
     }
 }

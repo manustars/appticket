@@ -402,12 +402,21 @@ impl Cache {
     /// The live details of the asset of `reference` as [`Cache::details`] gives them, with the
     /// remote access offered on its device: the views the latest round read on its group, for a
     /// device with an agent, and whether it is online; none without remote access, for a device
-    /// without an agent, or on a group the round read no view on.
+    /// without an agent, or on a group the round read no view on. Where it offers remote access,
+    /// the details have no links: MeshCentral's own Desktop, Terminal and Files would open the
+    /// device around the help desk's permission and its record of remote sessions (ADR 0014).
     pub fn offering(&self, reference: &str) -> Result<Option<Offering>, String> {
         let inner = self.inner();
-        Ok(state_of(&inner, reference)?.map(|(node, state)| Offering {
-            details: describe(&self.public_url, node, state),
-            remote_access: self.remote_access_on(&inner, state),
+        Ok(state_of(&inner, reference)?.map(|(node, state)| {
+            let mut details = describe(&self.public_url, node, state);
+            let remote_access = self.remote_access_on(&inner, state);
+            if remote_access.is_some() {
+                details.links.clear();
+            }
+            Offering {
+                details,
+                remote_access,
+            }
         }))
     }
 
@@ -912,7 +921,11 @@ mod tests {
         let cache = offering_cache();
         let states = states_of(&nodes()).unwrap();
         let online = cache.offering(&reference(NODE)).unwrap().unwrap();
-        assert_eq!(online.details, describe(PUBLIC, NODE, &states[NODE]));
+        // The views take the place of the links to MeshCentral's own Desktop, Terminal and
+        // Files, which would go around the help desk's permission and its record.
+        let mut without_links = describe(PUBLIC, NODE, &states[NODE]);
+        without_links.links.clear();
+        assert_eq!(online.details, without_links);
         assert_eq!(
             online.remote_access,
             Some(RemoteAccess {
@@ -928,8 +941,18 @@ mod tests {
                 online: false
             })
         );
-        // A local device has no agent.
+        let offline = cache
+            .offering(&reference("node//offline"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(offline.details.links, []);
+        // A local device has no agent, and keeps its details as they were.
         assert_eq!(offered(&cache, "node//local"), None);
+        let local = cache.offering(&reference("node//local")).unwrap().unwrap();
+        assert_eq!(
+            local.details,
+            describe(PUBLIC, "node//local", &states["node//local"])
+        );
         // On a group the round opened no view on, none.
         let other_group = Cache::new(PUBLIC).with_remote_access();
         other_group.round([reference(NODE)], []);
@@ -940,6 +963,15 @@ mod tests {
         other_group.states(states_of(&nodes()).unwrap());
         other_group.up();
         assert_eq!(offered(&other_group, NODE), None);
+        // Where none is offered, the device keeps its links, as before remote access came.
+        assert_eq!(
+            other_group
+                .offering(&reference(NODE))
+                .unwrap()
+                .unwrap()
+                .details,
+            describe(PUBLIC, NODE, &states[NODE])
+        );
     }
 
     #[test]
@@ -950,6 +982,11 @@ mod tests {
             EVERY_VIEW.to_vec(),
         )]));
         assert_eq!(offered(&cache, NODE), None);
+        let states = states_of(&nodes()).unwrap();
+        assert_eq!(
+            cache.offering(&reference(NODE)).unwrap().unwrap().details,
+            describe(PUBLIC, NODE, &states[NODE])
+        );
         assert_eq!(cache.offering("node//gone@x"), Ok(None));
     }
 

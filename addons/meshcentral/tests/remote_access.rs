@@ -17,7 +17,7 @@ mod common;
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use common::{
     AGENT_DEVICES, Core, SEEDED, SEEDED_GROUP, SYSTEM, TestMeshCentral, ca_file, meshcentral_url,
@@ -25,7 +25,7 @@ use common::{
 use hd_addon_sdk::Verifier;
 use hd_addon_sdk::events::{HEADER_SIGNATURE, HEADER_TIMESTAMP};
 use hd_addon_sdk::remote_access::{Refusal, View};
-use hd_addon_sdk::signature::{sign, signed_link_request, signed_read};
+use hd_addon_sdk::signature::{sign, signed_link_request};
 use hd_meshcentral::details::{self, Cache, states_of};
 use hd_meshcentral::meshcentral::{LoginToken, MeshCentral};
 use hd_meshcentral::remote::{self, LINK_DEADLINE, Links, Shares};
@@ -79,31 +79,9 @@ async fn serve(app: axum::Router) -> String {
     url
 }
 
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_secs()
-}
-
-fn path(url: &str, reference: &str) -> String {
-    format!(
-        "{url}/assets/{}",
-        url::form_urlencoded::byte_serialize(reference.as_bytes()).collect::<String>()
-    )
-}
-
 /// The add-on's answer to the core's signed read of the live details of `reference`.
 async fn read(url: &str, reference: &str) -> (reqwest::StatusCode, Value) {
-    let now = now();
-    let response = hd_addon_sdk::http_client(Duration::from_secs(10))
-        .unwrap()
-        .get(path(url, reference))
-        .header(HEADER_TIMESTAMP, now.to_string())
-        .header(
-            HEADER_SIGNATURE,
-            sign(SECRET, now, signed_read(reference).as_bytes()),
-        )
+    let response = common::signed_read_request(url, SECRET, reference)
         .send()
         .await
         .unwrap();
@@ -113,11 +91,14 @@ async fn read(url: &str, reference: &str) -> (reqwest::StatusCode, Value) {
 
 /// The add-on's answer to the core's signed request for a link to `view` of `reference`.
 async fn ask_link(url: &str, reference: &str, view: &str) -> (reqwest::StatusCode, Value) {
-    let now = now();
+    let now = common::unix_now();
     let body = json!({"view": view, "agent_name": "Ada Admin"}).to_string();
     let response = hd_addon_sdk::http_client(Duration::from_secs(20))
         .unwrap()
-        .post(format!("{}/remote-access", path(url, reference)))
+        .post(format!(
+            "{}/remote-access",
+            common::asset_path(url, reference)
+        ))
         .header(HEADER_TIMESTAMP, now.to_string())
         .header(
             HEADER_SIGNATURE,
@@ -157,6 +138,12 @@ async fn without_remote_access_the_add_on_answers_live_details_alone_as_before()
     assert_eq!(status, reqwest::StatusCode::OK);
     assert_eq!(details["state"], "ok");
     assert!(details.get("remote_access").is_none(), "{details}");
+    // MeshCentral's own Desktop, Terminal and Files, as before.
+    assert_eq!(
+        details["links"].as_array().map(Vec::len),
+        Some(3),
+        "{details}"
+    );
     let (status, _) = ask_link(&url, &reference(ONLINE), "desktop").await;
     assert_eq!(status, reqwest::StatusCode::NOT_FOUND);
 }
@@ -177,6 +164,13 @@ async fn with_remote_access_the_views_are_offered_and_what_cannot_open_is_refuse
     assert_eq!(
         details["remote_access"],
         json!({"views": ["desktop", "terminal", "files"], "online": true})
+    );
+    // The views take the place of MeshCentral's own links, which go around the help desk.
+    assert!(
+        details
+            .get("links")
+            .is_none_or(|links| links.as_array().is_some_and(Vec::is_empty)),
+        "{details}"
     );
     assert_eq!(
         read(&url, &reference(OFFLINE)).await.1["remote_access"]["online"],

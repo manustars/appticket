@@ -49,7 +49,7 @@ async fn main() -> anyhow::Result<()> {
     // The devices' live state, kept by a session of its own and answered from memory.
     let meshcentral = MeshCentral::from_config(&config)?;
     let mut cache = Cache::new(&config.public_url);
-    if config.remote_access.is_some() {
+    if config.remote_access_lifetime_minutes.is_some() {
         cache = cache.with_remote_access();
     }
     let cache = Arc::new(cache);
@@ -62,7 +62,7 @@ async fn main() -> anyhow::Result<()> {
     )
     .with_ignored_serials(config.ignored_serials.clone())
     .with_details(cache.clone());
-    if config.remote_access.is_some() {
+    if config.remote_access_lifetime_minutes.is_some() {
         sync = sync.with_remote_access();
     }
     let listener = tokio::net::TcpListener::bind(config.listen)
@@ -79,7 +79,7 @@ async fn main() -> anyhow::Result<()> {
     // Listening from now on: a signal during a round ends the add-on once the round is done.
     let shutdown = tokio::spawn(shutdown_signal()).map(|_| ()).boxed().shared();
     let verifier = Verifier::new(config.event_secret.clone());
-    let app = match config.remote_access {
+    let app = match config.remote_access_lifetime_minutes {
         // As before remote access came: live details alone.
         None => details::router(cache.clone(), verifier),
         Some(lifetime_minutes) => {

@@ -28,7 +28,7 @@ pub async fn run(config: &Config) -> anyhow::Result<String> {
     let account = session.account.clone();
     session.close().await;
     let groups = groups.context("reading MeshCentral's device groups")?;
-    let needs = if config.remote_access.is_some() {
+    let needs = if config.remote_access_lifetime_minutes.is_some() {
         Needs::RemoteAccess
     } else {
         Needs::DeviceDetails
