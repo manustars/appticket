@@ -39,6 +39,15 @@ interval_minutes = 5
 # (default 127.0.0.1:8092): an address the core reaches, when it is on another host.
 listen = "127.0.0.1:8092"
 
+[remote_access]
+# Whether the add-on offers agents Desktop, Terminal and Files on a device with an agent, through
+# a device share link it makes for one view at each click (default false). Its account then needs
+# Device Details, Remote Control and Guest Sharing (0x180008) on the groups, and its login token is
+# worth remote control of their devices (README.md, "Remote access").
+enabled = false
+# How long a link lasts, and with it the session through it: 5 to 480 minutes (default 60).
+lifetime_minutes = 60
+
 [assets]
 # The asset kind of a device no rule below matches: one of the help desk's list, which a new help
 # desk starts with: Desktop, Laptop, Network device, Printer, Server. Required.

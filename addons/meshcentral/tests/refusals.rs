@@ -10,7 +10,7 @@ mod common;
 
 use common::{Core, LOCAL_DEVICES, SYSTEM, TestMeshCentral, on_domain};
 use hd_meshcentral::meshcentral::{Error, Unsupported};
-use hd_meshcentral::rights::{DEVICE_DETAILS, Excess};
+use hd_meshcentral::rights::{DEVICE_DETAILS, Excess, Needs};
 use hd_meshcentral::sync::{self, Syncer};
 
 #[tokio::test]
@@ -96,10 +96,15 @@ async fn set_up_as_the_readme_says_the_account_has_no_right_too_many() {
     mc.group("Lab", LOCAL_DEVICES).await;
 
     let mut session = mc.meshcentral().connect().await.unwrap();
-    let read = sync::read(&mut session).await.unwrap();
+    let read = sync::read(&mut session, Needs::DeviceDetails)
+        .await
+        .unwrap();
     session.close().await;
     assert_eq!(read.groups.len(), 2);
     assert_eq!(read.excess_rights, []);
+    // With remote access off, as by default, nothing is checked of it.
+    assert_eq!(read.remote_views, None);
+    assert_eq!(read.lacking_remote_access, []);
     mc.clean_up().await;
 }
 
@@ -115,7 +120,9 @@ async fn rights_that_only_restrict_are_not_too_many() {
 
     let mut session = mc.meshcentral().connect().await.unwrap();
     assert_eq!(session.account.server_rights, 0x1040);
-    let read = sync::read(&mut session).await.unwrap();
+    let read = sync::read(&mut session, Needs::DeviceDetails)
+        .await
+        .unwrap();
     session.close().await;
     assert_eq!(read.excess_rights, []);
     mc.clean_up().await;
@@ -134,7 +141,9 @@ async fn server_rights_and_group_rights_beyond_device_details_are_too_many() {
     mc.give_server_rights(0x800).await;
 
     let mut session = mc.meshcentral().connect().await.unwrap();
-    let read = sync::read(&mut session).await.unwrap();
+    let read = sync::read(&mut session, Needs::DeviceDetails)
+        .await
+        .unwrap();
     session.close().await;
     assert_eq!(
         read.excess_rights,
@@ -142,11 +151,13 @@ async fn server_rights_and_group_rights_beyond_device_details_are_too_many() {
             Excess::Server { rights: 0x800 },
             Excess::Group {
                 group: mc.name("Annex"),
-                rights: 0x0010_0008
+                rights: 0x0010_0008,
+                needs: Needs::DeviceDetails,
             },
             Excess::Group {
                 group: mc.name("Lab"),
-                rights: 0xFFFF_FFFF
+                rights: 0xFFFF_FFFF,
+                needs: Needs::DeviceDetails,
             },
         ]
     );

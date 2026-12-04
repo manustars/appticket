@@ -10,6 +10,7 @@ pub mod gate;
 pub mod groups;
 pub mod kinds;
 pub mod meshcentral;
+pub mod remote;
 pub mod rights;
 pub mod schedule;
 pub mod serials;

@@ -7,6 +7,7 @@ use hd_addon_sdk::{Client, Verifier};
 use hd_meshcentral::config::Config;
 use hd_meshcentral::details::{self, Cache};
 use hd_meshcentral::meshcentral::MeshCentral;
+use hd_meshcentral::remote::{self, Links, Shares};
 use hd_meshcentral::sync::Syncer;
 use hd_meshcentral::{check, schedule, watch};
 use tracing_subscriber::EnvFilter;
@@ -47,8 +48,12 @@ async fn main() -> anyhow::Result<()> {
 
     // The devices' live state, kept by a session of its own and answered from memory.
     let meshcentral = MeshCentral::from_config(&config)?;
-    let cache = Arc::new(Cache::new(&config.public_url));
-    let sync = Syncer::new(
+    let mut cache = Cache::new(&config.public_url);
+    if config.remote_access.is_some() {
+        cache = cache.with_remote_access();
+    }
+    let cache = Arc::new(cache);
+    let mut sync = Syncer::new(
         Client::new(&config.core_url, &config.core_token)?,
         // A copy: a refused login holds back the rounds and the persistent session together.
         meshcentral.clone(),
@@ -57,6 +62,9 @@ async fn main() -> anyhow::Result<()> {
     )
     .with_ignored_serials(config.ignored_serials.clone())
     .with_details(cache.clone());
+    if config.remote_access.is_some() {
+        sync = sync.with_remote_access();
+    }
     let listener = tokio::net::TcpListener::bind(config.listen)
         .await
         .with_context(|| format!("listening on {}", config.listen))?;
@@ -70,7 +78,33 @@ async fn main() -> anyhow::Result<()> {
     );
     // Listening from now on: a signal during a round ends the add-on once the round is done.
     let shutdown = tokio::spawn(shutdown_signal()).map(|_| ()).boxed().shared();
-    let app = details::router(cache.clone(), Verifier::new(config.event_secret.clone()));
+    let verifier = Verifier::new(config.event_secret.clone());
+    let app = match config.remote_access {
+        // As before remote access came: live details alone.
+        None => details::router(cache.clone(), verifier),
+        Some(lifetime_minutes) => {
+            tracing::info!(
+                lifetime_minutes,
+                "offering remote access: the desktop, terminal and files of the devices with an \
+                 agent of the device groups where the add-on's account has Remote Control and \
+                 Guest Sharing, through device share links made at each request"
+            );
+            let shares = Arc::new(Shares::default());
+            tokio::spawn(remote::remove_at_their_end(
+                meshcentral.clone(),
+                shares.clone(),
+                shutdown.clone(),
+            ));
+            let links = Links::new(
+                meshcentral.clone(),
+                cache.clone(),
+                shares,
+                &config.public_url,
+                lifetime_minutes,
+            );
+            remote::router(Arc::new(links), verifier)
+        }
+    };
     // The server stops when told to, after the rounds: ending before then is a failure.
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
     let mut server = tokio::spawn(

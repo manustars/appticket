@@ -13,7 +13,7 @@ use hd_addon_sdk::coverage::{Cover, Coverage};
 use crate::config::Config;
 use crate::groups::DeviceGroups;
 use crate::meshcentral::{Account, MeshCentral};
-use crate::rights::{self, Excess};
+use crate::rights::{self, Excess, Needs};
 
 /// Runs the check and answers what to print.
 pub async fn run(config: &Config) -> anyhow::Result<String> {
@@ -28,7 +28,12 @@ pub async fn run(config: &Config) -> anyhow::Result<String> {
     let account = session.account.clone();
     session.close().await;
     let groups = groups.context("reading MeshCentral's device groups")?;
-    let excess = rights::excess(&account, &groups);
+    let needs = if config.remote_access.is_some() {
+        Needs::RemoteAccess
+    } else {
+        Needs::DeviceDetails
+    };
+    let excess = rights::excess(&account, &groups, needs);
     let groups = DeviceGroups::new(groups);
 
     let core = Client::new(&config.core_url, &config.core_token)?;
@@ -222,6 +227,7 @@ mod tests {
             Excess::Group {
                 group: "Lab".into(),
                 rights: 0xFFFF_FFFF,
+                needs: Needs::DeviceDetails,
             },
         ];
         let printed = report(

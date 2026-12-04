@@ -11,11 +11,13 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use hd_addon_sdk::live_details::Label;
+use hd_addon_sdk::remote_access::{Offering, Refusal, RemoteAccess, View};
 use hd_addon_sdk::{DetailState, Field, Link, LiveDetails, Verifier};
 use serde_json::Value;
 use tokio::sync::Notify;
 
 use crate::meshcentral::group_type;
+use crate::rights::GroupViews;
 
 /// What the add-on knows of a device now, as the cache keeps it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -32,6 +34,8 @@ pub struct DeviceState {
     pub os: Option<String>,
     /// Its agent's version, when the agent gives one.
     pub agent_version: Option<String>,
+    /// The id of its device group, which says whether remote access is offered on it.
+    pub group: Option<String>,
 }
 
 impl DeviceState {
@@ -51,8 +55,12 @@ impl DeviceState {
     }
 
     /// Takes what a device's record says, as `nodes` lists it and `changenode` carries it
-    /// without any live state: whether it has an agent, its address, OS and agent's version.
+    /// without any live state: whether it has an agent, its address, OS and agent's version, and
+    /// its group when the record names it (`meshid`).
     fn record(&mut self, node: &Value) {
+        if let Some(group) = node["meshid"].as_str() {
+            self.group = Some(group.to_owned());
+        }
         let text = |value: &Value| {
             value
                 .as_str()
@@ -88,7 +96,8 @@ fn millis(value: &Value) -> Option<i64> {
 }
 
 /// The devices of MeshCentral's `reply` to `nodes`, `{"nodes": {<group id>: [device, …]}}`, by id,
-/// each with its state; an answer without that list, or with a refusal in `result`, is an error.
+/// each with its state and the group it is listed under; an answer without that list, or with a
+/// refusal in `result`, is an error.
 pub fn states_of(reply: &Value) -> Result<HashMap<String, DeviceState>, String> {
     if let Some(result) = reply["result"].as_str() {
         return Err(format!("the devices: {result}"));
@@ -97,10 +106,14 @@ pub fn states_of(reply: &Value) -> Result<HashMap<String, DeviceState>, String> 
         .as_object()
         .ok_or_else(|| format!("the devices: nodes without a list: {reply}"))?;
     Ok(by_group
-        .values()
-        .filter_map(Value::as_array)
-        .flatten()
-        .filter_map(|node| Some((node["_id"].as_str()?.to_owned(), DeviceState::of_node(node))))
+        .iter()
+        .filter_map(|(group, nodes)| Some((group, nodes.as_array()?)))
+        .flat_map(|(group, nodes)| nodes.iter().map(move |node| (group, node)))
+        .filter_map(|(group, node)| {
+            let mut state = DeviceState::of_node(node);
+            state.group = Some(group.clone());
+            Some((node["_id"].as_str()?.to_owned(), state))
+        })
         .collect())
 }
 
@@ -216,6 +229,8 @@ pub fn links(public_url: &str, node: &str, with_agent: bool) -> Vec<Link> {
 pub struct Cache {
     /// MeshCentral's domain address as agents use it, ending in `/`, for the links.
     public_url: String,
+    /// The add-on offers remote access.
+    remote_access: bool,
     inner: Mutex<Inner>,
     /// Told when a round has read MeshCentral, so that the persistent session reads the
     /// devices' states again.
@@ -230,6 +245,9 @@ struct Inner {
     up: bool,
     /// Each device's state, by node id.
     states: HashMap<String, DeviceState>,
+    /// With remote access, the views it opens on the devices of each group, by the group's id,
+    /// as the latest round read them; none before the first.
+    views: GroupViews,
 }
 
 /// The assets whose live details the add-on gives, as the latest round read them.
@@ -248,8 +266,18 @@ impl Cache {
     pub fn new(public_url: impl Into<String>) -> Cache {
         Cache {
             public_url: public_url.into(),
+            remote_access: false,
             inner: Mutex::default(),
             round_done: Notify::new(),
+        }
+    }
+
+    /// The cache of an add-on that offers remote access, on the devices with an agent of the
+    /// groups each round reads views on ([`Cache::remote_views`]).
+    pub fn with_remote_access(self) -> Cache {
+        Cache {
+            remote_access: true,
+            ..self
         }
     }
 
@@ -310,6 +338,12 @@ impl Cache {
         }
     }
 
+    /// The views remote access opens on the devices of each group, by the group's id, as a round
+    /// read them from the rights of the add-on's account, in place of those before.
+    pub fn remote_views(&self, views: GroupViews) {
+        self.inner().views = views;
+    }
+
     /// The persistent session is up and has read the states.
     pub fn up(&self) {
         self.inner().up = true;
@@ -361,29 +395,88 @@ impl Cache {
     /// or the first read of the states, or while the persistent session is down.
     pub fn details(&self, reference: &str) -> Result<Option<LiveDetails>, String> {
         let inner = self.inner();
-        let Some(known) = &inner.known else {
-            return Err("the add-on has not read MeshCentral's devices yet".into());
+        Ok(state_of(&inner, reference)?
+            .map(|(node, state)| describe(&self.public_url, node, state)))
+    }
+
+    /// The live details of the asset of `reference` as [`Cache::details`] gives them, with the
+    /// remote access offered on its device: the views the latest round read on its group, for a
+    /// device with an agent, and whether it is online; none without remote access, for a device
+    /// without an agent, or on a group the round read no view on.
+    pub fn offering(&self, reference: &str) -> Result<Option<Offering>, String> {
+        let inner = self.inner();
+        Ok(state_of(&inner, reference)?.map(|(node, state)| Offering {
+            details: describe(&self.public_url, node, state),
+            remote_access: self.remote_access_on(&inner, state),
+        }))
+    }
+
+    /// The device to make a link to `view` of for the asset of `reference`: refused as not offered
+    /// when [`Cache::offering`] does not offer that view on it, or offers nothing, as for a
+    /// reference the add-on does not know, and as offline when the device is offline; an error
+    /// while its state is unavailable.
+    pub fn link_target(
+        &self,
+        reference: &str,
+        view: View,
+    ) -> Result<Result<String, Refusal>, String> {
+        let inner = self.inner();
+        let Some((node, state)) = state_of(&inner, reference)? else {
+            return Ok(Err(Refusal::NotOffered));
         };
-        let node = crate::sync::node_of(reference);
-        if !known.supplied.contains(reference) && !known.left_alone.contains(node) {
-            return Ok(None);
+        Ok(match self.remote_access_on(&inner, state) {
+            Some(offered) if offered.views.contains(&view) => {
+                if offered.online {
+                    Ok(node.to_owned())
+                } else {
+                    Err(Refusal::Offline)
+                }
+            }
+            _ => Err(Refusal::NotOffered),
+        })
+    }
+
+    /// The remote access offered on a device in `state`, as [`Cache::offering`] says.
+    fn remote_access_on(&self, inner: &Inner, state: &DeviceState) -> Option<RemoteAccess> {
+        if !self.remote_access || !state.with_agent {
+            return None;
         }
-        if !inner.up {
-            return Err(
-                "the add-on's connection to MeshCentral is down, so the device's state is not \
-                 known"
-                    .into(),
-            );
-        }
-        let state = inner.states.get(node).ok_or_else(|| {
-            "the add-on has not read the device's state from MeshCentral yet".to_owned()
-        })?;
-        Ok(Some(describe(&self.public_url, node, state)))
+        let views = inner.views.get(state.group.as_ref()?)?;
+        (!views.is_empty()).then(|| RemoteAccess {
+            views: views.clone(),
+            online: state.online,
+        })
     }
 }
 
+/// The device of the asset of `reference` and its state: `None` for a reference the latest round
+/// does not know, an error while they cannot be given, as [`Cache::details`] says.
+fn state_of<'a>(
+    inner: &'a Inner,
+    reference: &'a str,
+) -> Result<Option<(&'a str, &'a DeviceState)>, String> {
+    let Some(known) = &inner.known else {
+        return Err("the add-on has not read MeshCentral's devices yet".into());
+    };
+    let node = crate::sync::node_of(reference);
+    if !known.supplied.contains(reference) && !known.left_alone.contains(node) {
+        return Ok(None);
+    }
+    if !inner.up {
+        return Err(
+            "the add-on's connection to MeshCentral is down, so the device's state is not known"
+                .into(),
+        );
+    }
+    let state = inner.states.get(node).ok_or_else(|| {
+        "the add-on has not read the device's state from MeshCentral yet".to_owned()
+    })?;
+    Ok(Some((node, state)))
+}
+
 /// `GET /assets/{reference}`, answering the core's signed reads from `cache` alone: 404 for a
-/// reference it does not know, 503 while the details are unavailable.
+/// reference it does not know, 503 while the details are unavailable. The router of an add-on
+/// that offers no remote access, as by default ([`crate::remote`] has the other).
 pub fn router(cache: Arc<Cache>, verifier: Verifier) -> axum::Router {
     hd_addon_sdk::server::live_details_router(verifier, move |reference: String| {
         let answer = cache.details(&reference).map_err(Into::into);
@@ -786,6 +879,128 @@ mod tests {
             details(&cache, NODE).1[0],
             field("Offline since", "Offline da", "2026-11-27 18:45:16 UTC")
         );
+    }
+
+    use hd_addon_sdk::remote_access::{Refusal, RemoteAccess, View};
+
+    const EVERY_VIEW: [View; 3] = [View::Desktop, View::Terminal, View::Files];
+
+    /// The cache of [`cache`], of an add-on that offers remote access, after a round that read
+    /// every view on GroupOne and none on GroupTwo.
+    fn offering_cache() -> Cache {
+        let cache = Cache::new(PUBLIC).with_remote_access();
+        cache.round([NODE, "node//offline", "node//local"].map(reference), []);
+        cache.remote_views(HashMap::from([(
+            "mesh//GroupOne".to_owned(),
+            EVERY_VIEW.to_vec(),
+        )]));
+        cache.states(states_of(&nodes()).unwrap());
+        cache.up();
+        cache
+    }
+
+    fn offered(cache: &Cache, node: &str) -> Option<RemoteAccess> {
+        cache
+            .offering(&reference(node))
+            .unwrap()
+            .unwrap()
+            .remote_access
+    }
+
+    #[test]
+    fn remote_access_is_offered_on_the_devices_with_an_agent_of_a_group_it_opens_views_on() {
+        let cache = offering_cache();
+        let states = states_of(&nodes()).unwrap();
+        let online = cache.offering(&reference(NODE)).unwrap().unwrap();
+        assert_eq!(online.details, describe(PUBLIC, NODE, &states[NODE]));
+        assert_eq!(
+            online.remote_access,
+            Some(RemoteAccess {
+                views: EVERY_VIEW.to_vec(),
+                online: true
+            })
+        );
+        // Offline, shown but not open.
+        assert_eq!(
+            offered(&cache, "node//offline"),
+            Some(RemoteAccess {
+                views: EVERY_VIEW.to_vec(),
+                online: false
+            })
+        );
+        // A local device has no agent.
+        assert_eq!(offered(&cache, "node//local"), None);
+        // On a group the round opened no view on, none.
+        let other_group = Cache::new(PUBLIC).with_remote_access();
+        other_group.round([reference(NODE)], []);
+        other_group.remote_views(HashMap::from([(
+            "mesh//GroupTwo".to_owned(),
+            EVERY_VIEW.to_vec(),
+        )]));
+        other_group.states(states_of(&nodes()).unwrap());
+        other_group.up();
+        assert_eq!(offered(&other_group, NODE), None);
+    }
+
+    #[test]
+    fn without_remote_access_the_details_offer_none() {
+        let cache = cache();
+        cache.remote_views(HashMap::from([(
+            "mesh//GroupOne".to_owned(),
+            EVERY_VIEW.to_vec(),
+        )]));
+        assert_eq!(offered(&cache, NODE), None);
+        assert_eq!(cache.offering("node//gone@x"), Ok(None));
+    }
+
+    #[test]
+    fn a_device_s_group_comes_with_its_state_and_its_record() {
+        let cache = offering_cache();
+        // Moved to a group without remote access, as changenode carries it.
+        cache.event(
+            &json!({"action": "changenode", "nodeid": NODE, "node": {"_id": NODE,
+                    "meshid": "mesh//GroupTwo", "mtype": 2, "agent": {"ver": 2.5, "id": 6}}}),
+            LATER,
+        );
+        assert_eq!(offered(&cache, NODE), None);
+    }
+
+    #[test]
+    fn a_link_is_made_for_a_view_offered_on_a_device_online() {
+        let cache = offering_cache();
+        assert_eq!(
+            cache.link_target(&reference(NODE), View::Files),
+            Ok(Ok(NODE.to_owned()))
+        );
+        assert_eq!(
+            cache.link_target(&reference("node//offline"), View::Desktop),
+            Ok(Err(Refusal::Offline))
+        );
+        for (unknown, view) in [
+            (reference("node//local"), View::Desktop),
+            ("node//gone@x".to_owned(), View::Desktop),
+            (
+                crate::sync::reference(NODE, OTHER.parse().unwrap()),
+                View::Desktop,
+            ),
+        ] {
+            assert_eq!(
+                cache.link_target(&unknown, view),
+                Ok(Err(Refusal::NotOffered)),
+                "{unknown}"
+            );
+        }
+        let no_terminal = offering_cache();
+        no_terminal.remote_views(HashMap::from([(
+            "mesh//GroupOne".to_owned(),
+            vec![View::Desktop],
+        )]));
+        assert_eq!(
+            no_terminal.link_target(&reference(NODE), View::Terminal),
+            Ok(Err(Refusal::NotOffered))
+        );
+        cache.down();
+        assert!(cache.link_target(&reference(NODE), View::Desktop).is_err());
     }
 
     #[test]

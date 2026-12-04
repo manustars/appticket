@@ -654,8 +654,8 @@ impl TestMeshCentral {
         }
     }
 
-    /// The add-on's account as MeshCentral's commands name it, `user//<account>`.
-    fn user_id(&self) -> String {
+    /// The add-on's account as MeshCentral's commands and records name it, `user//<account>`.
+    pub fn user_id(&self) -> String {
         format!("user//{}", self.account)
     }
 
@@ -824,6 +824,19 @@ impl TestMeshCentral {
         )
         .await;
         self.groups.retain(|g| g != group);
+    }
+
+    /// The device shares of the device `node`, as its administrator lists them, links included.
+    pub async fn device_shares(&mut self, node: &str) -> Vec<Value> {
+        let listed = command(
+            &mut self.admin,
+            json!({"action": "deviceShares", "nodeid": node}),
+        )
+        .await;
+        listed["deviceShares"]
+            .as_array()
+            .unwrap_or_else(|| panic!("the shares of {node}: {listed}"))
+            .clone()
     }
 
     /// Removes the test's groups, their devices with them, and its account.
