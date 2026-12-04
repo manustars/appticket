@@ -570,45 +570,24 @@ async fn ask(
     view: View,
     agent_name: &str,
 ) -> anyhow::Result<Answered> {
-    use anyhow::{Context, bail};
-    let mut url = url::Url::parse(&one.url).context("the add-on's URL")?;
-    url.path_segments_mut()
-        .map_err(|()| anyhow::anyhow!("the add-on's URL cannot have a path"))?
-        .pop_if_empty()
-        .push("assets")
-        .push(&one.reference)
-        .push("remote-access");
+    use crate::live_details::{answer, send};
     let body = serde_json::to_vec(&RemoteAccessLinkRequest {
         view,
         agent_name: agent_name.to_owned(),
     })?;
-    let timestamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)?
-        .as_secs();
-    let signature = crate::addons::signature(
-        &one.event_secret,
-        timestamp,
-        &signed_request(&one.reference, &body),
-    );
+    let signed = signed_request(&one.reference, &body);
     let exchange = async {
-        let mut response = client
-            .post(url)
-            .header(reqwest::header::CONTENT_TYPE, "application/json")
-            .header(reqwest::header::ACCEPT, "application/json")
-            .header(crate::addons::HEADER_TIMESTAMP, timestamp.to_string())
-            .header(crate::addons::HEADER_SIGNATURE, signature)
-            .body(body)
-            .send()
-            .await?;
+        let response = send(
+            client,
+            one,
+            reqwest::Method::POST,
+            Some("remote-access"),
+            &signed,
+            Some(body),
+        )
+        .await?;
         let status = response.status();
-        let mut answer = Vec::new();
-        while let Some(chunk) = response.chunk().await? {
-            if answer.len() + chunk.len() > MAX_ANSWER_BYTES {
-                bail!("the answer is larger than {MAX_ANSWER_BYTES} bytes");
-            }
-            answer.extend_from_slice(&chunk);
-        }
-        Ok((status, answer))
+        anyhow::Ok((status, answer(response, MAX_ANSWER_BYTES).await?))
     };
     let (status, answer) = tokio::time::timeout(LINK_TIMEOUT, exchange)
         .await
@@ -616,7 +595,7 @@ async fn ask(
     match status {
         reqwest::StatusCode::OK => parse_link(&answer).map_err(anyhow::Error::msg),
         reqwest::StatusCode::CONFLICT => parse_refusal(&answer).map_err(anyhow::Error::msg),
-        other => bail!("the add-on answered {other}"),
+        other => anyhow::bail!("the add-on answered {other}"),
     }
 }
 
@@ -670,16 +649,16 @@ fn parse_link(body: &[u8]) -> std::result::Result<Answered, String> {
     })?;
     // The agents' browser goes there from a window of the help desk: nothing but a web page, as
     // it was checked.
-    let url = match url::Url::parse(answer.url.trim()) {
-        Ok(parsed) if matches!(parsed.scheme(), "http" | "https") => parsed,
-        _ => return Err("the link is not an http or https URL".into()),
+    use crate::live_details::{MAX_URL, NotWebUrl, web_url};
+    let url = match web_url(&answer.url) {
+        Ok(url) => url,
+        Err(NotWebUrl::TooLong) => {
+            return Err(format!("the link is longer than {MAX_URL} characters"));
+        }
+        Err(NotWebUrl::NotUrl | NotWebUrl::NotHttp) => {
+            return Err("the link is not an http or https URL".into());
+        }
     };
-    if url.as_str().chars().count() > crate::live_details::MAX_URL {
-        return Err(format!(
-            "the link is longer than {} characters",
-            crate::live_details::MAX_URL
-        ));
-    }
     let id = answer.id.trim();
     if id.is_empty() || id.chars().count() > MAX_SESSION_ID || id.chars().any(char::is_control) {
         return Err(format!(
