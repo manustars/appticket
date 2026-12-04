@@ -1,8 +1,8 @@
 # MeshCentral: what the add-on can rely on
 
 Research for issue #9 (the MeshCentral add-on). Primary sources only: MeshCentral's source at
-commit [`f606944`][head] (27 November 2026, four commits after tag `1.3.2`; every source link below
-points at that commit, so the line numbers hold), its documentation at docs.meshcentral.com, and
+commit [`f606944`][head] (27 November 2026, four commits after tag `1.3.2`; every source link in sections 1 to 8
+points at that commit, so the line numbers hold, while section 9 points at tag `1.3.2`), its documentation at docs.meshcentral.com, and
 the container image's own README and build files. Claims that rest on reading code nobody ran
 here are marked **(source only)**, and claims not settled at all are marked **unconfirmed**.
 
@@ -431,8 +431,9 @@ key of its `links` (group ids, device ids, user groups), plus `*` for full admin
     device.
   - Without one, the login page posts the page's query back, and after login the server redirects
     to `domain.url + query` ([webserver.js#L1745-L1751][ws-loginredirect],
-    [#L10951-L10959][ws-query]). This holds for the built-in password login **(source only; OIDC
-    and SAML redirects unconfirmed)**.
+    [#L10951-L10959][ws-query]). This holds for the built-in password login **(source only)**. After an
+    OIDC login the query is lost, and SAML keeps it only for a link straight to `auth-saml?…`: see
+    [9.7](#97-after-an-oidc-login).
   - If the agent's MeshCentral account cannot see the device, `gotonode` does nothing and the page
     stays on the device list ("node not loaded": [default.handlebars#L4267][ui-gotonode]).
   - Whether the desktop opens is up to that account's rights.
@@ -1049,6 +1050,371 @@ jq -nc --arg a "$WEB02" --arg b "$WEB03" --arg c "$NAS" '{action: "nodes"},
 #   {"getsysinfo":"Invalid device id"} {"lastconnect":"No data"}: the local device has neither
 ```
 
+## 9. Single sign-on into one device
+
+How the help desk could give an agent short-lived access to one device's Desktop, Terminal or
+Files, one click at a time, instead of relying on the agent's own MeshCentral session (section 5).
+This section reads tag `1.3.2` (commit [`01f2d97`][sso-tag], the code of the image the spike ran),
+and its links point at that commit, so their line numbers can differ from the `f606944` links
+above. Nothing here was run: every claim is **(source only)**, and claims about browsers or
+identity providers rather than MeshCentral are marked **unconfirmed**.
+
+### 9.1 In brief
+
+- **The `login=` cookie.** `https://<server>/?login=<cookie>&gotonode=<id>&viewmode=11` opens a
+  normal, full web session as the account the cookie names, without the login page and without a
+  second factor. Whoever holds the server's `LoginCookieEncryptionKey` can mint such a cookie for
+  any account, administrators included. The minter sets its lifetime (`expire`, in minutes, where
+  `0` means it never expires) and can make it single use (`once`). Without those fields it is valid
+  for 60 minutes, any number of times. The session it opens has no lifetime of its own.
+- **Device share links.** `createDeviceShareLink` makes a bearer link (`/sharing?c=…`) to one
+  device. The link is limited to the chosen views (Terminal, Desktop, Files), can be view-only,
+  and has a start and an end. It is anonymous (the guest name is only a label). Its creator needs
+  Remote Control and Sharing on the device, and the session runs as the creator and is logged
+  under the creator's name.
+- **Login tokens** (`~t:`) can be made only by the session of the account they belong to, so the
+  add-on cannot make one for an agent.
+- **After an OIDC login, `gotonode` and `viewmode` are lost** (confirmed in the source). SAML keeps
+  them only for a link that goes straight to `auth-saml?…`.
+- **An OIDC account** is `user/<domain id>/~oidc:<sub>` (in the default domain
+  `user//~oidc:<sub>`), unless the configuration names another claim.
+- **Nothing limits a normal session** to one device or one view. Only a share link, or the rights
+  of the account itself, do.
+
+### 9.2 The `login=` URL argument
+
+All **(source only)**.
+
+**How the cookie is made.**
+
+- The server keeps one key, `LoginCookieEncryptionKey`: 80 random bytes, made at the first start
+  and stored in the database, or taken from `settings.loginCookieEncryptionKey` (160 hex
+  characters) in `config.json`. It is read once, when the server starts
+  ([meshcentral.js#L2212-L2228][sso-mc-key], [#L4055-L4058][sso-mc-genkey]).
+- `encodeCookie(object, key)` adds `time` (in seconds) and encrypts the JSON with AES-256-GCM,
+  using the first 32 bytes of the key and a random 12-byte IV. The result is base64 with `@` for
+  `+` and `$` for `/` ([meshcentral.js#L4061-L4071][sso-mc-encode]). The same key also encrypts the
+  page's own `?auth=` cookies for control.ashx and the relays
+  ([webserver.js#L3392-L3393][sso-ws-authcookie]).
+- A login cookie is `{u: "user/<domain>/<name>", a: 3}`.
+  - `--logintoken <userid>` prints one, and `--logintokenkey` prints the key
+    ([meshcentral.js#L1110-L1111][sso-mc-cli], [#L3958-L3996][sso-mc-getlt]).
+  - With `--logintokengen` added, both commands make a new key and store it, which is how the key
+    is rotated. Since a running server keeps the key it read at start, the rotation takes effect
+    only after a restart.
+  - The control.ashx command `{"action":"logincookie"}` returns such a cookie, but only for the
+    session's **own** account, and only when `settings.allowLoginToken` is `true`
+    ([meshuser.js#L7189-L7194][sso-mu-logincookie]).
+
+**How the server checks it.** `handleRootRequestEx` handles it
+([webserver.js#L3241-L3254][sso-ws-login]):
+
+- **Lifetime.** It decodes `login` with a 60-minute timeout. When the cookie carries its own
+  `expire` (in minutes), `decodeCookie` uses that instead, and `expire: 0` skips the time check
+  altogether. A cookie dated more than 30 seconds in the future is refused
+  ([meshcentral.js#L4119-L4129][sso-mc-decode]).
+- **Who.** It accepts the cookie when `a == 3` and the account belongs to the page's domain, and
+  sets `req.session.userid` to that account, which replaces any session the browser already had.
+- **Replay.** The cookie can be used again unless it carries a `once` string
+  ([meshcentral.js#L4082-L4105][sso-mc-once]).
+  - With `once`, `decodeCookie` keeps that string in RAM until the cookie's lifetime plus 3
+    minutes, and refuses the cookie a second time.
+  - The table is neither stored nor shared with peer servers (the code marks both `TODO`). After a
+    restart, or on another server of a multi-server setup, the cookie works again within its
+    lifetime.
+  - Cookies from `--logintoken` and from `logincookie` carry neither `expire` nor `once`: they are
+    valid for 60 minutes and can be used any number of times.
+- **IP binding.** The cookie is not bound to an address: its IP check is commented out (line
+  3243). The *session* it opens is bound to the address that asked (`req.session.ip`). Every
+  request checks that address against `cookieIpCheck`, by default `lax` (the same /24, or both
+  addresses private) ([webserver.js#L7497][sso-ws-sessionip], [#L11304-L11309][sso-ws-cookieip]).
+- **No second factor, no login event.** This path checks no second factor. It does not write the
+  auth log or raise the `login` event that a password login raises
+  ([webserver.js#L1688-L1702][sso-ws-loginevent]).
+  - A locked account (site right `0x20`) is still refused when the page renders
+    ([#L3357-L3369][sso-ws-locked]).
+  - The account must already exist: the cookie creates none.
+  - The audit trail is what the session then does, for example the `relaylog` event "Started
+    desktop session", which carries the account's id ([meshrelay.js#L590-L604][sso-mr-relaylog]).
+- **`allowLoginToken`: the guide and the source differ.**
+  - The schema describes `allowLoginToken` as allowing login tokens in the URL in place of a user
+    login ([meshcentral-config-schema.json#L448-L452][sso-schema-alt]). The MeshCentral guide
+    ("Embedding MeshCentral", "Login Token") says to set it together with `allowFraming` to use
+    login tokens in a frame, and gives a token one hour ([docs: Embedding MeshCentral][sso-doc-embed]).
+  - In the 1.3.2 source, `allowLoginToken` gates only the `logincookie` command, which is the
+    only place the code reads it. The `login=` branch requires only that the key exists, and it always
+    exists once the server has started.
+  - A run should settle this.
+- **Other conditions.** A domain with `loginKey` also needs `&key=`
+  ([webserver.js#L3142][sso-ws-root]). On a domain with `unknownUserRootRedirect`, a browser without
+  a session is redirected before the cookie is read ([#L3158-L3162][sso-ws-unknownredirect]).
+
+**What it opens.**
+
+- **A full session** of that account: the whole UI, with every device and right the account has.
+  `gotonode` and `viewmode` in the same URL work as in section 5, since the page reads them from
+  its own URL ([default.handlebars#L4259-L4310][sso-ui-start]).
+- **The session cookie** `xid` is the same as after a password login
+  ([webserver.js#L7280-L7294][sso-ws-session]):
+  - signed with `sessionKey`, `httpOnly`, with `SameSite` from `sessionSameSite` (default `lax`);
+  - without `maxAge` unless `sessionTime` is set, so it lasts as long as the browser session;
+  - refreshed by the open page at 80 % of `sessionTime` (default 60 minutes)
+    ([default.handlebars#L1961][sso-ui-refresh], [#L1989-L1998][sso-ui-refresh2]).
+- **Idle limit.** Only `userSessionIdleTimeout` sets one, and the page enforces it, not the server
+  ([meshuser.js#L634-L640][sso-mu-idle], [default.handlebars#L2569-L2572][sso-ui-idle]).
+- **No expiry.** A web-form login with a login token carries the token's expiry (section 1); a
+  session from `login=` has no expiry of its own. The cookie is short-lived, but the session it
+  opens is not.
+- **The cookie stays in the address bar.**
+  - From the arguments it keeps, the page drops `user`, `pass`, `gotonode`, `viewmode` and a few
+    others, but not `login` ([default.handlebars#L1748-L1762][sso-ui-urlargs]; the modern UI
+    the same, [default3.handlebars#L2476-L2487][sso-ui3-urlargs]).
+  - When the view changes, it rewrites the URL with every argument it kept
+    ([#L8493-L8498][sso-ui-replace], [default3.handlebars#L9634-L9639][sso-ui3-replace]), unless the domain sets `urlSwitching: false`
+    ([webserver.js#L3599][sso-ws-urlswitch]).
+  - Until the cookie expires (or has been used, with `once`), the history or a copied URL logs in
+    again.
+
+**What the key allows.** Whoever holds `LoginCookieEncryptionKey` is every account of every
+domain, full administrators included.
+
+- A `{u, a: 3}` cookie works in `login=` and in control.ashx's `?auth=`, and so does a
+  `{userid, domainid}` cookie in `?auth=` ([webserver.js#L9529-L9555][sso-ws-wsauth-cookie]).
+- `meshctrl --loginkey`/`--loginkeyfile` builds the second form for `--loginuser` (by default
+  `admin`) and `--logindomain` ([meshctrl.js#L1398-L1425][sso-mctl-key],
+  [#L2997-L3005][sso-mctl-encode]). A `--loginkey` value that is not 160 hex characters is passed
+  on as a ready-made cookie.
+- The same key encrypts the relay cookies and the guest cookies of share links (9.5), so its
+  holder can forge those as well.
+
+### 9.3 Login tokens
+
+All **(source only)**. Section 1 has the details. What matters for single sign-on:
+
+- **Only the owner can make one.** `createLoginToken` stores the token for the account of the
+  session that asks ([meshuser.js#L5439-L5484][sso-mu-createtoken]). The add-on, logged in as
+  itself, can make tokens only for itself.
+- **Lifetime.** Set by `expire` (in minutes) at creation and stored as an absolute time; `0` means
+  no expiry.
+- **A browser session, two ways.** Both skip 2FA, and both have all of the account's rights.
+  - The login form, with `~t:…` as the user name, records `session.loginToken` and
+    `session.expire` ([webserver.js#L1728-L1732][sso-ws-formtoken]). The root page then clears the
+    session once it has expired ([#L3148-L3149][sso-ws-expire]) or its token has been revoked
+    ([#L3197-L3203][sso-ws-tokencheck]).
+  - `?user=~t:…&pass=…` in the root URL logs in through the same `obj.authenticate`
+    ([#L3176-L3196][sso-ws-urlpass]), but records neither, so that session outlives the token. It
+    also puts the secret into logs and browser history.
+
+### 9.4 Popups, frames and page arguments
+
+All **(source only)**, except where marked.
+
+- **Framing.** By default, every response carries `X-Frame-Options: sameorigin`
+  ([webserver.js#L7440-L7487][sso-ws-headers]).
+  - `settings.allowFraming: true` (or a string) drops that header.
+  - `allowedFramingOrigins`, in `settings` or per domain, adds a CSP
+    `frame-ancestors 'self' <origins>` instead (schema [#L461-L476][sso-schema-frame],
+    [#L3158-L3168][sso-schema-frame-domain]).
+  - Either setting turns on feature bit 32 ([webserver.js#L3643][sso-ws-feat32]). Without that
+    bit, the page breaks out of a foreign top frame ([default.handlebars#L1740-L1746][sso-ui-framebust],
+    [default3.handlebars#L2466-L2470][sso-ui3-framebust]).
+- **The session cookie in a frame.** The `xid` cookie is `SameSite=Lax` by default
+  (`sessionSameSite`). Browsers do not send a Lax cookie to a cross-site frame, so a page framed by
+  another site would probably also need `sessionSameSite: "none"` **(unconfirmed: browser
+  behaviour, not MeshCentral's)**. A popup or a new tab is a top-level page and needs none of
+  these settings.
+- **`allowedOrigin`** checks the `Origin` of WebSocket upgrades
+  ([webserver.js#L6849-L6857][sso-ws-origin]). The page's own sockets carry MeshCentral's own
+  origin, so it plays no part for a popup or a frame.
+- **`hide=`** is a bitmask: 1 header, 2 tab, 4 footer, 8 title, 16 left bar, 32 back buttons. The
+  domain's own `hide` is ORed in ([default.handlebars#L1789-L1796][sso-ui-hide],
+  schema [#L1599-L1603][sso-schema-hide]). It changes only what is shown.
+- **`node=<id>`** opens the "single device" mode
+  ([webserver.js#L3381-L3383][sso-ws-node]): the page asks only for that device
+  ([default.handlebars#L2361][sso-ui-nodes]) and hides the back buttons
+  ([#L2184][sso-ui-back]); the modern UI asks the same way
+  ([default3.handlebars#L3238][sso-ui3-nodes]). This too changes only what is shown: the session is
+  still the account's full session.
+- **`showPasswordLogin: false`** hides the user name and password fields of the login page
+  (`passlogin`, [webserver.js#L3782][sso-ws-passlogin]). Nothing else in `webserver.js` reads it.
+- **`loginKey`** is covered in section 1; it would put the key into every link.
+
+### 9.5 Device share links
+
+All **(source only)**.
+
+**Creating one.**
+
+- The command is `{"action":"createDeviceShareLink","nodeid":…,"guestname":…,"p":…,"consent":…}`
+  with either `"expire": <minutes>` or `"start"`/`"end"` in UTC seconds, and optionally
+  `"viewOnly": true` and `"recurring": 1|2` (daily, weekly)
+  ([meshuser.js#L4687-L4845][sso-mu-share]).
+- `p` is a sum: 1 Terminal, 2 Desktop, 4 Files (8 and 16 are HTTP and HTTPS web relays)
+  ([#L4700][sso-mu-share-p]). `expire: 0` makes a share without an end.
+- In meshctrl it is `DeviceSharing --id <node> --add <guest> --type desktop,terminal,files
+  [--viewonly] [--consent notify|prompt|none] [--start …] [--end …|--duration <minutes>]`
+  ([meshctrl.js#L1921-L2012][sso-mctl-share]).
+- The answer carries `url` (`https://<server>:<port>/[<domain>/]sharing?c=<cookie>`) and
+  `publicid`.
+- The domain setting `guestDeviceSharing: false` turns the feature off, and
+  `guestDeviceSharing.maxSessionTime` caps the length of a share
+  ([#L4717-L4722][sso-mu-share-max], schema [#L1623-L1635][sso-schema-share]).
+
+**Rights.** The creating account needs, on the device:
+
+- Remote Control (`0x8`) and Sharing (`0x80000`), without the limited-input restriction;
+- none of the "no terminal", "no desktop" or "no files" restrictions for the views it shares
+  ([#L4732-L4758][sso-mu-share-rights]).
+
+View-only remote control forces the share to be view-only ([#L4759-L4760][sso-mu-share-vo]). These
+rights are far more than the Device-Details-only account of section 2.
+
+**The link and what it allows.**
+
+- **Format.** The link is only a pointer, `{a: 6, pid, e}`, encrypted with a second key,
+  `InvitationLinkEncryptionKey` ([#L4783-L4787][sso-mu-share-cookie],
+  [meshcentral.js#L2230-L2237][sso-mc-invkey]). The share itself is a database record
+  `deviceshare-<publicid>` holding the device, the views, the consent, view-only, the times and
+  the creator's user id ([meshuser.js#L4802-L4807][sso-mu-share-entry]).
+- **Opening it.** The server checks the end, the start and that the record still exists, then
+  serves the standalone guest viewer for that one device
+  ([webserver.js#L4568-L4697][sso-ws-sharing]).
+- **Anonymous and reusable.** Anyone with the link can use it, any number of times, until the end.
+  `guestname` is a free-text label, and the link is bound to no account. The guest viewer's own
+  cookie is bound to the address range that opened it (`ip`, [#L4681][sso-ws-share-ip]), but the
+  link is not.
+- **What the relay enforces.** It accepts only the shared device (`nid`) and the shared protocols
+  (`usages`), passes view-only on to the agent, and checks the creator's rights again on every
+  connection ([meshrelay.js#L1026-L1058][sso-mr-guest]).
+- **The end of a share.** The relay closes a running session at the share's end, and also when
+  the share is removed ([meshrelay.js#L161-L181][sso-mr-start], [#L763-L776][sso-mr-expire]).
+  The link's lifetime is therefore also the longest a session can last.
+- **Desktop multiplexing.** The two points above read `meshrelay.js`. When `desktopMultiplex` is
+  set, desktop sessions go through `meshdesktopmultiplex.js` instead
+  ([webserver.js#L7691-L7697][sso-ws-multiplex]). That file has its own expiry timer and closes
+  on `removedDeviceShare` ([meshdesktopmultiplex.js#L1052][sso-mdm-remove],
+  [#L1384-L1398][sso-mdm-expire]), but it was not compared line by line.
+- **Consent.** The `consent` flags (notify, prompt, privacy bar) can make the user at the device
+  accept the session first ([meshctrl.js#L1944-L1966][sso-mctl-consent]).
+- **Audit.**
+  - The share raises `addedDeviceShare` and `removedDeviceShare` events under the creator's name
+    ([meshuser.js#L4808-L4824][sso-mu-share-event]).
+  - Sessions are logged as `relaylog` events with the creator's user id plus `guestname`
+    ([meshrelay.js#L590-L604][sso-mr-relaylog]).
+  - MeshCentral knows who used a link only from its guest name.
+- **Listing and removing.** `deviceShares` lists the shares, and `removeDeviceShare` (`nodeid`,
+  `publicid`) removes one; both need the same rights ([meshuser.js#L4551-L4685][sso-mu-share-rm]).
+
+### 9.6 Limiting a session to one device or one view
+
+All **(source only)**.
+
+- **A share link** is the only thing that limits a session to one device and the chosen views
+  (9.5).
+- **An account's reach** comes from its links:
+  - rights per device group, with the restriction bits (no desktop, no terminal, no files, view
+    only: section 2);
+  - or a link to a single device (`adddeviceuser`, [meshuser.js#L6130][sso-mu-adddeviceuser]).
+
+  A session opened with `login=` has all of its account's reach.
+- **`node=`, `hide=`, `gotonode` and `viewmode`** only choose what the page shows.
+
+### 9.7 After an OIDC login
+
+All **(source only)**, except where marked.
+
+- **The login page's buttons** are static links, `auth-oidc` and `auth-saml`, without the page's
+  query ([login2.handlebars#L110-L115][sso-login2], [login.handlebars#L87-L92][sso-login1]).
+- **`auth-oidc`** passes the request to passport, and MeshCentral's route does nothing with its
+  query ([webserver.js#L7864-L7907][sso-ws-oidc]). What the openid-client library does with a
+  query on that route is not in MeshCentral's source **(unconfirmed)**. The callback then runs
+  `handleStrategyLogin`.
+- **The redirect.** `handleStrategyLogin` answers with a meta refresh to `domain.url`, plus the
+  query of the request it is handling ([#L3125-L3135][sso-ws-strategy-redirect]).
+  - For OIDC, that is the callback's own query (`code`, `state` and whatever the identity
+    provider adds), not the original one.
+  - So `gotonode` and `viewmode` are lost, and the page opens on the device list. This confirms
+    what section 5 left unconfirmed.
+- **SAML.**
+  - `auth-saml` turns its own query into a `RelayState` URL of the server's root
+    ([#L7909-L7926][sso-ws-saml]).
+  - `handleStrategyLogin` follows a `RelayState` with the same origin and path
+    ([#L3128-L3134][sso-ws-strategy-redirect]).
+  - Since the button is static, this helps only a link that goes straight to
+    `<domain url>auth-saml?gotonode=…&viewmode=…`, or a domain whose `unknownUserRootRedirect`
+    points at `auth-saml`, since that redirect appends the query ([#L3158-L3162][sso-ws-unknownredirect]).
+- **What the OIDC round trip keeps.**
+  - MeshCentral gives the openid-client strategy `sessionKey: 'oidc-<domain id>'`
+    ([#L8813][sso-ws-oidc-sessionkey]), and the callback checks that this key is present
+    ([#L7893][sso-ws-oidc]). What the library stores under it is not in MeshCentral's source
+    **(unconfirmed)**.
+  - MeshCentral itself stores no return target.
+  - The root page reads `req.session.viewmode` and `req.session.currentNode` after a login
+    ([#L3370-L3384][sso-ws-viewmode]). But only the password form sets `viewmode` (from its POST
+    body, [#L1734][sso-ws-formviewmode]), the code that set `currentNode` is commented out, and
+    `handleStrategyLogin` sets neither.
+- **Within MeshCentral**, OIDC has no way to carry the target without a code change. The agent can
+  open the link again after signing in, when the session exists, or the link can carry a `login=`
+  cookie.
+
+### 9.8 How an OIDC account is named
+
+All **(source only)**, except where marked.
+
+- **The `sid`.** `oidcCallback` sets `sid` to `~oidc:` plus the profile's `sub`; without `sub` it
+  uses `oid`, then `email`, then `upn` ([webserver.js#L8944-L8963][sso-ws-oidc-sid]).
+  - `custom.claims.uuid` names another claim, which then takes precedence (schema
+    [#L4163][sso-schema-claims]).
+  - The profile is what the library passes. Without one, MeshCentral decodes the ID token's payload
+    instead ([#L8923-L8942][sso-ws-oidc-idtoken]).
+- **The user id.** `handleStrategyLogin` builds it as `'user/' + domain.id + '/' + sid`, without
+  lowercasing ([#L2981][sso-ws-oidc-userid]): `user//~oidc:<sub>` in the default domain.
+- **New accounts.** One is created only when `newAccounts` is `true` for the domain or for the
+  strategy ([#L2983-L2997][sso-ws-oidc-new]); otherwise the login fails with "Unable to create
+  account". Name and e-mail are updated at each login ([#L3072-L3075][sso-ws-oidc-update]).
+- **Matching a help desk agent.** An agent linked to the identity provider's `sub` S maps to
+  `user/<domain id>/~oidc:S`, provided that:
+  - MeshCentral uses the same identity provider and no `custom.claims.uuid`;
+  - the provider gives both clients the same `sub`. Providers that issue pairwise subject
+    identifiers give each client a different one **(unconfirmed: depends on the identity
+    provider)**.
+
+### 9.9 Options for the add-on
+
+These are the designs the source allows. Choosing among them is the project's decision.
+
+| | A. Agent's own session (today) | B. `login=` cookie per click | C. Share link per click | D. Login tokens |
+|---|---|---|---|---|
+| Who makes the access | the agent signs in to MeshCentral | the holder of `LoginCookieEncryptionKey` mints `{u: "user/<domain>/~oidc:<sub>", a: 3, expire: 1, once: <random>}` | the add-on's account, with `createDeviceShareLink` | only the agent's own session |
+| What it opens | the agent's full session | the agent's full session, with `gotonode`/`viewmode` | one device, the chosen views, optionally view-only | the agent's full session |
+| Lifetime | the browser session (`sessionTime`) | the cookie: minutes, as chosen; the session: like A | the share's end, which also ends a running session | the token's expiry (web form only) |
+| Replay | none | refused only with `once`, in one server's RAM | reusable until the end, or until removed | reusable until expiry |
+| Bound to a person | yes | yes, the MeshCentral account named | no: a bearer link with a guest name | yes |
+| MeshCentral's audit | login event, relay events of the agent | relay events of the agent; no login event | share events and relay events under the add-on's account, with the guest name | login event with the token name |
+| A stolen secret gives | one agent's session | the key: **every account, administrators included**, for good, until the key is rotated and the server restarted; a cookie: one agent's session within its window | the link: that device and those views until the end | the token: that agent's account |
+| Rights it needs | the agent's | an account per agent, with an existing `~oidc:` user | Remote Control + Sharing for the add-on's account on every group (section 2 asks for Device Details only) | the agent's |
+
+- **A** keeps today's design. It loses the target after an OIDC login (9.7) unless the agent
+  clicks again; with SAML, links to `auth-saml?…` keep it.
+- **B** gives per-click single sign-on with a short, single-use cookie. But it puts a secret
+  equal to every MeshCentral account into whatever mints the cookies, which reverses section 1's
+  advice that the add-on should never hold the key (advice written for the add-on's own login).
+  - Weak points: there is no login event, the replay check is per server and lost on restart,
+    and the cookie stays in the address bar until it is used up.
+  - A separate, minimal minting service would narrow the exposure without removing it.
+  - It also depends on the `allowLoginToken` question in 9.2.
+- **C** is the only design that limits the session to one device and one view, and holds no
+  all-powerful secret.
+  - The add-on's account needs Remote Control and Sharing everywhere, so a stolen add-on token
+    could open any device.
+  - Links are anonymous bearer links, and MeshCentral attributes every session to the add-on's
+    account (the agent shows only as the guest name), so the help desk must keep its own record
+    of who clicked.
+  - The consent flags may prompt the user at the device.
+  - Removing the share after use ends the session.
+- **D** does not fit per-click access: tokens are per account and made only by their owner, so
+  each agent would have to hand the help desk a long-lived secret for their own account.
+
 ## Open points
 
 - **Token sessions are not limited.** Over control.ashx a token session has its account's full
@@ -1087,7 +1453,8 @@ jq -nc --arg a "$WEB02" --arg b "$WEB03" --arg c "$NAS" '{action: "nodes"},
 - **`ARGS` in the container entrypoint** passes one flag only (`--flag` or `--flag=value`), and
   anything with a space stops the server with `Invalid argument` **(run)**. Settings go in
   `config.json`, and one-shot admin commands override the entrypoint.
-- **Link after an external login** (OIDC/SAML) keeping `gotonode` is unconfirmed.
+- **Link after an external login** (OIDC/SAML) keeping `gotonode`: answered in
+  [9.7](#97-after-an-oidc-login) (OIDC loses it; SAML keeps it only through `auth-saml?…`).
 - **Liveness ping:** `{"action":"ping"}` gets `{"action":"pong"}` **(run)**.
 - **The recipe on ubuntu-latest.** It ran under Podman on a developer machine, not yet with
   Docker or Compose on a GitHub-hosted runner; #138 does that.
@@ -1210,3 +1577,92 @@ jq -nc --arg a "$WEB02" --arg b "$WEB03" --arg c "$NAS" '{action: "nodes"},
 [db-filtered]: https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/db.js#L3135-L3149
 [agentbuilds-settings]: https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/agentbuilds.js#L395
 [agentbuilds-enabled]: https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/agentbuilds.js#L514
+[sso-tag]: https://github.com/Ylianst/MeshCentral/tree/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4
+[sso-doc-embed]: https://docs.meshcentral.com/meshcentral/
+[sso-mc-key]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshcentral.js#L2212-L2228
+[sso-mc-genkey]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshcentral.js#L4055-L4058
+[sso-mc-encode]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshcentral.js#L4061-L4071
+[sso-mc-cli]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshcentral.js#L1110-L1111
+[sso-mc-getlt]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshcentral.js#L3958-L3996
+[sso-mc-decode]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshcentral.js#L4119-L4129
+[sso-mc-once]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshcentral.js#L4082-L4105
+[sso-mc-invkey]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshcentral.js#L2230-L2237
+[sso-mu-logincookie]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshuser.js#L7189-L7194
+[sso-mu-idle]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshuser.js#L634-L640
+[sso-mu-createtoken]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshuser.js#L5439-L5484
+[sso-mu-share]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshuser.js#L4687-L4845
+[sso-mu-share-p]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshuser.js#L4700
+[sso-mu-share-max]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshuser.js#L4717-L4722
+[sso-mu-share-rights]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshuser.js#L4732-L4758
+[sso-mu-share-vo]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshuser.js#L4759-L4760
+[sso-mu-share-cookie]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshuser.js#L4783-L4787
+[sso-mu-share-entry]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshuser.js#L4802-L4807
+[sso-mu-share-event]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshuser.js#L4808-L4824
+[sso-mu-share-rm]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshuser.js#L4551-L4685
+[sso-mu-adddeviceuser]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshuser.js#L6130
+[sso-ws-authcookie]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/webserver.js#L3392-L3393
+[sso-ws-login]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/webserver.js#L3241-L3254
+[sso-ws-sessionip]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/webserver.js#L7497
+[sso-ws-cookieip]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/webserver.js#L11304-L11309
+[sso-ws-loginevent]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/webserver.js#L1688-L1702
+[sso-ws-locked]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/webserver.js#L3357-L3369
+[sso-ws-root]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/webserver.js#L3142
+[sso-ws-unknownredirect]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/webserver.js#L3158-L3162
+[sso-ws-session]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/webserver.js#L7280-L7294
+[sso-ws-urlswitch]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/webserver.js#L3599
+[sso-ws-wsauth-cookie]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/webserver.js#L9529-L9555
+[sso-ws-formtoken]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/webserver.js#L1728-L1732
+[sso-ws-expire]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/webserver.js#L3148-L3149
+[sso-ws-tokencheck]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/webserver.js#L3197-L3203
+[sso-ws-urlpass]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/webserver.js#L3176-L3196
+[sso-ws-headers]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/webserver.js#L7440-L7487
+[sso-ws-feat32]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/webserver.js#L3643
+[sso-ws-origin]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/webserver.js#L6849-L6857
+[sso-ws-node]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/webserver.js#L3381-L3383
+[sso-ws-passlogin]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/webserver.js#L3782
+[sso-ws-sharing]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/webserver.js#L4568-L4697
+[sso-ws-share-ip]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/webserver.js#L4681
+[sso-ws-oidc]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/webserver.js#L7864-L7907
+[sso-ws-strategy-redirect]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/webserver.js#L3125-L3135
+[sso-ws-saml]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/webserver.js#L7909-L7926
+[sso-ws-oidc-sessionkey]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/webserver.js#L8813
+[sso-ws-viewmode]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/webserver.js#L3370-L3384
+[sso-ws-formviewmode]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/webserver.js#L1734
+[sso-ws-oidc-sid]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/webserver.js#L8944-L8963
+[sso-ws-oidc-idtoken]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/webserver.js#L8923-L8942
+[sso-ws-oidc-userid]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/webserver.js#L2981
+[sso-ws-oidc-new]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/webserver.js#L2983-L2997
+[sso-ws-oidc-update]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/webserver.js#L3072-L3075
+[sso-mr-relaylog]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshrelay.js#L590-L604
+[sso-mr-guest]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshrelay.js#L1026-L1058
+[sso-mr-start]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshrelay.js#L161-L181
+[sso-mr-expire]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshrelay.js#L763-L776
+[sso-mctl-key]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshctrl.js#L1398-L1425
+[sso-mctl-encode]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshctrl.js#L2997-L3005
+[sso-mctl-share]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshctrl.js#L1921-L2012
+[sso-mctl-consent]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshctrl.js#L1944-L1966
+[sso-ui-start]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/views/default.handlebars#L4259-L4310
+[sso-ui-refresh]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/views/default.handlebars#L1961
+[sso-ui-refresh2]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/views/default.handlebars#L1989-L1998
+[sso-ui-idle]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/views/default.handlebars#L2569-L2572
+[sso-ui-urlargs]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/views/default.handlebars#L1748-L1762
+[sso-ui-replace]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/views/default.handlebars#L8493-L8498
+[sso-ui-framebust]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/views/default.handlebars#L1740-L1746
+[sso-ui-hide]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/views/default.handlebars#L1789-L1796
+[sso-ui-nodes]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/views/default.handlebars#L2361
+[sso-ui-back]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/views/default.handlebars#L2184
+[sso-login2]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/views/login2.handlebars#L110-L115
+[sso-login1]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/views/login.handlebars#L87-L92
+[sso-schema-alt]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshcentral-config-schema.json#L448-L452
+[sso-schema-frame]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshcentral-config-schema.json#L461-L476
+[sso-schema-frame-domain]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshcentral-config-schema.json#L3158-L3168
+[sso-schema-hide]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshcentral-config-schema.json#L1599-L1603
+[sso-schema-share]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshcentral-config-schema.json#L1623-L1635
+[sso-schema-claims]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshcentral-config-schema.json#L4163-L4180
+[sso-ui3-urlargs]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/views/default3.handlebars#L2476-L2487
+[sso-ui3-replace]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/views/default3.handlebars#L9634-L9639
+[sso-ui3-framebust]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/views/default3.handlebars#L2466-L2470
+[sso-ui3-nodes]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/views/default3.handlebars#L3238
+[sso-ws-multiplex]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/webserver.js#L7691-L7697
+[sso-mdm-remove]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshdesktopmultiplex.js#L1052
+[sso-mdm-expire]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshdesktopmultiplex.js#L1384-L1398
