@@ -316,7 +316,7 @@ pub async fn agent_for(
                 grant: Grant::from_stored(administrator, &permissions),
                 customer_access: CustomerAccess::from_stored(all_customers, customers),
                 token: token.to_owned(),
-                time_left: TimeLeft {
+                time_left: Remaining {
                     inactivity: last_active_at + limits.idle - now,
                     maximum: opened_at + limits.maximum - now,
                 },
@@ -341,7 +341,7 @@ type SessionRow = (
 
 /// How long a session has left, as of the request.
 #[derive(Debug, Clone, Copy)]
-pub struct TimeLeft {
+pub struct Remaining {
     /// Until it ends unless the agent does something.
     pub inactivity: Duration,
     /// Until its maximum from the sign-in, which nothing extends.
@@ -363,7 +363,7 @@ pub struct SignedIn {
     /// The session's token, so that changing one's password can keep this session.
     pub token: String,
     /// How long the session has left.
-    pub time_left: TimeLeft,
+    pub time_left: Remaining,
 }
 
 /// A hash with the same cost as real ones, checked when the e-mail is unknown.

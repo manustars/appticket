@@ -30,6 +30,27 @@ fn the_identity_provider_s_session_hours_are_refused_naming_the_new_settings() {
             assert!(stderr.contains(named), "{command:?} {named}: {stderr}");
         }
     }
+    // The flag that set it the same, in both its forms.
+    for command in [
+        &["serve", "--oidc-session-hours", "12"][..],
+        &["sign-in", "check", "--oidc-session-hours=12"],
+    ] {
+        let output = hd(
+            &dir,
+            command,
+            &[("HD_DATABASE_URL", "postgres://hd@127.0.0.1:9/hd")],
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{command:?}");
+        for named in [
+            "--oidc-session-hours is no longer read",
+            "--session-max-hours",
+            "--session-idle-minutes",
+            "core.session.maxHours",
+        ] {
+            assert!(stderr.contains(named), "{command:?} {named}: {stderr}");
+        }
+    }
     // Set to nothing, as a Compose file that passes it along leaves it when .env does not set
     // it, it is no setting.
     let output = hd(&dir, &["openapi"], &[("HD_OIDC_SESSION_HOURS", "")]);
