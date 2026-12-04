@@ -126,8 +126,8 @@ round is let in.
 
 ## Remote access
 
-The add-on can also offer [remote access](../../sdk/README.md#remote-access) to devices, which is
-off unless `remote_access.enabled` turns it on. Turned on, its account needs more rights (see
+The add-on can also offer [remote access](../../sdk/README.md#remote-access-core-to-add-on) to
+devices, which is off unless `remote_access.enabled` turns it on. Turned on, its account needs more rights (see
 [Setting up MeshCentral](#setting-up-meshcentral)), and **its login token is then worth remote
 control of every device of the groups it has them on**, as the add-on's own token and event
 secret on the core are worth the links it makes: keep them as such.
