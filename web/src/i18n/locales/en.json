@@ -467,8 +467,9 @@
     "other": "Retire {name}? {requesterCount} requesters are at it and will be left without a site: {requesters}; and {count} assets will lose this site: {assets}. The site stays visible, but no requester or asset can be put at it any more."
   },
   "externalReferences.title": "External references",
-  "externalReferences.hint": "The names other systems give this customer, such as a host group in a monitoring tool or a device group in a remote-access tool. Add-ons bring in the assets of the groups named here, and monitoring add-ons their alerts too; imports recognise the customer by these names. In each system a name belongs to one customer only.",
-  "externalReferences.hintNamingSystems": "The names {systems} and other systems give this customer, such as a host group or a device group. Add-ons bring in the assets of the groups named here, and monitoring add-ons their alerts too; imports recognise the customer by these names. In each system a name belongs to one customer only.",
+  "externalReferences.hint": "The names other systems give this customer, such as a host group in a monitoring tool or a device group in a remote-access tool.",
+  "externalReferences.hintNamingSystems": "The names {systems} and other systems give this customer, such as a host group or a device group.",
+  "externalReferences.hintUse": "Add-ons bring in the assets of the groups named here, and monitoring add-ons their alerts too; imports from CSV files recognise the customer by these names. In each system a name belongs to one customer only.",
   "externalReferences.empty": "No external references.",
   "externalReferences.system": "System",
   "externalReferences.chooseSystem": "Choose a system…",
