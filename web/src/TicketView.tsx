@@ -34,6 +34,7 @@ import { TicketAssets, TicketFamily, TicketServices } from './TicketLinks'
 import { RequesterMoveWarnings, UnlinkWarning } from './MoveWarnings'
 import { useMovePreview } from './movePreview'
 import { useLoad } from './useAction'
+import { usePoll } from './usePoll'
 
 const states: TicketState[] = ['open', 'waiting', 'resolved', 'closed']
 const priorities: Priority[] = ['low', 'normal', 'high', 'urgent']
@@ -98,15 +99,12 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
   }, [number, fail])
 
   useEffect(() => {
-    // Polled like the lists, so that a queued reply shows when it leaves; the polls are no activity
-    // of the agent's, opening the ticket is.
+    // Opening the ticket is the agent's doing.
     const first = setTimeout(() => void load(), 0)
-    const timer = setInterval(() => void load(true), 10_000)
-    return () => {
-      clearTimeout(first)
-      clearInterval(timer)
-    }
+    return () => clearTimeout(first)
   }, [load])
+  // Polled like the lists, so that a queued reply shows when it leaves.
+  usePoll(load)
 
   useEffect(() => {
     // The agent's unsent text, from when they last left this ticket.

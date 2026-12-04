@@ -6,9 +6,8 @@ import { getTimeLeft, Unauthorized } from './api/client'
 import { useI18n } from './i18n/context'
 import { formattingLocale, type Locale } from './i18n/locale'
 import { deadlinesFrom, type Deadlines } from './sessionEnd'
+import { usePoll } from './usePoll'
 
-/** How often the core is asked, as the lists are refreshed. */
-const pollMs = 10_000
 const inactivityWarningMs = 2 * 60_000
 const maximumWarningMs = 5 * 60_000
 
@@ -50,13 +49,12 @@ export function SessionWarnings({ onDeadlines, onSignedOut }: {
   }, [onDeadlines, onSignedOut])
 
   useEffect(() => {
+    // The desk opening asks too, as one of the UI's own requests: its lists already count as the
+    // agent's activity.
     const first = setTimeout(() => void ask(true), 0)
-    const timer = setInterval(() => void ask(true), pollMs)
-    return () => {
-      clearTimeout(first)
-      clearInterval(timer)
-    }
+    return () => clearTimeout(first)
   }, [ask])
+  usePoll(ask)
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000)
@@ -82,25 +80,28 @@ export function SessionWarnings({ onDeadlines, onSignedOut }: {
     }
   }
 
-  if (!deadlines) return null
-  const maximumLeft = deadlines.maximum - now
-  const inactivityLeft = deadlines.inactivity - now
+  const inactivityLeft = deadlines ? deadlines.inactivity - now : Infinity
   // The limit without activity matters only when it comes before the maximum.
-  const inactivitySoon = inactivityLeft <= inactivityWarningMs && deadlines.inactivity < deadlines.maximum
-  const maximumSoon = maximumLeft <= maximumWarningMs
-  if (!inactivitySoon && !maximumSoon) return null
+  const inactivitySoon = deadlines !== null && inactivityLeft <= inactivityWarningMs
+    && deadlines.inactivity < deadlines.maximum
+  const maximumSoon = deadlines !== null && deadlines.maximum - now <= maximumWarningMs
+  // Always there, so that a screen reader announces once the sentences that appear in its live
+  // region; the countdown, which changes every second, stays out of it.
   return (
-    <div className="warning session-ending" role="alert">
+    <div className={inactivitySoon || maximumSoon ? 'warning session-ending' : undefined}>
+      <div role="status">
+        {inactivitySoon && <p>{t('session.inactivitySoon')}</p>}
+        {maximumSoon && deadlines && (
+          <p>{t('session.maximumSoon', { time: timeOfDay(locale, deadlines.maximum) })}</p>
+        )}
+      </div>
       {inactivitySoon && (
         <p>
-          {t('session.inactivitySoon', { left: countdown(inactivityLeft) })}{' '}
+          {t('session.timeLeft', { left: countdown(inactivityLeft) })}{' '}
           <button type="button" onClick={() => void staySignedIn()} disabled={busy}>
             {t('session.staySignedIn')}
           </button>
         </p>
-      )}
-      {maximumSoon && (
-        <p>{t('session.maximumSoon', { time: timeOfDay(locale, deadlines.maximum) })}</p>
       )}
     </div>
   )

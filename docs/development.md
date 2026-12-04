@@ -335,6 +335,11 @@ server's user, is a PostgreSQL superuser.
 `cargo run -p hd-core -- openapi` prints the OpenAPI specification without touching the database; the running
 core also serves it at `/api/openapi.json`.
 
+Every route an agent calls takes the header `hd-refresh` (any value), which its description states
+once: the request is one the UI makes on its own, on a timer, and needs a live session without
+counting as the agent's activity (ADR 0013). In the UI, `usePoll` (`web/src/usePoll.ts`) sends it
+for every poll; a request the agent causes goes without it.
+
 `npm run api` (in `web/`) regenerates `web/openapi.json` and the TypeScript types in
 `web/src/api/schema.d.ts` from the core; run it after changing the API. It runs openapi-typescript
 through `npx` with its own TypeScript 5, because it does not support the TypeScript 7 the UI is
