@@ -36,6 +36,9 @@ At startup and every few minutes (`sync.interval_minutes`) the add-on:
      itself (`selectParentTemplates`; a template that one of those templates links does not
      count), else `assets.default_kind`;
    - serial number: the inventory's `serialno_a`, when the inventory is on and has one;
+   - hardware UUID: the latest value of the first of the host's items of
+     `assets.hardware_uuid_items` that has one, by default the WMI query that Zabbix's agent on
+     Windows answers ([Hardware UUID](#hardware-uuid));
    - no site, and no holder: agents give it one;
 3. retires the assets of hosts that left Zabbix or that no group of their customer covers any
    more, and reports the hosts whose groups are covered by two customers, as
@@ -45,7 +48,7 @@ At startup and every few minutes (`sync.interval_minutes`) the add-on:
 
 Every host of those groups counts, disabled ones included, and so do hosts that discovery
 created: they come and go with discovery, and so do their assets. Renamed, given another serial
-number, another tag or another template, a host updates its asset at the next round.
+number, hardware UUID, tag or template, a host updates its asset at the next round.
 
 The asset's reference combines the host's id and the customer's (`10084@<customer id>`), since a
 reference names one asset of one customer for good: a host that moves to another customer's
@@ -57,12 +60,14 @@ groups retires its asset at the old customer and becomes a new asset of the new 
   even inside an active customer's group; one also in an active customer's group is a conflict.
 - A host in conflict is neither imported nor updated: an asset it already has stays as it is,
   holder included, and is updated again once the host is in the groups of one customer.
-- When the customer already has an asset with the host's serial number or name, entered by hand
-  or supplied by another add-on, the core records a link proposal instead of a second asset, and
-  the add-on carries on. Once agents accept it, the add-on leaves that asset as it is, and unlinks
-  itself when the host leaves Zabbix or its customer, or when the asset's source (an agent, for
-  one entered by hand) retires it; the host then becomes an asset of the add-on's own at the next
-  round.
+- When the customer already has an asset with the host's hardware UUID, else its serial number,
+  else its name, entered by hand or supplied by another add-on, the core records a link proposal
+  instead of a second asset, and the add-on carries on; an asset whose hardware UUID differs from
+  the host's is another machine, and is never proposed
+  ([link proposals](../../sdk/README.md#link-proposals)). Once agents accept it, the add-on
+  leaves that asset as it is, and unlinks itself when the host leaves Zabbix or its customer, or
+  when the asset's source (an agent, for one entered by hand) retires it; the host then becomes
+  an asset of the add-on's own at the next round.
 - A host group that a customer has as an external reference itself and that the add-on's Zabbix
   user no longer reads, because it was deleted or the user lost its *Read* permission on it, is
   reported as a conflict, in English and Italian: the group is no longer visible, and if it was
@@ -79,6 +84,56 @@ groups retires its asset at the old customer and becomes a new asset of the new 
   external reference is removed the conflict goes.
 - Nothing is retired in a round where Zabbix or the core did not answer every read; the next
   round tries again.
+
+## Hardware UUID
+
+A computer's hardware UUID is the system UUID its firmware reports (SMBIOS), which stays the same
+when it is renamed or reinstalled, and which MeshCentral's agent reports too: with it, the core
+proposes the host Zabbix monitors as `PC-FRONTDESK` and the device MeshCentral reaches as
+`WIN-3K2F8QJ1` as one asset. Zabbix keeps none of its own, so the add-on reads it from items of the
+host: those whose keys `assets.hardware_uuid_items` lists, tried in order, by default
+
+```text
+wmi.get[root\cimv2,"select UUID from Win32_ComputerSystemProduct"]
+```
+
+Each round reads the latest value of those items for all the hosts it supplies, in one call to
+`item.get`, which [its user's role](#its-user-in-zabbix) already allows, and supplies the first
+value it finds as Zabbix has it, trimmed: the core keeps a hardware UUID in one form whatever its
+case or braces, and stores a placeholder or a value that is no UUID as none, so the add-on filters
+nothing. A host without any of the items, or whose items have no value, is supplied without a
+hardware UUID, and is matched by serial number and name as before. A round where Zabbix does not
+answer that call stops before supplying anything, as when it does not answer `host.get`, since an
+asset supplied without its hardware UUID loses it. `hardware_uuid_items = []` reads none, and
+makes no call.
+
+**On Windows**, add the item to a template linked to your Windows hosts (*Data collection →
+Templates*, the template, *Items*, *Create item*):
+
+- *Type*: *Zabbix agent*, or *Zabbix agent (active)* for hosts that send their values themselves;
+- *Key*: the default above, as it is;
+- *Type of information*: *Text*;
+- *Update interval*: long, the UUID changing only with the motherboard, but well within Zabbix's
+  *Max history display period* (*Administration → General → GUI*, 24 hours by default), such as
+  `1h`: Zabbix's API answers an item's latest value only while it is within that period, so with an
+  interval of one day the value drops out before the next one comes, and the asset loses its
+  hardware UUID until then. A computer switched off for longer than the period loses it the same
+  way until its next value; the period can be raised to a week;
+- *History storage period*: anything but *Do not store*, such as `7d`: an item that keeps no
+  history has no latest value either.
+
+Before relying on it, compare on one Windows machine the item's value (*Monitoring → Latest data*)
+with the UUID MeshCentral shows for the same device: they must be equal, whatever their case.
+
+**On Linux**, the agent reads the UUID only from `/sys/class/dmi/id/product_uuid`, which only
+root may read, while Zabbix's agent runs as its own user: an item such as
+`vfs.file.contents[/sys/class/dmi/id/product_uuid]` gets no value unless the agent is allowed to
+read that file. Most Linux hosts therefore have no hardware UUID, and are matched by serial number
+and name. Where the agent can read it, list its key after the Windows one.
+
+After upgrading, the hosts supplied before get their hardware UUID at the first round once their
+item has a value. Only the source of an asset gives it a hardware UUID: the add-on supplies nothing
+for an asset it is linked to.
 
 ## Live details
 
@@ -261,8 +316,9 @@ add-on keeps its name and its assets.
 
 Registering the add-on again under another name, the way to give it an event or scopes it lacks,
 gives the new one none of the old add-on's assets: the old one keeps them as their source, and
-each host the new one sends matches its old asset by name or serial number, so agents get a link
-proposal per host to accept. Disable the old add-on afterwards (`hd addon disable zabbix`).
+each host the new one sends matches its old asset by hardware UUID, serial number or name, so
+agents get a link proposal per host to accept. Disable the old add-on afterwards
+(`hd addon disable zabbix`).
 
 ## Its user in Zabbix
 
@@ -285,7 +341,9 @@ The user's role (*Users → User roles*) must allow, under *Access to actions*, 
 problems* and *Add problem comments*, and *Close problems* when a rule closes them; and under
 *Access to API*, the API, with these methods when it lists those allowed: `hostgroup.get`,
 `host.get`, `item.get`, `problem.get`, `event.get`, `event.acknowledge`, `alert.get`,
-`mediatype.get` and `user.get`. The add-on also calls `apiinfo.version` and
+`mediatype.get` and `user.get`; `item.get` reads the live details and the
+[hardware UUID](#hardware-uuid), and without it the rounds stop unless `assets.hardware_uuid_items`
+is `[]`. The add-on also calls `apiinfo.version` and
 `user.checkAuthentication`, which every user may call and a role does not list. A role of the
 type *User* is enough from Zabbix 7.0.6, which opened `mediatype.get` to it (the acceptance test
 runs the add-on with such a role, and *Read* on its host group alone); on an earlier 7.0,
@@ -364,6 +422,7 @@ Administration, Asset kinds. A host of a kind not on the list is refused.
 | `sync.interval_minutes` | 5 | Minutes between two reads of the hosts. |
 | `assets.default_kind` | required | The asset kind of a host no mapping matches, from the help desk's list. |
 | `assets.kinds` | none | Mappings, in order: each a `template` (its visible name) or a `tag` (with an optional `value`), and the `kind` it gives; names and values compared ignoring case. |
+| `assets.hardware_uuid_items` | `wmi.get[root\cimv2,"select UUID from Win32_ComputerSystemProduct"]` | The keys of the items whose latest value is a host's [hardware UUID](#hardware-uuid), tried in order, each as Zabbix has it; `[]` reads none. Written in TOML in single quotes, a literal string, the backslash and the double quotes stay as they are. |
 | `alerts.rules` | the default list | The [rules for alerts](#alert-rules), in order. |
 | `alerts.safety_limit_tickets` | 20 | The most tickets the alerts open in `alerts.safety_limit_minutes`, before the [safety limit](#safety-limit) stops them. |
 | `alerts.safety_limit_minutes` | 5 | The minutes of the safety limit's window. |
@@ -372,8 +431,8 @@ Administration, Asset kinds. A host of a kind not on the list is refused.
 | `webhook.secret_file` | none | The file holding the webhook's secret, of 16 characters or more, which Zabbix's media type sends; without a `[webhook]` section, the add-on receives no alerts and says so at startup. |
 | `webhook.media_type` | `Help desk` | The name of the media type that sends Zabbix's events to the webhook, whose alerts the [reconciliation](#reconciliation) reads. |
 
-A file that does not fit, such as an unknown setting, a mapping with both a template and a tag or
-an invalid rule, stops the add-on with a sentence naming it. A kind the help desk does not have is refused by the
+A file that does not fit, such as an unknown setting, a mapping with both a template and a tag, a
+blank item key or an invalid rule, stops the add-on with a sentence naming it. A kind the help desk does not have is refused by the
 core for each host it would be given to, and logged.
 
 The secrets come from the environment, also read from a `.env` file in the working directory or a
@@ -693,6 +752,9 @@ host groups and hosts under a prefix of their own and remove them at the end. A 
 is named by `HD_TEST_ZABBIX_URL` (default `http://127.0.0.1:55180`). CI runs them in the job
 `zabbix`. The test of `check` raises a real alert: it pushes a value to a trapper item with
 `history.push` until the server, once it has read the new item, opens the problem of its trigger.
+The test of the [hardware UUID](#hardware-uuid) gives a host a trapper item under the default key,
+which a Windows agent's item has, pushes the value the same way and waits until `item.get` answers
+it as the item's latest value before the round that reads it.
 
 The tests of live details register the add-on at a port of their own, where they serve its reads,
 and raise problems the same way. One waits for Zabbix to
@@ -722,8 +784,8 @@ it, with a configuration file and its secrets, and lets Zabbix send it everythin
 raised opens one ticket, its recovery adds a note to the ticket an agent worked on, and the
 agent resolving the ticket acknowledges the event. The add-on runs as a user of its own set up
 as [its user in Zabbix](#its-user-in-zabbix) says: a role of the type *User* with the methods
-listed there, *Read* on the customer's host group alone, and the media type as its media; it
-logs no warning. The test imports the media type as the test of alerts does, and binds the
+listed there, *Read* on the customer's host group alone, and the media type as its media; its
+first round reads the host's hardware UUID, and it logs no warning. The test imports the media type as the test of alerts does, and binds the
 add-on's port as that test binds the webhook's.
 
 The tests of the reconciliation and the safety limit raise problems the same way and run the

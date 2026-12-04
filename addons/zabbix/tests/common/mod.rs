@@ -330,6 +330,24 @@ impl Core {
         listed
     }
 
+    /// The hardware UUID of each of the customer's assets, as `(name, hardware UUID)`, by name.
+    pub async fn hardware_uuids(&self, customer: Uuid) -> Vec<(String, Option<String>)> {
+        let assets = self.get(&format!("/api/customers/{customer}/assets")).await;
+        let mut listed: Vec<_> = assets
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| {
+                (
+                    a["name"].as_str().unwrap().to_owned(),
+                    a["hardware_uuid"].as_str().map(str::to_owned),
+                )
+            })
+            .collect();
+        listed.sort();
+        listed
+    }
+
     /// A service the customer uses; answers its id.
     pub async fn service(&self, name: &str, customer: Uuid) -> Uuid {
         let service = self.create("/api/services", json!({"name": name})).await;
@@ -790,6 +808,33 @@ impl TestZabbix {
                 "the server does not take values for item {item}: {pushed}"
             );
             tokio::time::sleep(Duration::from_secs(2)).await;
+        }
+    }
+
+    /// Sends `value` to the trapper item, then waits until `item.get` answers it as the item's
+    /// latest value, as the add-on reads it: the server writes it to the history a moment after
+    /// taking it.
+    pub async fn push_latest(&self, item: &str, value: &str) {
+        self.push(item, value).await;
+        let started = Instant::now();
+        loop {
+            let items: Vec<Value> = self
+                .admin
+                .call(
+                    "item.get",
+                    json!({"itemids": [item], "output": ["lastvalue"]}),
+                )
+                .await
+                .unwrap();
+            if items[0]["lastvalue"] == value {
+                return;
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(60),
+                "item {item} has the latest value {}, not {value:?}",
+                items[0]["lastvalue"]
+            );
+            tokio::time::sleep(Duration::from_millis(500)).await;
         }
     }
 

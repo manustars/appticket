@@ -8,6 +8,7 @@ mod common;
 use common::{ADDON, Core, TestZabbix};
 use hd_zabbix::kinds::{KindMapping, Kinds, Match};
 use hd_zabbix::sync::Round;
+use hd_zabbix::zabbix::WMI_HARDWARE_UUID_ITEM;
 use serde_json::{Value, json};
 
 fn kinds(template: &str) -> Kinds {
@@ -569,12 +570,14 @@ async fn a_group_the_addon_can_no_longer_read_retires_nothing_of_its_customer_un
     zabbix.host("pc-02", &[&bf], json!({})).await;
     let leaving = zabbix.host("pc-03", &[&bf], json!({})).await;
     let crane = zabbix.host("crane-04", &[&hl], json!({})).await;
-    // The add-on's own user, of the type User, reading the customers' groups alone.
+    // The add-on's own user, of the type User, reading the customers' groups alone, with the
+    // methods a round calls: item.get for the hardware UUIDs.
     let role = zabbix
         .role_of_type(
             "Catalog reader",
             1,
-            json!({"api.access": 1, "api.mode": 1, "api": ["hostgroup.get", "host.get"]}),
+            json!({"api.access": 1, "api.mode": 1,
+                   "api": ["hostgroup.get", "host.get", "item.get"]}),
         )
         .await;
     let read = |groups: &[&str]| -> Value {
@@ -780,5 +783,60 @@ async fn a_renamed_group_keeps_its_assets_and_their_holders_once_an_agent_picks_
     );
     assert_eq!(active(&core, brightfield).await, held);
     assert_eq!(conflicts_in_english(&core).await, Vec::<String>::new());
+    zabbix.clean_up().await;
+}
+
+/// The item a Windows agent answers is a trapper item here, under the same key, whose value the
+/// test pushes as the agent would send it.
+#[tokio::test]
+#[ignore = "needs the Zabbix in containers and the test database"]
+async fn a_host_s_hardware_uuid_is_the_value_of_its_item_under_the_configured_key() {
+    let core = Core::start().await;
+    let mut zabbix = TestZabbix::connect().await;
+    let brightfield = core.customer("Brightfield").await;
+    let bf = zabbix.group("Brightfield").await;
+    let frontdesk = zabbix.host("pc-frontdesk", &[&bf], json!({})).await;
+    zabbix.host("printer-03", &[&bf], json!({})).await;
+    core.reference(brightfield, &zabbix.name("Brightfield"))
+        .await;
+    // By default, the key of the WMI query.
+    let addon = zabbix.addon(&core, kinds("none"));
+    let round = addon.run().await.unwrap();
+    assert_eq!((round.created, round.refused), (2, 0), "{round:?}");
+    let pc = zabbix.host_name("pc-frontdesk");
+    let printer = zabbix.host_name("printer-03");
+    let without = vec![(pc.clone(), None), (printer.clone(), None)];
+    assert_eq!(core.hardware_uuids(brightfield).await, without);
+
+    // The item, with no value yet: still none.
+    let item = zabbix
+        .item(
+            &frontdesk,
+            "Hardware UUID",
+            json!({"key_": WMI_HARDWARE_UUID_ITEM, "type": 2, "value_type": 4}),
+        )
+        .await;
+    let round = addon.run().await.unwrap();
+    assert_eq!((round.updated, round.refused), (2, 0), "{round:?}");
+    assert_eq!(core.hardware_uuids(brightfield).await, without);
+
+    // Its value, as Windows reports it: the asset supplied before gets it, as the core keeps it;
+    // the printer, without the item, has none.
+    zabbix
+        .push_latest(&item, "9B2E4F71-3C8D-4A06-B5E2-7D1F0A6C4E93")
+        .await;
+    let round = addon.run().await.unwrap();
+    assert_eq!(
+        (round.created, round.updated, round.refused),
+        (0, 2, 0),
+        "{round:?}"
+    );
+    assert_eq!(
+        core.hardware_uuids(brightfield).await,
+        [
+            (pc, Some("9b2e4f71-3c8d-4a06-b5e2-7d1f0a6c4e93".to_owned())),
+            (printer, None),
+        ]
+    );
     zabbix.clean_up().await;
 }

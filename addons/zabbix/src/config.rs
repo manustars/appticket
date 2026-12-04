@@ -12,6 +12,7 @@ use serde::Deserialize;
 use crate::kinds::{KindMapping, Kinds};
 use crate::rules::Rules;
 use crate::safety::Limit;
+use crate::zabbix::WMI_HARDWARE_UUID_ITEM;
 
 /// The add-on's settings.
 #[derive(Clone)]
@@ -37,6 +38,9 @@ pub struct Config {
     pub interval: Duration,
     /// The asset kind of each host.
     pub kinds: Kinds,
+    /// The keys of the items whose latest value is a host's hardware UUID, tried in order; none
+    /// reads no hardware UUID.
+    pub hardware_uuid_items: Vec<String>,
     /// What each alert does.
     pub rules: Rules,
     /// How many tickets the alerts open at most in how long.
@@ -69,6 +73,7 @@ impl std::fmt::Debug for Config {
             .field("system", &self.system)
             .field("interval", &self.interval)
             .field("kinds", &self.kinds)
+            .field("hardware_uuid_items", &self.hardware_uuid_items)
             .field("rules", &self.rules)
             .field("safety_limit", &self.safety_limit)
             .field("frontend_url", &self.frontend_url)
@@ -154,6 +159,12 @@ struct AssetsSection {
     default_kind: String,
     #[serde(default)]
     kinds: Vec<KindMapping>,
+    #[serde(default = "default_hardware_uuid_items")]
+    hardware_uuid_items: Vec<String>,
+}
+
+fn default_hardware_uuid_items() -> Vec<String> {
+    vec![WMI_HARDWARE_UUID_ITEM.to_owned()]
 }
 
 #[derive(Deserialize)]
@@ -274,6 +285,7 @@ impl Config {
         if default.is_empty() {
             bail!("assets.default_kind is blank: give an asset kind of the help desk's list");
         }
+        let hardware_uuid_items = hardware_uuid_items(file.assets.hardware_uuid_items)?;
         let listen = file.addon.listen.trim();
         let listen: SocketAddr = listen.parse().map_err(|_| {
             anyhow::anyhow!("addon.listen is {listen:?}, not an address such as 127.0.0.1:8091")
@@ -319,6 +331,7 @@ impl Config {
                 mappings: file.assets.kinds,
                 default,
             },
+            hardware_uuid_items,
             rules,
             safety_limit,
             frontend_url,
@@ -400,6 +413,21 @@ fn webhook_secret(file: &str) -> anyhow::Result<String> {
         );
     }
     Ok(secret.to_owned())
+}
+
+/// The item keys of `assets.hardware_uuid_items`, trimmed, in order; a blank one is refused.
+fn hardware_uuid_items(keys: Vec<String>) -> anyhow::Result<Vec<String>> {
+    keys.into_iter()
+        .enumerate()
+        .map(|(i, key)| match key.trim() {
+            "" => bail!(
+                "assets.hardware_uuid_items: item key {} is blank: give the key of an item whose \
+                 value is the host's hardware UUID, or [] to read none",
+                i + 1
+            ),
+            key => Ok(key.to_owned()),
+        })
+        .collect()
 }
 
 /// Checks an http(s) URL and drops a trailing `/`.
@@ -748,6 +776,52 @@ default_kind = "Server"
             error(&blank),
             "webhook.secret_file is blank: name the file that holds the webhook's secret"
         );
+    }
+
+    #[test]
+    fn the_hardware_uuid_items_are_keys_in_order_and_the_wmi_query_by_default() {
+        assert_eq!(
+            parse(SMALLEST).unwrap().hardware_uuid_items,
+            [WMI_HARDWARE_UUID_ITEM]
+        );
+        let example = parse(include_str!("../zabbix.example.toml")).unwrap();
+        assert_eq!(example.hardware_uuid_items, [WMI_HARDWARE_UUID_ITEM]);
+        assert!(
+            include_str!("../README.md").contains(&format!("`{WMI_HARDWARE_UUID_ITEM}`")),
+            "the README gives the default key as it is"
+        );
+
+        let two = SMALLEST.replace(
+            "[assets]",
+            "[assets]\nhardware_uuid_items = [\" system.hw.uuid \", 'wmi.get[root\\cimv2,\"select \
+             UUID from Win32_ComputerSystemProduct\"]']",
+        );
+        assert_eq!(
+            parse(&two).unwrap().hardware_uuid_items,
+            ["system.hw.uuid", WMI_HARDWARE_UUID_ITEM]
+        );
+        let none = SMALLEST.replace("[assets]", "[assets]\nhardware_uuid_items = []");
+        assert!(parse(&none).unwrap().hardware_uuid_items.is_empty());
+
+        let blank = SMALLEST.replace(
+            "[assets]",
+            "[assets]\nhardware_uuid_items = [\"system.hw.uuid\", \" \"]",
+        );
+        assert_eq!(
+            error(&blank),
+            "assets.hardware_uuid_items: item key 2 is blank: give the key of an item whose \
+             value is the host's hardware UUID, or [] to read none"
+        );
+        for wrong in ["\"system.hw.uuid\"", "[1]"] {
+            let refused = error(&SMALLEST.replace(
+                "[assets]",
+                &format!("[assets]\nhardware_uuid_items = {wrong}"),
+            ));
+            assert!(
+                refused.contains("zabbix.toml") && refused.contains("hardware_uuid_items"),
+                "{refused}"
+            );
+        }
     }
 
     #[test]
