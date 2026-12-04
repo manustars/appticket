@@ -142,7 +142,10 @@ impl Syncer {
             .zabbix
             .hardware_uuids(&host_ids, &self.hardware_uuid_items)
             .await
-            .context("reading the hosts' hardware UUIDs")?;
+            .context(
+                "reading the hosts' hardware UUIDs with item.get, which the role of the add-on's \
+                 Zabbix user must allow; assets.hardware_uuid_items = [] reads none",
+            )?;
         let assets: Vec<SuppliedAsset> = wanted
             .iter()
             .map(|(customer, host)| SuppliedAsset {
