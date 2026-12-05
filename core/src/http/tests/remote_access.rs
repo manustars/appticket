@@ -1424,7 +1424,8 @@ async fn an_asset_s_remote_sessions_come_twenty_at_a_time(db: PgPool) {
     assert_eq!(ids(&now_newest)[1..], ids(&newest)[..19]);
 
     let beyond_time = format!("{}_{pc}", i128::MAX / 10);
-    for before in ["yesterday", beyond_time.as_str()] {
+    let before_postgres = format!("-220000000000000000_{pc}");
+    for before in ["yesterday", &beyond_time, &before_postgres] {
         let (status, body) = of_asset(&admin, pc, Some(&json!(before))).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{before}: {body}");
     }

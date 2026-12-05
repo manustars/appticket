@@ -289,9 +289,12 @@ impl std::str::FromStr for Before {
 
     fn from_str(written: &str) -> std::result::Result<Before, ()> {
         let (micros, id) = written.split_once('_').ok_or(())?;
+        // Never before 1970, which no session started before, and which keeps the time within
+        // what the database stores: one thousands of years back would fail there.
         let nanos = micros
             .parse::<i128>()
             .ok()
+            .filter(|micros| *micros >= 0)
             .and_then(|micros| micros.checked_mul(1000))
             .ok_or(())?;
         Ok(Before {
