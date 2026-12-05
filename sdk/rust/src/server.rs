@@ -143,6 +143,11 @@ where
 ///   [`crate::asset_states`]), with the reason in the log: its assets have no state from the
 ///   add-on in the list.
 ///
+/// Until the add-on knows the state of its assets, as before its first read of its system, the
+/// handler returns `Ok(vec![])`: the core shows its assets as no answer, which is honest and ranks
+/// above ok in the asset state. Return `Err` only for a real fault: the core then shows no state
+/// from the add-on at all.
+///
 /// An add-on that does not merge it answers the core's bulk read 404, and keeps working as before.
 /// The core waits [`crate::asset_states::TIMEOUT`] for the answer, so a handler answers from what
 /// the add-on already knows.
@@ -1023,6 +1028,68 @@ mod tests {
                 "{router}"
             );
         }
+    }
+
+    /// An add-on that offers remote access and the bulk read merges both routers: each of the
+    /// core's three requests reaches its own handler, the bulk read beside the read of one asset
+    /// and the request for a link on the same `/assets` paths.
+    #[tokio::test]
+    async fn the_routers_of_remote_access_and_asset_states_merge() {
+        use crate::live_details::DetailState;
+        use serde_json::json;
+        let asked: Arc<Mutex<Vec<(String, LinkRequest)>>> = Arc::default();
+        let app = remote_access_app(asked.clone()).merge(asset_states_app(Arc::default(), || {
+            Ok(vec![Entry {
+                reference: "node//pc 42".into(),
+                state: DetailState::Ok,
+                summary: None,
+                remote_access: None,
+            }])
+        }));
+
+        assert_eq!(
+            answered(
+                &app,
+                bulk_read(NOW, Some(&sign(SECRET, NOW, SIGNED_BULK_READ.as_bytes())))
+            )
+            .await,
+            (
+                StatusCode::OK,
+                json!({"assets": [{"reference": "node//pc 42", "state": "ok"}]})
+            )
+        );
+        assert_eq!(
+            answered(
+                &app,
+                read(
+                    "node%2F%2Fpc%2042",
+                    NOW,
+                    &sign(SECRET, NOW, signed_read("node//pc 42").as_bytes())
+                )
+            )
+            .await,
+            (
+                StatusCode::OK,
+                json!({"state": "ok", "fields": [], "links": [],
+                       "remote_access": {"views": ["desktop", "terminal"], "online": true}})
+            )
+        );
+        let desktop = r#"{"view":"desktop","agent_name":"Marco Bellini"}"#;
+        assert_eq!(
+            answered(
+                &app,
+                link_request(
+                    "node%2F%2Fpc%2042",
+                    NOW,
+                    &signed_link("node//pc 42", desktop),
+                    desktop
+                )
+            )
+            .await
+            .0,
+            StatusCode::OK
+        );
+        assert_eq!(asked.lock().unwrap().len(), 1);
     }
 
     /// An add-on that does not offer remote access answers the core's reads byte for byte as

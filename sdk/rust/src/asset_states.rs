@@ -42,6 +42,10 @@ pub struct Entry {
 }
 
 /// The answer's JSON, `{"assets": [...]}`, or why the core would refuse it as a whole.
+///
+/// Live details are sent unchecked, as they were before this read came, so that existing add-ons
+/// behave the same; this read is new, and one entry out of the contract costs every asset of the
+/// add-on its state in the list, so it is checked here, where the add-on's own log says why.
 #[cfg(feature = "axum")]
 pub(crate) fn answer(assets: Vec<Entry>) -> Result<Vec<u8>, String> {
     #[derive(Serialize)]
@@ -58,7 +62,7 @@ pub(crate) fn answer(assets: Vec<Entry>) -> Result<Vec<u8>, String> {
             return Err(format!("{:?} is given more than once", entry.reference));
         }
         if let Some(summary) = &entry.summary {
-            check_label(summary, MAX_SUMMARY)
+            check_summary(summary)
                 .map_err(|why| format!("the summary of {:?}: {why}", entry.reference))?;
         }
     }
@@ -73,22 +77,22 @@ pub(crate) fn answer(assets: Vec<Entry>) -> Result<Vec<u8>, String> {
     Ok(body)
 }
 
-/// Whether `label` keeps the rules the core gives a label of live details, with texts of at most
-/// `max` characters: language tags of 2 to 8 lowercase letters, each text trimmed, and at least
-/// one not empty. The core trims the texts and drops the empty ones itself.
+/// Whether `summary` keeps the rules the core gives a label of live details, with texts of at
+/// most [`MAX_SUMMARY`] characters: language tags of 2 to 8 lowercase letters, each text trimmed,
+/// and at least one not empty. The core trims the texts and drops the empty ones itself.
 #[cfg(feature = "axum")]
-fn check_label(label: &Label, max: usize) -> Result<(), String> {
+fn check_summary(summary: &Label) -> Result<(), String> {
     let mut any_text = false;
-    for (language, text) in label {
+    for (language, text) in summary {
         let tag =
             (2..=8).contains(&language.len()) && language.chars().all(|c| c.is_ascii_lowercase());
         if !tag {
             return Err(format!("{language:?} is not a language tag"));
         }
         let text = text.trim();
-        if text.chars().count() > max {
+        if text.chars().count() > MAX_SUMMARY {
             return Err(format!(
-                "the text in {language:?} is longer than {max} characters"
+                "the text in {language:?} is longer than {MAX_SUMMARY} characters"
             ));
         }
         any_text |= !text.is_empty();
