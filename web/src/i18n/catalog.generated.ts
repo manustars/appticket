@@ -29,6 +29,7 @@ export interface Messages {
   "signIn.refused.failed": { plural: false; placeholders: never; tags: never }
   "signIn.ended.inactivity": { plural: false; placeholders: never; tags: never }
   "signIn.ended.maximum": { plural: false; placeholders: never; tags: never }
+  "desk.sections": { plural: false; placeholders: never; tags: never }
   "desk.tickets": { plural: false; placeholders: never; tags: never }
   "desk.inbox": { plural: false; placeholders: never; tags: never }
   "desk.customers": { plural: false; placeholders: never; tags: never }

@@ -21,12 +21,12 @@ import { useI18n } from './i18n/context'
 import { LanguageSwitcher } from './i18n/LanguageSwitcher'
 import { Import } from './Import'
 import { Inbox } from './Inbox'
+import { PageHeadSlot } from './pageHeadSlot'
 import {
   accountHref,
   adminHref,
   customersHref,
   defaultFilters,
-  go,
   inboxHref,
   servicesHref,
   ticketQuery,
@@ -334,71 +334,85 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
     else onLeft()
   }
   const changed = useCallback(() => void refresh(), [refresh])
+  // Held in state, not a ref: pages draw their head once the shell's element is on the page.
+  const [headSlot, setHeadSlot] = useState<HTMLElement | null>(null)
 
   const section = route.view === 'ticket' ? 'tickets'
     : route.view === 'customer' || route.view === 'requester' || route.view === 'import' ? 'customers'
     : route.view === 'service' ? 'services'
     : route.view
-  const current = (s: typeof section) => (section === s ? 'current' : '')
+  const current = (s: typeof section) => (section === s ? 'page' : undefined)
 
   return (
     <SessionContext value={session}>
-      <div className="desk">
-        <header>
-          <nav>
-            {/* The count is of the list as filtered, as the list itself shows it. */}
-            <button className={current('tickets')} onClick={() => go(listHref)}>
-              {t('desk.tickets')} {tickets && <span className="count">{formatNumber(tickets.length)}</span>}
-            </button>
-            <button className={current('inbox')} onClick={() => go(inboxHref)}>
-              {t('desk.inbox')} {inbox && <span className="count">{formatNumber(inbox.length)}</span>}
-            </button>
-            <button className={current('customers')} onClick={() => go(customersHref)}>
-              {t('desk.customers')}
-            </button>
-            <button className={current('services')} onClick={() => go(servicesHref)}>
-              {t('desk.services')}
-            </button>
-            {allowedAdminTabs(session).length > 0 && (
-              <button className={current('admin')} onClick={() => go(adminHref())}>
-                {t('desk.admin')}
-              </button>
-            )}
-          </nav>
-          <a className={`who ${current('account')}`} href={accountHref} title={t('desk.account')}>{agent.name}</a>
-          <LanguageSwitcher />
-          <ThemeSwitcher />
-          <button className="quiet" onClick={leave}>{t('desk.signOut')}</button>
-        </header>
-        <main>
-          <SessionWarnings onDeadlines={onDeadlines} onSignedOut={onSignedOut} />
-          {inboxFailed && <p className="error" role="alert">{t('error.loadFailed')}</p>}
-          {route.view === 'ticket' ? (
-            <TicketView key={route.number} number={route.number} backHref={listHref} onChanged={changed}
-              onSignedOut={onSignedOut} />
-          ) : route.view === 'inbox' ? (
-            <Inbox messages={inbox} onChanged={changed} onSignedOut={onSignedOut} />
-          ) : route.view === 'customers' ? (
-            <Customers onSignedOut={onSignedOut} />
-          ) : route.view === 'import' ? (
-            <Import onSignedOut={onSignedOut} />
-          ) : route.view === 'customer' ? (
-            <CustomerPage key={route.id} id={route.id} onChanged={changed} onSignedOut={onSignedOut} />
-          ) : route.view === 'requester' ? (
-            <RequesterPage key={route.id} id={route.id} onChanged={changed} onSignedOut={onSignedOut} />
-          ) : route.view === 'services' ? (
-            <Services onSignedOut={onSignedOut} />
-          ) : route.view === 'service' ? (
-            <ServicePage key={route.id} id={route.id} onSignedOut={onSignedOut} />
-          ) : route.view === 'admin' ? (
-            <Admin tab={route.tab} onSignedOut={onSignedOut} />
-          ) : route.view === 'account' ? (
-            <Account onSignedOut={onSignedOut} />
-          ) : (
-            <Tickets filters={route.filters} tickets={tickets} error={ticketsError} onSignedOut={onSignedOut} />
-          )}
-        </main>
-      </div>
+      <PageHeadSlot value={headSlot}>
+        <div className="desk">
+          {/* The sidebar; under 900 px a bar at the top (index.css). */}
+          <header className="sidebar">
+            <p className="wordmark">{t('app.title')}</p>
+            <nav className="sections" aria-label={t('desk.sections')}>
+              {/* The count is of the list as filtered, as the list itself shows it. */}
+              <a href={listHref} aria-current={current('tickets')}>
+                {t('desk.tickets')} {tickets && <span className="section-count">{formatNumber(tickets.length)}</span>}
+              </a>
+              <a href={inboxHref} aria-current={current('inbox')}>
+                {t('desk.inbox')} {inbox && <span className="section-count">{formatNumber(inbox.length)}</span>}
+              </a>
+              <a href={customersHref} aria-current={current('customers')}>{t('desk.customers')}</a>
+              <a href={servicesHref} aria-current={current('services')}>{t('desk.services')}</a>
+              {allowedAdminTabs(session).length > 0 && (
+                <a href={adminHref()} aria-current={current('admin')}>{t('desk.admin')}</a>
+              )}
+            </nav>
+            <div className="agent">
+              <p className="who">
+                <span className="name">{agent.name}</span>
+                <span className="role">{agent.administrator ? t('role.administrator') : agent.role_name}</span>
+              </p>
+              <div className="preferences">
+                <LanguageSwitcher />
+                <ThemeSwitcher />
+              </div>
+              <div className="leave">
+                <a href={accountHref} aria-current={current('account')}>{t('desk.account')}</a>
+                <button type="button" className="link" onClick={leave}>{t('desk.signOut')}</button>
+              </div>
+            </div>
+          </header>
+          <main>
+            {/* What the page declares with <PageHead> is drawn here. */}
+            <div className="page-head" ref={setHeadSlot} />
+            <div className="page-body">
+              <SessionWarnings onDeadlines={onDeadlines} onSignedOut={onSignedOut} />
+              {inboxFailed && <p className="error" role="alert">{t('error.loadFailed')}</p>}
+              {route.view === 'ticket' ? (
+                <TicketView key={route.number} number={route.number} backHref={listHref} onChanged={changed}
+                  onSignedOut={onSignedOut} />
+              ) : route.view === 'inbox' ? (
+                <Inbox messages={inbox} onChanged={changed} onSignedOut={onSignedOut} />
+              ) : route.view === 'customers' ? (
+                <Customers onSignedOut={onSignedOut} />
+              ) : route.view === 'import' ? (
+                <Import onSignedOut={onSignedOut} />
+              ) : route.view === 'customer' ? (
+                <CustomerPage key={route.id} id={route.id} onChanged={changed} onSignedOut={onSignedOut} />
+              ) : route.view === 'requester' ? (
+                <RequesterPage key={route.id} id={route.id} onChanged={changed} onSignedOut={onSignedOut} />
+              ) : route.view === 'services' ? (
+                <Services onSignedOut={onSignedOut} />
+              ) : route.view === 'service' ? (
+                <ServicePage key={route.id} id={route.id} onSignedOut={onSignedOut} />
+              ) : route.view === 'admin' ? (
+                <Admin tab={route.tab} onSignedOut={onSignedOut} />
+              ) : route.view === 'account' ? (
+                <Account onSignedOut={onSignedOut} />
+              ) : (
+                <Tickets filters={route.filters} tickets={tickets} error={ticketsError} onSignedOut={onSignedOut} />
+              )}
+            </div>
+          </main>
+        </div>
+      </PageHeadSlot>
     </SessionContext>
   )
 }

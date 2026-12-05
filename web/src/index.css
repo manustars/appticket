@@ -73,7 +73,7 @@ button {
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--text);
-  border-radius: 6px;
+  border-radius: 8px;
   padding: 0.4rem 0.8rem;
   cursor: pointer;
 }
@@ -87,7 +87,7 @@ input, select, textarea {
   margin-top: 0.25rem;
   padding: 0.45rem 0.6rem;
   border: 1px solid var(--field-line);
-  border-radius: 6px;
+  border-radius: 8px;
   background: var(--bg);
   color: var(--text);
 }
@@ -131,32 +131,118 @@ button.danger { color: var(--danger); }
 .error { color: var(--danger); margin: 0; }
 .empty { color: var(--muted); }
 
-.desk header {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.6rem 1rem;
-  background: var(--surface);
-  border-bottom: 1px solid var(--line);
-}
-.desk nav { display: flex; gap: 0.4rem; margin-right: auto; }
-.desk nav button.current { border-color: var(--accent); color: var(--accent); }
-.count {
-  display: inline-block;
-  min-width: 1.4em;
-  margin-left: 0.3rem;
-  padding: 0 0.35em;
-  border-radius: 999px;
-  background: var(--line);
-  /* Not the colour of the button around it: the accent is too faint on --line. */
-  color: var(--text);
-  font-size: 0.8rem;
-  text-align: center;
-}
-.who { color: var(--muted); }
 select.language, select.theme { font-size: 0.85rem; color: var(--muted); }
 .sign-in .preferences { display: flex; justify-content: flex-end; gap: 0.5rem; }
-.desk main { padding: 1rem; overflow-x: auto; }
+
+/* The desk: the sidebar beside the page, which scrolls on its own; under 900 px a bar above it. */
+.desk { display: grid; grid-template-columns: 15rem minmax(0, 1fr); min-height: 100vh; }
+.sidebar {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  padding: 1.25rem 0.75rem 1rem;
+  background: var(--shell-bg);
+  color: var(--shell-text);
+  border-right: 1px solid var(--shell-line);
+}
+.sidebar :focus-visible { outline-color: var(--shell-active); }
+.wordmark {
+  margin: 0 0.75rem;
+  font: 700 1.5rem/1.2 Quicksand, Figtree, system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+.sections { display: flex; flex-direction: column; gap: 2px; }
+/* The current section: its own background, bolder words and a bar in the mark colour. */
+.sections a {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid transparent;
+  border-radius: 8px;
+  color: var(--shell-muted);
+  text-decoration: none;
+}
+.sections a:hover { color: var(--shell-text); background: var(--shell-active-bg); }
+.sections a[aria-current='page'] {
+  color: var(--shell-text);
+  background: var(--shell-active-bg);
+  border-left-color: var(--shell-active);
+  font-weight: 600;
+}
+.section-count { color: var(--shell-muted); font-size: 13px; font-weight: 400; }
+/* The agent, their preferences and the way out, at the bottom. */
+.agent {
+  margin-top: auto;
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.9rem 0.75rem 0;
+  border-top: 1px solid var(--shell-line);
+}
+.who { margin: 0; display: grid; }
+.who .name { font-weight: 600; overflow-wrap: anywhere; }
+.who .role { color: var(--shell-muted); font-size: 13px; }
+.sidebar .preferences { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.sidebar select { background: var(--shell-bg); color: var(--shell-muted); }
+.leave { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 1rem; color: var(--shell-muted); font-size: 13px; }
+.leave a, .leave button.link { color: inherit; font-size: inherit; text-decoration: underline; }
+.leave a:hover, .leave button.link:hover { color: var(--shell-text); }
+.leave a[aria-current='page'] { color: var(--shell-text); font-weight: 600; }
+
+/* The page head: what the page declares with <PageHead>, drawn by the shell above every page. */
+.page-head {
+  display: grid;
+  gap: 0.3rem;
+  padding: 1.25rem 1.5rem 1rem;
+  border-bottom: 1px solid var(--line);
+}
+.page-head:empty { display: none; }
+.page-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 1rem; }
+.page-head h1 { margin: 0; font-size: 26px; line-height: 1.2; overflow-wrap: anywhere; }
+.page-head h1 .number { color: var(--muted); font-weight: 600; }
+.page-count { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.4rem; margin: 0; color: var(--muted); }
+.page-count:empty { display: none; }
+.page-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-left: auto; align-self: center; }
+/* A table wider than the window scrolls here, and so does what is placed in it out of sight
+   (.visually-hidden), rather than widening the window. */
+.page-body { position: relative; padding: 1.25rem 1.5rem; overflow-x: auto; }
+
+@media (width < 900px) {
+  /* The bar keeps its own height; the page takes the rest. */
+  .desk { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+  .sidebar {
+    position: static;
+    height: auto;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    padding: 0.6rem 1rem;
+    border-right: 0;
+    border-bottom: 1px solid var(--shell-line);
+  }
+  .wordmark { margin: 0; font-size: 1.25rem; }
+  .sections { flex-direction: row; flex-wrap: wrap; }
+  /* The bar of the current section goes under it. */
+  .sections a { padding: 0.35rem 0.6rem; border-left: 0; border-bottom: 3px solid transparent; }
+  .sections a[aria-current='page'] { border-bottom-color: var(--shell-active); }
+  .agent {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 1rem;
+    margin: 0 0 0 auto;
+    padding: 0;
+    border-top: 0;
+  }
+  .page-head { padding: 1rem 1rem 0.8rem; }
+  .page-body { padding: 1rem; }
+}
 
 table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--line); }
 th, td { text-align: left; padding: 0.5rem 0.7rem; border-bottom: 1px solid var(--line); white-space: nowrap; }
@@ -196,9 +282,7 @@ td:nth-child(2) { white-space: normal; }
 .inbox .action-form input { width: 8rem; margin-top: 0; }
 .inbox .error { margin-top: 0.5rem; }
 
-.ticket { max-width: 56rem; margin: 0 auto; display: grid; gap: 0.9rem; }
-.ticket h1 { margin: 0; }
-.ticket h1 .number { font-weight: 400; }
+.ticket { max-width: 56rem; display: grid; gap: 0.9rem; }
 .back { justify-self: start; text-decoration: none; font-size: 0.9rem; }
 
 .facts {
@@ -334,9 +418,6 @@ button.link { border: 0; background: none; padding: 0; color: var(--accent); fon
 .filters .search { flex: 1 1 14rem; }
 .filters input { margin-top: 0; }
 
-/* The ticket list's head: the filters, and opening a ticket by hand next to them. */
-.tickets-top { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-bottom: 0.8rem; }
-.tickets-top .filters { flex: 1 1 40rem; margin-bottom: 0; }
 button.new-ticket { background: var(--accent); border-color: var(--accent); color: var(--on-accent); white-space: nowrap; }
 .new-ticket-form { max-width: 56rem; margin-bottom: 0.8rem; }
 .stacked { display: grid; gap: 0.5rem; }
@@ -363,10 +444,8 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .stacked > .row > label > input, .stacked > .row > label > select { margin-top: 0; color: var(--text); }
 
 /* Screens about customers and services, and the parts of a ticket that refer to them. */
-.page { max-width: 56rem; margin: 0 auto; display: grid; gap: 0.9rem; }
-.page h1 { margin: 0; }
+.page { max-width: 56rem; display: grid; gap: 0.9rem; }
 .title-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.4rem 0.75rem; }
-.title-row h1 { margin: 0; }
 .description { margin: 0; color: var(--muted); }
 .panel {
   display: grid;
@@ -559,12 +638,8 @@ select.priority.urgent { color: var(--danger); border-color: var(--danger); back
 .composer-foot .draft-status.error { color: var(--danger); }
 .composer-foot:has(.draft-status) label { margin-right: 0; }
 
-/* The agent's name in the header leads to their account. */
-.desk header a.who { text-decoration: none; }
-.desk header a.who:hover, .desk header a.who:focus-visible, .desk header a.who.current { color: var(--accent); text-decoration: underline; }
-
 /* Administration: one tab per part the agent's role allows. */
-.desk nav.tabs { display: flex; flex-wrap: wrap; gap: 0.2rem; margin-right: 0; border-bottom: 1px solid var(--line); }
+.tabs { display: flex; flex-wrap: wrap; gap: 0.2rem; border-bottom: 1px solid var(--line); }
 .tabs a {
   padding: 0.4rem 0.9rem;
   border: 1px solid transparent;

@@ -15,6 +15,7 @@ import {
   type ServiceDetail,
 } from './api/client'
 import { useI18n } from './i18n/context'
+import { PageHead } from './PageHead'
 import { Problem } from './Problem'
 import { customerHref, go, serviceHref, servicesHref } from './route'
 import { canInstallationWide, useSession } from './session'
@@ -30,7 +31,7 @@ export function Services({ onSignedOut }: { onSignedOut: () => void }) {
   const canManage = canInstallationWide(useSession(), 'catalog.manage')
   return (
     <div className="page">
-      <h1>{t('services.title')}</h1>
+      <PageHead title={t('services.title')} />
       <Problem error={services.error} />
       {services.data?.length === 0 && <p className="empty">{t('services.empty')}</p>}
       {services.data && services.data.length > 0 && (
@@ -107,7 +108,7 @@ export function ServicePage({ id, onSignedOut }: { id: string; onSignedOut: () =
   if (!s) {
     return (
       <div className="page">
-        <a className="back" href={servicesHref}>{t('service.back')}</a>
+        <PageHead back={{ href: servicesHref, label: t('service.back') }} />
         <Problem error={service.error} />
       </div>
     )
@@ -121,7 +122,6 @@ export function ServicePage({ id, onSignedOut }: { id: string; onSignedOut: () =
   const serviceReadOnly = retired || !canInstallationWide(session, 'catalog.manage')
   return (
     <div className="page">
-      <a className="back" href={servicesHref}>{t('service.back')}</a>
       <ServiceHeading service={s} readOnly={serviceReadOnly} onChanged={service.reload} onSignedOut={onSignedOut} />
       <Problem error={service.error} />
       {s.retired_at && <p className="notice">{t('service.retiredNotice', { date: formatTime(s.retired_at) })}</p>}
@@ -139,7 +139,7 @@ interface PartProps {
   onSignedOut: () => void
 }
 
-/** The service's name and description, and the form that changes them. */
+/** The service's name in the page head and its description, and the form that changes them. */
 function ServiceHeading({ service: s, readOnly, onChanged, onSignedOut }: PartProps) {
   const { t } = useI18n()
   const action = useAction(onSignedOut)
@@ -157,41 +157,45 @@ function ServiceHeading({ service: s, readOnly, onChanged, onSignedOut }: PartPr
     })
   }
 
+  const head = (
+    <PageHead back={{ href: servicesHref, label: t('service.back') }} title={s.name}
+      count={s.retired_at && <span className="marker retired">{t('marker.retired')}</span>}
+      actions={!readOnly && draft === null && (
+        <button type="button" className="link" onClick={() => setDraft({ name: s.name, description: s.description })}>
+          {t('action.edit')}
+        </button>
+      )} />
+  )
   if (draft === null) {
     return (
       <>
-        <div className="title-row">
-          <h1>{s.name}</h1>
-          {s.retired_at && <span className="marker retired">{t('marker.retired')}</span>}
-          {!readOnly && (
-            <button type="button" className="link" onClick={() => setDraft({ name: s.name, description: s.description })}>
-              {t('action.edit')}
-            </button>
-          )}
-        </div>
+        {head}
         {s.description && <p className="description">{s.description}</p>}
       </>
     )
   }
   return (
-    <section className="panel" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>{t('service.editTitle', { name: s.name })}</h2>
-      <form className="inline-form service-edit" onSubmit={submit}>
-        <label className="wide">
-          {t('services.name')}
-          <input required value={draft.name} autoFocus onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
-        </label>
-        <label className="wide">
-          {t('services.description')}
-          <input value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
-        </label>
-        <button type="submit" disabled={action.busy || !draft.name.trim()}>{t('action.save')}</button>
-        <button type="button" className="quiet" onClick={() => { setDraft(null); action.clear() }}>
-          {t('action.cancel')}
-        </button>
-      </form>
-      <Problem error={action.error} />
-    </section>
+    <>
+      {head}
+      <section className="panel" aria-labelledby={`${id}-title`}>
+        <h2 id={`${id}-title`}>{t('service.editTitle', { name: s.name })}</h2>
+        <form className="inline-form service-edit" onSubmit={submit}>
+          <label className="wide">
+            {t('services.name')}
+            <input required value={draft.name} autoFocus onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+          </label>
+          <label className="wide">
+            {t('services.description')}
+            <input value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
+          </label>
+          <button type="submit" disabled={action.busy || !draft.name.trim()}>{t('action.save')}</button>
+          <button type="button" className="quiet" onClick={() => { setDraft(null); action.clear() }}>
+            {t('action.cancel')}
+          </button>
+        </form>
+        <Problem error={action.error} />
+      </section>
+    </>
   )
 }
 

@@ -3,6 +3,7 @@
 import { useId, useState } from 'react'
 import { applyImport, previewImport, Refused, type ImportFile, type ImportKind, type ImportReport, type ImportRow } from './api/client'
 import { useI18n } from './i18n/context'
+import { PageHead } from './PageHead'
 import { Problem } from './Problem'
 import { customersHref } from './route'
 import { useSession } from './session'
@@ -112,16 +113,14 @@ export function Import({ onSignedOut }: { onSignedOut: () => void }) {
   if (!allCustomers) {
     return (
       <div className="page">
-        <a className="back" href={customersHref}>{t('customer.back')}</a>
-        <h1>{t('import.title')}</h1>
+        <PageHead back={{ href: customersHref, label: t('customer.back') }} title={t('import.title')} />
         <p className="notice">{t('import.needsAllCustomers')}</p>
       </div>
     )
   }
   return (
     <div className="page">
-      <a className="back" href={customersHref}>{t('customer.back')}</a>
-      <h1>{t('import.title')}</h1>
+      <PageHead back={{ href: customersHref, label: t('customer.back') }} title={t('import.title')} />
       <p className="description">{t('import.intro')}</p>
       <section className="panel" aria-labelledby={`${id}-files`}>
         <h2 id={`${id}-files`}>{t('import.files')}</h2>

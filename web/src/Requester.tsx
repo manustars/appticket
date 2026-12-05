@@ -18,6 +18,7 @@ import {
 import { HeldAssets } from './Assets'
 import { useI18n } from './i18n/context'
 import { requesterLabel } from './people'
+import { PageHead } from './PageHead'
 import { Problem } from './Problem'
 import { customerHref, customersHref } from './route'
 import { useSession } from './session'
@@ -57,7 +58,7 @@ export function RequesterPage({ id, onChanged, onSignedOut }: PageProps) {
   if (!r) {
     return (
       <div className="page">
-        <a className="back" href={customersHref}>{t('customer.back')}</a>
+        <PageHead back={{ href: customersHref, label: t('customer.back') }} />
         <Problem error={requester.error} />
       </div>
     )
@@ -66,14 +67,13 @@ export function RequesterPage({ id, onChanged, onSignedOut }: PageProps) {
   const readOnly = r.customer.offboarded || !can('customers.manage')
   return (
     <div className="page">
-      <a className="back" href={customerHref(r.customer.id)}>{t('requester.back', { customer: r.customer.name })}</a>
-      <div className="title-row">
-        <h1>{requesterLabel(t, r.name, r.addresses[0])}</h1>
-        {r.departed_at && (
-          <span className="marker departed">{t('requester.departedOn', { date: formatTime(r.departed_at) })}</span>
-        )}
-        {r.customer.offboarded && <span className="marker offboarded">{t('marker.offboarded')}</span>}
-      </div>
+      <PageHead back={{ href: customerHref(r.customer.id), label: t('requester.back', { customer: r.customer.name }) }}
+        title={requesterLabel(t, r.name, r.addresses[0])} count={<>
+          {r.departed_at && (
+            <span className="marker departed">{t('requester.departedOn', { date: formatTime(r.departed_at) })}</span>
+          )}
+          {r.customer.offboarded && <span className="marker offboarded">{t('marker.offboarded')}</span>}
+        </>} />
       {r.departed_at && <p className="notice">{t('requester.departedNotice')}</p>}
       <Problem error={requester.error} />
       <Details requester={r} readOnly={readOnly} onChanged={changed} onSignedOut={onSignedOut} />
