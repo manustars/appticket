@@ -91,7 +91,7 @@ impl Syncer {
     }
 
     /// Tells `details` the assets of each round once it has read Zabbix's hosts, so that the
-    /// bulk read of their states asks Zabbix for those hosts ([`Details::round`]).
+    /// bulk read of their states asks Zabbix for those hosts ([`Details::set_references`]).
     pub fn with_details(mut self, details: Arc<Details>) -> Self {
         self.details = Some(details);
         self
@@ -149,7 +149,7 @@ impl Syncer {
         // The assets whose states the bulk read gives: those of hosts in conflict, of whichever
         // customer, are left out, since the add-on cannot tell their references.
         if let Some(details) = &self.details {
-            details.round(
+            details.set_references(
                 wanted
                     .iter()
                     .map(|(customer, host)| reference(&host.id, *customer)),
