@@ -1,6 +1,10 @@
 {
   "app.title": "Help desk",
   "language.label": "Language",
+  "theme.label": "Theme",
+  "theme.system": "System",
+  "theme.light": "Light",
+  "theme.dark": "Dark",
   "error.unreachable": "The core is not reachable.",
   "error.loadFailed": "Could not load from the core.",
   "signIn.email": "E-mail",

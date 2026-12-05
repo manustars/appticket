@@ -38,6 +38,7 @@ import { ServicePage, Services } from './Services'
 import { allowedAdminTabs, SessionContext, type Session } from './session'
 import { endReason, type Deadlines, type EndReason } from './sessionEnd'
 import { SessionWarnings } from './SessionWarnings'
+import { ThemeSwitcher } from './ThemeSwitcher'
 import { Tickets } from './Tickets'
 import { RequesterPage } from './Requester'
 import { TicketView } from './TicketView'
@@ -231,7 +232,10 @@ function SignIn({ ended, onSignedIn }: { ended: EndReason | null; onSignedIn: (a
           </p>
         )}
         {localSignIn && <button type="submit" disabled={busy}>{t('signIn.submit')}</button>}
-        <LanguageSwitcher />
+        <div className="preferences">
+          <LanguageSwitcher />
+          <ThemeSwitcher />
+        </div>
       </form>
     </main>
   )
@@ -363,6 +367,7 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
           </nav>
           <a className={`who ${current('account')}`} href={accountHref} title={t('desk.account')}>{agent.name}</a>
           <LanguageSwitcher />
+          <ThemeSwitcher />
           <button className="quiet" onClick={leave}>{t('desk.signOut')}</button>
         </header>
         <main>

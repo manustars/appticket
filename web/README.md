@@ -6,8 +6,14 @@ API.
 ```sh
 npm install
 npm run dev     # dev server; /api is proxied to the core at $HD_CORE_URL (default http://127.0.0.1:8080)
-npm run build   # type-check and build into dist/
+npm run build   # check messages and contrast, type-check and build into dist/
 npm run lint
 ```
+
+The theme's colours are custom properties at the top of `src/index.css`, each written once as
+`light-dark(<light>, <dark>)`. `npm run contrast` (also run by `npm run dev` and `npm run build`)
+checks the pairs listed in `scripts/contrast.mjs` against WCAG AA in both themes; a new colour that
+text or a control sits on belongs in that list. The fonts come from npm packages and are bundled
+into the build, so the core serves them.
 
 Dependency versions are pinned exactly (`.npmrc` sets `save-exact`).
