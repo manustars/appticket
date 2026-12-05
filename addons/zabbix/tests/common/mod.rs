@@ -925,17 +925,14 @@ pub async fn listener() -> (tokio::net::TcpListener, String) {
     (listener, url)
 }
 
-/// Serves the add-on's live details on `listener`, as the add-on does, checking the core's
-/// signature with `event_secret`.
+/// Serves the add-on's live details and asset states on `listener`, as the add-on does, checking
+/// the core's signature with `event_secret`.
 pub fn serve(
     listener: tokio::net::TcpListener,
-    details: hd_zabbix::details::Details,
+    details: impl Into<std::sync::Arc<hd_zabbix::details::Details>>,
     event_secret: &str,
 ) {
-    let app = hd_zabbix::details::router(
-        std::sync::Arc::new(details),
-        hd_addon_sdk::Verifier::new(event_secret),
-    );
+    let app = hd_zabbix::details::router(details.into(), hd_addon_sdk::Verifier::new(event_secret));
     tokio::spawn(async move { axum::serve(listener, app).await });
 }
 

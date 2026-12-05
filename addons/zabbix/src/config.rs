@@ -48,7 +48,7 @@ pub struct Config {
     /// The base URL of Zabbix's frontend as agents' browsers reach it, for the links of the live
     /// details; `zabbix_url` unless the configuration gives another.
     pub frontend_url: String,
-    /// Where the add-on answers the core's reads of live details.
+    /// Where the add-on answers the core's reads of live details and asset states.
     pub listen: SocketAddr,
     /// The event secret, printed by `hd addon add`, with which the core signs its reads; needed
     /// to answer them, not by `check`.

@@ -6,6 +6,7 @@
 //! retired until no external reference has it (ADR 0011).
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use anyhow::Context;
 use hd_addon_sdk::Client;
@@ -16,6 +17,7 @@ use uuid::Uuid;
 
 use crate::conflicts;
 use crate::coverage::{Covered, Placement};
+use crate::details::Details;
 use crate::kinds::Kinds;
 use crate::zabbix::{HardwareUuidItems, Host, Refused, Zabbix, default_hardware_uuid_items};
 
@@ -42,6 +44,8 @@ pub struct Syncer {
     kinds: Kinds,
     /// The keys of the items whose latest value is a host's hardware UUID, in order.
     hardware_uuid_items: Vec<String>,
+    /// The live details, told the assets of each round for the bulk read of their states.
+    details: Option<Arc<Details>>,
 }
 
 /// What a round did.
@@ -76,12 +80,20 @@ impl Syncer {
             system: system.into(),
             kinds,
             hardware_uuid_items: default_hardware_uuid_items(),
+            details: None,
         }
     }
 
     /// Reads the hardware UUID from the items with these keys, tried in order; none reads none.
     pub fn with_hardware_uuid_items(mut self, keys: Vec<String>) -> Self {
         self.hardware_uuid_items = keys;
+        self
+    }
+
+    /// Tells `details` the assets of each round once it has read Zabbix's hosts, so that the
+    /// bulk read of their states asks Zabbix for those hosts ([`Details::round`]).
+    pub fn with_details(mut self, details: Arc<Details>) -> Self {
+        self.details = Some(details);
         self
     }
 
@@ -133,6 +145,15 @@ impl Syncer {
                 }
                 Placement::Uncovered | Placement::Offboarded => {}
             }
+        }
+        // The assets whose states the bulk read gives: those of hosts in conflict, of whichever
+        // customer, are left out, since the add-on cannot tell their references.
+        if let Some(details) = &self.details {
+            details.round(
+                wanted
+                    .iter()
+                    .map(|(customer, host)| reference(&host.id, *customer)),
+            );
         }
 
         // Read before anything is supplied: an asset supplied without its hardware UUID loses

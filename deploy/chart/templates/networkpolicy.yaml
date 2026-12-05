@@ -62,8 +62,8 @@ spec:
 {{- if .Values.zabbix.enabled }}
 {{- $np := .Values.networkPolicy.zabbix }}
 ---
-# The Zabbix add-on: reached by the core (live details, events) and by Zabbix (the webhook) on
-# its one port; it reaches the name service, the core and Zabbix's API.
+# The Zabbix add-on: reached by the core (live details, asset states, events) and by Zabbix (the
+# webhook) on its one port; it reaches the name service, the core and Zabbix's API.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

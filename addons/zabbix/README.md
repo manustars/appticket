@@ -4,7 +4,8 @@ The Zabbix add-on brings the hosts a Zabbix monitors into the help desk's catalo
 the host groups a customer has as [external references](../../GLOSSARY.md#organizations-and-people)
 become that customer's assets, with the add-on as their source
 ([ADR 0002](../../docs/adr/0002-core-owns-the-asset-catalog.md)), and agents see the live details
-of those hosts beside their assets. It talks to Zabbix 7.0 LTS or later through
+of those hosts beside their assets and their [asset states](#asset-states) in the asset list. It
+talks to Zabbix 7.0 LTS or later through
 `api_jsonrpc.php`, with an API token sent in `Authorization: Bearer`.
 
 Zabbix sends its alerts to the add-on's [webhook](#alerts), through the media type shipped here,
@@ -181,6 +182,43 @@ three calls to Zabbix, and the core reads 8 assets of an add-on at a time within
 a page with many assets, or with a slow Zabbix, the last ones may show their details as
 unavailable.
 
+## Asset states
+
+The asset list shows each asset's [asset state](../../GLOSSARY.md#what-tickets-refer-to), which
+the core reads from every add-on at once (`GET <url>/assets`, see the
+[add-on contract](../../sdk/README.md#asset-states-core-to-add-on)). The add-on answers with an
+entry for each host whose asset the latest round supplied, or linked to an asset the customer had:
+
+| What | Says |
+|---|---|
+| State | As in the host's [live details](#live-details), from the same reads and by the same rule. |
+| Summary | *not available* (*non disponibile*) for a host that is not available; else, with problems open, how many and the highest severity, such as *2 problems, severity High* (*2 problemi, gravità Alta*), the severity in Italian as *Non classificata*, *Informazione*, *Avviso*, *Media*, *Alta* or *Disastro*; else *no problems* (*nessun problema*) for an available host, and its availability for one that is not wholly available, which is why its state is a warning: *partly available*, *availability unknown* or *disabled* (*parzialmente disponibile*, *disponibilità sconosciuta*, *disabilitato*). |
+| Remote access | None: the add-on offers no remote access. |
+
+The add-on asks Zabbix for all those hosts at once, never one by one: `host.get`, `item.get` and
+`problem.get` together, each with the ids of every host, then `event.get` for the hosts of the
+problems' triggers, so that a problem of a trigger on several hosts counts for each of them, as in
+their live details. That is four calls however many hosts there are, three without problems, and
+it gives up after 4.5 seconds, within the core's 5. The core keeps the answer 30 seconds, so while
+agents look at the list each replica of the core asks at most once in that time. The methods are
+those [its user in Zabbix](#its-user-in-zabbix) already needs.
+
+Until a round has read Zabbix's hosts, the add-on answers no entries, which agents see as *no
+answer* from Zabbix: what it does not know is not shown as fine. The same goes when Zabbix does
+not answer within the 4.5 seconds, refuses a call or answers what the add-on cannot read: no
+entries at all, never some, and the add-on's log says why and, for a refusal, which methods the
+role of its user must allow. Shown as no answer too, being left out: a host Zabbix no longer has
+since the round, the asset of a host in conflict, whose customer the add-on cannot tell, and the
+assets of a customer with a host group the add-on no longer sees, whose hosts the rounds do not
+read. Their live details are shown as before.
+
+As for live details, the add-on asks Zabbix rather than answer from what the last round read, so
+that the list shows hosts as they are now. `item.get` answers the enabled items of every host that
+count for availability: on a Zabbix with many hosts with many items each, the read may take longer
+than 4.5 seconds, and their assets then list as no answer. Above the 10,000 assets an answer may
+hold, the read fails as a whole, so that none of the add-on's assets gets a state from Zabbix in
+the list.
+
 ## Installing it
 
 The add-on is the image `ghcr.io/manustars/hd-zabbix`, which each release publishes beside the
@@ -293,11 +331,12 @@ unlinks the assets of hosts, `conflicts:write` reports the hosts in conflict, `t
 finds the tickets of problems by their ticket reference and lists those still open, and
 `tickets:write` opens them, adds their notes and resolves them.
 
-`--url` is where the core reaches the add-on's `addon.listen`, for live details and for the
-event `ticket.state_changed` (`POST /events`), which tells the add-on that an agent resolved or
-closed the ticket of a problem, so that it goes [back to Zabbix](#back-to-zabbix). The core has no
-command that adds an event to an add-on registered before: without it, nothing goes back to
-Zabbix until the add-on is registered with it. `tickets:write` opens, notes and resolves the
+`--url` is where the core reaches the add-on's `addon.listen`, for live details, asset states and
+the event `ticket.state_changed` (`POST /events`), which tells the add-on that an agent resolved
+or closed the ticket of a problem, so that it goes [back to Zabbix](#back-to-zabbix). The core has
+no command that adds an event to an add-on registered before: without it, nothing goes back to
+Zabbix until the add-on is registered with it. Asset states need no other scope nor event, so an
+add-on registered before gives them as it is. `tickets:write` opens, notes and resolves the
 tickets of alerts, and
 `tickets:read` finds them by their problem and reads, before resolving one, whether an agent has
 worked on it. The core has no command that changes the scopes of an add-on registered before
@@ -342,7 +381,7 @@ The user's role (*Users → User roles*) must allow, under *Access to actions*, 
 problems* and *Add problem comments*, and *Close problems* when a rule closes them; and under
 *Access to API*, the API, with these methods when it lists those allowed: `hostgroup.get`,
 `host.get`, `item.get`, `problem.get`, `event.get`, `event.acknowledge`, `alert.get`,
-`mediatype.get` and `user.get`; `item.get` reads the live details and the
+`mediatype.get` and `user.get`; `item.get` reads the live details, the asset states and the
 [hardware UUID](#hardware-uuid), and without it the rounds stop unless `assets.hardware_uuid_items`
 is `[]`. The add-on also calls `apiinfo.version` and
 `user.checkAuthentication`, which every user may call and a role does not list. A role of the
@@ -428,7 +467,7 @@ Administration, Asset kinds. A host of a kind not on the list is refused.
 | `alerts.safety_limit_tickets` | 20 | The most tickets the alerts open in `alerts.safety_limit_minutes`, before the [safety limit](#safety-limit) stops them. |
 | `alerts.safety_limit_minutes` | 5 | The minutes of the safety limit's window. |
 | `zabbix.frontend_url` | `zabbix.url` | The base URL of Zabbix's frontend as agents' browsers reach it, for the links of the live details, when the add-on reaches Zabbix at another one. |
-| `addon.listen` | `127.0.0.1:8091` | Where the add-on answers the core's reads of live details, receives its events (`/events`) and receives Zabbix's alerts on its [webhook](#alerts) (`/webhook`). |
+| `addon.listen` | `127.0.0.1:8091` | Where the add-on answers the core's reads of live details and asset states, receives its events (`/events`) and receives Zabbix's alerts on its [webhook](#alerts) (`/webhook`). |
 | `webhook.secret_file` | none | The file holding the webhook's secret, of 16 characters or more, which Zabbix's media type sends; without a `[webhook]` section, the add-on receives no alerts and says so at startup. |
 | `webhook.media_type` | `Help desk` | The name of the media type that sends Zabbix's events to the webhook, whose alerts the [reconciliation](#reconciliation) reads. |
 
@@ -759,7 +798,10 @@ it as the item's latest value before the round that reads it.
 
 The tests of live details register the add-on at a port of their own, where they serve its reads,
 and raise problems the same way. One waits for Zabbix to
-mark an interface nobody answers at as not available, which takes a minute or two.
+mark an interface nobody answers at as not available, which takes a minute or two. The tests of
+asset states read the asset list through the real core, for a host the add-on supplies and one
+linked to an asset the customer had, after the round; that each bulk read asks Zabbix four times
+at most, however many hosts there are, is tested without Zabbix, as are the summaries.
 
 The tests of alerts raise problems the same way and serve the add-on's webhook on a port of their
 own, bound on `HD_TEST_ZABBIX_WEBHOOK_LISTEN` (default `0.0.0.0:0`, every address, so that Zabbix's

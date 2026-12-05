@@ -16,7 +16,8 @@ url = "https://helpdesk.example.com"
 url = "https://zabbix.example.com"
 # The system's name as customers' external references name it (default Zabbix).
 system = "Zabbix"
-# Seconds a call to Zabbix may take (default 30); reads of live details take at most 1.5.
+# Seconds a call to Zabbix may take (default 30); reads of live details take at most 1.5, and the
+# bulk read of asset states 4.5.
 timeout_seconds = 30
 # The frontend's base URL as agents' browsers reach it, for the links of live details, when the
 # add-on reaches Zabbix at another one (default url).
@@ -99,9 +100,9 @@ outcome = "open"
 priority = "high"
 
 [addon]
-# Where the add-on answers the core's reads of live details and receives its events on /events, at
-# the URL `hd addon add --url` gave, and receives Zabbix's alerts on /webhook (default
-# 127.0.0.1:8091): an address the Zabbix server reaches, when it is on another host.
+# Where the add-on answers the core's reads of live details and asset states and receives its
+# events on /events, at the URL `hd addon add --url` gave, and receives Zabbix's alerts on /webhook
+# (default 127.0.0.1:8091): an address the Zabbix server reaches, when it is on another host.
 listen = "127.0.0.1:8091"
 
 # Zabbix's alerts, sent by the media type zabbix-media-type.yaml to http://<listen>/webhook.
