@@ -20,7 +20,7 @@ import { RemoteAccess, RemoteAccessProblem } from './LiveDetails'
 import { PageHead } from './PageHead'
 import { requesterLabel } from './people'
 import { Problem } from './Problem'
-import { customerHref, customersHref, requesterHref } from './route'
+import { assetsHref, customerHref, requesterHref } from './route'
 import { useSession } from './session'
 import { useLoad } from './useAction'
 import { usePoll } from './usePoll'
@@ -93,7 +93,7 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
   if (notFound(asset.error)) {
     return (
       <div className="page">
-        <PageHead back={{ href: customersHref, label: t('customer.back') }} title={t('asset.notFound')} />
+        <PageHead back={{ href: assetsHref(), label: t('asset.back') }} title={t('asset.notFound')} />
         <p className="notice">{t('asset.notFoundHint')}</p>
       </div>
     )
@@ -101,7 +101,7 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
   if (!a) {
     return (
       <div className="page">
-        <PageHead back={{ href: customersHref, label: t('customer.back') }} />
+        <PageHead back={{ href: assetsHref(), label: t('asset.back') }} />
         <Problem error={asset.error} />
       </div>
     )
@@ -123,7 +123,7 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
   return (
     <>
       <PageHead
-        back={{ href: customerHref(a.customer_id), label: t('asset.back', { customer: a.customer_name }) }}
+        back={[{ href: assetsHref(), label: t('desk.assets') }, { href: customerHref(a.customer_id), label: a.customer_name }]}
         title={<>{kindIcon}{a.name}</>}
         line={a.kind}
         actions={<>

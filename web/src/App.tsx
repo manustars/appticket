@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { Account } from './Account'
 import { Admin } from './Admin'
 import {
+  countAssetProblems,
   currentAgent,
   identityProviderSignIn,
   listInbox,
@@ -16,6 +17,7 @@ import {
   type OwnRefresh,
   type TicketSummary,
 } from './api/client'
+import { AssetList } from './AssetList'
 import { AssetPage } from './AssetPage'
 import { CustomerPage, Customers } from './Customers'
 import { useI18n } from './i18n/context'
@@ -26,6 +28,7 @@ import { PageHeadSlot } from './pageHeadSlot'
 import {
   accountHref,
   adminHref,
+  assetsHref,
   customersHref,
   defaultFilters,
   inboxHref,
@@ -43,6 +46,7 @@ import { ThemeSwitcher } from './ThemeSwitcher'
 import { Tickets } from './Tickets'
 import { RequesterPage } from './Requester'
 import { TicketView } from './TicketView'
+import { useLoad } from './useAction'
 import { usePoll } from './usePoll'
 
 function App() {
@@ -354,8 +358,7 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
 
   const section = route.view === 'ticket' ? 'tickets'
     : route.view === 'customer' || route.view === 'requester' || route.view === 'import' ? 'customers'
-    // An asset's page sits under its customer until assets have a section of their own.
-    : route.view === 'asset' ? 'customers'
+    : route.view === 'asset' ? 'assets'
     : route.view === 'service' ? 'services'
     : route.view
   const current = (s: typeof section) => (section === s ? 'page' : undefined)
@@ -375,6 +378,7 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
               <a href={inboxHref} aria-current={current('inbox')}>
                 {t('desk.inbox')} {inbox && <span className="section-count">{formatNumber(inbox.length)}</span>}
               </a>
+              <AssetsSection current={current('assets')} onSignedOut={onSignedOut} />
               <a href={customersHref} aria-current={current('customers')}>{t('desk.customers')}</a>
               <a href={servicesHref} aria-current={current('services')}>{t('desk.services')}</a>
               {allowedAdminTabs(session).length > 0 && (
@@ -415,6 +419,8 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
                 <CustomerPage key={route.id} id={route.id} onChanged={changed} onSignedOut={onSignedOut} />
               ) : route.view === 'requester' ? (
                 <RequesterPage key={route.id} id={route.id} onChanged={changed} onSignedOut={onSignedOut} />
+              ) : route.view === 'assets' ? (
+                <AssetList filters={route.filters} onSignedOut={onSignedOut} />
               ) : route.view === 'asset' ? (
                 <AssetPage key={route.id} id={route.id} onSignedOut={onSignedOut} />
               ) : route.view === 'services' ? (
@@ -433,6 +439,29 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
         </div>
       </PageHeadSlot>
     </SessionContext>
+  )
+}
+
+/**
+ * Asset states change over minutes, and the count may wait up to 5 seconds on a slow add-on, so it
+ * is read every minute, on its own, rather than with the tickets and the inbox.
+ */
+const problemsRefreshMs = 60_000
+
+/**
+ * The Assets section, with the number of assets with a problem beside it, in the danger colour and
+ * in words; none at zero, nor while it is not known. Only problems are counted: a laptop that is
+ * merely offline is a warning, and would keep the number from ever reaching zero.
+ */
+function AssetsSection({ current, onSignedOut }: { current: 'page' | undefined; onSignedOut: () => void }) {
+  const { t } = useI18n()
+  const problems = useLoad(countAssetProblems, onSignedOut)
+  usePoll(problems.reload, problemsRefreshMs)
+  return (
+    <a href={assetsHref()} aria-current={current}>
+      {t('desk.assets')}{' '}
+      {Boolean(problems.data) && <span className="section-count problems">{t('desk.problems', { count: problems.data ?? 0 })}</span>}
+    </a>
   )
 }
 

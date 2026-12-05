@@ -21,6 +21,34 @@ export interface TicketFilters {
 
 export const defaultFilters: TicketFilters = { states: notClosed, assignee: '', customer: '', site: '', q: '' }
 
+/**
+ * The groups of the asset list, worst first: the asset states, the last one also holding the assets
+ * without one, as those no add-on supplies or is linked to.
+ */
+export const assetGroups = ['problem', 'warning', 'no_answer', 'fine'] as const
+export type AssetGroup = (typeof assetGroups)[number]
+
+/** What the asset list is narrowed to, as the agent picked it; '' does not narrow. */
+export interface AssetFilters {
+  /** One group alone, as picked by its number on top of the list. */
+  group: AssetGroup | ''
+  q: string
+  /** A customer's id. */
+  customer: string
+  /** A site's id, one of the customer's. */
+  site: string
+  /** An asset kind's id. */
+  kind: string
+  /** An add-on's name: its source or linked to it. */
+  addon: string
+  /** Retired assets are left out unless asked for. */
+  retired: boolean
+}
+
+export const defaultAssetFilters: AssetFilters = {
+  group: '', q: '', customer: '', site: '', kind: '', addon: '', retired: false,
+}
+
 export type Route =
   | { view: 'tickets'; filters: TicketFilters }
   | { view: 'inbox' }
@@ -29,6 +57,7 @@ export type Route =
   | { view: 'import' }
   | { view: 'customer'; id: string }
   | { view: 'requester'; id: string }
+  | { view: 'assets'; filters: AssetFilters }
   | { view: 'asset'; id: string }
   | { view: 'services' }
   | { view: 'service'; id: string }
@@ -46,6 +75,7 @@ export const importHref = '#/customers/import'
 export const customerHref = (id: string) => `#/customers/${encodeURIComponent(id)}`
 export const requesterHref = (id: string) => `#/requesters/${encodeURIComponent(id)}`
 export const assetHref = (id: string) => `#/assets/${encodeURIComponent(id)}`
+const assetListHref = '#/assets'
 export const servicesHref = '#/services'
 export const serviceHref = (id: string) => `#/services/${encodeURIComponent(id)}`
 export const adminHref = (tab?: AdminTab) => (tab ? `#/admin/${tab}` : '#/admin')
@@ -78,6 +108,35 @@ export function ticketQuery(filters: TicketFilters): TicketQuery {
   }
 }
 
+/** The asset list's address, `#/assets` without filters. */
+export function assetsHref(filters: AssetFilters = defaultAssetFilters): string {
+  const params = new URLSearchParams()
+  if (filters.group) params.set('group', filters.group)
+  if (filters.customer) params.set('customer', filters.customer)
+  if (filters.site) params.set('site', filters.site)
+  if (filters.kind) params.set('kind', filters.kind)
+  if (filters.addon) params.set('addon', filters.addon)
+  if (filters.retired) params.set('retired', 'true')
+  if (filters.q) params.set('q', filters.q)
+  const query = params.toString()
+  return query ? `${assetListHref}?${query}` : assetListHref
+}
+
+function parseAssetFilters(search: string): AssetFilters {
+  const params = new URLSearchParams(search)
+  const group = params.get('group')?.trim()
+  return {
+    // An unknown group shows them all rather than none.
+    group: assetGroups.find((g) => g === group) ?? '',
+    q: params.get('q')?.trim() ?? '',
+    customer: params.get('customer')?.trim() ?? '',
+    site: params.get('site')?.trim() ?? '',
+    kind: params.get('kind')?.trim() ?? '',
+    addon: params.get('addon')?.trim() ?? '',
+    retired: params.get('retired')?.trim() === 'true',
+  }
+}
+
 function parseFilters(search: string): TicketFilters {
   const params = new URLSearchParams(search)
   const state = params.get('state')
@@ -96,6 +155,9 @@ function parseFilters(search: string): TicketFilters {
 
 export function parseRoute(hash: string): Route {
   if (hash === inboxHref) return { view: 'inbox' }
+  if (hash === assetListHref) return { view: 'assets', filters: defaultAssetFilters }
+  const assets = /^#\/assets\?(.*)$/.exec(hash)
+  if (assets) return { view: 'assets', filters: parseAssetFilters(assets[1]) }
   if (hash === customersHref) return { view: 'customers' }
   if (hash === importHref) return { view: 'import' }
   if (hash === servicesHref) return { view: 'services' }
