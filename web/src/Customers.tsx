@@ -159,10 +159,11 @@ export function CustomerPage({ id, onChanged, onSignedOut }: PageProps) {
   const offboards = canInstallationWide(session, 'customers.manage')
   return (
     <div className="page">
-      <PageHead back={{ href: customersHref, label: t('customer.back') }} title={c.name} count={<>
-        {c.is_help_desk && <span className="marker">{t('marker.helpDesk')}</span>}
-        {c.offboarded_at && <span className="marker offboarded">{t('marker.offboarded')}</span>}
-      </>} />
+      <PageHead back={{ href: customersHref, label: t('customer.back') }} title={c.name}
+        line={(c.is_help_desk || c.offboarded_at) ? <>
+          {c.is_help_desk && <span className="marker">{t('marker.helpDesk')}</span>}
+          {c.offboarded_at && <span className="marker offboarded">{t('marker.offboarded')}</span>}
+        </> : null} />
       <Problem error={customer.error} />
       {c.offboarded_at && (
         <p className="notice">{t('customer.offboardedNotice', { date: formatTime(c.offboarded_at) })}</p>

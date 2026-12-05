@@ -35,7 +35,7 @@ import {
   type TicketFilters,
 } from './route'
 import { ServicePage, Services } from './Services'
-import { allowedAdminTabs, SessionContext, type Session } from './session'
+import { allowedAdminTabs, roleLabel, SessionContext, type Session } from './session'
 import { endReason, type Deadlines, type EndReason } from './sessionEnd'
 import { SessionWarnings } from './SessionWarnings'
 import { ThemeSwitcher } from './ThemeSwitcher'
@@ -367,7 +367,7 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
             <div className="agent">
               <p className="who">
                 <span className="name">{agent.name}</span>
-                <span className="role">{agent.administrator ? t('role.administrator') : agent.role_name}</span>
+                <span className="role">{roleLabel(t, { administrator: agent.administrator, name: agent.role_name })}</span>
               </p>
               <div className="preferences">
                 <LanguageSwitcher />
