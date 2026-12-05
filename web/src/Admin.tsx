@@ -52,7 +52,7 @@ export function Admin({ tab, onSignedOut }: { tab: AdminTab | null; onSignedOut:
   // `#/admin` shows the first tab the agent may see.
   const shown = tab ?? allowed[0] ?? null
   return (
-    <div className="page">
+    <div className="page admin">
       <PageHead title={t('admin.title')} />
       {allowed.length > 0 && (
         <nav className="tabs" aria-label={t('admin.title')}>
