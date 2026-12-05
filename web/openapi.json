@@ -3020,6 +3020,72 @@
       }
     },
     "/api/assets/{id}/remote-sessions": {
+      "get": {
+        "tags": [
+          "catalog"
+        ],
+        "summary": "The asset's remote sessions and refused attempts, the most recent first, 20 at a time, for\nevery agent with access to the asset's customer, whatever the role allows: retired assets'\ntoo. A session the add-on did not say ended has ended at its link's end once that is past. The\nticket it was opened from shows only when that ticket's customer is within the agent's customer\naccess. An asset of a customer outside it is not found, as one that does not exist.",
+        "operationId": "of_asset",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The asset",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "The `next` of the page read last, to read the 20 before it; left out for the most recent.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetRemoteSessions"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "tags": [
           "catalog"
@@ -8718,6 +8784,106 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "AssetRemoteSession": {
+        "type": "object",
+        "description": "A remote session or a refused attempt, as the asset's page lists it: not the add-on's\nidentifier for it, which matches it to the add-on's own log in Administration. It holds no\nlink.",
+        "required": [
+          "id",
+          "agent_name",
+          "view",
+          "started_at"
+        ],
+        "properties": {
+          "addon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The add-on asked; null when the add-on named does not reach the asset."
+          },
+          "agent_name": {
+            "type": "string"
+          },
+          "ended_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it ended; null while it lasts."
+          },
+          "ended_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EndedBy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "link_ends_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "refused": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Refusal",
+                "description": "Why it was refused; null for a remote session that opened, or is being opened."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ticket_number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The ticket it was opened from, when that ticket's customer is within the agent's customer\naccess: null as well for one outside it, such as a ticket moved since to another customer."
+          },
+          "view": {
+            "$ref": "#/components/schemas/View"
+          }
+        }
+      },
+      "AssetRemoteSessions": {
+        "type": "object",
+        "description": "A page of an asset's remote sessions and refused attempts, the most recent first.",
+        "required": [
+          "remote_sessions"
+        ],
+        "properties": {
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What to read the next 20 with, as `before`; null when there are no older ones."
+          },
+          "remote_sessions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssetRemoteSession"
+            },
+            "description": "At most 20."
           }
         }
       },

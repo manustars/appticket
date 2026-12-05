@@ -198,7 +198,7 @@ pub struct RemoteSessionEntry {
 }
 
 /// The remote sessions opened from the ticket, those of the customers within `access`: refused
-/// attempts are in Administration only. They read as they are at `now`.
+/// attempts are on the asset's page and in Administration only. They read as they are at `now`.
 pub async fn of_ticket(
     db: &PgPool,
     ticket: Uuid,
@@ -218,6 +218,136 @@ pub async fn of_ticket(
     .bind(now - UNANSWERED_AFTER)
     .fetch_all(db)
     .await?)
+}
+
+/// How many remote sessions and refused attempts an asset's page reads at once.
+pub const PAGE: usize = 20;
+
+/// A remote session or a refused attempt, as the asset's page lists it: not the add-on's
+/// identifier for it, which matches it to the add-on's own log in Administration. It holds no
+/// link.
+#[derive(Serialize, ToSchema, sqlx::FromRow)]
+pub struct AssetRemoteSession {
+    pub id: Uuid,
+    pub agent_name: String,
+    pub view: View,
+    /// The add-on asked; null when the add-on named does not reach the asset.
+    pub addon: Option<String>,
+    /// The ticket it was opened from, when that ticket's customer is within the agent's customer
+    /// access: null as well for one outside it, such as a ticket moved since to another customer.
+    #[sqlx(rename = "ticket_within_access")]
+    pub ticket_number: Option<i64>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub started_at: OffsetDateTime,
+    /// Why it was refused; null for a remote session that opened, or is being opened.
+    pub refused: Option<Refusal>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub link_ends_at: Option<OffsetDateTime>,
+    /// When it ended; null while it lasts.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub ended_at: Option<OffsetDateTime>,
+    pub ended_by: Option<EndedBy>,
+}
+
+/// A page of an asset's remote sessions and refused attempts, the most recent first.
+#[derive(Serialize, ToSchema)]
+pub struct AssetRemoteSessions {
+    /// At most 20.
+    pub remote_sessions: Vec<AssetRemoteSession>,
+    /// What to read the next 20 with, as `before`; null when there are no older ones.
+    pub next: Option<String>,
+}
+
+/// Where a page of an asset's remote sessions ends: the start and the id of its last entry, the
+/// id telling apart those that started at the same time, so that the pages neither repeat nor
+/// skip any while new ones are recorded. Written as the start in microseconds since 1970, the
+/// database's precision, and the id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Before {
+    started_at: OffsetDateTime,
+    id: Uuid,
+}
+
+impl Before {
+    fn after(entry: &AssetRemoteSession) -> Before {
+        Before {
+            started_at: entry.started_at,
+            id: entry.id,
+        }
+    }
+}
+
+impl std::fmt::Display for Before {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let micros = self.started_at.unix_timestamp_nanos() / 1000;
+        write!(f, "{micros}_{}", self.id)
+    }
+}
+
+impl std::str::FromStr for Before {
+    type Err = ();
+
+    fn from_str(written: &str) -> std::result::Result<Before, ()> {
+        let (micros, id) = written.split_once('_').ok_or(())?;
+        let nanos = micros
+            .parse::<i128>()
+            .ok()
+            .and_then(|micros| micros.checked_mul(1000))
+            .ok_or(())?;
+        Ok(Before {
+            started_at: OffsetDateTime::from_unix_timestamp_nanos(nanos).map_err(|_| ())?,
+            id: id.parse().map_err(|_| ())?,
+        })
+    }
+}
+
+/// The asset's remote sessions and refused attempts, the most recent first, [`PAGE`] at a time:
+/// those before `before`, the end of the page read last, when given. They read as they are at
+/// `now`. An asset of a customer outside `access` is not found, as one that does not exist.
+pub async fn of_asset(
+    db: &PgPool,
+    asset: Uuid,
+    access: &CustomerAccess,
+    before: Option<Before>,
+    now: OffsetDateTime,
+) -> Result<AssetRemoteSessions> {
+    let customer: Uuid = sqlx::query_scalar("SELECT customer_id FROM assets WHERE id = $1")
+        .bind(asset)
+        .fetch_optional(db)
+        .await?
+        .ok_or(Error::NotFound("asset"))?;
+    access.require_customer(customer, "asset")?;
+    // One more than a page, to tell whether there are older ones.
+    let mut remote_sessions: Vec<AssetRemoteSession> = sqlx::query_as(concat!(
+        "SELECT CASE WHEN $2::uuid[] IS NULL OR t.customer_id = ANY($2) THEN t.number END
+                    AS ticket_within_access, ",
+        remote_session_columns!("$6", "$7"),
+        " WHERE r.asset_id = $1
+           AND ($3::timestamptz IS NULL OR (r.started_at, r.id) < ($3, $4::uuid))
+         ORDER BY r.started_at DESC, r.id DESC
+         LIMIT $5"
+    ))
+    .bind(asset)
+    .bind(access.narrowing())
+    .bind(before.map(|b| b.started_at))
+    .bind(before.map(|b| b.id))
+    .bind(PAGE as i64 + 1)
+    .bind(now)
+    .bind(now - UNANSWERED_AFTER)
+    .fetch_all(db)
+    .await?;
+    let next = if remote_sessions.len() > PAGE {
+        remote_sessions.truncate(PAGE);
+        remote_sessions
+            .last()
+            .map(|last| Before::after(last).to_string())
+    } else {
+        None
+    };
+    Ok(AssetRemoteSessions {
+        remote_sessions,
+        next,
+    })
 }
 
 /// The record, the most recent first, at most [`MAX_LISTED`], as it is at `now`.

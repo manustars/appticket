@@ -247,6 +247,10 @@ export interface Messages {
   "asset.whereFrom": { plural: false; placeholders: never; tags: never }
   "asset.reference": { plural: false; placeholders: "reference"; tags: never }
   "asset.enteredHere": { plural: false; placeholders: never; tags: never }
+  "asset.noRemoteSessions": { plural: false; placeholders: never; tags: never }
+  "asset.remoteSessionThrough": { plural: false; placeholders: "addon"; tags: never }
+  "asset.remoteSessionFrom": { plural: false; placeholders: "number"; tags: "link" }
+  "asset.moreRemoteSessions": { plural: false; placeholders: "count"; tags: never }
   "assetState.problem": { plural: false; placeholders: never; tags: never }
   "assetState.warning": { plural: false; placeholders: never; tags: never }
   "assetState.no_answer": { plural: false; placeholders: never; tags: never }

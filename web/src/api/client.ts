@@ -42,6 +42,8 @@ export type Proposal = Schemas['ProposalView']
 export type RemoteAccessOffer = Schemas['RemoteAccess']
 export type RemoteAccessView = Schemas['View']
 export type RemoteSession = Schemas['RemoteSession']
+export type AssetRemoteSession = Schemas['AssetRemoteSession']
+export type AssetRemoteSessions = Schemas['AssetRemoteSessions']
 export type RequesterDetail = Schemas['RequesterDetail']
 export type ResolvedChildren = Schemas['ResolvedChildren']
 export type Role = Schemas['Role']
@@ -664,6 +666,20 @@ export function openRemoteAccess(
 ): Promise<Schemas['RemoteAccessLink']> {
   const request: Schemas['RemoteAccessRequest'] = { addon, view, ticket_number: ticketNumber }
   return json('POST', `${assetPath(assetId)}/remote-sessions`, request)
+}
+
+/**
+ * A page of the asset's remote sessions and refused attempts, the most recent first, 20 at a time:
+ * those before `before`, the `next` of the page read last, when given. Every agent with access to
+ * the asset's customer reads them; not found outside it, as an unknown asset.
+ */
+export function listAssetRemoteSessions(
+  id: string,
+  before: string | null,
+  ownRefresh: OwnRefresh = false,
+): Promise<AssetRemoteSessions> {
+  return json('GET', withQuery(`${assetPath(id)}/remote-sessions`, { before: before ?? undefined }), undefined,
+    { ownRefresh })
 }
 
 /** The open link proposals on the customer's assets, oldest first. */

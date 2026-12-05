@@ -1,5 +1,6 @@
-// An asset's page: its asset state and why, what each of its add-ons says of it now, its data and
-// where it comes from, and remote access for the agents whose role allows it. It only reads:
+// An asset's page: its asset state and why, what each of its add-ons says of it now, its remote
+// sessions, its data and where it comes from, and remote access for the agents whose role allows
+// it. It only reads:
 // assets are still changed among their customer's. A retired asset keeps its page, read-only: its
 // add-ons are not asked about it and it offers no remote access.
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
@@ -13,6 +14,7 @@ import {
   type RemoteAccessView,
 } from './api/client'
 import { addonName, inLanguage } from './addon'
+import { AssetRemoteSessions } from './AssetRemoteSessions'
 import { WhereItIs } from './Assets'
 import { useI18n } from './i18n/context'
 import { KindIcon } from './KindIcon'
@@ -25,6 +27,7 @@ import { assetsHref, customerHref, requesterHref } from './route'
 import { useSession } from './session'
 import { useLoad } from './useAction'
 import { usePoll } from './usePoll'
+import { useAssetRemoteSessions } from './useAssetRemoteSessions'
 import { useRemoteAccess, type RemoteAccessOpener } from './useRemoteAccess'
 
 /**
@@ -61,17 +64,19 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
     [id])
   const live = useLoad(loadLive, onSignedOut)
   const opener = useRemoteAccess(onSignedOut)
+  const sessions = useAssetRemoteSessions(id, onSignedOut)
   const [refreshing, setRefreshing] = useState(false)
 
   const { reload: reloadAsset } = asset
   const { reload: reloadLive } = live
+  const { reload: reloadSessions } = sessions
   // Whether the latest refresh was the UI's own, on its timer: a read of the live details that the
   // asset it brought sets off is the UI's own too, not the agent's activity (ADR 0013).
   const ownLatest = useRef<OwnRefresh>(false)
   const refresh = useCallback((ownRefresh: OwnRefresh) => {
     ownLatest.current = ownRefresh
-    return Promise.all([reloadAsset(ownRefresh), reloadLive(ownRefresh)])
-  }, [reloadAsset, reloadLive])
+    return Promise.all([reloadAsset(ownRefresh), reloadLive(ownRefresh), reloadSessions(ownRefresh)])
+  }, [reloadAsset, reloadLive, reloadSessions])
   usePoll(refresh, refreshMs)
   // Once the asset is there, and whenever it comes to be asked about.
   useEffect(() => {
@@ -117,6 +122,11 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
   const offers = active && can('assets.remote_control')
     ? offersByView(addons, (addon) => detailsOf(addon)?.remote_access)
     : []
+  // An attempt is recorded whether it opens or is refused: the list shows it at once.
+  const headOpener: RemoteAccessOpener = {
+    ...opener,
+    open: (...attempt) => opener.open(...attempt).finally(() => void reloadSessions()),
+  }
   // Left out for screen readers: the kind is in words beside the name.
   const kindIcon = <span aria-hidden="true"><KindIcon icon={a.kind_icon} name={a.kind} /></span>
 
@@ -127,7 +137,7 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
         title={<>{kindIcon}{a.name}</>}
         line={a.kind}
         actions={<>
-          {offers.length > 0 && <HeadRemoteAccess assetId={a.id} offers={offers} opener={opener} />}
+          {offers.length > 0 && <HeadRemoteAccess assetId={a.id} offers={offers} opener={headOpener} />}
           <button type="button" disabled={refreshing} onClick={() => void refreshNow()}>{t('asset.refresh')}</button>
         </>}
       />
@@ -136,13 +146,13 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
         <Problem error={asset.error} />
         <Problem error={live.error} />
         <StateBand asset={a} notAsked={notAsked} />
-        {asks && !notAsked && (
-          <div className="asset-main">
-            {addons.map((addon) => (
-              <AddonPanel key={addon} asset={a} addon={addon} details={detailsOf(addon)} onSignedOut={onSignedOut} />
-            ))}
-          </div>
-        )}
+        <div className="asset-main">
+          {asks && !notAsked && addons.map((addon) => (
+            <AddonPanel key={addon} asset={a} addon={addon} details={detailsOf(addon)}
+              onOpened={() => void reloadSessions()} onSignedOut={onSignedOut} />
+          ))}
+          <AssetRemoteSessions list={sessions} />
+        </div>
         <div className="asset-side">
           <AssetData asset={a} />
           <WhereItComesFrom asset={a} />
@@ -290,11 +300,13 @@ function StateBand({ asset: a, notAsked }: {
  * What one add-on says of the asset now, as its live details: its state, every value and link it
  * gives, and the views of remote access it offers to the agents whose role allows it.
  */
-function AddonPanel({ asset: a, addon, details, onSignedOut }: {
+function AddonPanel({ asset: a, addon, details, onOpened, onSignedOut }: {
   asset: AssetWithState
   addon: string
   /** Undefined while it is asked; null when it did not answer in time, or could not. */
   details: AssetLiveDetails['details'] | undefined
+  /** A view was opened through the add-on. */
+  onOpened: () => void
   onSignedOut: () => void
 }) {
   const { t, locale } = useI18n()
@@ -335,7 +347,8 @@ function AddonPanel({ asset: a, addon, details, onSignedOut }: {
         </ul>
       )}
       {details?.remote_access && can('assets.remote_control') && (
-        <RemoteAccess assetId={a.id} addon={addon} offered={details.remote_access} onSignedOut={onSignedOut} />
+        <RemoteAccess assetId={a.id} addon={addon} offered={details.remote_access} onOpened={onOpened}
+          onSignedOut={onSignedOut} />
       )}
     </section>
   )

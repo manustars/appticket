@@ -980,7 +980,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * The asset's remote sessions and refused attempts, the most recent first, 20 at a time, for
+         *     every agent with access to the asset's customer, whatever the role allows: retired assets'
+         *     too. A session the add-on did not say ended has ended at its link's end once that is past. The
+         *     ticket it was opened from shows only when that ticket's customer is within the agent's customer
+         *     access. An asset of a customer outside it is not found, as one that does not exist.
+         */
+        get: operations["of_asset"];
         put?: never;
         /**
          * Opens a view of an asset through the add-on that offers it: the core checks that the agent's
@@ -2891,6 +2898,43 @@ export interface components {
             /** Format: uuid */
             asset_id: string;
             details?: components["schemas"]["LiveDetails"] | null;
+        };
+        /**
+         * @description A remote session or a refused attempt, as the asset's page lists it: not the add-on's
+         *     identifier for it, which matches it to the add-on's own log in Administration. It holds no
+         *     link.
+         */
+        AssetRemoteSession: {
+            /** @description The add-on asked; null when the add-on named does not reach the asset. */
+            addon?: string | null;
+            agent_name: string;
+            /**
+             * Format: date-time
+             * @description When it ended; null while it lasts.
+             */
+            ended_at?: string | null;
+            ended_by?: components["schemas"]["EndedBy"] | null;
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            link_ends_at?: string | null;
+            refused?: components["schemas"]["Refusal"] | null;
+            /** Format: date-time */
+            started_at: string;
+            /**
+             * Format: int64
+             * @description The ticket it was opened from, when that ticket's customer is within the agent's customer
+             *     access: null as well for one outside it, such as a ticket moved since to another customer.
+             */
+            ticket_number?: number | null;
+            view: components["schemas"]["View"];
+        };
+        /** @description A page of an asset's remote sessions and refused attempts, the most recent first. */
+        AssetRemoteSessions: {
+            /** @description What to read the next 20 with, as `before`; null when there are no older ones. */
+            next?: string | null;
+            /** @description At most 20. */
+            remote_sessions: components["schemas"]["AssetRemoteSession"][];
         };
         /**
          * @description The state of an asset: the worst its add-ons give it, or one add-on's entry for it. Declared
@@ -6732,6 +6776,55 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AssetLiveDetails"][];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    of_asset: {
+        parameters: {
+            query?: {
+                /** @description The `next` of the page read last, to read the 20 before it; left out for the most recent. */
+                before?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The asset */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetRemoteSessions"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
             401: {
