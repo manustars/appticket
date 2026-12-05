@@ -2259,7 +2259,7 @@ export interface webhooks {
         };
         /**
          * The states of all the add-on's assets
-         * @description Optional. Asked as `GET <url>/assets` of each switched-on add-on that is the source of, or is linked to, an asset in the agents' asset list or problem count, for every asset it supplies or is linked to. The core waits 5 seconds at most and keeps the answer, or the lack of one, 30 seconds in memory, never in the database, shared by every agent, with one read of an add-on at a time. An add-on that does not answer in time has no answer for its assets; one that answers another status (404 too, as one that does not offer the read) or something that is not asset states (an unknown state, more than 10000 assets, more than 4 MiB) gives them no state. An asset it leaves out has no answer from it. A summary may also be a single string, taken as English.
+         * @description Optional. Asked as `GET <url>/assets` of each switched-on add-on that is the source of, or is linked to, an asset in the agents' asset list, problem count or single asset read, for every asset it supplies or is linked to. The core waits 5 seconds at most and keeps the answer, or the lack of one, 30 seconds in memory, never in the database, shared by every agent, with one read of an add-on at a time. An add-on that does not answer in time has no answer for its assets; one that answers another status (404 too, as one that does not offer the read) or something that is not asset states (an unknown state, more than 10000 assets, more than 4 MiB) gives them no state. An asset it leaves out has no answer from it. A summary may also be a single string, taken as English.
          */
         get: {
             parameters: {
