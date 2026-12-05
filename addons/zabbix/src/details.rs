@@ -62,13 +62,14 @@ impl Details {
         }
     }
 
-    /// What a round read of Zabbix: the references of the assets it supplies, those of the hosts
-    /// linked to an asset the customer had included, in place of those of the round before.
-    pub fn round(&self, supplied: impl IntoIterator<Item = String>) {
-        *self.supplied() = Some(supplied.into_iter().collect());
+    /// Replaces the references whose states the bulk read gives with those a round read of
+    /// Zabbix: the references of the assets it supplies, those of the hosts linked to an asset the
+    /// customer had included.
+    pub fn set_references(&self, supplied: impl IntoIterator<Item = String>) {
+        *self.references() = Some(supplied.into_iter().collect());
     }
 
-    fn supplied(&self) -> std::sync::MutexGuard<'_, Option<Vec<String>>> {
+    fn references(&self) -> std::sync::MutexGuard<'_, Option<Vec<String>>> {
         // A panic while holding the lock leaves the references whole: they are replaced at once.
         self.supplied.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -80,7 +81,7 @@ impl Details {
     /// as it should, which the core shows as no answer from the add-on: an error would leave the
     /// assets with no state from it at all, as if they were fine.
     pub async fn asset_states(&self) -> Vec<Entry> {
-        let Some(supplied) = self.supplied().clone() else {
+        let Some(supplied) = self.references().clone() else {
             return vec![];
         };
         let hosts: Vec<&str> = supplied
@@ -115,7 +116,7 @@ impl Details {
             .into_iter()
             .filter_map(|reference| {
                 let host = read.get(host_of(&reference))?;
-                Some(entry(reference, &host.host, &host.items, &host.problems))
+                Some(entry(reference, host))
             })
             .collect()
     }
@@ -174,8 +175,8 @@ impl Details {
             let Some(problem) = problems.get(event.eventid.as_str()) else {
                 continue;
             };
-            for of in event.hosts {
-                if let Some(host) = read.get_mut(&of.hostid) {
+            for trigger_host in event.hosts {
+                if let Some(host) = read.get_mut(&trigger_host.hostid) {
                     host.problems.push((*problem).clone());
                 }
             }
@@ -402,10 +403,21 @@ struct RawItem {
 /// An open problem of the host, as `problem.get` answers it.
 #[derive(Debug, Default, Clone, Deserialize)]
 struct RawProblem {
-    #[serde(default)]
+    /// Its event's id, by which the bulk read finds its hosts: required, since problems without
+    /// one could not be told apart, and their hosts would be counted wrong.
+    #[serde(deserialize_with = "event_id")]
     eventid: String,
     /// 0 not classified to 5 disaster.
     severity: String,
+}
+
+/// An event id, which is never empty.
+fn event_id<'de, D: serde::Deserializer<'de>>(value: D) -> Result<String, D::Error> {
+    let id = String::deserialize(value)?;
+    if id.trim().is_empty() {
+        return Err(serde::de::Error::custom("a problem without an event id"));
+    }
+    Ok(id)
 }
 
 fn label(en: &str, it: &str) -> Label {
@@ -485,16 +497,22 @@ fn availability(host: &RawHost, items: &[RawItem]) -> Availability {
     }
 }
 
-/// A severity as Zabbix's frontend names it by default.
-pub(crate) fn severity_name(severity: Severity) -> &'static str {
+/// A severity as Zabbix's frontend names it by default, in English and in Italian, agreeing with
+/// *gravità*.
+fn severity_names(severity: Severity) -> (&'static str, &'static str) {
     match severity {
-        Severity::NotClassified => "Not classified",
-        Severity::Information => "Information",
-        Severity::Warning => "Warning",
-        Severity::Average => "Average",
-        Severity::High => "High",
-        Severity::Disaster => "Disaster",
+        Severity::NotClassified => ("Not classified", "Non classificata"),
+        Severity::Information => ("Information", "Informazione"),
+        Severity::Warning => ("Warning", "Avviso"),
+        Severity::Average => ("Average", "Media"),
+        Severity::High => ("High", "Alta"),
+        Severity::Disaster => ("Disaster", "Disastro"),
     }
+}
+
+/// A severity as Zabbix's English frontend names it by default.
+pub(crate) fn severity_name(severity: Severity) -> &'static str {
+    severity_names(severity).0
 }
 
 /// Interface types in the order Zabbix's frontend picks the one it shows.
@@ -581,32 +599,20 @@ impl Health {
         } else {
             ("problems", "problemi")
         };
-        match self.highest {
-            Some(highest) => label(
-                &format!("{n} {en}, severity {}", severity_name(highest)),
-                &format!("{n} {it}, gravità {}", severity_name_it(highest)),
+        match self.highest.map(severity_names) {
+            Some((highest_en, highest_it)) => label(
+                &format!("{n} {en}, severity {highest_en}"),
+                &format!("{n} {it}, gravità {highest_it}"),
             ),
             None => label(&format!("{n} {en}"), &format!("{n} {it}")),
         }
     }
 }
 
-/// A severity in Italian, agreeing with *gravità*.
-fn severity_name_it(severity: Severity) -> &'static str {
-    match severity {
-        Severity::NotClassified => "Non classificata",
-        Severity::Information => "Informazione",
-        Severity::Warning => "Avviso",
-        Severity::Average => "Media",
-        Severity::High => "Alta",
-        Severity::Disaster => "Disastro",
-    }
-}
-
-/// The bulk read's entry for the asset of `reference`, whose host is `host`, with enabled items
-/// `items` and open problems `problems`: the state of its live details and their summary.
-fn entry(reference: String, host: &RawHost, items: &[RawItem], problems: &[RawProblem]) -> Entry {
-    let health = Health::of(host, items, problems);
+/// The bulk read's entry for the asset of `reference`, whose host, with its enabled items and
+/// open problems, is `read`: the state of its live details and their summary.
+fn entry(reference: String, read: &HostRead) -> Entry {
+    let health = Health::of(&read.host, &read.items, &read.problems);
     Entry {
         reference,
         state: health.state(),
@@ -804,7 +810,12 @@ mod tests {
             .collect();
         let details = describe("https://zabbix.example.com", &host, &items, &[]);
         // The bulk read's entry agrees with the live details.
-        assert_eq!(entry("1@x".into(), &host, &items, &[]).state, details.state);
+        let read = HostRead {
+            host,
+            items,
+            problems: vec![],
+        };
+        assert_eq!(entry("1@x".into(), &read).state, details.state);
         (details.fields[0].value.clone(), details.state)
     }
 
@@ -1012,11 +1023,13 @@ mod tests {
     #[test]
     fn a_host_s_summary_says_how_many_problems_it_has_and_the_highest_severity() {
         use DetailState::*;
-        let answering = host(
-            json!({"hostid": "7", "status": "0", "active_available": "0",
-                                    "interfaces": [interface("1", "1", "1")], "inventory": []}),
-        );
-        let polled = items(json!([{"interfaceid": "1", "type": "0"}]));
+        let answering = || {
+            host(
+                json!({"hostid": "7", "status": "0", "active_available": "0",
+                        "interfaces": [interface("1", "1", "1")], "inventory": []}),
+            )
+        };
+        let polled = || items(json!([{"interfaceid": "1", "type": "0"}]));
         for (severities, state, en, it) in [
             (vec![], Ok, "no problems", "nessun problema"),
             (
@@ -1058,14 +1071,18 @@ mod tests {
             // Severities Zabbix does not have: counted, with no highest.
             (vec!["9", "high"], Warning, "2 problems", "2 problemi"),
         ] {
-            let open: Vec<RawProblem> = severities
-                .iter()
-                .map(|s| RawProblem {
-                    severity: s.to_string(),
-                    ..RawProblem::default()
-                })
-                .collect();
-            let entry = entry("7@x".into(), &answering, &polled, &open);
+            let read = HostRead {
+                host: answering(),
+                items: polled(),
+                problems: severities
+                    .iter()
+                    .map(|s| RawProblem {
+                        severity: s.to_string(),
+                        ..RawProblem::default()
+                    })
+                    .collect(),
+            };
+            let entry = entry("7@x".into(), &read);
             assert_eq!(
                 said(&entry),
                 (state, en.to_owned(), it.to_owned()),
@@ -1077,7 +1094,12 @@ mod tests {
             );
             // As the live details of the same host say: its state, how many problems and the
             // highest severity.
-            let live = describe("https://zabbix.example.com", &answering, &polled, &open);
+            let live = describe(
+                "https://zabbix.example.com",
+                &read.host,
+                &read.items,
+                &read.problems,
+            );
             assert_eq!(entry.state, live.state, "{severities:?}");
             let value = |label: &str| {
                 fields(&live)
@@ -1092,7 +1114,7 @@ mod tests {
                         && en.ends_with(&format!(", severity {highest}")),
                     "{en:?}"
                 ),
-                None if open.is_empty() => assert_eq!(open_problems, "0"),
+                None if read.problems.is_empty() => assert_eq!(open_problems, "0"),
                 None => assert_eq!(en.split(' ').next(), Some(open_problems.as_str()), "{en:?}"),
             }
         }
@@ -1103,7 +1125,7 @@ mod tests {
     #[test]
     fn a_host_s_summary_says_its_availability_when_it_is_not_available() {
         use DetailState::*;
-        let polled = items(json!([{"interfaceid": "1", "type": "0"}]));
+        let polled = || items(json!([{"interfaceid": "1", "type": "0"}]));
         let open = |severity: &str| {
             vec![RawProblem {
                 severity: severity.to_owned(),
@@ -1151,12 +1173,16 @@ mod tests {
                 (Warning, "disabled", "disabilitato"),
             ),
         ] {
-            let host = host(
-                json!({"hostid": "8", "status": status, "active_available": "0",
-                                   "interfaces": [interface("1", "1", available)],
-                                   "inventory": []}),
-            );
-            let entry = entry("8@x".into(), &host, &polled, &problems);
+            let read = HostRead {
+                host: host(
+                    json!({"hostid": "8", "status": status, "active_available": "0",
+                                  "interfaces": [interface("1", "1", available)],
+                                  "inventory": []}),
+                ),
+                items: polled(),
+                problems,
+            };
+            let entry = entry("8@x".into(), &read);
             let (state, en, it) = said_as;
             assert_eq!(
                 said(&entry),
@@ -1165,23 +1191,31 @@ mod tests {
             );
             // As the live details of the same host say: its state, and the availability the
             // summary names.
-            let live = describe("https://zabbix.example.com", &host, &polled, &problems);
+            let live = describe(
+                "https://zabbix.example.com",
+                &read.host,
+                &read.items,
+                &read.problems,
+            );
             assert_eq!(entry.state, live.state, "{what}");
             let availability = live.fields[0].value.to_lowercase();
-            if problems.is_empty() || availability == "not available" {
+            if read.problems.is_empty() || availability == "not available" {
                 assert!(en.contains(&availability), "{what}: {en:?}");
             }
         }
         // Partly available: one of two polled interfaces does not answer.
-        let host = host(
-            json!({"hostid": "9", "status": "0", "active_available": "0",
-                               "interfaces": [interface("1", "1", "1"), interface("2", "2", "2")],
-                               "inventory": []}),
-        );
-        let both = items(json!([{"interfaceid": "1", "type": "0"},
-                                {"interfaceid": "2", "type": "20"}]));
+        let partly = HostRead {
+            host: host(
+                json!({"hostid": "9", "status": "0", "active_available": "0",
+                              "interfaces": [interface("1", "1", "1"), interface("2", "2", "2")],
+                              "inventory": []}),
+            ),
+            items: items(json!([{"interfaceid": "1", "type": "0"},
+                                {"interfaceid": "2", "type": "20"}])),
+            problems: vec![],
+        };
         assert_eq!(
-            said(&entry("9@x".into(), &host, &both, &[])),
+            said(&entry("9@x".into(), &partly)),
             (
                 Warning,
                 "partly available".to_owned(),
@@ -1238,15 +1272,15 @@ mod tests {
     #[tokio::test]
     async fn the_bulk_read_asks_zabbix_once_for_all_the_hosts_of_the_latest_round() {
         let (zabbix, calls) = crate::zabbix::stub(two_hosts).await;
-        let details = details(zabbix);
+        let addon = details(zabbix);
         // Before the first round, the add-on does not know its assets: none, and Zabbix is not
         // asked.
-        assert_eq!(states(&details).await, []);
+        assert_eq!(states(&addon).await, []);
         assert!(calls.lock().unwrap().is_empty());
 
         // Host 101 is an asset of two customers' at once, as when it moved, the reference of the
         // other given by an earlier round.
-        details.round(
+        addon.set_references(
             [
                 "101@brightfield",
                 "102@brightfield",
@@ -1258,7 +1292,7 @@ mod tests {
         let both = |en: &str, it: &str| (en.to_owned(), it.to_owned());
         let problem = |(en, it): (String, String)| (DetailState::Problem, en, it);
         assert_eq!(
-            states(&details).await,
+            states(&addon).await,
             [
                 (
                     "101@brightfield".to_owned(),
@@ -1295,13 +1329,13 @@ mod tests {
 
         // A thousand more hosts, which this Zabbix no longer has: still four calls.
         let (zabbix, calls) = crate::zabbix::stub(two_hosts).await;
-        let details = Details::new(zabbix, "https://zabbix.example.com");
-        details.round(
+        let many = details(zabbix);
+        many.set_references(
             (1000..2000)
                 .map(|host| format!("{host}@brightfield"))
                 .chain(["101@brightfield".to_owned()]),
         );
-        assert_eq!(states(&details).await.len(), 1);
+        assert_eq!(states(&many).await.len(), 1);
         let calls = calls.lock().unwrap();
         assert_eq!(calls.len(), 4, "{calls:?}");
         assert_eq!(
@@ -1329,11 +1363,11 @@ mod tests {
         let (zabbix, calls) = crate::zabbix::stub(one_host_without_problems).await;
         let details = details(zabbix);
         // References that name no host of Zabbix: nothing to ask.
-        details.round(["srv-01".to_owned(), "@brightfield".to_owned()]);
+        details.set_references(["srv-01".to_owned(), "@brightfield".to_owned()]);
         assert_eq!(states(&details).await, []);
         assert!(calls.lock().unwrap().is_empty());
 
-        details.round(["101@brightfield".to_owned(), "srv-01".to_owned()]);
+        details.set_references(["101@brightfield".to_owned(), "srv-01".to_owned()]);
         assert_eq!(
             states(&details).await,
             [(
@@ -1372,7 +1406,7 @@ mod tests {
             ("unreachable", unreachable),
         ] {
             let details = details(zabbix);
-            details.round(["101@brightfield".to_owned(), "102@brightfield".to_owned()]);
+            details.set_references(["101@brightfield".to_owned(), "102@brightfield".to_owned()]);
             assert_eq!(states(&details).await, [], "{what}");
         }
     }
@@ -1384,7 +1418,7 @@ mod tests {
         use hd_addon_sdk::events::{HEADER_SIGNATURE, HEADER_TIMESTAMP};
         let (zabbix, _) = crate::zabbix::stub(one_host_without_problems).await;
         let details = Arc::new(details(zabbix));
-        details.round(["101@brightfield".to_owned()]);
+        details.set_references(["101@brightfield".to_owned()]);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let app = router(details, Verifier::new("event-secret"));
@@ -1420,6 +1454,33 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(one.status(), reqwest::StatusCode::OK);
+    }
+
+    /// A problem without an event id, which would be counted for no host or under one shared
+    /// key, is an answer the add-on cannot read: the bulk read gives no entry, and the live
+    /// details are unavailable, rather than counts that may be wrong.
+    #[tokio::test]
+    async fn a_problem_without_an_event_id_is_an_answer_the_add_on_cannot_read() {
+        let (no_id, _) = crate::zabbix::stub(|method, params| match method {
+            "problem.get" => Some(json!([{"severity": "4"}, {"severity": "3"}])),
+            _ => two_hosts(method, params),
+        })
+        .await;
+        let (empty_id, _) = crate::zabbix::stub(|method, params| match method {
+            "problem.get" => Some(json!([{"eventid": "", "severity": "4"}])),
+            _ => two_hosts(method, params),
+        })
+        .await;
+        for (what, zabbix) in [("no event id", no_id), ("an empty one", empty_id)] {
+            let addon = details(zabbix);
+            addon.set_references(["101@brightfield".to_owned()]);
+            assert_eq!(states(&addon).await, [], "{what}");
+            let live = addon.of("101@brightfield").await.unwrap_err();
+            assert!(
+                format!("{live:#}").starts_with("reading Zabbix's answer to problem.get: "),
+                "{what}: {live:#}"
+            );
+        }
     }
 
     #[tokio::test]

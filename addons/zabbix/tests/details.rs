@@ -573,7 +573,7 @@ async fn when_zabbix_does_not_answer_the_asset_list_shows_no_answer_in_time() {
             .unwrap();
     }
     // As a round that read Zabbix's hosts before it stopped answering.
-    details.round(references);
+    details.set_references(references);
 
     // Read straight from the add-on: no entry, by its deadline, within the core's 5 seconds.
     let started = Instant::now();
