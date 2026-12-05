@@ -8647,7 +8647,8 @@
             ]
           },
           "state": {
-            "$ref": "#/components/schemas/DetailState"
+            "$ref": "#/components/schemas/DetailState",
+            "description": "How the asset is doing in the add-on's system, as in its live details."
           },
           "summary": {
             "type": [
@@ -10713,6 +10714,7 @@
         "properties": {
           "problems": {
             "type": "integer",
+            "description": "The active assets within the agent's customer access whose asset state is `problem`.",
             "minimum": 0
           }
         }

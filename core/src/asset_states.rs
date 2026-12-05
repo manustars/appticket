@@ -94,6 +94,7 @@ pub struct AssetWithState {
 /// The number of assets with a problem.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ProblemCount {
+    /// The active assets within the agent's customer access whose asset state is `problem`.
     pub problems: usize,
 }
 
@@ -109,6 +110,7 @@ pub struct AssetStatesAnswer {
 pub struct AssetStateAnswer {
     /// The add-on's reference for the asset, as it supplied it or was linked by it.
     reference: String,
+    /// How the asset is doing in the add-on's system, as in its live details.
     state: DetailState,
     /// Why, in a line, in each language of the agents' UI (at most 200 characters each), or a
     /// single string taken as English. Optional.
@@ -162,7 +164,9 @@ pub struct Cache {
 
 impl Cache {
     /// The add-on's last read, when it ended less than [`KEPT`] ago by `clock`; otherwise a new
-    /// one, kept in its place.
+    /// one, kept in its place. A read that `clock` says ended in the future, as after the system's
+    /// clock was set back, is as old as one that ended long ago: kept on, it would be served for
+    /// as long as the clock went back.
     async fn read(&self, client: &reqwest::Client, clock: &Clock, addon: &ToAsk) -> Arc<Read> {
         let slot = self
             .addons
@@ -174,7 +178,9 @@ impl Cache {
             .clone();
         let mut kept = slot.lock().await;
         if let Some(kept) = kept.as_ref()
-            && clock.now() - kept.at < KEPT
+            && let age = clock.now() - kept.at
+            && !age.is_negative()
+            && age < KEPT
         {
             return kept.read.clone();
         }
@@ -191,7 +197,7 @@ impl Cache {
 /// it, as [`crate::live_details::addons_to_ask`] says, from that add-on's bulk read. The add-ons
 /// are read all at once, each at most once, and only those of `assets`. An asset without entries
 /// is left out.
-pub async fn of_assets(
+async fn entries_of(
     db: &PgPool,
     client: &reqwest::Client,
     clock: &Clock,
@@ -255,7 +261,7 @@ pub async fn with_states(
     assets: Vec<Asset>,
 ) -> Result<Vec<AssetWithState>> {
     let ids: Vec<Uuid> = assets.iter().map(|asset| asset.id).collect();
-    let mut entries = of_assets(db, client, clock, cache, &ids).await?;
+    let mut entries = entries_of(db, client, clock, cache, &ids).await?;
     Ok(assets
         .into_iter()
         .map(|asset| {
@@ -282,14 +288,8 @@ pub async fn problems_within(
     cache: &Cache,
     access: &CustomerAccess,
 ) -> Result<usize> {
-    let assets: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM assets
-         WHERE retired_at IS NULL AND ($1::uuid[] IS NULL OR customer_id = ANY($1))",
-    )
-    .bind(access.narrowing())
-    .fetch_all(db)
-    .await?;
-    let entries = of_assets(db, client, clock, cache, &assets).await?;
+    let assets = crate::catalog::active_asset_ids_within(db, access).await?;
+    let entries = entries_of(db, client, clock, cache, &assets).await?;
     Ok(entries
         .values()
         .filter(|entries| worst(entries) == Some(AssetState::Problem))

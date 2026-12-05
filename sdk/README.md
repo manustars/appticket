@@ -221,10 +221,10 @@ answering. The add-on answers 200 with:
 
 The answer lists at most 10,000 assets and weighs at most 4 MiB. The core asks each switched-on
 add-on that is the source of, or is linked to, an asset an agent's list, count or single asset
-read is about to show, waits for it at most 5 seconds and keeps what it answered, or that it did not, 30 seconds
-in its memory, shared by every agent; it never stores it. Meanwhile it asks the add-on no more,
-and agents asking while a read is under way wait for that one. Each replica of the core keeps
-its own.
+read is about to show, waits for it at most 5 seconds and keeps what it answered, or that it did
+not, 30 seconds in its memory, shared by every agent; it never stores it. Meanwhile it asks the
+add-on no more, and agents asking while a read is under way wait for that one. Each replica of
+the core keeps its own.
 
 What agents see of each of the add-on's assets in the list:
 
@@ -237,8 +237,9 @@ What agents see of each of the add-on's assets in the list:
 
 The asset's state is the worst its add-ons give: problem, then warning, then no answer, then ok.
 The list never falls back to asking for live details one asset at a time; beside a customer's
-assets and on a ticket, live details are asked as before. Answer from what the add-on already knows, as for
-live details, rather than asking its own system on every read. Being asked needs no scope.
+assets and on a ticket, live details are asked as before. Answer from what the add-on already
+knows, as for live details, rather than asking its own system on every read. Being asked needs
+no scope.
 
 ## Remote access: core to add-on
 
