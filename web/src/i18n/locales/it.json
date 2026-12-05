@@ -100,6 +100,17 @@
   "tickets.state": "Stato",
   "tickets.priority": "Priorità",
   "tickets.updated": "Aggiornato",
+  "tickets.countLine": "{notClosed}, {unassigned}",
+  "tickets.notClosedCount": {
+    "one": "{count} non chiuso",
+    "many": "{count} non chiusi",
+    "other": "{count} non chiusi"
+  },
+  "tickets.unassignedCount": {
+    "one": "{count} non assegnato",
+    "many": "{count} non assegnati",
+    "other": "{count} non assegnati"
+  },
   "newTicket.customer": "Cliente",
   "newTicket.title": "Titolo",
   "newTicket.requester": "E-mail del richiedente (facoltativa)",

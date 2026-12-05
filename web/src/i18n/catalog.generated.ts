@@ -104,6 +104,9 @@ export interface Messages {
   "tickets.state": { plural: false; placeholders: never; tags: never }
   "tickets.priority": { plural: false; placeholders: never; tags: never }
   "tickets.updated": { plural: false; placeholders: never; tags: never }
+  "tickets.countLine": { plural: false; placeholders: "notClosed" | "unassigned"; tags: never }
+  "tickets.notClosedCount": { plural: true; placeholders: "count"; tags: never }
+  "tickets.unassignedCount": { plural: true; placeholders: "count"; tags: never }
   "newTicket.customer": { plural: false; placeholders: never; tags: never }
   "newTicket.title": { plural: false; placeholders: never; tags: never }
   "newTicket.requester": { plural: false; placeholders: never; tags: never }

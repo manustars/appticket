@@ -38,7 +38,7 @@
   --suggest: light-dark(#5b3db5, #cdb8ff);
   --suggest-bg: light-dark(#f3eefe, #251a42);
   --suggest-line: light-dark(#d9ccf7, #4a3880);
-  /* The priority badge's colours; no rule uses them yet. */
+  /* The priority badge's colours, for high and urgent in the ticket list. */
   --prio-bg: light-dark(#ffeee4, #3a1f14);
   --prio-ink: light-dark(#a3400b, #ffa477);
   /* The sidebar, and the mark of its current section. */
@@ -255,10 +255,34 @@ th { color: var(--muted); font-weight: 500; font-size: 0.85rem; }
 td:nth-child(2) { white-space: normal; }
 .number, .when { color: var(--muted); font-variant-numeric: tabular-nums; }
 .state { font-size: 0.85rem; font-weight: 500; }
-.state.open { color: var(--open); }
-.state.waiting { color: var(--waiting); }
-.state.resolved { color: var(--resolved); }
-.state.closed { color: var(--closed); }
+/* A ticket's state is a small shape and its word, the word in its row's colour: open a filled dot
+   in the accent, waiting a ring, resolved a small filled square, closed a hollow square, the last
+   three muted. */
+span.state { display: inline-flex; align-items: center; gap: 0.45em; white-space: nowrap; }
+span.state::before {
+  content: '';
+  flex: none;
+  box-sizing: border-box;
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--open);
+  border-radius: 50%;
+  background: var(--open);
+}
+span.state.waiting::before { border-color: var(--waiting); background: transparent; }
+span.state.resolved::before { width: 7px; height: 7px; border-color: var(--resolved); border-radius: 1px; background: var(--resolved); }
+span.state.closed::before { border-color: var(--closed); border-radius: 1px; background: transparent; }
+/* Forced colours drop backgrounds: the filled shapes keep theirs, in the system's text colour. */
+@media (forced-colors: active) {
+  span.state::before { forced-color-adjust: none; }
+  span.state:is(.open, .waiting, .resolved, .closed)::before { border-color: CanvasText; }
+  span.state:is(.open, .resolved)::before { background: CanvasText; }
+}
+/* The ticket view's state field keeps its coloured words. */
+select.state.open { color: var(--open); }
+select.state.waiting { color: var(--waiting); }
+select.state.resolved { color: var(--resolved); }
+select.state.closed { color: var(--closed); }
 
 .inbox { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.6rem; }
 .inbox li { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 0.8rem 1rem; }
@@ -270,6 +294,10 @@ td:nth-child(2) { white-space: normal; }
 .tickets tbody tr:hover { background: var(--bg); }
 .tickets td a { color: inherit; text-decoration: none; }
 .tickets td a:hover, .tickets td a:focus-visible { text-decoration: underline; }
+/* Resolved and closed tickets are dimmed, so that the open work stands out: in muted text, which the
+   contrast check covers on the surface and on a hovered row (--bg), rather than an opacity it
+   cannot see. */
+.tickets tr.resolved td, .tickets tr.closed td { color: var(--muted); }
 
 .done { margin: 0 0 0.6rem; }
 .inbox .actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.7rem; }
@@ -422,6 +450,20 @@ button.link { border: 0; background: none; padding: 0; color: var(--accent); fon
 .filters select, .inline-form select { color: var(--text); padding: 0.45rem 0.6rem; }
 .filters .search { flex: 1 1 14rem; }
 .filters input { margin-top: 0; }
+/* The state and assignee filters: one click each, the pressed pill filled with the accent. */
+.filter-pills { display: grid; gap: 0.2rem; color: var(--muted); font-size: 0.85rem; }
+.filter-pills [role='group'] { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+button.pill {
+  padding: 0.45rem 0.8rem;
+  border: 1px solid var(--field-line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  white-space: nowrap;
+}
+button.pill:hover { background: var(--raised); }
+button.pill[aria-pressed='true'] { border-color: var(--accent); background: var(--accent); color: var(--on-accent); font-weight: 600; }
+button.pill[aria-disabled='true'] { cursor: default; }
 
 button.new-ticket { background: var(--accent); border-color: var(--accent); color: var(--on-accent); white-space: nowrap; }
 .new-ticket-form { max-width: 56rem; margin-bottom: 0.8rem; }
@@ -564,19 +606,29 @@ button.link.danger { color: var(--danger); }
 .inline-form.service-edit label.wide { flex: 1 1 14rem; min-width: 0; }
 .inline-form.service-edit label.wide input { width: 100%; }
 
-/* Priority: low and normal stay quiet; high stands out, urgent most of all. */
+/* Priority: low and normal are quiet text; only high and urgent are a badge, urgent bolder and
+   outlined, so that the word and the shape tell them apart, not a colour. */
 .priority { font-size: 0.85rem; color: var(--muted); white-space: nowrap; }
-.priority.high { color: var(--warn); font-weight: 600; }
-.priority.urgent {
-  padding: 0 0.5em;
+span.priority.high, span.priority.urgent {
+  padding: 0.05em 0.6em;
+  border: 1px solid transparent;
   border-radius: 999px;
-  background: var(--danger);
-  color: var(--on-danger);
+  background: var(--prio-bg);
+  color: var(--prio-ink);
+  font-weight: 600;
+}
+span.priority.urgent { border-color: var(--prio-ink); font-weight: 700; }
+/* The ticket view's priority field stands out the way it did. */
+select.priority { font-size: inherit; color: var(--text); padding: 0.3rem 0.5rem; border-radius: 6px; background: var(--bg); }
+select.priority.high { color: var(--warn); border-color: var(--warn); font-weight: 600; }
+select.priority.urgent {
+  padding: 0 0.5em;
+  border-color: var(--danger);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--danger);
   font-weight: 700;
 }
-select.priority { font-size: inherit; color: var(--text); padding: 0.3rem 0.5rem; border-radius: 6px; background: var(--bg); }
-select.priority.high { color: var(--warn); border-color: var(--warn); }
-select.priority.urgent { color: var(--danger); border-color: var(--danger); background: var(--bg); }
 
 /* Proposals of add-ons: marked as suggestions, with their reason, never loud. */
 .suggestion-tag {
