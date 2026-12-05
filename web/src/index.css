@@ -71,7 +71,8 @@ h1 { font-size: 1.4rem; margin: 0 0 1rem; }
 /* Every control shows where the keyboard is: a 2 px ring in the accent, 2 px away. */
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-button {
+/* A file field's own button is drawn as the other buttons, not in the browser's grey. */
+button, input[type='file']::file-selector-button {
   font: inherit;
   border: 1px solid var(--line);
   background: var(--surface);
@@ -381,8 +382,9 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
 .facts dt { color: var(--muted); font-size: 0.8667rem; }
 .facts dd { margin: 0.15rem 0 0; }
 
-/* Labels in one column, values in the other: the ticket's details and the agent's own on the
-   account page. The ticket's fields are as wide as their column. */
+/* Labels in one column, values in the other: the ticket's details, the agent's own on the account
+   page, and a customer's and a requester's details. The ticket's fields are as wide as their
+   column. */
 .label-values {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -565,7 +567,7 @@ button.pill[aria-disabled='true'] { cursor: default; }
 button.new-ticket { background: var(--accent); border-color: var(--accent); color: var(--on-accent); white-space: nowrap; }
 .new-ticket-form { max-width: 56rem; margin-bottom: 0.8rem; }
 .stacked { display: grid; gap: 0.5rem; }
-.stacked > label { display: grid; gap: 0.2rem; color: var(--muted); font-size: 0.85rem; }
+.stacked > label { display: grid; gap: 0.2rem; color: var(--muted); font-size: 0.8667rem; }
 .stacked > label > input, .stacked > label > textarea { margin-top: 0; color: var(--text); }
 .stacked > label > input[type='email'] { max-width: 28rem; }
 
@@ -574,7 +576,7 @@ button.new-ticket { background: var(--accent); border-color: var(--accent); colo
 .requester-facts .notes, .customer-facts .lines { white-space: pre-wrap; }
 ul.plain { list-style: none; margin: 0; padding: 0; }
 .stacked fieldset { display: grid; gap: 0.4rem; margin: 0; padding: 0; border: 0; }
-.stacked legend { margin-bottom: 0.2rem; color: var(--muted); font-size: 0.85rem; }
+.stacked legend { margin-bottom: 0.2rem; color: var(--muted); font-size: 0.8667rem; }
 .stacked .row { display: flex; gap: 0.5rem; align-items: center; }
 .stacked .row input { max-width: 20rem; margin: 0; }
 .stacked > label > select { margin-top: 0; max-width: 28rem; }
@@ -583,7 +585,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 /* A customer's details: long values wrap; the tax identifier sits beside its country. */
 .customer-facts dd { overflow-wrap: anywhere; }
 .stacked > .row { flex-wrap: wrap; align-items: flex-end; gap: 0.5rem 0.75rem; }
-.stacked > .row > label { display: grid; gap: 0.2rem; color: var(--muted); font-size: 0.85rem; }
+.stacked > .row > label { display: grid; gap: 0.2rem; color: var(--muted); font-size: 0.8667rem; }
 .stacked > .row > label > input, .stacked > .row > label > select { margin-top: 0; color: var(--text); }
 
 /* Screens about customers and services, and the parts of a ticket that refer to them. */
@@ -606,9 +608,14 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .panel table { border: 0; }
 .panel tr:last-child td { border-bottom: 0; }
 /* A table wider than its panel, as in a narrow window, scrolls inside the panel rather than running
-   out of it, while the panel's title, hints and forms keep to its width. A requester's tickets, the
-   ticket list's columns in a panel, wrap in every column, so that the title is not left a word wide. */
-.panel:has(> table) { grid-template-columns: minmax(0, 1fr); overflow-x: auto; }
+   out of it, while the panel's title, hints and forms keep to its width; the panel's padding keeps
+   the focus ring of what sits at its edges within it. The customer's assets keep their panel as it
+   was, until the asset list replaces them. A requester's tickets, the ticket list's columns in a
+   panel, wrap in every column, the requester after their @, so that the title is not left a word
+   wide. What a table places out of sight (.visually-hidden) stays in its panel too, rather than
+   widening the page in a narrow window. */
+.panel:has(> table) { position: relative; }
+.panel:has(> table:not(.assets)) { grid-template-columns: minmax(0, 1fr); overflow-x: auto; }
 .panel > table.tickets td { white-space: normal; }
 .hint { margin: 0; color: var(--muted); font-size: 0.8667rem; }
 /* What a page or a panel says of the state of what it shows (offboarded, retired, a preview): quiet,
@@ -620,11 +627,11 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
   border-radius: 8px;
   color: var(--muted);
 }
-/* A marker is a pill, at the size of the conversation's tags; what has ended (offboarded, retired,
-   departed) has a dashed outline, so that the shape says it too. */
+/* A marker is a pill with the text size and padding of the conversation's tags (.tag); what has
+   ended (offboarded, retired, departed) has a dashed outline, so that the shape says it too. */
 .marker {
   display: inline-block;
-  padding: 0 0.5em;
+  padding: 0 0.45em;
   border: 1px solid var(--line);
   border-radius: 999px;
   color: var(--muted);
@@ -715,6 +722,8 @@ button.link.danger { color: var(--danger); }
   color: var(--text);
 }
 .warning p { margin: 0; }
+/* The session's end, above every page: now that it is tinted, it keeps the page's gap below it. */
+.warning.session-ending { margin-bottom: 1rem; }
 .warning ul { margin: 0.3rem 0 0; padding-left: 1.2rem; }
 
 /* Editing a service: name and description share the row with its buttons. */
@@ -925,18 +934,9 @@ tr.addon-state td { padding-top: 0; white-space: normal; }
 
 /* Importing: the preview before the import, and the reason of each row left out. */
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-/* A file field's own button drawn as the other buttons, not in the browser's grey. */
+/* The file fields' buttons (with every button, at the top) sit inside their field, a step in. */
 input[type='file'] { padding: 0.35rem; }
-input[type='file']::file-selector-button {
-  font: inherit;
-  margin-right: 0.75rem;
-  padding: 0.3rem 0.8rem;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--text);
-  cursor: pointer;
-}
+input[type='file']::file-selector-button { margin-right: 0.75rem; padding: 0.3rem 0.8rem; }
 .import-actions, .import-left-out { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem 0.75rem; }
 /* Labels and reasons wrap anywhere, long addresses included; the line and the outcome stay whole. */
 .import-rows td.wrap { white-space: normal; overflow-wrap: anywhere; }

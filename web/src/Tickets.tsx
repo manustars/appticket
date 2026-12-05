@@ -14,6 +14,7 @@ import { DepartedMarker } from './DepartedMarker'
 import { useI18n } from './i18n/context'
 import { NewTicket } from './NewTicket'
 import { PageHead } from './PageHead'
+import { breakAfterAt } from './people'
 import {
   allStates,
   defaultFilters,
@@ -106,7 +107,7 @@ export function TicketTable({ tickets }: { tickets: TicketSummary[] }) {
             <td>{ticket.customer_name}</td>
             <td>{ticket.sites.length > 0 ? ticket.sites.map((s) => s.name).join(', ') : '—'}</td>
             <td>
-              {ticket.requester_email ?? '—'}
+              {ticket.requester_email ? breakAfterAt(ticket.requester_email) : '—'}
               {ticket.requester_departed && <DepartedMarker />}
             </td>
             <td>{ticket.assignee_name ?? '—'}</td>
