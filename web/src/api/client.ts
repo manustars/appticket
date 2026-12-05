@@ -244,8 +244,8 @@ export async function openTicket(request: Schemas['NewTicket']): Promise<number>
 }
 
 /** Every customer, offboarded ones included (last), with counts. */
-export function listAllCustomers(): Promise<CustomerSummary[]> {
-  return json('GET', '/api/customers/all')
+export function listAllCustomers(ownRefresh: OwnRefresh = false): Promise<CustomerSummary[]> {
+  return json('GET', '/api/customers/all', undefined, { ownRefresh })
 }
 
 const ticketPath = (number: number) => `/api/tickets/${encodeURIComponent(number)}`

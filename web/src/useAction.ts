@@ -6,7 +6,10 @@ import { Unauthorized, type OwnRefresh } from './api/client'
 export interface Loaded<T> {
   /** null until the first answer arrives. */
   data: T | null
-  /** The last failure, kept as it came so that it is put into words in the current language. */
+  /**
+   * The last failure of the current `load`, kept as it came so that it is put into words in the
+   * current language; null while another `load` has not failed yet.
+   */
   error: unknown
   /** Loads again; a refresh on a timer passes true, which `load` passes on to the core. */
   reload: (ownRefresh?: OwnRefresh) => Promise<void>
@@ -14,10 +17,11 @@ export interface Loaded<T> {
 
 /** Loads with `load` when it changes (keep it stable with useCallback), and on `reload`. */
 export function useLoad<T>(load: (ownRefresh: OwnRefresh) => Promise<T>, onSignedOut: () => void): Loaded<T> {
-  // An answer counts only for the `load` that gave it: once `load` changes (another customer
-  // chosen, say), the old answer is not shown as if it were the new one.
+  // An answer or a failure counts only for the `load` that gave it: once `load` changes (another
+  // customer chosen, say), neither the old answer nor the old failure is shown as if it were the
+  // new one's, so that the screen says it is loading.
   const [answer, setAnswer] = useState<{ from: (ownRefresh: OwnRefresh) => Promise<T>; value: T } | null>(null)
-  const [error, setError] = useState<unknown>(null)
+  const [failure, setFailure] = useState<{ from: (ownRefresh: OwnRefresh) => Promise<T>; error: unknown } | null>(null)
   // Only the latest load may update the screen: a slow answer must not overwrite a newer one.
   const latest = useRef(0)
 
@@ -27,11 +31,11 @@ export function useLoad<T>(load: (ownRefresh: OwnRefresh) => Promise<T>, onSigne
       const value = await load(ownRefresh)
       if (mine !== latest.current) return
       setAnswer({ from: load, value })
-      setError(null)
+      setFailure(null)
     } catch (e) {
       if (mine !== latest.current) return
       if (e instanceof Unauthorized) onSignedOut()
-      else setError(e)
+      else setFailure({ from: load, error: e })
     }
   }, [load, onSignedOut])
 
@@ -40,7 +44,11 @@ export function useLoad<T>(load: (ownRefresh: OwnRefresh) => Promise<T>, onSigne
     return () => clearTimeout(first)
   }, [reload])
 
-  return { data: answer && answer.from === load ? answer.value : null, error, reload }
+  return {
+    data: answer && answer.from === load ? answer.value : null,
+    error: failure && failure.from === load ? failure.error : null,
+    reload,
+  }
 }
 
 export interface Action {

@@ -272,6 +272,7 @@ export interface Messages {
   "assetList.retiredNotAsked": { plural: false; placeholders: never; tags: never }
   "assetList.offboardedNotAsked": { plural: false; placeholders: never; tags: never }
   "assetList.addonNoState": { plural: false; placeholders: never; tags: never }
+  "assetList.addonsNoState": { plural: false; placeholders: never; tags: never }
   "assetList.addonNoAnswer": { plural: false; placeholders: never; tags: never }
   "assetList.openView": { plural: false; placeholders: "addon" | "name" | "view"; tags: never }
   "assetList.viewOffline": { plural: false; placeholders: "addon" | "name" | "view"; tags: never }

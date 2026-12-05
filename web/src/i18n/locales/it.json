@@ -313,6 +313,7 @@
   "assetList.retiredNotAsked": "Ai suoi add-on non si chiede nulla: è dismesso.",
   "assetList.offboardedNotAsked": "Ai suoi add-on non si chiede nulla: il suo cliente è dismesso.",
   "assetList.addonNoState": "non dà uno stato",
+  "assetList.addonsNoState": "Nessuno stato dai suoi add-on",
   "assetList.addonNoAnswer": "non ha risposto in tempo",
   "assetList.openView": "{view} di {name}, tramite {addon}",
   "assetList.viewOffline": "{view} di {name}, tramite {addon}: non in linea",
