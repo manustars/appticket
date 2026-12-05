@@ -294,10 +294,12 @@ select.state.closed { color: var(--closed); }
 .tickets tbody tr:hover { background: var(--bg); }
 .tickets td a { color: inherit; text-decoration: none; }
 .tickets td a:hover, .tickets td a:focus-visible { text-decoration: underline; }
-/* Resolved and closed tickets are dimmed, so that the open work stands out: in muted text, which the
-   contrast check covers on the surface and on a hovered row (--bg), rather than an opacity it
-   cannot see. */
-.tickets tr.resolved td, .tickets tr.closed td { color: var(--muted); }
+/* Resolved and closed tickets are dimmed, so that the open work stands out: in muted text, their
+   priority badge too, which the contrast check covers on the surface, on a hovered row (--bg) and on
+   the badge, rather than an opacity it cannot see. */
+.tickets tr:is(.resolved, .closed) td { color: var(--muted); }
+.tickets tr:is(.resolved, .closed) span.priority { color: var(--muted); }
+.tickets tr:is(.resolved, .closed) span.priority.urgent { border-color: var(--muted); }
 
 .done { margin: 0 0 0.6rem; }
 .inbox .actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.7rem; }
@@ -464,6 +466,10 @@ button.pill {
 button.pill:hover { background: var(--raised); }
 button.pill[aria-pressed='true'] { border-color: var(--accent); background: var(--accent); color: var(--on-accent); font-weight: 600; }
 button.pill[aria-disabled='true'] { cursor: default; }
+/* Forced colours drop the fill: the pressed pill takes the system's selected colours instead. */
+@media (forced-colors: active) {
+  button.pill[aria-pressed='true'] { forced-color-adjust: none; border-color: SelectedItem; background: SelectedItem; color: SelectedItemText; }
+}
 
 button.new-ticket { background: var(--accent); border-color: var(--accent); color: var(--on-accent); white-space: nowrap; }
 .new-ticket-form { max-width: 56rem; margin-bottom: 0.8rem; }

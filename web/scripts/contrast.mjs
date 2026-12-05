@@ -23,7 +23,7 @@ const GRAPHIC = 3
 const pairs = [
   // Text and secondary text on every surface and tint they are written on; on the page, also at the
   // brightest point of the dark theme's glow (--glow). Muted text is also the ticket list's dimmed
-  // resolved and closed rows, on the surface and on a hovered row (--bg).
+  // resolved and closed rows, on the surface, on a hovered row (--bg) and on their priority badge.
   ['text', ['bg', 'glow', 'surface', 'raised', 'line', 'note-bg', 'reply-bg', 'suggest-bg', 'danger-bg', 'warn-bg'], TEXT],
   ['muted', ['bg', 'glow', 'surface', 'raised', 'note-bg', 'reply-bg', 'suggest-bg', 'danger-bg', 'warn-bg', 'prio-bg'], TEXT],
   // Links, the current choice and the reply mode's hint, also inside notes and suggestions; buttons
