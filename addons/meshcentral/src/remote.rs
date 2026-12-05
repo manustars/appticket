@@ -23,7 +23,7 @@ use hd_addon_sdk::remote_access::{self, LinkAnswer, LinkRequest};
 use time::OffsetDateTime;
 
 use crate::details::Cache;
-use crate::meshcentral::{Error, GUEST_SHARING_OFF, MeshCentral};
+use crate::meshcentral::{Error, GUEST_SHARING_OFF, MeshCentral, share_of};
 
 /// How long making a link may take, from signing in to MeshCentral to its answer: less than the
 /// core waits ([`remote_access::TIMEOUT`]), so that the core gets the add-on's own error.
@@ -95,6 +95,24 @@ impl Shares {
             .filter(|share| share.ends_at <= now)
             .cloned()
             .collect()
+    }
+
+    /// The add-on made the share `publicid` of the device `node`, whose link reaches nobody, as
+    /// one whose answer could not be read: it is due for removal at once, by the next sweep.
+    pub fn reaches_nobody(&self, node: &str, publicid: &str) {
+        self.opened(OpenShare {
+            node: node.to_owned(),
+            publicid: publicid.to_owned(),
+            ends_at: OffsetDateTime::UNIX_EPOCH,
+        });
+    }
+
+    /// The share `publicid`, kept as made, reaches nobody after all, as one made after the core
+    /// stopped waiting: it is due for removal at once, by the next sweep.
+    fn due_at_once(&self, publicid: &str) {
+        for share in self.open().iter_mut().filter(|s| s.publicid == publicid) {
+            share.ends_at = OffsetDateTime::UNIX_EPOCH;
+        }
     }
 
     fn forget(&self, publicid: &str) {
@@ -223,8 +241,9 @@ impl Links {
     /// offered or offline from the cache alone ([`Cache::link_target`]), or as MeshCentral refuses
     /// it. An error says why there is neither, never quoting the link. The share is made in a
     /// task of its own, which the answer waits for [`LINK_DEADLINE`] at most: a share MeshCentral
-    /// makes after that is still kept in [`Shares`], and removed at its end, though its link
-    /// reaches nobody.
+    /// makes after that, but within the session's timeout (`meshcentral.timeout_seconds`), reaches
+    /// nobody, and is due in [`Shares`] for removal at once. One answered even later is not
+    /// known to the add-on, and stays until its end.
     pub async fn link(
         self: &Arc<Self>,
         reference: &str,
@@ -239,20 +258,18 @@ impl Links {
             Ok(Ok(made)) => made,
             Ok(Err(failed)) => Err(format!("making a device share link failed: {failed}")),
             Err(_) => {
-                // What comes of it is logged here, since the core no longer waits for it.
                 let reference = reference.to_owned();
+                let shares = self.shares.clone();
                 tokio::spawn(async move {
-                    match making.await {
-                        Ok(Ok(_)) => {}
-                        Ok(Err(error)) => tracing::warn!(%reference, error,
-                            "could not give a link, after the core stopped waiting"),
-                        Err(failed) => tracing::warn!(%reference, %failed,
-                            "making a device share link failed, after the core stopped waiting"),
-                    }
+                    let made = making.await.unwrap_or_else(|failed| {
+                        Err(format!("making a device share link failed: {failed}"))
+                    });
+                    after_the_deadline(&shares, &reference, made);
                 });
                 Err(format!(
                     "MeshCentral did not make a device share link within {} seconds; one it makes \
-                     later is removed at its end. {GUEST_SHARING_OFF}",
+                     later, within meshcentral.timeout_seconds, is removed within 30 seconds. \
+                     {GUEST_SHARING_OFF}",
                     LINK_DEADLINE.as_secs()
                 ))
             }
@@ -268,23 +285,26 @@ impl Links {
         request: LinkRequest,
     ) -> Result<LinkAnswer, String> {
         let guest = guest_name(&request.agent_name);
-        let made = async {
+        let reply = async {
             let mut session = self.meshcentral.connect().await?;
-            let made = session
-                .share(
-                    &node,
-                    request.view,
-                    &guest,
-                    self.lifetime_minutes,
-                    &self.public_url,
-                )
+            let reply = session
+                .share_reply(&node, request.view, &guest, self.lifetime_minutes)
                 .await;
             // Closed apart: the answer does not wait for it.
             tokio::spawn(session.close());
-            made
+            reply
         }
-        .await
-        .map_err(|error| format!("making a device share link in MeshCentral: {error:#}"))?;
+        .await;
+        let made = reply
+            .and_then(|reply| {
+                share_of(&reply, &self.public_url).inspect_err(|_| {
+                    // A share made whose answer cannot be read: its link reaches nobody.
+                    if let Some(publicid) = reply["publicid"].as_str() {
+                        self.shares.reaches_nobody(&node, publicid);
+                    }
+                })
+            })
+            .map_err(|error| format!("making a device share link in MeshCentral: {error:#}"))?;
         match made {
             Ok(link) => {
                 tracing::info!(%reference, %node, view = ?request.view, guest,
@@ -302,6 +322,23 @@ impl Links {
                 Ok(LinkAnswer::Refused(refusal))
             }
         }
+    }
+}
+
+/// Takes what came of making a link for the asset of `reference` once the core stopped waiting
+/// for it, and logs it: a share made then reaches nobody, so it is due for removal at once.
+fn after_the_deadline(shares: &Shares, reference: &str, made: Result<LinkAnswer, String>) {
+    match made {
+        Ok(LinkAnswer::Link(link)) => {
+            // [`Links::share`] kept it as made, before answering it.
+            shares.due_at_once(&link.id);
+            tracing::warn!(%reference, share = %link.id,
+                "MeshCentral made a device share link after the core stopped waiting, which \
+                 reaches nobody: it is removed at once");
+        }
+        Ok(LinkAnswer::Refused(_)) => {}
+        Err(error) => tracing::warn!(%reference, error,
+            "could not give a link, after the core stopped waiting"),
     }
 }
 
@@ -327,6 +364,7 @@ pub fn router(links: Arc<Links>, verifier: Verifier) -> axum::Router {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hd_addon_sdk::remote_access::{Refusal, RemoteLink};
 
     #[test]
     fn a_share_is_labelled_with_the_agent_s_name_and_help_desk() {
@@ -370,6 +408,47 @@ mod tests {
         assert_eq!(shares.due(at(120)).len(), 2);
         shares.forget("first");
         assert_eq!(shares.due(at(120)), [share("second", at(90))]);
+    }
+
+    fn ids(shares: &[OpenShare]) -> Vec<&str> {
+        shares.iter().map(|s| s.publicid.as_str()).collect()
+    }
+
+    #[test]
+    fn a_share_made_once_the_core_stopped_waiting_is_due_for_removal_at_once() {
+        let shares = Shares::default();
+        // Made late, it was kept as made, until its end.
+        shares.opened(share("late", at(60)));
+        shares.opened(share("in time", at(60)));
+        after_the_deadline(
+            &shares,
+            "node//n1@x",
+            Ok(LinkAnswer::Link(RemoteLink::new(
+                "https://remote.example.com/sharing?c=late",
+                at(60),
+                "late",
+            ))),
+        );
+        assert_eq!(ids(&shares.due(at(0))), ["late"]);
+        // A refusal or a failure made no share.
+        for late in [
+            Ok(LinkAnswer::Refused(Refusal::NoRights)),
+            Err("making a device share link in MeshCentral: …".to_owned()),
+        ] {
+            after_the_deadline(&shares, "node//n1@x", late);
+        }
+        assert_eq!(ids(&shares.due(at(0))), ["late"]);
+    }
+
+    #[test]
+    fn a_share_whose_answer_could_not_be_read_is_due_for_removal_at_once() {
+        let shares = Shares::default();
+        shares.opened(share("in time", at(60)));
+        shares.reaches_nobody("node//n1", "unreadable");
+        assert_eq!(
+            shares.due(at(0)),
+            [share("unreadable", OffsetDateTime::UNIX_EPOCH)]
+        );
     }
 
     #[test]

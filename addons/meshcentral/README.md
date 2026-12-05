@@ -177,8 +177,9 @@ share MeshCentral did not answer for is tried again 30 seconds later, and holds 
 others.
 
 When MeshCentral has not made the share within the 8 seconds, the core shows the attempt as the
-add-on's failure; a share MeshCentral makes later is kept and removed at its end all the same, and
-one whose answer the add-on cannot read is removed at once. When the domain sets
+add-on's failure; a share MeshCentral makes later, but within `meshcentral.timeout_seconds`, is
+removed at the next sweep, as is one whose answer the add-on cannot read, since their links reach
+nobody (one answered even later stays until its end, refused afterwards). When the domain sets
 `guestDeviceSharing` to `false`, MeshCentral answers no share at all, which the add-on's log says
 may be why, whether the 8 seconds or `meshcentral.timeout_seconds` end first.
 
