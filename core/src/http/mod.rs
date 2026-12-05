@@ -488,6 +488,17 @@ fn sentence(text: &str) -> String {
     out
 }
 
+/// The id a filter names, or `None` when it is left out or empty; `what` names it in the refusal
+/// ("customer must be a customer's id").
+fn optional_id(value: Option<&str>, what: &str) -> Result<Option<Uuid>, ApiError> {
+    match value.map(str::trim) {
+        None | Some("") => Ok(None),
+        Some(id) => Uuid::parse_str(id)
+            .map(Some)
+            .map_err(|_| ApiError::BadRequest(format!("{what} must be a {what}'s id"))),
+    }
+}
+
 /// Why a request failed, in words an agent can read.
 #[derive(Serialize, ToSchema)]
 pub struct Problem {

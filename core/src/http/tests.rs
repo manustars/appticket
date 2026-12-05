@@ -17,6 +17,7 @@ use crate::testing;
 
 mod addon_catalog;
 mod addon_state;
+mod asset_list;
 mod assets_within_access;
 mod assignees_within_access;
 mod customer_access;

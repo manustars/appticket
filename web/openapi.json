@@ -2713,7 +2713,152 @@
         }
       }
     },
+    "/api/assets": {
+      "get": {
+        "tags": [
+          "catalog"
+        ],
+        "summary": "The assets of every customer within the agent's customer access, by name; the whole list the\nfilters pick.",
+        "operationId": "list_assets",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Text found, ignoring case, in the name, the serial number or the holder's name, or a\nhardware UUID, whole or from 8 of its digits on, with or without its hyphens and braces.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "customer",
+            "in": "query",
+            "description": "A customer's id.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "site",
+            "in": "query",
+            "description": "A site's id: the assets at that site, which for a kind that moves with its holder is the\nholder's site while it has one.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "An asset kind's id.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "addon",
+            "in": "query",
+            "description": "An add-on's name: the assets it is the source of or is linked to.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "include_retired",
+            "in": "query",
+            "description": "`true` to list retired assets too, which are left out otherwise.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Asset"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/assets/{id}": {
+      "get": {
+        "tags": [
+          "catalog"
+        ],
+        "summary": "One asset, retired or not, with what the list of assets says of it. An asset of a customer\noutside the agent's customer access is not found, as one that does not exist.",
+        "operationId": "get_asset",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The asset",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Asset"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
       "put": {
         "tags": [
           "catalog"

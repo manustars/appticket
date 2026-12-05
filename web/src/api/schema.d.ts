@@ -876,6 +876,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The assets of every customer within the agent's customer access, by name; the whole list the
+         *     filters pick.
+         */
+        get: operations["list_assets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assets/{id}": {
         parameters: {
             query?: never;
@@ -883,7 +903,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * One asset, retired or not, with what the list of assets says of it. An asset of a customer
+         *     outside the agent's customer access is not found, as one that does not exist.
+         */
+        get: operations["get_asset"];
         /**
          * Changes an asset's kind, name, serial number, site and holder; those left out are cleared. The
          *     site and the holder belong to the asset's customer; the site is not retired, the holder has not
@@ -6341,6 +6365,98 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    list_assets: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Text found, ignoring case, in the name, the serial number or the holder's name, or a
+                 *     hardware UUID, whole or from 8 of its digits on, with or without its hyphens and braces.
+                 */
+                q?: string;
+                /** @description A customer's id. */
+                customer?: string;
+                /**
+                 * @description A site's id: the assets at that site, which for a kind that moves with its holder is the
+                 *     holder's site while it has one.
+                 */
+                site?: string;
+                /** @description An asset kind's id. */
+                kind?: string;
+                /** @description An add-on's name: the assets it is the source of or is linked to. */
+                addon?: string;
+                /** @description `true` to list retired assets too, which are left out otherwise. */
+                include_retired?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Asset"][];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_asset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The asset */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Asset"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
