@@ -61,6 +61,22 @@ pub fn signed_read_request(
         )
 }
 
+/// The core's bulk read of the asset states of the add-on at `url`, `GET <url>/assets`, signed with
+/// `event_secret` as the core signs it, ready to send.
+pub fn signed_bulk_read_request(url: &str, event_secret: &str) -> reqwest::RequestBuilder {
+    use hd_addon_sdk::events::{HEADER_SIGNATURE, HEADER_TIMESTAMP};
+    use hd_addon_sdk::signature::{SIGNED_BULK_READ, sign};
+    let now = unix_now();
+    hd_addon_sdk::http_client(Duration::from_secs(10))
+        .unwrap()
+        .get(format!("{url}/assets"))
+        .header(HEADER_TIMESTAMP, now.to_string())
+        .header(
+            HEADER_SIGNATURE,
+            sign(event_secret, now, SIGNED_BULK_READ.as_bytes()),
+        )
+}
+
 /// The address of the MeshCentral the tests use.
 pub fn meshcentral_url() -> String {
     std::env::var("HD_TEST_MESHCENTRAL_URL").unwrap_or_else(|_| "https://127.0.0.1:55443".into())

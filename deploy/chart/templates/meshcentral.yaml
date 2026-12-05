@@ -164,7 +164,8 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
 ---
-# The core reads live details here: register the add-on with --url http://<this service>:8092.
+# The core reads live details and asset states here: register the add-on with
+# --url http://<this service>:8092.
 # Nothing else reaches it: it has no webhook.
 apiVersion: v1
 kind: Service

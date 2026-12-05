@@ -39,7 +39,7 @@ pub struct Config {
     /// links of the live details: given apart from `meshcentral_url`, which the add-on connects
     /// to.
     pub public_url: String,
-    /// Where the add-on answers the core's reads of live details.
+    /// Where the add-on answers the core's reads of live details and asset states.
     pub listen: SocketAddr,
     /// The add-on's event secret, printed by `hd addon add`, which the core signs its reads of
     /// live details with.

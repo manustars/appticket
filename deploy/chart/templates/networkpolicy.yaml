@@ -119,8 +119,8 @@ spec:
 {{- if .Values.meshcentral.enabled }}
 {{- $np := .Values.networkPolicy.meshcentral }}
 ---
-# The MeshCentral add-on: reached by the core alone (live details) on its one port; it reaches the
-# name service, the core and MeshCentral.
+# The MeshCentral add-on: reached by the core alone (live details and asset states) on its one
+# port; it reaches the name service, the core and MeshCentral.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
