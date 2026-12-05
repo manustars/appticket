@@ -109,39 +109,56 @@ button.danger { color: var(--danger); }
 }
 .muted { color: var(--muted); }
 
+/* The pages before signing in (the sign-in page, and the one saying the help desk cannot be
+   reached): centred on the page's ground, with the desk's glow in dark (below, with .desk). */
 .center { min-height: 100vh; display: grid; place-items: center; padding: 1rem; }
+/* The sign-in page: one panel with the wordmark at its top, the ways in, then the language and the
+   theme under a line. */
 .sign-in {
-  width: min(22rem, 100%);
+  width: min(24rem, 100%);
   display: grid;
-  gap: 0.9rem;
+  gap: 1rem;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 1.5rem;
+  border-radius: 12px;
+  padding: 2rem 1.75rem 1.25rem;
 }
-.sign-in label { display: block; color: var(--muted); font-size: 0.9rem; }
+/* Its heading is the wordmark: the product's name, in the sidebar's face, at the page title's size. */
+.sign-in h1 { margin: 0 0 0.5rem; font-size: 1.7333rem; line-height: 1.2; text-align: center; overflow-wrap: anywhere; }
+.sign-in label { display: grid; gap: 0.2rem; color: var(--muted); font-size: 0.8667rem; }
+.sign-in label > input { margin-top: 0; font-size: 1rem; }
+/* The identity provider's way in, a button outlined in the accent; the password's, filled. */
 .sign-in a.provider {
   display: block;
   text-align: center;
   text-decoration: none;
   border: 1px solid var(--accent);
-  border-radius: 6px;
-  padding: 0.5rem 0.8rem;
+  border-radius: 8px;
+  padding: 0.55rem 0.8rem;
   color: var(--accent);
-  background: var(--surface);
+  font-weight: 600;
 }
 .sign-in a.provider:hover { background: var(--accent); color: var(--on-accent); }
+.sign-in button[type='submit'] { padding: 0.55rem 0.8rem; font-weight: 600; }
+.sign-in .preferences {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
 .error { color: var(--danger); margin: 0; }
 .empty { color: var(--muted); }
 
 select.language, select.theme { font-size: 0.85rem; color: var(--muted); }
-.sign-in .preferences { display: flex; justify-content: flex-end; gap: 0.5rem; }
 
 /* The desk: the sidebar beside the page, which scrolls on its own; under 900 px a bar above it.
    On the 15 px root, 1.7333rem is the page title's 26 px and 0.8667rem the secondary 13 px. */
 .desk { display: grid; grid-template-columns: 15rem minmax(0, 1fr); min-height: 100vh; }
 /* The glow fades out before the middle of a wide page; in light, --glow is the background. */
-.desk > main { background: radial-gradient(48rem 28rem at 100% 0, var(--glow), transparent); }
+.desk > main, .center { background: radial-gradient(48rem 28rem at 100% 0, var(--glow), transparent); }
 .sidebar {
   position: sticky;
   top: 0;
@@ -283,11 +300,25 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
   span.state:is(.open, .resolved)::before { background: CanvasText; }
 }
 
-.inbox { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.6rem; }
-.inbox li { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 0.8rem 1rem; }
-.inbox .from { display: flex; justify-content: space-between; gap: 1rem; color: var(--muted); font-size: 0.9rem; }
-.inbox .subject { font-weight: 600; margin-top: 0.2rem; }
-.inbox .body { margin: 0.4rem 0 0; white-space: pre-wrap; color: var(--text); }
+/* The inbox, as wide as the other pages: each message as the ticket view shows what came in, on
+   the surface, its sender in the text colour and its time muted; what the agent can do with it
+   below, the open and attach forms under a line. */
+.inbox-page > :is(.done, .empty) { margin: 0; }
+.inbox-page > .notice { border-radius: 12px; }
+.inbox { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.75rem; }
+.inbox > li { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 0.8rem 1rem; }
+.inbox .from {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.3rem 1rem;
+  color: var(--muted);
+  font-size: 0.8667rem;
+}
+.inbox .from .who { color: var(--text); font-size: 0.9333rem; font-weight: 600; overflow-wrap: anywhere; }
+.inbox .subject { font-weight: 600; margin-top: 0.3rem; }
+.inbox .body { margin: 0.4rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .tickets tbody tr { cursor: pointer; }
 .tickets tbody tr:hover { background: var(--bg); }
@@ -301,18 +332,19 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
 .tickets tr:is(.resolved, .closed) span.priority.urgent { border-color: var(--muted); }
 
 .done { margin: 0 0 0.6rem; }
-.inbox .actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.7rem; }
+.inbox .actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.75rem; }
 .inbox .actions button.current { border-color: var(--accent); color: var(--accent); }
 .inbox .action-form {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
-  margin-top: 0.6rem;
-  padding-top: 0.6rem;
+  gap: 0.5rem 0.6rem;
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
   border-top: 1px solid var(--line);
 }
-.inbox .action-form label { color: var(--muted); font-size: 0.9rem; }
+.inbox .action-form label { color: var(--muted); font-size: 0.8667rem; }
+.inbox .action-form select { max-width: 100%; }
 .inbox .action-form input { width: 8rem; margin-top: 0; }
 .inbox .error { margin-top: 0.5rem; }
 
@@ -326,9 +358,6 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
 }
 .conversation, .ticket-side { display: grid; gap: 0.9rem; align-content: start; min-width: 0; }
 .back { justify-self: start; text-decoration: none; font-size: 0.9rem; }
-/* The ticket view's panels take the new shape; other pages keep theirs until their own restyle. */
-.ticket .panel { border-radius: 12px; }
-.ticket-side .panel h2 { font-size: 1.0667rem; }
 /* The side's panels and the move form keep to the column's width: a long name in a field (a
    customer chosen to move to) wraps or is cut rather than widening them out of it. */
 .ticket-side :is(.panel, .move) { grid-template-columns: minmax(0, 1fr); }
@@ -348,17 +377,18 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
 .facts dt { color: var(--muted); font-size: 0.8rem; }
 .facts dd { margin: 0.15rem 0 0; }
 
-/* The ticket's details: labels in one column, values in the other, the fields as wide as it. */
-.ticket-facts {
+/* The ticket's details, and the agent's own on the account page: labels in one column, values in
+   the other, the ticket's fields as wide as it. */
+:is(.ticket-facts, .account-facts) {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: baseline;
   gap: 0.55rem 0.9rem;
   margin: 0;
 }
-.ticket-facts > div { display: contents; }
-.ticket-facts dt { color: var(--muted); font-size: 0.8667rem; }
-.ticket-facts dd { margin: 0; overflow-wrap: break-word; }
+:is(.ticket-facts, .account-facts) > div { display: contents; }
+:is(.ticket-facts, .account-facts) dt { color: var(--muted); font-size: 0.8667rem; }
+:is(.ticket-facts, .account-facts) dd { margin: 0; overflow-wrap: break-word; }
 .ticket-facts select { width: 100%; max-width: 22rem; }
 /* The state's shape beside its field; the field ends where the priority and assignee fields do. */
 .field-with-state { display: flex; align-items: center; gap: 0.5rem; }
@@ -506,7 +536,7 @@ button.link { border: 0; background: none; padding: 0; color: var(--accent); fon
   border-radius: 8px;
 }
 .filters label { display: grid; gap: 0.2rem; color: var(--muted); font-size: 0.85rem; }
-.filters select, .inline-form select { color: var(--text); padding: 0.45rem 0.6rem; }
+.filters select, .inline-form select, .inbox .action-form select { color: var(--text); padding: 0.45rem 0.6rem; }
 .filters .search { flex: 1 1 14rem; }
 .filters input { margin-top: 0; }
 /* The state and assignee filters: one click each, the pressed pill filled with the accent. */
@@ -565,9 +595,10 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
   padding: 0.8rem 1rem;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 12px;
 }
-.panel h2 { margin: 0; font-size: 1rem; }
+/* On the 15 px root, 1.0667rem is the panel titles' 16 px. */
+.panel h2 { margin: 0; font-size: 1.0667rem; }
 .panel .empty, .panel .done { margin: 0; }
 .panel table { border: 0; }
 .panel tr:last-child td { border-bottom: 0; }
@@ -706,7 +737,9 @@ span.priority:is(.high, .urgent) { padding: 0.05em 0.6em; border: 1px solid tran
 .panel.proposals .proposal + .proposal { padding-top: 0.6rem; border-top: 1px solid var(--suggest-line); }
 .rationale { margin: 0; color: var(--muted); font-size: 0.9rem; font-style: italic; }
 .proposal-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
-.proposal-actions button:not(.quiet) { border-color: var(--suggest); color: var(--suggest); }
+/* Accepting is filled in the suggestions' colour, never the accent of something done; discarding
+   stays quiet. */
+.proposal-actions button:not(.quiet) { border-color: var(--suggest); background: var(--suggest); color: var(--surface); font-weight: 600; }
 .draft {
   margin: 0.3rem 0 0;
   padding: 0.4rem 0.7rem;
@@ -719,10 +752,10 @@ span.priority:is(.high, .urgent) { padding: 0.05em 0.6em; border: 1px solid tran
   display: grid;
   gap: 0.4rem;
   justify-items: start;
-  margin-top: 0.6rem;
+  margin-top: 0.75rem;
   padding: 0.6rem 0.8rem;
   border: 1px solid var(--suggest-line);
-  border-radius: 6px;
+  border-radius: 8px;
   background: var(--suggest-bg);
 }
 .inbox-proposal .proposal-list { justify-self: stretch; }
@@ -735,7 +768,6 @@ span.priority:is(.high, .urgent) { padding: 0.05em 0.6em; border: 1px solid tran
   color: var(--text);
   font-size: 0.9rem;
 }
-.inbox .inbox-proposal li.proposal { padding: 0; border: 0; border-radius: 0; background: none; }
 
 /* The composer grows with its text up to a limit (set by the code), then scrolls. */
 .composer textarea { overflow-y: auto; min-height: 7.5rem; }

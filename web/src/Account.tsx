@@ -17,14 +17,16 @@ export function Account({ onSignedOut }: { onSignedOut: () => void }) {
   return (
     <div className="page narrow">
       <PageHead title={t('account.title')} />
-      <dl className="facts">
-        <div><dt>{t('account.name')}</dt><dd>{agent.name}</dd></div>
-        <div><dt>{t('account.email')}</dt><dd>{agent.email}</dd></div>
-        <div>
-          <dt>{t('account.role')}</dt>
-          <dd>{agent.administrator ? t('role.administrator') : agent.role_name}</dd>
-        </div>
-      </dl>
+      <div className="panel">
+        <dl className="account-facts">
+          <div><dt>{t('account.name')}</dt><dd>{agent.name}</dd></div>
+          <div><dt>{t('account.email')}</dt><dd>{agent.email}</dd></div>
+          <div>
+            <dt>{t('account.role')}</dt>
+            <dd>{agent.administrator ? t('role.administrator') : agent.role_name}</dd>
+          </div>
+        </dl>
+      </div>
       {agent.has_local_password
         ? <ChangePassword onSignedOut={onSignedOut} />
         : <p className="hint">{t('account.noLocalPassword')}</p>}
