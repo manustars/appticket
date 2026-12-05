@@ -40,6 +40,8 @@ const pairs = [
   ['note-ink', ['note-bg', 'surface'], TEXT],
   ['note-button-text', ['note-button'], TEXT],
   ['suggest', ['suggest-bg', 'surface'], TEXT],
+  // A proposal's Accept button, filled with the suggestions' colour.
+  ['surface', ['suggest'], TEXT],
   ['prio-ink', ['prio-bg', 'surface'], TEXT],
   // The sidebar.
   ['shell-text', ['shell-bg', 'shell-active-bg'], TEXT],
