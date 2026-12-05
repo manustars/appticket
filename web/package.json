@@ -5,14 +5,17 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
-    "dev": "node scripts/i18n.mjs && vite",
-    "build": "node scripts/i18n.mjs && tsc -b && vite build",
+    "dev": "node scripts/i18n.mjs && node scripts/contrast.mjs && vite",
+    "build": "node scripts/i18n.mjs && node scripts/contrast.mjs && tsc -b && vite build",
     "lint": "oxlint",
     "i18n": "node scripts/i18n.mjs",
+    "contrast": "node scripts/contrast.mjs",
     "preview": "vite preview",
     "api": "cargo run -q -p hd-core -- openapi > openapi.json && npx --yes -p typescript@5.9.3 -p openapi-typescript@7.13.0 openapi-typescript openapi.json -o src/api/schema.d.ts"
   },
   "dependencies": {
+    "@fontsource/figtree": "5.3.0",
+    "@fontsource/quicksand": "5.3.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },

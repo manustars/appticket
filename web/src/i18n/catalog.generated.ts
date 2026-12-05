@@ -5,6 +5,10 @@
 export interface Messages {
   "app.title": { plural: false; placeholders: never; tags: never }
   "language.label": { plural: false; placeholders: never; tags: never }
+  "theme.label": { plural: false; placeholders: never; tags: never }
+  "theme.system": { plural: false; placeholders: never; tags: never }
+  "theme.light": { plural: false; placeholders: never; tags: never }
+  "theme.dark": { plural: false; placeholders: never; tags: never }
   "error.unreachable": { plural: false; placeholders: never; tags: never }
   "error.loadFailed": { plural: false; placeholders: never; tags: never }
   "signIn.email": { plural: false; placeholders: never; tags: never }
