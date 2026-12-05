@@ -15,6 +15,7 @@ import {
 import { addonName, inLanguage } from './addon'
 import { WhereItIs } from './Assets'
 import { useI18n } from './i18n/context'
+import { KindIcon } from './KindIcon'
 import { RemoteAccess, RemoteAccessProblem } from './LiveDetails'
 import { PageHead } from './PageHead'
 import { requesterLabel } from './people'
@@ -116,12 +117,14 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
     return live.data.find((d) => d.addon === addon)?.details ?? null
   }
   const offers = active && can('assets.remote_control') ? offersByView(addons, detailsOf) : []
+  // Left out for screen readers: the kind is in words beside the name.
+  const kindIcon = <span aria-hidden="true"><KindIcon icon={a.kind_icon} name={a.kind} /></span>
 
   return (
     <>
       <PageHead
         back={{ href: customerHref(a.customer_id), label: t('asset.back', { customer: a.customer_name }) }}
-        title={<><KindMark />{a.name}</>}
+        title={<>{kindIcon}{a.name}</>}
         line={a.kind}
         actions={<>
           {offers.length > 0 && <HeadRemoteAccess assetId={a.id} offers={offers} opener={opener} />}
@@ -146,19 +149,6 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
         </div>
       </div>
     </>
-  )
-}
-
-/**
- * Where the asset kind's icon goes, a generic mark until the kinds have icons of their own (#268).
- * The kind is in words beside the title.
- */
-function KindMark() {
-  return (
-    <svg className="kind-mark" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"
-      fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinejoin="round">
-      <path d="M12 3 4 7.5v9L12 21l8-4.5v-9L12 3ZM4 7.5 12 12l8-4.5M12 12v9" />
-    </svg>
   )
 }
 

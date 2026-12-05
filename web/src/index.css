@@ -656,8 +656,11 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .marker.unavailable { border-style: dashed; }
 tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
 
-/* An asset's page. Before its name, where its kind's icon goes. */
-.page-head h1 .kind-mark { margin-right: 0.4rem; vertical-align: -0.15em; color: var(--muted); }
+/* An asset's page. Before its name, its kind's icon. */
+.page-head h1 .kind-icon { margin-right: 0.4rem; vertical-align: -0.2em; color: var(--muted); }
+@media (forced-colors: active) {
+  .page-head h1 .kind-icon { color: CanvasText; }
+}
 /* Remote access at the top of the page; a view several add-ons offer opens a small menu naming them,
    over the page below the head, so that no panel clips it: raised, with the fields' border and a
    shadow, so that it stands off the page in both themes. */
