@@ -1252,9 +1252,9 @@ mod tests {
     #[test]
     fn the_bulk_read_gives_every_supplied_device_its_state_summary_and_remote_access_as_in_live_details()
      {
-        let cache = offering_cache();
-        cache.last_connections(&json!({"lastconnects": {"node//offline": CONNECTED}}));
-        let read = entries(&cache);
+        let offering = offering_cache();
+        offering.last_connections(&json!({"lastconnects": {"node//offline": CONNECTED}}));
+        let read = entries(&offering);
         assert_eq!(read.len(), 3, "{read:?}");
         assert_eq!(
             read[&reference(NODE)],
@@ -1292,13 +1292,13 @@ mod tests {
         );
         // Each as its live details say.
         for (reference, entry) in &read {
-            let offering = cache.offering(reference).unwrap().unwrap();
-            assert_eq!(entry.state, offering.details.state, "{reference}");
-            assert_eq!(entry.remote_access, offering.remote_access, "{reference}");
+            let details = offering.offering(reference).unwrap().unwrap();
+            assert_eq!(entry.state, details.details.state, "{reference}");
+            assert_eq!(entry.remote_access, details.remote_access, "{reference}");
         }
         // Without remote access, none.
         assert!(
-            entries(&self::cache())
+            entries(&cache())
                 .values()
                 .all(|entry| entry.remote_access.is_none())
         );

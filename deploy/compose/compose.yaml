@@ -407,9 +407,9 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
 
-  # The MeshCentral add-on, which the core reaches at http://meshcentral:8092 for live details;
-  # nothing else reaches it, so its port is not published on the host. It needs the token and
-  # event secret that registering it on the core prints and the login token of its own
+  # The MeshCentral add-on, which the core reaches at http://meshcentral:8092 for live details and
+  # asset states; nothing else reaches it, so its port is not published on the host. It needs the
+  # token and event secret that registering it on the core prints and the login token of its own
   # MeshCentral account, never MeshCentral's server login key, in secrets/meshcentral_token,
   # secrets/meshcentral_event_secret, secrets/meshcentral_login_token_user and
   # secrets/meshcentral_login_token_password (secrets/README.md), and its configuration file

@@ -142,9 +142,11 @@ whose asset it supplied in the latest round, or is linked to:
 Until the cache knows the devices' states, before the first round, before the session has read
 them, or while it is down, the add-on answers no entries, which agents see as *no answer* from
 MeshCentral: what it does not know is not shown as fine. A device whose state the session has not
-read, as one added since, is left out the same way, and so is a device of a group that shares its
-name with another: the rounds leave its asset as it is, to whichever customer it belongs, and the
-add-on cannot tell which; its live details are shown as before.
+read, as one added since, is left out the same way, and so are the assets the add-on keeps
+without seeing their devices, under a device group the account no longer sees (see *What it
+does*), and the device of a group that shares its name with another: the rounds leave its asset as
+it is, to whichever customer it belongs, and the add-on cannot tell which; its live details are
+shown as before.
 
 ## Remote access
 
