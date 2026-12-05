@@ -112,6 +112,9 @@ pub struct AssetListFilter {
     /// An add-on's name: the assets it is the source of or is linked to.
     addon: Option<String>,
     /// `true` to list retired assets too, which are left out otherwise.
+    // A string parsed by the handler rather than a bool, so that a bad value is refused with a
+    // Problem body as the other filters are, not with axum's plain-text rejection; the
+    // specification still calls it a boolean.
     #[param(value_type = Option<bool>)]
     include_retired: Option<String>,
 }
