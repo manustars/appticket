@@ -116,6 +116,13 @@ Apache-2.0, like the rest of `sdk/`.
   `NoRights`, `NotOffered`). A `RemoteLink`'s `Debug` leaves its URL out, since whoever holds it
   reaches the device. `Client::end_remote_session` says, by that `id`, that the session ended
   (scope `remote_sessions:write`).
+- `asset_states`: what an add-on that offers the bulk read of its asset states
+  ([Asset states](../README.md#asset-states-core-to-add-on)) answers: an `Entry` for every asset
+  it supplies or is linked to, with its `reference`, its `DetailState`, a `summary`, a `Label` per
+  language as those of live details, and the `RemoteAccess` it offers on it, if any. The core
+  takes the answer only as a whole, within `MAX_ASSETS` entries, each asset once, and
+  `MAX_ANSWER_BYTES`, each summary's text trimmed and at most `MAX_SUMMARY` characters, with
+  language tags of 2 to 8 lowercase letters; `conflicts::shown` cuts a text to fit.
 - `server` (feature `axum`): `events_router` turns a handler into a `POST /events` endpoint that
   only passes verified envelopes on, and `live_details_router` turns one into a
   `GET /assets/{reference}` endpoint that only passes on reads the core signed for that
@@ -127,6 +134,12 @@ Apache-2.0, like the rest of `sdk/`.
   that reference and body (`signature::signed_link_request`), and answers 200 with the link, 409
   with the refusal, also for a view the SDK does not know, and 503 when the handler fails, whose
   error it logs and which must therefore not quote the link. Its documentation has an example.
+  An add-on that offers the bulk read merges `asset_states_router` too, with a handler that
+  gives the entries: it serves `GET /assets`, passing on only the reads the core signed
+  (`signature::SIGNED_BULK_READ`), and answers 200 with `{"assets": [...]}`, 503 when the handler
+  fails, and 500, logging why, when the entries break the contract, rather than send what the
+  core would refuse. An add-on without it answers 404 and keeps working as before. Its
+  documentation has an example.
 
 ```rust
 use hd_addon_sdk::{Client, Content, Target, Verifier, server::{events_router, live_details_router}};

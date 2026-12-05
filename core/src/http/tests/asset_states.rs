@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use super::{Client, Logs, agent_with};
-use crate::testing::{self, Answer, addon_at, fake_bulk_addon, supplied_asset};
+use crate::testing::{self, Answer, addon_at, fake_bulk_addon, serve, supplied_asset};
 
 /// What the list says of the asset called `name`: its asset state and each add-on's entry.
 fn listed<'a>(list: &'a Value, name: &str) -> &'a Value {
@@ -188,6 +188,115 @@ async fn an_addon_that_does_not_offer_the_bulk_read_or_breaks_its_contract_gives
         !logs.contains("addon=backups"),
         "a switched-off add-on is not asked"
     );
+}
+
+/// An add-on built on the Rust SDK serves the core's bulk read: the SDK's router checks the core's
+/// signature with the event secret, and the states, summaries in each language, the longest
+/// included, and remote access its handler gives reach the asset list and the problem count. One
+/// built on the SDK that serves its live details alone answers 404, which gives its assets no
+/// state from it, and its live details are read as before.
+#[sqlx::test]
+async fn an_addon_built_on_the_sdk_serves_the_bulk_read(db: PgPool) {
+    use hd_addon_sdk::asset_states::Entry;
+    use hd_addon_sdk::live_details::{DetailState, Label, LiveDetails, in_english};
+    use hd_addon_sdk::remote_access::{RemoteAccess, View};
+    let api = Client::new(&db).await;
+    let longest = "à".repeat(200);
+    let watchtower = addon_at(&db, "watchtower", "http://127.0.0.1:9").await;
+    let verifier = hd_addon_sdk::Verifier::new(watchtower.event_secret);
+    let addon = hd_addon_sdk::server::live_details_router(verifier.clone(), |_| async {
+        Ok(None::<LiveDetails>)
+    })
+    .merge(hd_addon_sdk::server::asset_states_router(verifier, {
+        let longest = longest.clone();
+        move || {
+            let longest = longest.clone();
+            async move {
+                Ok(vec![
+                    Entry {
+                        reference: "host-1".into(),
+                        state: DetailState::Problem,
+                        summary: Some(Label::from([
+                            ("en".to_owned(), "2 problems, severity High".to_owned()),
+                            ("it".to_owned(), "2 problemi, gravità Alta".to_owned()),
+                        ])),
+                        remote_access: Some(RemoteAccess {
+                            views: vec![View::Terminal, View::Desktop],
+                            online: true,
+                        }),
+                    },
+                    Entry {
+                        reference: "host-2".into(),
+                        state: DetailState::Ok,
+                        summary: Some(in_english(longest)),
+                        remote_access: None,
+                    },
+                ])
+            }
+        }
+    }));
+    crate::addons::set_url(&db, "watchtower", &serve(addon).await)
+        .await
+        .unwrap();
+    let inventory = addon_at(&db, "inventory", "http://127.0.0.1:9").await;
+    let inventory = hd_addon_sdk::server::live_details_router(
+        hd_addon_sdk::Verifier::new(inventory.event_secret),
+        |_| async {
+            Ok(Some(LiveDetails {
+                state: DetailState::Warning,
+                fields: vec![],
+                links: vec![],
+            }))
+        },
+    );
+    crate::addons::set_url(&db, "inventory", &serve(inventory).await)
+        .await
+        .unwrap();
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    supplied_asset(&db, brightfield, "SRV-01", "watchtower", "host-1").await;
+    supplied_asset(&db, brightfield, "SRV-02", "watchtower", "host-2").await;
+    let printer = supplied_asset(&db, brightfield, "PRN-01", "inventory", "printer-3").await;
+
+    let logs = Logs::default();
+    let list = {
+        let _capture = logs.capture();
+        api.get("/api/assets").await
+    };
+    assert_eq!(
+        listed(&list, "SRV-01")["state_by_addon"],
+        json!([{
+            "addon": "watchtower",
+            "state": "problem",
+            "summary": {"en": "2 problems, severity High", "it": "2 problemi, gravità Alta"},
+            "remote_access": {"views": ["desktop", "terminal"], "online": true}
+        }])
+    );
+    assert_eq!(
+        listed(&list, "SRV-02")["state_by_addon"],
+        json!([{"addon": "watchtower", "state": "ok", "summary": {"en": longest}}])
+    );
+    assert_eq!(listed(&list, "PRN-01")["state_by_addon"], json!([]));
+    assert_eq!(listed(&list, "PRN-01")["state"], Value::Null);
+    let logs = logs.text();
+    assert!(
+        logs.lines().any(|line| line.contains("addon=inventory")
+            && line.contains("does not offer the bulk read of asset states")),
+        "{logs}"
+    );
+    assert_eq!(
+        api.get("/api/assets/problem-count").await,
+        json!({"problems": 1})
+    );
+    let details = api
+        .get(&format!("/api/customers/{brightfield}/assets/live-details"))
+        .await;
+    let printer_s = details
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|details| details["asset_id"] == json!(printer))
+        .unwrap_or_else(|| panic!("no live details of the printer: {details}"));
+    assert_eq!(printer_s["details"]["state"], "warning", "{details}");
 }
 
 /// The core waits 5 seconds for an add-on's bulk read: an answer after 2 seconds is shown, one

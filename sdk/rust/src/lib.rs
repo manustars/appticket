@@ -14,12 +14,16 @@
 //! - [`live_details`]: what the add-on answers when the core asks for an asset's live details;
 //! - [`remote_access`]: the views of an asset an add-on offers, the link it answers the core's
 //!   request with or its refusal, and [`Client::end_remote_session`] to say a session ended;
+//! - [`asset_states`]: what an add-on that offers the bulk read answers when the core asks for the
+//!   state of all its assets at once, and the limits the core takes it within;
 //! - `server` (feature `axum`): a ready `/events` endpoint that verifies events for a handler,
-//!   a ready `/assets/{reference}` endpoint that verifies the core's reads of live details, and
-//!   for an add-on that offers remote access, one that also answers the core's verified requests
-//!   for a link.
+//!   a ready `/assets/{reference}` endpoint that verifies the core's reads of live details, for
+//!   an add-on that offers remote access, one that also answers the core's verified requests for a
+//!   link, and for one that offers the bulk read, a ready `/assets` endpoint that verifies the
+//!   core's reads and keeps the answer within the contract.
 
 pub mod api;
+pub mod asset_states;
 pub mod catalog;
 mod client;
 pub mod conflicts;

@@ -1,7 +1,8 @@
 //! The signature of an event: `sha256=` and the hex HMAC-SHA-256 of `<hd-timestamp>.<raw body>`,
 //! keyed with the event secret the core printed when the add-on was registered. The core signs
-//! its reads of live details the same way, over [`signed_read`] in place of a body, and its
-//! requests for a link over [`signed_link_request`].
+//! its reads of live details the same way, over [`signed_read`] in place of a body, its bulk read
+//! of asset states over [`SIGNED_BULK_READ`], and its requests for a link over
+//! [`signed_link_request`].
 
 use std::fmt;
 use std::sync::Arc;
@@ -61,6 +62,11 @@ pub fn sign(secret: &str, timestamp: u64, body: &[u8]) -> String {
 pub fn signed_read(reference: &str) -> String {
     format!("GET /assets/{reference}")
 }
+
+/// What the core signs, in place of a body, when it asks for the state of every asset the add-on
+/// supplies or is linked to (see [`crate::asset_states`]): `GET /assets`. Check a read with
+/// [`Verifier::verify`] over these bytes.
+pub const SIGNED_BULK_READ: &str = "GET /assets";
 
 /// What the core signs, in place of the body alone, when it asks for a link to a view of the asset
 /// the add-on knows by `reference` (see [`crate::remote_access`]): `POST
