@@ -122,7 +122,9 @@ Apache-2.0, like the rest of `sdk/`.
   language as those of live details, and the `RemoteAccess` it offers on it, if any. The core
   takes the answer only as a whole, within `MAX_ASSETS` entries, each asset once, and
   `MAX_ANSWER_BYTES`, each summary's text trimmed and at most `MAX_SUMMARY` characters, with
-  language tags of 2 to 8 lowercase letters; `conflicts::shown` cuts a text to fit.
+  language tags of 2 to 8 lowercase letters. To keep a summary's text within 200 characters,
+  pass it through `conflicts::shown(text, MAX_SUMMARY)`, which cuts it with an ellipsis and turns
+  its control characters into spaces.
 - `server` (feature `axum`): `events_router` turns a handler into a `POST /events` endpoint that
   only passes verified envelopes on, and `live_details_router` turns one into a
   `GET /assets/{reference}` endpoint that only passes on reads the core signed for that
@@ -138,8 +140,11 @@ Apache-2.0, like the rest of `sdk/`.
   gives the entries: it serves `GET /assets`, passing on only the reads the core signed
   (`signature::SIGNED_BULK_READ`), and answers 200 with `{"assets": [...]}`, 503 when the handler
   fails, and 500, logging why, when the entries break the contract, rather than send what the
-  core would refuse. An add-on without it answers 404 and keeps working as before. Its
-  documentation has an example.
+  core would refuse. Until the add-on knows its assets' states, as before its first read of its
+  system, the handler gives no entries (`Ok(vec![])`): the core shows its assets as no answer,
+  which is honest and ranks above ok; an error, for real faults only, leaves them with no state
+  from the add-on at all. An add-on without the router answers 404 and keeps working as before.
+  Its documentation has an example.
 
 ```rust
 use hd_addon_sdk::{Client, Content, Target, Verifier, server::{events_router, live_details_router}};
