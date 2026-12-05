@@ -693,25 +693,25 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
   border-radius: 12px;
   background: var(--surface);
 }
-.state-band.problem { border-color: var(--danger-line); border-left-color: var(--danger); background: var(--danger-bg); }
-.state-band.warning { border-color: var(--warn-line); border-left-color: var(--warn); background: var(--warn-bg); }
-.state-band.ok { border-left-color: var(--accent); }
-.state-band:is(.no_answer, .retired) { border-style: dashed; border-left-style: solid; }
+.state-band.state-problem { border-color: var(--danger-line); border-left-color: var(--danger); background: var(--danger-bg); }
+.state-band.state-warning { border-color: var(--warn-line); border-left-color: var(--warn); background: var(--warn-bg); }
+.state-band.state-ok { border-left-color: var(--accent); }
+.state-band:is(.state-no_answer, .state-retired) { border-style: dashed; border-left-style: solid; }
 .state-why { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.75rem; }
 /* An asset state is a word beside a shape: problem a diamond in the danger colour, warning a triangle
    in the warning's, no answer a ring, ok a dot in the accent. */
 .asset-state { display: inline-flex; align-items: center; gap: 0.45em; color: var(--muted); font-weight: 700; white-space: nowrap; }
-.asset-state:not(.none)::before { content: ''; flex: none; box-sizing: border-box; width: 10px; height: 10px; background: currentColor; }
-.asset-state.ok { color: var(--accent); }
-.asset-state.ok::before { border-radius: 50%; }
-.asset-state.warning { color: var(--warn); }
-.asset-state.warning::before { width: 12px; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
-.asset-state.problem { color: var(--danger); }
-.asset-state.problem::before { width: 9px; height: 9px; transform: rotate(45deg); }
-.asset-state.no_answer::before { border: 2px solid currentColor; border-radius: 50%; background: transparent; }
+.asset-state:not(.state-none)::before { content: ''; flex: none; box-sizing: border-box; width: 10px; height: 10px; background: currentColor; }
+.asset-state.state-ok { color: var(--accent); }
+.asset-state.state-ok::before { border-radius: 50%; }
+.asset-state.state-warning { color: var(--warn); }
+.asset-state.state-warning::before { width: 12px; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.asset-state.state-problem { color: var(--danger); }
+.asset-state.state-problem::before { width: 9px; height: 9px; transform: rotate(45deg); }
+.asset-state.state-no_answer::before { border: 2px solid currentColor; border-radius: 50%; background: transparent; }
 @media (forced-colors: active) {
   .asset-state::before { forced-color-adjust: none; background: CanvasText; }
-  .asset-state.no_answer::before { border-color: CanvasText; background: transparent; }
+  .asset-state.state-no_answer::before { border-color: CanvasText; background: transparent; }
 }
 /* An add-on's panel: its name, Source or Linked, and its state, in a line. */
 .addon-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.6rem; }

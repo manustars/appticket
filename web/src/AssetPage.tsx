@@ -141,7 +141,7 @@ function KindMark() {
   return (
     <svg className="kind-mark" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"
       fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinejoin="round">
-      <rect x="4" y="4" width="16" height="16" rx="3" />
+      <path d="M12 3 4 7.5v9L12 21l8-4.5v-9L12 3ZM4 7.5 12 12l8-4.5M12 12v9" />
     </svg>
   )
 }
@@ -266,7 +266,7 @@ function StateBand({ asset: a }: { asset: AssetWithState }) {
   const { t, locale, formatTime } = useI18n()
   if (a.retired_at) {
     return (
-      <div className="state-band retired">
+      <div className="state-band state-retired">
         <p className="state-why"><strong>{t('asset.retiredOn', { date: formatTime(a.retired_at) })}</strong></p>
         <p className="hint">{t('asset.retiredHint')}</p>
       </div>
@@ -279,10 +279,10 @@ function StateBand({ asset: a }: { asset: AssetWithState }) {
   const summary = why?.summary ? inLanguage(why.summary, locale) : null
   const withAddons = Boolean(a.source_addon) || a.linked_addons.length > 0
   return (
-    <div className={`state-band ${state ?? 'none'}`}>
+    <div className={`state-band state-${state ?? 'none'}`}>
       <p className="state-why">
         <span className="visually-hidden">{t('asset.stateLabel')} </span>
-        <span className={`asset-state ${state ?? 'none'}`}>{state ? t(`assetState.${state}`) : t('asset.noState')}</span>
+        <span className={`asset-state state-${state ?? 'none'}`}>{state ? t(`assetState.${state}`) : t('asset.noState')}</span>
         {why && <span>{addonName(why.addon)}{summary && <>: {summary}</>}</span>}
       </p>
       {!state && <p className="hint">{withAddons ? t('asset.noStateRead') : t('asset.noAddons')}</p>}
