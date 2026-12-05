@@ -1296,22 +1296,26 @@ rights are far more than the Device-Details-only account of section 2.
   [#L1384-L1398][sso-mdm-expire]), but it was not compared line by line.
 - **Consent.** The `consent` flags (notify, prompt, privacy bar) can make the user at the device
   accept the session first ([meshctrl.js#L1944-L1966][sso-mctl-consent]). They are not the only
-  ones: at each connection the relay ORs the share's flags with the device group's
-  (`mesh.consent`) and the domain's (`userconsentflags`), in `meshrelay.js`, `sendAgentMessage`,
-  and for a multiplexed desktop in `meshdesktopmultiplex.js`. A share made with `consent: 0` gets
-  whatever the group asks of MeshCentral's own users. The bits are 1, 2 and 4 to notify of a
+  ones: at each connection `sendAgentMessage` ORs the share's flags with the device group's
+  (`mesh.consent`) and the domain's (`userconsentflags`)
+  ([meshrelay.js#L264-L265][sso-mr-consent], [#L286-L287][sso-mr-consent-2]; for a multiplexed
+  desktop [meshdesktopmultiplex.js#L1138-L1139][sso-mdm-consent]). A share made with `consent: 0`
+  gets whatever the group asks of MeshCentral's own users. The bits are 1, 2 and 4 to notify of a
   desktop, terminal or files session, 8, 16 and 32 to prompt for one, and 64 for the privacy bar.
-- **No event names the end of a guest's session.** The `relaylog` events of a session that ended
-  (*Ended desktop session* and the like, `meshrelay.js` where the relay closes, and
-  `meshdesktopmultiplex.js`) carry `guestname`, the device and the protocol, but not the share's
-  `publicid`. The guest viewer (`sharing.handlebars`) also has *Connect* and *Disconnect* for each
-  view, so the same link opens sessions again until the share's end. The help desk's remote
-  session therefore ends at the link's end, and the add-on removes the share then
-  (`addons/meshcentral/README.md`, *Remote access*).
+- **The end of a guest's session does not name its share.** The relay logs it (*Ended desktop
+  session* and the like, `relaylog` with `guestname`, the device and the protocol), but without
+  the share's `publicid` ([meshrelay.js#L796-L818][sso-mr-ended]); the multiplexed desktop's
+  *Left the desktop multiplex session* carries neither
+  ([meshdesktopmultiplex.js#L295][sso-mdm-left]). The guest viewer also has *Connect* and
+  *Disconnect* for each view ([sharing.handlebars#L62-L64][sso-share-desktop],
+  [#L121-L122][sso-share-terminal]), so the same link opens sessions again until the share's end.
+  The help desk's remote session therefore ends at the link's end, and the add-on removes the
+  share after it (`addons/meshcentral/README.md`, *Remote access*).
 - **Expired shares are kept.** Expiry closes the share's sessions and refuses its link, as above,
-  but its record stays in the database. It goes only when the device's shares are next listed,
-  created or removed (`meshuser.js`, `createDeviceShareLink`, `deviceShares` and
-  `removeDeviceShare`).
+  but its record stays in the database. It goes only when shares of its device or group are next
+  listed, created or removed: `deviceMeshShares` ([meshuser.js#L4512-L4515][sso-mu-purge-mesh]),
+  `deviceShares` ([#L4588-L4589][sso-mu-purge-list]), `removeDeviceShare`
+  ([#L4651][sso-mu-purge-remove]) and `createDeviceShareLink` ([#L4834][sso-mu-purge-create]).
 - **Audit.**
   - The share raises `addedDeviceShare` and `removedDeviceShare` events under the creator's name
     ([meshuser.js#L4808-L4824][sso-mu-share-event]).
@@ -1682,3 +1686,14 @@ These are the designs the source allows. Choosing among them is the project's de
 [sso-ws-multiplex]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/webserver.js#L7691-L7697
 [sso-mdm-remove]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshdesktopmultiplex.js#L1052
 [sso-mdm-expire]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshdesktopmultiplex.js#L1384-L1398
+[sso-mr-consent]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshrelay.js#L264-L265
+[sso-mr-consent-2]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshrelay.js#L286-L287
+[sso-mdm-consent]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshdesktopmultiplex.js#L1138-L1139
+[sso-mr-ended]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshrelay.js#L796-L818
+[sso-mdm-left]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshdesktopmultiplex.js#L295
+[sso-share-desktop]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/views/sharing.handlebars#L62-L64
+[sso-share-terminal]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/views/sharing.handlebars#L121-L122
+[sso-mu-purge-mesh]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshuser.js#L4512-L4515
+[sso-mu-purge-list]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshuser.js#L4588-L4589
+[sso-mu-purge-remove]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshuser.js#L4651
+[sso-mu-purge-create]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshuser.js#L4834
