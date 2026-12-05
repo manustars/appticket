@@ -298,6 +298,7 @@
   "assetList.loading": "Caricamento degli asset e di quello che ne dicono i loro add-on…",
   "assetList.empty": "Ancora nessun asset: si aggiungono nella pagina di ciascun cliente, oppure li forniscono gli add-on.",
   "assetList.noMatch": "Nessun asset corrisponde a questi filtri.",
+  "assetList.groupEmpty": "{group}: nessuno.",
   "assetList.tally": "Asset per stato dell'asset",
   "assetList.group.problem": "Con un problema",
   "assetList.group.warning": "Con un avviso",

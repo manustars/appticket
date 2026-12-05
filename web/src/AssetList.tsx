@@ -8,6 +8,7 @@ import {
   listAllCustomers,
   listAssetKinds,
   listAssets,
+  Refused,
   type AssetKind,
   type AssetQuery,
   type AssetWithState,
@@ -133,25 +134,36 @@ function AssetStates({ filters, onFilters, onSignedOut, head }: {
   const query = assetsHref({ ...filters, group: '' })
   const assets = useLoad(load, onSignedOut)
   usePoll(assets.reload, refreshMs)
+  // While the list for other filters loads, which may take seconds on a slow add-on, the last one
+  // stays, so that the numbers and the search box do not jump; a refused filter shows none.
+  const [last, setLast] = useState<AssetWithState[] | null>(null)
+  if (assets.data && assets.data !== last) setLast(assets.data)
+  const listed = assets.error instanceof Refused ? null : assets.data ?? last
   const opener = useRemoteAccess(onSignedOut)
-  const groups = useMemo(() => assets.data && grouped(assets.data), [assets.data])
+  const groups = useMemo(() => listed && grouped(listed), [listed])
   // The last group's page: back to the first 50 whenever the list is asked for something else.
   const [paging, setPaging] = useState({ query, shown: page })
   if (paging.query !== query) setPaging({ query, shown: page })
   const narrowed = query !== assetsHref(defaultAssetFilters)
 
+  // A group picked by its number may have no assets, or come to have none at a refresh.
+  const pickedEmpty = groups !== null && filters.group !== '' && groups[filters.group].length === 0
+
   return (
     <div className="asset-list">
-      {head(assets.data)}
+      {head(listed)}
       <Problem error={assets.error} />
       {groups && <Tally groups={groups} picked={filters.group} onPick={(group) => onFilters({ group })} />}
-      <AssetFilterBar filters={filters} listed={assets.data} onFilters={onFilters} onSignedOut={onSignedOut} />
+      <AssetFilterBar filters={filters} listed={listed} onFilters={onFilters} onSignedOut={onSignedOut} />
       <RemoteAccessProblem opener={opener} />
-      {!assets.data && !assets.error && <p className="muted">{t('assetList.loading')}</p>}
-      {assets.data?.length === 0 && (
+      {!listed && !assets.error && <p className="muted">{t('assetList.loading')}</p>}
+      {listed?.length === 0 && (
         <p className="empty">{narrowed ? t('assetList.noMatch') : t('assetList.empty')}</p>
       )}
-      {groups && assets.data && assets.data.length > 0 && (
+      {listed && listed.length > 0 && pickedEmpty && filters.group && (
+        <p className="empty">{t('assetList.groupEmpty', { group: t(groupLabels[filters.group]) })}</p>
+      )}
+      {groups && listed && listed.length > 0 && !pickedEmpty && (
         <AssetTable groups={groups} only={filters.group} shown={paging.shown}
           remote={can('assets.remote_control') ? opener : null}
           onMore={() => setPaging({ query, shown: paging.shown + page })} />
@@ -168,7 +180,7 @@ const groupLabels = {
   fine: 'assetList.group.fine',
 } as const
 
-/** The shape each group's words carry: an asset state's, and none for the last group. */
+/** The shape each group's words carry: its asset state's, and ok's for the last group. */
 const groupShape = (group: AssetGroup) => (group === 'fine' ? 'state-ok' : `state-${group}`)
 
 /**
