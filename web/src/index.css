@@ -829,8 +829,9 @@ span.priority:is(.high, .urgent) { padding: 0.05em 0.6em; border: 1px solid tran
 }
 .page.narrow { max-width: 36rem; }
 /* A table wider than a narrow window scrolls inside its panel, rather than pushing the panel's
-   hints and forms out of it with it. */
-.admin .panel { grid-template-columns: minmax(0, 1fr); overflow-x: auto; }
+   hints and forms out of it with it; so does what is placed in it out of sight (.visually-hidden),
+   rather than making the page scroll too. */
+.admin .panel { position: relative; grid-template-columns: minmax(0, 1fr); overflow-x: auto; }
 /* The record of remote sessions narrows in its panel: its filters need no box of their own there. */
 .admin .panel > .filters { margin: 0; padding: 0; border: 0; background: none; }
 .panel h3 { margin: 0.3rem 0 0; font-size: 0.9rem; color: var(--muted); font-weight: 600; }
