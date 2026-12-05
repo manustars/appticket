@@ -1,15 +1,17 @@
-//! Remote access (ADR 0014): what the add-on answers the core's reads of live details and requests
-//! for a link, with remote access off, as by default, and on.
+//! Remote access (ADR 0014): what the add-on answers the core's reads of live details, bulk reads
+//! of asset states and requests for a link, with remote access off, as by default, and on.
 //!
 //! Without MeshCentral, on answers the cache gives as MeshCentral 1.3.2 shapes them: off, the
-//! add-on answers as before remote access came; on, it offers the views and refuses an offline
-//! device or an unknown asset before asking MeshCentral.
+//! add-on answers as before remote access came; on, it offers the views, in live details and in
+//! the bulk read alike, and refuses an offline device or an unknown asset before asking
+//! MeshCentral.
 //!
 //! Against the MeshCentral in a container (ignored by default, since they need
 //! `HD_TEST_MESHCENTRAL_URL`, `HD_TEST_MESHCENTRAL_CA_FILE` and, through the core, the test
 //! database server and the core's binary; CI runs them): an agent opening a view through the real
 //! core gets a share of that one view of that device, labelled with their name, which the add-on
-//! removes at its end; and the rights the add-on's account needs on each group. No device of the
+//! removes at its end; the asset list shows the views offered on each device and how long it is
+//! online; and the rights the add-on's account needs on each group. No device of the
 //! test MeshCentral is ever online, and MeshCentral makes a share whether its device is online or
 //! not: the tests tell the cache that the seeded device is online, as a `nodeconnect` would.
 
@@ -191,6 +193,97 @@ async fn with_remote_access_the_views_are_offered_and_what_cannot_open_is_refuse
     let (status, _) = ask_link(&url, &reference(ONLINE), "terminal").await;
     assert_eq!(status, reqwest::StatusCode::SERVICE_UNAVAILABLE);
     assert!(started.elapsed() < LINK_DEADLINE + Duration::from_secs(1));
+}
+
+/// The add-on's answer to the core's signed bulk read of its asset states, by reference.
+async fn bulk_read(url: &str) -> (reqwest::StatusCode, HashMap<String, Value>) {
+    let response = common::signed_bulk_read_request(url, SECRET)
+        .send()
+        .await
+        .unwrap();
+    let status = response.status();
+    let answer: Value = response.json().await.unwrap_or(Value::Null);
+    let entries = answer["assets"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|entry| {
+            (
+                entry["reference"].as_str().unwrap().to_owned(),
+                entry.clone(),
+            )
+        })
+        .collect();
+    (status, entries)
+}
+
+#[tokio::test]
+async fn the_bulk_read_answers_every_device_with_its_remote_access_from_the_cache_alone() {
+    // With remote access on, as main.rs serves it, beside a MeshCentral nothing answers at: the
+    // read never asks it.
+    let links = Links::new(
+        unreachable(),
+        cache(true),
+        Arc::new(Shares::default()),
+        "https://remote.example.com/",
+        60,
+    );
+    let url = serve(remote::router(Arc::new(links), Verifier::new(SECRET))).await;
+    let (status, read) = bulk_read(&url).await;
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert_eq!(read.len(), 2, "{read:?}");
+    let online = &read[&reference(ONLINE)];
+    assert_eq!(online["state"], "ok");
+    assert!(
+        online["summary"]["en"]
+            .as_str()
+            .is_some_and(|s| s.starts_with("online for ")),
+        "{online}"
+    );
+    assert!(
+        online["summary"]["it"]
+            .as_str()
+            .is_some_and(|s| s.starts_with("online da ")),
+        "{online}"
+    );
+    assert_eq!(
+        online["remote_access"],
+        json!({"views": ["desktop", "terminal", "files"], "online": true})
+    );
+    // `nodes` does not say since when a device is offline, and no `lastconnects` came.
+    assert_eq!(
+        read[&reference(OFFLINE)],
+        json!({"reference": reference(OFFLINE), "state": "warning",
+               "summary": {"en": "Offline", "it": "Offline"},
+               "remote_access": {"views": ["desktop", "terminal", "files"], "online": false}})
+    );
+
+    // Off, as by default: the same states, without remote access.
+    let url = serve(details::router(cache(false), Verifier::new(SECRET))).await;
+    let (status, read) = bulk_read(&url).await;
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert_eq!(read.len(), 2, "{read:?}");
+    assert!(
+        read.values()
+            .all(|entry| entry.get("remote_access").is_none()),
+        "{read:?}"
+    );
+    assert_eq!(read[&reference(OFFLINE)]["state"], "warning");
+}
+
+#[tokio::test]
+async fn the_bulk_read_is_signed_by_the_core_and_empty_until_the_states_are_known() {
+    let cache = Arc::new(Cache::new("https://remote.example.com/"));
+    let url = serve(details::router(cache.clone(), Verifier::new(SECRET))).await;
+    // Before the first round: no entries, which the core shows as no answer.
+    let (status, read) = bulk_read(&url).await;
+    assert_eq!((status, read.len()), (reqwest::StatusCode::OK, 0));
+    // A read not signed with the add-on's event secret is refused.
+    let unsigned = common::signed_bulk_read_request(&url, "another-secret")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unsigned.status(), reqwest::StatusCode::UNAUTHORIZED);
 }
 
 /// A client of MeshCentral's own pages, trusting its root certificate.
@@ -375,5 +468,80 @@ async fn remote_access_is_offered_only_where_the_account_may_share_and_says_wher
         .unwrap();
     session.close().await;
     assert_eq!(refused, Err(Refusal::NoRights));
+    mc.clean_up().await;
+}
+
+#[tokio::test]
+#[ignore = "needs the MeshCentral in a container and the test database"]
+async fn the_asset_list_shows_how_long_a_device_is_online_and_its_remote_access_from_the_bulk_read()
+{
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addon_url = format!("http://{}", listener.local_addr().unwrap());
+    let core = Core::start_at(&addon_url).await;
+    let mut mc = TestMeshCentral::connect().await;
+    mc.seeded_group_rights(REMOTE_ACCESS).await;
+    let oakmont = core.customer("Oakmont").await;
+    core.reference(oakmont, SEEDED_GROUP).await;
+
+    // The add-on as it runs with remote access on, its devices' states read as its persistent
+    // session reads them, the seeded web-01 then online for three and a half days.
+    let public = format!("{}/", meshcentral_url().trim_end_matches('/'));
+    let cache = Arc::new(Cache::new(&public).with_remote_access());
+    Syncer::new(core.addon(), mc.meshcentral(), SYSTEM, common::any_kind())
+        .with_details(cache.clone())
+        .with_remote_access()
+        .run()
+        .await
+        .unwrap();
+    let mut session = mc.meshcentral().connect().await.unwrap();
+    let nodes = session.request(json!({"action": "nodes"})).await.unwrap();
+    session.close().await;
+    cache.states(states_of(&nodes).unwrap());
+    cache.up();
+    let (web, node, ..) = SEEDED[0];
+    let now = i64::try_from(common::unix_now()).unwrap() * 1000;
+    let connected = now - (3 * 24 + 12) * 3_600_000;
+    cache.event(
+        &json!({"action": "nodeconnect", "nodeid": node, "conn": 1, "ct": connected}),
+        now,
+    );
+    let links = Links::new(
+        mc.meshcentral(),
+        cache,
+        Arc::new(Shares::default()),
+        &public,
+        60,
+    );
+    let app = remote::router(Arc::new(links), Verifier::new(&core.event_secret));
+    tokio::spawn(async move { axum::serve(listener, app).await });
+
+    // Every seeded device's asset has MeshCentral's state; web-01 is fine, with its views.
+    let every_view = json!({"views": ["desktop", "terminal", "files"], "online": true});
+    let list = core.get(&format!("/api/assets?customer={oakmont}")).await;
+    let assets = list.as_array().unwrap();
+    assert!(!assets.is_empty(), "{list}");
+    for asset in assets {
+        let said = &asset["state_by_addon"];
+        assert_eq!(said.as_array().map(Vec::len), Some(1), "{asset}");
+        let said = &said[0];
+        assert_eq!(said["addon"], common::ADDON);
+        if asset["name"] == web {
+            assert_eq!(
+                said,
+                &json!({"addon": common::ADDON, "state": "ok",
+                        "summary": {"en": "online for 3 days", "it": "online da 3 giorni"},
+                        "remote_access": every_view})
+            );
+            assert_eq!(asset["state"], "ok");
+        } else {
+            // Offline, shown but not open.
+            assert_eq!(said["state"], "warning", "{asset}");
+            assert_eq!(said["remote_access"]["online"], false, "{asset}");
+        }
+    }
+    assert!(
+        assets.iter().any(|asset| asset["name"] == web),
+        "no {web} in {list}"
+    );
     mc.clean_up().await;
 }
