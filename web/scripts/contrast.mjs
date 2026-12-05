@@ -34,7 +34,8 @@ const pairs = [
   ['danger', ['bg', 'glow', 'surface', 'raised', 'danger-bg', 'note-bg', 'reply-bg', 'suggest-bg'], TEXT],
   ['on-danger', ['danger'], TEXT],
   ['warn', ['bg', 'glow', 'surface', 'raised', 'warn-bg'], TEXT],
-  // Notes, add-ons' suggestions and the priority badge (also urgent's outline, a graphic).
+  // Notes, add-ons' suggestions, and the priority badge and the ticket view's High and Urgent
+  // priority field (also urgent's outline, a graphic).
   ['note-ink', ['note-bg', 'surface'], TEXT],
   ['note-button-text', ['note-button'], TEXT],
   ['suggest', ['suggest-bg', 'surface'], TEXT],
