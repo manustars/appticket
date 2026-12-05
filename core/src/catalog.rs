@@ -213,8 +213,9 @@ pub async fn assets_of(db: &PgPool, customer: Uuid) -> Result<Vec<Asset>> {
 /// Which assets to list; together, every part given applies.
 #[derive(Debug)]
 pub struct AssetFilter {
-    /// Text found, ignoring case, in the name, the serial number, the hardware UUID or the
-    /// holder's name.
+    /// Text found, ignoring case, in the name, the serial number or the holder's name; or part of
+    /// the hardware UUID, when it has at least [`HARDWARE_UUID_DIGITS_SEARCHED`] hex digits once
+    /// its hyphens and braces are left out ([`hardware_uuid_digits`]).
     pub search: Option<String>,
     pub customer: Option<Uuid>,
     /// The site the asset is at: its holder's while it has one, for a kind that moves with its
@@ -243,8 +244,9 @@ fn hardware_uuid_digits(search: &str) -> Option<String> {
         .then(|| digits.to_ascii_lowercase())
 }
 
-/// The `LIKE` pattern finding `text` anywhere, its `%`, `_` and `\` standing for themselves.
-fn containing(text: &str) -> String {
+/// The `LIKE` pattern finding `text` anywhere, its `%`, `_` and `\` standing for themselves; the
+/// searches of assets and of tickets use it.
+pub(crate) fn containing(text: &str) -> String {
     format!(
         "%{}%",
         text.replace('\\', "\\\\")
