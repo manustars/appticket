@@ -844,7 +844,9 @@ mod tests {
                 },
             ])
         });
-        let signed = sign(SECRET, NOW, SIGNED_BULK_READ.as_bytes());
+        // What the core signs (core/src/addons.rs `send_signed`), written out rather than taken
+        // from SIGNED_BULK_READ, which the router checks with.
+        let signed = sign(SECRET, NOW, b"GET /assets");
 
         assert_eq!(
             answered(&app, bulk_read(NOW, Some(&signed))).await,
