@@ -46,14 +46,24 @@ mod tickets_within_access;
 struct Logs(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
 
 impl Logs {
-    fn capture(&self) -> tracing::subscriber::DefaultGuard {
+    fn capture(&self) -> (tracing::Dispatch, tracing::subscriber::DefaultGuard) {
+        // With a single dispatcher, tracing asks only the default of the thread that logs from a
+        // place first whether that place is heard; another test's thread has none, and would mark
+        // a place this test logs from as never heard. A second one, silent and kept as long as
+        // the capture, makes tracing ask every dispatcher.
+        let silent = tracing::Dispatch::new(
+            tracing_subscriber::fmt()
+                .with_writer(std::io::sink)
+                .finish(),
+        );
         let logs = self.clone();
-        tracing::subscriber::set_default(
+        let guard = tracing::subscriber::set_default(
             tracing_subscriber::fmt()
                 .with_writer(move || logs.clone())
                 .with_ansi(false)
                 .finish(),
-        )
+        );
+        (silent, guard)
     }
 
     fn text(&self) -> String {
