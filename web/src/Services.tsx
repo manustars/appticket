@@ -159,7 +159,7 @@ function ServiceHeading({ service: s, readOnly, onChanged, onSignedOut }: PartPr
 
   const head = (
     <PageHead back={{ href: servicesHref, label: t('service.back') }} title={s.name}
-      count={s.retired_at && <span className="marker retired">{t('marker.retired')}</span>}
+      line={s.retired_at ? <span className="marker retired">{t('marker.retired')}</span> : null}
       actions={!readOnly && draft === null && (
         <button type="button" className="link" onClick={() => setDraft({ name: s.name, description: s.description })}>
           {t('action.edit')}

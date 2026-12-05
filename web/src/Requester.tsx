@@ -68,12 +68,12 @@ export function RequesterPage({ id, onChanged, onSignedOut }: PageProps) {
   return (
     <div className="page">
       <PageHead back={{ href: customerHref(r.customer.id), label: t('requester.back', { customer: r.customer.name }) }}
-        title={requesterLabel(t, r.name, r.addresses[0])} count={<>
+        title={requesterLabel(t, r.name, r.addresses[0])} line={(r.departed_at || r.customer.offboarded) ? <>
           {r.departed_at && (
             <span className="marker departed">{t('requester.departedOn', { date: formatTime(r.departed_at) })}</span>
           )}
           {r.customer.offboarded && <span className="marker offboarded">{t('marker.offboarded')}</span>}
-        </>} />
+        </> : null} />
       {r.departed_at && <p className="notice">{t('requester.departedNotice')}</p>}
       <Problem error={requester.error} />
       <Details requester={r} readOnly={readOnly} onChanged={changed} onSignedOut={onSignedOut} />

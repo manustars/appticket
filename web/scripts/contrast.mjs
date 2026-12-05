@@ -21,17 +21,18 @@ const GRAPHIC = 3
 
 // [foreground, backgrounds, minimum]: the foreground on each of the backgrounds.
 const pairs = [
-  // Text and secondary text on every surface and tint they are written on.
-  ['text', ['bg', 'surface', 'raised', 'line', 'note-bg', 'reply-bg', 'suggest-bg', 'danger-bg', 'warn-bg'], TEXT],
-  ['muted', ['bg', 'surface', 'raised', 'note-bg', 'reply-bg', 'suggest-bg', 'danger-bg', 'warn-bg', 'prio-bg'], TEXT],
+  // Text and secondary text on every surface and tint they are written on; on the page, also at the
+  // brightest point of the dark theme's glow (--glow).
+  ['text', ['bg', 'glow', 'surface', 'raised', 'line', 'note-bg', 'reply-bg', 'suggest-bg', 'danger-bg', 'warn-bg'], TEXT],
+  ['muted', ['bg', 'glow', 'surface', 'raised', 'note-bg', 'reply-bg', 'suggest-bg', 'danger-bg', 'warn-bg', 'prio-bg'], TEXT],
   // Links, the current choice and the reply mode's hint, also inside notes and suggestions; buttons
   // filled with the accent.
-  ['accent', ['bg', 'surface', 'raised', 'note-bg', 'reply-bg', 'suggest-bg'], TEXT],
+  ['accent', ['bg', 'glow', 'surface', 'raised', 'note-bg', 'reply-bg', 'suggest-bg'], TEXT],
   ['on-accent', ['accent'], TEXT],
   // Errors and what asks for attention, on the surfaces and in their own tint.
-  ['danger', ['bg', 'surface', 'raised', 'danger-bg', 'note-bg', 'reply-bg', 'suggest-bg'], TEXT],
+  ['danger', ['bg', 'glow', 'surface', 'raised', 'danger-bg', 'note-bg', 'reply-bg', 'suggest-bg'], TEXT],
   ['on-danger', ['danger'], TEXT],
-  ['warn', ['bg', 'surface', 'raised', 'warn-bg'], TEXT],
+  ['warn', ['bg', 'glow', 'surface', 'raised', 'warn-bg'], TEXT],
   // Notes, add-ons' suggestions and the priority badge.
   ['note-ink', ['note-bg', 'surface'], TEXT],
   ['note-button-text', ['note-button'], TEXT],
@@ -42,7 +43,7 @@ const pairs = [
   ['shell-muted', ['shell-bg', 'shell-active-bg'], TEXT],
   // Graphics: field borders and the sidebar's mark and focus ring where they sit, the focus ring on
   // the tints the accent is not written on (elsewhere the text pairs above cover it).
-  ['field-line', ['bg', 'surface', 'raised', 'note-bg', 'reply-bg', 'suggest-bg', 'shell-bg'], GRAPHIC],
+  ['field-line', ['bg', 'glow', 'surface', 'raised', 'note-bg', 'reply-bg', 'suggest-bg', 'shell-bg'], GRAPHIC],
   ['accent', ['danger-bg', 'warn-bg'], GRAPHIC],
   // The add-on switch's knob on its track: off, and on.
   ['field-line', ['line'], GRAPHIC],

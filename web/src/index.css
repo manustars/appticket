@@ -48,6 +48,9 @@
   --shell-line: light-dark(#e2dcee, #2a2043);
   --shell-active-bg: light-dark(#ecf7f5, #221838);
   --shell-active: var(--accent);
+  /* The page's one decoration, in dark only: a faint teal glow at its top right. This is its
+     brightest point, which the contrast check measures text on; in light it is the background. */
+  --glow: light-dark(var(--bg), color-mix(in srgb, var(--accent) 7%, var(--bg)));
   color-scheme: light dark;
   /* Native checkboxes, radios and ranges in the accent too. */
   accent-color: var(--accent);
@@ -134,8 +137,11 @@ button.danger { color: var(--danger); }
 select.language, select.theme { font-size: 0.85rem; color: var(--muted); }
 .sign-in .preferences { display: flex; justify-content: flex-end; gap: 0.5rem; }
 
-/* The desk: the sidebar beside the page, which scrolls on its own; under 900 px a bar above it. */
+/* The desk: the sidebar beside the page, which scrolls on its own; under 900 px a bar above it.
+   On the 15 px root, 1.7333rem is the page title's 26 px and 0.8667rem the secondary 13 px. */
 .desk { display: grid; grid-template-columns: 15rem minmax(0, 1fr); min-height: 100vh; }
+/* The glow fades out before the middle of a wide page; in light, --glow is the background. */
+.desk > main { background: radial-gradient(48rem 28rem at 100% 0, var(--glow), transparent); }
 .sidebar {
   position: sticky;
   top: 0;
@@ -175,7 +181,7 @@ select.language, select.theme { font-size: 0.85rem; color: var(--muted); }
   border-left-color: var(--shell-active);
   font-weight: 600;
 }
-.section-count { color: var(--shell-muted); font-size: 13px; font-weight: 400; }
+.section-count { color: var(--shell-muted); font-size: 0.8667rem; font-weight: 400; }
 /* The agent, their preferences and the way out, at the bottom. */
 .agent {
   margin-top: auto;
@@ -186,10 +192,10 @@ select.language, select.theme { font-size: 0.85rem; color: var(--muted); }
 }
 .who { margin: 0; display: grid; }
 .who .name { font-weight: 600; overflow-wrap: anywhere; }
-.who .role { color: var(--shell-muted); font-size: 13px; }
+.who .role { color: var(--shell-muted); font-size: 0.8667rem; }
 .sidebar .preferences { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .sidebar select { background: var(--shell-bg); color: var(--shell-muted); }
-.leave { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 1rem; color: var(--shell-muted); font-size: 13px; }
+.leave { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 1rem; color: var(--shell-muted); font-size: 0.8667rem; }
 .leave a, .leave button.link { color: inherit; font-size: inherit; text-decoration: underline; }
 .leave a:hover, .leave button.link:hover { color: var(--shell-text); }
 .leave a[aria-current='page'] { color: var(--shell-text); font-weight: 600; }
@@ -203,10 +209,9 @@ select.language, select.theme { font-size: 0.85rem; color: var(--muted); }
 }
 .page-head:empty { display: none; }
 .page-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 1rem; }
-.page-head h1 { margin: 0; font-size: 26px; line-height: 1.2; overflow-wrap: anywhere; }
+.page-head h1 { margin: 0; font-size: 1.7333rem; line-height: 1.2; overflow-wrap: anywhere; }
 .page-head h1 .number { color: var(--muted); font-weight: 600; }
-.page-count { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.4rem; margin: 0; color: var(--muted); }
-.page-count:empty { display: none; }
+.page-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.4rem; margin: 0; color: var(--muted); }
 .page-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-left: auto; align-self: center; }
 /* A table wider than the window scrolls here, and so does what is placed in it out of sight
    (.visually-hidden), rather than widening the window. */
