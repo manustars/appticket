@@ -672,6 +672,7 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
 .kind-icon { width: 1.25em; height: 1.25em; flex: none; vertical-align: -0.25em; }
 .data.assets .kind-icon { margin-right: 0.4rem; color: var(--muted); }
 .icon-named { display: inline-flex; align-items: center; gap: 0.4rem; }
+:is(.icon-named, .icon-choice) > [aria-hidden] { display: inline-flex; }
 /* The icon a kind would get, beside the select it is chosen in. */
 .icon-choice { display: flex; align-items: center; gap: 0.5rem; }
 .icon-choice .kind-icon { width: 1.5rem; height: 1.5rem; color: var(--text); }

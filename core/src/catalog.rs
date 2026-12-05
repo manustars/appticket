@@ -1356,22 +1356,12 @@ mod tests {
             ..Default::default()
         };
         crate::requesters::update(&db, ada, &at_lab).await.unwrap();
-        let laptop = crate::asset_kinds::create(
-            &db,
-            "Laptop",
-            true,
-            crate::asset_kinds::AssetKindIcon::Generic,
-        )
-        .await
-        .unwrap();
-        let printer = crate::asset_kinds::create(
-            &db,
-            "Printer",
-            false,
-            crate::asset_kinds::AssetKindIcon::Generic,
-        )
-        .await
-        .unwrap();
+        let laptop = crate::asset_kinds::create(&db, "Laptop", true, AssetKindIcon::Generic)
+            .await
+            .unwrap();
+        let printer = crate::asset_kinds::create(&db, "Printer", false, AssetKindIcon::Generic)
+            .await
+            .unwrap();
         let add = |kind: Uuid, name: &'static str, holder: Option<Uuid>| {
             let db = db.clone();
             async move {
