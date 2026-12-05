@@ -315,6 +315,7 @@ async fn read(client: &reqwest::Client, addon: &ToAsk) -> Read {
             Read::NoAnswer
         }
         Failure::NotOffered(status) if status == reqwest::StatusCode::NOT_FOUND => {
+            // Not offering the read is no fault: told once a read, every 30 seconds at most.
             tracing::info!(addon = %addon.addon,
                 "the add-on does not offer the bulk read of asset states (it answered 404): its \
                  assets have no state from it in the asset list; sdk/README.md says how to offer \

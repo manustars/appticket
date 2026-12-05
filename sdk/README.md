@@ -220,8 +220,8 @@ answering. The add-on answers 200 with:
 | `remote_access` | The views of remote access the add-on offers on the asset, as in its [live details](#offering-it). Optional. |
 
 The answer lists at most 10,000 assets and weighs at most 4 MiB. The core asks each switched-on
-add-on that is the source of, or is linked to, an asset an agent's list or count is about to
-show, waits for it at most 5 seconds and keeps what it answered, or that it did not, 30 seconds
+add-on that is the source of, or is linked to, an asset an agent's list, count or single asset
+read is about to show, waits for it at most 5 seconds and keeps what it answered, or that it did not, 30 seconds
 in its memory, shared by every agent; it never stores it. Meanwhile it asks the add-on no more,
 and agents asking while a read is under way wait for that one. Each replica of the core keeps
 its own.

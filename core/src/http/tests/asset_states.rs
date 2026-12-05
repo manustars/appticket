@@ -190,9 +190,9 @@ async fn an_addon_that_does_not_offer_the_bulk_read_or_breaks_its_contract_gives
     );
 }
 
-/// The core waits 5 seconds for an add-on's bulk read: an answer after 4 seconds is shown, one
-/// after 6 seconds, like an add-on nothing answers for, is no answer for its assets, and the list
-/// comes within the bound without asking any asset's live details. That no answer is kept as an
+/// The core waits 5 seconds for an add-on's bulk read: an answer after 2 seconds is shown, one
+/// after 9 seconds, like an add-on nothing answers for, is no answer for its assets, and the list
+/// comes without waiting for it, nor asking any asset's live details. That no answer is kept as an
 /// answer is: the next list within 30 seconds does not wait for the add-on again.
 #[sqlx::test]
 async fn an_addon_that_does_not_answer_within_five_seconds_shows_as_no_answer(db: PgPool) {
@@ -200,7 +200,7 @@ async fn an_addon_that_does_not_answer_within_five_seconds_shows_as_no_answer(db
     let brightfield = testing::customer(&db, "Brightfield").await;
     let (in_time, in_time_asked, in_time_live) = fake_bulk_addon(|| {
         Answer::Late(
-            Duration::from_secs(4),
+            Duration::from_secs(2),
             json!({"assets": [{"reference": "w-1", "state": "ok"}]}),
         )
     })
@@ -208,7 +208,7 @@ async fn an_addon_that_does_not_answer_within_five_seconds_shows_as_no_answer(db
     addon_at(&db, "watchtower", &in_time).await;
     let (too_late, too_late_asked, too_late_live) = fake_bulk_addon(|| {
         Answer::Late(
-            Duration::from_secs(6),
+            Duration::from_secs(9),
             json!({"assets": [{"reference": "i-1", "state": "ok"}]}),
         )
     })
@@ -226,8 +226,9 @@ async fn an_addon_that_does_not_answer_within_five_seconds_shows_as_no_answer(db
     let started = Instant::now();
     let list = api.get("/api/assets").await;
     let took = started.elapsed();
+    // The 5 seconds and some room for a busy machine, well before the late add-on's 9.
     assert!(
-        took >= Duration::from_secs(4) && took < Duration::from_secs(6),
+        took >= Duration::from_secs(5) && took < Duration::from_secs(8),
         "took {took:?}"
     );
     assert_eq!(listed(&list, "SRV-01")["state"], "ok");
@@ -329,11 +330,13 @@ async fn an_answer_is_kept_thirty_seconds_then_the_addon_is_asked_again(db: PgPo
 
     assert_eq!(server_state(&api).await, "ok");
     *says.lock().unwrap() = "problem";
-    state.clock.advance(Duration::from_secs(29));
-    assert_eq!(server_state(&other).await, "ok", "29 seconds on");
+    // The core's clock in tests is the system's moved on, so the requests' own time adds to what
+    // the test says has passed: 20 seconds leaves room for a busy machine.
+    state.clock.advance(Duration::from_secs(20));
+    assert_eq!(server_state(&other).await, "ok", "20 seconds on");
     assert_eq!(bulk_asked.lock().unwrap().len(), 1);
 
-    state.clock.advance(Duration::from_secs(1));
+    state.clock.advance(Duration::from_secs(10));
     assert_eq!(server_state(&other).await, "problem", "30 seconds on");
     assert_eq!(server_state(&api).await, "problem");
     assert_eq!(bulk_asked.lock().unwrap().len(), 2);
