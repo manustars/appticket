@@ -61,7 +61,10 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
   const [agents, setAgents] = useState<AgentEntry[]>([])
   // Customers that can get tickets, for moving the ticket to one of them.
   const [customers, setCustomers] = useState<CustomerEntry[] | null>(null)
+  // A failed change, or a failed read of what the details offer (customers to move to, agents to
+  // assign): shown in the details. A failed read of the agent's draft: shown by the composer.
   const [actionError, setActionError] = useState<unknown>(null)
+  const [draftError, setDraftError] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
   const [moving, setMoving] = useState(false)
   // What the last move did: how many tickets it took along, how many links it removed.
@@ -82,6 +85,7 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
   const { known } = keeper
   // Set once the agent types or picks a mode: a draft loaded after that does not overwrite it.
   const touched = useRef(false)
+  const id = useId()
 
   const fail = useCallback((error: unknown, show: (error: unknown) => void) => {
     if (error instanceof Unauthorized) onSignedOut()
@@ -121,7 +125,7 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
       } else {
         known({ mode: 'reply', body: '' })
       }
-    }, (error) => fail(error, setActionError))
+    }, (error) => fail(error, setDraftError))
     return () => { gone = true }
   }, [number, fail, known])
 
@@ -223,6 +227,7 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
         {closed && (
           <p className="closed-notice">{t('ticket.closedNotice')}</p>
         )}
+        {draftError !== null && <p className="error" role="alert">{errorText(draftError)}</p>}
         {!writable && <p className="notice">{t(canWork && notesClosed ? 'composer.parentNotesNeedAllCustomers' : 'composer.notAllowed')}</p>}
         {writable && (
           <Composer ticket={ticket} allowed={allowed} body={draft} chosen={chosen} draftFrom={draftFrom}
@@ -243,6 +248,7 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
               // Sending cleared the draft on the core.
               known({ mode, body: '' })
               setDraftFrom(null)
+              setDraftError(null)
               void load()
               onChanged()
             }}
@@ -254,8 +260,8 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
         <TicketProposals ticket={ticket} draftInUse={draft.trim() !== ''} onReplyDraft={takeDraft}
           onChanged={changed} onSignedOut={onSignedOut} />
 
-        <section className="panel" aria-labelledby="ticket-details">
-          <h2 id="ticket-details">{t('ticket.details')}</h2>
+        <section className="panel" aria-labelledby={`${id}-details`}>
+          <h2 id={`${id}-details`}>{t('ticket.details')}</h2>
           <dl className="ticket-facts">
             <div>
               <dt>{t('ticket.customer')}</dt>
@@ -278,7 +284,7 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
                     <>
                       <a href={requesterHref(requester.id)}>
                         {requester.name && requester.email
-                          ? <>{requester.name} <span className="muted">&lt;{requester.email}&gt;</span></>
+                          ? <>{requester.name} <span className="muted">&lt;{breakAfterAt(requester.email)}&gt;</span></>
                           : requesterLabel(t, requester.name, requester.email)}
                       </a>
                       {requester.departed && <DepartedMarker />}
@@ -447,6 +453,15 @@ function Entry({ entry }: { entry: TimelineEntry }) {
       )}
     </li>
   )
+}
+
+/**
+ * An address that may break after its @ in a narrow column, rather than anywhere, which could leave
+ * its closing bracket alone on a line.
+ */
+function breakAfterAt(address: string): ReactNode {
+  const at = address.lastIndexOf('@')
+  return at < 0 ? address : <>{address.slice(0, at + 1)}<wbr />{address.slice(at + 1)}</>
 }
 
 /** Where an outgoing message stands: sent, still in the outbox, or given up on. */

@@ -360,12 +360,12 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
 .ticket-facts dt { color: var(--muted); font-size: 0.8667rem; }
 .ticket-facts dd { margin: 0; overflow-wrap: break-word; }
 .ticket-facts select { width: 100%; max-width: 22rem; }
+/* The state's shape beside its field; the field ends where the priority and assignee fields do. */
 .field-with-state { display: flex; align-items: center; gap: 0.5rem; }
-/* Priority: Low and Normal a plain field; High and Urgent in the priority badge's colours, Urgent
-   bolder and outlined, as in the ticket list; the list of choices stays plain. */
+.field-with-state select { flex: 1 1 auto; width: auto; min-width: 0; max-width: calc(22rem - 8px - 0.5rem); }
+/* Priority: Low and Normal a plain field; High and Urgent take the priority badge's colours (with
+   the badge, below); the list of choices stays plain. */
 .ticket-facts select.priority { font-size: inherit; color: var(--text); }
-.ticket-facts select.priority:is(.high, .urgent) { background: var(--prio-bg); color: var(--prio-ink); font-weight: 600; }
-.ticket-facts select.priority.urgent { border-color: var(--prio-ink); font-weight: 700; }
 .ticket-facts select.priority option { background: var(--surface); color: var(--text); font-weight: 400; }
 
 /* The conversation. What came in sits on the surface; a reply sent is tinted in the reply colours
@@ -667,17 +667,16 @@ button.link.danger { color: var(--danger); }
 .inline-form.service-edit label.wide input { width: 100%; }
 
 /* Priority: low and normal are quiet text; only high and urgent are a badge, urgent bolder and
-   outlined, so that the word and the shape tell them apart, not a colour. */
+   outlined, so that the word and the shape tell them apart, not a colour. The ticket view's priority
+   field takes the same colours for high and urgent, from the same rules. */
 .priority { font-size: 0.85rem; color: var(--muted); white-space: nowrap; }
-span.priority.high, span.priority.urgent {
-  padding: 0.05em 0.6em;
-  border: 1px solid transparent;
-  border-radius: 999px;
+span.priority:is(.high, .urgent) { padding: 0.05em 0.6em; border: 1px solid transparent; border-radius: 999px; }
+:is(span.priority, .ticket-facts select.priority):is(.high, .urgent) {
   background: var(--prio-bg);
   color: var(--prio-ink);
   font-weight: 600;
 }
-span.priority.urgent { border-color: var(--prio-ink); font-weight: 700; }
+:is(span.priority, .ticket-facts select.priority).urgent { border-color: var(--prio-ink); font-weight: 700; }
 
 /* Proposals of add-ons: marked as suggestions, with their reason, never loud. */
 .suggestion-tag {
