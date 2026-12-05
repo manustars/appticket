@@ -736,6 +736,9 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
 .asset-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.8rem; align-content: start; }
 .table-scroll { position: relative; overflow-x: auto; }
 .asset-list > :is(.filters, .empty, p) { margin: 0; }
+/* The loading line stays in the page while empty, so that its words are heard when they come: out
+   of the flow then, taking no gap. */
+.asset-list > .loading-line:empty { position: absolute; }
 /* The four numbers on top, one per group: each pressed shows its group alone. A pressed one has the
    accent's outline, twice as thick, and the raised surface. */
 .tally { display: flex; flex-wrap: wrap; gap: 0.6rem; }
@@ -758,7 +761,8 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
 .tally-fine .asset-state { color: var(--muted); }
 .tally-fine .asset-state::before { background: var(--state-colour); }
 .tally button.none .asset-state { color: var(--muted); }
-.tally button.none .asset-state::before { background: currentColor; }
+/* Fine's dot muted too; the other shapes are muted already, the no-answer ring staying a ring. */
+.tally button.none .asset-state.state-ok::before { background: currentColor; }
 /* Forced colours drop the shadow: the pressed number's outline is twice as thick instead. */
 @media (forced-colors: active) {
   .tally button[aria-pressed='true'] { border: 2px solid Highlight; }

@@ -125,7 +125,6 @@ function AssetStates({ filters, onFilters, onSignedOut, head }: {
     [q, customer, site, kind, addon, retired])
   const query = assetsHref({ ...filters, group: '' })
   const assets = useLoad(load, onSignedOut)
-  usePoll(assets.reload, refreshMs)
   // While the list for other filters loads, which may take seconds on a slow add-on, the last one
   // stays, so that the numbers and the search box do not jump, and the list says it is loading.
   // When that load fails, the last list is not shown under filters it was not asked for.
@@ -134,11 +133,17 @@ function AssetStates({ filters, onFilters, onSignedOut, head }: {
   const loading = assets.data === null && assets.error === null
   const listed = assets.data ?? (assets.error === null ? last : null)
   // The customers, for the filter and to tell which are offboarded, whose assets' add-ons the core
-  // does not ask.
+  // does not ask: whether each is offboarded, by id, null until they are known.
   const customers = useLoad<CustomerSummary[]>(loadCustomers, onSignedOut)
   const offboarded = useMemo(
-    () => new Set(customers.data?.filter((c) => c.offboarded_at).map((c) => c.id)),
+    () => customers.data && new Map(customers.data.map((c) => [c.id, Boolean(c.offboarded_at)])),
     [customers.data])
+  // Every minute, the customers first, so that one offboarded meanwhile is known as such when the
+  // list comes, then the list.
+  usePoll(async (ownRefresh) => {
+    await customers.reload(ownRefresh)
+    await assets.reload(ownRefresh)
+  }, refreshMs)
   const opener = useRemoteAccess(onSignedOut)
   const groups = useMemo(() => listed && grouped(listed), [listed])
   // The last group's page: back to the first 50 whenever the list is asked for something else.
@@ -157,7 +162,8 @@ function AssetStates({ filters, onFilters, onSignedOut, head }: {
       <AssetFilterBar filters={filters} listed={listed} customers={customers} onFilters={onFilters}
         onSignedOut={onSignedOut} />
       <RemoteAccessProblem opener={opener} />
-      {loading && <p className="muted" role="status">{t('assetList.loading')}</p>}
+      {/* Always in the page, so that screen readers hear its words when they come. */}
+      <p className="muted loading-line" role="status">{loading ? t('assetList.loading') : ''}</p>
       {listed?.length === 0 && (
         <p className="empty">{narrowed ? t('assetList.noMatch') : t('assetList.empty')}</p>
       )}
@@ -226,8 +232,8 @@ function AssetTable({ groups, only, shown, busy, offboarded, remote, onMore }: {
   shown: number
   /** The list for other filters is loading: these rows are the last ones. */
   busy: boolean
-  /** The ids of the offboarded customers. */
-  offboarded: ReadonlySet<string>
+  /** Whether each customer is offboarded, by id; null until the customers are known. */
+  offboarded: ReadonlyMap<string, boolean> | null
   /** Opens remote access, for agents whose role controls assets remotely; null for the others. */
   remote: RemoteAccessOpener | null
   onMore: () => void
@@ -259,7 +265,7 @@ function AssetTable({ groups, only, shown, busy, offboarded, remote, onMore }: {
                 </th>
               </tr>
               {rows.map((a) => (
-                <AssetRow key={a.id} asset={a} offboarded={offboarded.has(a.customer_id)} remote={remote} />
+                <AssetRow key={a.id} asset={a} offboarded={offboarded?.get(a.customer_id) ?? null} remote={remote} />
               ))}
               {left > 0 && (
                 <tr className="more-row">
@@ -282,8 +288,8 @@ function AssetTable({ groups, only, shown, busy, offboarded, remote, onMore }: {
 /** One asset: its name and kind, its state, what each add-on says, where it is and who holds it. */
 function AssetRow({ asset: a, offboarded, remote }: {
   asset: AssetWithState
-  /** Its customer is offboarded. */
-  offboarded: boolean
+  /** Its customer is offboarded; null while that is not known. */
+  offboarded: boolean | null
   remote: RemoteAccessOpener | null
 }) {
   const { t, formatTime } = useI18n()
@@ -329,13 +335,21 @@ function AssetRow({ asset: a, offboarded, remote }: {
  * What each of the asset's add-ons says of it now, a line each, in words: its state and summary,
  * that it did not answer in time, or that it gives no state, as an add-on that does not offer the
  * read of all its assets does. The add-ons of a retired asset, and of an offboarded customer's, are
- * not asked; an asset no add-on supplies or is linked to says where it comes from.
+ * not asked; an asset no add-on supplies or is linked to says where it comes from. An entry from
+ * any add-on means they were asked; without one, while the customers are not known (`offboarded`
+ * null), the line says only that no add-on gives a state, which is true either way.
  */
-function AddonLines({ asset: a, addons, offboarded }: { asset: AssetWithState; addons: string[]; offboarded: boolean }) {
+function AddonLines({ asset: a, addons, offboarded }: {
+  asset: AssetWithState
+  addons: string[]
+  offboarded: boolean | null
+}) {
   const { t, locale } = useI18n()
   if (addons.length === 0) return <span className="muted">{t('asset.enteredHere')}</span>
   if (a.retired_at) return <span className="muted">{t('assetList.retiredNotAsked')}</span>
-  if (offboarded) return <span className="muted">{t('assetList.offboardedNotAsked')}</span>
+  if (a.state_by_addon.length === 0 && offboarded !== false) {
+    return <span className="muted">{offboarded ? t('assetList.offboardedNotAsked') : t('assetList.addonsNoState')}</span>
+  }
   return (
     <ul className="addon-lines">
       {addons.map((addon) => {
@@ -393,7 +407,7 @@ function RowRemoteAccess({ asset: a, opener }: { asset: AssetWithState; opener: 
   )
 }
 
-const loadCustomers = () => listAllCustomers()
+const loadCustomers = (ownRefresh: OwnRefresh) => listAllCustomers(ownRefresh)
 const loadKinds = () => listAssetKinds()
 
 /**
