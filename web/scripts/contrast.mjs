@@ -42,7 +42,7 @@ const pairs = [
   ['shell-muted', ['shell-bg', 'shell-active-bg'], TEXT],
   // Graphics: field borders and the sidebar's mark and focus ring where they sit, the focus ring on
   // the tints the accent is not written on (elsewhere the text pairs above cover it).
-  ['field-line', ['bg', 'surface', 'raised', 'note-bg', 'reply-bg', 'suggest-bg'], GRAPHIC],
+  ['field-line', ['bg', 'surface', 'raised', 'note-bg', 'reply-bg', 'suggest-bg', 'shell-bg'], GRAPHIC],
   ['accent', ['danger-bg', 'warn-bg'], GRAPHIC],
   // The add-on switch's knob on its track: off, and on.
   ['field-line', ['line'], GRAPHIC],

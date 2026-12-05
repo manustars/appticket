@@ -25,6 +25,7 @@ import {
 import { useI18n } from './i18n/context'
 import { addonName } from './addon'
 import { useDraftKeeper, type SaveState } from './drafts'
+import { PageHead } from './PageHead'
 import { TicketProposals } from './Proposals'
 import { DepartedMarker } from './DepartedMarker'
 import { requesterLabel } from './people'
@@ -182,7 +183,7 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
   if (!ticket) {
     return (
       <div className="ticket">
-        <a className="back" href={backHref}>{t('ticket.back')}</a>
+        <PageHead back={{ href: backHref, label: t('ticket.back') }} />
         {loadError !== null && <p className="error" role="alert">{errorText(loadError)}</p>}
       </div>
     )
@@ -209,8 +210,8 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
   const writable = allowed.note || replyPossible(ticket, allowed)
   return (
     <div className="ticket">
-      <a className="back" href={backHref}>{t('ticket.back')}</a>
-      <h1><span className="number">#{ticket.number}</span> {ticket.title}</h1>
+      <PageHead back={{ href: backHref, label: t('ticket.back') }}
+        title={<><span className="number">#{ticket.number}</span> {ticket.title}</>} />
       {loadError !== null && <p className="error" role="alert">{errorText(loadError)}</p>}
 
       <dl className="facts">

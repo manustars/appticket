@@ -13,6 +13,7 @@ import {
 import { DepartedMarker } from './DepartedMarker'
 import { useI18n } from './i18n/context'
 import { NewTicket } from './NewTicket'
+import { PageHead } from './PageHead'
 import {
   allStates,
   defaultFilters,
@@ -47,12 +48,10 @@ export function Tickets({ filters, tickets, error, onSignedOut }: Props) {
   const canOpen = useSession().can('tickets.open')
   return (
     <div className="tickets-screen">
-      <div className="tickets-top">
-        <TicketFilterBar filters={filters} onSignedOut={onSignedOut} />
-        {canOpen && !opening && (
-          <button type="button" className="new-ticket" onClick={() => setOpening(true)}>{t('tickets.new')}</button>
-        )}
-      </div>
+      <PageHead title={t('desk.tickets')} actions={canOpen && !opening && (
+        <button type="button" className="new-ticket" onClick={() => setOpening(true)}>{t('tickets.new')}</button>
+      )} />
+      <TicketFilterBar filters={filters} onSignedOut={onSignedOut} />
       {canOpen && opening && (
         // A customer picked in the filter is the likely one for the new ticket.
         <NewTicket customerId={filters.customer} onCancel={() => setOpening(false)} onSignedOut={onSignedOut} />

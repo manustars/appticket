@@ -29,6 +29,7 @@ import {
 } from './api/client'
 import type { Key } from './i18n/catalog'
 import { useI18n } from './i18n/context'
+import { PageHead } from './PageHead'
 import { Problem } from './Problem'
 import { adminHref, type AdminTab } from './route'
 import { allowedAdminTabs, covers, roleLabel, useSession, type Session } from './session'
@@ -52,7 +53,7 @@ export function Admin({ tab, onSignedOut }: { tab: AdminTab | null; onSignedOut:
   const shown = tab ?? allowed[0] ?? null
   return (
     <div className="page">
-      <h1>{t('admin.title')}</h1>
+      <PageHead title={t('admin.title')} />
       {allowed.length > 0 && (
         <nav className="tabs" aria-label={t('admin.title')}>
           {allowed.map((tab) => (

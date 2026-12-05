@@ -10,6 +10,7 @@ import {
 } from './api/client'
 import { DepartedMarker } from './DepartedMarker'
 import { useI18n } from './i18n/context'
+import { PageHead } from './PageHead'
 import { InboxProposal, type TriageDone } from './Proposals'
 import { ticketHref } from './route'
 import { useSession } from './session'
@@ -53,9 +54,11 @@ export function Inbox({ messages, onChanged, onSignedOut }: Props) {
     }
   }
 
-  if (messages === null) return null
+  const head = <PageHead title={t('desk.inbox')} />
+  if (messages === null) return head
   return (
     <>
+      {head}
       {error !== null && <p className="error" role="alert">{errorText(error)}</p>}
       {done && (
         <p className="done" role="status">

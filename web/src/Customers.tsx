@@ -30,6 +30,7 @@ import { CustomerAssets } from './Assets'
 import { countries, countryName } from './countries'
 import { useI18n } from './i18n/context'
 import { DepartedMarker } from './DepartedMarker'
+import { PageHead } from './PageHead'
 import { Problem } from './Problem'
 import { requesterLabel } from './people'
 import { customerHref, customersHref, defaultFilters, go, importHref, requesterHref, serviceHref, ticketsHref } from './route'
@@ -50,10 +51,7 @@ export function Customers({ onSignedOut }: { onSignedOut: () => void }) {
   const canAdd = canInstallationWide(useSession(), 'customers.manage')
   return (
     <div className="page">
-      <div className="title-row">
-        <h1>{t('customers.title')}</h1>
-        {canAdd && <a href={importHref}>{t('customers.import')}</a>}
-      </div>
+      <PageHead title={t('customers.title')} actions={canAdd && <a href={importHref}>{t('customers.import')}</a>} />
       <Problem error={customers.error} />
       {customers.data && (
         <table className="data rows">
@@ -146,7 +144,7 @@ export function CustomerPage({ id, onChanged, onSignedOut }: PageProps) {
   if (!c) {
     return (
       <div className="page">
-        <a className="back" href={customersHref}>{t('customer.back')}</a>
+        <PageHead back={{ href: customersHref, label: t('customer.back') }} />
         <Problem error={customer.error} />
       </div>
     )
@@ -161,12 +159,10 @@ export function CustomerPage({ id, onChanged, onSignedOut }: PageProps) {
   const offboards = canInstallationWide(session, 'customers.manage')
   return (
     <div className="page">
-      <a className="back" href={customersHref}>{t('customer.back')}</a>
-      <div className="title-row">
-        <h1>{c.name}</h1>
+      <PageHead back={{ href: customersHref, label: t('customer.back') }} title={c.name} count={<>
         {c.is_help_desk && <span className="marker">{t('marker.helpDesk')}</span>}
         {c.offboarded_at && <span className="marker offboarded">{t('marker.offboarded')}</span>}
-      </div>
+      </>} />
       <Problem error={customer.error} />
       {c.offboarded_at && (
         <p className="notice">{t('customer.offboardedNotice', { date: formatTime(c.offboarded_at) })}</p>
