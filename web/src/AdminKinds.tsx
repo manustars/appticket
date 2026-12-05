@@ -34,7 +34,8 @@ const blank: Draft = { name: '', movesWithHolder: false, icon: 'generic' }
 
 /**
  * The select of a kind's icon, with the icon it would draw beside it, since a select's options
- * show words only.
+ * show words only. The drawing is left out for screen readers, which read the icon chosen in the
+ * select; inside the form's label, it would otherwise join the label's words.
  */
 function IconChoice({ value, kindName, onChange, ...field }: {
   value: AssetKindIcon
@@ -49,7 +50,9 @@ function IconChoice({ value, kindName, onChange, ...field }: {
       <select {...field} value={value} onChange={(e) => onChange(e.target.value as AssetKindIcon)}>
         {icons.map((icon) => <option key={icon} value={icon}>{t(`kindIcon.${icon}`)}</option>)}
       </select>
-      <KindIcon icon={value} name={kindName.trim() || t(`kindIcon.${value}`)} />
+      <span aria-hidden="true">
+        <KindIcon icon={value} name={kindName.trim() || t(`kindIcon.${value}`)} />
+      </span>
     </span>
   )
 }
@@ -135,10 +138,11 @@ export function AdminKinds({ onSignedOut }: { onSignedOut: () => void }) {
                 <td>{k.name}</td>
                 <td>{where(k.moves_with_holder)}</td>
                 <td>
-                  {/* The kind's name is in its own column: the icon is named by what it draws. */}
+                  {/* The icon's name beside it says what it draws: the drawing itself is left out
+                      for screen readers, which would read the kind's name again. */}
                   <span className="icon-named">
-                    <KindIcon icon={k.icon} name={t(`kindIcon.${k.icon}`)} />
-                    <span aria-hidden="true">{t(`kindIcon.${k.icon}`)}</span>
+                    <span aria-hidden="true"><KindIcon icon={k.icon} name={k.name} /></span>
+                    {t(`kindIcon.${k.icon}`)}
                   </span>
                 </td>
                 <td className="row-actions">
