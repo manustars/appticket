@@ -706,13 +706,16 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
 .state-why { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.75rem; }
 /* An asset state is a word beside a shape: problem a diamond in the danger colour, warning a triangle
    in the warning's, no answer a ring, ok a dot in the accent. */
+/* Each asset state's colour, set where its class is and read by whatever marks that state: its
+   word and shape here, a row's bar and an add-on's line in the asset list, the numbers above it. */
+.state-ok { --state-colour: var(--accent); }
+.state-warning { --state-colour: var(--warn); }
+.state-problem { --state-colour: var(--danger); }
 .asset-state { display: inline-flex; align-items: center; gap: 0.45em; color: var(--muted); font-weight: 700; white-space: nowrap; }
 .asset-state:not(.state-none)::before { content: ''; flex: none; box-sizing: border-box; width: 10px; height: 10px; background: currentColor; }
-.asset-state.state-ok { color: var(--accent); }
+.asset-state:is(.state-ok, .state-warning, .state-problem) { color: var(--state-colour); }
 .asset-state.state-ok::before { border-radius: 50%; }
-.asset-state.state-warning { color: var(--warn); }
 .asset-state.state-warning::before { width: 12px; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
-.asset-state.state-problem { color: var(--danger); }
 .asset-state.state-problem::before { width: 9px; height: 9px; transform: rotate(45deg); }
 .asset-state.state-no_answer::before { border: 2px solid currentColor; border-radius: 50%; background: transparent; }
 @media (forced-colors: active) {
@@ -746,13 +749,16 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
 }
 .tally button[aria-pressed='true'] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--raised); }
 .tally-number { font: 700 1.6rem/1.1 Quicksand, Figtree, system-ui, sans-serif; }
-.tally-problem .tally-number { color: var(--danger); }
-.tally-warning .tally-number { color: var(--warn); }
+/* A number is in its state's colour while its group has assets with a problem or a warning; a
+   group without assets asks for no attention, and its words and shape are muted too. */
+.tally-number { color: var(--state-colour, var(--text)); }
 .tally .asset-state { font-size: 0.8667rem; font-weight: 600; }
 /* The fourth number's words: the dot of ok in the accent, the words in the secondary colour, since
    what is fine needs no attention. */
 .tally-fine .asset-state { color: var(--muted); }
-.tally-fine .asset-state::before { background: var(--accent); }
+.tally-fine .asset-state::before { background: var(--state-colour); }
+.tally button.none .asset-state { color: var(--muted); }
+.tally button.none .asset-state::before { background: currentColor; }
 /* Forced colours drop the shadow: the pressed number's outline is twice as thick instead. */
 @media (forced-colors: active) {
   .tally button[aria-pressed='true'] { border: 2px solid Highlight; }
@@ -764,8 +770,7 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
 .asset-table .group-row th { background: var(--raised); color: var(--muted); font-size: 0.8667rem; font-weight: 600; }
 /* A row with a problem or a warning has a bar in its colour on its left; the state beside it says
    which in words. */
-.asset-table tr.state-problem > td:first-child { box-shadow: inset 4px 0 0 var(--danger); }
-.asset-table tr.state-warning > td:first-child { box-shadow: inset 4px 0 0 var(--warn); }
+.asset-table tr:is(.state-problem, .state-warning) > td:first-child { box-shadow: inset 4px 0 0 var(--state-colour); }
 /* Forced colours drop the shadow: the bar is a border in the system's text colour instead. */
 @media (forced-colors: active) {
   .asset-table tr:is(.state-problem, .state-warning) > td:first-child { border-left: 4px solid CanvasText; }
@@ -782,10 +787,7 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
    its summary, in the text's colour; the state's word is there for screen readers. */
 .addon-lines { display: grid; gap: 0.15rem; margin: 0; padding: 0; list-style: none; font-size: 0.9rem; }
 .asset-state.addon-says { display: inline; color: var(--text); font-weight: 400; white-space: normal; }
-.asset-state.addon-says::before { display: inline-block; margin: 0 0.4em 0 0.15em; vertical-align: 0.05em; }
-.asset-state.addon-says.state-problem::before { background: var(--danger); }
-.asset-state.addon-says.state-warning::before { background: var(--warn); }
-.asset-state.addon-says.state-ok::before { background: var(--accent); }
+.asset-state.addon-says::before { display: inline-block; margin: 0 0.4em 0 0.15em; vertical-align: 0.05em; background: var(--state-colour); }
 .addon-lines .asset-state.state-no_answer { font-weight: 400; white-space: normal; }
 @media (forced-colors: active) {
   .addon-lines .asset-state.addon-says::before { background: CanvasText; }
@@ -796,6 +798,7 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
 .asset-table .more-row td { text-align: center; }
 .filters label.check { display: flex; align-items: center; gap: 0.4rem; align-self: center; color: var(--text); font-size: 0.9rem; }
 .filters label.check input { width: auto; margin: 0; }
+.filters > .error { flex-basis: 100%; margin: 0; }
 
 .inline-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.5rem 0.75rem; }
 .inline-form label { display: grid; gap: 0.2rem; color: var(--muted); font-size: 0.8667rem; }

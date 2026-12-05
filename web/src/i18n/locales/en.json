@@ -302,9 +302,11 @@
   "assetList.customerAndSite": "Customer and site",
   "assetList.noAddons": "No add-ons",
   "assetList.retiredNotAsked": "Its add-ons are not asked: it is retired.",
+  "assetList.offboardedNotAsked": "Its add-ons are not asked: its customer is offboarded.",
   "assetList.addonNoState": "gives no state",
   "assetList.addonNoAnswer": "did not answer in time",
   "assetList.openView": "{view} of {name}, through {addon}",
+  "assetList.viewOffline": "{view} of {name}, through {addon}: offline",
   "assetList.showMore": "Show {count} more",
   "assetList.notShown": {
     "one": "{count} not shown",
