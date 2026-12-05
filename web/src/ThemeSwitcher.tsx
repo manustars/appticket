@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { useI18n } from './i18n/context'
-import { chooseTheme, storedTheme, themes, type Theme } from './theme'
+import { chooseTheme, currentTheme, themes, type Theme } from './theme'
 
 export function ThemeSwitcher() {
   const { t } = useI18n()
-  const [theme, setTheme] = useState(storedTheme)
+  const [theme, setTheme] = useState(currentTheme)
   return (
     <select className="theme" aria-label={t('theme.label')} value={theme}
       onChange={(e) => {

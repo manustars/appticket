@@ -24,11 +24,12 @@ const pairs = [
   // Text and secondary text on every surface and tint they are written on.
   ['text', ['bg', 'surface', 'raised', 'line', 'note-bg', 'reply-bg', 'suggest-bg', 'danger-bg', 'warn-bg'], TEXT],
   ['muted', ['bg', 'surface', 'raised', 'note-bg', 'reply-bg', 'suggest-bg'], TEXT],
-  // Links, the current choice and the reply mode's hint; buttons filled with the accent.
-  ['accent', ['bg', 'surface', 'raised', 'reply-bg'], TEXT],
+  // Links, the current choice and the reply mode's hint, also inside notes and suggestions; buttons
+  // filled with the accent.
+  ['accent', ['bg', 'surface', 'raised', 'note-bg', 'reply-bg', 'suggest-bg'], TEXT],
   ['on-accent', ['accent'], TEXT],
   // Errors and what asks for attention, on the surfaces and in their own tint.
-  ['danger', ['bg', 'surface', 'raised', 'danger-bg'], TEXT],
+  ['danger', ['bg', 'surface', 'raised', 'danger-bg', 'note-bg', 'reply-bg', 'suggest-bg'], TEXT],
   ['on-danger', ['danger'], TEXT],
   ['warn', ['bg', 'surface', 'raised', 'warn-bg'], TEXT],
   // Notes, add-ons' suggestions and the priority badge.
@@ -39,9 +40,10 @@ const pairs = [
   // The sidebar.
   ['shell-text', ['shell-bg', 'shell-active-bg'], TEXT],
   ['shell-muted', ['shell-bg', 'shell-active-bg'], TEXT],
-  // Graphics: field borders, the focus ring and the current section's mark, where they sit.
+  // Graphics: field borders and the sidebar's mark and focus ring where they sit, the focus ring on
+  // the tints the accent is not written on (elsewhere the text pairs above cover it).
   ['field-line', ['bg', 'surface', 'raised', 'note-bg', 'reply-bg', 'suggest-bg'], GRAPHIC],
-  ['accent', ['note-bg', 'suggest-bg', 'danger-bg', 'warn-bg'], GRAPHIC],
+  ['accent', ['danger-bg', 'warn-bg'], GRAPHIC],
   ['shell-active', ['shell-bg', 'shell-active-bg'], GRAPHIC],
 ]
 
