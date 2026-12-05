@@ -71,14 +71,16 @@ export function Tickets({ filters, tickets, error, onSignedOut }: Props) {
 }
 
 /**
- * How many of the tickets listed are not closed and how many are unassigned. The core lists at most
- * 200, the most recently updated, so this counts those (as the sidebar's count does).
+ * The state of the queue among the tickets listed: how many are not closed, and how many of those
+ * are unassigned (a closed ticket is no work left, assigned or not). The core lists at most 200, the
+ * most recently updated, so this counts those (as the sidebar's count does).
  */
 function CountLine({ tickets }: { tickets: TicketSummary[] }) {
   const { t } = useI18n()
+  const notClosed = tickets.filter((ticket) => ticket.state !== 'closed')
   return t('tickets.countLine', {
-    notClosed: t('tickets.notClosedCount', { count: tickets.filter((ticket) => ticket.state !== 'closed').length }),
-    unassigned: t('tickets.unassignedCount', { count: tickets.filter((ticket) => !ticket.assignee_name).length }),
+    notClosed: t('tickets.notClosedCount', { count: notClosed.length }),
+    unassigned: t('tickets.unassignedCount', { count: notClosed.filter((ticket) => !ticket.assignee_name).length }),
   })
 }
 
@@ -126,8 +128,7 @@ function stateChoice(states: TicketState[]): 'all' | 'notClosed' | 'other' {
 }
 
 /** The pills an assignee is picked with; an agent's id comes only from an address. */
-const assigneePills = ['', 'me', 'none'] as const
-const assigneeLabel = { '': 'filters.anyone', me: 'filters.me', none: 'filters.unassigned' } as const
+const assigneePills = [['', 'filters.anyone'], ['me', 'filters.me'], ['none', 'filters.unassigned']] as const
 
 /** The filters in the address now, which may be newer than the ones this render saw. */
 function currentFilters(): TicketFilters {
@@ -148,7 +149,7 @@ const loadCustomers = () => listAllCustomers()
 function TicketFilterBar({ filters, onSignedOut }: { filters: TicketFilters; onSignedOut: () => void }) {
   const { t } = useI18n()
   // Agents are named only for an agent's id in the address; the pills need none.
-  const byAgent = !(assigneePills as readonly string[]).includes(filters.assignee)
+  const byAgent = !assigneePills.some(([value]) => value === filters.assignee)
   const loadAgents = useCallback(() => (byAgent ? listAgents() : Promise.resolve([])), [byAgent])
   const agents = useLoad<AgentEntry[]>(loadAgents, onSignedOut)
   const customers = useLoad<CustomerSummary[]>(loadCustomers, onSignedOut)
@@ -185,7 +186,6 @@ function TicketFilterBar({ filters, onSignedOut }: { filters: TicketFilters; onS
   const retiredSites = sites.data?.filter((s) => s.retired_at) ?? []
   const knownSite = !filters.site || sites.data?.some((s) => s.id === filters.site)
   const agentName = agents.data?.find((a) => a.id === filters.assignee)?.name
-  const id = useId()
 
   return (
     <form className="filters" role="search" aria-label={t('filters.label')}
@@ -194,7 +194,7 @@ function TicketFilterBar({ filters, onSignedOut }: { filters: TicketFilters; onS
         clearTimeout(timer.current)
         setFilters({ q: text.trim() })
       }}>
-      <Pills id={`${id}-state`} label={t('filters.state')}>
+      <Pills label={t('filters.state')}>
         <Pill pressed={choice === 'notClosed'} onPress={() => setFilters({ states: notClosed })}>
           {t('filters.notClosed')}
         </Pill>
@@ -203,10 +203,10 @@ function TicketFilterBar({ filters, onSignedOut }: { filters: TicketFilters; onS
         </Pill>
         {choice === 'other' && <Pill pressed>{filters.states.map((s) => t(`state.${s}`)).join(', ')}</Pill>}
       </Pills>
-      <Pills id={`${id}-assignee`} label={t('filters.assignee')}>
-        {assigneePills.map((value) => (
+      <Pills label={t('filters.assignee')}>
+        {assigneePills.map(([value, label]) => (
           <Pill key={value} pressed={filters.assignee === value} onPress={() => setFilters({ assignee: value })}>
-            {t(assigneeLabel[value])}
+            {t(label)}
           </Pill>
         ))}
         {byAgent && <Pill pressed>{agentName ?? filters.assignee}</Pill>}
@@ -257,7 +257,8 @@ function TicketFilterBar({ filters, onSignedOut }: { filters: TicketFilters; onS
 }
 
 /** A filter's choices as a row of pills, named by the filter's label. */
-function Pills({ id, label, children }: { id: string; label: string; children: ReactNode }) {
+function Pills({ label, children }: { label: string; children: ReactNode }) {
+  const id = useId()
   return (
     <div className="filter-pills">
       <span id={id}>{label}</span>
