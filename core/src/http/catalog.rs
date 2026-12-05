@@ -13,6 +13,7 @@ use uuid::Uuid;
 use super::{ApiError, AppState, Problem, optional_id};
 use crate::asset_kinds::{self, AssetKind};
 use crate::asset_link_proposals::{self, AssetLinkProposal};
+use crate::asset_states::{self, AssetWithState, ProblemCount};
 use crate::auth::SignedIn;
 use crate::catalog::{self, Asset, AssetFields, AssetFilter, Service, ServiceDetail};
 use crate::live_details::{self, AssetLiveDetails};
@@ -23,6 +24,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(list_asset_kinds, create_asset_kind))
         .routes(routes!(update_asset_kind))
         .routes(routes!(list_assets))
+        .routes(routes!(asset_problem_count))
         .routes(routes!(customer_assets, create_asset))
         .routes(routes!(customer_asset_live_details))
         .routes(routes!(ticket_asset_live_details))
@@ -120,15 +122,17 @@ pub struct AssetListFilter {
 }
 
 /// The assets of every customer within the agent's customer access, by name; the whole list the
-/// filters pick.
+/// filters pick, each with its asset state and what each of its add-ons says of it now, from the
+/// add-ons' bulk reads (ADR 0015). Those are kept 30 seconds in memory; an add-on not read within
+/// them is waited for at most 5 seconds.
 #[utoipa::path(get, path = "/api/assets", tag = "catalog", params(AssetListFilter),
-    responses((status = OK, body = Vec<Asset>), (status = BAD_REQUEST, body = Problem),
+    responses((status = OK, body = Vec<AssetWithState>), (status = BAD_REQUEST, body = Problem),
         (status = UNAUTHORIZED, body = Problem)))]
 async fn list_assets(
     State(state): State<AppState>,
     agent: SignedIn,
     Query(filter): Query<AssetListFilter>,
-) -> Result<Json<Vec<Asset>>, ApiError> {
+) -> Result<Json<Vec<AssetWithState>>, ApiError> {
     let include_retired = match filter.include_retired.as_deref().map(str::trim) {
         None | Some("" | "false") => false,
         Some("true") => true,
@@ -149,24 +153,62 @@ async fn list_assets(
         search: filter.q,
         include_retired,
     };
+    let assets = catalog::assets_within(&state.db, &agent.customer_access, &filter).await?;
     Ok(Json(
-        catalog::assets_within(&state.db, &agent.customer_access, &filter).await?,
+        asset_states::with_states(
+            &state.db,
+            &state.addon_client,
+            &state.clock,
+            &state.asset_states,
+            assets,
+        )
+        .await?,
     ))
 }
 
-/// One asset, retired or not, with what the list of assets says of it. An asset of a customer
-/// outside the agent's customer access is not found, as one that does not exist.
+/// The number of active assets within the agent's customer access whose asset state is a
+/// problem, from the same bulk reads as the list of assets.
+#[utoipa::path(get, path = "/api/assets/problem-count", tag = "catalog",
+    responses((status = OK, body = ProblemCount), (status = UNAUTHORIZED, body = Problem)))]
+async fn asset_problem_count(
+    State(state): State<AppState>,
+    agent: SignedIn,
+) -> Result<Json<ProblemCount>, ApiError> {
+    let problems = asset_states::problems_within(
+        &state.db,
+        &state.addon_client,
+        &state.clock,
+        &state.asset_states,
+        &agent.customer_access,
+    )
+    .await?;
+    Ok(Json(ProblemCount { problems }))
+}
+
+/// One asset, retired or not, with what the list of assets says of it, its asset state included,
+/// from the same bulk reads. An asset of a customer outside the agent's customer access is not
+/// found, as one that does not exist.
 #[utoipa::path(get, path = "/api/assets/{id}", tag = "catalog",
     params(("id" = Uuid, Path, description = "The asset")),
-    responses((status = OK, body = Asset), (status = NOT_FOUND, body = Problem),
+    responses((status = OK, body = AssetWithState), (status = NOT_FOUND, body = Problem),
         (status = UNAUTHORIZED, body = Problem)))]
 async fn get_asset(
     State(state): State<AppState>,
     agent: SignedIn,
     Path(id): Path<Uuid>,
-) -> Result<Json<Asset>, ApiError> {
+) -> Result<Json<AssetWithState>, ApiError> {
+    // Before anything is read: the add-ons are not asked about another customer's assets.
     catalog::require_asset_within(&state.db, id, &agent.customer_access).await?;
-    Ok(Json(catalog::asset(&state.db, id).await?))
+    let asset = catalog::asset(&state.db, id).await?;
+    let mut with_state = asset_states::with_states(
+        &state.db,
+        &state.addon_client,
+        &state.clock,
+        &state.asset_states,
+        vec![asset],
+    )
+    .await?;
+    Ok(Json(with_state.pop().ok_or(ApiError::NotFound("asset"))?))
 }
 
 /// The customer's assets, active ones first.

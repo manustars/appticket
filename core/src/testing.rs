@@ -249,7 +249,8 @@ pub async fn state_changes(db: &PgPool) -> Vec<serde_json::Value> {
     .unwrap()
 }
 
-/// What a fake add-on does when asked for an asset's live details.
+/// What a fake add-on does when asked for an asset's live details, or for the bulk read of its
+/// asset states.
 #[derive(Clone)]
 pub enum Answer {
     /// 200 with this body.
@@ -280,7 +281,6 @@ pub async fn fake_addon(
 pub fn fake_addon_routes(
     answer: impl Fn(&str) -> Answer + Clone + Send + Sync + 'static,
 ) -> (axum::Router, Asked) {
-    use axum::response::IntoResponse;
     let asked = Asked::default();
     let app = axum::Router::new().route(
         "/assets/{reference}",
@@ -289,22 +289,51 @@ pub fn fake_addon_routes(
             move |axum::extract::Path(reference): axum::extract::Path<String>,
                   headers: axum::http::HeaderMap| async move {
                 asked.lock().unwrap().push((reference.clone(), headers));
-                match answer(&reference) {
-                    Answer::Json(body) => axum::Json(body).into_response(),
-                    Answer::Late(wait, body) => {
-                        tokio::time::sleep(wait).await;
-                        axum::Json(body).into_response()
-                    }
-                    Answer::Status(status) => status.into_response(),
-                    Answer::Garbage => "<html>not live details</html>".into_response(),
-                    Answer::Redirect(to) => {
-                        axum::response::Redirect::temporary(&to).into_response()
-                    }
-                }
+                respond(answer(&reference)).await
             }
         }),
     );
     (app, asked)
+}
+
+/// What a fake add-on sends for `answer`.
+async fn respond(answer: Answer) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    match answer {
+        Answer::Json(body) => axum::Json(body).into_response(),
+        Answer::Late(wait, body) => {
+            tokio::time::sleep(wait).await;
+            axum::Json(body).into_response()
+        }
+        Answer::Status(status) => status.into_response(),
+        Answer::Garbage => "<html>not live details</html>".into_response(),
+        Answer::Redirect(to) => axum::response::Redirect::temporary(&to).into_response(),
+    }
+}
+
+/// The headers of each bulk read of asset states a fake add-on was asked, in order.
+pub type BulkAsked = std::sync::Arc<std::sync::Mutex<Vec<axum::http::HeaderMap>>>;
+
+/// A fake add-on on a local port that answers every `GET /assets`, the bulk read of its asset
+/// states, as `bulk` says at that moment, and the live details of each asset as
+/// [`live_details_answer`]. Returns its URL, the bulk reads it was asked and the live details it
+/// was asked, so that a test sees that the asset list never asks for them.
+pub async fn fake_bulk_addon(
+    bulk: impl Fn() -> Answer + Clone + Send + Sync + 'static,
+) -> (String, BulkAsked, Asked) {
+    let (live_details, asked) = fake_addon_routes(|_| Answer::Json(live_details_answer()));
+    let bulk_asked = BulkAsked::default();
+    let app = live_details.route(
+        "/assets",
+        axum::routing::get({
+            let bulk_asked = bulk_asked.clone();
+            move |headers: axum::http::HeaderMap| async move {
+                bulk_asked.lock().unwrap().push(headers);
+                respond(bulk()).await
+            }
+        }),
+    );
+    (serve(app).await, bulk_asked, asked)
 }
 
 /// Serves `app` on a local port; returns its URL.

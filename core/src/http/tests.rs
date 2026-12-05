@@ -18,6 +18,7 @@ use crate::testing;
 mod addon_catalog;
 mod addon_state;
 mod asset_list;
+mod asset_states;
 mod assets_within_access;
 mod assignees_within_access;
 mod customer_access;
@@ -39,6 +40,37 @@ pub mod session_limits;
 mod ticket_actions_within_access;
 mod ticket_references;
 mod tickets_within_access;
+
+/// What the core logs on this thread while the guard [`Logs::capture`] returns is kept.
+#[derive(Clone, Default)]
+struct Logs(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl Logs {
+    fn capture(&self) -> tracing::subscriber::DefaultGuard {
+        let logs = self.clone();
+        tracing::subscriber::set_default(
+            tracing_subscriber::fmt()
+                .with_writer(move || logs.clone())
+                .with_ansi(false)
+                .finish(),
+        )
+    }
+
+    fn text(&self) -> String {
+        String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
+    }
+}
+
+impl std::io::Write for Logs {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
 
 /// A client calling with the token of a new add-on called `name` that has `scopes`.
 async fn addon(db: &PgPool, api: &Client, name: &str, scopes: &[&str]) -> Client {

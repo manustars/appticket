@@ -58,6 +58,7 @@ pub use web::with_web;
     components(schemas(
         TicketStateChangedEvent,
         crate::live_details::LiveDetails,
+        crate::asset_states::AssetStatesAnswer,
         crate::remote_access::RemoteAccessLinkRequest,
         crate::remote_access::RemoteAccessLinkAnswer,
         crate::remote_access::RemoteAccessRefused
@@ -114,6 +115,10 @@ fn with_events(mut spec: utoipa::openapi::OpenApi) -> utoipa::openapi::OpenApi {
             .path(
                 "live_details",
                 PathItem::new(HttpMethod::Get, live_details()),
+            )
+            .path(
+                "asset_states",
+                PathItem::new(HttpMethod::Get, asset_states()),
             )
             .path(
                 "remote_access",
@@ -257,6 +262,56 @@ fn live_details() -> utoipa::openapi::path::Operation {
         .build()
 }
 
+/// The bulk read the core makes of an add-on for the states of all its assets (sdk/README.md).
+fn asset_states() -> utoipa::openapi::path::Operation {
+    use crate::asset_states::{KEPT, MAX_ANSWER_BYTES, MAX_ASSETS, TIMEOUT};
+    use utoipa::openapi::{
+        ContentBuilder, Ref, Response,
+        path::{OperationBuilder, ParameterIn},
+    };
+    OperationBuilder::new()
+        .summary(Some("The states of all the add-on's assets"))
+        .description(Some(format!(
+            "Optional. Asked as `GET <url>/assets` of each switched-on add-on that is the source \
+             of, or is linked to, an asset in the agents' asset list or problem count, for every \
+             asset it supplies or is linked to. The core waits {} seconds at most and keeps the \
+             answer, or the lack of one, {} seconds in memory, never in the database, shared by \
+             every agent, with one read of an add-on at a time. An add-on that does not answer in \
+             time has no answer for its assets; one that answers another status (404 too, as one \
+             that does not offer the read) or something that is not asset states (an unknown \
+             state, more than {MAX_ASSETS} assets, more than {} MiB) gives them no state. An asset \
+             it leaves out has no answer from it. A summary may also be a single string, taken as \
+             English.",
+            TIMEOUT.as_secs(),
+            KEPT.as_secs(),
+            MAX_ANSWER_BYTES / (1024 * 1024),
+        )))
+        .parameter(addon_parameter(
+            crate::addons::HEADER_TIMESTAMP,
+            ParameterIn::Header,
+            "Seconds since the Unix epoch when the core asked.",
+        ))
+        .parameter(addon_parameter(
+            crate::addons::HEADER_SIGNATURE,
+            ParameterIn::Header,
+            "`sha256=` and the hex HMAC-SHA-256 of `<hd-timestamp>.GET /assets`, keyed with the \
+             add-on's event secret.",
+        ))
+        .response(
+            "200",
+            Response::builder()
+                .description("The state of each of its assets.")
+                .content(
+                    "application/json",
+                    ContentBuilder::new()
+                        .schema(Some(Ref::from_schema_name("AssetStatesAnswer")))
+                        .build(),
+                )
+                .build(),
+        )
+        .build()
+}
+
 /// What every handler can reach.
 #[derive(Clone)]
 pub struct AppState {
@@ -277,8 +332,11 @@ pub struct AppState {
     pub identity_provider_activity: Option<crate::mail_status::Tracker>,
     /// The client the core asks add-ons for the live details of assets with.
     pub addon_client: reqwest::Client,
-    /// The time remote sessions are recorded and read by.
+    /// The time remote sessions are recorded and read by, and the add-ons' bulk reads of asset
+    /// states kept.
     pub clock: crate::clock::Clock,
+    /// The add-ons' bulk reads of asset states, kept in memory and shared by every agent.
+    pub asset_states: crate::asset_states::Cache,
 }
 
 #[cfg(test)]
@@ -295,6 +353,7 @@ impl AppState {
             identity_provider: None,
             identity_provider_activity: None,
             clock: crate::clock::Clock::shifted(),
+            asset_states: crate::asset_states::Cache::default(),
         }
     }
 }

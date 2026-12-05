@@ -885,9 +885,31 @@ export interface paths {
         };
         /**
          * The assets of every customer within the agent's customer access, by name; the whole list the
-         *     filters pick.
+         *     filters pick, each with its asset state and what each of its add-ons says of it now, from the
+         *     add-ons' bulk reads (ADR 0015). Those are kept 30 seconds in memory; an add-on not read within
+         *     them is waited for at most 5 seconds.
          */
         get: operations["list_assets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assets/problem-count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The number of active assets within the agent's customer access whose asset state is a
+         *     problem, from the same bulk reads as the list of assets.
+         */
+        get: operations["asset_problem_count"];
         put?: never;
         post?: never;
         delete?: never;
@@ -904,8 +926,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * One asset, retired or not, with what the list of assets says of it. An asset of a customer
-         *     outside the agent's customer access is not found, as one that does not exist.
+         * One asset, retired or not, with what the list of assets says of it, its asset state included,
+         *     from the same bulk reads. An asset of a customer outside the agent's customer access is not
+         *     found, as one that does not exist.
          */
         get: operations["get_asset"];
         /**
@@ -2227,6 +2250,50 @@ export interface paths {
     };
 }
 export interface webhooks {
+    asset_states: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The states of all the add-on's assets
+         * @description Optional. Asked as `GET <url>/assets` of each switched-on add-on that is the source of, or is linked to, an asset in the agents' asset list or problem count, for every asset it supplies or is linked to. The core waits 5 seconds at most and keeps the answer, or the lack of one, 30 seconds in memory, never in the database, shared by every agent, with one read of an add-on at a time. An add-on that does not answer in time has no answer for its assets; one that answers another status (404 too, as one that does not offer the read) or something that is not asset states (an unknown state, more than 10000 assets, more than 4 MiB) gives them no state. An asset it leaves out has no answer from it. A summary may also be a single string, taken as English.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description Seconds since the Unix epoch when the core asked. */
+                    "hd-timestamp": string;
+                    /** @description `sha256=` and the hex HMAC-SHA-256 of `<hd-timestamp>.GET /assets`, keyed with the add-on's event secret. */
+                    "hd-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The state of each of its assets. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AssetStatesAnswer"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     live_details: {
         parameters: {
             query?: never;
@@ -2446,6 +2513,15 @@ export interface components {
             site?: components["schemas"]["SiteRef"] | null;
             /** @description The add-on it came from, when an add-on supplies it. */
             source_addon?: string | null;
+        };
+        /** @description What one add-on says of an asset now in its bulk read. */
+        AddonAssetState: {
+            /** @description The add-on, the asset's source or linked to it. */
+            addon: string;
+            remote_access?: components["schemas"]["RemoteAccess"] | null;
+            /** @description `ok`, `warning` or `problem` as the add-on says, or `no_answer`. */
+            state: components["schemas"]["AssetState"];
+            summary?: components["schemas"]["BTreeMap"] | null;
         };
         AddonCustomer: {
             /** @description Mail domains that identify the customer's requesters. */
@@ -2776,6 +2852,42 @@ export interface components {
             /** Format: uuid */
             asset_id: string;
             details?: components["schemas"]["LiveDetails"] | null;
+        };
+        /**
+         * @description The state of an asset: the worst its add-ons give it, or one add-on's entry for it. Declared
+         *     from the best to the worst, so that the worst of several is their greatest.
+         * @enum {string}
+         */
+        AssetState: "ok" | "no_answer" | "warning" | "problem";
+        /** @description The state of one asset in an add-on's bulk read. */
+        AssetStateAnswer: {
+            /** @description The add-on's reference for the asset, as it supplied it or was linked by it. */
+            reference: string;
+            remote_access?: components["schemas"]["RemoteAccess"] | null;
+            state: components["schemas"]["DetailState"];
+            /**
+             * @description Why, in a line, in each language of the agents' UI (at most 200 characters each), or a
+             *     single string taken as English. Optional.
+             */
+            summary?: {
+                [key: string]: string;
+            } | null;
+        };
+        /** @description The bulk read of asset states an add-on answers (sdk/README.md). */
+        AssetStatesAnswer: {
+            /** @description Every asset the add-on supplies or is linked to, each once; at most 10,000. */
+            assets: components["schemas"]["AssetStateAnswer"][];
+        };
+        /** @description An asset of the asset list, with what its add-ons say of it now. */
+        AssetWithState: components["schemas"]["Asset"] & {
+            state?: components["schemas"]["AssetState"] | null;
+            /**
+             * @description The entry of each add-on that answered the bulk read or did not answer it in time: its
+             *     source first, then the add-ons linked to it, by name. An add-on that does not offer the
+             *     read, answers it with anything but asset states or is switched off gives none; nor does
+             *     any for a retired asset or one of an offboarded customer, which are not asked about.
+             */
+            state_by_addon: components["schemas"]["AddonAssetState"][];
         };
         AssigneeChange: {
             /**
@@ -3469,6 +3581,10 @@ export interface components {
          * @enum {string}
          */
         ProblemCode: "local_sign_in_off";
+        /** @description The number of assets with a problem. */
+        ProblemCount: {
+            problems: number;
+        };
         ProposalCreated: {
             /** Format: uuid */
             id: string;
@@ -6407,7 +6523,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Asset"][];
+                    "application/json": components["schemas"]["AssetWithState"][];
                 };
             };
             400: {
@@ -6416,6 +6532,33 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problem"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    asset_problem_count: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemCount"];
                 };
             };
             401: {
@@ -6445,7 +6588,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Asset"];
+                    "application/json": components["schemas"]["AssetWithState"];
                 };
             };
             401: {

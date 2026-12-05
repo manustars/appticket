@@ -106,10 +106,15 @@ pub fn http_client() -> anyhow::Result<reqwest::Client> {
 /// which reference: for each active asset of a customer that is not offboarded, its source with
 /// the reference it supplied the asset with, then each add-on linked to it, by name, with the
 /// reference that add-on knows it by. A retired asset left its source's system, and an
-/// offboarded customer's assets are no longer the add-ons' to report on.
+/// offboarded customer's assets are no longer the add-ons' to report on. `assets` may be the
+/// whole asset list, so they are ordered by their position joined in, not looked up in the array
+/// once per row.
 pub async fn addons_to_ask(db: &PgPool, assets: &[Uuid]) -> Result<Vec<ToAsk>> {
     Ok(sqlx::query_as(
-        "WITH asked (asset_id, addon, reference, is_source) AS (
+        "WITH listed (id, position) AS (
+             SELECT * FROM unnest($1::uuid[]) WITH ORDINALITY
+         ),
+         asked (asset_id, addon, reference, is_source) AS (
              SELECT id, source_addon, source_ref, true FROM assets
              WHERE id = ANY($1) AND source_addon IS NOT NULL AND source_ref IS NOT NULL
              UNION ALL
@@ -119,11 +124,13 @@ pub async fn addons_to_ask(db: &PgPool, assets: &[Uuid]) -> Result<Vec<ToAsk>> {
          SELECT a.id AS asset_id, d.name AS addon, d.url, d.event_secret, d.enabled,
                 k.reference
          FROM asked k
+         JOIN (SELECT id, min(position) AS position FROM listed GROUP BY id) l
+           ON l.id = k.asset_id
          JOIN assets a ON a.id = k.asset_id
          JOIN customers c ON c.id = a.customer_id
          JOIN addons d ON d.name = k.addon
          WHERE a.retired_at IS NULL AND c.offboarded_at IS NULL
-         ORDER BY array_position($1, a.id), k.is_source DESC, d.name",
+         ORDER BY l.position, k.is_source DESC, d.name",
     )
     .bind(assets)
     .fetch_all(db)
@@ -251,7 +258,7 @@ async fn ask(client: &reqwest::Client, one: &ToAsk) -> anyhow::Result<LiveDetail
 /// A label as an add-on sends it: one per language, or a single one taken as English.
 #[derive(Deserialize)]
 #[serde(untagged)]
-enum LabelInput {
+pub(crate) enum LabelInput {
     PerLanguage(Label),
     English(String),
 }
@@ -282,9 +289,24 @@ struct AnswerInput {
 /// Remote access as an add-on declares it: the views by name, those the core does not know left
 /// out.
 #[derive(Deserialize)]
-struct RemoteAccessInput {
+pub(crate) struct RemoteAccessInput {
     views: Vec<String>,
     online: bool,
+}
+
+impl RemoteAccessInput {
+    /// The remote access offered: the views the core knows, in the product's order, each once;
+    /// none when no view is left.
+    pub(crate) fn offered(self) -> Option<RemoteAccess> {
+        let views: Vec<View> = View::ALL
+            .into_iter()
+            .filter(|view| self.views.iter().any(|name| name == view.as_str()))
+            .collect();
+        (!views.is_empty()).then_some(RemoteAccess {
+            views,
+            online: self.online,
+        })
+    }
 }
 
 /// Live details out of an add-on's answer, or why it is not live details: it breaks the
@@ -307,7 +329,7 @@ pub fn parse(body: &[u8]) -> std::result::Result<LiveDetails, String> {
                 return Err(format!("a value is longer than {MAX_VALUE} characters"));
             }
             Ok(DetailField {
-                label: clean_label(field.label)?,
+                label: clean_label(field.label, MAX_LABEL)?,
                 value: value.to_owned(),
             })
         })
@@ -329,32 +351,23 @@ pub fn parse(body: &[u8]) -> std::result::Result<LiveDetails, String> {
             }
             // Kept as the add-on wrote it.
             Ok(DetailLink {
-                label: clean_label(link.label)?,
+                label: clean_label(link.label, MAX_LABEL)?,
                 url: url.to_owned(),
             })
         })
         .collect::<std::result::Result<_, String>>()?;
-    let remote_access = answer.remote_access.and_then(|declared| {
-        let views: Vec<View> = View::ALL
-            .into_iter()
-            .filter(|view| declared.views.iter().any(|name| name == view.as_str()))
-            .collect();
-        (!views.is_empty()).then_some(RemoteAccess {
-            views,
-            online: declared.online,
-        })
-    });
     Ok(LiveDetails {
         state: answer.state,
         fields,
         links,
-        remote_access,
+        remote_access: answer.remote_access.and_then(RemoteAccessInput::offered),
     })
 }
 
 /// A label with language tags of 2 to 8 lowercase letters, each text trimmed and not longer
-/// than [`MAX_LABEL`], empty ones dropped, and at least one left.
-fn clean_label(label: LabelInput) -> std::result::Result<Label, String> {
+/// than `max` characters ([`MAX_LABEL`] for fields and links), empty ones dropped, and at least
+/// one left.
+pub(crate) fn clean_label(label: LabelInput, max: usize) -> std::result::Result<Label, String> {
     let label = match label {
         LabelInput::PerLanguage(label) => label,
         LabelInput::English(text) => Label::from([("en".to_owned(), text)]),
@@ -367,8 +380,8 @@ fn clean_label(label: LabelInput) -> std::result::Result<Label, String> {
             return Err(format!("{language:?} is not a language tag"));
         }
         let text = text.trim();
-        if text.chars().count() > MAX_LABEL {
-            return Err(format!("a label is longer than {MAX_LABEL} characters"));
+        if text.chars().count() > max {
+            return Err(format!("a label is longer than {max} characters"));
         }
         if !text.is_empty() {
             clean.insert(language, text.to_owned());
