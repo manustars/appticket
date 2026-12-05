@@ -94,7 +94,9 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
 
   // Its source first, then the add-ons linked to it, which come by name.
   const addons = [...(a.source_addon ? [a.source_addon] : []), ...a.linked_addons.map((l) => l.addon)]
-  // What each add-on says now: undefined while it is asked, null when it did not say.
+  // What each add-on says now: undefined while it is asked, null when it did not say. The core
+  // answers nothing at all for an asset it asks no add-on about: one of an offboarded customer.
+  const notAsked = live.data?.length === 0
   const detailsOf = (addon: string): AssetLiveDetails['details'] | undefined => {
     if (!live.data) return live.error ? null : undefined
     return live.data.find((d) => d.addon === addon)?.details ?? null
@@ -115,8 +117,8 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
       <div className="asset-page">
         <RemoteAccessProblem opener={opener} />
         <Problem error={asset.error} />
-        <StateBand asset={a} />
-        {active && addons.length > 0 && (
+        <StateBand asset={a} notAsked={notAsked} />
+        {active && addons.length > 0 && !notAsked && (
           <div className="asset-main">
             <Problem error={live.error} />
             {addons.map((addon) => (
@@ -192,14 +194,14 @@ function HeadRemoteAccess({ assetId, offers, opener }: {
         <ViewMenu key={view} view={view} offers={through} busy={opener.busy}
           onChoose={(addon) => void opener.open(assetId, addon, view)} />
       ))}
-      {offline && <span className="marker unavailable">{t('remoteAccess.offline')}</span>}
+      {offline && <span className="marker unavailable">{t('asset.offline')}</span>}
     </div>
   )
 }
 
 /**
  * A view several add-ons offer: its button shows the add-ons to open it through. It closes on a
- * choice, on Escape (the focus going back to its button), on a click elsewhere and when the focus
+ * choice and on Escape, the focus going back to its button, on a click elsewhere and when the focus
  * leaves it.
  */
 function ViewMenu({ view, offers, busy, onChoose }: {
@@ -245,9 +247,9 @@ function ViewMenu({ view, offers, busy, onChoose }: {
           {offers.map((o) => (
             <li key={o.addon}>
               <button type="button" disabled={!o.online || busy}
-                onClick={() => { setOpen(false); onChoose(o.addon) }}>
+                onClick={() => { setOpen(false); button.current?.focus(); onChoose(o.addon) }}>
                 {t('asset.through', { addon: addonName(o.addon) })}
-                {!o.online && <span className="muted"> · {t('remoteAccess.offline')}</span>}
+                {!o.online && <span className="muted"> · {t('asset.offline')}</span>}
               </button>
             </li>
           ))}
@@ -262,7 +264,11 @@ function ViewMenu({ view, offers, busy, onChoose }: {
  * once, with what the first add-on giving that problem or warning says. A retired asset has its
  * date instead, an asset no add-on supplies or is linked to none.
  */
-function StateBand({ asset: a }: { asset: AssetWithState }) {
+function StateBand({ asset: a, notAsked }: {
+  asset: AssetWithState
+  /** Its add-ons are not asked about it, as the core asks none about an offboarded customer's assets. */
+  notAsked: boolean
+}) {
   const { t, locale, formatTime } = useI18n()
   if (a.retired_at) {
     return (
@@ -285,7 +291,11 @@ function StateBand({ asset: a }: { asset: AssetWithState }) {
         <span className={`asset-state state-${state ?? 'none'}`}>{state ? t(`assetState.${state}`) : t('asset.noState')}</span>
         {why && <span>{addonName(why.addon)}{summary && <>: {summary}</>}</span>}
       </p>
-      {!state && <p className="hint">{withAddons ? t('asset.noStateRead') : t('asset.noAddons')}</p>}
+      {!state && (
+        <p className="hint">
+          {!withAddons ? t('asset.noAddons') : notAsked ? t('asset.notAsked') : t('asset.noStateRead')}
+        </p>
+      )}
     </div>
   )
 }

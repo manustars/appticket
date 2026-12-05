@@ -257,6 +257,8 @@
   "asset.remoteAccess": "Accesso remoto",
   "asset.viewThrough": "{view}: scegli l'add-on",
   "asset.through": "Tramite {addon}",
+  "asset.offline": "Non in linea",
+  "asset.notAsked": "Ai suoi add-on non si chiede nulla: non si chiede degli asset di un cliente dismesso.",
   "asset.stateLabel": "Stato dell'asset:",
   "asset.noState": "Nessuno stato",
   "asset.noStateRead": "I suoi add-on non danno uno stato nella lettura di tutti i loro asset; quello che ciascuno ne dice ora è qui sotto.",

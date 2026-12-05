@@ -251,6 +251,8 @@
   "asset.remoteAccess": "Remote access",
   "asset.viewThrough": "{view}: choose the add-on",
   "asset.through": "Through {addon}",
+  "asset.offline": "Offline",
+  "asset.notAsked": "Its add-ons are not asked about it: the assets of an offboarded customer are not.",
   "asset.stateLabel": "Asset state:",
   "asset.noState": "No asset state",
   "asset.noStateRead": "Its add-ons give no state in their reads of all their assets; what each says of it now is below.",
