@@ -16,6 +16,8 @@ export type AssetKind = Schemas['AssetKind']
 export type AssetKindIcon = Schemas['AssetKindIcon']
 export type AssetLinkProposal = Schemas['AssetLinkProposal']
 export type AssetLiveDetails = Schemas['AssetLiveDetails']
+export type AssetState = Schemas['AssetState']
+export type AssetWithState = Schemas['AssetWithState']
 export type CustomerAccessView = Schemas['CustomerAccessView']
 export type CustomerAccessChange = Schemas['CustomerAccessChange']
 export type CustomerDetail = Schemas['CustomerDetail']
@@ -586,6 +588,14 @@ export async function updateAsset(id: string, fields: AssetFields): Promise<void
   await call('PUT', assetPath(id), fields)
 }
 
+/**
+ * One asset, retired or not, with its asset state and what each of its add-ons says of it in their
+ * bulk reads; one of a customer outside the agent's customer access is not found, as an unknown one.
+ */
+export function getAsset(id: string, ownRefresh: OwnRefresh = false): Promise<AssetWithState> {
+  return json('GET', assetPath(id), undefined, { ownRefresh })
+}
+
 /** The asset stays on the tickets that refer to it but gets no new links. */
 export async function retireAsset(id: string): Promise<void> {
   await call('POST', `${assetPath(id)}/retire`)
@@ -596,8 +606,8 @@ export async function retireAsset(id: string): Promise<void> {
  * add-ons linked to it: the
  * core waits up to 2 seconds for them, so they may come after the assets themselves.
  */
-export function listCustomerAssetLiveDetails(customerId: string): Promise<AssetLiveDetails[]> {
-  return json('GET', `${customerPath(customerId)}/assets/live-details`)
+export function listCustomerAssetLiveDetails(customerId: string, ownRefresh: OwnRefresh = false): Promise<AssetLiveDetails[]> {
+  return json('GET', `${customerPath(customerId)}/assets/live-details`, undefined, { ownRefresh })
 }
 
 /** The live details of the ticket's active assets, asked as a customer's are. */

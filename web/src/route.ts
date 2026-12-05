@@ -29,6 +29,7 @@ export type Route =
   | { view: 'import' }
   | { view: 'customer'; id: string }
   | { view: 'requester'; id: string }
+  | { view: 'asset'; id: string }
   | { view: 'services' }
   | { view: 'service'; id: string }
   /** `tab` null: the first tab the agent may see. */
@@ -44,6 +45,7 @@ export const customersHref = '#/customers'
 export const importHref = '#/customers/import'
 export const customerHref = (id: string) => `#/customers/${encodeURIComponent(id)}`
 export const requesterHref = (id: string) => `#/requesters/${encodeURIComponent(id)}`
+export const assetHref = (id: string) => `#/assets/${encodeURIComponent(id)}`
 export const servicesHref = '#/services'
 export const serviceHref = (id: string) => `#/services/${encodeURIComponent(id)}`
 export const adminHref = (tab?: AdminTab) => (tab ? `#/admin/${tab}` : '#/admin')
@@ -110,6 +112,8 @@ export function parseRoute(hash: string): Route {
   if (customer) return { view: 'customer', id: decodeURIComponent(customer[1]) }
   const requester = /^#\/requesters\/([^/?#]+)$/.exec(hash)
   if (requester) return { view: 'requester', id: decodeURIComponent(requester[1]) }
+  const asset = /^#\/assets\/([^/?#]+)$/.exec(hash)
+  if (asset) return { view: 'asset', id: decodeURIComponent(asset[1]) }
   const service = /^#\/services\/([^/?#]+)$/.exec(hash)
   if (service) return { view: 'service', id: decodeURIComponent(service[1]) }
   const tickets = /^#\/tickets\?(.*)$/.exec(hash)

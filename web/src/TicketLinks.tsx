@@ -22,7 +22,7 @@ import { useI18n } from './i18n/context'
 import { liveDetailsByAsset } from './addon'
 import { LiveDetails } from './LiveDetails'
 import { Problem } from './Problem'
-import { ticketHref } from './route'
+import { assetHref, ticketHref } from './route'
 import { canInstallationWide, useSession } from './session'
 import { useAction, useLoad } from './useAction'
 
@@ -81,7 +81,7 @@ export function TicketAssets({ ticket, onChanged, onSignedOut }: Props) {
         <ul className="items">
           {ticket.assets.map((a) => (
             <li key={a.id}>
-              {a.name} <span className="muted">{a.kind}</span>
+              <a href={assetHref(a.id)}>{a.name}</a> <span className="muted">{a.kind}</span>
               {!locked && (
                 <button type="button" className="link danger" disabled={action.busy}
                   aria-label={t('links.unlinkNamed', { name: a.name })} onClick={() => unlink(a.id)}>
