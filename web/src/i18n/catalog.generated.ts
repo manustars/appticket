@@ -270,9 +270,11 @@ export interface Messages {
   "assetList.customerAndSite": { plural: false; placeholders: never; tags: never }
   "assetList.noAddons": { plural: false; placeholders: never; tags: never }
   "assetList.retiredNotAsked": { plural: false; placeholders: never; tags: never }
+  "assetList.offboardedNotAsked": { plural: false; placeholders: never; tags: never }
   "assetList.addonNoState": { plural: false; placeholders: never; tags: never }
   "assetList.addonNoAnswer": { plural: false; placeholders: never; tags: never }
   "assetList.openView": { plural: false; placeholders: "addon" | "name" | "view"; tags: never }
+  "assetList.viewOffline": { plural: false; placeholders: "addon" | "name" | "view"; tags: never }
   "assetList.showMore": { plural: false; placeholders: "count"; tags: never }
   "assetList.notShown": { plural: true; placeholders: "count"; tags: never }
   "assetList.filters": { plural: false; placeholders: never; tags: never }

@@ -311,9 +311,11 @@
   "assetList.customerAndSite": "Cliente e sede",
   "assetList.noAddons": "Nessun add-on",
   "assetList.retiredNotAsked": "Ai suoi add-on non si chiede nulla: è dismesso.",
+  "assetList.offboardedNotAsked": "Ai suoi add-on non si chiede nulla: il suo cliente è dismesso.",
   "assetList.addonNoState": "non dà uno stato",
   "assetList.addonNoAnswer": "non ha risposto in tempo",
   "assetList.openView": "{view} di {name}, tramite {addon}",
+  "assetList.viewOffline": "{view} di {name}, tramite {addon}: non in linea",
   "assetList.showMore": "Mostra altri {count}",
   "assetList.notShown": {
     "one": "{count} non mostrato",

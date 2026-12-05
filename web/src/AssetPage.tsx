@@ -20,6 +20,7 @@ import { RemoteAccess, RemoteAccessProblem } from './LiveDetails'
 import { PageHead } from './PageHead'
 import { requesterLabel } from './people'
 import { Problem } from './Problem'
+import { addonsOf, offersByView, type Offer, type ViewOffers } from './remoteViews'
 import { assetsHref, customerHref, requesterHref } from './route'
 import { useSession } from './session'
 import { useLoad } from './useAction'
@@ -31,9 +32,6 @@ import { useRemoteAccess, type RemoteAccessOpener } from './useRemoteAccess'
  * its add-ons for their live details again, so not more often.
  */
 const refreshMs = 60_000
-
-/** The views in the product's order, which the head's buttons keep. */
-const views: readonly RemoteAccessView[] = ['desktop', 'terminal', 'files']
 
 /**
  * An unknown asset and one of a customer outside the agent's customer access read the same; so
@@ -108,7 +106,7 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
   }
 
   // Its source first, then the add-ons linked to it, which come by name.
-  const addons = [...(a.source_addon ? [a.source_addon] : []), ...a.linked_addons.map((l) => l.addon)]
+  const addons = addonsOf(a)
   // What each add-on says now: undefined while it is asked, null when it did not say. The core
   // answers nothing at all when it asks none of them, as for an offboarded customer's assets.
   const notAsked = asks && live.data?.length === 0
@@ -116,7 +114,9 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
     if (!live.data) return live.error ? null : undefined
     return live.data.find((d) => d.addon === addon)?.details ?? null
   }
-  const offers = active && can('assets.remote_control') ? offersByView(addons, detailsOf) : []
+  const offers = active && can('assets.remote_control')
+    ? offersByView(addons, (addon) => detailsOf(addon)?.remote_access)
+    : []
   // Left out for screen readers: the kind is in words beside the name.
   const kindIcon = <span aria-hidden="true"><KindIcon icon={a.kind_icon} name={a.kind} /></span>
 
@@ -150,35 +150,6 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
       </div>
     </>
   )
-}
-
-/** An add-on that offers a view, and whether the asset can be reached through it now. */
-interface Offer {
-  addon: string
-  online: boolean
-}
-
-/** A view of remote access and the add-ons that offer it. */
-interface ViewOffers {
-  view: RemoteAccessView
-  offers: Offer[]
-}
-
-/**
- * The views offered on the asset, each with the add-ons that offer it, as their live details say:
- * the core reads them again when a view is opened, so only what they offer now is shown.
- */
-function offersByView(
-  addons: string[],
-  detailsOf: (addon: string) => AssetLiveDetails['details'] | undefined,
-): ViewOffers[] {
-  return views.map((view) => ({
-    view,
-    offers: addons.flatMap((addon) => {
-      const offered = detailsOf(addon)?.remote_access
-      return offered?.views.includes(view) ? [{ addon, online: offered.online }] : []
-    }),
-  })).filter((v) => v.offers.length > 0)
 }
 
 /**
