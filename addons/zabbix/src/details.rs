@@ -1075,6 +1075,26 @@ mod tests {
                 (entry.reference.as_str(), &entry.remote_access),
                 ("7@x", &None)
             );
+            // As the live details of the same host say: its state, how many problems and the
+            // highest severity.
+            let live = describe("https://zabbix.example.com", &answering, &polled, &open);
+            assert_eq!(entry.state, live.state, "{severities:?}");
+            let value = |label: &str| {
+                fields(&live)
+                    .into_iter()
+                    .find(|(en, _, _)| en == label)
+                    .map(|(_, _, value)| value)
+            };
+            let open_problems = value("Open problems").unwrap();
+            match value("Highest severity") {
+                Some(highest) => assert!(
+                    en.starts_with(&format!("{open_problems} problem"))
+                        && en.ends_with(&format!(", severity {highest}")),
+                    "{en:?}"
+                ),
+                None if open.is_empty() => assert_eq!(open_problems, "0"),
+                None => assert_eq!(en.split(' ').next(), Some(open_problems.as_str()), "{en:?}"),
+            }
         }
     }
 
@@ -1143,11 +1163,14 @@ mod tests {
                 (state, en.to_owned(), it.to_owned()),
                 "{what}"
             );
-            assert_eq!(
-                entry.state,
-                describe("https://zabbix.example.com", &host, &polled, &problems).state,
-                "{what}"
-            );
+            // As the live details of the same host say: its state, and the availability the
+            // summary names.
+            let live = describe("https://zabbix.example.com", &host, &polled, &problems);
+            assert_eq!(entry.state, live.state, "{what}");
+            let availability = live.fields[0].value.to_lowercase();
+            if problems.is_empty() || availability == "not available" {
+                assert!(en.contains(&availability), "{what}: {en:?}");
+            }
         }
         // Partly available: one of two polled interfaces does not answer.
         let host = host(
