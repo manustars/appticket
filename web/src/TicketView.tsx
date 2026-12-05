@@ -214,142 +214,149 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
         title={<><span className="number">#{ticket.number}</span> {ticket.title}</>} />
       {loadError !== null && <p className="error" role="alert">{errorText(loadError)}</p>}
 
-      <dl className="facts">
-        <div>
-          <dt>{t('ticket.customer')}</dt>
-          <dd>
-            {ticket.customer.name}{' '}
-            {/* Offered only when there is another customer to move it to: an agent whose customer
-                access holds this customer alone has none. */}
-            {!closed && !moving && can('tickets.move') && customers?.some((c) => c.id !== ticket.customer.id) && (
-              <button type="button" className="link" disabled={busy} onClick={() => setMoving(true)}>
-                {t('ticket.changeCustomer')}
-              </button>
-            )}
-          </dd>
-        </div>
-        <div>
-          <dt>{t('ticket.requester')}</dt>
-          <dd>
-            {requester
-              ? (
-                <>
-                  <a href={requesterHref(requester.id)}>
-                    {requester.name && requester.email
-                      ? <>{requester.name} <span className="muted">&lt;{requester.email}&gt;</span></>
-                      : requesterLabel(t, requester.name, requester.email)}
-                  </a>
-                  {requester.departed && <DepartedMarker />}
-                </>
-              )
-              : <span className="muted">{t('ticket.noRequester')}</span>}
-          </dd>
-        </div>
-        <div>
-          <dt><label htmlFor="ticket-state">{t('ticket.state')}</label></dt>
-          <dd>
-            <select id="ticket-state" className={`state ${ticket.state}`} value={ticket.state}
-              disabled={closed || busy || !canWork} onChange={(e) => changeState(e.target.value as TicketState)}>
-              {states.map((s) => <option key={s} value={s}>{t(`state.${s}`)}</option>)}
-            </select>
-          </dd>
-        </div>
-        <div>
-          <dt><label htmlFor="ticket-priority">{t('ticket.priority')}</label></dt>
-          <dd>
-            <select id="ticket-priority" className={`priority ${ticket.priority}`} value={ticket.priority}
-              disabled={closed || busy || !canWork}
-              onChange={(e) => void change(() => setPriority(number, e.target.value as Priority))}>
-              {priorities.map((p) => <option key={p} value={p}>{t(`priority.${p}`)}</option>)}
-            </select>
-          </dd>
-        </div>
-        <div>
-          <dt><label htmlFor="ticket-assignee">{t('ticket.assignee')}</label></dt>
-          <dd>
-            <select id="ticket-assignee" value={assigneeId ?? ''} disabled={closed || busy || !canChangeAssignee}
-              onChange={(e) => void change(() => setAssignee(number, e.target.value || null))}>
-              {(assigneeId === null || mayAssign(null)) && <option value="">{t('ticket.unassigned')}</option>}
-              {/* The current assignee stays visible even before the agents list arrives. */}
-              {ticket.assignee && !agents.some((a) => a.id === assigneeId) && (
-                <option value={ticket.assignee.id}>{ticket.assignee.name}</option>
-              )}
-              {assignable.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-            </select>
-          </dd>
-        </div>
-        <div>
-          <dt>{t('ticket.opened')}</dt>
-          <dd className="when">
-            {formatTime(ticket.created_at)}
-            {ticket.opened_by_addon && <> {t('ticket.openedByAddon', { addon: addonName(ticket.opened_by_addon) })}</>}
-          </dd>
-        </div>
-      </dl>
-      {moving && (
-        <MoveCustomer ticket={ticket} customers={customers} busy={busy} onCancel={() => setMoving(false)}
-          onSignedOut={onSignedOut}
-          onMove={async (customerId, requesterMove) => {
-            let result: Moved | null = null
-            const ok = await change(async () => {
-              result = await moveTicket(number, customerId, requesterMove)
-            })
-            if (ok) {
-              setMoving(false)
-              setMoved(result)
-            }
-          }} />
-      )}
-      {moved !== null && (
-        <p className="done" role="status">
-          {moved.moved > 1 ? t('ticket.movedWithRequester', { count: moved.moved }) : t('ticket.moved')}
-          {moved.unlinked > 0 && <> {t('ticket.unlinked', { count: moved.unlinked })}</>}
-        </p>
-      )}
-      {actionError !== null && <p className="error" role="alert">{errorText(actionError)}</p>}
+      <div className="conversation">
+        <ol className="timeline">
+          {ticket.timeline.map((entry) => <Entry key={`${entry.kind}-${entry.id}`} entry={entry} />)}
+          {ticket.timeline.length === 0 && <li className="empty">{t('ticket.emptyTimeline')}</li>}
+        </ol>
 
-      <TicketProposals ticket={ticket} draftInUse={draft.trim() !== ''} onReplyDraft={takeDraft}
-        onChanged={changed} onSignedOut={onSignedOut} />
+        {closed && (
+          <p className="closed-notice">{t('ticket.closedNotice')}</p>
+        )}
+        {!writable && <p className="notice">{t(canWork && notesClosed ? 'composer.parentNotesNeedAllCustomers' : 'composer.notAllowed')}</p>}
+        {writable && (
+          <Composer ticket={ticket} allowed={allowed} body={draft} chosen={chosen} draftFrom={draftFrom}
+            caretAsked={caretAsked} saveState={keeper.saveState}
+            onBody={(body) => {
+              touched.current = true
+              setDraft(body)
+              if (!body.trim()) setDraftFrom(null)
+              keeper.changed({ mode: composerMode(ticket, chosen, allowed), body })
+            }}
+            onChoose={(mode) => {
+              touched.current = true
+              setChosen(mode)
+              keeper.changed({ mode: composerMode(ticket, mode, allowed), body: draft })
+            }}
+            onLeave={keeper.flush}
+            onDone={(mode) => {
+              // Sending cleared the draft on the core.
+              known({ mode, body: '' })
+              setDraftFrom(null)
+              void load()
+              onChanged()
+            }}
+            onSignedOut={onSignedOut} />
+        )}
+      </div>
 
-      <div className="ticket-links">
+      <div className="ticket-side">
+        <TicketProposals ticket={ticket} draftInUse={draft.trim() !== ''} onReplyDraft={takeDraft}
+          onChanged={changed} onSignedOut={onSignedOut} />
+
+        <section className="panel" aria-labelledby="ticket-details">
+          <h2 id="ticket-details">{t('ticket.details')}</h2>
+          <dl className="ticket-facts">
+            <div>
+              <dt>{t('ticket.customer')}</dt>
+              <dd>
+                {ticket.customer.name}{' '}
+                {/* Offered only when there is another customer to move it to: an agent whose customer
+                    access holds this customer alone has none. */}
+                {!closed && !moving && can('tickets.move') && customers?.some((c) => c.id !== ticket.customer.id) && (
+                  <button type="button" className="link" disabled={busy} onClick={() => setMoving(true)}>
+                    {t('ticket.changeCustomer')}
+                  </button>
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt>{t('ticket.requester')}</dt>
+              <dd>
+                {requester
+                  ? (
+                    <>
+                      <a href={requesterHref(requester.id)}>
+                        {requester.name && requester.email
+                          ? <>{requester.name} <span className="muted">&lt;{requester.email}&gt;</span></>
+                          : requesterLabel(t, requester.name, requester.email)}
+                      </a>
+                      {requester.departed && <DepartedMarker />}
+                    </>
+                  )
+                  : <span className="muted">{t('ticket.noRequester')}</span>}
+              </dd>
+            </div>
+            <div>
+              <dt><label htmlFor="ticket-state">{t('ticket.state')}</label></dt>
+              {/* The state's shape beside the field that holds its word, as in the ticket list. */}
+              <dd className="field-with-state">
+                <span className={`state ${ticket.state}`} aria-hidden="true" />
+                <select id="ticket-state" value={ticket.state}
+                  disabled={closed || busy || !canWork} onChange={(e) => changeState(e.target.value as TicketState)}>
+                  {states.map((s) => <option key={s} value={s}>{t(`state.${s}`)}</option>)}
+                </select>
+              </dd>
+            </div>
+            <div>
+              <dt><label htmlFor="ticket-priority">{t('ticket.priority')}</label></dt>
+              <dd>
+                <select id="ticket-priority" className={`priority ${ticket.priority}`} value={ticket.priority}
+                  disabled={closed || busy || !canWork}
+                  onChange={(e) => void change(() => setPriority(number, e.target.value as Priority))}>
+                  {priorities.map((p) => <option key={p} value={p}>{t(`priority.${p}`)}</option>)}
+                </select>
+              </dd>
+            </div>
+            <div>
+              <dt><label htmlFor="ticket-assignee">{t('ticket.assignee')}</label></dt>
+              <dd>
+                <select id="ticket-assignee" value={assigneeId ?? ''} disabled={closed || busy || !canChangeAssignee}
+                  onChange={(e) => void change(() => setAssignee(number, e.target.value || null))}>
+                  {(assigneeId === null || mayAssign(null)) && <option value="">{t('ticket.unassigned')}</option>}
+                  {/* The current assignee stays visible even before the agents list arrives. */}
+                  {ticket.assignee && !agents.some((a) => a.id === assigneeId) && (
+                    <option value={ticket.assignee.id}>{ticket.assignee.name}</option>
+                  )}
+                  {assignable.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                </select>
+              </dd>
+            </div>
+            <div>
+              <dt>{t('ticket.opened')}</dt>
+              <dd className="when">
+                {formatTime(ticket.created_at)}
+                {ticket.opened_by_addon && <> {t('ticket.openedByAddon', { addon: addonName(ticket.opened_by_addon) })}</>}
+              </dd>
+            </div>
+          </dl>
+          {moving && (
+            <MoveCustomer ticket={ticket} customers={customers} busy={busy} onCancel={() => setMoving(false)}
+              onSignedOut={onSignedOut}
+              onMove={async (customerId, requesterMove) => {
+                let result: Moved | null = null
+                const ok = await change(async () => {
+                  result = await moveTicket(number, customerId, requesterMove)
+                })
+                if (ok) {
+                  setMoving(false)
+                  setMoved(result)
+                }
+              }} />
+          )}
+          {moved !== null && (
+            <p className="done" role="status">
+              {moved.moved > 1 ? t('ticket.movedWithRequester', { count: moved.moved }) : t('ticket.moved')}
+              {moved.unlinked > 0 && <> {t('ticket.unlinked', { count: moved.unlinked })}</>}
+            </p>
+          )}
+          {actionError !== null && <p className="error" role="alert">{errorText(actionError)}</p>}
+        </section>
+
         <TicketAssets ticket={ticket} onChanged={changed} onSignedOut={onSignedOut} />
         <TicketServices ticket={ticket} onChanged={changed} onSignedOut={onSignedOut} />
         <TicketFamily ticket={ticket} onChanged={changed} onSignedOut={onSignedOut} />
       </div>
-
-      <ol className="timeline">
-        {ticket.timeline.map((entry) => <Entry key={`${entry.kind}-${entry.id}`} entry={entry} />)}
-        {ticket.timeline.length === 0 && <li className="empty">{t('ticket.emptyTimeline')}</li>}
-      </ol>
-
-      {closed && (
-        <p className="closed-notice">{t('ticket.closedNotice')}</p>
-      )}
-      {!writable && <p className="notice">{t(canWork && notesClosed ? 'composer.parentNotesNeedAllCustomers' : 'composer.notAllowed')}</p>}
-      {writable && (
-        <Composer ticket={ticket} allowed={allowed} body={draft} chosen={chosen} draftFrom={draftFrom}
-          caretAsked={caretAsked} saveState={keeper.saveState}
-          onBody={(body) => {
-            touched.current = true
-            setDraft(body)
-            if (!body.trim()) setDraftFrom(null)
-            keeper.changed({ mode: composerMode(ticket, chosen, allowed), body })
-          }}
-          onChoose={(mode) => {
-            touched.current = true
-            setChosen(mode)
-            keeper.changed({ mode: composerMode(ticket, mode, allowed), body: draft })
-          }}
-          onLeave={keeper.flush}
-          onDone={(mode) => {
-            // Sending cleared the draft on the core.
-            known({ mode, body: '' })
-            setDraftFrom(null)
-            void load()
-            onChanged()
-          }}
-          onSignedOut={onSignedOut} />
-      )}
     </div>
   )
 }

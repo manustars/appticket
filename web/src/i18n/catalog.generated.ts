@@ -133,6 +133,7 @@ export interface Messages {
   "filters.searchPlaceholder": { plural: false; placeholders: never; tags: never }
   "filters.reset": { plural: false; placeholders: never; tags: never }
   "ticket.back": { plural: false; placeholders: never; tags: never }
+  "ticket.details": { plural: false; placeholders: never; tags: never }
   "ticket.customer": { plural: false; placeholders: never; tags: never }
   "ticket.changeCustomer": { plural: false; placeholders: never; tags: never }
   "ticket.requester": { plural: false; placeholders: never; tags: never }
