@@ -12,8 +12,8 @@ export function ThemeSwitcher() {
         chooseTheme(chosen)
         setTheme(chosen)
       }}>
-      {themes.map((th) => (
-        <option key={th} value={th}>{t(`theme.${th}`)}</option>
+      {themes.map((choice) => (
+        <option key={choice} value={choice}>{t(`theme.${choice}`)}</option>
       ))}
     </select>
   )
