@@ -22,7 +22,8 @@ const GRAPHIC = 3
 // [foreground, backgrounds, minimum]: the foreground on each of the backgrounds.
 const pairs = [
   // Text and secondary text on every surface and tint they are written on; on the page, also at the
-  // brightest point of the dark theme's glow (--glow).
+  // brightest point of the dark theme's glow (--glow). Muted text is also the ticket list's dimmed
+  // resolved and closed rows, on the surface and on a hovered row (--bg).
   ['text', ['bg', 'glow', 'surface', 'raised', 'line', 'note-bg', 'reply-bg', 'suggest-bg', 'danger-bg', 'warn-bg'], TEXT],
   ['muted', ['bg', 'glow', 'surface', 'raised', 'note-bg', 'reply-bg', 'suggest-bg', 'danger-bg', 'warn-bg', 'prio-bg'], TEXT],
   // Links, the current choice and the reply mode's hint, also inside notes and suggestions; buttons
@@ -33,7 +34,7 @@ const pairs = [
   ['danger', ['bg', 'glow', 'surface', 'raised', 'danger-bg', 'note-bg', 'reply-bg', 'suggest-bg'], TEXT],
   ['on-danger', ['danger'], TEXT],
   ['warn', ['bg', 'glow', 'surface', 'raised', 'warn-bg'], TEXT],
-  // Notes, add-ons' suggestions and the priority badge.
+  // Notes, add-ons' suggestions and the priority badge (also urgent's outline, a graphic).
   ['note-ink', ['note-bg', 'surface'], TEXT],
   ['note-button-text', ['note-button'], TEXT],
   ['suggest', ['suggest-bg', 'surface'], TEXT],
@@ -41,8 +42,10 @@ const pairs = [
   // The sidebar.
   ['shell-text', ['shell-bg', 'shell-active-bg'], TEXT],
   ['shell-muted', ['shell-bg', 'shell-active-bg'], TEXT],
-  // Graphics: field borders and the sidebar's mark and focus ring where they sit, the focus ring on
-  // the tints the accent is not written on (elsewhere the text pairs above cover it).
+  // Graphics: field borders (and the filter pills' outline) and the sidebar's mark and focus ring
+  // where they sit, the focus ring on the tints the accent is not written on (elsewhere the text
+  // pairs above cover it, as they cover the ticket states' shapes: accent and muted on the surface
+  // and on --bg). A pressed filter pill is on-accent on the accent.
   ['field-line', ['bg', 'glow', 'surface', 'raised', 'note-bg', 'reply-bg', 'suggest-bg', 'shell-bg'], GRAPHIC],
   ['accent', ['danger-bg', 'warn-bg'], GRAPHIC],
   // The add-on switch's knob on its track: off, and on.

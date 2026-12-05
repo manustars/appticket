@@ -100,6 +100,15 @@
   "tickets.state": "State",
   "tickets.priority": "Priority",
   "tickets.updated": "Updated",
+  "tickets.countLine": "{notClosed}, {unassigned}",
+  "tickets.notClosedCount": {
+    "one": "{count} not closed",
+    "other": "{count} not closed"
+  },
+  "tickets.unassignedCount": {
+    "one": "{count} unassigned",
+    "other": "{count} unassigned"
+  },
   "newTicket.customer": "Customer",
   "newTicket.title": "Title",
   "newTicket.requester": "Requester e-mail (optional)",
@@ -114,7 +123,7 @@
   "filters.allStates": "All",
   "filters.assignee": "Assignee",
   "filters.anyone": "Anyone",
-  "filters.me": "Me",
+  "filters.me": "Assigned to me",
   "filters.unassigned": "Unassigned",
   "filters.customer": "Customer",
   "filters.allCustomers": "All customers",
