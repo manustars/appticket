@@ -659,7 +659,8 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
 /* An asset's page. Before its name, where its kind's icon goes. */
 .page-head h1 .kind-mark { margin-right: 0.4rem; vertical-align: -0.15em; color: var(--muted); }
 /* Remote access at the top of the page; a view several add-ons offer opens a small menu naming them,
-   over the page below the head, so that no panel clips it. */
+   over the page below the head, so that no panel clips it: raised, with the fields' border and a
+   shadow, so that it stands off the page in both themes. */
 .head-remote-access { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
 .view-menu { position: relative; }
 .view-menu-list {
@@ -673,13 +674,15 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
   margin: 0;
   padding: 0.3rem;
   list-style: none;
-  background: var(--surface);
-  border: 1px solid var(--line);
+  background: var(--raised);
+  border: 1px solid var(--field-line);
   border-radius: 8px;
-  box-shadow: 0 6px 18px color-mix(in srgb, var(--text) 16%, transparent);
+  box-shadow: 0 8px 24px color-mix(in srgb, black 35%, transparent);
 }
-.view-menu-list button { width: 100%; border-color: transparent; text-align: left; white-space: nowrap; }
-.view-menu-list button:hover:not(:disabled) { background: var(--raised); }
+.view-menu-list button { width: 100%; border-color: transparent; background: transparent; text-align: left; white-space: nowrap; }
+.view-menu-list button:hover:not(:disabled) { background: var(--line); }
+/* Offline, beside the views it keeps from being opened: at the secondary size, not a tag's. */
+.head-remote-access .marker { font-size: 0.8667rem; }
 /* The asset state and why, across the top of the page, with a bar on its left: a problem and a
    warning in their colours, as warnings are (.warning); no answer and a retired asset with a dashed
    line, as what has ended or is missing; the word is always there beside its shape. */

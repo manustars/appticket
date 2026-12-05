@@ -16,7 +16,6 @@ export type AssetKind = Schemas['AssetKind']
 export type AssetKindIcon = Schemas['AssetKindIcon']
 export type AssetLinkProposal = Schemas['AssetLinkProposal']
 export type AssetLiveDetails = Schemas['AssetLiveDetails']
-export type AssetState = Schemas['AssetState']
 export type AssetWithState = Schemas['AssetWithState']
 export type CustomerAccessView = Schemas['CustomerAccessView']
 export type CustomerAccessChange = Schemas['CustomerAccessChange']
@@ -606,8 +605,17 @@ export async function retireAsset(id: string): Promise<void> {
  * add-ons linked to it: the
  * core waits up to 2 seconds for them, so they may come after the assets themselves.
  */
-export function listCustomerAssetLiveDetails(customerId: string, ownRefresh: OwnRefresh = false): Promise<AssetLiveDetails[]> {
-  return json('GET', `${customerPath(customerId)}/assets/live-details`, undefined, { ownRefresh })
+export function listCustomerAssetLiveDetails(customerId: string): Promise<AssetLiveDetails[]> {
+  return json('GET', `${customerPath(customerId)}/assets/live-details`)
+}
+
+/**
+ * The live details of one asset, asked now of its source and the add-ons linked to it, as a
+ * customer's are; none for a retired asset or one of an offboarded customer, whose add-ons are not
+ * asked. Not found outside the agent's customer access, as an unknown asset.
+ */
+export function getAssetLiveDetails(id: string, ownRefresh: OwnRefresh = false): Promise<AssetLiveDetails[]> {
+  return json('GET', `${assetPath(id)}/live-details`, undefined, { ownRefresh })
 }
 
 /** The live details of the ticket's active assets, asked as a customer's are. */

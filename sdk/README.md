@@ -139,9 +139,9 @@ announced by `ticket.opened` or `message.received`.
 
 ## Live details: core to add-on
 
-Whenever agents look at an asset, on a customer's assets or on a ticket, the core asks the add-on
-the asset comes from (its source) and each add-on linked to it for the asset's live details, each
-with its own reference for it:
+Whenever agents look at an asset, on its page, beside a customer's assets or on a ticket, the core
+asks the add-on the asset comes from (its source) and each add-on linked to it for the asset's live
+details, each with its own reference for it:
 
 ```
 GET <url>/assets/{reference}
@@ -268,8 +268,8 @@ and whether the device can be reached now:
 | `views` | The views it opens on that asset. A view the core does not know is left out, and an empty list, like no `remote_access` at all, offers none. |
 | `online` | Whether the device can be reached now: agents see the views of a device that is offline, but cannot open them. |
 
-Agents whose role allows it see Desktop, Terminal and Files beside the asset, on a customer's
-assets and on a ticket, for the views offered.
+Agents whose role allows it see Desktop, Terminal and Files on the asset's page, and beside it
+on a customer's assets and on a ticket, for the views offered.
 
 ### The link
 

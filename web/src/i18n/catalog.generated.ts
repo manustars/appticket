@@ -228,7 +228,6 @@ export interface Messages {
   "asset.remoteAccess": { plural: false; placeholders: never; tags: never }
   "asset.viewThrough": { plural: false; placeholders: "view"; tags: never }
   "asset.through": { plural: false; placeholders: "addon"; tags: never }
-  "asset.offline": { plural: false; placeholders: never; tags: never }
   "asset.notAsked": { plural: false; placeholders: never; tags: never }
   "asset.stateLabel": { plural: false; placeholders: never; tags: never }
   "asset.noState": { plural: false; placeholders: never; tags: never }

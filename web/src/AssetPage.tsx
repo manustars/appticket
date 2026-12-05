@@ -2,10 +2,10 @@
 // where it comes from, and remote access for the agents whose role allows it. It only reads:
 // assets are still changed among their customer's. A retired asset keeps its page, read-only: its
 // add-ons are not asked about it and it offers no remote access.
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import {
   getAsset,
-  listCustomerAssetLiveDetails,
+  getAssetLiveDetails,
   Refused,
   type AssetLiveDetails,
   type AssetWithState,
@@ -25,7 +25,10 @@ import { useLoad } from './useAction'
 import { usePoll } from './usePoll'
 import { useRemoteAccess, type RemoteAccessOpener } from './useRemoteAccess'
 
-/** The page asks again every minute, as the asset list does. */
+/**
+ * The page asks again every minute: an asset's state changes over minutes, and each refresh asks
+ * its add-ons for their live details again, so not more often.
+ */
 const refreshMs = 60_000
 
 /** The views in the product's order, which the head's buttons keep. */
@@ -45,25 +48,36 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
   const load = useCallback((ownRefresh: OwnRefresh) => getAsset(id, ownRefresh), [id])
   const asset = useLoad(load, onSignedOut)
   const a = asset.data
-  const customerId = a?.customer_id
   const active = a !== null && !a.retired_at
-  // Asked apart, so that the asset shows at once and what its add-ons say when they have answered.
-  // The core reads live details for a customer's assets, so this asset's are picked from them.
-  const loadLive = useCallback(async (ownRefresh: OwnRefresh): Promise<AssetLiveDetails[]> => {
-    if (!customerId || !active) return []
-    const all = await listCustomerAssetLiveDetails(customerId, ownRefresh)
-    return all.filter((d) => d.asset_id === id)
-  }, [customerId, active, id])
+  // Its add-ons are asked about it while it is active and an add-on supplies it or is linked to it.
+  const asks = active && (Boolean(a.source_addon) || a.linked_addons.length > 0)
+  const asking = useRef(asks)
+  useLayoutEffect(() => {
+    asking.current = asks
+  })
+  // Asked apart, so that the asset shows at once and what its add-ons say when they have answered;
+  // null when they are not asked.
+  const loadLive = useCallback(
+    (ownRefresh: OwnRefresh) => (asking.current ? getAssetLiveDetails(id, ownRefresh) : Promise.resolve(null)),
+    [id])
   const live = useLoad(loadLive, onSignedOut)
   const opener = useRemoteAccess(onSignedOut)
   const [refreshing, setRefreshing] = useState(false)
 
   const { reload: reloadAsset } = asset
   const { reload: reloadLive } = live
-  const refresh = useCallback(
-    (ownRefresh: OwnRefresh) => Promise.all([reloadAsset(ownRefresh), reloadLive(ownRefresh)]),
-    [reloadAsset, reloadLive])
+  // Whether the latest refresh was the UI's own, on its timer: a read of the live details that the
+  // asset it brought sets off is the UI's own too, not the agent's activity (ADR 0013).
+  const ownLatest = useRef<OwnRefresh>(false)
+  const refresh = useCallback((ownRefresh: OwnRefresh) => {
+    ownLatest.current = ownRefresh
+    return Promise.all([reloadAsset(ownRefresh), reloadLive(ownRefresh)])
+  }, [reloadAsset, reloadLive])
   usePoll(refresh, refreshMs)
+  // Once the asset is there, and whenever it comes to be asked about.
+  useEffect(() => {
+    if (asks) void reloadLive(ownLatest.current)
+  }, [asks, reloadLive])
 
   async function refreshNow() {
     setRefreshing(true)
@@ -95,8 +109,8 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
   // Its source first, then the add-ons linked to it, which come by name.
   const addons = [...(a.source_addon ? [a.source_addon] : []), ...a.linked_addons.map((l) => l.addon)]
   // What each add-on says now: undefined while it is asked, null when it did not say. The core
-  // answers nothing at all for an asset it asks no add-on about: one of an offboarded customer.
-  const notAsked = live.data?.length === 0
+  // answers nothing at all when it asks none of them, as for an offboarded customer's assets.
+  const notAsked = asks && live.data?.length === 0
   const detailsOf = (addon: string): AssetLiveDetails['details'] | undefined => {
     if (!live.data) return live.error ? null : undefined
     return live.data.find((d) => d.addon === addon)?.details ?? null
@@ -117,10 +131,10 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
       <div className="asset-page">
         <RemoteAccessProblem opener={opener} />
         <Problem error={asset.error} />
+        <Problem error={live.error} />
         <StateBand asset={a} notAsked={notAsked} />
-        {active && addons.length > 0 && !notAsked && (
+        {asks && !notAsked && (
           <div className="asset-main">
-            <Problem error={live.error} />
             {addons.map((addon) => (
               <AddonPanel key={addon} asset={a} addon={addon} details={detailsOf(addon)} onSignedOut={onSignedOut} />
             ))}
@@ -148,10 +162,16 @@ function KindMark() {
   )
 }
 
-/** An add-on that offers a view, and whether the device can be reached through it now. */
+/** An add-on that offers a view, and whether the asset can be reached through it now. */
 interface Offer {
   addon: string
   online: boolean
+}
+
+/** A view of remote access and the add-ons that offer it. */
+interface ViewOffers {
+  view: RemoteAccessView
+  offers: Offer[]
 }
 
 /**
@@ -161,7 +181,7 @@ interface Offer {
 function offersByView(
   addons: string[],
   detailsOf: (addon: string) => AssetLiveDetails['details'] | undefined,
-): { view: RemoteAccessView; offers: Offer[] }[] {
+): ViewOffers[] {
   return views.map((view) => ({
     view,
     offers: addons.flatMap((addon) => {
@@ -178,7 +198,7 @@ function offersByView(
  */
 function HeadRemoteAccess({ assetId, offers, opener }: {
   assetId: string
-  offers: { view: RemoteAccessView; offers: Offer[] }[]
+  offers: ViewOffers[]
   opener: RemoteAccessOpener
 }) {
   const { t } = useI18n()
@@ -194,7 +214,7 @@ function HeadRemoteAccess({ assetId, offers, opener }: {
         <ViewMenu key={view} view={view} offers={through} busy={opener.busy}
           onChoose={(addon) => void opener.open(assetId, addon, view)} />
       ))}
-      {offline && <span className="marker unavailable">{t('asset.offline')}</span>}
+      {offline && <span className="marker unavailable">{t('remoteAccess.offline')}</span>}
     </div>
   )
 }
@@ -236,8 +256,13 @@ function ViewMenu({ view, offers, busy, onChoose }: {
 
   return (
     <div className="view-menu" ref={wrapper}
-      onBlur={(e) => { if (!wrapper.current?.contains(e.relatedTarget as Node | null)) setOpen(false) }}>
-      <button ref={button} type="button" aria-expanded={open} aria-controls={id}
+      onBlur={(e) => {
+        // A click on an item that cannot be chosen (through an add-on that cannot reach the asset)
+        // moves the focus nowhere, and the menu stays; a click elsewhere closes it above.
+        const next = e.relatedTarget
+        if (next && !wrapper.current?.contains(next)) setOpen(false)
+      }}>
+      <button ref={button} type="button" aria-expanded={open} aria-controls={open ? id : undefined}
         aria-label={t('asset.viewThrough', { view: t(`remoteAccess.${view}`) })}
         onClick={() => setOpen(!open)}>
         {t(`remoteAccess.${view}`)} <span aria-hidden="true">▾</span>
@@ -249,7 +274,7 @@ function ViewMenu({ view, offers, busy, onChoose }: {
               <button type="button" disabled={!o.online || busy}
                 onClick={() => { setOpen(false); button.current?.focus(); onChoose(o.addon) }}>
                 {t('asset.through', { addon: addonName(o.addon) })}
-                {!o.online && <span className="muted"> · {t('asset.offline')}</span>}
+                {!o.online && <span className="muted"> · {t('remoteAccess.offline')}</span>}
               </button>
             </li>
           ))}
