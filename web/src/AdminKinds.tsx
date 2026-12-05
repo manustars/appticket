@@ -15,13 +15,13 @@ const movesValue = (movesWithHolder: boolean) => (movesWithHolder ? 'holder' : '
 
 /**
  * The icons to choose from, in the order the select lists them, generic last as the one for any
- * other kind: an icon the core adds fails type-checking here until it is listed.
+ * other kind. Written as the set of every icon, so that one the core adds fails type-checking here
+ * until it is listed, and one listed twice or unknown does too.
  */
-const iconOrder = {
-  workstation: 0, laptop: 1, server: 2, firewall: 3, switch: 4, nas: 5, printer: 6, phone: 7,
-  application: 8, licence: 9, generic: 10,
-} satisfies Record<AssetKindIcon, number>
-const icons = Object.keys(iconOrder) as AssetKindIcon[]
+const icons = Object.keys({
+  workstation: true, laptop: true, server: true, firewall: true, switch: true, nas: true,
+  printer: true, phone: true, application: true, licence: true, generic: true,
+} satisfies Record<AssetKindIcon, true>) as AssetKindIcon[]
 
 /** What is typed and picked for a kind, new or being edited. */
 interface Draft {

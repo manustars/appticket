@@ -408,7 +408,8 @@ export function CustomerAssets({ customer: c, readOnly, onSignedOut }: Props) {
               <tr key={a.id} className={a.retired_at ? 'retired' : ''}>
                 <td>{a.kind}</td>
                 <td>
-                  <KindIcon icon={a.kind_icon} name={a.kind} />
+                  {/* Left out for screen readers: the Kind column beside it says the kind. */}
+                  <span aria-hidden="true"><KindIcon icon={a.kind_icon} name={a.kind} /></span>
                   {a.name}
                   <AssetSource asset={a} />
                   {a.retired_at && (

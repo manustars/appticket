@@ -208,7 +208,7 @@ async fn an_unknown_icon_is_refused(db: PgPool) {
         )
     };
 
-    for icon in ["rocket", "Server", "", "license"] {
+    for icon in ["rocket", "Server", " server ", "", "license"] {
         let body = json!({"name": "Printer", "moves_with_holder": true, "icon": icon});
         let path = format!("/api/asset-kinds/{printer}");
         let (status, json) = api.call("PUT", &path, Some(body)).await;
