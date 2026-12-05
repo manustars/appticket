@@ -334,7 +334,7 @@ pub struct ToAsk {
 /// signed as event deliveries are, with the add-on's event secret, over what is sent in place of
 /// the body alone: the method, a space, the path from `/assets/` with the reference as it is, not
 /// percent-encoded, and with a body a line feed and the body, such as `GET /assets/<reference>`
-/// for live details. The answer's body is still to be read.
+/// for live details ([`send_signed`]). The answer's body is still to be read.
 pub(crate) async fn send(
     client: &reqwest::Client,
     one: &ToAsk,
@@ -342,21 +342,31 @@ pub(crate) async fn send(
     path_after_asset: Option<&'static str>,
     body: Option<Vec<u8>>,
 ) -> anyhow::Result<reqwest::Response> {
+    let mut path = vec!["assets", one.reference.as_str()];
+    path.extend(path_after_asset);
+    send_signed(client, &one.url, &one.event_secret, method, &path, body).await
+}
+
+/// Sends an add-on at `addon_url` `method` to the path of `segments` under that URL, each
+/// percent-encoded as one segment, with `body` as JSON if any, signed with its `event_secret` over
+/// the method, a space and the path with the segments as they are, not percent-encoded, then with
+/// a body a line feed and the body: `GET /assets` for the bulk read of asset states. The answer's
+/// body is still to be read.
+pub(crate) async fn send_signed(
+    client: &reqwest::Client,
+    addon_url: &str,
+    event_secret: &str,
+    method: reqwest::Method,
+    segments: &[&str],
+    body: Option<Vec<u8>>,
+) -> anyhow::Result<reqwest::Response> {
     use anyhow::Context;
-    let mut url = url::Url::parse(&one.url).context("the add-on's URL")?;
-    let mut signed = format!("{method} /assets/{}", one.reference);
-    {
-        let mut path = url
-            .path_segments_mut()
-            .map_err(|()| anyhow::anyhow!("the add-on's URL cannot have a path"))?;
-        path.pop_if_empty().push("assets").push(&one.reference);
-        if let Some(after) = path_after_asset {
-            path.push(after);
-            signed.push('/');
-            signed.push_str(after);
-        }
-    }
-    let mut signed = signed.into_bytes();
+    let mut url = url::Url::parse(addon_url).context("the add-on's URL")?;
+    url.path_segments_mut()
+        .map_err(|()| anyhow::anyhow!("the add-on's URL cannot have a path"))?
+        .pop_if_empty()
+        .extend(segments);
+    let mut signed = format!("{method} /{}", segments.join("/")).into_bytes();
     if let Some(body) = &body {
         signed.push(b'\n');
         signed.extend_from_slice(body);
@@ -368,7 +378,7 @@ pub(crate) async fn send(
         .header(HEADER_TIMESTAMP, timestamp.to_string())
         .header(
             HEADER_SIGNATURE,
-            signature(&one.event_secret, timestamp, &signed),
+            signature(event_secret, timestamp, &signed),
         );
     if let Some(body) = body {
         request = request

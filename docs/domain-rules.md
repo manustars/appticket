@@ -353,8 +353,9 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
   languages; the core waits for it at most 5 seconds and keeps it in memory for 30 seconds, never
   in the database
   ([ADR 0015](adr/0015-the-asset-list-reads-every-add-on-s-states-at-once-and-keeps-them-only-in-memory.md)).
-  The assets of an add-on that does not offer it, or does not answer in time, have no state from
-  it in the list; the list does not ask them one at a time.
+  The assets of an add-on that does not offer it, or is switched off, have no state from it in the
+  list, and those of one that does not answer in time have no answer from it; the list does not
+  ask them one at a time.
 - An add-on that offers remote access opens one view of an asset, such as its desktop, terminal or
   files, through a link that ends after a while (60 minutes unless the add-on is set otherwise),
   made at each opening and never shown nor kept by the help desk

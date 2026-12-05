@@ -187,6 +187,59 @@ Retired assets and the assets of offboarded customers are not asked about. Being
 scope. A linked add-on is asked with the reference it was linked by, the one its link proposal
 carried.
 
+## Asset states: core to add-on
+
+Agents see the assets of all their customers in one list, grouped by their asset state, and the
+number of assets with a problem beside it
+([ADR 0015](../docs/adr/0015-the-asset-list-reads-every-add-on-s-states-at-once-and-keeps-them-only-in-memory.md)).
+Asking for the live details of hundreds of assets one at a time would be too slow, so an add-on
+may also answer, in one read, the state of every asset it supplies or is linked to:
+
+```
+GET <url>/assets
+```
+
+The read is optional: an add-on that does not offer it answers 404 and keeps working as before,
+its assets having no state from it in the list. The request carries `hd-timestamp` and
+`hd-signature`, made as for events but over `GET /assets` in place of a body: check them before
+answering. The add-on answers 200 with:
+
+```json
+{ "assets": [
+    { "reference": "host-1042", "state": "problem",
+      "summary": { "en": "2 problems, severity High", "it": "2 problemi, gravità Alta" },
+      "remote_access": { "views": ["desktop", "terminal"], "online": true } },
+    { "reference": "host-1043", "state": "ok", "summary": "online for 3 days" } ] }
+```
+
+| Field | Meaning |
+|---|---|
+| `reference` | The add-on's reference for the asset: the one it supplied the asset with, or was linked by. Each asset once. |
+| `state` | `ok`, `warning` or `problem`, as in the asset's live details. |
+| `summary` | Why, in a line, written as a label is in live details, at most 200 characters in each language; agents read it as the add-on wrote it. Optional. |
+| `remote_access` | The views of remote access the add-on offers on the asset, as in its [live details](#offering-it). Optional. |
+
+The answer lists at most 10,000 assets and weighs at most 4 MiB. The core asks each switched-on
+add-on that is the source of, or is linked to, an asset an agent's list or count is about to
+show, waits for it at most 5 seconds and keeps what it answered, or that it did not, 30 seconds
+in its memory, shared by every agent; it never stores it. Meanwhile it asks the add-on no more,
+and agents asking while a read is under way wait for that one. Each replica of the core keeps
+its own.
+
+What agents see of each of the add-on's assets in the list:
+
+- the state and summary it gave;
+- no answer, when it did not answer within 5 seconds or could not be reached, or left the asset
+  out of its answer;
+- nothing from it, when it answered any other status (404 included) or anything that does not
+  keep to the above as a whole (an unknown state, an asset given twice, a summary too long, more
+  than 10,000 assets or 4 MiB); the core's log says why.
+
+The asset's state is the worst its add-ons give: problem, then warning, then no answer, then ok.
+The list never falls back to asking for live details one asset at a time; beside a customer's
+assets and on a ticket, live details are asked as before. Answer from what the add-on already knows, as for
+live details, rather than asking its own system on every read. Being asked needs no scope.
+
 ## Remote access: core to add-on
 
 An add-on can offer agents remote access to the assets it supplies or is linked to: one view of

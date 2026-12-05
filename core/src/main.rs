@@ -13,6 +13,7 @@ mod agents;
 mod announcements;
 mod asset_kinds;
 mod asset_link_proposals;
+mod asset_states;
 mod auth;
 mod catalog;
 mod cli;
@@ -313,6 +314,7 @@ async fn main() -> anyhow::Result<()> {
                 identity_provider_activity,
                 addon_client: live_details::http_client()?,
                 clock: clock::Clock::system(),
+                asset_states: asset_states::Cache::default(),
             };
             http::serve(state, listen, web_dir).await
         }

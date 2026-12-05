@@ -10,7 +10,7 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-use super::{Client, agent_with};
+use super::{Client, Logs, agent_with};
 use crate::customer_access::CustomerAccess;
 use crate::roles::Permission;
 use crate::testing::{self, Answer, Asked, addon_at, fake_addon_routes, serve, supplied_asset};
@@ -573,37 +573,6 @@ async fn the_addon_s_refusals_and_failures_are_recorded(db: PgPool) {
         !Value::Array(record).to_string().contains("link-of-"),
         "the record holds no link"
     );
-}
-
-/// What the core logs on this thread while the guard [`Logs::capture`] returns is kept.
-#[derive(Clone, Default)]
-struct Logs(Arc<Mutex<Vec<u8>>>);
-
-impl Logs {
-    fn capture(&self) -> tracing::subscriber::DefaultGuard {
-        let logs = self.clone();
-        tracing::subscriber::set_default(
-            tracing_subscriber::fmt()
-                .with_writer(move || logs.clone())
-                .with_ansi(false)
-                .finish(),
-        )
-    }
-
-    fn text(&self) -> String {
-        String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
-    }
-}
-
-impl std::io::Write for Logs {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
 }
 
 /// A link the add-on made but the core refuses keeps the add-on's identifier on the refused

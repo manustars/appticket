@@ -2718,7 +2718,7 @@
         "tags": [
           "catalog"
         ],
-        "summary": "The assets of every customer within the agent's customer access, by name; the whole list the\nfilters pick.",
+        "summary": "The assets of every customer within the agent's customer access, by name; the whole list the\nfilters pick, each with its asset state and what each of its add-ons says of it now, from the\nadd-ons' bulk reads (ADR 0015). Those are kept 30 seconds in memory; an add-on not read within\nthem is waited for at most 5 seconds.",
         "operationId": "list_assets",
         "parameters": [
           {
@@ -2783,7 +2783,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/Asset"
+                    "$ref": "#/components/schemas/AssetWithState"
                   }
                 }
               }
@@ -2810,12 +2810,41 @@
         }
       }
     },
+    "/api/assets/problem-count": {
+      "get": {
+        "tags": [
+          "catalog"
+        ],
+        "summary": "The number of active assets within the agent's customer access whose asset state is a\nproblem, from the same bulk reads as the list of assets.",
+        "operationId": "asset_problem_count",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemCount"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/assets/{id}": {
       "get": {
         "tags": [
           "catalog"
         ],
-        "summary": "One asset, retired or not, with what the list of assets says of it. An asset of a customer\noutside the agent's customer access is not found, as one that does not exist.",
+        "summary": "One asset, retired or not, with what the list of assets says of it, its asset state included,\nfrom the same bulk reads. An asset of a customer outside the agent's customer access is not\nfound, as one that does not exist.",
         "operationId": "get_asset",
         "parameters": [
           {
@@ -2834,7 +2863,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Asset"
+                  "$ref": "#/components/schemas/AssetWithState"
                 }
               }
             }
@@ -7345,6 +7374,44 @@
     }
   },
   "webhooks": {
+    "asset_states": {
+      "get": {
+        "summary": "The states of all the add-on's assets",
+        "description": "Optional. Asked as `GET <url>/assets` of each switched-on add-on that is the source of, or is linked to, an asset in the agents' asset list or problem count, for every asset it supplies or is linked to. The core waits 5 seconds at most and keeps the answer, or the lack of one, 30 seconds in memory, never in the database, shared by every agent, with one read of an add-on at a time. An add-on that does not answer in time has no answer for its assets; one that answers another status (404 too, as one that does not offer the read) or something that is not asset states (an unknown state, more than 10000 assets, more than 4 MiB) gives them no state. An asset it leaves out has no answer from it. A summary may also be a single string, taken as English.",
+        "parameters": [
+          {
+            "name": "hd-timestamp",
+            "in": "header",
+            "description": "Seconds since the Unix epoch when the core asked.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "hd-signature",
+            "in": "header",
+            "description": "`sha256=` and the hex HMAC-SHA-256 of `<hd-timestamp>.GET /assets`, keyed with the add-on's event secret.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The state of each of its assets.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetStatesAnswer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "live_details": {
       "get": {
         "summary": "The live details of an asset",
@@ -7643,6 +7710,46 @@
               "null"
             ],
             "description": "The add-on it came from, when an add-on supplies it."
+          }
+        }
+      },
+      "AddonAssetState": {
+        "type": "object",
+        "description": "What one add-on says of an asset now in its bulk read.",
+        "required": [
+          "addon",
+          "state"
+        ],
+        "properties": {
+          "addon": {
+            "type": "string",
+            "description": "The add-on, the asset's source or linked to it."
+          },
+          "remote_access": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RemoteAccess",
+                "description": "The remote access the add-on offers on the asset, as in its live details; left out when it\noffers none, and with `no_answer`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/AssetState",
+            "description": "`ok`, `warning` or `problem` as the add-on says, or `no_answer`."
+          },
+          "summary": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BTreeMap",
+                "description": "Why, in each language the add-on wrote it in; agents read theirs, else English. Left out\nwhen the add-on gives none, and with `no_answer`."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -8505,6 +8612,107 @@
             ]
           }
         }
+      },
+      "AssetState": {
+        "type": "string",
+        "description": "The state of an asset: the worst its add-ons give it, or one add-on's entry for it. Declared\nfrom the best to the worst, so that the worst of several is their greatest.",
+        "enum": [
+          "ok",
+          "no_answer",
+          "warning",
+          "problem"
+        ]
+      },
+      "AssetStateAnswer": {
+        "type": "object",
+        "description": "The state of one asset in an add-on's bulk read.",
+        "required": [
+          "reference",
+          "state"
+        ],
+        "properties": {
+          "reference": {
+            "type": "string",
+            "description": "The add-on's reference for the asset, as it supplied it or was linked by it."
+          },
+          "remote_access": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RemoteAccess",
+                "description": "The views of remote access the add-on offers on the asset, as in its live details.\nOptional."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/DetailState"
+          },
+          "summary": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Why, in a line, in each language of the agents' UI (at most 200 characters each), or a\nsingle string taken as English. Optional.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "AssetStatesAnswer": {
+        "type": "object",
+        "description": "The bulk read of asset states an add-on answers (sdk/README.md).",
+        "required": [
+          "assets"
+        ],
+        "properties": {
+          "assets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssetStateAnswer"
+            },
+            "description": "Every asset the add-on supplies or is linked to, each once; at most 10,000."
+          }
+        }
+      },
+      "AssetWithState": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Asset"
+          },
+          {
+            "type": "object",
+            "required": [
+              "state_by_addon"
+            ],
+            "properties": {
+              "state": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/AssetState",
+                    "description": "The worst of the entries, `problem` before `warning`, `no_answer` and `ok`; `null` without\nentries, as for an asset that no add-on supplies or is linked to."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "state_by_addon": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AddonAssetState"
+                },
+                "description": "The entry of each add-on that answered the bulk read or did not answer it in time: its\nsource first, then the add-ons linked to it, by name. An add-on that does not offer the\nread, answers it with anything but asset states or is switched off gives none; nor does\nany for a retired asset or one of an offboarded customer, which are not asked about."
+              }
+            }
+          }
+        ],
+        "description": "An asset of the asset list, with what its add-ons say of it now."
       },
       "AssigneeChange": {
         "type": "object",
@@ -10495,6 +10703,19 @@
         "enum": [
           "local_sign_in_off"
         ]
+      },
+      "ProblemCount": {
+        "type": "object",
+        "description": "The number of assets with a problem.",
+        "required": [
+          "problems"
+        ],
+        "properties": {
+          "problems": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
       },
       "ProposalCreated": {
         "type": "object",
