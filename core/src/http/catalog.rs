@@ -27,6 +27,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(asset_problem_count))
         .routes(routes!(customer_assets, create_asset))
         .routes(routes!(customer_asset_live_details))
+        .routes(routes!(asset_live_details))
         .routes(routes!(ticket_asset_live_details))
         .routes(routes!(customer_asset_link_proposals))
         .routes(routes!(accept_asset_link_proposal))
@@ -288,6 +289,27 @@ async fn customer_asset_live_details(
     agent.customer_access.require_customer(id, "customer")?;
     Ok(Json(
         live_details::of_customer(&state.db, &state.addon_client, id).await?,
+    ))
+}
+
+/// The live details of one asset, for its page: from its source, then each add-on linked to it, by
+/// name, asked when this is read, as for a customer's assets. A retired asset, and one of an
+/// offboarded customer, is asked about of no add-on and has none: the list is empty. An asset of a
+/// customer outside the agent's customer access is not found, as one that does not exist, and no
+/// add-on is asked about it.
+#[utoipa::path(get, path = "/api/assets/{id}/live-details", tag = "catalog",
+    params(("id" = Uuid, Path, description = "The asset")),
+    responses((status = OK, body = Vec<AssetLiveDetails>), (status = NOT_FOUND, body = Problem),
+        (status = UNAUTHORIZED, body = Problem)))]
+async fn asset_live_details(
+    State(state): State<AppState>,
+    agent: SignedIn,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Vec<AssetLiveDetails>>, ApiError> {
+    // Before anything is read: the add-ons are not asked about another customer's assets.
+    catalog::require_asset_within(&state.db, id, &agent.customer_access).await?;
+    Ok(Json(
+        live_details::of_asset(&state.db, &state.addon_client, id).await?,
     ))
 }
 

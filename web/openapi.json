@@ -2966,6 +2966,59 @@
         }
       }
     },
+    "/api/assets/{id}/live-details": {
+      "get": {
+        "tags": [
+          "catalog"
+        ],
+        "summary": "The live details of one asset, for its page: from its source, then each add-on linked to it, by\nname, asked when this is read, as for a customer's assets. A retired asset, and one of an\noffboarded customer, is asked about of no add-on and has none: the list is empty. An asset of a\ncustomer outside the agent's customer access is not found, as one that does not exist, and no\nadd-on is asked about it.",
+        "operationId": "asset_live_details",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The asset",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AssetLiveDetails"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/assets/{id}/remote-sessions": {
       "post": {
         "tags": [

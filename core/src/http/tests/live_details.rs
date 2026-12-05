@@ -6,8 +6,11 @@ use axum::http::StatusCode;
 use serde_json::json;
 use sqlx::PgPool;
 
-use super::Client;
-use crate::testing::{self, Answer, addon_at, fake_addon, live_details_answer, supplied_asset};
+use super::{Client, agent_with};
+use crate::customer_access::CustomerAccess;
+use crate::testing::{
+    self, Answer, addon_at, fake_addon, link_addon, live_details_answer, supplied_asset,
+};
 
 /// Beside a customer's assets agents read the live details of each from its source, with every
 /// label in each language the add-on gave; a hand-made asset has none.
@@ -126,6 +129,96 @@ async fn a_ticket_s_assets_have_their_live_details_and_a_slow_addon_holds_nothin
         .call("GET", "/api/tickets/999999/assets/live-details", None)
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+/// On an asset's page agents read the live details of that asset alone: from its source, then the
+/// add-ons linked to it, one that does not answer in time unavailable, and no other asset's add-on
+/// asked. An asset of a customer outside the agent's access is not found before any add-on is
+/// asked, as one that does not exist; a retired asset's add-ons are not asked, and it has none.
+#[sqlx::test]
+async fn an_asset_s_page_reads_the_live_details_of_that_asset_alone(db: PgPool) {
+    let api = Client::new(&db).await;
+    let (fast, fast_asked) = fake_addon(|_| Answer::Json(live_details_answer())).await;
+    addon_at(&db, "watchtower", &fast).await;
+    let (slow, slow_asked) =
+        fake_addon(|_| Answer::Late(Duration::from_secs(5), live_details_answer())).await;
+    addon_at(&db, "inventory", &slow).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    let oakmont = testing::customer(&db, "Oakmont").await;
+    let srv = supplied_asset(&db, brightfield, "SRV-01", "watchtower", "host-1042").await;
+    link_addon(&db, srv, "inventory", "pc-42").await;
+    supplied_asset(&db, brightfield, "SRV-02", "watchtower", "host-1043").await;
+    let depot = supplied_asset(&db, oakmont, "SRV-OM", "watchtower", "host-om").await;
+    let references = |asked: &testing::Asked| -> Vec<String> {
+        asked.lock().unwrap().drain(..).map(|(r, _)| r).collect()
+    };
+
+    let started = Instant::now();
+    let details = api.get(&format!("/api/assets/{srv}/live-details")).await;
+    let took = started.elapsed();
+    assert!(took < Duration::from_secs(4), "took {took:?}");
+    let got: Vec<(String, String, bool)> = details
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| {
+            (
+                d["asset_id"].as_str().unwrap().to_owned(),
+                d["addon"].as_str().unwrap().to_owned(),
+                !d["details"].is_null(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (srv.to_string(), "watchtower".to_owned(), true),
+            (srv.to_string(), "inventory".to_owned(), false),
+        ]
+    );
+    assert_eq!(references(&fast_asked), ["host-1042"]);
+    assert_eq!(references(&slow_asked), ["pc-42"]);
+
+    let limited = agent_with(
+        &db,
+        "lena@northgate.test",
+        &[],
+        &CustomerAccess::Only(vec![brightfield]),
+    )
+    .await;
+    let (status, outside) = limited
+        .call("GET", &format!("/api/assets/{depot}/live-details"), None)
+        .await;
+    let (_, unknown) = limited
+        .call(
+            "GET",
+            &format!("/api/assets/{}/live-details", uuid::Uuid::new_v4()),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(outside, unknown, "the same as an asset that does not exist");
+    assert!(references(&fast_asked).is_empty());
+    let (status, _) = api
+        .call(
+            "GET",
+            &format!("/api/assets/{}/live-details", uuid::Uuid::new_v4()),
+            None,
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "unknown, with access to all customers"
+    );
+
+    crate::supplied_assets::retire(&db, "watchtower", srv)
+        .await
+        .unwrap();
+    let details = api.get(&format!("/api/assets/{srv}/live-details")).await;
+    assert_eq!(details, json!([]));
+    assert!(references(&fast_asked).is_empty());
+    assert!(references(&slow_asked).is_empty());
 }
 
 /// Live details are the agents' to read: an add-on's token does not open them, nor does no one.

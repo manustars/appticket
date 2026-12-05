@@ -203,6 +203,23 @@ pub async fn of_customer(
     of_assets(db, client, &assets).await
 }
 
+/// The live details of one asset: none for a retired asset or one of an offboarded customer, as
+/// [`addons_to_ask`] says.
+pub async fn of_asset(
+    db: &PgPool,
+    client: &reqwest::Client,
+    asset: Uuid,
+) -> Result<Vec<AssetLiveDetails>> {
+    let exists: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM assets WHERE id = $1)")
+        .bind(asset)
+        .fetch_one(db)
+        .await?;
+    if !exists {
+        return Err(crate::error::Error::NotFound("asset"));
+    }
+    of_assets(db, client, &[asset]).await
+}
+
 /// The live details of the assets a ticket links.
 pub async fn of_ticket(
     db: &PgPool,
