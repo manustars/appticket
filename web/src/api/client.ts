@@ -17,6 +17,7 @@ export type AssetKindIcon = Schemas['AssetKindIcon']
 export type AssetLinkProposal = Schemas['AssetLinkProposal']
 export type AssetLiveDetails = Schemas['AssetLiveDetails']
 export type AssetWithState = Schemas['AssetWithState']
+export type AssetState = Schemas['AssetState']
 export type CustomerAccessView = Schemas['CustomerAccessView']
 export type CustomerAccessChange = Schemas['CustomerAccessChange']
 export type CustomerDetail = Schemas['CustomerDetail']
@@ -585,6 +586,33 @@ export async function createAsset(customerId: string, fields: AssetFields): Prom
  */
 export async function updateAsset(id: string, fields: AssetFields): Promise<void> {
   await call('PUT', assetPath(id), fields)
+}
+
+/** What the asset list is narrowed to; a field left out or empty does not narrow it. */
+export type AssetQuery = {
+  /** Found in the name, the serial number, the hardware UUID or the holder's name. */
+  q?: string
+  customer?: string
+  site?: string
+  kind?: string
+  /** An add-on's name: the assets it is the source of or is linked to. */
+  addon?: string
+  /** `true` to list retired assets too. */
+  include_retired?: string
+}
+
+/**
+ * The assets of every customer within the agent's customer access that the query picks, by name,
+ * each with its asset state and what each of its add-ons says of it in their reads of all their
+ * assets at once (ADR 0015); the core may wait up to 5 seconds for an add-on.
+ */
+export function listAssets(query: AssetQuery = {}, ownRefresh: OwnRefresh = false): Promise<AssetWithState[]> {
+  return json('GET', withQuery('/api/assets', query), undefined, { ownRefresh })
+}
+
+/** How many active assets within the agent's customer access have a problem, from the same reads. */
+export async function countAssetProblems(ownRefresh: OwnRefresh = false): Promise<number> {
+  return (await json<Schemas['ProblemCount']>('GET', '/api/assets/problem-count', undefined, { ownRefresh })).problems
 }
 
 /**

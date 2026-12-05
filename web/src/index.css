@@ -722,6 +722,73 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
 /* An add-on's panel: its name, Source or Linked, and its state, in a line. */
 .addon-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.6rem; }
 
+/* The number of assets with a problem beside Assets in the sidebar: in the danger colour, and in
+   words, so that the colour is never all that says it. */
+.section-count.problems { color: var(--danger); font-weight: 600; }
+/* A breadcrumb above a page's title, such as Assets / the customer on an asset's page. */
+.trail a { text-decoration: none; }
+
+/* The asset list. */
+.asset-list { display: grid; gap: 0.8rem; align-content: start; }
+.asset-list > :is(.filters, .empty, p) { margin: 0; }
+/* The four numbers on top, one per group: each pressed shows its group alone. A pressed one has the
+   accent's outline, twice as thick, and the raised surface. */
+.tally { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.tally button {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 10rem;
+  padding: 0.6rem 0.9rem;
+  border-radius: 12px;
+  text-align: left;
+}
+.tally button[aria-pressed='true'] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--raised); }
+.tally-number { font: 700 1.6rem/1.1 Quicksand, Figtree, system-ui, sans-serif; }
+.tally-problem .tally-number { color: var(--danger); }
+.tally-warning .tally-number { color: var(--warn); }
+.tally .asset-state { font-size: 0.8667rem; font-weight: 600; }
+/* The fourth number's words: the dot of ok in the accent, the words in the secondary colour, since
+   what is fine needs no attention. */
+.tally-fine .asset-state { color: var(--muted); }
+.tally-fine .asset-state::before { background: var(--accent); }
+@media (forced-colors: active) {
+  .tally button[aria-pressed='true'] { border-color: Highlight; box-shadow: inset 0 0 0 1px Highlight; }
+  .tally-fine .asset-state::before { background: CanvasText; }
+}
+.asset-table td { white-space: normal; vertical-align: top; }
+.asset-table td:nth-child(3) { min-width: 14rem; }
+/* Each group under its heading with its count, across the table. */
+.asset-table .group-row th { background: var(--raised); color: var(--muted); font-size: 0.8667rem; font-weight: 600; }
+/* A row with a problem or a warning has a bar in its colour on its left; the state beside it says
+   which in words. */
+.asset-table tr.state-problem > td:first-child { box-shadow: inset 4px 0 0 var(--danger); }
+.asset-table tr.state-warning > td:first-child { box-shadow: inset 4px 0 0 var(--warn); }
+@media (forced-colors: active) {
+  .asset-table tr:is(.state-problem, .state-warning) > td:first-child { box-shadow: inset 4px 0 0 CanvasText; }
+}
+.asset-name { display: flex; align-items: flex-start; gap: 0.5rem; }
+.asset-name .kind-icon { color: var(--muted); }
+@media (forced-colors: active) {
+  .asset-name .kind-icon { color: CanvasText; }
+}
+.asset-name a { font-weight: 600; }
+.asset-kind, .asset-site { display: block; color: var(--muted); font-size: 0.8667rem; }
+/* What each add-on says, a line each: its name, then its state's shape (as an asset state's) before
+   its summary, in the text's colour; the state's word is there for screen readers. */
+.addon-lines { display: grid; gap: 0.15rem; margin: 0; padding: 0; list-style: none; font-size: 0.9rem; }
+.asset-state.addon-says { display: inline; color: var(--text); font-weight: 400; white-space: normal; }
+.asset-state.addon-says::before { display: inline-block; margin-right: 0.4em; vertical-align: 0.05em; }
+.asset-state.addon-says.state-problem::before { background: var(--danger); }
+.asset-state.addon-says.state-warning::before { background: var(--warn); }
+.asset-state.addon-says.state-ok::before { background: var(--accent); }
+.addon-lines .asset-state.state-no_answer { font-weight: 400; white-space: normal; }
+.row-remote-access { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; }
+.row-remote-access button { padding: 0.15rem 0.55rem; font-size: 0.85rem; }
+.row-remote-access .muted { font-size: 0.85rem; }
+.asset-table .more-row td { text-align: center; }
+.filters label.check { display: flex; align-items: center; gap: 0.4rem; align-self: center; color: var(--text); font-size: 0.9rem; }
+.filters label.check input { width: auto; margin: 0; }
+
 .inline-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.5rem 0.75rem; }
 .inline-form label { display: grid; gap: 0.2rem; color: var(--muted); font-size: 0.8667rem; }
 .inline-form input { width: 14rem; max-width: 100%; margin-top: 0; }

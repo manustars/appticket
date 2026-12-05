@@ -43,9 +43,10 @@ const pairs = [
   // A proposal's Accept button, filled with the suggestions' colour.
   ['surface', ['suggest'], TEXT],
   ['prio-ink', ['prio-bg', 'surface'], TEXT],
-  // The sidebar.
+  // The sidebar, and the number of assets with a problem beside Assets there.
   ['shell-text', ['shell-bg', 'shell-active-bg'], TEXT],
   ['shell-muted', ['shell-bg', 'shell-active-bg'], TEXT],
+  ['danger', ['shell-bg', 'shell-active-bg'], TEXT],
   // Graphics: field borders (and the filter pills' outline) and the sidebar's mark and focus ring
   // where they sit, the focus ring on the tints the accent is not written on (elsewhere the text
   // pairs above cover it, as they cover the ticket states' shapes: accent and muted on the surface

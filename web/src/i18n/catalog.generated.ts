@@ -32,11 +32,14 @@ export interface Messages {
   "desk.sections": { plural: false; placeholders: never; tags: never }
   "desk.tickets": { plural: false; placeholders: never; tags: never }
   "desk.inbox": { plural: false; placeholders: never; tags: never }
+  "desk.assets": { plural: false; placeholders: never; tags: never }
+  "desk.problems": { plural: true; placeholders: "count"; tags: never }
   "desk.customers": { plural: false; placeholders: never; tags: never }
   "desk.services": { plural: false; placeholders: never; tags: never }
   "desk.admin": { plural: false; placeholders: never; tags: never }
   "desk.account": { plural: false; placeholders: never; tags: never }
   "desk.signOut": { plural: false; placeholders: never; tags: never }
+  "pageHead.trail": { plural: false; placeholders: never; tags: never }
   "session.inactivitySoon": { plural: false; placeholders: never; tags: never }
   "session.timeLeft": { plural: false; placeholders: "left"; tags: never }
   "session.staySignedIn": { plural: false; placeholders: never; tags: never }
@@ -221,7 +224,7 @@ export interface Messages {
   "links.noServiceLeft": { plural: false; placeholders: never; tags: never }
   "links.unlinkNamed": { plural: false; placeholders: "name"; tags: never }
   "asset.choose": { plural: false; placeholders: never; tags: never }
-  "asset.back": { plural: false; placeholders: "customer"; tags: never }
+  "asset.back": { plural: false; placeholders: never; tags: never }
   "asset.notFound": { plural: false; placeholders: never; tags: never }
   "asset.notFoundHint": { plural: false; placeholders: never; tags: never }
   "asset.refresh": { plural: false; placeholders: never; tags: never }
@@ -248,6 +251,35 @@ export interface Messages {
   "assetState.warning": { plural: false; placeholders: never; tags: never }
   "assetState.no_answer": { plural: false; placeholders: never; tags: never }
   "assetState.ok": { plural: false; placeholders: never; tags: never }
+  "assetList.countLine": { plural: false; placeholders: "assets" | "customers"; tags: never }
+  "assetList.assetCount": { plural: true; placeholders: "count"; tags: never }
+  "assetList.customerCount": { plural: true; placeholders: "count"; tags: never }
+  "assetList.loading": { plural: false; placeholders: never; tags: never }
+  "assetList.empty": { plural: false; placeholders: never; tags: never }
+  "assetList.noMatch": { plural: false; placeholders: never; tags: never }
+  "assetList.tally": { plural: false; placeholders: never; tags: never }
+  "assetList.group.problem": { plural: false; placeholders: never; tags: never }
+  "assetList.group.warning": { plural: false; placeholders: never; tags: never }
+  "assetList.group.no_answer": { plural: false; placeholders: never; tags: never }
+  "assetList.group.fine": { plural: false; placeholders: never; tags: never }
+  "assetList.groupHeading": { plural: false; placeholders: "count" | "group"; tags: never }
+  "assetList.asset": { plural: false; placeholders: never; tags: never }
+  "assetList.state": { plural: false; placeholders: never; tags: never }
+  "assetList.addonsSay": { plural: false; placeholders: never; tags: never }
+  "assetList.customerAndSite": { plural: false; placeholders: never; tags: never }
+  "assetList.noAddons": { plural: false; placeholders: never; tags: never }
+  "assetList.retiredNotAsked": { plural: false; placeholders: never; tags: never }
+  "assetList.addonNoState": { plural: false; placeholders: never; tags: never }
+  "assetList.addonNoAnswer": { plural: false; placeholders: never; tags: never }
+  "assetList.openView": { plural: false; placeholders: "addon" | "name" | "view"; tags: never }
+  "assetList.showMore": { plural: false; placeholders: "count"; tags: never }
+  "assetList.notShown": { plural: true; placeholders: "count"; tags: never }
+  "assetList.filters": { plural: false; placeholders: never; tags: never }
+  "assetList.searchPlaceholder": { plural: false; placeholders: never; tags: never }
+  "assetList.allKinds": { plural: false; placeholders: never; tags: never }
+  "assetList.addon": { plural: false; placeholders: never; tags: never }
+  "assetList.allAddons": { plural: false; placeholders: never; tags: never }
+  "assetList.retiredToo": { plural: false; placeholders: never; tags: never }
   "service.choose": { plural: false; placeholders: never; tags: never }
   "parent.title": { plural: false; placeholders: never; tags: never }
   "parent.none": { plural: false; placeholders: never; tags: never }

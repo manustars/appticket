@@ -1,0 +1,483 @@
+// The asset list: the assets of every customer within the agent's customer access, grouped by their
+// asset state, worst first, so that what needs the agent is on top (ADR 0015). The core gives the
+// whole list the filters pick, with each asset's state and what each of its add-ons says of it in
+// their reads of all their assets at once; the list groups, counts and pages it here.
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  getCustomer,
+  listAllCustomers,
+  listAssetKinds,
+  listAssets,
+  type AssetKind,
+  type AssetQuery,
+  type AssetWithState,
+  type CustomerDetail,
+  type CustomerSummary,
+  type OwnRefresh,
+  type RemoteAccessView,
+} from './api/client'
+import { addonName, inLanguage } from './addon'
+import { WhereItIs } from './Assets'
+import { useI18n } from './i18n/context'
+import { KindIcon } from './KindIcon'
+import { RemoteAccessProblem } from './LiveDetails'
+import { PageHead } from './PageHead'
+import { requesterLabel } from './people'
+import { Problem } from './Problem'
+import {
+  assetGroups,
+  assetHref,
+  assetsHref,
+  customerHref,
+  defaultAssetFilters,
+  parseRoute,
+  replace,
+  requesterHref,
+  type AssetFilters,
+  type AssetGroup,
+} from './route'
+import { useSession } from './session'
+import { useLoad } from './useAction'
+import { usePoll } from './usePoll'
+import { useRemoteAccess, type RemoteAccessOpener } from './useRemoteAccess'
+
+/** Asset states change over minutes, and each refresh may ask every add-on again: not more often. */
+const refreshMs = 60_000
+
+/** The last group, the assets that need nothing, is shown this many at a time. */
+const page = 50
+
+/** How long typing pauses before the search is sent. */
+const searchDelay = 300
+
+/** The views in the product's order, which the row's buttons keep. */
+const views: readonly RemoteAccessView[] = ['desktop', 'terminal', 'files']
+
+/** The group an asset is in: its asset state, with the assets without one among the fine. */
+const groupOf = (a: AssetWithState): AssetGroup =>
+  a.state === 'problem' || a.state === 'warning' || a.state === 'no_answer' ? a.state : 'fine'
+
+/**
+ * The assets in their groups, each in the core's order (by name). The numbers on top and the
+ * groups below both count these, so that they always agree.
+ */
+function grouped(assets: AssetWithState[]): Record<AssetGroup, AssetWithState[]> {
+  const groups: Record<AssetGroup, AssetWithState[]> = { problem: [], warning: [], no_answer: [], fine: [] }
+  for (const a of assets) groups[groupOf(a)].push(a)
+  return groups
+}
+
+/** What the core is asked for: the group is picked here, among the assets it gives. */
+const queryOf = (f: AssetFilters): AssetQuery => ({
+  q: f.q || undefined,
+  customer: f.customer || undefined,
+  site: f.site || undefined,
+  kind: f.kind || undefined,
+  addon: f.addon || undefined,
+  include_retired: f.retired ? 'true' : undefined,
+})
+
+/** The add-ons asked about an asset: its source, then those linked to it, as the core orders them. */
+const addonsOf = (a: AssetWithState): string[] =>
+  [...(a.source_addon ? [a.source_addon] : []), ...a.linked_addons.map((l) => l.addon)]
+
+/** The filters in the address now, which may be newer than the ones this render saw. */
+function currentFilters(): AssetFilters {
+  const route = parseRoute(window.location.hash)
+  return route.view === 'assets' ? route.filters : defaultAssetFilters
+}
+
+/**
+ * Changes the address in place: going back leaves the list rather than undoing each filter, as the
+ * ticket list's filters do.
+ */
+function setFilters(change: Partial<AssetFilters>) {
+  replace(assetsHref({ ...currentFilters(), ...change }))
+}
+
+/** The Assets section: the list across the agent's customers, its filters in the address. */
+export function AssetList({ filters, onSignedOut }: { filters: AssetFilters; onSignedOut: () => void }) {
+  const { t } = useI18n()
+  return (
+    <AssetStates filters={filters} onFilters={setFilters} onSignedOut={onSignedOut}
+      head={(assets) => <PageHead title={t('desk.assets')} line={assets && <CountLine assets={assets} />} />} />
+  )
+}
+
+/** How many assets are listed, and of how many customers. */
+function CountLine({ assets }: { assets: AssetWithState[] }) {
+  const { t } = useI18n()
+  return t('assetList.countLine', {
+    assets: t('assetList.assetCount', { count: assets.length }),
+    customers: t('assetList.customerCount', { count: new Set(assets.map((a) => a.customer_id)).size }),
+  })
+}
+
+/**
+ * The numbers on top, the filters and the assets in their groups, asked again every minute. `head`
+ * draws the page's head from the assets listed, null while they load.
+ */
+function AssetStates({ filters, onFilters, onSignedOut, head }: {
+  filters: AssetFilters
+  onFilters: (change: Partial<AssetFilters>) => void
+  onSignedOut: () => void
+  head: (assets: AssetWithState[] | null) => ReactNode
+}) {
+  const { t } = useI18n()
+  const { can } = useSession()
+  // The core is asked again only when what it is asked changes, not when a number picks a group.
+  const { q, customer, site, kind, addon, retired } = filters
+  const load = useCallback(
+    (ownRefresh: OwnRefresh) => listAssets(queryOf({ group: '', q, customer, site, kind, addon, retired }), ownRefresh),
+    [q, customer, site, kind, addon, retired])
+  const query = assetsHref({ ...filters, group: '' })
+  const assets = useLoad(load, onSignedOut)
+  usePoll(assets.reload, refreshMs)
+  const opener = useRemoteAccess(onSignedOut)
+  const groups = useMemo(() => assets.data && grouped(assets.data), [assets.data])
+  // The last group's page: back to the first 50 whenever the list is asked for something else.
+  const [paging, setPaging] = useState({ query, shown: page })
+  if (paging.query !== query) setPaging({ query, shown: page })
+  const narrowed = query !== assetsHref(defaultAssetFilters)
+
+  return (
+    <div className="asset-list">
+      {head(assets.data)}
+      <Problem error={assets.error} />
+      {groups && <Tally groups={groups} picked={filters.group} onPick={(group) => onFilters({ group })} />}
+      <AssetFilterBar filters={filters} listed={assets.data} onFilters={onFilters} onSignedOut={onSignedOut} />
+      <RemoteAccessProblem opener={opener} />
+      {!assets.data && !assets.error && <p className="muted">{t('assetList.loading')}</p>}
+      {assets.data?.length === 0 && (
+        <p className="empty">{narrowed ? t('assetList.noMatch') : t('assetList.empty')}</p>
+      )}
+      {groups && assets.data && assets.data.length > 0 && (
+        <AssetTable groups={groups} only={filters.group} shown={paging.shown}
+          remote={can('assets.remote_control') ? opener : null}
+          onMore={() => setPaging({ query, shown: paging.shown + page })} />
+      )}
+    </div>
+  )
+}
+
+/** Each group's words, as its number on top and its heading in the table say them. */
+const groupLabels = {
+  problem: 'assetList.group.problem',
+  warning: 'assetList.group.warning',
+  no_answer: 'assetList.group.no_answer',
+  fine: 'assetList.group.fine',
+} as const
+
+/** The shape each group's words carry: an asset state's, and none for the last group. */
+const groupShape = (group: AssetGroup) => (group === 'fine' ? 'state-ok' : `state-${group}`)
+
+/**
+ * The four numbers on top: how many assets are in each group. Pressing one shows that group alone,
+ * pressing it again all of them; the numbers keep counting every group.
+ */
+function Tally({ groups, picked, onPick }: {
+  groups: Record<AssetGroup, AssetWithState[]>
+  picked: AssetGroup | ''
+  onPick: (group: AssetGroup | '') => void
+}) {
+  const { t, formatNumber } = useI18n()
+  return (
+    <div className="tally" role="group" aria-label={t('assetList.tally')}>
+      {assetGroups.map((group) => (
+        <button key={group} type="button" className={`tally-${group}`} aria-pressed={picked === group}
+          onClick={() => onPick(picked === group ? '' : group)}>
+          <span className="tally-number">{formatNumber(groups[group].length)}</span>
+          <span className={`asset-state ${groupShape(group)}`}>{t(groupLabels[group])}</span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/**
+ * The assets as rows, in their groups worst first, each group under its heading with its count; a
+ * group without assets is left out. The last group shows 50 rows, then 50 more at each click.
+ */
+function AssetTable({ groups, only, shown, remote, onMore }: {
+  groups: Record<AssetGroup, AssetWithState[]>
+  only: AssetGroup | ''
+  shown: number
+  /** Opens remote access, for agents whose role controls assets remotely; null for the others. */
+  remote: RemoteAccessOpener | null
+  onMore: () => void
+}) {
+  const { t } = useI18n()
+  const columns = remote ? 6 : 5
+  return (
+    <table className="asset-table">
+      <thead>
+        <tr>
+          <th>{t('assetList.asset')}</th>
+          <th>{t('assetList.state')}</th>
+          <th>{t('assetList.addonsSay')}</th>
+          <th>{t('assetList.customerAndSite')}</th>
+          <th>{t('assets.holder')}</th>
+          {remote && <th>{t('asset.remoteAccess')}</th>}
+        </tr>
+      </thead>
+      {assetGroups.filter((group) => (!only || only === group) && groups[group].length > 0).map((group) => {
+        const rows = group === 'fine' ? groups[group].slice(0, shown) : groups[group]
+        const left = groups[group].length - rows.length
+        return (
+          <tbody key={group}>
+            <tr className="group-row">
+              <th scope="rowgroup" colSpan={columns}>
+                {t('assetList.groupHeading', { group: t(groupLabels[group]), count: groups[group].length })}
+              </th>
+            </tr>
+            {rows.map((a) => <AssetRow key={a.id} asset={a} remote={remote} />)}
+            {left > 0 && (
+              <tr className="more-row">
+                <td colSpan={columns}>
+                  <button type="button" className="link" onClick={onMore}>
+                    {t('assetList.showMore', { count: Math.min(left, page) })}
+                  </button>
+                  <span className="muted"> · {t('assetList.notShown', { count: left })}</span>
+                </td>
+              </tr>
+            )}
+          </tbody>
+        )
+      })}
+    </table>
+  )
+}
+
+/** One asset: its name and kind, its state, what each add-on says, where it is and who holds it. */
+function AssetRow({ asset: a, remote }: { asset: AssetWithState; remote: RemoteAccessOpener | null }) {
+  const { t, formatTime } = useI18n()
+  const addons = addonsOf(a)
+  return (
+    // The row of an asset with a problem or a warning has a bar in its colour on its left (index.css).
+    <tr className={a.state ? `state-${a.state}` : undefined}>
+      <td>
+        <div className="asset-name">
+          {/* Left out for screen readers: the kind is in words under the name. */}
+          <span aria-hidden="true"><KindIcon icon={a.kind_icon} name={a.kind} /></span>
+          <span>
+            <a href={assetHref(a.id)}>{a.name}</a>
+            <span className="asset-kind">{a.kind}</span>
+          </span>
+        </div>
+      </td>
+      <td>
+        {a.retired_at ? (
+          <span className="marker retired">{t('assets.retired', { date: formatTime(a.retired_at) })}</span>
+        ) : a.state ? (
+          <span className={`asset-state state-${a.state}`}>{t(`assetState.${a.state}`)}</span>
+        ) : (
+          <span className="muted">{addons.length === 0 ? t('assetList.noAddons') : t('asset.noState')}</span>
+        )}
+      </td>
+      <td><AddonLines asset={a} addons={addons} /></td>
+      <td>
+        <a href={customerHref(a.customer_id)}>{a.customer_name}</a>
+        <span className="asset-site"><WhereItIs asset={a} /></span>
+      </td>
+      <td>
+        {a.holder
+          ? <a href={requesterHref(a.holder.id)}>{requesterLabel(t, a.holder.name, a.holder.address)}</a>
+          : <span className="muted">—</span>}
+      </td>
+      {remote && <td><RowRemoteAccess asset={a} opener={remote} /></td>}
+    </tr>
+  )
+}
+
+/**
+ * What each of the asset's add-ons says of it now, a line each, in words: its state and summary,
+ * that it did not answer in time, or that it gives no state, as an add-on that does not offer the
+ * read of all its assets does. A retired asset's add-ons are not asked; an asset no add-on supplies
+ * or is linked to says where it comes from.
+ */
+function AddonLines({ asset: a, addons }: { asset: AssetWithState; addons: string[] }) {
+  const { t, locale } = useI18n()
+  if (addons.length === 0) return <span className="muted">{t('asset.enteredHere')}</span>
+  if (a.retired_at) return <span className="muted">{t('assetList.retiredNotAsked')}</span>
+  return (
+    <ul className="addon-lines">
+      {addons.map((addon) => {
+        const entry = a.state_by_addon.find((e) => e.addon === addon)
+        const summary = entry?.summary ? inLanguage(entry.summary, locale) : null
+        return (
+          <li key={addon}>
+            <strong>{addonName(addon)}</strong>{' '}
+            {!entry ? (
+              <span className="muted">{t('assetList.addonNoState')}</span>
+            ) : entry.state === 'no_answer' ? (
+              <span className="asset-state state-no_answer">{t('assetList.addonNoAnswer')}</span>
+            ) : (
+              <span className={`addon-says state-${entry.state}`}>
+                <span className="visually-hidden">{t(`assetState.${entry.state}`)}: </span>
+                {summary ?? t(`assetState.${entry.state}`)}
+              </span>
+            )}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+/**
+ * The views of remote access the asset's add-ons offer, a button each: through its source when it
+ * offers the view, else the first linked add-on offering it, one that can reach the asset now
+ * before one that cannot. A device that is offline keeps its buttons, which cannot be pressed, and
+ * says so. The asset's page lets the agent pick the add-on.
+ */
+function RowRemoteAccess({ asset: a, opener }: { asset: AssetWithState; opener: RemoteAccessOpener }) {
+  const { t } = useI18n()
+  const offers = views.flatMap((view) => {
+    const offering = a.state_by_addon.filter((e) => e.remote_access?.views.includes(view))
+    const through = offering.find((e) => e.remote_access?.online) ?? offering[0]
+    return through ? [{ view, addon: through.addon, online: Boolean(through.remote_access?.online) }] : []
+  })
+  if (offers.length === 0) return null
+  return (
+    <div className="row-remote-access">
+      {offers.map(({ view, addon, online }) => (
+        <button key={view} type="button" disabled={!online || opener.busy}
+          aria-label={t('assetList.openView', { view: t(`remoteAccess.${view}`), name: a.name, addon: addonName(addon) })}
+          title={t('asset.through', { addon: addonName(addon) })}
+          onClick={() => void opener.open(a.id, addon, view)}>
+          {t(`remoteAccess.${view}`)}
+        </button>
+      ))}
+      {offers.every((o) => !o.online) && <span className="muted">{t('remoteAccess.offline')}</span>}
+    </div>
+  )
+}
+
+const loadCustomers = () => listAllCustomers()
+const loadKinds = () => listAssetKinds()
+
+/**
+ * The search and the filters: by customer, then one of its sites, by kind and by add-on, and
+ * retired assets, left out unless asked for. Every change goes to the address.
+ */
+function AssetFilterBar({ filters, listed, onFilters, onSignedOut }: {
+  filters: AssetFilters
+  /** The assets listed now, whose add-ons the add-on filter offers. */
+  listed: AssetWithState[] | null
+  onFilters: (change: Partial<AssetFilters>) => void
+  onSignedOut: () => void
+}) {
+  const { t } = useI18n()
+  const id = useId()
+  const customers = useLoad<CustomerSummary[]>(loadCustomers, onSignedOut)
+  const kinds = useLoad<AssetKind[]>(loadKinds, onSignedOut)
+  // A site is picked among the chosen customer's: site names are only unique within a customer.
+  const loadSites = useCallback(
+    () => (filters.customer ? getCustomer(filters.customer).then((c) => c.sites) : Promise.resolve([])),
+    [filters.customer])
+  const sites = useLoad<CustomerDetail['sites']>(loadSites, onSignedOut)
+  // Agents may not read the add-ons registered, which those who manage add-ons do: the add-ons
+  // offered are those of the assets listed, and the one picked.
+  const addons = [...new Set([
+    ...(listed ?? []).flatMap(addonsOf),
+    ...(filters.addon ? [filters.addon] : []),
+  ])].sort()
+
+  // The search box keeps what is typed; the address follows once typing pauses.
+  const [text, setText] = useState(filters.q)
+  const [shownQ, setShownQ] = useState(filters.q)
+  if (filters.q !== shownQ) {
+    // The address changed from elsewhere (reset, back button): show what it asks for.
+    setShownQ(filters.q)
+    if (filters.q !== text.trim()) setText(filters.q)
+  }
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(timer.current), [])
+  function search(value: string) {
+    setText(value)
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => onFilters({ q: value.trim() }), searchDelay)
+  }
+
+  // Offboarded customers keep their assets, so they can be picked too, apart from the others.
+  const active = customers.data?.filter((c) => !c.offboarded_at) ?? []
+  const offboarded = customers.data?.filter((c) => c.offboarded_at) ?? []
+  const knownCustomer = !filters.customer || customers.data?.some((c) => c.id === filters.customer)
+  const activeSites = sites.data?.filter((s) => !s.retired_at) ?? []
+  const retiredSites = sites.data?.filter((s) => s.retired_at) ?? []
+  const knownSite = !filters.site || sites.data?.some((s) => s.id === filters.site)
+  const knownKind = !filters.kind || kinds.data?.some((k) => k.id === filters.kind)
+  const isDefault = assetsHref(filters) === assetsHref(defaultAssetFilters)
+
+  return (
+    <form className="filters" role="search" aria-label={t('assetList.filters')}
+      onSubmit={(e) => {
+        e.preventDefault()
+        clearTimeout(timer.current)
+        onFilters({ q: text.trim() })
+      }}>
+      <label className="search">
+        {t('filters.search')}
+        <input type="search" value={text} placeholder={t('assetList.searchPlaceholder')}
+          onChange={(e) => search(e.target.value)} />
+      </label>
+      <label>
+        {t('filters.customer')}
+        <select value={filters.customer} onChange={(e) => onFilters({ customer: e.target.value, site: '' })}>
+          <option value="">{t('filters.allCustomers')}</option>
+          {active.map((c) => (
+            <option key={c.id} value={c.id}>{c.is_help_desk ? t('customer.helpDesk', { name: c.name }) : c.name}</option>
+          ))}
+          {offboarded.length > 0 && (
+            <optgroup label={t('filters.offboarded')}>
+              {offboarded.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </optgroup>
+          )}
+          {!knownCustomer && customers.data && <option value={filters.customer}>{filters.customer}</option>}
+        </select>
+      </label>
+      {(filters.customer || filters.site) && (
+        <label>
+          {t('filters.site')}
+          <select value={filters.site} onChange={(e) => onFilters({ site: e.target.value })}>
+            <option value="">{t('filters.allSites')}</option>
+            {activeSites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            {retiredSites.length > 0 && (
+              <optgroup label={t('filters.retiredSites')}>
+                {retiredSites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </optgroup>
+            )}
+            {!knownSite && sites.data && <option value={filters.site}>{filters.site}</option>}
+          </select>
+        </label>
+      )}
+      <label>
+        {t('assets.kind')}
+        <select value={filters.kind} onChange={(e) => onFilters({ kind: e.target.value })}>
+          <option value="">{t('assetList.allKinds')}</option>
+          {kinds.data?.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
+          {!knownKind && kinds.data && <option value={filters.kind}>{filters.kind}</option>}
+        </select>
+      </label>
+      <label>
+        {t('assetList.addon')}
+        <select value={filters.addon} onChange={(e) => onFilters({ addon: e.target.value })}>
+          <option value="">{t('assetList.allAddons')}</option>
+          {addons.map((addon) => <option key={addon} value={addon}>{addonName(addon)}</option>)}
+        </select>
+      </label>
+      <label className="check" htmlFor={`${id}-retired`}>
+        <input id={`${id}-retired`} type="checkbox" checked={filters.retired}
+          onChange={(e) => onFilters({ retired: e.target.checked })} />
+        {t('assetList.retiredToo')}
+      </label>
+      {!isDefault && (
+        <button type="button" className="quiet" onClick={() => {
+          clearTimeout(timer.current)
+          setText('')
+          onFilters(defaultAssetFilters)
+        }}>{t('filters.reset')}</button>
+      )}
+    </form>
+  )
+}
