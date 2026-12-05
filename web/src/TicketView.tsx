@@ -28,7 +28,7 @@ import { useDraftKeeper, type SaveState } from './drafts'
 import { PageHead } from './PageHead'
 import { TicketProposals } from './Proposals'
 import { DepartedMarker } from './DepartedMarker'
-import { requesterLabel } from './people'
+import { breakAfterAt, requesterLabel } from './people'
 import { remoteSessionEnd } from './remoteSession'
 import { requesterHref } from './route'
 import { useSession } from './session'
@@ -453,15 +453,6 @@ function Entry({ entry }: { entry: TimelineEntry }) {
       )}
     </li>
   )
-}
-
-/**
- * An address that may break after its @ in a narrow column, rather than anywhere, which could leave
- * its closing bracket alone on a line.
- */
-function breakAfterAt(address: string): ReactNode {
-  const at = address.lastIndexOf('@')
-  return at < 0 ? address : <>{address.slice(0, at + 1)}<wbr />{address.slice(at + 1)}</>
 }
 
 /** Where an outgoing message stands: sent, still in the outbox, or given up on. */
