@@ -800,8 +800,9 @@ The tests of live details register the add-on at a port of their own, where they
 and raise problems the same way. One waits for Zabbix to
 mark an interface nobody answers at as not available, which takes a minute or two. The tests of
 asset states read the asset list through the real core, for a host the add-on supplies and one
-linked to an asset the customer had, after the round; that each bulk read asks Zabbix four times
-at most, however many hosts there are, is tested without Zabbix, as are the summaries.
+linked to an asset the customer had, with a problem of a trigger on both, and compare it with
+their live details; that each bulk read asks Zabbix four times at most, however many hosts there
+are, is tested without Zabbix, as are the summaries.
 
 The tests of alerts raise problems the same way and serve the add-on's webhook on a port of their
 own, bound on `HD_TEST_ZABBIX_WEBHOOK_LISTEN` (default `0.0.0.0:0`, every address, so that Zabbix's
