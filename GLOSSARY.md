@@ -173,10 +173,15 @@ most one, supplied by its source.
 _Avoid_: Machine ID, device ID, product UUID
 
 **Live details**:
-What an add-on says of an asset now, asked when agents look at it and never stored: a state (ok,
-warning or problem), a few labelled values and links into the add-on's system; unavailable when
-the add-on does not answer in time.
+What an add-on says of an asset now, asked when agents look at it and never stored in the
+database: a state (ok, warning or problem), a few labelled values and links into the add-on's
+system; unavailable when the add-on does not answer in time.
 _Avoid_: Status, telemetry, live data
+
+**Asset state**:
+The worst state an asset's add-ons give it now, problem before warning, no answer and ok; an asset
+that no add-on supplies or is linked to has none.
+_Avoid_: Health, status
 
 **Remote access**:
 An add-on's capability to open for an agent one view of an asset, such as its desktop, terminal or

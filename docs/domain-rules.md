@@ -347,6 +347,14 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
   that add-on's reference when the asset is shown, and only for an active asset of a customer
   that is not offboarded; when an add-on does not answer within 2 seconds, answers with an error
   or is switched off, they are unavailable, and nothing else changes or waits for it.
+- Agents see the assets of all their customers in one list, grouped by asset state, and beside the
+  list's entry the number of assets with a problem. The states come from a read of all the assets
+  of each add-on at once, which an add-on may offer, with a line saying why in the agents'
+  languages; the core waits for it at most 5 seconds and keeps it in memory for 30 seconds, never
+  in the database
+  ([ADR 0015](adr/0015-the-asset-list-reads-every-add-on-s-states-at-once-and-keeps-them-only-in-memory.md)).
+  The assets of an add-on that does not offer it, or does not answer in time, have no state from
+  it in the list; the list does not ask them one at a time.
 - An add-on that offers remote access opens one view of an asset, such as its desktop, terminal or
   files, through a link that ends after a while (60 minutes unless the add-on is set otherwise),
   made at each opening and never shown nor kept by the help desk
