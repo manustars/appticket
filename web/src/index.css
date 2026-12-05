@@ -355,14 +355,12 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
 /* The ticket view: the conversation on the left; on the right the side, in this order: what add-ons
    suggest, the ticket's details, what it links to. From 1000 px of window up; below, one column, the
    conversation first, as in the page's order. The side keeps between 18 and 22 rem. An asset's page
-   has the same columns: what its add-ons say on the left, its data on the right; with no add-on to
-   ask (a retired asset, or one no add-on supplies or is linked to) it is one column as wide as the
-   other pages. */
+   has the same columns: what its add-ons say and its remote sessions on the left, its data on the
+   right. */
 .ticket, .asset-page { max-width: 80rem; display: grid; gap: 1rem 1.5rem; align-items: start; }
 :is(.ticket, .asset-page) > .error { grid-column: 1 / -1; }
-.asset-page:not(:has(> .asset-main)) { max-width: 56rem; }
 @media (width >= 1000px) {
-  .ticket, .asset-page:has(> .asset-main) { grid-template-columns: minmax(0, 1fr) clamp(18rem, 32%, 22rem); }
+  .ticket, .asset-page { grid-template-columns: minmax(0, 1fr) clamp(18rem, 32%, 22rem); }
 }
 .conversation, .ticket-side, .asset-main, .asset-side { display: grid; gap: 0.9rem; align-content: start; min-width: 0; }
 .back { justify-self: start; text-decoration: none; font-size: 0.9rem; }
@@ -724,6 +722,26 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
 }
 /* An add-on's panel: its name, Source or Linked, and its state, in a line. */
 .addon-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.6rem; }
+/* An asset's remote sessions, a row each between lines: who, which view and from which ticket, the
+   start on the right; how it went below, a refusal in the danger colour beside its word. In a
+   narrow window the start goes under the rest. */
+.remote-sessions { list-style: none; margin: 0; padding: 0; }
+.remote-sessions li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.15rem 1rem;
+  align-items: baseline;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--line);
+}
+.remote-sessions li:first-child { border-top: 0; padding-top: 0; }
+.remote-sessions p { margin: 0; overflow-wrap: anywhere; }
+.remote-sessions .when { color: var(--muted); font-size: 0.8667rem; white-space: nowrap; }
+.remote-sessions .outcome { grid-column: 1 / -1; color: var(--muted); font-size: 0.8667rem; }
+.remote-sessions .outcome.refused { color: var(--danger); font-weight: 600; }
+@media (width < 600px) {
+  .remote-sessions li { grid-template-columns: minmax(0, 1fr); }
+}
 
 /* The number of assets with a problem beside Assets in the sidebar: in the danger colour, and in
    words, so that the colour is never all that says it. */

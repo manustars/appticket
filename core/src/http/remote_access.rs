@@ -1,6 +1,7 @@
 //! Remote access (ADR 0014): agents open a view of an asset through the add-on that offers it,
-//! the add-on says when a remote session ended, and those with access to all customers read the
-//! record of remote sessions in Administration.
+//! the add-on says when a remote session ended, those with access to all customers read the
+//! record of remote sessions in Administration, and those with access to an asset's customer read
+//! its own on its page.
 
 use axum::{
     Json,
@@ -16,11 +17,13 @@ use uuid::Uuid;
 use super::{ApiError, AppState, Problem};
 use crate::addons::{Caller, REMOTE_SESSIONS_WRITE};
 use crate::auth::SignedIn;
-use crate::remote_access::{self, Filter, MAX_LISTED, Opening, RemoteSession, View};
+use crate::remote_access::{
+    self, AssetRemoteSessions, Before, Filter, MAX_LISTED, Opening, RemoteSession, View,
+};
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
-        .routes(routes!(open))
+        .routes(routes!(of_asset, open))
         .routes(routes!(list))
         .routes(routes!(end))
 }
@@ -119,6 +122,46 @@ async fn open(
             url: link.url,
             ends_at: link.ends_at,
         }),
+    ))
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct AssetRemoteSessionsPage {
+    /// The `next` of the page read last, to read the 20 before it; left out for the most recent.
+    before: Option<String>,
+}
+
+/// The asset's remote sessions and refused attempts, the most recent first, 20 at a time, for
+/// every agent with access to the asset's customer, whatever the role allows: retired assets'
+/// too. A session the add-on did not say ended has ended at its link's end once that is past. The
+/// ticket it was opened from shows only when that ticket's customer is within the agent's customer
+/// access. An asset of a customer outside it is not found, as one that does not exist.
+#[utoipa::path(get, path = "/api/assets/{id}/remote-sessions", tag = "catalog",
+    params(("id" = Uuid, Path, description = "The asset"), AssetRemoteSessionsPage),
+    responses((status = OK, body = AssetRemoteSessions), (status = BAD_REQUEST, body = Problem),
+        (status = NOT_FOUND, body = Problem), (status = UNAUTHORIZED, body = Problem)))]
+async fn of_asset(
+    State(state): State<AppState>,
+    agent: SignedIn,
+    Path(id): Path<Uuid>,
+    Query(page): Query<AssetRemoteSessionsPage>,
+) -> Result<Json<AssetRemoteSessions>, ApiError> {
+    let before = match page.before.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some(before) => Some(before.parse::<Before>().map_err(|()| {
+            ApiError::BadRequest("before must be the next of a page of remote sessions".into())
+        })?),
+    };
+    Ok(Json(
+        remote_access::of_asset(
+            &state.db,
+            id,
+            &agent.customer_access,
+            before,
+            state.clock.now(),
+        )
+        .await?,
     ))
 }
 

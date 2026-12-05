@@ -937,8 +937,8 @@ async fn a_remote_session_ends_by_the_addon_s_call_or_at_the_link_s_end(db: PgPo
     assert!(parse(&first["ended_at"]) < parse(&first["link_ends_at"]));
 }
 
-/// Nobody changes or deletes the record: the API reads it, records an opening and lets the add-on
-/// say a session ended, and has nothing else for it.
+/// Nobody changes or deletes the record: the API reads it, in Administration and for an asset,
+/// records an opening and lets the add-on say a session ended, and has nothing else for it.
 #[test]
 fn the_api_neither_changes_nor_deletes_the_record() {
     let spec = serde_json::to_value(crate::http::openapi()).unwrap();
@@ -955,6 +955,7 @@ fn the_api_neither_changes_nor_deletes_the_record() {
         operations,
         [
             "GET /api/admin/remote-sessions",
+            "GET /api/assets/{id}/remote-sessions",
             "POST /api/addon/remote-sessions/end",
             "POST /api/assets/{id}/remote-sessions",
         ]
@@ -1235,5 +1236,259 @@ fn the_specification_describes_the_request_for_a_link() {
     assert_eq!(
         fields(operation.pointer(&format!("/responses/409{json}")).unwrap()),
         ["refused"]
+    );
+}
+
+/// The page of `asset`'s remote sessions and refused attempts that `api` reads, the one after the
+/// entry `before` when given: the status and the answer.
+async fn of_asset(api: &Client, asset: uuid::Uuid, before: Option<&Value>) -> (StatusCode, Value) {
+    let query = before
+        .map(|id| format!("?before={}", id.as_str().unwrap()))
+        .unwrap_or_default();
+    api.call(
+        "GET",
+        &format!("/api/assets/{asset}/remote-sessions{query}"),
+        None,
+    )
+    .await
+}
+
+/// An asset's page reads its own remote sessions and refused attempts, the most recent first, with
+/// the agent, the view, the add-on, the ticket it was opened from, its start and end or why it was
+/// refused, and neither the link nor the add-on's identifier for it; another asset's are not
+/// there. Every agent with access to the asset's customer reads them, whatever the role allows;
+/// for an agent without it the asset is not found, as one that does not exist.
+#[sqlx::test]
+async fn an_asset_s_page_reads_its_remote_sessions_and_refused_attempts(db: PgPool) {
+    let admin = Client::new(&db).await;
+    let ends_at = in_an_hour();
+    let stub = stub(
+        |_| Answer::Json(offering(&["desktop"], true)),
+        move |reference| LinkAnswer::Opened {
+            id: format!("share-{reference}"),
+            ends_at,
+        },
+    )
+    .await;
+    addon_at(&db, "meshcentral", &stub.url).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    let oakmont = testing::customer(&db, "Oakmont").await;
+    let pc = supplied_asset(&db, brightfield, "PC-0042", "meshcentral", "pc").await;
+    let other = supplied_asset(&db, brightfield, "PC-0043", "meshcentral", "other").await;
+    let number = testing::ticket(&db, brightfield, None, "<pc@brightfield.test>").await;
+    let (status, body) = admin
+        .call("PUT", &format!("/api/tickets/{number}/assets/{pc}"), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let rita = agent_with(
+        &db,
+        "rita@northgate.test",
+        &[Permission::WorkTickets],
+        &CustomerAccess::Only(vec![brightfield]),
+    )
+    .await;
+
+    let (status, error) = open(&admin, pc, "meshcentral", "desktop", Some(number)).await;
+    assert_eq!(status, StatusCode::CREATED, "{error}");
+    let (status, error) = open(&admin, other, "meshcentral", "desktop", None).await;
+    assert_eq!(status, StatusCode::CREATED, "{error}");
+    let (status, _) = open(&admin, pc, "meshcentral", "terminal", None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "not offered: refused");
+    let (status, _) = open(&rita, pc, "meshcentral", "files", None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "no permission: refused");
+
+    let (status, page) = of_asset(&admin, pc, None).await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    let entries = page["remote_sessions"].as_array().unwrap();
+    let ends_at = ends_at.format(&Rfc3339).unwrap();
+    assert_eq!(
+        page,
+        json!({
+            "remote_sessions": [
+                {
+                    "id": entries[0]["id"], "agent_name": "rita", "view": "files",
+                    "addon": "meshcentral", "ticket_number": null,
+                    "started_at": entries[0]["started_at"], "refused": "no_permission",
+                    "link_ends_at": null, "ended_at": null, "ended_by": null,
+                },
+                {
+                    "id": entries[1]["id"], "agent_name": "marco", "view": "terminal",
+                    "addon": "meshcentral", "ticket_number": null,
+                    "started_at": entries[1]["started_at"], "refused": "not_offered",
+                    "link_ends_at": null, "ended_at": null, "ended_by": null,
+                },
+                {
+                    "id": entries[2]["id"], "agent_name": "marco", "view": "desktop",
+                    "addon": "meshcentral", "ticket_number": number,
+                    "started_at": entries[2]["started_at"], "refused": null,
+                    "link_ends_at": ends_at, "ended_at": null, "ended_by": null,
+                },
+            ],
+            "next": null,
+        })
+    );
+    assert!(!page.to_string().contains("share-"), "{page}");
+    // Whatever the role allows, within the access to the asset's customer.
+    assert_eq!(of_asset(&rita, pc, None).await, (StatusCode::OK, page));
+
+    let lena = agent_with(
+        &db,
+        "lena@northgate.test",
+        &[Permission::ControlAssetsRemotely],
+        &CustomerAccess::Only(vec![oakmont]),
+    )
+    .await;
+    let unknown = of_asset(&admin, uuid::Uuid::new_v4(), None).await;
+    assert_eq!(unknown.0, StatusCode::NOT_FOUND, "{}", unknown.1);
+    assert_eq!(of_asset(&lena, pc, None).await, unknown);
+}
+
+/// An asset's remote sessions come 20 at a time, the most recent first, and `next` reads the 20
+/// before: attempts that started at the same time, as the core's clock gives them here, are told
+/// apart, so that the pages neither repeat nor skip one, also when one is recorded between them.
+#[sqlx::test]
+async fn an_asset_s_remote_sessions_come_twenty_at_a_time(db: PgPool) {
+    let admin = Client::new(&db).await;
+    let state = crate::http::AppState {
+        clock: crate::clock::Clock::test(),
+        ..admin.state.clone()
+    };
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    let pc = testing::asset(&db, brightfield, "Desktop", "PC-0042").await;
+    let other = testing::asset(&db, brightfield, "Desktop", "PC-0043").await;
+    // Refused at once, the role not controlling assets remotely, so that no add-on is needed.
+    let rita = agent_with(
+        &db,
+        "rita@northgate.test",
+        &[Permission::WorkTickets],
+        &CustomerAccess::All,
+    )
+    .await
+    .in_state(state.clone());
+    let attempt = async |asset| {
+        let (status, _) = open(&rita, asset, "meshcentral", "desktop", None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+    };
+    let first = state.clock.now().format(&Rfc3339).unwrap();
+    for _ in 0..6 {
+        attempt(pc).await;
+    }
+    state.clock.advance(std::time::Duration::from_secs(1));
+    let second = state.clock.now().format(&Rfc3339).unwrap();
+    for _ in 0..19 {
+        attempt(pc).await;
+    }
+    attempt(other).await;
+    let started = |page: &Value| -> Vec<String> {
+        page["remote_sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry["started_at"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let ids = |page: &Value| -> Vec<Value> {
+        page["remote_sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry["id"].clone())
+            .collect()
+    };
+
+    let (status, newest) = of_asset(&admin, pc, None).await;
+    assert_eq!(status, StatusCode::OK, "{newest}");
+    let mut expected = vec![second.clone(); 19];
+    expected.push(first.clone());
+    assert_eq!(started(&newest), expected);
+    assert!(newest["next"].is_string(), "{newest}");
+    assert_eq!(of_asset(&admin, pc, None).await.1, newest, "the same again");
+
+    let (status, older) = of_asset(&admin, pc, Some(&newest["next"])).await;
+    assert_eq!(status, StatusCode::OK, "{older}");
+    assert_eq!(started(&older), vec![first.clone(); 5]);
+    assert_eq!(older["next"], Value::Null);
+    let mut every: Vec<Value> = ids(&newest).into_iter().chain(ids(&older)).collect();
+    every.sort_by_key(|id| id.to_string());
+    every.dedup();
+    assert_eq!(every.len(), 25, "none twice, none of the other asset");
+
+    // One more recorded meanwhile shows first, and leaves the page after the one read before.
+    state.clock.advance(std::time::Duration::from_secs(1));
+    attempt(pc).await;
+    assert_eq!(
+        of_asset(&admin, pc, Some(&newest["next"])).await,
+        (StatusCode::OK, older)
+    );
+    let (_, now_newest) = of_asset(&admin, pc, None).await;
+    assert_eq!(ids(&now_newest)[1..], ids(&newest)[..19]);
+
+    let beyond_time = format!("{}_{pc}", i128::MAX / 10);
+    for before in ["yesterday", beyond_time.as_str()] {
+        let (status, body) = of_asset(&admin, pc, Some(&json!(before))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{before}: {body}");
+    }
+}
+
+/// The ticket an attempt was made from shows on the asset's page only to agents with access to
+/// that ticket's customer: an agent limited to the asset's customer, who may have named another
+/// customer's ticket, or whose ticket moved since to another customer, does not see its number.
+#[sqlx::test]
+async fn an_asset_s_remote_sessions_show_only_tickets_within_the_access(db: PgPool) {
+    let admin = Client::new(&db).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    let oakmont = testing::customer(&db, "Oakmont").await;
+    let pc = testing::asset(&db, brightfield, "Desktop", "PC-0042").await;
+    let theirs = testing::ticket(&db, oakmont, None, "<srv@oakmont.test>").await;
+    let moving = testing::ticket(&db, brightfield, None, "<printer@brightfield.test>").await;
+    let ours = testing::ticket(&db, brightfield, None, "<pc@brightfield.test>").await;
+    let lena = agent_with(
+        &db,
+        "lena@northgate.test",
+        &[Permission::ControlAssetsRemotely],
+        &CustomerAccess::Only(vec![brightfield]),
+    )
+    .await;
+    // Refused before any add-on is asked: Oakmont's ticket is outside Lena's access, and the
+    // others do not link the asset.
+    let (status, _) = open(&lena, pc, "meshcentral", "desktop", Some(theirs)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    for number in [moving, ours] {
+        let (status, _) = open(&lena, pc, "meshcentral", "desktop", Some(number)).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+    }
+    let (status, body) = admin
+        .call(
+            "PUT",
+            &format!("/api/tickets/{moving}/customer"),
+            Some(json!({"customer_id": oakmont, "requester": "remove"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let tickets = |page: &Value| -> Vec<(Value, Value)> {
+        page["remote_sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .rev()
+            .map(|entry| (entry["refused"].clone(), entry["ticket_number"].clone()))
+            .collect()
+    };
+    assert_eq!(
+        tickets(&of_asset(&admin, pc, None).await.1),
+        [
+            (json!("no_customer_access"), json!(theirs)),
+            (json!("not_on_ticket"), json!(moving)),
+            (json!("not_on_ticket"), json!(ours)),
+        ]
+    );
+    assert_eq!(
+        tickets(&of_asset(&lena, pc, None).await.1),
+        [
+            (json!("no_customer_access"), Value::Null),
+            (json!("not_on_ticket"), Value::Null),
+            (json!("not_on_ticket"), json!(ours)),
+        ]
     );
 }

@@ -368,8 +368,11 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
   not offered. The help desk records every remote session, and every refused attempt with its
   reason: agent, asset, customer, view, start, end (or the link's expiry), the ticket it was
   opened from and the add-on's identifier for it. Nobody changes or deletes that record. A remote
-  session opened from a ticket shows in the ticket's history; the whole record is read in
-  Administration by an agent with access to all customers.
+  session opened from a ticket shows in the ticket's history; an asset's remote sessions and
+  refused attempts show on its page to every agent with access to its customer, whatever the role
+  allows, with the ticket each was opened from only when that ticket's customer is within the
+  agent's access too; the whole record is read in Administration by an agent with access to all
+  customers.
 - An add-on allowed to work tickets opens tickets without a requester for a customer, with a
   priority, assets and services; it adds notes to any ticket and resolves the tickets it opened,
   when they are open or waiting. It never replies and changes nothing else on tickets. It reads
