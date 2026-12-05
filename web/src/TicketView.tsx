@@ -262,7 +262,7 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
 
         <section className="panel" aria-labelledby={`${id}-details`}>
           <h2 id={`${id}-details`}>{t('ticket.details')}</h2>
-          <dl className="ticket-facts">
+          <dl className="label-values ticket-facts">
             <div>
               <dt>{t('ticket.customer')}</dt>
               <dd>

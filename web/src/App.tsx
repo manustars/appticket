@@ -78,7 +78,21 @@ function App() {
   }, [])
   const noteDeadlines = useCallback((fresh: Deadlines) => { deadlines.current = fresh }, [])
 
-  if (unreachable) return <main className="center"><p className="error">{t('error.unreachable')}</p></main>
+  // In the sign-in page's panel, as every page before signing in.
+  if (unreachable) {
+    return (
+      <main className="center">
+        <div className="sign-in">
+          <h1>{t('app.title')}</h1>
+          <p className="error">{t('error.unreachable')}</p>
+          <div className="preferences">
+            <LanguageSwitcher />
+            <ThemeSwitcher />
+          </div>
+        </div>
+      </main>
+    )
+  }
   if (agent === undefined) return null
   if (agent === null) return <SignIn ended={ended} onSignedIn={signedIn} />
   return <Desk agent={agent} onAgent={setAgent} onSignedOut={signedOut} onLeft={left} onDeadlines={noteDeadlines} />
