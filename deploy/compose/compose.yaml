@@ -375,15 +375,15 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
 
-  # The Zabbix add-on, which the core reaches at http://zabbix:8091 for live details and events,
-  # and Zabbix's media type at /webhook on its port, published on the host for the reverse proxy
-  # in front of the install, on the host's loopback address unless HD_ZABBIX_ADDRESS says
-  # otherwise (reverse-proxy.md); Caddy of the profile https passes /webhook on to it. It needs
-  # the token and event secret that registering it on the core prints, the API token of its
-  # Zabbix user and the webhook's secret, in secrets/zabbix_token, secrets/zabbix_event_secret,
-  # secrets/zabbix_api_token and secrets/zabbix_webhook_secret (secrets/README.md), and its
-  # configuration file zabbix.toml beside this file, made from zabbix.example.toml, so it is
-  # started after that. Its settings are in addons/zabbix/README.md.
+  # The Zabbix add-on, which the core reaches at http://zabbix:8091 for live details, asset states
+  # and events, and Zabbix's media type at /webhook on its port, published on the host for the
+  # reverse proxy in front of the install, on the host's loopback address unless
+  # HD_ZABBIX_ADDRESS says otherwise (reverse-proxy.md); Caddy of the profile https passes
+  # /webhook on to it. It needs the token and event secret that registering it on the core
+  # prints, the API token of its Zabbix user and the webhook's secret, in secrets/zabbix_token,
+  # secrets/zabbix_event_secret, secrets/zabbix_api_token and secrets/zabbix_webhook_secret
+  # (secrets/README.md), and its configuration file zabbix.toml beside this file, made from
+  # zabbix.example.toml, so it is started after that. Its settings are in addons/zabbix/README.md.
   zabbix:
     profiles: [zabbix]
     image: ghcr.io/manustars/hd-zabbix:${HD_VERSION:?set HD_VERSION in .env, such as 1.2.3}

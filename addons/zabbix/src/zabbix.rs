@@ -148,6 +148,17 @@ impl Zabbix {
         params: Value,
         authorized: bool,
     ) -> anyhow::Result<T> {
+        self.send_within(method, params, authorized, None).await
+    }
+
+    /// Sends the call, taking at most `timeout` in place of the client's own when one is given.
+    async fn send_within<T: DeserializeOwned>(
+        &self,
+        method: &str,
+        params: Value,
+        authorized: bool,
+        timeout: Option<Duration>,
+    ) -> anyhow::Result<T> {
         let id = self.id.fetch_add(1, Ordering::Relaxed);
         let mut request = self
             .http
@@ -158,6 +169,9 @@ impl Zabbix {
             );
         if authorized {
             request = request.bearer_auth(&self.token);
+        }
+        if let Some(timeout) = timeout {
+            request = request.timeout(timeout);
         }
         let response = request
             .send()
@@ -192,6 +206,17 @@ impl Zabbix {
         params: Value,
     ) -> anyhow::Result<T> {
         self.send(method, params, true).await
+    }
+
+    /// Calls `method` with `params`, with the token, taking at most `timeout` rather than the
+    /// time this API's calls are given, as a read of many hosts at once may need.
+    pub async fn call_within<T: DeserializeOwned>(
+        &self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+    ) -> anyhow::Result<T> {
+        self.send_within(method, params, true, Some(timeout)).await
     }
 
     /// The API's version, such as `7.0.5`; Zabbix answers it only to a call without a token.

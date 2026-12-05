@@ -159,7 +159,7 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
 ---
-# The core reads live details and sends events here: register the add-on with
+# The core reads live details and asset states and sends events here: register the add-on with
 # --url http://<this service>:8091. Zabbix's media type sends to /webhook on it, inside the
 # cluster, or through zabbix.service.type or zabbix.ingress from outside.
 apiVersion: v1

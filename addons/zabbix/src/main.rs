@@ -51,34 +51,37 @@ async fn main() -> anyhow::Result<()> {
         Ok(version) => tracing::info!(%version, url = %config.zabbix_url, "Zabbix answers"),
         Err(e) => tracing::warn!(error = %e, "Zabbix does not answer yet; trying every round"),
     }
+    // The core's reads of live details and of asset states are answered on their own, beside the
+    // rounds, with calls to Zabbix short enough for the core's 2 and 5 seconds.
+    let event_secret = config.event_secret.clone().context(
+        "set HD_ZABBIX_EVENT_SECRET or HD_ZABBIX_EVENT_SECRET_FILE: the core signs its reads of \
+         live details and asset states with the event secret `hd addon add` printed",
+    )?;
+    let details = Arc::new(Details::new(
+        Zabbix::new(&config.zabbix_url, &config.zabbix_token, details::DEADLINE)?,
+        &config.frontend_url,
+    ));
     let sync = Syncer::new(
         Client::new(&config.core_url, &config.core_token)?,
         zabbix,
         config.system.clone(),
         config.kinds.clone(),
     )
-    .with_hardware_uuid_items(config.hardware_uuid_items.clone());
+    .with_hardware_uuid_items(config.hardware_uuid_items.clone())
+    // Each round tells the live details its hosts, whose states the bulk read gives.
+    .with_details(details.clone());
     tracing::info!(
         system = %config.system,
         interval_seconds = config.interval.as_secs(),
         "reading Zabbix's hosts now and at each interval"
     );
-    // The core's reads of live details are answered on their own, beside the rounds, with
-    // calls to Zabbix short enough for the core's 2 seconds.
-    let event_secret = config.event_secret.clone().context(
-        "set HD_ZABBIX_EVENT_SECRET or HD_ZABBIX_EVENT_SECRET_FILE: the core signs its reads of \
-         live details with the event secret `hd addon add` printed",
-    )?;
-    let details = Details::new(
-        Zabbix::new(&config.zabbix_url, &config.zabbix_token, details::DEADLINE)?,
-        &config.frontend_url,
-    );
     let listener = tokio::net::TcpListener::bind(config.listen)
         .await
         .with_context(|| format!("listening on {}", config.listen))?;
-    tracing::info!(listen = %config.listen, "answering the core's reads of live details");
+    tracing::info!(listen = %config.listen,
+        "answering the core's reads of live details and asset states");
     let verifier = Verifier::new(event_secret);
-    let mut app = details::router(Arc::new(details), verifier.clone());
+    let mut app = details::router(details, verifier.clone());
     let alerts = match &config.webhook_secret {
         Some(secret) => {
             let alerts = Arc::new(
