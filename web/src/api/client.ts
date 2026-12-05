@@ -13,6 +13,7 @@ export type Announcement = Schemas['Announcement']
 export type Asset = Schemas['Asset']
 export type AssetFields = Schemas['AssetFields']
 export type AssetKind = Schemas['AssetKind']
+export type AssetKindIcon = Schemas['AssetKindIcon']
 export type AssetLinkProposal = Schemas['AssetLinkProposal']
 export type AssetLiveDetails = Schemas['AssetLiveDetails']
 export type CustomerAccessView = Schemas['CustomerAccessView']
@@ -556,13 +557,15 @@ export function listAssetKinds(): Promise<AssetKind[]> {
 }
 
 /** No two kinds have names that differ only in case. */
-export async function createAssetKind(name: string, movesWithHolder: boolean): Promise<void> {
-  const request: Schemas['AssetKindFields'] = { name, moves_with_holder: movesWithHolder }
+export async function createAssetKind(name: string, movesWithHolder: boolean, icon: AssetKindIcon): Promise<void> {
+  const request: Schemas['AssetKindFields'] = { name, moves_with_holder: movesWithHolder, icon }
   await call('POST', '/api/asset-kinds', request)
 }
 
-export async function updateAssetKind(id: string, name: string, movesWithHolder: boolean): Promise<void> {
-  const request: Schemas['AssetKindFields'] = { name, moves_with_holder: movesWithHolder }
+export async function updateAssetKind(
+  id: string, name: string, movesWithHolder: boolean, icon: AssetKindIcon,
+): Promise<void> {
+  const request: Schemas['AssetKindFields'] = { name, moves_with_holder: movesWithHolder, icon }
   await call('PUT', `/api/asset-kinds/${encodeURIComponent(id)}`, request)
 }
 

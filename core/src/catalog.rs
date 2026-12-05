@@ -7,6 +7,7 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::asset_kinds::AssetKindIcon;
 use crate::customer_access::CustomerAccess;
 use crate::error::{Error, Result, rule};
 use crate::linked_addons::LinkedAddon;
@@ -20,6 +21,8 @@ pub struct Asset {
     pub kind_id: Uuid,
     /// The name of its asset kind: laptop, printer, application, licence…
     pub kind: String,
+    /// The icon of its asset kind, which the UI draws beside its name.
+    pub kind_icon: AssetKindIcon,
     /// Whether its kind moves with its holder; otherwise it stays at its own site.
     pub moves_with_holder: bool,
     pub name: String,
@@ -63,6 +66,7 @@ struct AssetRow {
     customer_name: String,
     kind_id: Uuid,
     kind: String,
+    kind_icon: AssetKindIcon,
     moves_with_holder: bool,
     name: String,
     serial_number: Option<String>,
@@ -91,6 +95,7 @@ impl From<AssetRow> for Asset {
             customer_name: row.customer_name,
             kind_id: row.kind_id,
             kind: row.kind,
+            kind_icon: row.kind_icon,
             moves_with_holder: row.moves_with_holder,
             name: row.name,
             serial_number: row.serial_number,
@@ -117,7 +122,7 @@ macro_rules! select_assets {
     ($($rest:tt)+) => {
         concat!(
             "SELECT a.id, a.customer_id, c.name AS customer_name, a.kind_id, k.name AS kind,
-                    k.moves_with_holder, a.name, a.serial_number, a.hardware_uuid,
+                    k.icon AS kind_icon, k.moves_with_holder, a.name, a.serial_number, a.hardware_uuid,
                     a.site_id, s.name AS site_name,
                     a.holder_id, h.name AS holder_name,
                     (SELECT ha.address FROM requester_addresses ha WHERE ha.requester_id = h.id
@@ -1351,12 +1356,22 @@ mod tests {
             ..Default::default()
         };
         crate::requesters::update(&db, ada, &at_lab).await.unwrap();
-        let laptop = crate::asset_kinds::create(&db, "Laptop", true)
-            .await
-            .unwrap();
-        let printer = crate::asset_kinds::create(&db, "Printer", false)
-            .await
-            .unwrap();
+        let laptop = crate::asset_kinds::create(
+            &db,
+            "Laptop",
+            true,
+            crate::asset_kinds::AssetKindIcon::Generic,
+        )
+        .await
+        .unwrap();
+        let printer = crate::asset_kinds::create(
+            &db,
+            "Printer",
+            false,
+            crate::asset_kinds::AssetKindIcon::Generic,
+        )
+        .await
+        .unwrap();
         let add = |kind: Uuid, name: &'static str, holder: Option<Uuid>| {
             let db = db.clone();
             async move {
@@ -1406,10 +1421,10 @@ mod tests {
         );
 
         // Where it is follows the kind and the holder.
-        crate::asset_kinds::update(&db, laptop, "Laptop", false)
+        crate::asset_kinds::update(&db, laptop, "Laptop", false, None)
             .await
             .unwrap();
-        crate::asset_kinds::update(&db, printer, "Printer", true)
+        crate::asset_kinds::update(&db, printer, "Printer", true, None)
             .await
             .unwrap();
         let assets = assets_of(&db, brightfield).await.unwrap();

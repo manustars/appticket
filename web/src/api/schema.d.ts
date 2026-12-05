@@ -807,7 +807,10 @@ export interface paths {
         /** Every asset kind the help desk manages, by name. */
         get: operations["list_asset_kinds"];
         put?: never;
-        /** Adds an asset kind; no two kinds have names that differ only in case. */
+        /**
+         * Adds an asset kind; no two kinds have names that differ only in case. Its icon is generic
+         *     unless one is chosen.
+         */
         post: operations["create_asset_kind"];
         delete?: never;
         options?: never;
@@ -823,7 +826,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Renames an asset kind or changes whether its assets move with their holder. */
+        /**
+         * Renames an asset kind, changes whether its assets move with their holder, or gives it another
+         *     icon; a kind changed without an icon keeps its own.
+         */
         put: operations["update_asset_kind"];
         post?: never;
         delete?: never;
@@ -2749,6 +2755,8 @@ export interface components {
             id: string;
             /** @description The name of its asset kind: laptop, printer, application, licence… */
             kind: string;
+            /** @description The icon of its asset kind, which the UI draws beside its name. */
+            kind_icon: components["schemas"]["AssetKindIcon"];
             /** Format: uuid */
             kind_id: string;
             /**
@@ -2793,6 +2801,7 @@ export interface components {
             site_id?: string | null;
         };
         AssetKind: {
+            icon: components["schemas"]["AssetKindIcon"];
             /** Format: uuid */
             id: string;
             /** @description Whether its assets move with their holder; otherwise they stay at their site. */
@@ -2800,10 +2809,17 @@ export interface components {
             name: string;
         };
         AssetKindFields: {
+            icon?: components["schemas"]["AssetKindIcon"] | null;
             /** @description Whether its assets move with their holder; otherwise they stay at their site. */
             moves_with_holder: boolean;
             name: string;
         };
+        /**
+         * @description The icon the UI draws for the assets of a kind, from a fixed set: generic until those who
+         *     manage the catalog choose another. Add-ons never set it.
+         * @enum {string}
+         */
+        AssetKindIcon: "workstation" | "laptop" | "server" | "firewall" | "switch" | "nas" | "printer" | "phone" | "application" | "licence" | "generic";
         /** @description A proposal that the asset an add-on would supply is an asset its customer already has. */
         AssetLinkProposal: {
             /** @description The add-on that would supply the asset. */
@@ -6322,6 +6338,14 @@ export interface operations {
                     "application/json": components["schemas"]["Created"];
                 };
             };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -6361,6 +6385,14 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
             };
             401: {
                 headers: {

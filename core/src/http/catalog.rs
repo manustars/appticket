@@ -11,7 +11,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 use uuid::Uuid;
 
 use super::{ApiError, AppState, Problem, optional_id};
-use crate::asset_kinds::{self, AssetKind};
+use crate::asset_kinds::{self, AssetKind, AssetKindIcon};
 use crate::asset_link_proposals::{self, AssetLinkProposal};
 use crate::asset_states::{self, AssetWithState, ProblemCount};
 use crate::auth::SignedIn;
@@ -63,12 +63,37 @@ pub struct AssetKindFields {
     name: String,
     /// Whether its assets move with their holder; otherwise they stay at their site.
     moves_with_holder: bool,
+    /// The icon the UI draws for its assets: generic when a kind is added without one; a kind
+    /// changed without one keeps its own.
+    // A string parsed by the handler rather than the enum, so that an unknown icon is refused
+    // with a Problem body naming the icons there are, not with axum's plain-text rejection, and
+    // only once the permission is checked; the specification still names the icons.
+    #[serde(default)]
+    #[schema(value_type = Option<AssetKindIcon>)]
+    icon: Option<String>,
 }
 
-/// Adds an asset kind; no two kinds have names that differ only in case.
+impl AssetKindFields {
+    /// The icon chosen, if any; an unknown one is refused.
+    fn icon(&self) -> Result<Option<AssetKindIcon>, ApiError> {
+        let Some(icon) = self.icon.as_deref() else {
+            return Ok(None);
+        };
+        AssetKindIcon::parse(icon.trim()).map(Some).ok_or_else(|| {
+            let icons: Vec<&str> = AssetKindIcon::ALL.iter().map(|i| i.id()).collect();
+            ApiError::BadRequest(format!(
+                "there is no icon called {icon:?}: an asset kind's icon is one of {}",
+                icons.join(", ")
+            ))
+        })
+    }
+}
+
+/// Adds an asset kind; no two kinds have names that differ only in case. Its icon is generic
+/// unless one is chosen.
 #[utoipa::path(post, path = "/api/asset-kinds", tag = "catalog", request_body = AssetKindFields,
-    responses((status = CREATED, body = Created), (status = CONFLICT, body = Problem),
-        (status = UNAUTHORIZED, body = Problem)))]
+    responses((status = CREATED, body = Created), (status = BAD_REQUEST, body = Problem),
+        (status = CONFLICT, body = Problem), (status = UNAUTHORIZED, body = Problem)))]
 async fn create_asset_kind(
     State(state): State<AppState>,
     agent: SignedIn,
@@ -76,15 +101,18 @@ async fn create_asset_kind(
 ) -> Result<(StatusCode, Json<Created>), ApiError> {
     agent.customer_access.require_all("manage asset kinds")?;
     agent.grant.require(Permission::ManageCatalog)?;
-    let id = asset_kinds::create(&state.db, &fields.name, fields.moves_with_holder).await?;
+    let icon = fields.icon()?.unwrap_or(AssetKindIcon::Generic);
+    let id = asset_kinds::create(&state.db, &fields.name, fields.moves_with_holder, icon).await?;
     Ok((StatusCode::CREATED, Json(Created { id })))
 }
 
-/// Renames an asset kind or changes whether its assets move with their holder.
+/// Renames an asset kind, changes whether its assets move with their holder, or gives it another
+/// icon; a kind changed without an icon keeps its own.
 #[utoipa::path(put, path = "/api/asset-kinds/{id}", tag = "catalog",
     params(("id" = Uuid, Path, description = "The asset kind")), request_body = AssetKindFields,
-    responses((status = NO_CONTENT), (status = NOT_FOUND, body = Problem),
-        (status = CONFLICT, body = Problem), (status = UNAUTHORIZED, body = Problem)))]
+    responses((status = NO_CONTENT), (status = BAD_REQUEST, body = Problem),
+        (status = NOT_FOUND, body = Problem), (status = CONFLICT, body = Problem),
+        (status = UNAUTHORIZED, body = Problem)))]
 async fn update_asset_kind(
     State(state): State<AppState>,
     agent: SignedIn,
@@ -93,7 +121,8 @@ async fn update_asset_kind(
 ) -> Result<StatusCode, ApiError> {
     agent.customer_access.require_all("manage asset kinds")?;
     agent.grant.require(Permission::ManageCatalog)?;
-    asset_kinds::update(&state.db, id, &fields.name, fields.moves_with_holder).await?;
+    let icon = fields.icon()?;
+    asset_kinds::update(&state.db, id, &fields.name, fields.moves_with_holder, icon).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

@@ -483,6 +483,18 @@ export interface Messages {
   "kinds.movesWithHolder": { plural: false; placeholders: never; tags: never }
   "kinds.staysAtSite": { plural: false; placeholders: never; tags: never }
   "kinds.add": { plural: false; placeholders: never; tags: never }
+  "kinds.icon": { plural: false; placeholders: never; tags: never }
+  "kindIcon.workstation": { plural: false; placeholders: never; tags: never }
+  "kindIcon.laptop": { plural: false; placeholders: never; tags: never }
+  "kindIcon.server": { plural: false; placeholders: never; tags: never }
+  "kindIcon.firewall": { plural: false; placeholders: never; tags: never }
+  "kindIcon.switch": { plural: false; placeholders: never; tags: never }
+  "kindIcon.nas": { plural: false; placeholders: never; tags: never }
+  "kindIcon.printer": { plural: false; placeholders: never; tags: never }
+  "kindIcon.phone": { plural: false; placeholders: never; tags: never }
+  "kindIcon.application": { plural: false; placeholders: never; tags: never }
+  "kindIcon.licence": { plural: false; placeholders: never; tags: never }
+  "kindIcon.generic": { plural: false; placeholders: never; tags: never }
   "customerServices.title": { plural: false; placeholders: never; tags: never }
   "customerServices.empty": { plural: false; placeholders: never; tags: never }
   "customerServices.helpDeskUsesAll": { plural: false; placeholders: never; tags: never }

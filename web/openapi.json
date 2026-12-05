@@ -2489,7 +2489,7 @@
         "tags": [
           "catalog"
         ],
-        "summary": "Adds an asset kind; no two kinds have names that differ only in case.",
+        "summary": "Adds an asset kind; no two kinds have names that differ only in case. Its icon is generic\nunless one is chosen.",
         "operationId": "create_asset_kind",
         "requestBody": {
           "content": {
@@ -2507,6 +2507,15 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Created"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -2537,7 +2546,7 @@
         "tags": [
           "catalog"
         ],
-        "summary": "Renames an asset kind or changes whether its assets move with their holder.",
+        "summary": "Renames an asset kind, changes whether its assets move with their holder, or gives it another\nicon; a kind changed without an icon keeps its own.",
         "operationId": "update_asset_kind",
         "parameters": [
           {
@@ -2563,6 +2572,15 @@
         },
         "responses": {
           "204": {},
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "content": {
               "application/json": {
@@ -8321,6 +8339,7 @@
           "customer_name",
           "kind_id",
           "kind",
+          "kind_icon",
           "moves_with_holder",
           "name",
           "linked_addons"
@@ -8370,6 +8389,10 @@
           "kind": {
             "type": "string",
             "description": "The name of its asset kind: laptop, printer, application, licence…"
+          },
+          "kind_icon": {
+            "$ref": "#/components/schemas/AssetKindIcon",
+            "description": "The icon of its asset kind, which the UI draws beside its name."
           },
           "kind_id": {
             "type": "string",
@@ -8475,9 +8498,13 @@
         "required": [
           "id",
           "name",
-          "moves_with_holder"
+          "moves_with_holder",
+          "icon"
         ],
         "properties": {
+          "icon": {
+            "$ref": "#/components/schemas/AssetKindIcon"
+          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -8498,6 +8525,17 @@
           "moves_with_holder"
         ],
         "properties": {
+          "icon": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AssetKindIcon",
+                "description": "The icon the UI draws for its assets: generic when a kind is added without one; a kind\nchanged without one keeps its own."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "moves_with_holder": {
             "type": "boolean",
             "description": "Whether its assets move with their holder; otherwise they stay at their site."
@@ -8506,6 +8544,23 @@
             "type": "string"
           }
         }
+      },
+      "AssetKindIcon": {
+        "type": "string",
+        "description": "The icon the UI draws for the assets of a kind, from a fixed set: generic until those who\nmanage the catalog choose another. Add-ons never set it.",
+        "enum": [
+          "workstation",
+          "laptop",
+          "server",
+          "firewall",
+          "switch",
+          "nas",
+          "printer",
+          "phone",
+          "application",
+          "licence",
+          "generic"
+        ]
       },
       "AssetLinkProposal": {
         "type": "object",

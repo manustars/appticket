@@ -17,6 +17,7 @@ use crate::testing;
 
 mod addon_catalog;
 mod addon_state;
+mod asset_kind_icons;
 mod asset_list;
 mod asset_states;
 mod assets_within_access;
@@ -800,9 +801,14 @@ async fn an_asset_s_details_are_set_through_the_api(db: PgPool) {
         ..Default::default()
     };
     crate::requesters::update(&db, ada, &at_lab).await.unwrap();
-    let laptop = crate::asset_kinds::create(&db, "Laptop", true)
-        .await
-        .unwrap();
+    let laptop = crate::asset_kinds::create(
+        &db,
+        "Laptop",
+        true,
+        crate::asset_kinds::AssetKindIcon::Generic,
+    )
+    .await
+    .unwrap();
 
     let assets = format!("/api/customers/{brightfield}/assets");
     let (status, created) = api
@@ -877,9 +883,14 @@ async fn add_ons_read_an_asset_s_serial_number_and_site_but_not_its_holder(db: P
         ..Default::default()
     };
     crate::requesters::update(&db, ada, &at_lab).await.unwrap();
-    let laptop = crate::asset_kinds::create(&db, "Laptop", true)
-        .await
-        .unwrap();
+    let laptop = crate::asset_kinds::create(
+        &db,
+        "Laptop",
+        true,
+        crate::asset_kinds::AssetKindIcon::Generic,
+    )
+    .await
+    .unwrap();
     let fields = crate::catalog::AssetFields {
         serial_number: Some("SN-0042".into()),
         site_id: Some(head),
@@ -951,7 +962,9 @@ async fn asset_kinds_are_managed_through_the_api(db: PgPool) {
     assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
     assert_eq!(
         api.get("/api/asset-kinds").await,
-        serde_json::json!([{"id": laptop, "name": "Notebook", "moves_with_holder": true}])
+        serde_json::json!([{
+            "id": laptop, "name": "Notebook", "moves_with_holder": true, "icon": "generic"
+        }])
     );
 
     let (status, json) = api

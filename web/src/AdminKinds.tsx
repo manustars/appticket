@@ -1,8 +1,10 @@
 // The asset kinds the help desk manages: each says whether its assets move with their holder or
-// stay at their site. They are part of the catalog, changed by those who manage it.
+// stay at their site, and has the icon drawn beside its assets' names. They are part of the
+// catalog, changed by those who manage it.
 import { useId, useState, type FormEvent } from 'react'
-import { createAssetKind, listAssetKinds, updateAssetKind } from './api/client'
+import { createAssetKind, listAssetKinds, updateAssetKind, type AssetKindIcon } from './api/client'
 import { useI18n } from './i18n/context'
+import { KindIcon } from './KindIcon'
 import { Problem } from './Problem'
 import { useAction, useLoad } from './useAction'
 
@@ -11,31 +13,71 @@ const loadKinds = () => listAssetKinds()
 /** Whether a kind's assets move with their holder, as a select's value. */
 const movesValue = (movesWithHolder: boolean) => (movesWithHolder ? 'holder' : 'site')
 
+/**
+ * The icons to choose from, in the order the select lists them, generic last as the one for any
+ * other kind: an icon the core adds fails type-checking here until it is listed.
+ */
+const iconOrder = {
+  workstation: 0, laptop: 1, server: 2, firewall: 3, switch: 4, nas: 5, printer: 6, phone: 7,
+  application: 8, licence: 9, generic: 10,
+} satisfies Record<AssetKindIcon, number>
+const icons = Object.keys(iconOrder) as AssetKindIcon[]
+
+/** What is typed and picked for a kind, new or being edited. */
+interface Draft {
+  name: string
+  movesWithHolder: boolean
+  icon: AssetKindIcon
+}
+
+const blank: Draft = { name: '', movesWithHolder: false, icon: 'generic' }
+
+/**
+ * The select of a kind's icon, with the icon it would draw beside it, since a select's options
+ * show words only.
+ */
+function IconChoice({ value, kindName, onChange, ...field }: {
+  value: AssetKindIcon
+  kindName: string
+  onChange: (icon: AssetKindIcon) => void
+  form?: string
+  'aria-label'?: string
+}) {
+  const { t } = useI18n()
+  return (
+    <span className="icon-choice">
+      <select {...field} value={value} onChange={(e) => onChange(e.target.value as AssetKindIcon)}>
+        {icons.map((icon) => <option key={icon} value={icon}>{t(`kindIcon.${icon}`)}</option>)}
+      </select>
+      <KindIcon icon={value} name={kindName.trim() || t(`kindIcon.${value}`)} />
+    </span>
+  )
+}
+
 export function AdminKinds({ onSignedOut }: { onSignedOut: () => void }) {
   const { t } = useI18n()
   const kinds = useLoad(loadKinds, onSignedOut)
   const action = useAction(onSignedOut)
-  // The kind being edited, with what is typed for it.
-  const [editing, setEditing] = useState<{ id: string; name: string; movesWithHolder: boolean } | null>(null)
-  const [name, setName] = useState('')
-  const [movesWithHolder, setMovesWithHolder] = useState(false)
+  // The kind being edited, with what is typed and picked for it.
+  const [editing, setEditing] = useState<(Draft & { id: string }) | null>(null)
+  const [adding, setAdding] = useState<Draft>(blank)
   const id = useId()
 
   function add(event: FormEvent) {
     event.preventDefault()
-    if (!name.trim()) return
-    void action.run(() => createAssetKind(name.trim(), movesWithHolder)).then(async (ok) => {
-      if (!ok) return
-      setName('')
-      setMovesWithHolder(false)
-      await kinds.reload()
-    })
+    if (!adding.name.trim()) return
+    void action.run(() => createAssetKind(adding.name.trim(), adding.movesWithHolder, adding.icon))
+      .then(async (ok) => {
+        if (!ok) return
+        setAdding(blank)
+        await kinds.reload()
+      })
   }
 
   function save(event: FormEvent) {
     event.preventDefault()
     if (!editing || !editing.name.trim()) return
-    void action.run(() => updateAssetKind(editing.id, editing.name.trim(), editing.movesWithHolder))
+    void action.run(() => updateAssetKind(editing.id, editing.name.trim(), editing.movesWithHolder, editing.icon))
       .then(async (ok) => {
         if (!ok) return
         setEditing(null)
@@ -58,7 +100,7 @@ export function AdminKinds({ onSignedOut }: { onSignedOut: () => void }) {
         <table className="data">
           <thead>
             <tr>
-              <th>{t('kinds.name')}</th><th>{t('kinds.placement')}</th>
+              <th>{t('kinds.name')}</th><th>{t('kinds.placement')}</th><th>{t('kinds.icon')}</th>
               <th><span className="visually-hidden">{t('table.actions')}</span></th>
             </tr>
           </thead>
@@ -77,6 +119,10 @@ export function AdminKinds({ onSignedOut }: { onSignedOut: () => void }) {
                     {whereOptions}
                   </select>
                 </td>
+                <td>
+                  <IconChoice form={`${id}-edit`} aria-label={t('kinds.icon')} value={editing.icon}
+                    kindName={editing.name} onChange={(icon) => setEditing({ ...editing, icon })} />
+                </td>
                 <td className="row-actions">
                   <button type="submit" form={`${id}-edit`} disabled={action.busy}>{t('action.save')}</button>
                   <button type="button" className="quiet" onClick={() => { setEditing(null); action.clear() }}>
@@ -88,9 +134,16 @@ export function AdminKinds({ onSignedOut }: { onSignedOut: () => void }) {
               <tr key={k.id}>
                 <td>{k.name}</td>
                 <td>{where(k.moves_with_holder)}</td>
+                <td>
+                  {/* The kind's name is in its own column: the icon is named by what it draws. */}
+                  <span className="icon-named">
+                    <KindIcon icon={k.icon} name={t(`kindIcon.${k.icon}`)} />
+                    <span aria-hidden="true">{t(`kindIcon.${k.icon}`)}</span>
+                  </span>
+                </td>
                 <td className="row-actions">
                   <button type="button" className="link" disabled={action.busy}
-                    onClick={() => setEditing({ id: k.id, name: k.name, movesWithHolder: k.moves_with_holder })}>
+                    onClick={() => setEditing({ id: k.id, name: k.name, movesWithHolder: k.moves_with_holder, icon: k.icon })}>
                     {t('action.edit')}
                   </button>
                 </td>
@@ -103,17 +156,22 @@ export function AdminKinds({ onSignedOut }: { onSignedOut: () => void }) {
       <form className="inline-form" onSubmit={add}>
         <label>
           {t('kinds.name')}
-          <input required value={name} placeholder={t('kinds.namePlaceholder')}
-            onChange={(e) => setName(e.target.value)} />
+          <input required value={adding.name} placeholder={t('kinds.namePlaceholder')}
+            onChange={(e) => setAdding({ ...adding, name: e.target.value })} />
         </label>
         <label>
           {t('kinds.placement')}
-          <select value={movesValue(movesWithHolder)}
-            onChange={(e) => setMovesWithHolder(e.target.value === movesValue(true))}>
+          <select value={movesValue(adding.movesWithHolder)}
+            onChange={(e) => setAdding({ ...adding, movesWithHolder: e.target.value === movesValue(true) })}>
             {whereOptions}
           </select>
         </label>
-        <button type="submit" disabled={action.busy || !name.trim()}>{t('kinds.add')}</button>
+        <label>
+          {t('kinds.icon')}
+          <IconChoice value={adding.icon} kindName={adding.name}
+            onChange={(icon) => setAdding({ ...adding, icon })} />
+        </label>
+        <button type="submit" disabled={action.busy || !adding.name.trim()}>{t('kinds.add')}</button>
       </form>
       <Problem error={action.error} />
     </section>

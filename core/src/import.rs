@@ -1987,15 +1987,30 @@ mod tests {
             .await
             .unwrap();
         let ada = crate::testing::requester(&db, brightfield, "ada@brightfield.test").await;
-        let laptop = crate::asset_kinds::create(&db, "Laptop", true)
-            .await
-            .unwrap();
-        crate::asset_kinds::create(&db, "Desktop", false)
-            .await
-            .unwrap();
-        crate::asset_kinds::create(&db, "Printer", false)
-            .await
-            .unwrap();
+        let laptop = crate::asset_kinds::create(
+            &db,
+            "Laptop",
+            true,
+            crate::asset_kinds::AssetKindIcon::Generic,
+        )
+        .await
+        .unwrap();
+        crate::asset_kinds::create(
+            &db,
+            "Desktop",
+            false,
+            crate::asset_kinds::AssetKindIcon::Generic,
+        )
+        .await
+        .unwrap();
+        crate::asset_kinds::create(
+            &db,
+            "Printer",
+            false,
+            crate::asset_kinds::AssetKindIcon::Generic,
+        )
+        .await
+        .unwrap();
         let details = crate::testing::asset_details;
         for fields in [
             details(laptop, "PC-0042", Some("SN-0042"), None, None),

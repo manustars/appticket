@@ -15,12 +15,70 @@ pub struct AssetKind {
     pub name: String,
     /// Whether its assets move with their holder; otherwise they stay at their site.
     pub moves_with_holder: bool,
+    pub icon: AssetKindIcon,
+}
+
+/// The icon the UI draws for the assets of a kind, from a fixed set: generic until those who
+/// manage the catalog choose another. Add-ons never set it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema, sqlx::Type)]
+#[serde(rename_all = "lowercase")]
+#[sqlx(type_name = "text", rename_all = "lowercase")]
+pub enum AssetKindIcon {
+    Workstation,
+    Laptop,
+    Server,
+    Firewall,
+    Switch,
+    Nas,
+    Printer,
+    Phone,
+    Application,
+    Licence,
+    Generic,
+}
+
+impl AssetKindIcon {
+    pub const ALL: [AssetKindIcon; 11] = [
+        AssetKindIcon::Workstation,
+        AssetKindIcon::Laptop,
+        AssetKindIcon::Server,
+        AssetKindIcon::Firewall,
+        AssetKindIcon::Switch,
+        AssetKindIcon::Nas,
+        AssetKindIcon::Printer,
+        AssetKindIcon::Phone,
+        AssetKindIcon::Application,
+        AssetKindIcon::Licence,
+        AssetKindIcon::Generic,
+    ];
+
+    /// Its id, as the API and the database spell it.
+    pub fn id(self) -> &'static str {
+        match self {
+            AssetKindIcon::Workstation => "workstation",
+            AssetKindIcon::Laptop => "laptop",
+            AssetKindIcon::Server => "server",
+            AssetKindIcon::Firewall => "firewall",
+            AssetKindIcon::Switch => "switch",
+            AssetKindIcon::Nas => "nas",
+            AssetKindIcon::Printer => "printer",
+            AssetKindIcon::Phone => "phone",
+            AssetKindIcon::Application => "application",
+            AssetKindIcon::Licence => "licence",
+            AssetKindIcon::Generic => "generic",
+        }
+    }
+
+    /// The icon with that id, exactly as spelled.
+    pub fn parse(id: &str) -> Option<AssetKindIcon> {
+        AssetKindIcon::ALL.into_iter().find(|icon| icon.id() == id)
+    }
 }
 
 /// Every asset kind, by name.
 pub async fn list(db: &PgPool) -> Result<Vec<AssetKind>> {
     Ok(sqlx::query_as(
-        "SELECT id, name, moves_with_holder FROM asset_kinds ORDER BY lower(name), name",
+        "SELECT id, name, moves_with_holder, icon FROM asset_kinds ORDER BY lower(name), name",
     )
     .fetch_all(db)
     .await?)
@@ -37,30 +95,47 @@ pub(crate) async fn named<'e>(db: impl sqlx::PgExecutor<'e>, name: &str) -> Resu
 }
 
 /// Adds an asset kind; no two kinds have names that differ only in case.
-pub async fn create(db: &PgPool, name: &str, moves_with_holder: bool) -> Result<Uuid> {
+pub async fn create(
+    db: &PgPool,
+    name: &str,
+    moves_with_holder: bool,
+    icon: AssetKindIcon,
+) -> Result<Uuid> {
     let name = clean(name)?;
     let id = Uuid::new_v4();
-    let inserted =
-        sqlx::query("INSERT INTO asset_kinds (id, name, moves_with_holder) VALUES ($1, $2, $3)")
-            .bind(id)
-            .bind(name)
-            .bind(moves_with_holder)
-            .execute(db)
-            .await;
+    let inserted = sqlx::query(
+        "INSERT INTO asset_kinds (id, name, moves_with_holder, icon) VALUES ($1, $2, $3, $4)",
+    )
+    .bind(id)
+    .bind(name)
+    .bind(moves_with_holder)
+    .bind(icon)
+    .execute(db)
+    .await;
     refuse_taken_name(db, name, inserted).await?;
     Ok(id)
 }
 
-/// Renames an asset kind or changes whether its assets move with their holder.
-pub async fn update(db: &PgPool, id: Uuid, name: &str, moves_with_holder: bool) -> Result<()> {
+/// Renames an asset kind, changes whether its assets move with their holder, or gives it another
+/// icon; without one, it keeps its own.
+pub async fn update(
+    db: &PgPool,
+    id: Uuid,
+    name: &str,
+    moves_with_holder: bool,
+    icon: Option<AssetKindIcon>,
+) -> Result<()> {
     let name = clean(name)?;
-    let updated =
-        sqlx::query("UPDATE asset_kinds SET name = $2, moves_with_holder = $3 WHERE id = $1")
-            .bind(id)
-            .bind(name)
-            .bind(moves_with_holder)
-            .execute(db)
-            .await;
+    let updated = sqlx::query(
+        "UPDATE asset_kinds SET name = $2, moves_with_holder = $3, icon = coalesce($4, icon)
+         WHERE id = $1",
+    )
+    .bind(id)
+    .bind(name)
+    .bind(moves_with_holder)
+    .bind(icon)
+    .execute(db)
+    .await;
     if refuse_taken_name(db, name, updated).await?.rows_affected() == 0 {
         return Err(Error::NotFound("asset kind"));
     }
@@ -106,8 +181,12 @@ mod tests {
 
     #[sqlx::test]
     async fn the_help_desk_keeps_a_list_of_kinds(db: PgPool) {
-        let laptop = create(&db, " Laptop ", true).await.unwrap();
-        create(&db, "Desktop", false).await.unwrap();
+        let laptop = create(&db, " Laptop ", true, AssetKindIcon::Generic)
+            .await
+            .unwrap();
+        create(&db, "Desktop", false, AssetKindIcon::Generic)
+            .await
+            .unwrap();
 
         let kinds: Vec<(String, bool)> = list(&db)
             .await
@@ -120,15 +199,19 @@ mod tests {
             [("Desktop".to_owned(), false), ("Laptop".to_owned(), true)]
         );
         assert!(
-            matches!(create(&db, " \n", false).await, Err(Error::Rule(_))),
+            matches!(
+                create(&db, " \n", false, AssetKindIcon::Generic).await,
+                Err(Error::Rule(_))
+            ),
             "a kind needs a name"
         );
-        let Err(Error::Rule(why)) = create(&db, "LAPTOP", false).await else {
+        let Err(Error::Rule(why)) = create(&db, "LAPTOP", false, AssetKindIcon::Generic).await
+        else {
             panic!("a second kind with the same name was accepted");
         };
         assert!(why.contains("Laptop"), "{why}");
 
-        update(&db, laptop, "Notebook", false).await.unwrap();
+        update(&db, laptop, "Notebook", false, None).await.unwrap();
         let notebook = list(&db).await.unwrap().pop().unwrap();
         assert_eq!(
             (
@@ -138,15 +221,15 @@ mod tests {
             ),
             (laptop, "Notebook", false)
         );
-        update(&db, laptop, "notebook", true)
+        update(&db, laptop, "notebook", true, None)
             .await
             .expect("a kind keeps its own name in another case");
         assert!(matches!(
-            update(&db, laptop, "desktop", true).await,
+            update(&db, laptop, "desktop", true, None).await,
             Err(Error::Rule(_))
         ));
         assert!(matches!(
-            update(&db, Uuid::new_v4(), "Printer", false).await,
+            update(&db, Uuid::new_v4(), "Printer", false, None).await,
             Err(Error::NotFound(_))
         ));
     }
@@ -154,8 +237,12 @@ mod tests {
     #[sqlx::test]
     async fn an_asset_has_a_kind_from_the_list(db: PgPool) {
         let brightfield = crate::testing::customer(&db, "Brightfield").await;
-        let laptop = create(&db, "Laptop", true).await.unwrap();
-        let printer = create(&db, "Printer", false).await.unwrap();
+        let laptop = create(&db, "Laptop", true, AssetKindIcon::Generic)
+            .await
+            .unwrap();
+        let printer = create(&db, "Printer", false, AssetKindIcon::Generic)
+            .await
+            .unwrap();
 
         let fields = crate::testing::asset_fields;
         let pc = crate::catalog::create_asset(&db, brightfield, &fields(laptop, "PC-0042"))

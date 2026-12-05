@@ -242,8 +242,10 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
 - An asset belongs to exactly one customer.
 - Every asset has an asset kind from the list the help desk manages; the kind says whether its
   assets move with their holder or stay at their site. No two asset kinds have names that differ
-  only in case. An add-on that supplies assets maps its own kinds to that list in its
-  configuration. A new help desk starts with Desktop, Laptop (which moves with its holder),
+  only in case. Each kind has an icon from a fixed set (workstation, laptop, server, firewall,
+  switch, NAS, printer, phone, application, licence, generic), generic until those who manage the
+  catalog choose another. An add-on that supplies assets maps its own kinds to that list in its
+  configuration, and never sets an icon. A new help desk starts with Desktop, Laptop (which moves with its holder),
   Network device, Printer and Server, which it can rename and change; a help desk whose database
   was already there keeps its list as it is.
 - An asset has optionally a serial number, a hardware UUID, which only its source supplies (see

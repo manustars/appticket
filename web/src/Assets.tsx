@@ -18,6 +18,7 @@ import {
 } from './api/client'
 import { useI18n } from './i18n/context'
 import type { I18n } from './i18n/translate'
+import { KindIcon } from './KindIcon'
 import { liveDetailsByAsset } from './addon'
 import { LiveDetails } from './LiveDetails'
 import { requesterLabel } from './people'
@@ -407,6 +408,7 @@ export function CustomerAssets({ customer: c, readOnly, onSignedOut }: Props) {
               <tr key={a.id} className={a.retired_at ? 'retired' : ''}>
                 <td>{a.kind}</td>
                 <td>
+                  <KindIcon icon={a.kind_icon} name={a.kind} />
                   {a.name}
                   <AssetSource asset={a} />
                   {a.retired_at && (
