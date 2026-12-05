@@ -254,7 +254,7 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
         <TicketProposals ticket={ticket} draftInUse={draft.trim() !== ''} onReplyDraft={takeDraft}
           onChanged={changed} onSignedOut={onSignedOut} />
 
-        <section className="panel details" aria-labelledby="ticket-details">
+        <section className="panel" aria-labelledby="ticket-details">
           <h2 id="ticket-details">{t('ticket.details')}</h2>
           <dl className="ticket-facts">
             <div>
