@@ -58,7 +58,7 @@ export function AdminMail({ onSignedOut }: { onSignedOut: () => void }) {
             {m.outbox.failing.length > 0 && (
               <>
                 <h3>{t('mail.failing')}</h3>
-                <table className="data">
+                <table className="data outbox-failing">
                   <thead>
                     <tr>
                       <th>{t('mail.ticket')}</th><th>{t('mail.subject')}</th><th>{t('mail.to')}</th>
