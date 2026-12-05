@@ -25,6 +25,7 @@ use common::{
     AGENT_DEVICES, Core, SEEDED, SEEDED_GROUP, SYSTEM, TestMeshCentral, ca_file, meshcentral_url,
 };
 use hd_addon_sdk::Verifier;
+use hd_addon_sdk::api::{SuppliedAsset, SuppliedDetails};
 use hd_addon_sdk::events::{HEADER_SIGNATURE, HEADER_TIMESTAMP};
 use hd_addon_sdk::remote_access::{Refusal, View};
 use hd_addon_sdk::signature::{sign, signed_link_request};
@@ -471,20 +472,15 @@ async fn remote_access_is_offered_only_where_the_account_may_share_and_says_wher
     mc.clean_up().await;
 }
 
-#[tokio::test]
-#[ignore = "needs the MeshCentral in a container and the test database"]
-async fn the_asset_list_shows_how_long_a_device_is_online_and_its_remote_access_from_the_bulk_read()
-{
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addon_url = format!("http://{}", listener.local_addr().unwrap());
-    let core = Core::start_at(&addon_url).await;
-    let mut mc = TestMeshCentral::connect().await;
-    mc.seeded_group_rights(REMOTE_ACCESS).await;
-    let oakmont = core.customer("Oakmont").await;
-    core.reference(oakmont, SEEDED_GROUP).await;
-
-    // The add-on as it runs with remote access on, its devices' states read as its persistent
-    // session reads them, the seeded web-01 then online for three and a half days.
+/// The add-on as it runs with remote access on, answering the core on `listener`: a round of the
+/// groups customers cover, its devices' states read as its persistent session reads them, and each
+/// device of `online` then online for the minutes given, as a `nodeconnect` tells it.
+async fn run_with_remote_access(
+    listener: TcpListener,
+    core: &Core,
+    mc: &TestMeshCentral,
+    online: &[(&str, i64)],
+) {
     let public = format!("{}/", meshcentral_url().trim_end_matches('/'));
     let cache = Arc::new(Cache::new(&public).with_remote_access());
     Syncer::new(core.addon(), mc.meshcentral(), SYSTEM, common::any_kind())
@@ -498,13 +494,14 @@ async fn the_asset_list_shows_how_long_a_device_is_online_and_its_remote_access_
     session.close().await;
     cache.states(states_of(&nodes).unwrap());
     cache.up();
-    let (web, node, ..) = SEEDED[0];
     let now = i64::try_from(common::unix_now()).unwrap() * 1000;
-    let connected = now - (3 * 24 + 12) * 3_600_000;
-    cache.event(
-        &json!({"action": "nodeconnect", "nodeid": node, "conn": 1, "ct": connected}),
-        now,
-    );
+    for (node, minutes) in online {
+        cache.event(
+            &json!({"action": "nodeconnect", "nodeid": node, "conn": 1,
+                    "ct": now - minutes * 60_000}),
+            now,
+        );
+    }
     let links = Links::new(
         mc.meshcentral(),
         cache,
@@ -514,9 +511,28 @@ async fn the_asset_list_shows_how_long_a_device_is_online_and_its_remote_access_
     );
     let app = remote::router(Arc::new(links), Verifier::new(&core.event_secret));
     tokio::spawn(async move { axum::serve(listener, app).await });
+}
+
+/// The views remote access offers on a seeded device online.
+fn every_view_online() -> Value {
+    json!({"views": ["desktop", "terminal", "files"], "online": true})
+}
+
+#[tokio::test]
+#[ignore = "needs the MeshCentral in a container and the test database"]
+async fn the_asset_list_shows_how_long_a_device_is_online_and_its_remote_access_from_the_bulk_read()
+{
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let core = Core::start_at(&format!("http://{}", listener.local_addr().unwrap())).await;
+    let mut mc = TestMeshCentral::connect().await;
+    mc.seeded_group_rights(REMOTE_ACCESS).await;
+    let oakmont = core.customer("Oakmont").await;
+    core.reference(oakmont, SEEDED_GROUP).await;
+    // web-01 online for three and a half days.
+    let (web, node, ..) = SEEDED[0];
+    run_with_remote_access(listener, &core, &mc, &[(node, (3 * 24 + 12) * 60)]).await;
 
     // Every seeded device's asset has MeshCentral's state; web-01 is fine, with its views.
-    let every_view = json!({"views": ["desktop", "terminal", "files"], "online": true});
     let list = core.get(&format!("/api/assets?customer={oakmont}")).await;
     let assets = list.as_array().unwrap();
     assert!(!assets.is_empty(), "{list}");
@@ -530,7 +546,7 @@ async fn the_asset_list_shows_how_long_a_device_is_online_and_its_remote_access_
                 said,
                 &json!({"addon": common::ADDON, "state": "ok",
                         "summary": {"en": "online for 3 days", "it": "online da 3 giorni"},
-                        "remote_access": every_view})
+                        "remote_access": every_view_online()})
             );
             assert_eq!(asset["state"], "ok");
         } else {
@@ -542,6 +558,75 @@ async fn the_asset_list_shows_how_long_a_device_is_online_and_its_remote_access_
     assert!(
         assets.iter().any(|asset| asset["name"] == web),
         "no {web} in {list}"
+    );
+    mc.clean_up().await;
+}
+
+#[tokio::test]
+#[ignore = "needs the MeshCentral in a container and the test database"]
+async fn a_device_linked_to_an_asset_the_customer_had_is_in_the_bulk_read_as_one_supplied() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let core = Core::start_at(&format!("http://{}", listener.local_addr().unwrap())).await;
+    let mut mc = TestMeshCentral::connect().await;
+    mc.seeded_group_rights(REMOTE_ACCESS).await;
+    let oakmont = core.customer("Oakmont").await;
+    core.reference(oakmont, SEEDED_GROUP).await;
+    // ws-02 as another add-on supplied it before, under another name, with its hardware UUID.
+    let (_, node, _, uuid) = SEEDED[1];
+    core.other_addon("monitoring")
+        .supply_asset(&SuppliedAsset {
+            reference: "host-20417".into(),
+            customer_id: oakmont,
+            details: SuppliedDetails {
+                kind: "Desktop".into(),
+                name: "PC-RECEPTION".into(),
+                serial_number: None,
+                hardware_uuid: uuid.map(str::to_owned),
+                site: None,
+            },
+        })
+        .await
+        .unwrap();
+    // The round proposes the link rather than supply ws-02, then online for two and a half hours.
+    run_with_remote_access(listener, &core, &mc, &[(node, 150)]).await;
+    let proposals = core
+        .get(&format!("/api/customers/{oakmont}/asset-link-proposals"))
+        .await;
+    let proposals = proposals.as_array().unwrap();
+    assert_eq!(proposals.len(), 1, "{proposals:?}");
+    assert_eq!(proposals[0]["reference"], format!("{node}@{oakmont}"));
+    let id = proposals[0]["id"].as_str().unwrap();
+    let (status, accepted) = core
+        .call(
+            "POST",
+            &format!("/api/asset-link-proposals/{id}/accept"),
+            None,
+        )
+        .await;
+    assert_eq!(status, reqwest::StatusCode::NO_CONTENT, "{accepted}");
+
+    // The other add-on's asset, now linked to MeshCentral by the proposal's reference, has
+    // MeshCentral's state, summary and views beside what its source says.
+    let list = core.get(&format!("/api/assets?customer={oakmont}")).await;
+    let asset = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|asset| asset["name"] == "PC-RECEPTION")
+        .unwrap_or_else(|| panic!("PC-RECEPTION is not in the list: {list}"));
+    assert_eq!(asset["source_addon"], "monitoring", "{asset}");
+    let from_meshcentral: Vec<&Value> = asset["state_by_addon"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|said| said["addon"] == common::ADDON)
+        .collect();
+    assert_eq!(
+        from_meshcentral,
+        [&json!({"addon": common::ADDON, "state": "ok",
+                 "summary": {"en": "online for 2 hours", "it": "online da 2 ore"},
+                 "remote_access": every_view_online()})],
+        "{asset}"
     );
     mc.clean_up().await;
 }

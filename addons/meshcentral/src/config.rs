@@ -42,7 +42,7 @@ pub struct Config {
     /// Where the add-on answers the core's reads of live details and asset states.
     pub listen: SocketAddr,
     /// The add-on's event secret, printed by `hd addon add`, which the core signs its reads of
-    /// live details with.
+    /// live details and asset states with.
     pub event_secret: String,
     /// The system's name as customers' external references name it, such as `MeshCentral`.
     pub system: String,

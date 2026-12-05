@@ -35,8 +35,9 @@ timeout_seconds = 30
 interval_minutes = 5
 
 [addon]
-# Where the add-on answers the core's reads of live details and asset states, the URL `hd addon add` was given
-# (default 127.0.0.1:8092): an address the core reaches, when it is on another host.
+# Where the add-on answers the core's reads of live details and asset states, the URL
+# `hd addon add` was given (default 127.0.0.1:8092): an address the core reaches, when it is on
+# another host.
 listen = "127.0.0.1:8092"
 
 [remote_access]

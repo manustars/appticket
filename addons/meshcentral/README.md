@@ -148,6 +148,10 @@ does*), and the device of a group that shares its name with another: the rounds 
 it is, to whichever customer it belongs, and the add-on cannot tell which; its live details are
 shown as before.
 
+An answer holds at most 10,000 assets (see the add-on contract). With more devices than that, the
+bulk read fails as a whole: the add-on answers 500 and logs why, and none of its assets gets a state
+from MeshCentral in the list, though their live details are shown as before.
+
 ## Remote access
 
 The add-on can also offer [remote access](../../sdk/README.md#remote-access-core-to-add-on) to

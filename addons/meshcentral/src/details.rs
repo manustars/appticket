@@ -182,7 +182,7 @@ fn detail_state(state: &DeviceState) -> DetailState {
 /// `Offline` alone when MeshCentral gives no time, as for a local device, or a time after `now`,
 /// as when its clock is ahead of the add-on's, which says nothing of how long. It names no device,
 /// so it stays far within the 200 characters a summary may have.
-pub fn summary(state: &DeviceState, now: i64) -> Label {
+fn summary(state: &DeviceState, now: i64) -> Label {
     let (en, it) = if state.online {
         ("online for", "online da")
     } else {
@@ -474,10 +474,10 @@ impl Cache {
         }))
     }
 
-    /// The bulk read of the states of the assets the add-on supplies, at `now` (milliseconds since
-    /// the Unix epoch): for each of the latest round's, an entry with the state of its device, its
-    /// [`summary`] and the remote access offered on it, as [`Cache::offering`] gives them. A device
-    /// whose state the persistent session has not read is left out, and so are the devices of
+    /// The bulk read of the states of the assets the add-on supplies or is linked to, at `now`
+    /// (milliseconds since the Unix epoch): for each of the latest round's, an entry with the
+    /// state of its device, its summary and the remote access offered on it, as
+    /// [`Cache::offering`] gives them. A device whose state the persistent session has not read is left out, and so are the devices of
     /// groups that share a name, whose assets the round leaves to whichever customer has them: the
     /// add-on cannot tell their references. None at all until the add-on knows the states, before
     /// the first round or the first read of the states, or while the persistent session is down,
@@ -1150,7 +1150,7 @@ mod tests {
         (summary["en"].clone(), summary["it"].clone())
     }
 
-    fn both(en: &str, it: &str) -> (String, String) {
+    fn en_it(en: &str, it: &str) -> (String, String) {
         (en.to_owned(), it.to_owned())
     }
 
@@ -1198,15 +1198,15 @@ mod tests {
             ),
             (1200 * DAY, "online for 1200 days", "online da 1200 giorni"),
         ] {
-            assert_eq!(summarised(true, ago), both(en, it), "{ago} ms");
+            assert_eq!(summarised(true, ago), en_it(en, it), "{ago} ms");
         }
         assert_eq!(
             summarised(false, 2 * DAY + HOUR),
-            both("offline for 2 days", "offline da 2 giorni")
+            en_it("offline for 2 days", "offline da 2 giorni")
         );
         assert_eq!(
             summarised(false, 45 * MINUTE),
-            both("offline for 45 minutes", "offline da 45 minuti")
+            en_it("offline for 45 minutes", "offline da 45 minuti")
         );
     }
 
@@ -1226,8 +1226,8 @@ mod tests {
             );
             // A time after now, as when MeshCentral's clock is ahead of the add-on's, says
             // nothing of how long.
-            assert_eq!(summarised(online, -SECOND), both(said, said));
-            assert_eq!(summarised(online, -400 * DAY), both(said, said));
+            assert_eq!(summarised(online, -SECOND), en_it(said, said));
+            assert_eq!(summarised(online, -400 * DAY), en_it(said, said));
         }
         // The most far apart times MeshCentral could give read as days, without overflowing.
         let oldest = DeviceState {
