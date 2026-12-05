@@ -808,45 +808,59 @@ span.priority:is(.high, .urgent) { padding: 0.05em 0.6em; border: 1px solid tran
 .composer-foot .draft-status.error { color: var(--danger); }
 .composer-foot:has(.draft-status) label { margin-right: 0; }
 
-/* Administration: one tab per part the agent's role allows. */
-.tabs { display: flex; flex-wrap: wrap; gap: 0.2rem; border-bottom: 1px solid var(--line); }
+/* Administration: one tab per part the agent's role allows, as links along a line. The current tab
+   is marked as the sidebar marks its section: the text colour, bolder words and a bar in the accent,
+   here under it. Only the current tab has a border: forced colours paint every border, transparent
+   ones too, so the others make up the bar's height with padding. On a narrow window the tabs wrap,
+   each bar staying under its own tab. */
+.tabs { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; border-bottom: 1px solid var(--line); }
 .tabs a {
-  padding: 0.4rem 0.9rem;
-  border: 1px solid transparent;
-  border-bottom: 0;
-  border-radius: 6px 6px 0 0;
+  margin-bottom: -1px;
+  padding: 0.5rem 0.25rem calc(0.5rem + 3px);
   color: var(--muted);
   text-decoration: none;
-  margin-bottom: -1px;
 }
 .tabs a:hover { color: var(--text); }
-.tabs a[aria-current='page'] { border-color: var(--line); background: var(--surface); color: var(--accent); font-weight: 500; }
+.tabs a[aria-current='page'] {
+  padding-bottom: 0.5rem;
+  border-bottom: 3px solid var(--accent);
+  color: var(--text);
+  font-weight: 600;
+}
 .page.narrow { max-width: 36rem; }
+/* A table wider than a narrow window scrolls inside its panel, rather than pushing the panel's
+   hints and forms out of it with it. */
+.admin .panel { grid-template-columns: minmax(0, 1fr); overflow-x: auto; }
+/* The record of remote sessions narrows in its panel: its filters need no box of their own there. */
+.admin .panel > .filters { margin: 0; padding: 0; border: 0; background: none; }
 .panel h3 { margin: 0.3rem 0 0; font-size: 0.9rem; color: var(--muted); font-weight: 600; }
 .small { font-size: 0.85rem; }
 .panel > p { margin: 0; }
 code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 0.9em; }
 
-/* A generated password: shown once, so it stands out until the agent dismisses it. */
+/* A generated password: shown once, so it stands out in the warning's tint, with a bar in its colour,
+   until the agent dismisses it. Copying it is the one thing to do there: its button is filled. */
 .secret {
   display: grid;
   gap: 0.5rem;
   padding: 0.8rem 1rem;
-  border: 2px solid var(--warn);
-  border-radius: 8px;
-  background: var(--surface);
+  border: 1px solid var(--warn-line);
+  border-left: 4px solid var(--warn);
+  border-radius: 12px;
+  background: var(--warn-bg);
 }
 .secret p { margin: 0; }
 .secret-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
 .secret code {
   padding: 0.3rem 0.6rem;
   border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--bg);
+  border-radius: 8px;
+  background: var(--surface);
   font-size: 1rem;
   overflow-wrap: anywhere;
   user-select: all;
 }
+.secret-row button { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .secret-warning { color: var(--warn); font-weight: 600; }
 
 /* Roles: each permission with what it allows. */
@@ -856,7 +870,7 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
 .permissions input { width: auto; margin: 0.2rem 0 0; }
 .permissions strong { display: block; font-weight: 500; }
 .permissions .hint { display: block; font-size: 0.8rem; }
-.stacked > label.role-name > input { max-width: 22rem; }
+.stacked > label.role-name > input { max-width: 22rem; font-size: 1rem; }
 .role-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 
 /* Add-ons: a switch per add-on. */
@@ -889,8 +903,21 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
 .switch input:checked { background: var(--accent); border-color: var(--accent); }
 .switch input:checked::after { transform: translateX(0.95rem); background: var(--surface); }
 .switch input:disabled { opacity: 0.6; cursor: default; }
+/* Forced colours drop backgrounds, the knob's too: it keeps one in the system's text colour, so that
+   where it sits still says on or off beside the word. */
+@media (forced-colors: active) {
+  .switch input::after, .switch input:checked::after { forced-color-adjust: none; background: CanvasText; }
+}
 td.figure.error { color: var(--danger); font-weight: 600; }
+/* Why the add-on's latest delivery failed, under its row in the danger's tint. */
 tr.addon-error td { padding-top: 0; white-space: normal; }
+tr.addon-error .error {
+  padding: 0.4rem 0.7rem;
+  border: 1px solid var(--danger-line);
+  border-radius: 8px;
+  background: var(--danger-bg);
+  overflow-wrap: anywhere;
+}
 .data tr:has(+ tr.addon-error) td { border-bottom: 0; }
 /* An add-on's state: the names no external reference covers and the conflicts it reports. */
 tr.addon-state td { padding-top: 0; white-space: normal; }
@@ -903,11 +930,12 @@ tr.addon-state td { padding-top: 0; white-space: normal; }
 .uncovered-names { list-style: none; overflow-wrap: anywhere; }
 .conflicts li { overflow-wrap: anywhere; }
 
-/* Mail: reading and sending side by side, the outbox below. */
-.mail-sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; }
+/* Mail: reading and sending side by side, the outbox below. Each fact's label sits above its value,
+   which leaves a long server name or error the panel's whole width. */
+.mail-sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.9rem; }
 @media (max-width: 40rem) { .mail-sides { grid-template-columns: minmax(0, 1fr); } }
-.mail-facts { display: grid; gap: 0.4rem; margin: 0; }
-.mail-facts dt { color: var(--muted); font-size: 0.8rem; }
+.mail-facts { display: grid; gap: 0.5rem; margin: 0; }
+.mail-facts dt { color: var(--muted); font-size: 0.8667rem; }
 .mail-facts dd { margin: 0.1rem 0 0; overflow-wrap: anywhere; }
 
 /* Agents: long names, addresses and translated actions wrap instead of widening the panel. */
@@ -922,7 +950,7 @@ tr.addon-state td { padding-top: 0; white-space: normal; }
   padding: 0.8rem 1rem;
   background: var(--surface);
   border: 1px solid var(--accent);
-  border-radius: 8px;
+  border-radius: 12px;
 }
 /* A choice of customer access, as radio buttons in a row: an agent's, or what new agents get. */
 .access-choice { display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; margin: 0; padding: 0; border: 0; }
