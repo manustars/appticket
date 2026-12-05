@@ -135,6 +135,7 @@
   "filters.searchPlaceholder": "Title, requester, customer or #number",
   "filters.reset": "Reset filters",
   "ticket.back": "← Tickets",
+  "ticket.details": "Details",
   "ticket.customer": "Customer",
   "ticket.changeCustomer": "Change",
   "ticket.requester": "Requester",
