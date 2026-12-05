@@ -40,18 +40,23 @@ const drawings: Record<AssetKindIcon, ReactNode> = {
       <path d="M3 9.5h18M3 14.5h18M9 4.5v5M15 4.5v5M6 9.5v5M12 9.5v5M18 9.5v5M9 14.5v5M15 14.5v5" />
     </>
   ),
-  // A flat box with a row of ports and an arrow each way between them.
+  // A flat, wide box with a row of ports, a light above each.
   switch: (
     <>
-      <rect x="2" y="9" width="20" height="9" rx="1.5" />
-      <path d="M5.5 14.5h2M9.5 14.5h2M13.5 14.5h2M17.5 14.5h1M7 3.5h10M15 1.75l2 1.75-2 1.75M17 6.5H7M9 4.75 7 6.5l2 1.75" />
+      <rect x="1.5" y="6.5" width="21" height="11" rx="1.5" />
+      <rect x="4.5" y="12" width="3" height="3" />
+      <rect x="10.5" y="12" width="3" height="3" />
+      <rect x="16.5" y="12" width="3" height="3" />
+      <path d="M6 9.5h.01M12 9.5h.01M18 9.5h.01" />
     </>
   ),
-  // A box of drives, one above the other, with its light.
+  // A small box with two drive bays side by side and a light under each.
   nas: (
     <>
-      <rect x="5" y="2.5" width="14" height="19" rx="1.5" />
-      <path d="M8 6.5h8M8 10h8M8 13.5h8M12 17.5h.01" />
+      <rect x="4" y="3" width="16" height="18" rx="2.5" />
+      <rect x="7" y="6" width="4" height="9" rx="1" />
+      <rect x="13" y="6" width="4" height="9" rx="1" />
+      <path d="M9 18h.01M15 18h.01" />
     </>
   ),
   // Paper going in at the top and coming out at the front.

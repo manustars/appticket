@@ -74,12 +74,12 @@ pub struct AssetKindFields {
 }
 
 impl AssetKindFields {
-    /// The icon chosen, if any; an unknown one is refused.
+    /// The icon chosen, if any; anything but one of the icons' ids, exactly, is refused.
     fn icon(&self) -> Result<Option<AssetKindIcon>, ApiError> {
         let Some(icon) = self.icon.as_deref() else {
             return Ok(None);
         };
-        AssetKindIcon::parse(icon.trim()).map(Some).ok_or_else(|| {
+        AssetKindIcon::parse(icon).map(Some).ok_or_else(|| {
             let icons: Vec<&str> = AssetKindIcon::ALL.iter().map(|i| i.id()).collect();
             ApiError::BadRequest(format!(
                 "there is no icon called {icon:?}: an asset kind's icon is one of {}",
