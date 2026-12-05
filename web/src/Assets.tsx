@@ -23,7 +23,7 @@ import { liveDetailsByAsset } from './addon'
 import { LiveDetails } from './LiveDetails'
 import { requesterLabel } from './people'
 import { Problem } from './Problem'
-import { adminHref, requesterHref } from './route'
+import { adminHref, assetHref, requesterHref } from './route'
 import { allowedAdminTabs, useSession } from './session'
 import { useAction, useLoad } from './useAction'
 
@@ -107,7 +107,7 @@ export function HeldAssets({ assets }: { assets: Asset[] }) {
         {assets.map((a) => (
           <tr key={a.id}>
             <td>{a.kind}</td>
-            <td>{a.name}<AssetSource asset={a} /></td>
+            <td><a href={assetHref(a.id)}>{a.name}</a><AssetSource asset={a} /></td>
             <td>{a.serial_number ?? none}{hardwareUuid(a)}</td>
             <td><WhereItIs asset={a} /></td>
           </tr>
@@ -410,7 +410,7 @@ export function CustomerAssets({ customer: c, readOnly, onSignedOut }: Props) {
                 <td>
                   {/* Left out for screen readers: the Kind column beside it says the kind. */}
                   <span aria-hidden="true"><KindIcon icon={a.kind_icon} name={a.kind} /></span>
-                  {a.name}
+                  <a href={assetHref(a.id)}>{a.name}</a>
                   <AssetSource asset={a} />
                   {a.retired_at && (
                     <> <span className="marker retired">{t('assets.retired', { date: formatTime(a.retired_at) })}</span></>

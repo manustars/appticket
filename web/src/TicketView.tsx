@@ -30,7 +30,7 @@ import { TicketProposals } from './Proposals'
 import { DepartedMarker } from './DepartedMarker'
 import { breakAfterAt, requesterLabel } from './people'
 import { remoteSessionEnd } from './remoteSession'
-import { requesterHref } from './route'
+import { assetHref, requesterHref } from './route'
 import { useSession } from './session'
 import { TicketAssets, TicketFamily, TicketServices } from './TicketLinks'
 import { RequesterMoveWarnings, UnlinkWarning } from './MoveWarnings'
@@ -368,7 +368,7 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
 }
 
 function Entry({ entry }: { entry: TimelineEntry }) {
-  const { t, formatTime } = useI18n()
+  const { t, rich, formatTime } = useI18n()
   const { allCustomers } = useSession()
   if (entry.kind === 'note') {
     return (
@@ -421,8 +421,9 @@ function Entry({ entry }: { entry: TimelineEntry }) {
           <time className="when" dateTime={entry.started_at}>{formatTime(entry.started_at)}</time>
         </div>
         <p className="body">
-          {t('entry.remoteSessionBody', {
+          {rich('entry.remoteSessionBody', {
             view: t(`remoteAccess.${entry.view}`), asset: entry.asset_name, addon: addonName(entry.addon),
+            link: (inner) => <a href={assetHref(entry.asset_id)}>{inner}</a>,
           })}{' '}
           <span className="muted">{remoteSessionEnd({ t, formatTime }, entry, entry.link_ends_at)}</span>
         </p>

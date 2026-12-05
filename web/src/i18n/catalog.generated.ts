@@ -162,7 +162,7 @@ export interface Messages {
   "entry.unknownError": { plural: false; placeholders: never; tags: never }
   "entry.retrying": { plural: false; placeholders: "error"; tags: never }
   "entry.remoteSession": { plural: false; placeholders: never; tags: never }
-  "entry.remoteSessionBody": { plural: false; placeholders: "addon" | "asset" | "view"; tags: never }
+  "entry.remoteSessionBody": { plural: false; placeholders: "addon" | "asset" | "view"; tags: "link" }
   "entry.announcement": { plural: false; placeholders: never; tags: never }
   "entry.announcedTo": { plural: true; placeholders: "count"; tags: never }
   "entry.announcedToCustomer": { plural: true; placeholders: "count"; tags: never }
@@ -221,6 +221,32 @@ export interface Messages {
   "links.noServiceLeft": { plural: false; placeholders: never; tags: never }
   "links.unlinkNamed": { plural: false; placeholders: "name"; tags: never }
   "asset.choose": { plural: false; placeholders: never; tags: never }
+  "asset.back": { plural: false; placeholders: "customer"; tags: never }
+  "asset.notFound": { plural: false; placeholders: never; tags: never }
+  "asset.notFoundHint": { plural: false; placeholders: never; tags: never }
+  "asset.refresh": { plural: false; placeholders: never; tags: never }
+  "asset.remoteAccess": { plural: false; placeholders: never; tags: never }
+  "asset.viewThrough": { plural: false; placeholders: "view"; tags: never }
+  "asset.through": { plural: false; placeholders: "addon"; tags: never }
+  "asset.stateLabel": { plural: false; placeholders: never; tags: never }
+  "asset.noState": { plural: false; placeholders: never; tags: never }
+  "asset.noStateRead": { plural: false; placeholders: never; tags: never }
+  "asset.noAddons": { plural: false; placeholders: never; tags: never }
+  "asset.retiredOn": { plural: false; placeholders: "date"; tags: never }
+  "asset.retiredHint": { plural: false; placeholders: never; tags: never }
+  "asset.source": { plural: false; placeholders: never; tags: never }
+  "asset.linked": { plural: false; placeholders: never; tags: never }
+  "asset.unavailable": { plural: false; placeholders: never; tags: never }
+  "asset.unavailableHint": { plural: false; placeholders: never; tags: never }
+  "asset.data": { plural: false; placeholders: never; tags: never }
+  "asset.customer": { plural: false; placeholders: never; tags: never }
+  "asset.whereFrom": { plural: false; placeholders: never; tags: never }
+  "asset.reference": { plural: false; placeholders: "reference"; tags: never }
+  "asset.enteredHere": { plural: false; placeholders: never; tags: never }
+  "assetState.problem": { plural: false; placeholders: never; tags: never }
+  "assetState.warning": { plural: false; placeholders: never; tags: never }
+  "assetState.no_answer": { plural: false; placeholders: never; tags: never }
+  "assetState.ok": { plural: false; placeholders: never; tags: never }
   "service.choose": { plural: false; placeholders: never; tags: never }
   "parent.title": { plural: false; placeholders: never; tags: never }
   "parent.none": { plural: false; placeholders: never; tags: never }

@@ -354,17 +354,21 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
 
 /* The ticket view: the conversation on the left; on the right the side, in this order: what add-ons
    suggest, the ticket's details, what it links to. From 1000 px of window up; below, one column, the
-   conversation first, as in the page's order. The side keeps between 18 and 22 rem. */
-.ticket { max-width: 80rem; display: grid; gap: 1rem 1.5rem; align-items: start; }
-.ticket > .error { grid-column: 1 / -1; }
+   conversation first, as in the page's order. The side keeps between 18 and 22 rem. An asset's page
+   has the same columns: what its add-ons say on the left, its data on the right; with no add-on to
+   ask (a retired asset, or one no add-on supplies or is linked to) it is one column as wide as the
+   other pages. */
+.ticket, .asset-page { max-width: 80rem; display: grid; gap: 1rem 1.5rem; align-items: start; }
+:is(.ticket, .asset-page) > .error { grid-column: 1 / -1; }
+.asset-page:not(:has(> .asset-main)) { max-width: 56rem; }
 @media (width >= 1000px) {
-  .ticket { grid-template-columns: minmax(0, 1fr) clamp(18rem, 32%, 22rem); }
+  .ticket, .asset-page:has(> .asset-main) { grid-template-columns: minmax(0, 1fr) clamp(18rem, 32%, 22rem); }
 }
-.conversation, .ticket-side { display: grid; gap: 0.9rem; align-content: start; min-width: 0; }
+.conversation, .ticket-side, .asset-main, .asset-side { display: grid; gap: 0.9rem; align-content: start; min-width: 0; }
 .back { justify-self: start; text-decoration: none; font-size: 0.9rem; }
 /* The side's panels and the move form keep to the column's width: a long name in a field (a
    customer chosen to move to) wraps or is cut rather than widening them out of it. */
-.ticket-side :is(.panel, .move) { grid-template-columns: minmax(0, 1fr); }
+:is(.ticket-side, .asset-side) :is(.panel, .move) { grid-template-columns: minmax(0, 1fr); }
 .ticket-side select { max-width: 100%; }
 .ticket-side .panel.proposals h2 { color: var(--suggest); }
 
@@ -651,6 +655,66 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .remote-access .error { flex-basis: 100%; margin: 0; }
 .marker.unavailable { border-style: dashed; }
 tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
+
+/* An asset's page. Before its name, where its kind's icon goes. */
+.page-head h1 .kind-mark { margin-right: 0.4rem; vertical-align: -0.15em; color: var(--muted); }
+/* Remote access at the top of the page; a view several add-ons offer opens a small menu naming them,
+   over the page below the head, so that no panel clips it. */
+.head-remote-access { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.view-menu { position: relative; }
+.view-menu-list {
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  right: 0;
+  z-index: 10;
+  display: grid;
+  gap: 2px;
+  min-width: 100%;
+  margin: 0;
+  padding: 0.3rem;
+  list-style: none;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--text) 16%, transparent);
+}
+.view-menu-list button { width: 100%; border-color: transparent; text-align: left; white-space: nowrap; }
+.view-menu-list button:hover:not(:disabled) { background: var(--raised); }
+/* The asset state and why, across the top of the page, with a bar on its left: a problem and a
+   warning in their colours, as warnings are (.warning); no answer and a retired asset with a dashed
+   line, as what has ended or is missing; the word is always there beside its shape. */
+.state-band {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--muted);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.state-band.problem { border-color: var(--danger-line); border-left-color: var(--danger); background: var(--danger-bg); }
+.state-band.warning { border-color: var(--warn-line); border-left-color: var(--warn); background: var(--warn-bg); }
+.state-band.ok { border-left-color: var(--accent); }
+.state-band:is(.no_answer, .retired) { border-style: dashed; border-left-style: solid; }
+.state-why { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.75rem; }
+/* An asset state is a word beside a shape: problem a diamond in the danger colour, warning a triangle
+   in the warning's, no answer a ring, ok a dot in the accent. */
+.asset-state { display: inline-flex; align-items: center; gap: 0.45em; color: var(--muted); font-weight: 700; white-space: nowrap; }
+.asset-state:not(.none)::before { content: ''; flex: none; box-sizing: border-box; width: 10px; height: 10px; background: currentColor; }
+.asset-state.ok { color: var(--accent); }
+.asset-state.ok::before { border-radius: 50%; }
+.asset-state.warning { color: var(--warn); }
+.asset-state.warning::before { width: 12px; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.asset-state.problem { color: var(--danger); }
+.asset-state.problem::before { width: 9px; height: 9px; transform: rotate(45deg); }
+.asset-state.no_answer::before { border: 2px solid currentColor; border-radius: 50%; background: transparent; }
+@media (forced-colors: active) {
+  .asset-state::before { forced-color-adjust: none; background: CanvasText; }
+  .asset-state.no_answer::before { border-color: CanvasText; background: transparent; }
+}
+/* An add-on's panel: its name, Source or Linked, and its state, in a line. */
+.addon-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.6rem; }
 
 .inline-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.5rem 0.75rem; }
 .inline-form label { display: grid; gap: 0.2rem; color: var(--muted); font-size: 0.8667rem; }

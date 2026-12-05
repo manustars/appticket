@@ -16,6 +16,7 @@ import {
   type OwnRefresh,
   type TicketSummary,
 } from './api/client'
+import { AssetPage } from './AssetPage'
 import { CustomerPage, Customers } from './Customers'
 import { useI18n } from './i18n/context'
 import { LanguageSwitcher } from './i18n/LanguageSwitcher'
@@ -353,6 +354,8 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
 
   const section = route.view === 'ticket' ? 'tickets'
     : route.view === 'customer' || route.view === 'requester' || route.view === 'import' ? 'customers'
+    // An asset's page sits under its customer until assets have a section of their own.
+    : route.view === 'asset' ? 'customers'
     : route.view === 'service' ? 'services'
     : route.view
   const current = (s: typeof section) => (section === s ? 'page' : undefined)
@@ -412,6 +415,8 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
                 <CustomerPage key={route.id} id={route.id} onChanged={changed} onSignedOut={onSignedOut} />
               ) : route.view === 'requester' ? (
                 <RequesterPage key={route.id} id={route.id} onChanged={changed} onSignedOut={onSignedOut} />
+              ) : route.view === 'asset' ? (
+                <AssetPage key={route.id} id={route.id} onSignedOut={onSignedOut} />
               ) : route.view === 'services' ? (
                 <Services onSignedOut={onSignedOut} />
               ) : route.view === 'service' ? (
