@@ -367,6 +367,7 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
 .ticket-side select { max-width: 100%; }
 .ticket-side .panel.proposals h2 { color: var(--suggest); }
 
+/* A customer's counts, side by side in a strip of the panels' shape above them. */
 .facts {
   display: flex;
   flex-wrap: wrap;
@@ -375,9 +376,9 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
   padding: 0.8rem 1rem;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 12px;
 }
-.facts dt { color: var(--muted); font-size: 0.8rem; }
+.facts dt { color: var(--muted); font-size: 0.8667rem; }
 .facts dd { margin: 0.15rem 0 0; }
 
 /* Labels in one column, values in the other: the ticket's details and the agent's own on the
@@ -568,9 +569,8 @@ button.new-ticket { background: var(--accent); border-color: var(--accent); colo
 .stacked > label > input, .stacked > label > textarea { margin-top: 0; color: var(--text); }
 .stacked > label > input[type='email'] { max-width: 28rem; }
 
-/* A requester's and a customer's details: notes and addresses keep their lines, a whole row each.
-   A requester's phone numbers are edited one per row. */
-.requester-facts .wide, .customer-facts .wide { flex-basis: 100%; }
+/* A requester's and a customer's details, labels and values as in the ticket's (.label-values):
+   notes and addresses keep their lines. A requester's phone numbers are edited one per row. */
 .requester-facts .notes, .customer-facts .lines { white-space: pre-wrap; }
 ul.plain { list-style: none; margin: 0; padding: 0; }
 .stacked fieldset { display: grid; gap: 0.4rem; margin: 0; padding: 0; border: 0; }
@@ -605,7 +605,14 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .panel .empty, .panel .done { margin: 0; }
 .panel table { border: 0; }
 .panel tr:last-child td { border-bottom: 0; }
-.hint { margin: 0; color: var(--muted); font-size: 0.9rem; }
+/* A table wider than its panel, as in a narrow window, scrolls inside the panel rather than running
+   out of it, while the panel's title, hints and forms keep to its width. A requester's tickets, the
+   ticket list's columns in a panel, wrap in every column, so that the title is not left a word wide. */
+.panel:has(> table) { grid-template-columns: minmax(0, 1fr); overflow-x: auto; }
+.panel > table.tickets td { white-space: normal; }
+.hint { margin: 0; color: var(--muted); font-size: 0.8667rem; }
+/* What a page or a panel says of the state of what it shows (offboarded, retired, a preview): quiet,
+   with a dashed line and the fields' radius. */
 .notice {
   margin: 0;
   padding: 0.8rem 1rem;
@@ -613,13 +620,15 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
   border-radius: 8px;
   color: var(--muted);
 }
+/* A marker is a pill, at the size of the conversation's tags; what has ended (offboarded, retired,
+   departed) has a dashed outline, so that the shape says it too. */
 .marker {
   display: inline-block;
-  padding: 0 0.45em;
+  padding: 0 0.5em;
   border: 1px solid var(--line);
   border-radius: 999px;
   color: var(--muted);
-  font-size: 0.75rem;
+  font-size: 0.8rem;
   font-weight: 600;
   white-space: nowrap;
   vertical-align: 0.1em;
@@ -637,7 +646,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
 
 .inline-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.5rem 0.75rem; }
-.inline-form label { display: grid; gap: 0.2rem; color: var(--muted); font-size: 0.85rem; }
+.inline-form label { display: grid; gap: 0.2rem; color: var(--muted); font-size: 0.8667rem; }
 .inline-form input { width: 14rem; max-width: 100%; margin-top: 0; }
 .inline-form label.wide input { width: 22rem; }
 
@@ -655,21 +664,27 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
 .figure { text-align: right; font-variant-numeric: tabular-nums; }
 .row-actions { text-align: right; }
 .row-actions > * + * { margin-left: 0.7rem; }
+/* A list of customers or services, a row each: the lists' 12 px radius, which a collapsed table
+   cannot have, its rows clipped to it. */
+table.rows { border-collapse: separate; border-spacing: 0; border-radius: 12px; overflow: hidden; }
+.rows tr:last-child td { border-bottom: 0; }
 .rows tbody tr { cursor: pointer; }
 .rows tbody tr:hover { background: var(--bg); }
 .rows td a { color: inherit; text-decoration: none; }
 .rows td a:hover, .rows td a:focus-visible { text-decoration: underline; }
 button.link.danger { color: var(--danger); }
 
+/* Domains and addresses: pills a step above the panel. */
 .chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .chips li {
   display: flex;
   align-items: baseline;
   gap: 0.5rem;
-  padding: 0.15rem 0.7rem;
+  padding: 0.2rem 0.75rem;
   border: 1px solid var(--line);
   border-radius: 999px;
-  background: var(--bg);
+  background: var(--raised);
+  overflow-wrap: anywhere;
 }
 .items { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.35rem; }
 .items li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.6rem; }
@@ -679,19 +694,25 @@ button.link.danger { color: var(--danger); }
 .related a:hover, .related a:focus-visible { text-decoration: underline; }
 .related .number { color: var(--muted); }
 .danger-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem; }
+/* Offboarding a customer and retiring a service: the panel's line in the danger colours, besides the
+   button's word and its confirmation. */
+.panel.danger-zone { border-color: var(--danger-line); }
 
 /* Linking an asset or a service: the choice takes the panel's width, its button beside or below. */
 .ticket-side .panel:not(.family) .inline-form label { flex: 1 1 12rem; min-width: 0; }
 .ticket-side .panel:not(.family) .inline-form select { width: 100%; }
 .resolve { display: grid; gap: 0.5rem; }
-.resolve > label { color: var(--muted); font-size: 0.9rem; }
+.resolve > label { color: var(--muted); font-size: 0.8667rem; }
 
-/* What a move will unlink: said before the agent moves, not after. */
+/* What a move will unlink, and other consequences said before the agent acts, not after: in the
+   warning colours, with a bar on the left in the warning's ink, so that the shape marks it too. */
 .warning {
-  padding: 0.5rem 0.75rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--warn-line);
   border-left: 4px solid var(--warn);
-  border-radius: 4px;
-  background: var(--bg);
+  border-radius: 8px;
+  background: var(--warn-bg);
+  color: var(--text);
 }
 .warning p { margin: 0; }
 .warning ul { margin: 0.3rem 0 0; padding-left: 1.2rem; }
@@ -730,7 +751,7 @@ span.priority:is(.high, .urgent) { padding: 0.05em 0.6em; border: 1px solid tran
   padding: 0.6rem 0.8rem;
   background: var(--suggest-bg);
   border: 1px solid var(--suggest-line);
-  border-radius: 6px;
+  border-radius: 8px;
 }
 .link-proposals h3 { margin: 0; font-size: 0.95rem; }
 .link-proposals .proposal + .proposal { padding-top: 0.4rem; border-top: 1px solid var(--suggest-line); }
@@ -904,6 +925,18 @@ tr.addon-state td { padding-top: 0; white-space: normal; }
 
 /* Importing: the preview before the import, and the reason of each row left out. */
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+/* A file field's own button drawn as the other buttons, not in the browser's grey. */
+input[type='file'] { padding: 0.35rem; }
+input[type='file']::file-selector-button {
+  font: inherit;
+  margin-right: 0.75rem;
+  padding: 0.3rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
 .import-actions, .import-left-out { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem 0.75rem; }
 /* Labels and reasons wrap anywhere, long addresses included; the line and the outcome stay whole. */
 .import-rows td.wrap { white-space: normal; overflow-wrap: anywhere; }

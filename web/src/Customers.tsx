@@ -32,7 +32,7 @@ import { useI18n } from './i18n/context'
 import { DepartedMarker } from './DepartedMarker'
 import { PageHead } from './PageHead'
 import { Problem } from './Problem'
-import { requesterLabel } from './people'
+import { breakAfterAt, requesterLabel } from './people'
 import { customerHref, customersHref, defaultFilters, go, importHref, requesterHref, serviceHref, ticketsHref } from './route'
 import { canInstallationWide, useSession } from './session'
 import { useAction, useLoad } from './useAction'
@@ -264,7 +264,7 @@ function CustomerDetails({ customer: c, readOnly, onChanged, onSignedOut }: Part
       <h2 id={`${id}-title`}>{t('customer.details')}</h2>
       {draft === null ? (
         <>
-          <dl className="facts customer-facts">
+          <dl className="label-values customer-facts">
             <div><dt>{t('customer.legalName')}</dt><dd>{c.legal_name ?? none}</dd></div>
             <div>
               <dt>{t('customer.taxId')}</dt>
@@ -279,8 +279,8 @@ function CustomerDetails({ customer: c, readOnly, onChanged, onSignedOut }: Part
               <dt>{t('customer.website')}</dt>
               <dd>{c.website ? <a href={c.website} target="_blank" rel="noopener noreferrer">{c.website}</a> : none}</dd>
             </div>
-            <div className="wide"><dt>{t('customer.address')}</dt><dd className="lines">{c.address ?? none}</dd></div>
-            <div className="wide"><dt>{t('customer.notes')}</dt><dd className="lines">{c.notes || none}</dd></div>
+            <div><dt>{t('customer.address')}</dt><dd className="lines">{c.address ?? none}</dd></div>
+            <div><dt>{t('customer.notes')}</dt><dd className="lines">{c.notes || none}</dd></div>
           </dl>
           {!readOnly && (
             <button type="button" className="link" onClick={edit}>{t('customer.edit')}</button>
@@ -795,12 +795,14 @@ function Requesters({ customer: c, readOnly, onChanged, onSignedOut }: PartProps
                 const label = requesterLabel(t, r.name, r.addresses[0])
                 return (
                   <tr key={r.id}>
-                    <td>
-                      <a href={requesterHref(r.id)}>{label}</a>
+                    {/* Names and addresses wrap, addresses after their @, so that the table keeps
+                        to its panel. */}
+                    <td className="wrap">
+                      <a href={requesterHref(r.id)}>{breakAfterAt(label)}</a>
                       {r.departed && <DepartedMarker />}
                     </td>
-                    <td>
-                      <ul className="plain">{r.addresses.map((a) => <li key={a}>{a}</li>)}</ul>
+                    <td className="wrap">
+                      <ul className="plain">{r.addresses.map((a) => <li key={a}>{breakAfterAt(a)}</li>)}</ul>
                     </td>
                     <td>{siteName(r.site_id) ?? <span className="muted">—</span>}</td>
                     <td>

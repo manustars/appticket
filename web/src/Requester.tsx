@@ -162,7 +162,7 @@ function Details({ requester: r, readOnly, onChanged, onSignedOut }: PartProps) 
       <h2 id={`${id}-title`}>{t('requester.details')}</h2>
       {draft === null ? (
         <>
-          <dl className="facts requester-facts">
+          <dl className="label-values requester-facts">
             <div><dt>{t('requester.name')}</dt><dd>{r.name ?? <span className="muted">—</span>}</dd></div>
             <div>
               <dt>{t('requester.phones')}</dt>
@@ -174,7 +174,7 @@ function Details({ requester: r, readOnly, onChanged, onSignedOut }: PartProps) 
             </div>
             <div><dt>{t('requester.jobTitle')}</dt><dd>{r.job_title ?? <span className="muted">—</span>}</dd></div>
             <div><dt>{t('requester.site')}</dt><dd>{r.site?.name ?? <span className="muted">—</span>}</dd></div>
-            <div className="wide">
+            <div>
               <dt>{t('requester.notes')}</dt>
               <dd className="notes">{r.notes || <span className="muted">—</span>}</dd>
             </div>
