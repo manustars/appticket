@@ -10,7 +10,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 use uuid::Uuid;
 
 use super::directory::AgentEntry;
-use super::{ApiError, AppState, Problem};
+use super::{ApiError, AppState, Problem, optional_id};
 use crate::auth::SignedIn;
 use crate::requesters::SiteRef;
 use crate::roles::Permission;
@@ -165,17 +165,6 @@ async fn list_tickets(
         ticket.sites = sites.remove(&ticket.id).unwrap_or_default();
     }
     Ok(Json(tickets))
-}
-
-/// The id a filter names, or `None` when it is left out or empty; `what` names it in the refusal
-/// ("customer must be a customer's id").
-fn optional_id(value: Option<&str>, what: &str) -> Result<Option<Uuid>, ApiError> {
-    match value.map(str::trim) {
-        None | Some("") => Ok(None),
-        Some(id) => Uuid::parse_str(id)
-            .map(Some)
-            .map_err(|_| ApiError::BadRequest(format!("{what} must be a {what}'s id"))),
-    }
 }
 
 /// A ticket with its messages and notes. Its parent, children and announcements leave out the

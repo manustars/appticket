@@ -210,6 +210,87 @@ pub async fn assets_of(db: &PgPool, customer: Uuid) -> Result<Vec<Asset>> {
     Ok(rows.into_iter().map(Asset::from).collect())
 }
 
+/// Which assets to list; together, every part given applies.
+#[derive(Debug)]
+pub struct AssetFilter {
+    /// Text found, ignoring case, in the name, the serial number, the hardware UUID or the
+    /// holder's name.
+    pub search: Option<String>,
+    pub customer: Option<Uuid>,
+    /// The site the asset is at: its holder's while it has one, for a kind that moves with its
+    /// holder, its own otherwise.
+    pub site: Option<Uuid>,
+    pub kind: Option<Uuid>,
+    /// The add-on, by name, that is the asset's source or is linked to it.
+    pub addon: Option<String>,
+    /// Retired assets too; otherwise they are left out.
+    pub include_retired: bool,
+}
+
+/// The fewest digits of a hardware UUID a search finds it by: fewer would find hardware UUIDs by
+/// chance in short words, such as a holder called Ada.
+const HARDWARE_UUID_DIGITS_SEARCHED: usize = 8;
+
+/// The digits of a hardware UUID `search` may be part of, as an agent types it: in any case, with
+/// or without its hyphens and braces. Lower case, as in the stored form without its hyphens;
+/// `None` when `search` is anything else, or has too few digits.
+fn hardware_uuid_digits(search: &str) -> Option<String> {
+    let digits: String = search
+        .chars()
+        .filter(|c| !matches!(c, '-' | '{' | '}'))
+        .collect();
+    (digits.len() >= HARDWARE_UUID_DIGITS_SEARCHED && digits.chars().all(|c| c.is_ascii_hexdigit()))
+        .then(|| digits.to_ascii_lowercase())
+}
+
+/// The `LIKE` pattern finding `text` anywhere, its `%`, `_` and `\` standing for themselves.
+fn containing(text: &str) -> String {
+    format!(
+        "%{}%",
+        text.replace('\\', "\\\\")
+            .replace('%', "\\%")
+            .replace('_', "\\_")
+    )
+}
+
+/// The assets of every customer within the access that `filter` picks, by name.
+pub async fn assets_within(
+    db: &PgPool,
+    access: &CustomerAccess,
+    filter: &AssetFilter,
+) -> Result<Vec<Asset>> {
+    let search = filter
+        .search
+        .as_deref()
+        .map(str::trim)
+        .filter(|search| !search.is_empty());
+    let rows: Vec<AssetRow> = sqlx::query_as(select_assets!(
+        "WHERE ($1::uuid[] IS NULL OR a.customer_id = ANY($1))
+           AND ($2 OR a.retired_at IS NULL)
+           AND ($3::text IS NULL OR a.name ILIKE $3 OR a.serial_number ILIKE $3
+                OR h.name ILIKE $3
+                OR replace(a.hardware_uuid::text, '-', '') LIKE '%' || $4::text || '%')
+           AND ($5::uuid IS NULL OR a.customer_id = $5)
+           AND ($6::uuid IS NULL OR w.site_id = $6)
+           AND ($7::uuid IS NULL OR a.kind_id = $7)
+           AND ($8::text IS NULL OR a.source_addon = $8
+                OR EXISTS (SELECT 1 FROM asset_linked_addons l
+                           WHERE l.asset_id = a.id AND l.addon = $8))
+         ORDER BY lower(a.name), lower(c.name), a.id"
+    ))
+    .bind(access.narrowing())
+    .bind(filter.include_retired)
+    .bind(search.map(containing))
+    .bind(search.and_then(hardware_uuid_digits))
+    .bind(filter.customer)
+    .bind(filter.site)
+    .bind(filter.kind)
+    .bind(filter.addon.as_deref())
+    .fetch_all(db)
+    .await?;
+    Ok(rows.into_iter().map(Asset::from).collect())
+}
+
 /// One asset, retired or not, with its site, holder and source, as [`assets_of`] lists it; such
 /// as an asset an add-on has just supplied, to answer it with.
 pub async fn asset(db: &PgPool, id: Uuid) -> Result<Asset> {

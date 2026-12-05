@@ -145,6 +145,7 @@ fn requests_on(
             format!("/api/customers/{customer}/asset-link-proposals"),
             None,
         ),
+        ("GET", format!("/api/assets/{}", catalog.computer), None),
         (
             "POST",
             format!("/api/customers/{customer}/assets"),
@@ -239,7 +240,8 @@ async fn assets_live_details_and_link_proposals_outside_the_access_are_not_found
 
 /// An agent with access to all customers whose role allows nothing gets the first answers they got
 /// before on a catalog that does not exist: the assets and link proposals of a customer nobody has
-/// are an empty list, its live details are not found, and every change is refused by the role.
+/// are an empty list, its live details and an asset nobody has are not found, and every change is
+/// refused by the role.
 #[sqlx::test]
 async fn agents_with_access_to_all_customers_get_the_first_answers_they_got_before(db: PgPool) {
     let kind = testing::asset_kind(&db, "Computer").await;
@@ -264,6 +266,7 @@ async fn agents_with_access_to_all_customers_get_the_first_answers_they_got_befo
             ("GET", StatusCode::OK, json!([])),
             ("GET", StatusCode::NOT_FOUND, Value::Null),
             ("GET", StatusCode::OK, json!([])),
+            ("GET", StatusCode::NOT_FOUND, Value::Null),
             refused_post.clone(),
             ("PUT", StatusCode::FORBIDDEN, Value::Null),
             refused_post.clone(),
