@@ -209,42 +209,45 @@ function AssetTable({ groups, only, shown, remote, onMore }: {
   const { t } = useI18n()
   const columns = remote ? 6 : 5
   return (
-    <table className="asset-table">
-      <thead>
-        <tr>
-          <th>{t('assetList.asset')}</th>
-          <th>{t('assetList.state')}</th>
-          <th>{t('assetList.addonsSay')}</th>
-          <th>{t('assetList.customerAndSite')}</th>
-          <th>{t('assets.holder')}</th>
-          {remote && <th>{t('asset.remoteAccess')}</th>}
-        </tr>
-      </thead>
-      {assetGroups.filter((group) => (!only || only === group) && groups[group].length > 0).map((group) => {
-        const rows = group === 'fine' ? groups[group].slice(0, shown) : groups[group]
-        const left = groups[group].length - rows.length
-        return (
-          <tbody key={group}>
-            <tr className="group-row">
-              <th scope="rowgroup" colSpan={columns}>
-                {t('assetList.groupHeading', { group: t(groupLabels[group]), count: groups[group].length })}
-              </th>
-            </tr>
-            {rows.map((a) => <AssetRow key={a.id} asset={a} remote={remote} />)}
-            {left > 0 && (
-              <tr className="more-row">
-                <td colSpan={columns}>
-                  <button type="button" className="link" onClick={onMore}>
-                    {t('assetList.showMore', { count: Math.min(left, page) })}
-                  </button>
-                  <span className="muted"> · {t('assetList.notShown', { count: left })}</span>
-                </td>
+    // In a narrow window the table scrolls on its own, under the numbers and filters.
+    <div className="table-scroll">
+      <table className="asset-table">
+        <thead>
+          <tr>
+            <th>{t('assetList.asset')}</th>
+            <th>{t('assetList.state')}</th>
+            <th>{t('assetList.addonsSay')}</th>
+            <th>{t('assetList.customerAndSite')}</th>
+            <th>{t('assets.holder')}</th>
+            {remote && <th>{t('asset.remoteAccess')}</th>}
+          </tr>
+        </thead>
+        {assetGroups.filter((group) => (!only || only === group) && groups[group].length > 0).map((group) => {
+          const rows = group === 'fine' ? groups[group].slice(0, shown) : groups[group]
+          const left = groups[group].length - rows.length
+          return (
+            <tbody key={group}>
+              <tr className="group-row">
+                <th scope="rowgroup" colSpan={columns}>
+                  {t('assetList.groupHeading', { group: t(groupLabels[group]), count: groups[group].length })}
+                </th>
               </tr>
-            )}
-          </tbody>
-        )
-      })}
-    </table>
+              {rows.map((a) => <AssetRow key={a.id} asset={a} remote={remote} />)}
+              {left > 0 && (
+                <tr className="more-row">
+                  <td colSpan={columns}>
+                    <button type="button" className="link" onClick={onMore}>
+                      {t('assetList.showMore', { count: Math.min(left, page) })}
+                    </button>
+                    <span className="muted"> · {t('assetList.notShown', { count: left })}</span>
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          )
+        })}
+      </table>
+    </div>
   )
 }
 
@@ -312,7 +315,7 @@ function AddonLines({ asset: a, addons }: { asset: AssetWithState; addons: strin
             ) : entry.state === 'no_answer' ? (
               <span className="asset-state state-no_answer">{t('assetList.addonNoAnswer')}</span>
             ) : (
-              <span className={`addon-says state-${entry.state}`}>
+              <span className={`asset-state addon-says state-${entry.state}`}>
                 <span className="visually-hidden">{t(`assetState.${entry.state}`)}: </span>
                 {summary ?? t(`assetState.${entry.state}`)}
               </span>
