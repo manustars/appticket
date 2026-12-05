@@ -257,7 +257,8 @@ td:nth-child(2) { white-space: normal; }
 .state { font-size: 0.85rem; font-weight: 500; }
 /* A ticket's state is a small shape and its word, the word in its row's colour: open a filled dot
    in the accent, waiting a ring, resolved a small filled square, closed a hollow square, the last
-   three muted. */
+   three muted. Wherever a state is shown as text: the ticket list's rows, the requester page's
+   tickets and a related ticket's state in the ticket view. */
 span.state { display: inline-flex; align-items: center; gap: 0.45em; white-space: nowrap; }
 span.state::before {
   content: '';
@@ -272,7 +273,8 @@ span.state::before {
 span.state.waiting::before { border-color: var(--waiting); background: transparent; }
 span.state.resolved::before { width: 7px; height: 7px; border-color: var(--resolved); border-radius: 1px; background: var(--resolved); }
 span.state.closed::before { border-color: var(--closed); border-radius: 1px; background: transparent; }
-/* Forced colours drop backgrounds: the filled shapes keep theirs, in the system's text colour. */
+/* Forced colours drop backgrounds: the filled shapes keep theirs, in the system's text colour. The
+   states are named so that the border outweighs each state's own border colour above. */
 @media (forced-colors: active) {
   span.state::before { forced-color-adjust: none; }
   span.state:is(.open, .waiting, .resolved, .closed)::before { border-color: CanvasText; }
