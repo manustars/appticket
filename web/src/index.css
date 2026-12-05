@@ -728,8 +728,10 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
 /* A breadcrumb above a page's title, such as Assets / the customer on an asset's page. */
 .trail a { text-decoration: none; }
 
-/* The asset list. */
-.asset-list { display: grid; gap: 0.8rem; align-content: start; }
+/* The asset list: its numbers and filters keep to the page's width, and its table scrolls on its
+   own when wider, what it places out of sight (.visually-hidden) staying inside it. */
+.asset-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.8rem; align-content: start; }
+.table-scroll { position: relative; overflow-x: auto; }
 .asset-list > :is(.filters, .empty, p) { margin: 0; }
 /* The four numbers on top, one per group: each pressed shows its group alone. A pressed one has the
    accent's outline, twice as thick, and the raised surface. */
@@ -771,18 +773,19 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
 @media (forced-colors: active) {
   .asset-name .kind-icon { color: CanvasText; }
 }
-.asset-name a { font-weight: 600; }
+/* Names and the views stay whole: in a narrow window the table scrolls rather than breaking them. */
+.asset-name a { font-weight: 600; white-space: nowrap; }
 .asset-kind, .asset-site { display: block; color: var(--muted); font-size: 0.8667rem; }
 /* What each add-on says, a line each: its name, then its state's shape (as an asset state's) before
    its summary, in the text's colour; the state's word is there for screen readers. */
 .addon-lines { display: grid; gap: 0.15rem; margin: 0; padding: 0; list-style: none; font-size: 0.9rem; }
 .asset-state.addon-says { display: inline; color: var(--text); font-weight: 400; white-space: normal; }
-.asset-state.addon-says::before { display: inline-block; margin-right: 0.4em; vertical-align: 0.05em; }
+.asset-state.addon-says::before { display: inline-block; margin: 0 0.4em 0 0.15em; vertical-align: 0.05em; }
 .asset-state.addon-says.state-problem::before { background: var(--danger); }
 .asset-state.addon-says.state-warning::before { background: var(--warn); }
 .asset-state.addon-says.state-ok::before { background: var(--accent); }
 .addon-lines .asset-state.state-no_answer { font-weight: 400; white-space: normal; }
-.row-remote-access { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; }
+.row-remote-access { display: flex; align-items: center; gap: 0.3rem; }
 .row-remote-access button { padding: 0.15rem 0.55rem; font-size: 0.85rem; }
 .row-remote-access .muted { font-size: 0.85rem; }
 .asset-table .more-row td { text-align: center; }
