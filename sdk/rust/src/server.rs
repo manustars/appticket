@@ -1,19 +1,22 @@
 //! Endpoints for axum (feature `axum`) that check the core's signature before the add-on's
-//! handler runs, in three routers:
+//! handler runs, in four routers:
 //!
 //! - [`events_router`], `POST /events`, which parses each delivery's envelope;
 //! - [`live_details_router`], `GET /assets/{reference}`, which answers the live details of an
 //!   asset;
 //! - [`remote_access_router`], for an add-on that offers remote access in place of the one before:
 //!   the same `GET /assets/{reference}`, with the remote access offered, and `POST
-//!   /assets/{reference}/remote-access`, which answers the core's requests for a link.
+//!   /assets/{reference}/remote-access`, which answers the core's requests for a link;
+//! - [`asset_states_router`], `GET /assets`, for an add-on that offers the bulk read of its asset
+//!   states, which answers the state of every asset it supplies or is linked to.
 //!
-//! Merge the events router with one of the other two to serve both.
+//! Merge the events router with one of the two that answer live details to serve both, and with
+//! the router of asset states to offer the bulk read.
 //!
 //! The core waits at most 10 seconds for an event's answer and delivers one event at a time, so a
 //! handler that has slow work to do should start it in the background and return at once. It
-//! waits 2 seconds for live details, so a handler should answer from what it already knows, and 10
-//! seconds for a link.
+//! waits 2 seconds for live details and 5 for the asset states, so a handler should answer from
+//! what it already knows, and 10 seconds for a link.
 
 use std::future::Future;
 
@@ -21,16 +24,17 @@ use axum::{
     Json, Router,
     body::Bytes,
     extract::Path,
-    http::{HeaderMap, StatusCode},
+    http::{HeaderMap, StatusCode, header::CONTENT_TYPE},
     response::{IntoResponse, Response},
     routing::{MethodRouter, get, post},
 };
 use serde::{Deserialize, Serialize};
 
+use crate::asset_states::{self, Entry};
 use crate::events::{Envelope, HEADER_SIGNATURE, HEADER_TIMESTAMP};
 use crate::live_details::LiveDetails;
 use crate::remote_access::{LinkAnswer, LinkRequest, Offering, Refusal, View};
-use crate::signature::{Verifier, VerifyError, signed_link_request, signed_read};
+use crate::signature::{SIGNED_BULK_READ, Verifier, VerifyError, signed_link_request, signed_read};
 
 /// What a handler returns when it could not take an event: the core delivers it again later.
 /// From a handler of live details: the core shows them as unavailable. From a handler of
@@ -125,6 +129,95 @@ where
             "/assets/{reference}/remote-access",
             link_route(verifier, link),
         )
+}
+
+/// A router with `GET /assets`, the core's bulk read of asset states (see
+/// [`crate::asset_states`]), for an add-on that offers it: merge it with the router that answers
+/// its live details. Each read reaches `handler` only after its signature (over
+/// [`SIGNED_BULK_READ`]) and timestamp check out. Answers:
+///
+/// - 200 with `{"assets": [...]}`, the entries the handler gives;
+/// - 401 when the signature or the timestamp is wrong;
+/// - 503 when the handler failed: its assets have no state from the add-on in the list;
+/// - 500 when the entries break the contract, which the core would refuse as a whole (see
+///   [`crate::asset_states`]), with the reason in the log: its assets have no state from the
+///   add-on in the list.
+///
+/// An add-on that does not merge it answers the core's bulk read 404, and keeps working as before.
+/// The core waits [`crate::asset_states::TIMEOUT`] for the answer, so a handler answers from what
+/// the add-on already knows.
+///
+/// ```no_run
+/// # fn example(event_secret: String) -> axum::Router {
+/// use hd_addon_sdk::Verifier;
+/// use hd_addon_sdk::asset_states::Entry;
+/// use hd_addon_sdk::live_details::{DetailState, Label, in_english};
+/// use hd_addon_sdk::server::{asset_states_router, events_router, live_details_router};
+///
+/// let verifier = Verifier::new(event_secret);
+/// events_router(verifier.clone(), |_envelope| async { Ok(()) })
+///     .merge(live_details_router(verifier.clone(), |_reference: String| async {
+///         Ok(None)
+///     }))
+///     .merge(asset_states_router(verifier, || async {
+///         // Every asset the add-on supplies or is linked to, within 5 seconds, from what it
+///         // already knows.
+///         Ok(vec![
+///             Entry {
+///                 reference: "host-1042".into(),
+///                 state: DetailState::Problem,
+///                 summary: Some(Label::from([
+///                     ("en".to_owned(), "2 problems, severity High".to_owned()),
+///                     ("it".to_owned(), "2 problemi, gravità Alta".to_owned()),
+///                 ])),
+///                 remote_access: None,
+///             },
+///             Entry {
+///                 reference: "host-1043".into(),
+///                 state: DetailState::Ok,
+///                 summary: Some(in_english("no problems")),
+///                 remote_access: None,
+///             },
+///         ])
+///     }))
+/// # }
+/// ```
+pub fn asset_states_router<H, F>(verifier: Verifier, handler: H) -> Router
+where
+    H: Fn() -> F + Clone + Send + Sync + 'static,
+    F: Future<Output = Result<Vec<Entry>, HandlerError>> + Send + 'static,
+{
+    Router::new().route(
+        "/assets",
+        get(move |headers: HeaderMap| {
+            let verifier = verifier.clone();
+            let handler = handler.clone();
+            async move {
+                if let Err(why) = verify(&verifier, &headers, SIGNED_BULK_READ.as_bytes()) {
+                    tracing::warn!(%why, "refused a bulk read of asset states");
+                    return StatusCode::UNAUTHORIZED.into_response();
+                }
+                let assets = match handler().await {
+                    Ok(assets) => assets,
+                    Err(error) => {
+                        tracing::warn!(error, "could not give the asset states");
+                        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+                    }
+                };
+                match asset_states::answer(assets) {
+                    Ok(body) => ([(CONTENT_TYPE, "application/json")], body).into_response(),
+                    Err(why) => {
+                        tracing::warn!(
+                            why,
+                            "did not answer the asset states, which break the contract: the core \
+                             would refuse them as a whole (sdk/README.md, \"Asset states\")"
+                        );
+                        StatusCode::INTERNAL_SERVER_ERROR.into_response()
+                    }
+                }
+            }
+        }),
+    )
 }
 
 /// `POST /assets/{reference}/remote-access`: each request for a link reaches `handler`, with the
@@ -689,6 +782,245 @@ mod tests {
                 .0,
             StatusCode::UNAUTHORIZED
         );
+    }
+
+    fn bulk_read(timestamp: u64, signature: Option<&str>) -> Request<Body> {
+        let request = Request::get("/assets").header(HEADER_TIMESTAMP, timestamp.to_string());
+        match signature {
+            Some(signature) => request.header(HEADER_SIGNATURE, signature),
+            None => request,
+        }
+        .body(Body::empty())
+        .unwrap()
+    }
+
+    /// A router of asset states whose handler counts the reads that reach it and gives `entries`.
+    fn asset_states_app(
+        reached: Arc<Mutex<usize>>,
+        entries: impl Fn() -> Result<Vec<Entry>, HandlerError> + Clone + Send + Sync + 'static,
+    ) -> Router {
+        let verifier = Verifier::new(SECRET).with_clock(|| UNIX_EPOCH + Duration::from_secs(NOW));
+        asset_states_router(verifier, move || {
+            *reached.lock().unwrap() += 1;
+            let entries = entries.clone();
+            async move { entries() }
+        })
+    }
+
+    /// The core's bulk read reaches the handler only when it is signed over `GET /assets`; the
+    /// handler's entries are answered as `{"assets": [...]}`, each summary a label as in live
+    /// details, and its failure as 503, which gives its assets no state from the add-on.
+    #[tokio::test]
+    async fn only_signed_bulk_reads_reach_the_handler() {
+        use crate::live_details::{DetailState, Label, in_english};
+        use crate::remote_access::{RemoteAccess, View};
+        use serde_json::json;
+        let reached: Arc<Mutex<usize>> = Arc::default();
+        let app = asset_states_app(reached.clone(), || {
+            Ok(vec![
+                Entry {
+                    reference: "node//pc 42".into(),
+                    state: DetailState::Problem,
+                    summary: Some(Label::from([
+                        ("en".to_owned(), "2 problems, severity High".to_owned()),
+                        ("it".to_owned(), "2 problemi, gravità Alta".to_owned()),
+                    ])),
+                    remote_access: Some(RemoteAccess {
+                        views: vec![View::Desktop],
+                        online: true,
+                    }),
+                },
+                Entry {
+                    reference: "printer-3".into(),
+                    state: DetailState::Ok,
+                    summary: Some(in_english("online for 3 days")),
+                    remote_access: None,
+                },
+                Entry {
+                    reference: "host-7".into(),
+                    state: DetailState::Warning,
+                    summary: None,
+                    remote_access: None,
+                },
+            ])
+        });
+        let signed = sign(SECRET, NOW, SIGNED_BULK_READ.as_bytes());
+
+        assert_eq!(
+            answered(&app, bulk_read(NOW, Some(&signed))).await,
+            (
+                StatusCode::OK,
+                json!({"assets": [
+                    {"reference": "node//pc 42", "state": "problem",
+                     "summary": {"en": "2 problems, severity High",
+                                 "it": "2 problemi, gravità Alta"},
+                     "remote_access": {"views": ["desktop"], "online": true}},
+                    {"reference": "printer-3", "state": "ok",
+                     "summary": {"en": "online for 3 days"}},
+                    {"reference": "host-7", "state": "warning"}
+                ]})
+            )
+        );
+        assert_eq!(*reached.lock().unwrap(), 1);
+
+        for (why, request) in [
+            ("unsigned", bulk_read(NOW, None)),
+            (
+                "another secret",
+                bulk_read(
+                    NOW,
+                    Some(&sign("another secret", NOW, SIGNED_BULK_READ.as_bytes())),
+                ),
+            ),
+            (
+                "stale",
+                bulk_read(
+                    NOW - 600,
+                    Some(&sign(SECRET, NOW - 600, SIGNED_BULK_READ.as_bytes())),
+                ),
+            ),
+            (
+                "signed as a read of one asset",
+                bulk_read(
+                    NOW,
+                    Some(&sign(SECRET, NOW, signed_read("host-7").as_bytes())),
+                ),
+            ),
+            (
+                "signed over GET /assets/",
+                bulk_read(NOW, Some(&sign(SECRET, NOW, signed_read("").as_bytes()))),
+            ),
+            (
+                "no timestamp",
+                Request::get("/assets")
+                    .header(HEADER_SIGNATURE, signed.as_str())
+                    .body(Body::empty())
+                    .unwrap(),
+            ),
+        ] {
+            assert_eq!(
+                answered(&app, request).await.0,
+                StatusCode::UNAUTHORIZED,
+                "{why}"
+            );
+        }
+        assert_eq!(
+            *reached.lock().unwrap(),
+            1,
+            "none of these reached the handler"
+        );
+
+        let failing = asset_states_app(Arc::default(), || Err("Watchtower is down".into()));
+        assert_eq!(
+            answered(&failing, bulk_read(NOW, Some(&signed))).await.0,
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+    }
+
+    /// What the core would refuse as a whole is not answered but 500: more than 10,000 assets or
+    /// 4 MiB, an asset twice, or a summary that breaks the rules of a label of live details with
+    /// at most 200 characters (language tags of 2 to 8 lowercase letters, each text trimmed, at
+    /// least one not empty). An answer at the limits is answered.
+    #[tokio::test]
+    async fn a_bulk_read_that_breaks_the_contract_is_answered_500() {
+        use crate::live_details::{DetailState, Label};
+        let entry = |reference: String, summary: Option<Label>| Entry {
+            reference,
+            state: DetailState::Ok,
+            summary,
+            remote_access: None,
+        };
+        let one = |summary: &[(&str, &str)]| {
+            let summary = summary
+                .iter()
+                .map(|(language, text)| ((*language).to_owned(), (*text).to_owned()))
+                .collect();
+            vec![entry("host-1".into(), Some(summary))]
+        };
+        let many = |n: usize, summary: &[(&str, &str)]| -> Vec<Entry> {
+            (0..n)
+                .map(|i| Entry {
+                    reference: format!("host-{i}"),
+                    ..one(summary).remove(0)
+                })
+                .collect()
+        };
+        let at_most = "à".repeat(200);
+        let longest = format!("  {at_most} ");
+        let too_long = "à".repeat(201);
+        let heavy = "x".repeat(200);
+        let status = |entries: Vec<Entry>| async move {
+            let app = asset_states_app(Arc::default(), move || Ok(entries.clone()));
+            let signed = sign(SECRET, NOW, SIGNED_BULK_READ.as_bytes());
+            answered(&app, bulk_read(NOW, Some(&signed))).await.0
+        };
+
+        for (why, entries) in [
+            ("10,000 assets", many(10_000, &[("en", "ok")])),
+            ("200 characters", one(&[("en", &at_most), ("it", &at_most)])),
+            ("200 characters once trimmed", one(&[("en", &longest)])),
+            (
+                "an empty language beside another",
+                one(&[("en", "online"), ("it", " ")]),
+            ),
+            ("a tag of 8 letters", one(&[("abcdefgh", "online")])),
+            ("no summary", vec![entry("host-1".into(), None)]),
+        ] {
+            assert_eq!(status(entries).await, StatusCode::OK, "{why}");
+        }
+        for (why, entries) in [
+            ("10,001 assets", many(10_001, &[("en", "ok")])),
+            (
+                "more than 4 MiB",
+                many(10_000, &[("de", &heavy), ("en", &heavy), ("it", &heavy)]),
+            ),
+            (
+                "an asset twice",
+                vec![entry("host-1".into(), None), entry("host-1".into(), None)],
+            ),
+            (
+                "201 characters",
+                one(&[("en", "online"), ("it", &too_long)]),
+            ),
+            ("an empty summary", one(&[])),
+            ("only blank texts", one(&[("en", "  "), ("it", "")])),
+            ("an upper-case tag", one(&[("EN", "online")])),
+            ("a tag of one letter", one(&[("e", "online")])),
+            ("a tag of 9 letters", one(&[("abcdefghi", "online")])),
+            ("a tag with a region", one(&[("en-gb", "online")])),
+        ] {
+            assert_eq!(
+                status(entries).await,
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "{why}"
+            );
+        }
+    }
+
+    /// An add-on that does not offer the bulk read, serving its live details alone or with remote
+    /// access, answers the core's signed bulk read 404, which the core takes as not offering it.
+    #[tokio::test]
+    async fn an_addon_without_the_bulk_read_answers_404() {
+        use crate::live_details::{DetailState, LiveDetails};
+        let verifier = Verifier::new(SECRET).with_clock(|| UNIX_EPOCH + Duration::from_secs(NOW));
+        let live_details = live_details_router(verifier, |_reference: String| async move {
+            Ok(Some(LiveDetails {
+                state: DetailState::Ok,
+                fields: vec![],
+                links: vec![],
+            }))
+        });
+        let signed = sign(SECRET, NOW, SIGNED_BULK_READ.as_bytes());
+        for (router, app) in [
+            ("live details", live_details),
+            ("remote access", remote_access_app(Arc::default())),
+        ] {
+            assert_eq!(
+                answered(&app, bulk_read(NOW, Some(&signed))).await.0,
+                StatusCode::NOT_FOUND,
+                "{router}"
+            );
+        }
     }
 
     /// An add-on that does not offer remote access answers the core's reads byte for byte as
