@@ -38,16 +38,16 @@
   --suggest: light-dark(#5b3db5, #cdb8ff);
   --suggest-bg: light-dark(#f3eefe, #251a42);
   --suggest-line: light-dark(#d9ccf7, #4a3880);
-  /* Only High and Urgent priority get a badge. */
+  /* The priority badge's colours; no rule uses them yet. */
   --prio-bg: light-dark(#ffeee4, #3a1f14);
   --prio-ink: light-dark(#a3400b, #ffa477);
   /* The sidebar, and the mark of its current section. */
   --shell-bg: light-dark(#ffffff, #120c1f);
-  --shell-text: light-dark(#1c1430, #f2eff9);
-  --shell-muted: light-dark(#5a5172, #b3a9cc);
+  --shell-text: var(--text);
+  --shell-muted: var(--muted);
   --shell-line: light-dark(#e2dcee, #2a2043);
   --shell-active-bg: light-dark(#ecf7f5, #221838);
-  --shell-active: light-dark(#0e7468, #2dd4bf);
+  --shell-active: var(--accent);
   color-scheme: light dark;
   /* Native checkboxes, radios and ranges in the accent too. */
   accent-color: var(--accent);
@@ -283,7 +283,7 @@ select.state { font-weight: 500; }
 /* The mode's label carries the ring, not the radio inside it. */
 .composer .modes label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .composer .modes input:focus-visible { outline: 0; }
-.composer .modes input { width: auto; margin: 0; accent-color: var(--accent); }
+.composer .modes input { width: auto; margin: 0; }
 .composer.reply .modes label.current { border-color: var(--accent); color: var(--accent); }
 .composer.note .modes label.current { border-color: var(--note-line); color: var(--note-ink); }
 .composer.note .modes input { accent-color: var(--note-button); }
@@ -608,7 +608,7 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
 .permissions { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: 0.5rem 1rem; }
 .permissions label { display: flex; align-items: flex-start; gap: 0.5rem; color: var(--text); font-size: 0.9rem; cursor: pointer; }
 .permissions label:has(input:disabled) { cursor: default; opacity: 0.7; }
-.permissions input { width: auto; margin: 0.2rem 0 0; accent-color: var(--accent); }
+.permissions input { width: auto; margin: 0.2rem 0 0; }
 .permissions strong { display: block; font-weight: 500; }
 .permissions .hint { display: block; font-size: 0.8rem; }
 .stacked > label.role-name > input { max-width: 22rem; }
@@ -637,11 +637,12 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
   width: 0.95rem;
   height: 0.95rem;
   border-radius: 50%;
-  background: var(--surface);
+  /* Off, the knob must show on the track (3:1): the surface would not. */
+  background: var(--field-line);
   transition: transform 0.15s;
 }
 .switch input:checked { background: var(--accent); border-color: var(--accent); }
-.switch input:checked::after { transform: translateX(0.95rem); }
+.switch input:checked::after { transform: translateX(0.95rem); background: var(--surface); }
 .switch input:disabled { opacity: 0.6; cursor: default; }
 td.figure.error { color: var(--danger); font-weight: 600; }
 tr.addon-error td { padding-top: 0; white-space: normal; }
