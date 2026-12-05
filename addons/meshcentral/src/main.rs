@@ -74,7 +74,7 @@ async fn main() -> anyhow::Result<()> {
         interval_seconds = config.interval.as_secs(),
         listen = %config.listen,
         "reading MeshCentral's device groups and their devices now and at each interval, and \
-         answering the core's reads of their live details"
+         answering the core's reads of their live details and states"
     );
     // Listening from now on: a signal during a round ends the add-on once the round is done.
     let shutdown = tokio::spawn(shutdown_signal()).map(|_| ()).boxed().shared();

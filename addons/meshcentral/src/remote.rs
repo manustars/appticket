@@ -343,11 +343,12 @@ fn after_the_deadline(shares: &Shares, reference: &str, made: Result<LinkAnswer,
 }
 
 /// `GET /assets/{reference}`, the live details with the remote access offered, answered from the
-/// cache alone as [`crate::details::router`] answers them, and `POST
-/// /assets/{reference}/remote-access`, each signed by the core: the router of an add-on that
-/// offers remote access.
+/// cache alone as [`crate::details::router`] answers them, `POST
+/// /assets/{reference}/remote-access`, and the bulk read `GET /assets`, with the same remote
+/// access offered, each signed by the core: the router of an add-on that offers remote access.
 pub fn router(links: Arc<Links>, verifier: Verifier) -> axum::Router {
     let cache = links.cache.clone();
+    let states = crate::details::asset_states_router(cache.clone(), verifier.clone());
     hd_addon_sdk::server::remote_access_router(
         verifier,
         move |reference: String| {
@@ -359,6 +360,7 @@ pub fn router(links: Arc<Links>, verifier: Verifier) -> axum::Router {
             async move { links.link(&reference, request).await.map_err(Into::into) }
         },
     )
+    .merge(states)
 }
 
 #[cfg(test)]

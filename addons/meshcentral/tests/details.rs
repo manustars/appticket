@@ -1,5 +1,6 @@
-//! The live details of the assets of MeshCentral's devices and their links, as agents read them
-//! through the real core from the add-on, against the MeshCentral in a container. Ignored by
+//! The live details of the assets of MeshCentral's devices and their links, and their states in
+//! the asset list from the bulk read, as agents read them through the real core from the add-on,
+//! against the MeshCentral in a container. Ignored by
 //! default, since they need MeshCentral (`HD_TEST_MESHCENTRAL_URL`,
 //! `HD_TEST_MESHCENTRAL_CA_FILE`), the test database server (`DATABASE_URL`) and the core's
 //! binary (`cargo build -p hd-core`); CI runs them.
@@ -21,7 +22,7 @@ use hd_meshcentral::details::{self, Cache};
 use hd_meshcentral::meshcentral::MeshCentral;
 use hd_meshcentral::sync::Syncer;
 use hd_meshcentral::watch;
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::oneshot;
 use uuid::Uuid;
@@ -337,6 +338,92 @@ async fn while_the_connection_to_meshcentral_is_down_the_live_details_are_unavai
     assert_eq!(
         live_details_once(&core, harbor, |read| read.iter().all(Option::is_some)).await,
         up
+    );
+    mc.clean_up().await;
+}
+
+/// The add-on's answer to the core's signed bulk read of its asset states, made as the core makes
+/// it: its entries, and how long it took.
+async fn bulk_read(url: &str, event_secret: &str) -> (Vec<Value>, Duration) {
+    // Made before the clock starts: only the add-on's answer is timed.
+    let request = common::signed_bulk_read_request(url, event_secret);
+    let started = Instant::now();
+    let response = request.send().await.unwrap();
+    let took = started.elapsed();
+    assert_eq!(response.status(), reqwest::StatusCode::OK);
+    let answer: Value = response.json().await.unwrap();
+    (answer["assets"].as_array().unwrap().clone(), took)
+}
+
+#[tokio::test]
+#[ignore = "needs the MeshCentral in a container and the test database"]
+async fn the_asset_list_shows_the_state_of_a_device_from_the_bulk_read_without_asking_meshcentral()
+{
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let core = Core::start_at(&format!("http://{}", listener.local_addr().unwrap())).await;
+    let mut mc = TestMeshCentral::connect().await;
+    let offices = mc.group("Oakmont offices", LOCAL_DEVICES).await;
+    let nas = mc.local_device(&offices, "nas-03").await;
+    let oakmont = core.customer("Oakmont").await;
+    core.reference(oakmont, &mc.name("Oakmont offices")).await;
+    // The persistent session through a cable of the test's own, which counts its connections.
+    let cable = Cable::to_meshcentral().await;
+    let through_cable = MeshCentral::new(
+        &cable.url,
+        Some(&ca_file()),
+        mc.login.clone(),
+        Duration::from_secs(30),
+    )
+    .unwrap();
+    let addon = Running::start(listener, &core.event_secret, through_cable).await;
+
+    // Before the first round the add-on knows no asset of its: no entries, not an error.
+    assert_eq!(
+        bulk_read(&addon.url, &core.event_secret).await.0,
+        Vec::<Value>::new()
+    );
+    addon.syncer(&core, mc.meshcentral()).run().await.unwrap();
+    // Once the persistent session has read the states again after the round: the local device,
+    // never online, without a time, without remote access.
+    let expected = vec![
+        json!({"reference": format!("{nas}@{oakmont}"), "state": "warning",
+                               "summary": {"en": "Offline", "it": "Offline"}}),
+    ];
+    let started = Instant::now();
+    loop {
+        let (read, _) = bulk_read(&addon.url, &core.event_secret).await;
+        if read == expected {
+            break;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "the bulk read is still {read:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+
+    // From the cache, well within the core's wait, with no connection to MeshCentral per read.
+    let connections = cable.connections.lock().unwrap().len();
+    for _ in 0..5 {
+        let (read, took) = bulk_read(&addon.url, &core.event_secret).await;
+        assert_eq!(read, expected);
+        assert!(took < hd_addon_sdk::asset_states::TIMEOUT / 4, "{took:?}");
+    }
+    assert_eq!(cable.connections.lock().unwrap().len(), connections);
+
+    // Agents see it in the asset list: a warning from MeshCentral, saying why.
+    let list = core.get(&format!("/api/assets?customer={oakmont}")).await;
+    let asset = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|asset| asset["name"] == "nas-03")
+        .unwrap_or_else(|| panic!("nas-03 is not in the list: {list}"));
+    assert_eq!(asset["state"], "warning");
+    assert_eq!(
+        asset["state_by_addon"],
+        json!([{"addon": common::ADDON, "state": "warning",
+                "summary": {"en": "Offline", "it": "Offline"}}])
     );
     mc.clean_up().await;
 }
