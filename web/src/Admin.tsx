@@ -548,7 +548,7 @@ function SecretNotice({ secret, onDismiss }: { secret: Secret; onDismiss: () => 
   }
 
   return (
-    <section className="secret" role="status">
+    <section className="warning secret" role="status">
       <p>
         {secret.kind === 'added'
           ? t('agents.addedPassword', { name: secret.name, email: secret.email })
@@ -556,7 +556,7 @@ function SecretNotice({ secret, onDismiss }: { secret: Secret; onDismiss: () => 
       </p>
       <div className="secret-row">
         <code>{secret.password}</code>
-        <button type="button" onClick={copy}>{copied ? t('agents.copied') : t('agents.copy')}</button>
+        <button type="button" className="primary" onClick={copy}>{copied ? t('agents.copied') : t('agents.copy')}</button>
       </div>
       <p className="secret-warning">{t('agents.shownOnce')}</p>
       <div>

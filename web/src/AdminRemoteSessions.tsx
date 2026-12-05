@@ -85,7 +85,7 @@ export function AdminRemoteSessions({ onSignedOut }: { onSignedOut: () => void }
         </button>
       </div>
       <p className="hint">{t('remoteSessions.hint')}</p>
-      <form className="filters" role="search" aria-label={t('remoteSessions.filters')}
+      <form className="inline-form" role="search" aria-label={t('remoteSessions.filters')}
         onSubmit={(e) => e.preventDefault()}>
         <label>
           {t('remoteSessions.agent')}

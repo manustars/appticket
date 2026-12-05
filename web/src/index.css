@@ -813,44 +813,41 @@ span.priority:is(.high, .urgent) { padding: 0.05em 0.6em; border: 1px solid tran
    here under it. Only the current tab has a border: forced colours paint every border, transparent
    ones too, so the others make up the bar's height with padding. On a narrow window the tabs wrap,
    each bar staying under its own tab. */
-.tabs { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; border-bottom: 1px solid var(--line); }
+.tabs {
+  --tab-bar: 3px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  border-bottom: 1px solid var(--line);
+}
 .tabs a {
   margin-bottom: -1px;
-  padding: 0.5rem 0.25rem calc(0.5rem + 3px);
+  padding: 0.5rem 0.25rem calc(0.5rem + var(--tab-bar));
   color: var(--muted);
   text-decoration: none;
 }
 .tabs a:hover { color: var(--text); }
 .tabs a[aria-current='page'] {
   padding-bottom: 0.5rem;
-  border-bottom: 3px solid var(--accent);
+  border-bottom: var(--tab-bar) solid var(--accent);
   color: var(--text);
   font-weight: 600;
 }
 .page.narrow { max-width: 36rem; }
-/* A table wider than a narrow window scrolls inside its panel, rather than pushing the panel's
-   hints and forms out of it with it; so does what is placed in it out of sight (.visually-hidden),
-   rather than making the page scroll too. */
-.admin .panel { position: relative; grid-template-columns: minmax(0, 1fr); overflow-x: auto; }
-/* The record of remote sessions narrows in its panel: its filters need no box of their own there. */
-.admin .panel > .filters { margin: 0; padding: 0; border: 0; background: none; }
+/* Administration's forms in a row (adding an agent or an asset kind, an add-on's URL, the record of
+   remote sessions' filters): every field one height, since the browser draws a date a few pixels
+   taller than a select, and a date only as wide as it needs. */
+.admin .inline-form :is(input, select) { height: 2.4rem; }
+.admin .inline-form input[type='date'] { width: auto; }
 .panel h3 { margin: 0.3rem 0 0; font-size: 0.9rem; color: var(--muted); font-weight: 600; }
 .small { font-size: 0.85rem; }
 .panel > p { margin: 0; }
 code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 0.9em; }
 
-/* A generated password: shown once, so it stands out in the warning's tint, with a bar in its colour,
-   until the agent dismisses it. Copying it is the one thing to do there: its button is filled. */
-.secret {
-  display: grid;
-  gap: 0.5rem;
-  padding: 0.8rem 1rem;
-  border: 1px solid var(--warn-line);
-  border-left: 4px solid var(--warn);
-  border-radius: 12px;
-  background: var(--warn-bg);
-}
-.secret p { margin: 0; }
+/* A generated password: shown once, so it stands out as a warning (.warning) until the agent
+   dismisses it, the password on the surface. Copying it is the one thing to do there: its button is
+   the primary one. */
+.secret { display: grid; gap: 0.5rem; }
 .secret-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
 .secret code {
   padding: 0.3rem 0.6rem;
@@ -861,7 +858,6 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
   overflow-wrap: anywhere;
   user-select: all;
 }
-.secret-row button { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .secret-warning { color: var(--warn); font-weight: 600; }
 
 /* Roles: each permission with what it allows. */
@@ -938,6 +934,9 @@ tr.addon-state td { padding-top: 0; white-space: normal; }
 .mail-facts { display: grid; gap: 0.5rem; margin: 0; }
 .mail-facts dt { color: var(--muted); font-size: 0.8667rem; }
 .mail-facts dd { margin: 0.1rem 0 0; overflow-wrap: anywhere; }
+/* A reply that failed: its subject and why keep a readable width, the table scrolling in its panel
+   on a narrow window rather than leaving them a word wide. */
+.outbox-failing td.wrap { min-width: 16rem; overflow-wrap: anywhere; }
 
 /* Agents: long names, addresses and translated actions wrap instead of widening the panel. */
 .data.agents td { white-space: normal; overflow-wrap: anywhere; }
