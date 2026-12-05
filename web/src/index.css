@@ -112,8 +112,8 @@ button.danger { color: var(--danger); }
 /* The pages before signing in (the sign-in page, and the one saying the help desk cannot be
    reached): centred on the page's ground, with the desk's glow in dark (below, with .desk). */
 .center { min-height: 100vh; display: grid; place-items: center; padding: 1rem; }
-/* The sign-in page: one panel with the wordmark at its top, the ways in, then the language and the
-   theme under a line. */
+/* Their panel: the wordmark at its top, the ways in (or why there is none), then the language and
+   the theme under a line. */
 .sign-in {
   width: min(24rem, 100%);
   display: grid;
@@ -123,10 +123,13 @@ button.danger { color: var(--danger); }
   border-radius: 12px;
   padding: 2rem 1.75rem 1.25rem;
 }
-/* Its heading is the wordmark: the product's name, in the sidebar's face, at the page title's size. */
-.sign-in h1 { margin: 0 0 0.5rem; font-size: 1.7333rem; line-height: 1.2; text-align: center; overflow-wrap: anywhere; }
+/* Its heading is the wordmark: the product's name, in the sidebar's face, at the page title's size
+   (with .page-head h1). */
+.sign-in h1 { margin: 0 0 0.5rem; text-align: center; }
 .sign-in label { display: grid; gap: 0.2rem; color: var(--muted); font-size: 0.8667rem; }
 .sign-in label > input { margin-top: 0; font-size: 1rem; }
+/* Why the last session ended: raised off the panel, whose surface would hide its dashed line in dark. */
+.sign-in .notice { background: var(--raised); }
 /* The identity provider's way in, a button outlined in the accent; the password's, filled. */
 .sign-in a.provider {
   display: block;
@@ -136,10 +139,9 @@ button.danger { color: var(--danger); }
   border-radius: 8px;
   padding: 0.55rem 0.8rem;
   color: var(--accent);
-  font-weight: 600;
 }
 .sign-in a.provider:hover { background: var(--accent); color: var(--on-accent); }
-.sign-in button[type='submit'] { padding: 0.55rem 0.8rem; font-weight: 600; }
+.sign-in button[type='submit'] { padding: 0.55rem 0.8rem; }
 .sign-in .preferences {
   display: flex;
   flex-wrap: wrap;
@@ -227,7 +229,8 @@ select.language, select.theme { font-size: 0.85rem; color: var(--muted); }
 }
 .page-head:empty { display: none; }
 .page-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 1rem; }
-.page-head h1 { margin: 0; font-size: 1.7333rem; line-height: 1.2; overflow-wrap: anywhere; }
+:is(.page-head, .sign-in) h1 { font-size: 1.7333rem; line-height: 1.2; overflow-wrap: anywhere; }
+.page-head h1 { margin: 0; }
 .page-head h1 .number { color: var(--muted); font-weight: 600; }
 .page-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.4rem; margin: 0; color: var(--muted); }
 .page-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-left: auto; align-self: center; }
@@ -304,7 +307,6 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
    the surface, its sender in the text colour and its time muted; what the agent can do with it
    below, the open and attach forms under a line. */
 .inbox-page > :is(.done, .empty) { margin: 0; }
-.inbox-page > .notice { border-radius: 12px; }
 .inbox { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.75rem; }
 .inbox > li { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 0.8rem 1rem; }
 .inbox .from {
@@ -316,7 +318,8 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
   color: var(--muted);
   font-size: 0.8667rem;
 }
-.inbox .from .who { color: var(--text); font-size: 0.9333rem; font-weight: 600; overflow-wrap: anywhere; }
+/* The sender as the ticket view's entries show it (.entry-head .who), long addresses wrapping. */
+.inbox .from .who { overflow-wrap: anywhere; }
 .inbox .subject { font-weight: 600; margin-top: 0.3rem; }
 .inbox .body { margin: 0.4rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 
@@ -344,7 +347,7 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
   border-top: 1px solid var(--line);
 }
 .inbox .action-form label { color: var(--muted); font-size: 0.8667rem; }
-.inbox .action-form select { max-width: 100%; }
+.inbox .action-form select { max-width: 100%; color: var(--text); padding: 0.45rem 0.6rem; }
 .inbox .action-form input { width: 8rem; margin-top: 0; }
 .inbox .error { margin-top: 0.5rem; }
 
@@ -377,18 +380,18 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
 .facts dt { color: var(--muted); font-size: 0.8rem; }
 .facts dd { margin: 0.15rem 0 0; }
 
-/* The ticket's details, and the agent's own on the account page: labels in one column, values in
-   the other, the ticket's fields as wide as it. */
-:is(.ticket-facts, .account-facts) {
+/* Labels in one column, values in the other: the ticket's details and the agent's own on the
+   account page. The ticket's fields are as wide as their column. */
+.label-values {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: baseline;
   gap: 0.55rem 0.9rem;
   margin: 0;
 }
-:is(.ticket-facts, .account-facts) > div { display: contents; }
-:is(.ticket-facts, .account-facts) dt { color: var(--muted); font-size: 0.8667rem; }
-:is(.ticket-facts, .account-facts) dd { margin: 0; overflow-wrap: break-word; }
+.label-values > div { display: contents; }
+.label-values dt { color: var(--muted); font-size: 0.8667rem; }
+.label-values dd { margin: 0; overflow-wrap: break-word; }
 .ticket-facts select { width: 100%; max-width: 22rem; }
 /* The state's shape beside its field; the field ends where the priority and assignee fields do. */
 .field-with-state { display: flex; align-items: center; gap: 0.5rem; }
@@ -415,7 +418,7 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
 .entry:is(.announcement, .remote-session) { border-left-width: 4px; }
 .entry.announcement { border-left-color: var(--accent); }
 .entry-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.6rem; color: var(--muted); font-size: 0.8667rem; }
-.entry-head .who { color: var(--text); font-size: 0.9333rem; font-weight: 600; }
+:is(.entry-head, .inbox .from) .who { color: var(--text); font-size: 0.9333rem; font-weight: 600; }
 .entry-head .who .muted { font-size: 0.8667rem; font-weight: 400; }
 .entry.note .entry-head .who { color: var(--note-ink); }
 .entry-head .when { margin-left: auto; }
@@ -536,7 +539,7 @@ button.link { border: 0; background: none; padding: 0; color: var(--accent); fon
   border-radius: 8px;
 }
 .filters label { display: grid; gap: 0.2rem; color: var(--muted); font-size: 0.85rem; }
-.filters select, .inline-form select, .inbox .action-form select { color: var(--text); padding: 0.45rem 0.6rem; }
+.filters select, .inline-form select { color: var(--text); padding: 0.45rem 0.6rem; }
 .filters .search { flex: 1 1 14rem; }
 .filters input { margin-top: 0; }
 /* The state and assignee filters: one click each, the pressed pill filled with the accent. */
@@ -739,7 +742,7 @@ span.priority:is(.high, .urgent) { padding: 0.05em 0.6em; border: 1px solid tran
 .proposal-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 /* Accepting is filled in the suggestions' colour, never the accent of something done; discarding
    stays quiet. */
-.proposal-actions button:not(.quiet) { border-color: var(--suggest); background: var(--suggest); color: var(--surface); font-weight: 600; }
+.proposal-actions button:not(.quiet) { border-color: var(--suggest); background: var(--suggest); color: var(--surface); }
 .draft {
   margin: 0.3rem 0 0;
   padding: 0.4rem 0.7rem;

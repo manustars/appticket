@@ -18,7 +18,7 @@ export function Account({ onSignedOut }: { onSignedOut: () => void }) {
     <div className="page narrow">
       <PageHead title={t('account.title')} />
       <div className="panel">
-        <dl className="account-facts">
+        <dl className="label-values">
           <div><dt>{t('account.name')}</dt><dd>{agent.name}</dd></div>
           <div><dt>{t('account.email')}</dt><dd>{agent.email}</dd></div>
           <div>
