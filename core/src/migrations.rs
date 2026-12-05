@@ -112,11 +112,11 @@ mod tests {
         apply(&db).await.unwrap();
         let listed = asset_kinds::list(&db).await.unwrap();
         let desktop = listed.iter().find(|k| k.name == "Desktop").unwrap();
-        asset_kinds::update(&db, desktop.id, "Workstation", false)
+        asset_kinds::update(&db, desktop.id, "Workstation", false, None)
             .await
             .unwrap();
         let printer = listed.iter().find(|k| k.name == "Printer").unwrap();
-        asset_kinds::update(&db, printer.id, "Printer", true)
+        asset_kinds::update(&db, printer.id, "Printer", true, None)
             .await
             .unwrap();
 

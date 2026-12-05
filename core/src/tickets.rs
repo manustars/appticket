@@ -1799,12 +1799,22 @@ mod tests {
         put_at(&db, ada, Some(lab)).await;
         let lena = testing::requester(&db, c, "lena@brightfield.test").await;
         put_at(&db, lena, Some(head)).await;
-        let laptop = crate::asset_kinds::create(&db, "Laptop", true)
-            .await
-            .unwrap();
-        let printer = crate::asset_kinds::create(&db, "Printer", false)
-            .await
-            .unwrap();
+        let laptop = crate::asset_kinds::create(
+            &db,
+            "Laptop",
+            true,
+            crate::asset_kinds::AssetKindIcon::Generic,
+        )
+        .await
+        .unwrap();
+        let printer = crate::asset_kinds::create(
+            &db,
+            "Printer",
+            false,
+            crate::asset_kinds::AssetKindIcon::Generic,
+        )
+        .await
+        .unwrap();
         let pc = crate::catalog::create_asset(
             &db,
             c,
@@ -1863,9 +1873,14 @@ mod tests {
         let lab = site(&db, c, "Lab").await;
         let ada = testing::requester(&db, c, "ada@brightfield.test").await;
         put_at(&db, ada, Some(head)).await;
-        let laptop = crate::asset_kinds::create(&db, "Laptop", true)
-            .await
-            .unwrap();
+        let laptop = crate::asset_kinds::create(
+            &db,
+            "Laptop",
+            true,
+            crate::asset_kinds::AssetKindIcon::Generic,
+        )
+        .await
+        .unwrap();
         let pc = crate::catalog::create_asset(
             &db,
             c,

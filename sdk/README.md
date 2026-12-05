@@ -424,7 +424,8 @@ else.
 - `kind` is the name of an asset kind of the help desk's list and `site` the name of one of the
   customer's active sites, both compared ignoring case; the add-on maps its own kinds and places
   to them in its configuration. An unknown kind, or a site that is not one of the customer's
-  active sites, is refused (409) with a sentence saying which.
+  active sites, is refused (409) with a sentence saying which. A kind's icon is the agents' to
+  choose: nothing an add-on sends sets it.
 - `hardware_uuid` is the system UUID the computer's firmware reports (SMBIOS), which identifies
   the machine across systems. The core keeps it in the 8-4-4-4-12 form, lower case
   (`7d3a9c1e-5b2f-4e8a-9c61-0f2b8d4e6a13` above), whatever the case, surrounding white space or
