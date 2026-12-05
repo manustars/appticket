@@ -49,6 +49,8 @@
   --shell-active-bg: light-dark(#ecf7f5, #221838);
   --shell-active: light-dark(#0e7468, #2dd4bf);
   color-scheme: light dark;
+  /* Native checkboxes, radios and ranges in the accent too. */
+  accent-color: var(--accent);
   /* Titles are in Quicksand (h1-h3 below); everything else in Figtree, its figures lined up (body). */
   font: 15px/1.45 Figtree, system-ui, sans-serif;
   color: var(--text);
@@ -146,6 +148,8 @@ button.danger { color: var(--danger); }
   padding: 0 0.35em;
   border-radius: 999px;
   background: var(--line);
+  /* Not the colour of the button around it: the accent is too faint on --line. */
+  color: var(--text);
   font-size: 0.8rem;
   text-align: center;
 }
