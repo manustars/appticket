@@ -273,8 +273,8 @@ fn asset_states() -> utoipa::openapi::path::Operation {
         .summary(Some("The states of all the add-on's assets"))
         .description(Some(format!(
             "Optional. Asked as `GET <url>/assets` of each switched-on add-on that is the source \
-             of, or is linked to, an asset in the agents' asset list, problem count or single asset read, for every \
-             asset it supplies or is linked to. The core waits {} seconds at most and keeps the \
+             of, or is linked to, an asset in the agents' asset list, problem count or single \
+             asset read, for every asset it supplies or is linked to. The core waits {} seconds at most and keeps the \
              answer, or the lack of one, {} seconds in memory, never in the database, shared by \
              every agent, with one read of an add-on at a time. An add-on that does not answer in \
              time has no answer for its assets; one that answers another status (404 too, as one \

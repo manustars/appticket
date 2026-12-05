@@ -2864,6 +2864,7 @@ export interface components {
             /** @description The add-on's reference for the asset, as it supplied it or was linked by it. */
             reference: string;
             remote_access?: components["schemas"]["RemoteAccess"] | null;
+            /** @description How the asset is doing in the add-on's system, as in its live details. */
             state: components["schemas"]["DetailState"];
             /**
              * @description Why, in a line, in each language of the agents' UI (at most 200 characters each), or a
@@ -3583,6 +3584,7 @@ export interface components {
         ProblemCode: "local_sign_in_off";
         /** @description The number of assets with a problem. */
         ProblemCount: {
+            /** @description The active assets within the agent's customer access whose asset state is `problem`. */
             problems: number;
         };
         ProposalCreated: {

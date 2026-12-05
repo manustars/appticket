@@ -89,6 +89,11 @@ impl Clock {
         }
     }
 
+    /// Moves a clock that starts at a fixed time back, as when the system's clock is corrected.
+    pub fn set_back(&self, by: Duration) {
+        self.test_time().now -= by;
+    }
+
     /// How long each slowed attempt waited, in order.
     pub fn sleeps(&self) -> Vec<Duration> {
         self.test_time().sleeps.clone()

@@ -112,9 +112,9 @@ impl From<AssetRow> for Asset {
 
 /// The assets picked by the end of the query (`WHERE`, `ORDER BY`, on `assets a` and `asset_kinds
 /// k`), with their site and holder, the site each is at (the `asset_sites` view follows its kind)
-/// and the add-ons linked to each, by name.
+/// and the add-ons linked to each, by name. The end may be in parts, as `concat!` takes them.
 macro_rules! select_assets {
-    ($rest:literal) => {
+    ($($rest:tt)+) => {
         concat!(
             "SELECT a.id, a.customer_id, c.name AS customer_name, a.kind_id, k.name AS kind,
                     k.moves_with_holder, a.name, a.serial_number, a.hardware_uuid,
@@ -138,7 +138,7 @@ macro_rules! select_assets {
              JOIN asset_sites w ON w.asset_id = a.id
              LEFT JOIN sites ws ON ws.id = w.site_id
              ",
-            $rest
+            $($rest)+
         )
     };
 }
@@ -255,6 +255,14 @@ pub(crate) fn containing(text: &str) -> String {
     )
 }
 
+/// The condition that the asset `a` is of a customer within the access bound as `$1`, its
+/// [`CustomerAccess::narrowing`]: the one place the reads of assets within an access say it.
+macro_rules! within_access {
+    () => {
+        "($1::uuid[] IS NULL OR a.customer_id = ANY($1))"
+    };
+}
+
 /// The assets of every customer within the access that `filter` picks, by name.
 pub async fn assets_within(
     db: &PgPool,
@@ -267,7 +275,9 @@ pub async fn assets_within(
         .map(str::trim)
         .filter(|search| !search.is_empty());
     let rows: Vec<AssetRow> = sqlx::query_as(select_assets!(
-        "WHERE ($1::uuid[] IS NULL OR a.customer_id = ANY($1))
+        "WHERE ",
+        within_access!(),
+        "
            AND ($2 OR a.retired_at IS NULL)
            AND ($3::text IS NULL OR a.name ILIKE $3 OR a.serial_number ILIKE $3
                 OR h.name ILIKE $3
@@ -291,6 +301,19 @@ pub async fn assets_within(
     .fetch_all(db)
     .await?;
     Ok(rows.into_iter().map(Asset::from).collect())
+}
+
+/// The ids of the active assets of every customer within the access: those the list of assets
+/// shows without a filter, for what counts them.
+pub async fn active_asset_ids_within(db: &PgPool, access: &CustomerAccess) -> Result<Vec<Uuid>> {
+    Ok(sqlx::query_scalar(concat!(
+        "SELECT a.id FROM assets a WHERE ",
+        within_access!(),
+        " AND a.retired_at IS NULL"
+    ))
+    .bind(access.narrowing())
+    .fetch_all(db)
+    .await?)
 }
 
 /// One asset, retired or not, with its site, holder and source, as [`assets_of`] lists it; such

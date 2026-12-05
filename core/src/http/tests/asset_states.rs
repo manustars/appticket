@@ -300,13 +300,22 @@ async fn concurrent_requests_share_one_read_in_flight(db: PgPool) {
     assert_eq!(bulk_asked.lock().unwrap().len(), 1);
 }
 
-/// An add-on's answer is kept 30 seconds in memory, shared by every agent: within them the add-on
-/// is not asked again, whatever it would say now; after them, it is. The time passes on the
-/// core's clock, without waiting.
+/// The core's clock moves only when the test says, so that the 30 seconds are measured exactly.
+fn on_a_test_clock(api: &Client) -> crate::http::AppState {
+    crate::http::AppState {
+        clock: crate::clock::Clock::test(),
+        ..api.state.clone()
+    }
+}
+
+/// An add-on's answer is kept 30 seconds in memory, shared by every agent: 29 seconds on the
+/// add-on is not asked again, whatever it would say now; 30 seconds on, it is. The time passes on
+/// the core's clock, without waiting.
 #[sqlx::test]
 async fn an_answer_is_kept_thirty_seconds_then_the_addon_is_asked_again(db: PgPool) {
     let api = Client::new(&db).await;
-    let state = api.state.clone();
+    let state = on_a_test_clock(&api);
+    let api = api.in_state(state.clone());
     let other = agent_with(
         &db,
         "rita@northgate.test",
@@ -330,14 +339,39 @@ async fn an_answer_is_kept_thirty_seconds_then_the_addon_is_asked_again(db: PgPo
 
     assert_eq!(server_state(&api).await, "ok");
     *says.lock().unwrap() = "problem";
-    // The core's clock in tests is the system's moved on, so the requests' own time adds to what
-    // the test says has passed: 20 seconds leaves room for a busy machine.
-    state.clock.advance(Duration::from_secs(20));
-    assert_eq!(server_state(&other).await, "ok", "20 seconds on");
+    state.clock.advance(Duration::from_secs(29));
+    assert_eq!(server_state(&other).await, "ok", "29 seconds on");
     assert_eq!(bulk_asked.lock().unwrap().len(), 1);
 
-    state.clock.advance(Duration::from_secs(10));
+    state.clock.advance(Duration::from_secs(1));
     assert_eq!(server_state(&other).await, "problem", "30 seconds on");
+    assert_eq!(server_state(&api).await, "problem");
+    assert_eq!(bulk_asked.lock().unwrap().len(), 2);
+}
+
+/// A kept answer whose time is ahead of the core's clock, as when the system's clock is set back,
+/// is not kept on for as long as the clock went back: the add-on is asked again.
+#[sqlx::test]
+async fn an_answer_is_not_kept_when_the_clock_goes_back(db: PgPool) {
+    let api = Client::new(&db).await;
+    let state = on_a_test_clock(&api);
+    let api = api.in_state(state.clone());
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    let says = Arc::new(Mutex::new("ok"));
+    let (url, bulk_asked, _) = fake_bulk_addon({
+        let says = says.clone();
+        move || {
+            let state = *says.lock().unwrap();
+            Answer::Json(json!({"assets": [{"reference": "w-1", "state": state}]}))
+        }
+    })
+    .await;
+    addon_at(&db, "watchtower", &url).await;
+    supplied_asset(&db, brightfield, "SRV-01", "watchtower", "w-1").await;
+
+    assert_eq!(server_state(&api).await, "ok");
+    *says.lock().unwrap() = "problem";
+    state.clock.set_back(Duration::from_secs(60 * 60));
     assert_eq!(server_state(&api).await, "problem");
     assert_eq!(bulk_asked.lock().unwrap().len(), 2);
 }
@@ -485,7 +519,7 @@ async fn the_problem_count_covers_only_assets_within_the_agent_s_access(db: PgPo
         ]}))
     })
     .await;
-    addon_at(&db, "watchtower", &url).await;
+    let watchtower = addon_at(&db, "watchtower", &url).await;
     let (url, lantern_asked, _) = fake_bulk_addon(|| {
         Answer::Json(json!({"assets": [{"reference": "om-3", "state": "problem"}]}))
     })
@@ -494,11 +528,11 @@ async fn the_problem_count_covers_only_assets_within_the_agent_s_access(db: PgPo
     supplied_asset(&db, brightfield, "SRV-BF-1", "watchtower", "bf-1").await;
     supplied_asset(&db, brightfield, "SRV-BF-2", "watchtower", "bf-2").await;
     let retired = supplied_asset(&db, brightfield, "SRV-BF-3", "watchtower", "bf-3").await;
-    sqlx::query("UPDATE assets SET retired_at = now() WHERE id = $1")
-        .bind(retired)
-        .execute(&db)
-        .await
-        .unwrap();
+    // Retired by its source, which no longer sees it.
+    let (status, body) = Client::new_with_token(&db, &watchtower.token, api.agent)
+        .call("POST", &format!("/api/addon/assets/{retired}/retire"), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
     supplied_asset(&db, oakmont, "SRV-OM-1", "watchtower", "om-1").await;
     supplied_asset(&db, oakmont, "SRV-OM-2", "watchtower", "om-2").await;
     supplied_asset(&db, oakmont, "SRV-OM-3", "lantern", "om-3").await;
