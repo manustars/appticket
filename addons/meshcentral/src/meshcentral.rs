@@ -685,8 +685,7 @@ impl Session {
     /// Makes a device share link to one `view` of the device `node`, labelled `guest`, that ends
     /// in `minutes` ([`share_command`]), as the session's account, and answers it as a link on
     /// `public_url` ([`share_of`]), or MeshCentral's refusal. Whoever holds the link reaches the
-    /// device until it ends: it is in no error, and the link's `Debug` leaves it out. A share
-    /// made whose answer cannot be read is removed at once, since its link reaches nobody.
+    /// device until it ends: it is in no error, and the link's `Debug` leaves it out.
     pub async fn share(
         &mut self,
         node: &str,
@@ -695,22 +694,28 @@ impl Session {
         minutes: u32,
         public_url: &str,
     ) -> Result<Result<RemoteLink, Refusal>, Error> {
-        let reply = self
-            .exchange(
-                share_command(node, view, guest, minutes),
-                Some(REFUSED_SHARE),
-                |_| {},
-            )
-            .await?
-            .ok_or_else(|| unanswered_share(self.timeout))?;
-        let made = share_of(&reply, public_url);
-        if made.is_err()
-            && let Some(publicid) = reply["publicid"].as_str()
-        {
-            // Best effort: MeshCentral refuses it from its end all the same.
-            let _ = self.remove_share(node, publicid).await;
-        }
-        made
+        share_of(
+            &self.share_reply(node, view, guest, minutes).await?,
+            public_url,
+        )
+    }
+
+    /// MeshCentral's reply to the command of [`Session::share`], as it came: it holds the link,
+    /// so it must be neither logged nor quoted. [`share_of`] reads it.
+    pub async fn share_reply(
+        &mut self,
+        node: &str,
+        view: View,
+        guest: &str,
+        minutes: u32,
+    ) -> Result<Value, Error> {
+        self.exchange(
+            share_command(node, view, guest, minutes),
+            Some(REFUSED_SHARE),
+            |_| {},
+        )
+        .await?
+        .ok_or_else(|| unanswered_share(self.timeout))
     }
 
     /// Removes the device share `publicid` of the device `node`: true when it removed it, false
