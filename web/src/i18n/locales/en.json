@@ -289,6 +289,7 @@
   "assetList.loading": "Loading the assets and what their add-ons say of them…",
   "assetList.empty": "No assets yet: they are added on each customer's page, or supplied by add-ons.",
   "assetList.noMatch": "No assets match these filters.",
+  "assetList.groupEmpty": "{group}: none.",
   "assetList.tally": "Assets by asset state",
   "assetList.group.problem": "With a problem",
   "assetList.group.warning": "With a warning",

@@ -753,8 +753,9 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
    what is fine needs no attention. */
 .tally-fine .asset-state { color: var(--muted); }
 .tally-fine .asset-state::before { background: var(--accent); }
+/* Forced colours drop the shadow: the pressed number's outline is twice as thick instead. */
 @media (forced-colors: active) {
-  .tally button[aria-pressed='true'] { border-color: Highlight; box-shadow: inset 0 0 0 1px Highlight; }
+  .tally button[aria-pressed='true'] { border: 2px solid Highlight; }
   .tally-fine .asset-state::before { background: CanvasText; }
 }
 .asset-table td { white-space: normal; vertical-align: top; }
@@ -765,8 +766,9 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
    which in words. */
 .asset-table tr.state-problem > td:first-child { box-shadow: inset 4px 0 0 var(--danger); }
 .asset-table tr.state-warning > td:first-child { box-shadow: inset 4px 0 0 var(--warn); }
+/* Forced colours drop the shadow: the bar is a border in the system's text colour instead. */
 @media (forced-colors: active) {
-  .asset-table tr:is(.state-problem, .state-warning) > td:first-child { box-shadow: inset 4px 0 0 CanvasText; }
+  .asset-table tr:is(.state-problem, .state-warning) > td:first-child { border-left: 4px solid CanvasText; }
 }
 .asset-name { display: flex; align-items: flex-start; gap: 0.5rem; }
 .asset-name .kind-icon { color: var(--muted); }
@@ -785,6 +787,9 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
 .asset-state.addon-says.state-warning::before { background: var(--warn); }
 .asset-state.addon-says.state-ok::before { background: var(--accent); }
 .addon-lines .asset-state.state-no_answer { font-weight: 400; white-space: normal; }
+@media (forced-colors: active) {
+  .addon-lines .asset-state.addon-says::before { background: CanvasText; }
+}
 .row-remote-access { display: flex; align-items: center; gap: 0.3rem; }
 .row-remote-access button { padding: 0.15rem 0.55rem; font-size: 0.85rem; }
 .row-remote-access .muted { font-size: 0.85rem; }
