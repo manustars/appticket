@@ -83,7 +83,7 @@
   "permission.catalog.manage": "Gestire il catalogo",
   "permissionHint.catalog.manage": "Aggiungere e modificare i tipi di asset; aggiungere, modificare e dismettere asset e servizi; accettare e scartare le proposte di collegamento degli add-on; quali clienti usano un servizio e su quali asset gira.",
   "permission.topics.manage": "Gestire gli argomenti",
-  "permissionHint.topics.manage": "Aggiungere argomenti all'elenco con cui si classificano i ticket, in cima o sotto un altro, e rinominarli in ogni lingua. Richiede l'accesso a tutti i clienti.",
+  "permissionHint.topics.manage": "Aggiungere argomenti, di che cosa trattano i ticket, in cima all'elenco o sotto un altro, e rinominarli in ogni lingua. Richiede l'accesso a tutti i clienti.",
   "permission.agents.manage": "Gestire gli operatori",
   "permissionHint.agents.manage": "Aggiungere operatori, cambiarne il ruolo, reimpostarne la password, disattivarli e riattivarli.",
   "permission.roles.manage": "Gestire i ruoli",

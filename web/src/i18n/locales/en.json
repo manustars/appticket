@@ -82,7 +82,7 @@
   "permission.catalog.manage": "Manage the catalog",
   "permissionHint.catalog.manage": "Add and change asset kinds; add, change and retire assets and services; accept and discard the add-ons' link proposals; which customers use a service and which assets it runs on.",
   "permission.topics.manage": "Manage topics",
-  "permissionHint.topics.manage": "Add topics to the list tickets are classified by, at the top or under another, and rename them in every language. Needs access to all customers.",
+  "permissionHint.topics.manage": "Add topics, what tickets are about, at the top of the list or under another, and rename them in every language. Needs access to all customers.",
   "permission.agents.manage": "Manage agents",
   "permissionHint.agents.manage": "Add agents, change their role, reset their password, deactivate and reactivate them.",
   "permission.roles.manage": "Manage roles",
