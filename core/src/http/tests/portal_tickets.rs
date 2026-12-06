@@ -533,15 +533,32 @@ async fn resolving_the_children_shows_the_requester_only_their_own_copy(db: PgPo
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{answer}");
-    let copies: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM messages m JOIN tickets t ON t.id = m.ticket_id
-         WHERE t.number = $1 AND m.direction = 'outbound'",
-    )
-    .bind(desk.ada_child)
-    .fetch_one(&db)
-    .await
-    .unwrap();
-    assert_eq!(copies, 2, "Ada's copy and Kim's, both on Ada's child");
+    let (status, child) = desk
+        .agent
+        .call("GET", &format!("/api/tickets/{}", desk.ada_child), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{child}");
+    let mut copies: Vec<(&str, &str)> = child["timeline"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|entry| entry["kind"] == "message" && entry["direction"] == "outbound")
+        .map(|m| {
+            (
+                m["to_address"].as_str().unwrap(),
+                m["body_text"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    copies.sort();
+    assert_eq!(
+        copies,
+        [
+            ("ada@brightfield.test", "The mail is back."),
+            ("kim@brightfield.test", "The mail is back."),
+        ],
+        "Ada's copy and Kim's, both on Ada's child"
+    );
     outbox_sends_everything(&db).await;
 
     assert_eq!(

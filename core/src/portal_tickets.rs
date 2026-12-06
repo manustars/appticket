@@ -2,6 +2,8 @@
 //! "Portal"; ADR 0017). Which tickets is decided in one place, [`seen`]: every read of the portal
 //! goes through it, and a ticket it leaves out is not found, as one that does not exist.
 
+use std::collections::HashMap;
+
 use serde::Serialize;
 use sqlx::PgPool;
 use time::OffsetDateTime;
@@ -12,6 +14,7 @@ use crate::error::{Error, Result};
 use crate::portal::SignedInRequester;
 use crate::sentences::PerLanguage;
 use crate::tickets::{Direction, TicketState};
+use crate::topics::TicketTopic;
 
 /// The most tickets the list gives, the last changed first, as the agents' list.
 const LIST_LIMIT: i64 = 200;
@@ -106,6 +109,13 @@ async fn seen(
     .await?)
 }
 
+/// The path of a ticket's topic, `topic_id`, among all `topics`, as the portal gives it.
+fn topic_path(topics: &HashMap<Uuid, TicketTopic>, topic_id: Option<Uuid>) -> Option<PerLanguage> {
+    topic_id
+        .and_then(|id| topics.get(&id))
+        .map(|topic| topic.path.clone())
+}
+
 /// The tickets the requester sees, in `states` when given, the last changed first (at most
 /// [`LIST_LIMIT`]).
 pub async fn list(
@@ -121,10 +131,7 @@ pub async fn list(
             number: t.number,
             title: t.title,
             state: t.state,
-            topic: t
-                .topic_id
-                .and_then(|id| topics.get(&id))
-                .map(|topic| topic.path.clone()),
+            topic: topic_path(&topics, t.topic_id),
             updated_at: t.updated_at,
         })
         .collect())
@@ -165,15 +172,12 @@ pub async fn detail(
     .bind(requester.id)
     .fetch_all(db)
     .await?;
-    let topic = match ticket.topic_id {
-        Some(id) => crate::topics::by_id(db).await?.remove(&id).map(|t| t.path),
-        None => None,
-    };
+    let topics = crate::topics::by_id(db).await?;
     Ok(PortalTicketDetail {
         number: ticket.number,
         title: ticket.title,
         state: ticket.state,
-        topic,
+        topic: topic_path(&topics, ticket.topic_id),
         created_at: ticket.created_at,
         updated_at: ticket.updated_at,
         conversation,

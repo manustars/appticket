@@ -66,6 +66,7 @@
   "portal.filter.notClosed": "Not closed",
   "portal.filter.closed": "Closed",
   "portal.filter.all": "All",
+  "portal.ticket.heading": "Ticket #{number}",
   "portal.ticket.back": "← Your tickets",
   "portal.ticket.changed": "Last change {time}",
   "portal.ticket.state": "State",

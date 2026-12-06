@@ -67,6 +67,7 @@
   "portal.filter.notClosed": "Non chiusi",
   "portal.filter.closed": "Chiusi",
   "portal.filter.all": "Tutti",
+  "portal.ticket.heading": "Ticket #{number}",
   "portal.ticket.back": "← I tuoi ticket",
   "portal.ticket.changed": "Ultima modifica {time}",
   "portal.ticket.state": "Stato",

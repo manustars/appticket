@@ -67,6 +67,7 @@ export interface Messages {
   "portal.filter.notClosed": { plural: false; placeholders: never; tags: never }
   "portal.filter.closed": { plural: false; placeholders: never; tags: never }
   "portal.filter.all": { plural: false; placeholders: never; tags: never }
+  "portal.ticket.heading": { plural: false; placeholders: "number"; tags: never }
   "portal.ticket.back": { plural: false; placeholders: never; tags: never }
   "portal.ticket.changed": { plural: false; placeholders: "time"; tags: never }
   "portal.ticket.state": { plural: false; placeholders: never; tags: never }
