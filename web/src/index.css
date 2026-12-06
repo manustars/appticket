@@ -328,6 +328,10 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
 .tickets tbody tr:hover { background: var(--bg); }
 .tickets td a { color: inherit; text-decoration: none; }
 .tickets td a:hover, .tickets td a:focus-visible { text-decoration: underline; }
+/* The title keeps a readable width: a table that needs more scrolls instead (.table-scroll). Its
+   requester goes under it, muted and smaller, a long address breaking after its @. */
+.tickets td.title { min-width: 14rem; }
+.tickets .requester { display: block; color: var(--muted); font-size: 0.8667rem; overflow-wrap: anywhere; }
 /* Resolved and closed tickets are dimmed, so that the open work stands out: in muted text, their
    priority badge too, which the contrast check covers on the surface, on a hovered row (--bg) and on
    the badge, rather than an opacity it cannot see. */
@@ -614,8 +618,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 /* A table wider than its panel, as in a narrow window, scrolls inside the panel rather than running
    out of it, while the panel's title, hints and forms keep to its width; the panel's padding keeps
    the focus ring of what sits at its edges within it. A requester's tickets, the ticket list's
-   columns in a panel, wrap in every column, the requester after their @, so that the title is not
-   left a word wide. What a table places out of sight (.visually-hidden) stays in its panel too,
+   columns in a panel, wrap in every column, so that the title is not left a word wide. What a table places out of sight (.visually-hidden) stays in its panel too,
    rather than widening the page in a narrow window. The customer's assets, the asset list in a
    panel, keep to its width likewise, their table scrolling on its own. */
 .panel:has(> table) { position: relative; grid-template-columns: minmax(0, 1fr); overflow-x: auto; }
