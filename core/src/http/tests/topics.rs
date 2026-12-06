@@ -947,6 +947,50 @@ async fn no_topic_that_is_not_retired_goes_under_a_retired_one(db: PgPool) {
     assert_eq!(admin.get("/api/topics").await, before);
 }
 
+/// A topic put under a retired topic under it is told to choose a place outside it, as under any
+/// topic under it, rather than that the topic is retired: a place outside it is what the agent
+/// needs, retired or not. The list does not change.
+#[sqlx::test]
+async fn a_topic_under_a_retired_topic_under_it_is_told_to_choose_a_place_outside_it(db: PgPool) {
+    let admin = Client::new(&db).await;
+    let software = add(&admin, None, "Software", "Software").await;
+    let installation = add(&admin, Some(&software), "Installation", "Installazione").await;
+    let office = add(
+        &admin,
+        Some(&installation),
+        "Office suite",
+        "Suite per ufficio",
+    )
+    .await;
+    let hardware = add(&admin, None, "Hardware", "Hardware").await;
+    let failure = add(&admin, Some(&hardware), "Failure", "Guasto").await;
+    for retired in [&office, &failure] {
+        let (status, json) = on_topic(&admin, retired, "retire").await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    }
+    let before = admin.get("/api/topics").await;
+
+    for (id, parent) in [(&hardware, &failure), (&software, &office)] {
+        assert_eq!(
+            refused(
+                &admin,
+                "PUT",
+                &format!("/api/topics/{id}/parent"),
+                json!({"parent_id": parent})
+            )
+            .await,
+            (
+                StatusCode::CONFLICT,
+                "A topic goes neither under itself nor under a topic under it: choose a place \
+                 outside it."
+                    .to_owned()
+            ),
+            "{id} under {parent}"
+        );
+    }
+    assert_eq!(admin.get("/api/topics").await, before);
+}
+
 /// A retired topic moves like any other and stays retired, under a topic that is not retired, at
 /// the top or under a retired one: a topic retired with the one above it is brought back once
 /// moved out from under it, and the topic above stays retired.

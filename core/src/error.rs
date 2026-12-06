@@ -23,6 +23,15 @@ pub fn rule<T>(why: impl Into<String>) -> Result<T> {
     Err(Error::Rule(why.into()))
 }
 
+/// Whether the database stopped a write because it crossed another change made at the same time:
+/// a deadlock (40P01) or, under a stricter isolation, a serialization failure (40001), which the
+/// database ends by stopping one of them. Such a write is refused as a rule, to be tried again on
+/// the data as it is now, rather than answered as an internal error; the caller logs what the
+/// database said, should a bug of the core hide behind it.
+pub fn crossed_another_change(e: &dyn sqlx::error::DatabaseError) -> bool {
+    matches!(e.code().as_deref(), Some("40P01" | "40001"))
+}
+
 impl Error {
     /// The error for a caller that works with `anyhow`: an internal error as it came, so that the
     /// database error inside it can still be told apart.

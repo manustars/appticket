@@ -130,7 +130,8 @@ pub struct TopicForRequesters {
 #[utoipa::path(put, path = "/api/topics/{id}/seen-by-requesters", tag = "topics",
     params(("id" = Uuid, Path, description = "The topic")), request_body = TopicForRequesters,
     responses((status = NO_CONTENT), (status = NOT_FOUND, body = Problem),
-        (status = FORBIDDEN, body = Problem), (status = UNAUTHORIZED, body = Problem)))]
+        (status = CONFLICT, body = Problem), (status = FORBIDDEN, body = Problem),
+        (status = UNAUTHORIZED, body = Problem)))]
 async fn mark_topic_for_requesters(
     State(state): State<AppState>,
     agent: SignedIn,

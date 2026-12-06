@@ -1086,6 +1086,7 @@ span.priority:is(.high, .urgent) { padding: 0.05em 0.6em; border: 1px solid tran
 .topic-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.8rem; min-height: 1.9rem; }
 .topic-actions { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.8rem; }
 .topic-tree .inline-form { padding: 0.3rem 0; }
+.topic-tree .hint { padding-bottom: 0.35rem; }
 .panel h3 { margin: 0.3rem 0 0; font-size: 0.9rem; color: var(--muted); font-weight: 600; }
 .small { font-size: 0.85rem; }
 .panel > p { margin: 0; }

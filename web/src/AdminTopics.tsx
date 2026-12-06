@@ -145,7 +145,14 @@ export function AdminTopics({ onSignedOut }: { onSignedOut: () => void }) {
       ? t('topics.confirmRetireBranch', { name: pathOf(topic) })
       : t('topics.confirmRetire', { name: pathOf(topic) })
     if (!window.confirm(question)) return
-    change(topic, () => retireTopic(topic.id))
+    // An open move field goes too, whichever topic it is on: the topic retired, or one retired
+    // with it, now shows in the retired list, where the field would follow it.
+    change(topic, () => retireTopic(topic.id), () => setMoving(null))
+  }
+
+  function bringBack(topic: Topic) {
+    // The same the other way: the topic brought back leaves the retired list for the tree.
+    change(topic, () => bringTopicBack(topic.id), () => setMoving(null))
   }
 
   function startRenaming(topic: Topic) {
@@ -309,7 +316,7 @@ export function AdminTopics({ onSignedOut }: { onSignedOut: () => void }) {
                         {!parent?.retired_at && (
                           <button type="button" className="link" disabled={busy}
                             aria-label={t('topics.bringBackNamed', { name: nameOf(topic) })}
-                            onClick={() => change(topic, () => bringTopicBack(topic.id))}>
+                            onClick={() => bringBack(topic)}>
                             {t('topics.bringBack')}
                           </button>
                         )}
