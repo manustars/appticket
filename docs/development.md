@@ -27,17 +27,19 @@ Lena, Otto and Piet are in the group `helpdesk-agents`, which the client sends i
 `groups` claim; Nadia is not.
 These are for development and CI only. `podman compose up -d keycloak` starts it alone.
 
-A test Zabbix 7.0, for the Zabbix add-on, starts only with its profile:
+A test Zabbix 7.0, for the Zabbix add-on, starts only with its profile, naming its three
+containers, its database, server and frontend:
 
 ```sh
-podman compose --profile zabbix up -d    # its frontend and API on 127.0.0.1:55180
+podman compose --profile zabbix up -d zabbix-db zabbix-server zabbix-web
 ```
 
-Its server, frontend and database are three containers (`zabbix-server`, `zabbix-web`,
-`zabbix-db`); at the first start the server sets up the database, which takes a minute or two
-before the API answers. Sign in as `Admin` with the password `zabbix`. Nothing is kept once the
-containers are removed with `podman compose --profile zabbix rm -sfv zabbix-web zabbix-server
-zabbix-db` (not `down -v`, which would also remove the help desk's own database volume).
+Without the names, `up -d` would also start every service that has no profile, Keycloak included.
+Its frontend and API are on 127.0.0.1:55180. At the first start the server sets up the database,
+which takes a minute or two before the API answers. Sign in as `Admin` with the password `zabbix`.
+Nothing is kept once the containers are removed with
+`podman compose --profile zabbix rm -sfv zabbix-web zabbix-server zabbix-db` (not `down -v`, which
+would also remove the help desk's own database volume).
 
 A test MeshCentral 1.3.2, for the MeshCentral add-on, starts only with its profile too:
 

@@ -49,10 +49,11 @@ services:
       - ./dev/keycloak:/opt/keycloak/data/import:ro
 
   # Test Zabbix for the Zabbix add-on (addons/zabbix), for development and CI only, started only
-  # with its profile: `podman compose --profile zabbix up -d`. The frontend and its API are on
-  # host port 55180 (http://127.0.0.1:55180/api_jsonrpc.php), with the user Admin and the password
-  # zabbix of a fresh Zabbix. At its first start the server sets up its database, which takes a
-  # minute or two; nothing is kept once the containers are removed.
+  # with its profile and its services named, or every service without a profile starts too:
+  # `podman compose --profile zabbix up -d zabbix-db zabbix-server zabbix-web`. The frontend and
+  # its API are on host port 55180 (http://127.0.0.1:55180/api_jsonrpc.php), with the user Admin
+  # and the password zabbix of a fresh Zabbix. At its first start the server sets up its database,
+  # which takes a minute or two; nothing is kept once the containers are removed.
   zabbix-db:
     image: docker.io/library/postgres:16
     profiles: [zabbix]

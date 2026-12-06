@@ -26,6 +26,8 @@ does not write it and fails if it is out of date.
 - Keys are grouped by screen (`ticket.`, `inbox.`, `customers.`, …). Keep the domain words of
   `GLOSSARY.md` and their established translations: in Italian, Ticket, Richiedente, Operatore,
   Cliente, Assegnatario, Nota interna, Posta in arrivo, and so on.
+- Where English speaks to the agent, Italian does in the second person singular: "Il tuo account",
+  "Il tuo ruolo permette…", never "Il proprio account" or "Il suo ruolo".
 - The core's error texts (`{error}` in its responses) are shown as the core sends them and are not
   in these files.
 
