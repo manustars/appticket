@@ -39,6 +39,7 @@ mod imports;
 mod inbox;
 mod remote_access;
 mod tickets;
+mod topics;
 mod web;
 
 pub use client_address::{TrustedProxies, parse_proxies};
@@ -426,6 +427,7 @@ fn api_router() -> OpenApiRouter<AppState> {
         .merge(customers::routes())
         .merge(imports::routes())
         .merge(catalog::routes())
+        .merge(topics::routes())
         .merge(remote_access::routes())
         .merge(addon::routes())
         .merge(admin::routes())

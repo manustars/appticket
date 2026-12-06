@@ -7536,6 +7536,172 @@
           }
         }
       }
+    },
+    "/api/topics": {
+      "get": {
+        "tags": [
+          "topics"
+        ],
+        "summary": "The whole list of topics as a tree, each level by English name, retired topics included.",
+        "operationId": "list_topics",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Topic"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "topics"
+        ],
+        "summary": "Adds a topic at the top of the list or under another, at most three levels deep. Topics under\nthe same parent, or at the top, have different names in each language, ignoring case.",
+        "operationId": "create_topic",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewTopic"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Created"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/topics/{id}/names": {
+      "put": {
+        "tags": [
+          "topics"
+        ],
+        "summary": "Renames a topic, in one language or more: the names given replace its names, one in each\nlanguage of the product.",
+        "operationId": "rename_topic",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The topic",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TopicNames"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "webhooks": {
@@ -10789,6 +10955,26 @@
           }
         }
       },
+      "NewTopic": {
+        "type": "object",
+        "required": [
+          "names"
+        ],
+        "properties": {
+          "names": {
+            "$ref": "#/components/schemas/BTreeMap",
+            "description": "Its name in each language of the product, `{\"en\": \"...\", \"it\": \"...\"}`, each required."
+          },
+          "parent_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The topic to add it under; none to add it at the top of the list."
+          }
+        }
+      },
       "NoteEntry": {
         "type": "object",
         "required": [
@@ -10964,6 +11150,7 @@
           "inbox.triage",
           "customers.manage",
           "catalog.manage",
+          "topics.manage",
           "agents.manage",
           "roles.manage",
           "addons.manage",
@@ -12678,6 +12865,71 @@
             "description": "A remote session an agent opened from the ticket, on one of its assets."
           }
         ]
+      },
+      "Topic": {
+        "type": "object",
+        "description": "A topic as the list shows it, with the topics under it.",
+        "required": [
+          "id",
+          "names",
+          "path",
+          "seen_by_requesters",
+          "children"
+        ],
+        "properties": {
+          "children": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Topic"
+            },
+            "description": "The topics under it, by English name."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "names": {
+            "$ref": "#/components/schemas/BTreeMap",
+            "description": "Its name in each language of the product, `{\"en\": \"...\", \"it\": \"...\"}`: in English where it\nhas none in a language the product speaks since it was named."
+          },
+          "parent_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "None at the top of the list."
+          },
+          "path": {
+            "$ref": "#/components/schemas/BTreeMap",
+            "description": "Its place in the list, from the top, in each language of the product as `names` gives it:\n`{\"en\": \"Account › Unlock\", \"it\": \"Account › Sblocco\"}`."
+          },
+          "retired_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it was retired; a retired topic stays on the tickets that have it."
+          },
+          "seen_by_requesters": {
+            "type": "boolean",
+            "description": "Whether requesters may choose it in the portal."
+          }
+        }
+      },
+      "TopicNames": {
+        "type": "object",
+        "description": "A topic's names to give it: one in each language of the product.",
+        "required": [
+          "names"
+        ],
+        "properties": {
+          "names": {
+            "$ref": "#/components/schemas/BTreeMap",
+            "description": "`{\"en\": \"...\", \"it\": \"...\"}`, each required."
+          }
+        }
       },
       "Triage": {
         "oneOf": [

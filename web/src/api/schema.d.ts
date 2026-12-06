@@ -2287,6 +2287,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/topics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The whole list of topics as a tree, each level by English name, retired topics included. */
+        get: operations["list_topics"];
+        put?: never;
+        /**
+         * Adds a topic at the top of the list or under another, at most three levels deep. Topics under
+         *     the same parent, or at the top, have different names in each language, ignoring case.
+         */
+        post: operations["create_topic"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/topics/{id}/names": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Renames a topic, in one language or more: the names given replace its names, one in each
+         *     language of the product.
+         */
+        put: operations["rename_topic"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export interface webhooks {
     asset_states: {
@@ -3596,6 +3637,15 @@ export interface components {
             requester_email?: string | null;
             title: string;
         };
+        NewTopic: {
+            /** @description Its name in each language of the product, `{"en": "...", "it": "..."}`, each required. */
+            names: components["schemas"]["BTreeMap"];
+            /**
+             * Format: uuid
+             * @description The topic to add it under; none to add it at the top of the list.
+             */
+            parent_id?: string | null;
+        };
         NoteEntry: {
             /** @description The name of the agent who wrote it, or of the add-on. */
             author_name: string;
@@ -3662,7 +3712,7 @@ export interface components {
          *     stored permissions against it (migration 0012), so a new one needs a migration too.
          * @enum {string}
          */
-        Permission: "tickets.work" | "tickets.reply" | "tickets.open" | "tickets.assign" | "tickets.move" | "inbox.triage" | "customers.manage" | "catalog.manage" | "agents.manage" | "roles.manage" | "addons.manage" | "mail.view" | "assets.remote_control";
+        Permission: "tickets.work" | "tickets.reply" | "tickets.open" | "tickets.assign" | "tickets.move" | "inbox.triage" | "customers.manage" | "catalog.manage" | "topics.manage" | "agents.manage" | "roles.manage" | "addons.manage" | "mail.view" | "assets.remote_control";
         /**
          * @description How soon a ticket needs attention.
          * @enum {string}
@@ -4327,6 +4377,40 @@ export interface components {
             /** @enum {string} */
             kind: "remote_session";
         });
+        /** @description A topic as the list shows it, with the topics under it. */
+        Topic: {
+            /** @description The topics under it, by English name. */
+            children: components["schemas"]["Topic"][];
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description Its name in each language of the product, `{"en": "...", "it": "..."}`: in English where it
+             *     has none in a language the product speaks since it was named.
+             */
+            names: components["schemas"]["BTreeMap"];
+            /**
+             * Format: uuid
+             * @description None at the top of the list.
+             */
+            parent_id?: string | null;
+            /**
+             * @description Its place in the list, from the top, in each language of the product as `names` gives it:
+             *     `{"en": "Account › Unlock", "it": "Account › Sblocco"}`.
+             */
+            path: components["schemas"]["BTreeMap"];
+            /**
+             * Format: date-time
+             * @description When it was retired; a retired topic stays on the tickets that have it.
+             */
+            retired_at?: string | null;
+            /** @description Whether requesters may choose it in the portal. */
+            seen_by_requesters: boolean;
+        };
+        /** @description A topic's names to give it: one in each language of the product. */
+        TopicNames: {
+            /** @description `{"en": "...", "it": "..."}`, each required. */
+            names: components["schemas"]["BTreeMap"];
+        };
         Triage: {
             /** @enum {string} */
             action: "open_ticket";
@@ -10320,6 +10404,144 @@ export interface operations {
                 content?: never;
             };
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    list_topics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Topic"][];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    create_topic: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewTopic"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Created"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    rename_topic: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The topic */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TopicNames"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
