@@ -129,8 +129,9 @@ pub struct DetailMeasure {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub state: Option<DetailState>,
     /// The standard measure the value is, which other add-ons of the asset may give too: `cpu`,
-    /// `memory`, `volume:<name>`, `boot` or `os`, a volume's name read as one name for one volume
-    /// (`volume:C:`, `volume:/var`).
+    /// `memory`, `volume:<name>`, `boot` or `os`, a volume's name read as one name for one volume:
+    /// a drive letter as the drive in upper case, any other name in lower case without a trailing
+    /// `/` or `\` (`volume:C:`, `volume:/var`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub measure: Option<String>,
     /// When the value was read, if not now.
