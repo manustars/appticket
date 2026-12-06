@@ -16,8 +16,7 @@ Rules agreed with the maintainer that the ticket schema must respect. Terms are 
 - E-mail is the only automatic channel; an agent can also open a ticket by hand, for a customer,
   with or without a requester (the same requester rules as for the inbox apply), with an
   optional internal note recording what was said, and with the customer's assets it is about
-  linked as it is opened, such as the one whose page it is opened from with its holder as the
-  requester.
+  linked as it is opened.
 
 ## People
 
@@ -59,10 +58,10 @@ Rules agreed with the maintainer that the ticket schema must respect. Terms are 
   agent's role.
 - The product defines the permissions: work tickets (notes, state, priority, links to assets and
   services, parent and child tickets, taking a ticket for oneself), reply to requesters, open
-  tickets by hand, assign tickets to others, move tickets to another customer, sort the inbox,
-  manage customers, manage the catalog (assets and services), manage agents, manage roles, manage
-  add-ons, view the state of the mail and of signing in, and control assets remotely. The help
-  desk defines the roles.
+  tickets by hand (linking at once the customer's assets the ticket is about), assign tickets to
+  others, move tickets to another customer, sort the inbox, manage customers, manage the catalog
+  (assets and services), manage agents, manage roles, manage add-ons, view the state of the mail
+  and of signing in, and control assets remotely. The help desk defines the roles.
 - Managing customers covers their sites, external references, requesters and key requesters;
   managing the catalog covers asset kinds and every detail of an asset, its holder included.
 - Permissions apply to every customer of the agent's customer access.

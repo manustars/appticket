@@ -520,6 +520,10 @@ async fn announce(
     Ok((StatusCode::CREATED, Json(sent)))
 }
 
+/// The most assets a ticket opened by hand links as it is opened: far more than one ticket is
+/// about, and few enough that checking each stays quick.
+const MAX_ASSETS_ON_OPENING: usize = 100;
+
 #[derive(Serialize, ToSchema)]
 pub struct OpenedTicket {
     number: i64,
@@ -539,6 +543,13 @@ async fn open_ticket(
         .customer_access
         .require_customer(new.customer_id, "customer")?;
     agent.grant.require(Permission::OpenTickets)?;
+    // Each asset is read on its own: a bound keeps one request from asking for thousands.
+    if new.asset_ids.len() > MAX_ASSETS_ON_OPENING {
+        return Err(ApiError::BadRequest(format!(
+            "a ticket links at most {MAX_ASSETS_ON_OPENING} assets as it is opened: open it with \
+             fewer, and link the others from the ticket"
+        )));
+    }
     // After the permission, which does not depend on the assets, so that the order tells nothing:
     // an asset outside the access is not found, as one that does not exist, rather than refused
     // by its name as another customer's.

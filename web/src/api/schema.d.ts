@@ -3574,7 +3574,8 @@ export interface components {
         NewTicket: {
             /**
              * @description Active assets of the customer the ticket is about, linked as it is opened, such as the asset
-             *     whose page it is opened from. Opening tickets is enough to link them here.
+             *     whose page it is opened from: at most 100, each linked once. Opening tickets is enough to
+             *     link them here.
              */
             asset_ids?: string[];
             /** Format: uuid */

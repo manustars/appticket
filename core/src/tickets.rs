@@ -570,7 +570,8 @@ pub struct NewTicket {
     /// An internal note recording what was said, e.g. on the phone.
     pub note: Option<String>,
     /// Active assets of the customer the ticket is about, linked as it is opened, such as the asset
-    /// whose page it is opened from. Opening tickets is enough to link them here.
+    /// whose page it is opened from: at most 100, each linked once. Opening tickets is enough to
+    /// link them here.
     #[serde(default)]
     pub asset_ids: Vec<Uuid>,
 }
@@ -595,11 +596,14 @@ pub async fn open(
         return rule("a ticket needs a title");
     }
     let mut tx = db.begin().await?;
-    let offboarded: Option<bool> =
-        sqlx::query_scalar("SELECT offboarded_at IS NOT NULL FROM customers WHERE id = $1")
-            .bind(customer)
-            .fetch_optional(&mut *tx)
-            .await?;
+    // Shared-locked until the ticket is written, as an add-on's ticket holds it: offboarding the
+    // customer at the same time waits, and a ticket that waited for it reads it offboarded.
+    let offboarded: Option<bool> = sqlx::query_scalar(
+        "SELECT offboarded_at IS NOT NULL FROM customers WHERE id = $1 FOR SHARE",
+    )
+    .bind(customer)
+    .fetch_optional(&mut *tx)
+    .await?;
     match offboarded {
         None => return Err(Error::NotFound("customer")),
         Some(true) => return rule("the customer is offboarded and gets no new tickets"),
@@ -617,11 +621,8 @@ pub async fn open(
             Some(crate::requesters::find_or_create(&mut tx, customer, &email, None, access).await?)
         }
     };
-    // After the requester, as locks are taken customers first, then requesters, then assets. Each
-    // asset stays shared-locked until the ticket links it, so that retiring it waits for the link.
-    for &asset in &new.asset_ids {
-        crate::catalog::ensure_asset_fits(&mut tx, asset, customer).await?;
-    }
+    // After the requester, as locks are taken customers first, then requesters, then assets.
+    crate::catalog::ensure_assets_fit(&mut tx, &new.asset_ids, customer).await?;
     let id = Uuid::new_v4();
     let number: i64 = sqlx::query_scalar(
         "INSERT INTO tickets (id, customer_id, requester_id, title) VALUES ($1, $2, $3, $4)
@@ -633,15 +634,7 @@ pub async fn open(
     .bind(title)
     .fetch_one(&mut *tx)
     .await?;
-    sqlx::query(
-        "INSERT INTO ticket_assets (ticket_id, customer_id, asset_id)
-         SELECT $1, $2, unnest($3::uuid[]) ON CONFLICT DO NOTHING",
-    )
-    .bind(id)
-    .bind(customer)
-    .bind(&new.asset_ids)
-    .execute(&mut *tx)
-    .await?;
+    crate::catalog::link_on_opening(&mut tx, id, customer, &new.asset_ids).await?;
     emit_opened(&mut tx, number).await?;
     if let Some(note) = new.note.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
         insert_note(&mut tx, id, NoteAuthor::Agent(author), note).await?;
@@ -1691,6 +1684,36 @@ mod tests {
             .requester
             .unwrap();
         assert_ne!(requester.id, ada, "the address passed to a new requester");
+    }
+
+    /// A ticket opened by hand while its customer is being offboarded waits for the offboarding,
+    /// and is then refused: it does not slip in on what the customer was before.
+    #[sqlx::test]
+    async fn a_ticket_opened_by_hand_waits_for_its_customer_being_offboarded(db: PgPool) {
+        let brightfield = testing::customer(&db, "Brightfield").await;
+        let a = testing::agent(&db, "marco@northgate.test").await;
+        let mut offboarding = db.begin().await.unwrap();
+        crate::customers::lock_active(&mut offboarding, brightfield)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE customers SET offboarded_at = now() WHERE id = $1")
+            .bind(brightfield)
+            .execute(&mut *offboarding)
+            .await
+            .unwrap();
+
+        let other = db.clone();
+        let opening = tokio::spawn(async move {
+            let call = by_hand(brightfield, "Phone: VPN down", None, None);
+            open(&other, &call, a, &CustomerAccess::All).await
+        });
+        assert!(testing::some_statement_waits_for_a_lock(&db).await);
+        assert!(!opening.is_finished());
+        offboarding.commit().await.unwrap();
+        let Err(Error::Rule(why)) = opening.await.unwrap() else {
+            panic!("a ticket opened for a customer offboarded meanwhile");
+        };
+        assert!(why.contains("offboarded"), "{why}");
     }
 
     #[sqlx::test]
