@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use crate::catalog::{AssetFields, AssetKey, StoredAsset};
 use crate::customers::CustomerDetails;
-use crate::error::{Error, Result, rule};
+use crate::error::{Error, Result, crossed_another_change, rule};
 use crate::requesters::RequesterDetails;
 use crate::roles::{Grant, Permission};
 
@@ -661,8 +661,8 @@ fn merged_meanwhile<T>() -> Result<T> {
 /// changed it under the import: a requester merged away, a name taken between the import's check
 /// and its write, or a change waiting for what the import holds while the import waits for it.
 /// An import locks the customers of its rows in the files' order, not by id as moving a
-/// requester does, so the database may stop it in a deadlock (40P01) or, under a stricter
-/// isolation, a serialization failure (40001).
+/// requester does, so the database may stop it as crossing another change
+/// (`crossed_another_change`).
 fn changed_meanwhile(error: Error) -> Error {
     let Error::Internal(internal) = &error else {
         return error;
@@ -670,11 +670,8 @@ fn changed_meanwhile(error: Error) -> Error {
     let database = internal
         .downcast_ref::<sqlx::Error>()
         .and_then(|e| e.as_database_error());
-    let contended = database.is_some_and(|e| {
-        e.is_unique_violation() || matches!(e.code().as_deref(), Some("40P01" | "40001"))
-    });
+    let contended = database.is_some_and(|e| e.is_unique_violation() || crossed_another_change(e));
     if internal.is::<Overtaken>() || contended {
-        // What the database said stays in the log, should a bug of the core hide behind it.
         tracing::warn!(
             error = format!("{internal:#}"),
             "an import was refused, to be run again"

@@ -244,9 +244,14 @@ Decided in [ADR 0016](adr/0016-a-ticket-has-one-topic-from-one-translated-list-t
   hides the topics under it. A requester still sees the topic an agent gave their ticket, hidden
   or not.
 - Topics are retired, never deleted: a retired topic stays on the tickets that have it but is
-  given to no other; retiring a topic retires the topics under it, and a topic is brought back
-  only under a parent that is not retired. A topic can move in the tree, within three levels, and
-  keeps its tickets.
+  given to no other; retiring a topic retires the topics under it, and bringing it back brings
+  back none of them. No topic that is not retired sits under a retired one: none is added, moved
+  or brought back there, so a topic is brought back only under a parent that is not retired, or
+  at the top.
+- A topic can move in the tree with the topics under it and keeps its tickets. It stays within
+  three levels counting the topics under it, retired ones too, and goes neither under itself nor
+  under a topic under it. A retired topic moves too and stays retired, to be brought back where
+  it is then.
 - Managing topics needs its permission and access to all customers.
 - A new help desk starts with Account › Unlock, Password reset, New account; Software ›
   Installation, Problem; Hardware › Failure; Network › Connection; Mail; Printing, in English and

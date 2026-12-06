@@ -6,12 +6,14 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
+use sqlx::error::DatabaseError;
+use sqlx::postgres::PgQueryResult;
 use sqlx::types::Json;
 use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::error::{Error, Result, rule};
+use crate::error::{Error, Result, crossed_another_change, rule};
 use crate::proposals::UI_LANGUAGES;
 use crate::sentences::PerLanguage;
 
@@ -179,7 +181,7 @@ pub async fn create(db: &PgPool, parent: Option<Uuid>, names: &PerLanguage) -> R
         .bind(Json(&names))
         .execute(db)
         .await;
-    match crossed(inserted)? {
+    match refuse_if_crossed(inserted)? {
         Ok(_) => Ok(id),
         Err(e) if e.constraint() == Some("topics_parent_id_fkey") => {
             Err(Error::NotFound("parent topic"))
@@ -204,26 +206,25 @@ pub async fn rename(db: &PgPool, id: Uuid, names: &PerLanguage) -> Result<()> {
         .bind(Json(&names))
         .execute(db)
         .await;
-    match crossed(updated)? {
+    match refuse_if_crossed(updated)? {
         Ok(done) if done.rows_affected() == 0 => Err(Error::NotFound("topic")),
         Ok(_) => Ok(()),
         Err(e) => refused(db, e, parent, &names).await,
     }
 }
 
-/// What a write gave: its result, or the database's refusal for the caller to put into words. A
-/// write that crossed another change of the list is refused, to be tried again: retiring a topic
-/// locks the topics under it while adding or moving one locks the topics above, so two agents
-/// changing the same branch at once may meet in a deadlock (40P01), or, under a stricter isolation,
-/// a serialization failure (40001), which the database ends by stopping one of them.
-fn crossed(
-    written: sqlx::Result<sqlx::postgres::PgQueryResult>,
-) -> Result<std::result::Result<sqlx::postgres::PgQueryResult, Box<dyn sqlx::error::DatabaseError>>>
-{
+/// A write of the list as the database answered it: done, or refused for the caller to put into
+/// words.
+type Written = std::result::Result<PgQueryResult, Box<dyn DatabaseError>>;
+
+/// A write's result, as `Written`, but for a write that crossed another change of the list, which
+/// is refused, to be tried again, and an error that is not the database's, which is internal:
+/// retiring a topic locks the topics under it while adding or moving one locks the topics above,
+/// so two agents changing the same branch at once may cross (`crossed_another_change`).
+fn refuse_if_crossed(written: sqlx::Result<PgQueryResult>) -> Result<Written> {
     match written {
         Ok(done) => Ok(Ok(done)),
-        Err(sqlx::Error::Database(e)) if matches!(e.code().as_deref(), Some("40P01" | "40001")) => {
-            // What the database said stays in the log, should a bug of the core hide behind it.
+        Err(sqlx::Error::Database(e)) if crossed_another_change(e.as_ref()) => {
             tracing::warn!(error = %e, "a change of the topics crossed another, to be tried again");
             rule("the topics changed meanwhile: reload them and try again")
         }
@@ -255,7 +256,7 @@ pub async fn move_to(db: &PgPool, id: Uuid, parent: Option<Uuid>) -> Result<()> 
         .bind(parent)
         .execute(db)
         .await;
-    let e = match crossed(moved)? {
+    let e = match refuse_if_crossed(moved)? {
         Ok(done) if done.rows_affected() == 0 => return Err(Error::NotFound("topic")),
         Ok(_) => return Ok(()),
         Err(e) => e,
@@ -268,8 +269,11 @@ pub async fn move_to(db: &PgPool, id: Uuid, parent: Option<Uuid>) -> Result<()> 
     }
     match e.constraint() {
         // Under itself, which the table refuses, or under a topic under it, which always makes
-        // more than three levels.
-        Some("topics_check" | "topics_three_levels") if above.iter().any(|(up, _)| *up == id) => {
+        // more than three levels; a retired topic under it is refused as retired before the
+        // levels are counted, but a place outside it is what the agent needs all the same.
+        Some("topics_check" | "topics_three_levels" | "topics_not_under_retired")
+            if above.iter().any(|(up, _)| *up == id) =>
+        {
             rule(
                 "a topic goes neither under itself nor under a topic under it: choose a place \
                  outside it",
@@ -333,7 +337,7 @@ pub async fn set_seen_by_requesters(db: &PgPool, id: Uuid, seen: bool) -> Result
         .bind(seen)
         .execute(db)
         .await;
-    match crossed(updated)? {
+    match refuse_if_crossed(updated)? {
         Ok(done) if done.rows_affected() == 0 => Err(Error::NotFound("topic")),
         Ok(_) => Ok(()),
         Err(e) => Err(sqlx::Error::Database(e).into()),
@@ -348,7 +352,7 @@ pub async fn retire(db: &PgPool, id: Uuid) -> Result<()> {
             .bind(id)
             .execute(db)
             .await;
-    match crossed(retired)? {
+    match refuse_if_crossed(retired)? {
         Ok(done) if done.rows_affected() == 0 => {
             unchanged(db, id, "the topic is already retired").await
         }
@@ -365,7 +369,7 @@ pub async fn bring_back(db: &PgPool, id: Uuid) -> Result<()> {
             .bind(id)
             .execute(db)
             .await;
-    match crossed(brought_back)? {
+    match refuse_if_crossed(brought_back)? {
         Ok(done) if done.rows_affected() == 0 => {
             unchanged(db, id, "the topic is not retired").await
         }
@@ -439,7 +443,7 @@ fn language_name(language: &str) -> &str {
 /// database decides, so that two agents naming topics at once cannot both succeed.
 async fn refused<T>(
     db: &PgPool,
-    e: Box<dyn sqlx::error::DatabaseError>,
+    e: Box<dyn DatabaseError>,
     parent: Option<Uuid>,
     names: &PerLanguage,
 ) -> Result<T> {
@@ -807,7 +811,7 @@ mod tests {
         };
         let (one, other) = tokio::join!(cross(first, ids[1]), cross(second, ids[0]));
         let stopped = if one.is_err() { one } else { other };
-        let refused = match crossed(stopped) {
+        let refused = match refuse_if_crossed(stopped) {
             Err(Error::Rule(why)) => why,
             other => panic!("not refused as crossed: {other:?}"),
         };
