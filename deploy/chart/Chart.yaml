@@ -6,6 +6,6 @@ description: >-
   or a database of your own. Upgrading from 0.3 with the CloudNativePG cluster: set
   postgresql.mode=cloudnativepg.
 type: application
-version: 0.9.0
-appVersion: "0.9.0"
+version: 0.10.0
+appVersion: "0.10.0"
 kubeVersion: ">=1.27.0-0"
