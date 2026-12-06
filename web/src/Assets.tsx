@@ -12,6 +12,7 @@ import {
   type AssetLinkProposal,
   type CustomerDetail,
 } from './api/client'
+import { addonName } from './addon'
 import { CustomerAssetList, type AssetListHandle } from './AssetList'
 import { useI18n } from './i18n/context'
 import type { I18n } from './i18n/translate'
@@ -64,7 +65,7 @@ export function AssetSource({ asset: a }: { asset: Asset }) {
         <>
           {' '}
           <span className="marker source" title={a.reference ?? undefined}>
-            {t('assets.fromAddon', { addon: a.source_addon })}
+            {t('assets.fromAddon', { addon: addonName(a.source_addon) })}
           </span>
         </>
       )}
@@ -72,7 +73,7 @@ export function AssetSource({ asset: a }: { asset: Asset }) {
         <span key={l.addon}>
           {' '}
           <span className="marker linked" title={l.reference}>
-            {t('assets.linkedAddon', { addon: l.addon })}
+            {t('assets.linkedAddon', { addon: addonName(l.addon) })}
           </span>
         </span>
       ))}
@@ -161,7 +162,7 @@ function LinkProposals({ proposals, readOnly, busy, onAccept, onDiscard }: {
             <li key={p.id} className="proposal">
               <span>
                 {rich('assets.linkProposal', {
-                  addon: p.addon,
+                  addon: addonName(p.addon),
                   name: p.name,
                   reference: p.reference,
                   asset: p.asset_name,
@@ -175,7 +176,7 @@ function LinkProposals({ proposals, readOnly, busy, onAccept, onDiscard }: {
               {twoMachines && (
                 <p className="warning" role="note">
                   {t('assets.hardwareUuidsDiffer', {
-                    addon: p.addon,
+                    addon: addonName(p.addon),
                     sent: twoMachines.sent,
                     asset: p.asset_name,
                     current: twoMachines.current,
@@ -222,12 +223,12 @@ export function DecidedLinkProposals({ proposals, readOnly, onAccepted, onDiscar
   const action = useAction(onSignedOut)
 
   function accept(p: AssetLinkProposal) {
-    if (!window.confirm(t('assets.confirmAcceptLink', { addon: p.addon, asset: p.asset_name, reference: p.reference }))) return
+    if (!window.confirm(t('assets.confirmAcceptLink', { addon: addonName(p.addon), asset: p.asset_name, reference: p.reference }))) return
     void action.run(() => acceptAssetLinkProposal(p.id)).then(async (ok) => { if (ok) await onAccepted() })
   }
 
   function discard(p: AssetLinkProposal) {
-    if (!window.confirm(t('assets.confirmDiscardLink', { addon: p.addon, name: p.name, asset: p.asset_name }))) return
+    if (!window.confirm(t('assets.confirmDiscardLink', { addon: addonName(p.addon), name: p.name, asset: p.asset_name }))) return
     void action.run(() => discardAssetLinkProposal(p.id)).then(async (ok) => { if (ok) await onDiscarded() })
   }
 
@@ -284,7 +285,7 @@ export function CustomerAssets({ customer: c, readOnly, onSignedOut }: Props) {
   const kindOptions = kinds.data?.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)
 
   return (
-    <section className="panel" aria-labelledby={`${id}-title`}>
+    <section className="panel customer-assets" aria-labelledby={`${id}-title`}>
       {/* Above the list's numbers: the panel's title, its hint, what the panel could not load, and
           the link proposals. */}
       <CustomerAssetList ref={list} customer={c} onSignedOut={onSignedOut} above={(assets) => (

@@ -916,6 +916,9 @@ button.link.danger { color: var(--danger); }
 .items { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.35rem; }
 .items li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.6rem; }
 .items li button.link { margin-left: auto; }
+/* An add-on's reference for an asset may be one long word, such as a device's identifier: it breaks
+   anywhere rather than running out of its card. */
+.where-from .reference { overflow-wrap: anywhere; }
 .related { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.6rem; }
 .related a { text-decoration: none; }
 .related a:hover, .related a:focus-visible { text-decoration: underline; }
@@ -1054,6 +1057,12 @@ span.priority:is(.high, .urgent) { padding: 0.05em 0.6em; border: 1px solid tran
   font-weight: 600;
 }
 .page.narrow { max-width: 36rem; }
+/* A customer's page keeps its panels to the page's measure, but its assets, the asset list in a
+   panel, take the whole width as the asset list of the Assets section does: their table scrolls
+   only when the window is narrower than it. */
+.page.customer-page { max-width: none; }
+.customer-page > * { max-width: 56rem; }
+.customer-page > .panel.customer-assets { max-width: none; }
 /* Administration's forms in a row (adding an agent or an asset kind, an add-on's URL, the record of
    remote sessions' filters): every field one height, since the browser draws a date a few pixels
    taller than a select, and a date only as wide as it needs. */

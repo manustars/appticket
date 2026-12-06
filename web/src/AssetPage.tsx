@@ -492,13 +492,13 @@ function WhereItComesFrom({ asset: a }: { asset: AssetWithState }) {
   return (
     <section className="panel" aria-labelledby={`${id}-title`}>
       <h2 id={`${id}-title`}>{t('asset.whereFrom')}</h2>
-      <ul className="items">
+      <ul className="items where-from">
         <li>
           {a.source_addon ? (
             <>
               <strong>{addonName(a.source_addon)}</strong>
               <span className="marker">{t('asset.source')}</span>
-              {a.reference && <span className="muted">{t('asset.reference', { reference: a.reference })}</span>}
+              {a.reference && <span className="muted reference">{t('asset.reference', { reference: a.reference })}</span>}
             </>
           ) : t('asset.enteredHere')}
         </li>
@@ -506,7 +506,7 @@ function WhereItComesFrom({ asset: a }: { asset: AssetWithState }) {
           <li key={l.addon}>
             <strong>{addonName(l.addon)}</strong>
             <span className="marker">{t('asset.linked')}</span>
-            <span className="muted">{t('asset.reference', { reference: l.reference })}</span>
+            <span className="muted reference">{t('asset.reference', { reference: l.reference })}</span>
           </li>
         ))}
       </ul>
