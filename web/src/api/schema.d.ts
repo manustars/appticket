@@ -1568,11 +1568,13 @@ export interface paths {
         /**
          * Sends a link to sign in to the portal to the address, valid once for 15 minutes, when it is one
          *     of a requester's or its domain is registered on a customer; it voids the links sent before to
-         *     the address or to the requester. Every request counts in the limits on failed sign-ins, for the
-         *     address and from the client's network address: past them it is slowed, then refused without a
-         *     link. The answer is the same whether or not the address leads to anyone, and whether or not the
-         *     request was slowed or refused. Refused (503) when the deployment does not say the help desk's
-         *     public address or its own address, which links need.
+         *     the address or to any of the requester's. Every request counts in the limits on failed
+         *     sign-ins, for the address and from the client's network address: past them it is slowed, then
+         *     refused without a link. The answer is the same whether or not the address leads to anyone, and
+         *     whether or not the request was refused; it comes once the request is counted, before the
+         *     address is looked up, so that its time says nothing of the address either. Refused (503) when
+         *     the deployment does not say the help desk's public address or its own address, which links
+         *     need.
          */
         post: operations["ask_sign_in_link"];
         delete?: never;
