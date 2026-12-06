@@ -440,6 +440,7 @@ fn checked_url(setting: &str, raw: &str) -> anyhow::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::kinds::Match;
     use crate::zabbix::WMI_HARDWARE_UUID_ITEM;
     use std::collections::HashMap;
 
@@ -533,7 +534,28 @@ default_kind = "Server"
     #[test]
     fn the_example_in_the_readme_s_folder_is_a_valid_configuration() {
         let config = parse(include_str!("../zabbix.example.toml")).unwrap();
-        assert_eq!(config.kinds.mappings.len(), 2);
+        assert_eq!(
+            config
+                .kinds
+                .mappings
+                .iter()
+                .map(|m| (&m.matches, m.kind.as_str()))
+                .collect::<Vec<_>>(),
+            [
+                (
+                    &Match::Tag {
+                        name: "device".into(),
+                        value: Some("printer".into())
+                    },
+                    "Printer"
+                ),
+                (&Match::Os("Server".into()), "Server"),
+                (
+                    &Match::Template("Windows by Zabbix agent".into()),
+                    "Desktop"
+                ),
+            ]
+        );
         assert_eq!(config.rules.rules().len(), 4);
         assert_eq!(config.safety_limit, Limit::default());
     }
@@ -643,7 +665,9 @@ default_kind = "Server"
         assert!(
             refused.contains("zabbix.toml")
                 && refused.contains("assets.kinds")
-                && refused.contains("the mapping to Server names neither a template nor a tag"),
+                && refused.contains(
+                    "the mapping to Server names none of a template, a tag and os_contains"
+                ),
             "{refused}"
         );
         let ftp = SMALLEST.replace("http://127.0.0.1:8180", "ftp://zabbix.example.com");

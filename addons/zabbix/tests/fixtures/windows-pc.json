@@ -1,0 +1,73 @@
+{
+  "host.get": [
+    {
+      "hostid": "10772",
+      "host": "oak-pc-014",
+      "name": "OAK-PC-014",
+      "status": "0",
+      "inventory_mode": "1",
+      "active_available": "1",
+      "hostgroups": [{ "groupid": "41" }],
+      "parentTemplates": [{ "templateid": "10081", "name": "Windows by Zabbix agent" }],
+      "tags": [],
+      "interfaces": [
+        {
+          "interfaceid": "89",
+          "type": "1",
+          "main": "1",
+          "useip": "1",
+          "ip": "198.51.100.84",
+          "dns": "",
+          "available": "1"
+        }
+      ],
+      "inventory": {
+        "name": "OAK-PC-014",
+        "os": "",
+        "contact": "",
+        "location": ""
+      }
+    }
+  ],
+  "item.get": [
+    {
+      "itemid": "70201",
+      "hostid": "10772",
+      "name": "Host name",
+      "key_": "system.hostname",
+      "type": "7",
+      "status": "0",
+      "value_type": "1",
+      "interfaceid": "0",
+      "inventory_link": "3",
+      "lastvalue": "OAK-PC-014",
+      "lastclock": "1796349390"
+    },
+    {
+      "itemid": "70202",
+      "hostid": "10772",
+      "name": "Operating system",
+      "key_": "system.sw.os",
+      "type": "7",
+      "status": "0",
+      "value_type": "1",
+      "interfaceid": "0",
+      "inventory_link": "0",
+      "lastvalue": "Windows 11 Pro 23H2 build 22631.5335",
+      "lastclock": "1796349390"
+    },
+    {
+      "itemid": "70203",
+      "hostid": "10772",
+      "name": "Zabbix agent ping",
+      "key_": "agent.ping",
+      "type": "0",
+      "status": "0",
+      "value_type": "3",
+      "interfaceid": "89",
+      "inventory_link": "0",
+      "lastvalue": "1",
+      "lastclock": "1796349390"
+    }
+  ]
+}

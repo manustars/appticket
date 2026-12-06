@@ -1,0 +1,106 @@
+{
+  "host.get": [
+    {
+      "hostid": "10771",
+      "host": "oak-fs01",
+      "name": "OAK-FS01",
+      "status": "0",
+      "inventory_mode": "1",
+      "active_available": "1",
+      "hostgroups": [{ "groupid": "41" }],
+      "parentTemplates": [{ "templateid": "10081", "name": "Windows by Zabbix agent" }],
+      "tags": [{ "tag": "site", "value": "oakmont" }],
+      "interfaces": [
+        {
+          "interfaceid": "88",
+          "type": "1",
+          "main": "1",
+          "useip": "1",
+          "ip": "198.51.100.21",
+          "dns": "oak-fs01.oakmont.example.com",
+          "available": "1"
+        }
+      ],
+      "inventory": {
+        "type": "",
+        "name": "OAK-FS01",
+        "alias": "",
+        "os": "",
+        "os_full": "",
+        "serialno_a": "",
+        "contact": "",
+        "location": "Server room, ground floor",
+        "hw_arch": "x64",
+        "vendor": "",
+        "notes": ""
+      }
+    }
+  ],
+  "item.get": [
+    {
+      "itemid": "70101",
+      "hostid": "10771",
+      "name": "Host name",
+      "key_": "system.hostname",
+      "type": "7",
+      "status": "0",
+      "value_type": "1",
+      "interfaceid": "0",
+      "inventory_link": "3",
+      "lastvalue": "OAK-FS01",
+      "lastclock": "1796349390"
+    },
+    {
+      "itemid": "70102",
+      "hostid": "10771",
+      "name": "Operating system",
+      "key_": "system.sw.os",
+      "type": "7",
+      "status": "0",
+      "value_type": "1",
+      "interfaceid": "0",
+      "inventory_link": "0",
+      "lastvalue": "Windows Server 2025 Standard 24H2 build 26100.4061",
+      "lastclock": "1796349390"
+    },
+    {
+      "itemid": "70103",
+      "hostid": "10771",
+      "name": "Operating system architecture",
+      "key_": "system.sw.arch",
+      "type": "7",
+      "status": "0",
+      "value_type": "1",
+      "interfaceid": "0",
+      "inventory_link": "30",
+      "lastvalue": "x64",
+      "lastclock": "1796349390"
+    },
+    {
+      "itemid": "70104",
+      "hostid": "10771",
+      "name": "Hardware UUID",
+      "key_": "wmi.get[root\\cimv2,\"select UUID from Win32_ComputerSystemProduct\"]",
+      "type": "7",
+      "status": "0",
+      "value_type": "1",
+      "interfaceid": "0",
+      "inventory_link": "0",
+      "lastvalue": "4C3A8E12-7B05-4D9F-A1C6-2E8B9F0D5A73",
+      "lastclock": "1796349390"
+    },
+    {
+      "itemid": "70105",
+      "hostid": "10771",
+      "name": "Zabbix agent ping",
+      "key_": "agent.ping",
+      "type": "0",
+      "status": "0",
+      "value_type": "3",
+      "interfaceid": "88",
+      "inventory_link": "0",
+      "lastvalue": "1",
+      "lastclock": "1796349390"
+    }
+  ]
+}

@@ -9,6 +9,7 @@ pub mod conflicts;
 pub mod coverage;
 pub mod details;
 pub mod hold;
+pub mod inventory;
 pub mod kinds;
 pub mod reconcile;
 pub mod references;

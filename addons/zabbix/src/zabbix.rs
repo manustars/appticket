@@ -1,7 +1,7 @@
 //! Zabbix's JSON-RPC API (`<frontend>/api_jsonrpc.php`), called with an API token in
 //! `Authorization: Bearer`, as Zabbix 7.0 and later take it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -11,7 +11,8 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use crate::coverage::HostGroup;
-use crate::kinds::HostTraits;
+use crate::inventory;
+use crate::kinds::{HostTraits, ReportedOs};
 use crate::rules::Severity;
 
 /// The API of one Zabbix, called with one token.
@@ -42,6 +43,9 @@ pub struct Host {
     pub traits: HostTraits,
     /// The inventory's serial number A, when the inventory is on and has one.
     pub serial_number: Option<String>,
+    /// The inventory's OS, empty when it has none, when the inventory is automatic, in which an
+    /// item may fill it; none when it is manual or off, in which only a hand may.
+    pub inventory_os: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -92,6 +96,9 @@ struct RawHost {
     parent_templates: Vec<RawTemplate>,
     #[serde(default)]
     tags: Vec<RawTag>,
+    /// `-1` off, `0` manual, [`AUTOMATIC`](inventory::AUTOMATIC).
+    #[serde(default)]
+    inventory_mode: String,
     /// An object with the fields asked for, or an empty array when the inventory is off.
     #[serde(default)]
     inventory: Value,
@@ -248,16 +255,66 @@ impl Zabbix {
             .call(
                 "host.get",
                 json!({
-                    "output": ["hostid", "host", "name"],
+                    "output": ["hostid", "host", "name", "inventory_mode"],
                     "groupids": group_ids,
                     "selectHostGroups": ["groupid"],
                     "selectParentTemplates": ["name"],
                     "selectTags": ["tag", "value"],
-                    "selectInventory": ["serialno_a"],
+                    "selectInventory": ["serialno_a", inventory::OS.name],
                 }),
             )
             .await?;
         Ok(hosts.into_iter().map(Host::from).collect())
+    }
+
+    /// The operating system each of these hosts reports, by host id ([`reported_os`]): the
+    /// latest value of its enabled item [`OS_ITEM`], else the inventory's OS when an enabled
+    /// item fills it. Read in two calls for all the hosts at once, and in none for no host.
+    pub async fn operating_systems(
+        &self,
+        hosts: &[&Host],
+    ) -> anyhow::Result<HashMap<String, ReportedOs>> {
+        // Without hostids, item.get answers the items of every host.
+        if hosts.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let host_ids: Vec<&str> = hosts.iter().map(|host| host.id.as_str()).collect();
+        let (values, filling): (Vec<RawItemValue>, Vec<RawItemHost>) = tokio::try_join!(
+            self.call(
+                "item.get",
+                json!({
+                    "output": ["hostid", "key_", "lastvalue", "lastclock"],
+                    "hostids": host_ids,
+                    "filter": {"key_": [OS_ITEM], "status": ENABLED_ITEM},
+                }),
+            ),
+            self.call(
+                "item.get",
+                json!({
+                    "output": ["hostid"],
+                    "hostids": host_ids,
+                    "filter": {
+                        "inventory_link": inventory::OS.link.to_string(),
+                        "status": ENABLED_ITEM,
+                    },
+                }),
+            ),
+        )?;
+        let mut values = first_values(values, &[OS_ITEM.to_owned()]);
+        let filling: HashSet<String> = filling.into_iter().map(|item| item.hostid).collect();
+        Ok(hosts
+            .iter()
+            .map(|host| {
+                let inventory = host
+                    .inventory_os
+                    .as_deref()
+                    .filter(|_| filling.contains(&host.id));
+                (
+                    host.id.clone(),
+                    reported_os(values.remove(&host.id), inventory),
+                )
+            })
+            .collect())
     }
 
     /// What the items with these keys hold of the hardware UUID of each of the hosts with these
@@ -267,7 +324,7 @@ impl Zabbix {
         &self,
         host_ids: &[String],
         keys: &[String],
-    ) -> anyhow::Result<HashMap<String, HardwareUuidItems>> {
+    ) -> anyhow::Result<HashMap<String, LatestValue>> {
         // Without hostids, item.get answers the items of every host.
         if host_ids.is_empty() || keys.is_empty() {
             return Ok(HashMap::new());
@@ -292,14 +349,36 @@ impl Zabbix {
 pub const WMI_HARDWARE_UUID_ITEM: &str =
     r#"wmi.get[root\cimv2,"select UUID from Win32_ComputerSystemProduct"]"#;
 
+/// The key of the item whose value is the operating system a host reports, which Zabbix's agent
+/// answers on Windows as on Linux, such as `Windows Server 2025 Standard 24H2 build 26100.4061`.
+pub const OS_ITEM: &str = "system.sw.os";
+
+/// `item.status` of an enabled item; `1` is disabled.
+const ENABLED_ITEM: &str = "0";
+
+/// The operating system of a host whose item [`OS_ITEM`] holds `item` (`None` for a host without
+/// it) and whose inventory's OS is `inventory` when an enabled item fills it, the inventory being
+/// automatic (`Some("")` when it holds nothing yet): the item's latest value, else the
+/// inventory's, which Zabbix keeps however old; no value when there is either and neither holds
+/// one now, and none without either.
+fn reported_os(item: Option<LatestValue>, inventory: Option<&str>) -> ReportedOs {
+    let inventory = inventory.map(str::trim);
+    match (item, inventory) {
+        (Some(LatestValue::Value(os)), _) => ReportedOs::Value(os),
+        (_, Some(os)) if !os.is_empty() => ReportedOs::Value(os.to_owned()),
+        (Some(LatestValue::NoValue), _) | (None, Some(_)) => ReportedOs::NoValue,
+        (None, None) => ReportedOs::None,
+    }
+}
+
 /// The keys of `assets.hardware_uuid_items` when the configuration gives none: the WMI query.
 pub fn default_hardware_uuid_items() -> Vec<String> {
     vec![WMI_HARDWARE_UUID_ITEM.to_owned()]
 }
 
-/// What a host's items of the hardware UUID hold.
+/// What a host's items of some keys hold, such as those of the hardware UUID.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum HardwareUuidItems {
+pub enum LatestValue {
     /// The latest value of the first of them, in the keys' order, that has one, trimmed.
     Value(String),
     /// None has a value: none yet, or none within Zabbix's *Max history display period* (24
@@ -321,10 +400,16 @@ struct RawItemValue {
     lastclock: String,
 }
 
+/// An item, as `item.get` answers it with the host it is of alone.
+#[derive(Deserialize)]
+struct RawItemHost {
+    hostid: String,
+}
+
 /// What each host's items with these keys hold, by host id: the value of the one whose key comes
 /// first in `keys` among those with a value, trimmed, else no value; a host with none of the
 /// items is left out.
-fn first_values(items: Vec<RawItemValue>, keys: &[String]) -> HashMap<String, HardwareUuidItems> {
+fn first_values(items: Vec<RawItemValue>, keys: &[String]) -> HashMap<String, LatestValue> {
     let mut found: HashMap<String, Option<(usize, String)>> = HashMap::new();
     for item in items {
         let Some(rank) = keys.iter().position(|k| *k == item.key_) else {
@@ -343,8 +428,8 @@ fn first_values(items: Vec<RawItemValue>, keys: &[String]) -> HashMap<String, Ha
         .into_iter()
         .map(|(host, first)| {
             let items = match first {
-                Some((_, value)) => HardwareUuidItems::Value(value),
-                None => HardwareUuidItems::NoValue,
+                Some((_, value)) => LatestValue::Value(value),
+                None => LatestValue::NoValue,
             };
             (host, items)
         })
@@ -389,6 +474,89 @@ pub(crate) async fn stub(
     (zabbix, calls)
 }
 
+/// The recorded answers of Zabbix 7.0 about single hosts in `tests/fixtures`, made anonymous,
+/// each the host as `host.get` answers it with every field the add-on asks for, and its items
+/// as `item.get` does:
+///
+/// - `windows-server.json`: a Windows server with Zabbix's agent, whose host name and
+///   architecture items fill the inventory, and whose location was typed by hand;
+/// - `windows-pc.json`: a Windows PC with the same template;
+/// - `nas.json`: a NAS read over SNMP, whose firmware, model, vendor, system description and
+///   serial number items fill the inventory, with a disabled item linked to the architecture,
+///   and a name (copied from another host), contact and location typed by hand;
+/// - `hand-typed.json`: a Linux server whose inventory is manual, typed by hand, though an item
+///   is linked to its OS.
+#[cfg(test)]
+pub(crate) mod recorded {
+    pub const WINDOWS_SERVER: &str = include_str!("../tests/fixtures/windows-server.json");
+    pub const WINDOWS_PC: &str = include_str!("../tests/fixtures/windows-pc.json");
+    pub const NAS: &str = include_str!("../tests/fixtures/nas.json");
+    pub const HAND_TYPED: &str = include_str!("../tests/fixtures/hand-typed.json");
+    pub const ALL: [&str; 4] = [WINDOWS_SERVER, WINDOWS_PC, NAS, HAND_TYPED];
+
+    use serde_json::{Value, json};
+
+    /// What a Zabbix with the hosts of `recordings` answers, for [`stub`](super::stub): the
+    /// hosts and items of the ids, groups and exact `filter` asked for, as Zabbix picks them,
+    /// their problems, and no events.
+    pub fn answer(recordings: &[&str], method: &str, params: &Value) -> Option<Value> {
+        let recorded: Vec<Value> = recordings
+            .iter()
+            .map(|r| serde_json::from_str(r).unwrap())
+            .collect();
+        let all = |method: &str| -> Vec<Value> {
+            recorded
+                .iter()
+                .flat_map(|r| r[method].as_array().cloned().unwrap_or_default())
+                .collect()
+        };
+        let asked = |object: &Value| {
+            let of_host = |key: &str, value: &Value| match params[key].as_array() {
+                Some(ids) => ids.contains(value),
+                None => true,
+            };
+            let in_group = match params["groupids"].as_array() {
+                Some(groups) => object["hostgroups"]
+                    .as_array()
+                    .is_some_and(|hg| hg.iter().any(|g| groups.contains(&g["groupid"]))),
+                None => true,
+            };
+            let filtered = params["filter"].as_object().is_none_or(|filter| {
+                filter.iter().all(|(field, wanted)| {
+                    let wanted = match wanted {
+                        Value::Array(values) => values.clone(),
+                        value => vec![value.clone()],
+                    };
+                    wanted.iter().any(|w| match w {
+                        Value::String(_) => object[field] == *w,
+                        other => object[field] == json!(other.to_string()),
+                    })
+                })
+            });
+            of_host("hostids", &object["hostid"]) && in_group && filtered
+        };
+        Some(match method {
+            "host.get" | "item.get" => {
+                Value::Array(all(method).into_iter().filter(|o| asked(o)).collect())
+            }
+            // Problems name no host: those of the recordings of the hosts asked for.
+            "problem.get" => Value::Array(
+                recorded
+                    .iter()
+                    .filter(|r| {
+                        r["host.get"]
+                            .as_array()
+                            .is_some_and(|h| h.iter().any(asked))
+                    })
+                    .flat_map(|r| r[method].as_array().cloned().unwrap_or_default())
+                    .collect(),
+            ),
+            "event.get" => json!([]),
+            _ => panic!("no recorded answer to {method}"),
+        })
+    }
+}
+
 impl RawHost {
     /// The visible name, or the technical one when it has none.
     fn visible_name(&self) -> String {
@@ -409,6 +577,7 @@ impl From<RawHost> for Host {
             traits: HostTraits {
                 templates: raw.parent_templates.into_iter().map(|t| t.name).collect(),
                 tags: raw.tags.into_iter().map(|t| (t.tag, t.value)).collect(),
+                os: ReportedOs::None,
             },
             serial_number: raw
                 .inventory
@@ -417,6 +586,14 @@ impl From<RawHost> for Host {
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .map(str::to_owned),
+            inventory_os: (raw.inventory_mode == inventory::AUTOMATIC).then(|| {
+                raw.inventory
+                    .get(inventory::OS.name)
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned()
+            }),
         }
     }
 }
@@ -1172,7 +1349,7 @@ mod tests {
             ),
         ]))
         .unwrap();
-        let value = |uuid: &str| HardwareUuidItems::Value(uuid.to_owned());
+        let value = |uuid: &str| LatestValue::Value(uuid.to_owned());
         assert_eq!(
             first_values(raw, &keys),
             HashMap::from([
@@ -1192,7 +1369,7 @@ mod tests {
                     "10686".to_owned(),
                     value("c18e5b3d-7a2f-4096-b4d1-e95f0c2a6b87")
                 ),
-                ("10687".to_owned(), HardwareUuidItems::NoValue),
+                ("10687".to_owned(), LatestValue::NoValue),
             ]),
             "a host without any of the items is left out"
         );
@@ -1235,16 +1412,21 @@ mod tests {
     }
 
     /// Hosts as Zabbix 7.0 answers `host.get` with the fields the add-on asks for: an inventory
-    /// that is on, and one that is off (an empty array).
+    /// that is automatic, one that is manual and one that is off (an empty array). The serial
+    /// number is read whatever the inventory's mode, the OS only from an automatic one.
     #[test]
-    fn a_host_is_read_with_its_groups_templates_tags_and_serial_number() {
+    fn a_host_is_read_with_its_groups_templates_tags_serial_number_and_inventory_s_os() {
         let raw: Vec<RawHost> = serde_json::from_value(json!([
             {"hostid": "10683", "host": "srv-01", "name": "SRV-01 (Brightfield)",
+             "inventory_mode": "1",
              "hostgroups": [{"groupid": "22"}, {"groupid": "23"}],
              "parentTemplates": [{"name": "Linux by Zabbix agent"}],
              "tags": [{"tag": "device", "value": "server"}],
-             "inventory": {"serialno_a": " SN-0042 "}},
-            {"hostid": "10685", "host": "printer-02", "name": "",
+             "inventory": {"serialno_a": " SN-0042 ", "os": " Linux 6.1.0-31-amd64 "}},
+            {"hostid": "10684", "host": "srv-02", "name": "", "inventory_mode": "0",
+             "hostgroups": [{"groupid": "22"}], "parentTemplates": [], "tags": [],
+             "inventory": {"serialno_a": "SN-0043", "os": "Debian GNU/Linux 12"}},
+            {"hostid": "10685", "host": "printer-02", "name": "", "inventory_mode": "-1",
              "hostgroups": [{"groupid": "22"}], "parentTemplates": [], "tags": [],
              "inventory": []}
         ]))
@@ -1260,8 +1442,18 @@ mod tests {
                     traits: HostTraits {
                         templates: vec!["Linux by Zabbix agent".into()],
                         tags: vec![("device".into(), "server".into())],
+                        os: ReportedOs::None,
                     },
                     serial_number: Some("SN-0042".into()),
+                    inventory_os: Some("Linux 6.1.0-31-amd64".into()),
+                },
+                Host {
+                    id: "10684".into(),
+                    name: "srv-02".into(),
+                    group_ids: vec!["22".into()],
+                    traits: HostTraits::default(),
+                    serial_number: Some("SN-0043".into()),
+                    inventory_os: None,
                 },
                 Host {
                     id: "10685".into(),
@@ -1269,8 +1461,186 @@ mod tests {
                     group_ids: vec!["22".into()],
                     traits: HostTraits::default(),
                     serial_number: None,
+                    inventory_os: None,
                 },
             ]
+        );
+    }
+
+    #[test]
+    fn a_host_reports_its_os_item_s_value_else_the_inventory_s_an_item_fills() {
+        let value = |os: &str| LatestValue::Value(os.into());
+        let windows = "Windows Server 2025 Standard 24H2 build 26100.4061";
+        let cases = [
+            (
+                Some(value(windows)),
+                None,
+                ReportedOs::Value(windows.into()),
+            ),
+            // The item first, as the inventory may hold another item's words for it.
+            (
+                Some(value(windows)),
+                Some("Windows Server 2025"),
+                ReportedOs::Value(windows.into()),
+            ),
+            // The item without a value now: the inventory's, which Zabbix keeps however old.
+            (
+                Some(LatestValue::NoValue),
+                Some(" Windows Server 2025 "),
+                ReportedOs::Value("Windows Server 2025".into()),
+            ),
+            (
+                None,
+                Some("StoreOS 5.2.3"),
+                ReportedOs::Value("StoreOS 5.2.3".into()),
+            ),
+            // Something that reports it, holding nothing now.
+            (Some(LatestValue::NoValue), None, ReportedOs::NoValue),
+            (Some(LatestValue::NoValue), Some(""), ReportedOs::NoValue),
+            (None, Some(" "), ReportedOs::NoValue),
+            // Nothing that reports it.
+            (None, None, ReportedOs::None),
+        ];
+        for (item, inventory, os) in cases {
+            assert_eq!(
+                reported_os(item.clone(), inventory),
+                os,
+                "{item:?} {inventory:?}"
+            );
+        }
+    }
+
+    /// Hosts with an automatic inventory: `10683` with the item `system.sw.os`, `10684` with an
+    /// item filling the inventory's OS, `10685` with neither (its inventory's OS typed by hand);
+    /// `10686`'s inventory is manual, so the item linked to its OS fills nothing.
+    fn reporting_hosts(method: &str, params: &Value) -> Option<Value> {
+        assert_eq!(method, "item.get");
+        assert_eq!(
+            params["hostids"],
+            json!(["10683", "10684", "10685", "10686"])
+        );
+        Some(if params["filter"]["key_"] == json!([OS_ITEM]) {
+            assert_eq!(params["filter"]["status"], "0", "{params}");
+            json!([{"itemid": "70412", "hostid": "10683", "key_": "system.sw.os",
+                    "lastvalue": "Windows 11 Pro 23H2 build 22631.5335",
+                    "lastclock": "1796349390"}])
+        } else {
+            assert_eq!(
+                params["filter"],
+                json!({"inventory_link": "5", "status": "0"}),
+                "{params}"
+            );
+            json!([{"itemid": "70533", "hostid": "10684"},
+                   {"itemid": "70534", "hostid": "10686"}])
+        })
+    }
+
+    #[tokio::test]
+    async fn the_hosts_operating_systems_take_two_calls_and_no_host_none() {
+        let (zabbix, received) = stub(reporting_hosts).await;
+        assert_eq!(zabbix.operating_systems(&[]).await.unwrap(), HashMap::new());
+        assert!(received.lock().unwrap().is_empty());
+
+        let host = |id: &str, inventory_os: Option<&str>| Host {
+            id: id.into(),
+            name: format!("host {id}"),
+            group_ids: vec![],
+            traits: HostTraits::default(),
+            serial_number: None,
+            inventory_os: inventory_os.map(Into::into),
+        };
+        let hosts = [
+            host("10683", Some("")),
+            host("10684", Some("Linux 5.10.60")),
+            host("10685", Some("Hand-typed Linux")),
+            host("10686", None),
+        ];
+        let read = zabbix
+            .operating_systems(&hosts.iter().collect::<Vec<_>>())
+            .await
+            .unwrap();
+        assert_eq!(
+            read,
+            HashMap::from([
+                (
+                    "10683".to_owned(),
+                    ReportedOs::Value("Windows 11 Pro 23H2 build 22631.5335".into())
+                ),
+                (
+                    "10684".to_owned(),
+                    ReportedOs::Value("Linux 5.10.60".into())
+                ),
+                ("10685".to_owned(), ReportedOs::None),
+                ("10686".to_owned(), ReportedOs::None),
+            ])
+        );
+        assert_eq!(received.lock().unwrap().len(), 2);
+    }
+
+    /// A mapping by operating system before one by template, as `zabbix.example.toml` has them:
+    /// the Windows server is a server, the Windows PC a desktop, though both have the template.
+    #[tokio::test]
+    async fn recorded_hosts_take_the_kind_of_the_operating_system_they_report() {
+        use crate::kinds::{KindMapping, Kinds, Match};
+        let (zabbix, _) =
+            stub(|method, params| recorded::answer(&recorded::ALL, method, params)).await;
+        let mapping = |matches: Match, kind: &str| KindMapping {
+            matches,
+            kind: kind.into(),
+        };
+        let kinds = Kinds {
+            mappings: vec![
+                mapping(Match::Os("Server".into()), "Server"),
+                mapping(Match::Template("Windows by Zabbix agent".into()), "Desktop"),
+                mapping(Match::Os("debian".into()), "Server"),
+            ],
+            default: "Network device".into(),
+        };
+        let mut hosts = zabbix.hosts(&["41".into(), "22".into()]).await.unwrap();
+        let mut reported = zabbix
+            .operating_systems(&hosts.iter().collect::<Vec<_>>())
+            .await
+            .unwrap();
+        for host in &mut hosts {
+            host.traits.os = reported.remove(&host.id).unwrap_or_default();
+        }
+        let read: Vec<(&str, &ReportedOs, &str)> = hosts
+            .iter()
+            .map(|h| {
+                (
+                    h.name.as_str(),
+                    &h.traits.os,
+                    kinds.kind_of(&h.traits, None),
+                )
+            })
+            .collect();
+        let os = |os: &str| ReportedOs::Value(os.into());
+        assert_eq!(
+            read,
+            [
+                (
+                    "OAK-FS01",
+                    &os("Windows Server 2025 Standard 24H2 build 26100.4061"),
+                    "Server"
+                ),
+                (
+                    "OAK-PC-014",
+                    &os("Windows 11 Pro 23H2 build 22631.5335"),
+                    "Desktop"
+                ),
+                // No item system.sw.os: the inventory's OS, which an item fills.
+                ("BF-NAS-01", &os("Linux 5.10.60"), "Network device"),
+                // The item, never the inventory typed by hand.
+                ("BF-SRV-02", &os("Debian GNU/Linux 12 (bookworm)"), "Server"),
+            ]
+        );
+        assert_eq!(
+            hosts
+                .iter()
+                .map(|h| h.serial_number.as_deref())
+                .collect::<Vec<_>>(),
+            [None, None, Some("Q22B0F8814"), Some("SN-0042")],
+            "the serial number for the catalog, as before, whatever fills it"
         );
     }
 }
