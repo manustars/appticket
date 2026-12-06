@@ -76,6 +76,9 @@ pub async fn owner_of(tx: &mut Transaction<'_, Postgres>, address: &str) -> Resu
         .await?)
 }
 
+/// The longest e-mail address there can be (RFC 5321's limit on a path, less its brackets).
+const MAX_ADDRESS_LENGTH: usize = 254;
+
 /// Who a clean address is, by the rule an incoming message's sender is identified by, which the
 /// portal recognises the person signing in by too (docs/domain-rules.md, "Incoming messages" and
 /// "Portal").
@@ -93,11 +96,15 @@ pub(crate) enum Recognised {
     Unknown,
 }
 
-/// Who `address`, already clean, is now. Nothing is locked.
+/// Who `address`, already clean, is now. Nothing is locked. An address longer than e-mail allows
+/// is nobody's, without asking the database, whose index could not hold it.
 pub(crate) async fn recognise(
     conn: &mut sqlx::PgConnection,
     address: &str,
 ) -> sqlx::Result<Recognised> {
+    if address.len() > MAX_ADDRESS_LENGTH {
+        return Ok(Recognised::Unknown);
+    }
     let owner: Option<(Uuid, Uuid, bool)> = sqlx::query_as(
         "SELECT r.id, r.customer_id, r.departed_at IS NOT NULL OR c.offboarded_at IS NOT NULL
          FROM requester_addresses a

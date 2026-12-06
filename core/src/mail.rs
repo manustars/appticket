@@ -191,7 +191,8 @@ async fn identify_sender(
     let customer_id = match crate::requesters::recognise(tx, address).await? {
         Recognised::Requester { id, customer } => return Ok(Some((id, customer))),
         Recognised::Domain { customer } => customer,
-        // A departed requester, or one of an offboarded customer: not identified.
+        // A departed requester, one of an offboarded customer, or an address of no registered
+        // domain: not identified.
         Recognised::Excluded | Recognised::Unknown => return Ok(None),
     };
     let requester_id =

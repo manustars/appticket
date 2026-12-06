@@ -323,6 +323,7 @@ async fn main() -> anyhow::Result<()> {
                 clock: clock::Clock::system(),
                 asset_states: asset_states::Cache::default(),
                 portal_links,
+                after_answer: tokio_util::task::TaskTracker::new(),
             };
             http::serve(state, listen, web_dir).await
         }
