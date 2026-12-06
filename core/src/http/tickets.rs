@@ -168,7 +168,7 @@ async fn list_tickets(
     .await?;
     let ids: Vec<Uuid> = tickets.iter().map(|t| t.id).collect();
     let mut sites = tickets::sites(&state.db, &ids).await?;
-    let topics = topics::on_tickets(&state.db).await?;
+    let topics = topics::by_id(&state.db).await?;
     for ticket in &mut tickets {
         ticket.sites = sites.remove(&ticket.id).unwrap_or_default();
         ticket.topic = ticket.topic_id.and_then(|id| topics.get(&id).cloned());

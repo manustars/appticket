@@ -3,9 +3,6 @@
 
 ALTER TABLE tickets ADD COLUMN topic_id uuid REFERENCES topics (id);
 
--- The tickets about a topic, for the ticket list's filter and for a topic's tickets.
-CREATE INDEX tickets_topic ON tickets (topic_id) WHERE topic_id IS NOT NULL;
-
 -- A retired topic stays on the tickets that have it but is given to no other, and a closed ticket's
 -- topic changes no more; writing the topic a ticket already has changes nothing and is never
 -- refused. The topic is locked while it is read, so that one being retired at the same time is

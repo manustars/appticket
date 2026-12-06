@@ -1183,7 +1183,7 @@ async fn detail_of(
     let recipient = crate::requesters::recipient(&mut *db.acquire().await?, row.id).await?;
     let key_requesters = crate::key_requesters::of_customer(db, row.customer_id).await?;
     let topic = match row.topic_id {
-        Some(id) => crate::topics::on_tickets(db).await?.remove(&id),
+        Some(id) => crate::topics::by_id(db).await?.remove(&id),
         None => None,
     };
 
@@ -2360,5 +2360,91 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(assignee, None);
+    }
+
+    /// The database keeps the rules of a ticket's topic also when the code is bypassed: a retired
+    /// topic is given to no ticket, opened or changed, while one that has it keeps it, also when it
+    /// is written again or the ticket changes otherwise; and a closed ticket's topic changes no
+    /// more.
+    #[sqlx::test]
+    async fn the_database_keeps_the_rules_of_a_tickets_topic(db: PgPool) {
+        let c = testing::customer(&db, "Brightfield").await;
+        let topic = |en: &'static str, it: &'static str| {
+            let db = db.clone();
+            async move {
+                let names = [("en", en), ("it", it)]
+                    .into_iter()
+                    .map(|(l, n)| (l.to_owned(), n.to_owned()))
+                    .collect();
+                crate::topics::create(&db, None, &names).await.unwrap()
+            }
+        };
+        let mail = topic("Mail", "Posta").await;
+        let fax = topic("Fax", "Fax").await;
+        let holding = testing::ticket(&db, c, None, "h1@brightfield.test").await;
+        let other = testing::ticket(&db, c, None, "o1@brightfield.test").await;
+        let set = |number: i64, topic: Option<Uuid>| {
+            let db = db.clone();
+            async move {
+                sqlx::query("UPDATE tickets SET topic_id = $2 WHERE number = $1")
+                    .bind(number)
+                    .bind(topic)
+                    .execute(&db)
+                    .await
+                    .map(|_| ())
+            }
+        };
+        let refused = |result: std::result::Result<(), sqlx::Error>| {
+            result
+                .expect_err("refused")
+                .as_database_error()
+                .and_then(|e| e.constraint().map(str::to_owned))
+        };
+        set(holding, Some(fax)).await.unwrap();
+        sqlx::query("UPDATE topics SET retired_at = now() WHERE id = $1")
+            .bind(fax)
+            .execute(&db)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            refused(set(other, Some(fax)).await).as_deref(),
+            Some("tickets_topic_not_retired"),
+            "a retired topic as a new value"
+        );
+        let opened = sqlx::query(
+            "INSERT INTO tickets (id, customer_id, title, topic_id) VALUES ($1, $2, 'Fax down', $3)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(c)
+        .bind(fax)
+        .execute(&db)
+        .await
+        .map(|_| ());
+        assert_eq!(
+            refused(opened).as_deref(),
+            Some("tickets_topic_not_retired"),
+            "a ticket opened with a retired topic"
+        );
+        set(holding, Some(fax)).await.expect("its own topic again");
+        sqlx::query("UPDATE tickets SET priority = 'high' WHERE number = $1")
+            .bind(holding)
+            .execute(&db)
+            .await
+            .expect("another change of a ticket with a retired topic");
+
+        testing::set_state(&db, holding, TicketState::Closed)
+            .await
+            .unwrap();
+        for topic in [Some(mail), None] {
+            assert_eq!(
+                refused(set(holding, topic).await).as_deref(),
+                Some("tickets_topic_not_closed"),
+                "{topic:?} on a closed ticket"
+            );
+        }
+        set(holding, Some(fax))
+            .await
+            .expect("a closed ticket's own topic again");
     }
 }

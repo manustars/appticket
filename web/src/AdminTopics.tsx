@@ -5,7 +5,7 @@
 import { useId, useState, type FormEvent } from 'react'
 import { createTopic, listTopics, renameTopic, type Topic } from './api/client'
 import { useI18n } from './i18n/context'
-import { languages, locales, type Locale } from './i18n/locale'
+import { inLocale, languages, locales, type Locale } from './i18n/locale'
 import { Problem } from './Problem'
 import { useAction, useLoad } from './useAction'
 
@@ -57,8 +57,8 @@ export function AdminTopics({ onSignedOut }: { onSignedOut: () => void }) {
   const [adding, setAdding] = useState<{ parentId: string; names: Names }>({ parentId: '', names: blank })
   const id = useId()
 
-  const nameOf = (topic: Topic) => topic.names[locale] ?? topic.names.en
-  const pathOf = (topic: Topic) => topic.path[locale] ?? topic.path.en
+  const nameOf = (topic: Topic) => inLocale(topic.names, locale)
+  const pathOf = (topic: Topic) => inLocale(topic.path, locale)
   // Each level in the agent's language, as they read it.
   const byName = (a: Topic, b: Topic) => nameOf(a).localeCompare(nameOf(b), locale)
   const sorted = (list: readonly Topic[]): Topic[] =>

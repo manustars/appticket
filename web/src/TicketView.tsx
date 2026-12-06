@@ -35,7 +35,7 @@ import { remoteSessionEnd } from './remoteSession'
 import { assetHref, requesterHref } from './route'
 import { useSession } from './session'
 import { TicketAssets, TicketFamily, TicketServices } from './TicketLinks'
-import { TopicPicker } from './TopicPicker'
+import { TopicPath, TopicPicker } from './TopicPicker'
 import { RequesterMoveWarnings, UnlinkWarning } from './MoveWarnings'
 import { useMovePreview } from './movePreview'
 import { useLoad } from './useAction'
@@ -318,13 +318,21 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
                 </select>
               </dd>
             </div>
-            <div>
-              <dt><label htmlFor="ticket-topic">{t('ticket.topic')}</label></dt>
-              <dd>
-                <TopicPicker id="ticket-topic" topic={ticket.topic ?? null} disabled={closed || busy || !canWork}
-                  onChoose={(topicId) => void change(() => setTopic(number, topicId))} onSignedOut={onSignedOut} />
-              </dd>
-            </div>
+            {/* Fields to choose it with for an agent who may change it, else its path. */}
+            {!closed && canWork ? (
+              <div>
+                <dt><label htmlFor="ticket-topic">{t('ticket.topic')}</label></dt>
+                <dd>
+                  <TopicPicker id="ticket-topic" topic={ticket.topic ?? null} busy={busy}
+                    onChoose={(topicId) => change(() => setTopic(number, topicId))} onSignedOut={onSignedOut} />
+                </dd>
+              </div>
+            ) : (
+              <div>
+                <dt>{t('ticket.topic')}</dt>
+                <dd>{ticket.topic ? <TopicPath topic={ticket.topic} /> : <span className="muted">{t('ticket.noTopic')}</span>}</dd>
+              </div>
+            )}
             <div>
               <dt><label htmlFor="ticket-assignee">{t('ticket.assignee')}</label></dt>
               <dd>

@@ -15,6 +15,7 @@ import { DepartedMarker } from './DepartedMarker'
 import { useI18n } from './i18n/context'
 import { NewTicket } from './NewTicket'
 import { PageHead } from './PageHead'
+import { TopicPath } from './TopicPicker'
 import { breakAfterAt } from './people'
 import {
   allStates,
@@ -93,11 +94,11 @@ function CountLine({ tickets }: { tickets: TicketSummary[] }) {
  * Tickets as rows, each a link to its ticket; resolved and closed ones dimmed (index.css). The
  * requester goes under the title, so that a narrow window leaves the title its width; a ticket
  * without one, for example planned work or one an add-on opened, has no line there. The topic, by
- * its path in the agent's language, customer, sites and assignee wrap too, so that the table fits a
- * narrower window before it scrolls.
+ * its path in the agent's language and marked when retired, customer, sites and assignee wrap too,
+ * so that the table fits a narrower window before it scrolls.
  */
 export function TicketTable({ tickets }: { tickets: TicketSummary[] }) {
-  const { t, locale, formatTime } = useI18n()
+  const { t, formatTime } = useI18n()
   return (
     <table className="tickets">
       <thead>
@@ -125,7 +126,7 @@ export function TicketTable({ tickets }: { tickets: TicketSummary[] }) {
                 </span>
               )}
             </td>
-            <td className="wraps">{ticket.topic ? ticket.topic.path[locale] ?? ticket.topic.path.en : '—'}</td>
+            <td className="wraps">{ticket.topic ? <TopicPath topic={ticket.topic} /> : '—'}</td>
             <td className="wraps">{ticket.customer_name}</td>
             <td className="wraps">{ticket.sites.length > 0 ? ticket.sites.map((s) => s.name).join(', ') : '—'}</td>
             <td className="wraps">{ticket.assignee_name ?? '—'}</td>
