@@ -10546,7 +10546,7 @@
               "string",
               "null"
             ],
-            "description": "The standard measure the value is, which other add-ons of the asset may give too: `cpu`,\n`memory`, `volume:<name>`, `boot` or `os`, a volume's name read as one name for one volume\n(`volume:C:`, `volume:/var`)."
+            "description": "The standard measure the value is, which other add-ons of the asset may give too: `cpu`,\n`memory`, `volume:<name>`, `boot` or `os`, a volume's name read as one name for one volume:\na drive letter as the drive in upper case, any other name in lower case without a trailing\n`/` or `\\` (`volume:C:`, `volume:/var`)."
           },
           "state": {
             "oneOf": [

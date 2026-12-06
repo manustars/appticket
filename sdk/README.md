@@ -178,7 +178,8 @@ CPU, memory and disks, and times such as when it started
 Values carry no language: the core formats numbers, units, sizes and times in each agent's
 language. All of them are optional, and a key the core does not know is left out, so an older
 core reads the rest of the answer as before and an add-on that gives none of them is read as
-before:
+before; an older core reads at most 20 fields, though, and an answer with more is unavailable
+there. An answer with all of them:
 
 ```json
 { "state": "problem",
