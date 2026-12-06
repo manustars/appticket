@@ -172,12 +172,16 @@ pub async fn detail(
     .bind(requester.id)
     .fetch_all(db)
     .await?;
-    let topics = crate::topics::by_id(db).await?;
+    // The portal reads the ticket again on a timer: the topics only for a ticket that has one.
+    let topic = match ticket.topic_id {
+        Some(_) => topic_path(&crate::topics::by_id(db).await?, ticket.topic_id),
+        None => None,
+    };
     Ok(PortalTicketDetail {
         number: ticket.number,
         title: ticket.title,
         state: ticket.state,
-        topic: topic_path(&topics, ticket.topic_id),
+        topic,
         created_at: ticket.created_at,
         updated_at: ticket.updated_at,
         conversation,
