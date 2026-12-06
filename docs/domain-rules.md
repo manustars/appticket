@@ -59,8 +59,8 @@ Rules agreed with the maintainer that the ticket schema must respect. Terms are 
   agent's role.
 - The product defines the permissions: work tickets (notes, state, priority, topic, links to
   assets and services, parent and child tickets, taking a ticket for oneself), reply to
-  requesters, open tickets by hand (linking at once the customer's assets the ticket is about),
-  assign tickets to others, move tickets to another customer, sort the inbox, manage customers,
+  requesters, open tickets by hand (linking at once the customer's assets the ticket is about and
+  giving it its topic), assign tickets to others, move tickets to another customer, sort the inbox, manage customers,
   manage the catalog (assets and services), manage topics, manage agents, manage roles, manage
   add-ons, view the state of the mail and of signing in, and control assets remotely. The help
   desk defines the roles.

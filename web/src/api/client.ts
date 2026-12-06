@@ -207,6 +207,8 @@ export type TicketQuery = {
   site?: string
   /** An asset's id, retired ones included: the tickets linking it. */
   asset?: string
+  /** A topic's id, retired ones included: the tickets that have it or a topic under it. */
+  topic?: string
   q?: string
 }
 

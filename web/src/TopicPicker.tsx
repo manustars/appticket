@@ -31,7 +31,11 @@ export function TopicPath({ topic }: { topic: TicketTopic }) {
 interface Props {
   /** The id of the first field, which the label beside it names. */
   id: string
-  topic: TicketTopic | null
+  /**
+   * The topic chosen: a ticket's, with the path to show it by before the list arrives or while the
+   * list lacks it, or one chosen from the list, as in the form of a new ticket.
+   */
+  topic: Pick<TicketTopic, 'id'> & Partial<Pick<TicketTopic, 'path'>> | null
   /** While a change is on its way. */
   busy: boolean
   /** Called with the topic chosen, or null for none; resolves to whether the core took it. */
@@ -97,7 +101,7 @@ export function TopicPicker({ id, topic, busy, onChoose, onSignedOut }: Props) {
             </option>
           ))}
           {/* The ticket's topic before the list arrives, or one the list does not have yet: by its path. */}
-          {level === 0 && topic && !found && <option value={topic.id}>{inLocale(topic.path, locale)}</option>}
+          {level === 0 && topic?.path && !found && <option value={topic.id}>{inLocale(topic.path, locale)}</option>}
         </select>
       ))}
       <Problem error={topics.error} />

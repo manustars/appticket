@@ -3,6 +3,7 @@ import { listCustomers, openTicket } from './api/client'
 import { useI18n } from './i18n/context'
 import { Problem } from './Problem'
 import { go, ticketHref } from './route'
+import { TopicPicker } from './TopicPicker'
 import { useAction, useLoad } from './useAction'
 
 const loadCustomers = () => listCustomers()
@@ -87,6 +88,10 @@ function TicketForm({ customerId, assetIds = [], holder = '', fixed, chooser, lo
   const [title, setTitle] = useState('')
   const [email, setEmail] = useState(holder)
   const [note, setNote] = useState('')
+  const [topicId, setTopicId] = useState<string | null>(null)
+  // Counts the refusals, so that the topic's fields read the list again after one: the topic may
+  // have been retired since the list was read.
+  const [refusals, setRefusals] = useState(0)
   const id = useId()
 
   function submit(event: FormEvent) {
@@ -100,8 +105,12 @@ function TicketForm({ customerId, assetIds = [], holder = '', fixed, chooser, lo
         requester_email: email.trim() || null,
         note: note.trim() || null,
         asset_ids: assetIds,
+        topic_id: topicId,
       })
-    }).then((ok) => { if (ok) go(ticketHref(number)) })
+    }).then((ok) => {
+      if (ok) go(ticketHref(number))
+      else setRefusals((n) => n + 1)
+    })
   }
 
   return (
@@ -115,6 +124,14 @@ function TicketForm({ customerId, assetIds = [], holder = '', fixed, chooser, lo
             {t('newTicket.title')}
             <input required value={title} autoFocus onChange={(e) => setTitle(e.target.value)} />
           </label>
+        </div>
+        <div className="topic-field">
+          <label htmlFor={`${id}-topic`}>{t('newTicket.topic')}</label>
+          <TopicPicker key={refusals} id={`${id}-topic`} topic={topicId ? { id: topicId } : null} busy={action.busy}
+            onChoose={(chosen) => {
+              setTopicId(chosen)
+              return Promise.resolve(true)
+            }} onSignedOut={onSignedOut} />
         </div>
         <label>
           {t('newTicket.requester')}
