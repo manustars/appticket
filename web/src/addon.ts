@@ -26,6 +26,20 @@ export function whyOf(a: AssetWithState): AssetWithState['state_by_addon'][numbe
 }
 
 /**
+ * The add-on's word on an asset that a ticket shows beside it: why it has a problem or a warning,
+ * or, for an ok one, the first of its add-ons that says something of it in a summary; null for an
+ * asset without an answer, without add-ons or retired, which have no state from them.
+ */
+export function summaryOf(a: AssetWithState): AssetWithState['state_by_addon'][number] | null {
+  if (a.state === 'ok') {
+    const says = (e: AssetWithState['state_by_addon'][number]) =>
+      e.state === 'ok' && Object.values(e.summary ?? {}).some((text) => text.trim())
+    return a.state_by_addon.find(says) ?? null
+  }
+  return whyOf(a)
+}
+
+/**
  * What `addon` says of an asset now, from the read of the asset's live details: undefined while
  * it is asked, null when it did not say or the read failed.
  */

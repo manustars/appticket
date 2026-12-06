@@ -15,25 +15,24 @@ import {
   Refused,
   retireAsset,
   updateAsset,
-  type AssetLiveDetails,
   type AssetWithState,
   type CustomerDetail,
   type OwnRefresh,
-  type RemoteAccessView,
 } from './api/client'
 import { addonName, detailsFrom, inLanguage, whyOf } from './addon'
+import { AddonPanel } from './AddonPanel'
 import { AssetRemoteSessions } from './AssetRemoteSessions'
 import { AssetTickets } from './AssetTickets'
 import { draftOf, type Draft } from './assetDraft'
 import { DecidedLinkProposals, WhereItIs } from './Assets'
 import { useI18n } from './i18n/context'
 import { KindIcon } from './KindIcon'
-import { RemoteAccess, RemoteAccessProblem } from './LiveDetails'
+import { HeadRemoteAccess, RemoteAccessProblem } from './RemoteAccess'
 import { NewTicketOnAsset } from './NewTicket'
 import { PageHead } from './PageHead'
 import { requesterLabel } from './people'
 import { Problem } from './Problem'
-import { addonsOf, offersByView, type Offer, type ViewOffers } from './remoteViews'
+import { addonsOf, offersByView } from './remoteViews'
 import { assetsHref, customerHref, requesterHref } from './route'
 import { useSession } from './session'
 import { ticketsOfAsset } from './ticketsOfAsset'
@@ -211,7 +210,7 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
             <AddonPanel key={addon} asset={a} addon={addon} details={detailsOf(addon)}
               onAttempted={() => void reloadSessions()} onSignedOut={onSignedOut} />
           ))}
-          <AssetTickets assetId={a.id} tickets={tickets} />
+          <AssetTickets assetId={a.id} tickets={tickets} title={t('asset.tickets')} empty={t('asset.noTickets')} />
           <AssetRemoteSessions list={sessions} />
         </div>
         <div className="asset-side">
@@ -232,99 +231,6 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
         </div>
       </div>
     </>
-  )
-}
-
-/**
- * Desktop, Terminal and Files at the top of the page: a button opens the view through the one
- * add-on that offers it; when several do, it opens a small menu naming them, so that the agent can
- * fall back on another when one does not work.
- */
-export function HeadRemoteAccess({ assetId, offers, opener }: {
-  assetId: string
-  offers: ViewOffers[]
-  opener: RemoteAccessOpener
-}) {
-  const { t } = useI18n()
-  const offline = offers.every((v) => v.offers.every((o) => !o.online))
-  return (
-    <div className="head-remote-access" role="group" aria-label={t('asset.remoteAccess')}>
-      {offers.map(({ view, offers: through }) => through.length === 1 ? (
-        <button key={view} type="button" disabled={!through[0].online || opener.busy}
-          onClick={() => void opener.open(assetId, through[0].addon, view)}>
-          {t(`remoteAccess.${view}`)}
-        </button>
-      ) : (
-        <ViewMenu key={view} view={view} offers={through} busy={opener.busy}
-          onChoose={(addon) => void opener.open(assetId, addon, view)} />
-      ))}
-      {offline && <span className="marker unavailable">{t('remoteAccess.offline')}</span>}
-    </div>
-  )
-}
-
-/**
- * A view several add-ons offer: its button shows the add-ons to open it through. It closes on a
- * choice and on Escape, the focus going back to its button, on a click elsewhere and when the focus
- * leaves it.
- */
-function ViewMenu({ view, offers, busy, onChoose }: {
-  view: RemoteAccessView
-  offers: Offer[]
-  busy: boolean
-  onChoose: (addon: string) => void
-}) {
-  const { t } = useI18n()
-  const [open, setOpen] = useState(false)
-  const wrapper = useRef<HTMLDivElement>(null)
-  const button = useRef<HTMLButtonElement>(null)
-  const id = useId()
-
-  useEffect(() => {
-    if (!open) return
-    const outside = (e: MouseEvent) => {
-      if (!wrapper.current?.contains(e.target as Node)) setOpen(false)
-    }
-    const escape = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      setOpen(false)
-      button.current?.focus()
-    }
-    document.addEventListener('mousedown', outside)
-    document.addEventListener('keydown', escape)
-    return () => {
-      document.removeEventListener('mousedown', outside)
-      document.removeEventListener('keydown', escape)
-    }
-  }, [open])
-
-  return (
-    <div className="view-menu" ref={wrapper}
-      onBlur={(e) => {
-        // A click on an item that cannot be chosen (through an add-on that cannot reach the asset)
-        // moves the focus nowhere, and the menu stays; a click elsewhere closes it above.
-        const next = e.relatedTarget
-        if (next && !wrapper.current?.contains(next)) setOpen(false)
-      }}>
-      <button ref={button} type="button" aria-expanded={open} aria-controls={open ? id : undefined}
-        aria-label={t('asset.viewThrough', { view: t(`remoteAccess.${view}`) })}
-        onClick={() => setOpen(!open)}>
-        {t(`remoteAccess.${view}`)} <span aria-hidden="true">▾</span>
-      </button>
-      {open && (
-        <ul id={id} className="view-menu-list">
-          {offers.map((o) => (
-            <li key={o.addon}>
-              <button type="button" disabled={!o.online || busy}
-                onClick={() => { setOpen(false); button.current?.focus(); onChoose(o.addon) }}>
-                {t('asset.through', { addon: addonName(o.addon) })}
-                {!o.online && <span className="muted"> · {t('remoteAccess.offline')}</span>}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
   )
 }
 
@@ -373,69 +279,6 @@ function StateBand({ asset: a, notAsked, onOpenTicket, openTicketRef }: {
         </button>
       )}
     </div>
-  )
-}
-
-/**
- * What one add-on says of the asset now, as its live details: its state, every value and link it
- * gives, and the views of remote access it offers to the agents whose role allows it.
- */
-export function AddonPanel({ asset: a, addon, details, ticketNumber, level = 2, onAttempted, onSignedOut }: {
-  asset: AssetWithState
-  addon: string
-  /** Undefined while it is asked; null when it did not answer in time, or could not. */
-  details: AssetLiveDetails['details'] | undefined
-  /** The ticket remote access is opened from, when the panel is on one. */
-  ticketNumber?: number
-  /** Its title's heading level: 3 under the asset's own heading on a ticket. */
-  level?: 2 | 3
-  /** A view was asked of the add-on, whether it opened or was refused: both are recorded. */
-  onAttempted: () => void
-  onSignedOut: () => void
-}) {
-  const { t, locale } = useI18n()
-  const { can } = useSession()
-  const id = useId()
-  const name = addonName(addon)
-  const Heading = level === 3 ? 'h3' : 'h2'
-  return (
-    <section className="panel addon-panel" aria-labelledby={`${id}-title`}>
-      <div className="addon-head">
-        <Heading id={`${id}-title`}>{name}</Heading>
-        <span className="marker">{addon === a.source_addon ? t('asset.source') : t('asset.linked')}</span>
-        {details === undefined ? (
-          <span className="muted">{t('liveDetails.asking', { addon: name })}</span>
-        ) : details === null ? (
-          <span className="marker unavailable">{t('asset.unavailable')}</span>
-        ) : (
-          <span className={`marker live-${details.state}`}>{t(`liveDetails.${details.state}`)}</span>
-        )}
-      </div>
-      {details === null && <p className="hint">{t('asset.unavailableHint')}</p>}
-      {details && details.fields.length > 0 && (
-        <dl className="label-values">
-          {details.fields.map((f, i) => (
-            <div key={i}>
-              <dt>{inLanguage(f.label, locale)}</dt>
-              <dd>{f.value}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
-      {details && details.links.length > 0 && (
-        <ul className="items">
-          {details.links.map((l, i) => (
-            <li key={i}>
-              <a href={l.url} target="_blank" rel="noopener noreferrer">{inLanguage(l.label, locale)}</a>
-            </li>
-          ))}
-        </ul>
-      )}
-      {details?.remote_access && can('assets.remote_control') && (
-        <RemoteAccess assetId={a.id} addon={addon} offered={details.remote_access} ticketNumber={ticketNumber}
-          onAttempted={onAttempted} onSignedOut={onSignedOut} />
-      )}
-    </section>
   )
 }
 

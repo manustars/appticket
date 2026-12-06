@@ -1,8 +1,9 @@
 // A ticket's assets, above its conversation, so that what the computer the requester writes about
 // says now is the first thing the agent sees (ADR 0015). Those with a problem come first, then those
 // with a warning, the first two of them open in full: their head with remote access, the worst
-// add-on's summary, a panel per add-on with its live details and the asset's other tickets. The
-// others are compact rows that open on a click. The asset states and summaries come from the add-ons'
+// add-on's summary (an ok asset's too, without a tint), a panel per add-on with its live details and
+// the asset's other tickets. The others are compact rows that open on a click, with the same
+// summary. The asset states and summaries come from the add-ons'
 // reads of all their assets at once, through the asset list narrowed to the ticket; an open asset
 // asks its own live details and tickets, a compact row nothing more. Linking and unlinking stay in
 // the side column (TicketLinks.tsx).
@@ -14,12 +15,13 @@ import {
   type OwnRefresh,
   type TicketDetail,
 } from './api/client'
-import { addonName, detailsFrom, inLanguage, whyOf } from './addon'
-import { AddonPanel, HeadRemoteAccess } from './AssetPage'
+import { addonName, detailsFrom, inLanguage, summaryOf } from './addon'
+import { AddonPanel } from './AddonPanel'
+import { AssetStateWord } from './AssetStateWord'
 import { AssetTickets } from './AssetTickets'
 import { useI18n } from './i18n/context'
 import { KindIcon } from './KindIcon'
-import { RemoteAccessProblem } from './LiveDetails'
+import { HeadRemoteAccess, RemoteAccessProblem } from './RemoteAccess'
 import { requesterLabel } from './people'
 import { Problem } from './Problem'
 import { addonsOf, offersByView } from './remoteViews'
@@ -44,6 +46,9 @@ const otherTickets = 5
 
 /** How far up an asset comes: a problem, then a warning, then the others in the ticket's order. */
 const rank = (a: AssetWithState | null) => (a?.state === 'problem' ? 0 : a?.state === 'warning' ? 1 : 2)
+
+/** An asset with a problem or a warning, which may open by itself. */
+const needsAttention = (a: AssetWithState | null) => a?.state === 'problem' || a?.state === 'warning'
 
 interface Props {
   ticket: TicketDetail
@@ -83,7 +88,7 @@ function LinkedAssets({ ticket, onChanged, onSignedOut }: Props) {
     .map((l) => ({ linked: l, asset: known?.find((a) => a.id === l.id) ?? null }))
     .sort((x, y) => rank(x.asset) - rank(y.asset))
   const openByThemselves = new Set(
-    rows.filter((r) => rank(r.asset) < 2).slice(0, openFirst).map((r) => r.linked.id))
+    rows.filter((r) => needsAttention(r.asset)).slice(0, openFirst).map((r) => r.linked.id))
 
   return (
     <section className="ticket-assets" aria-label={t('ticketAssets.label')}
@@ -135,7 +140,9 @@ function TicketAsset({ linked, asset: a, ticketNumber, open, onToggle, onChanged
   const opener = useRemoteAccess(onSignedOut)
 
   const name = a?.name ?? linked.name
-  const why = a && whyOf(a)
+  // Why it has a problem or a warning, on its state's tint (index.css); what an add-on says of an
+  // ok one, without a tint, as colour marks only what needs the agent.
+  const why = a && summaryOf(a)
   const summary = why?.summary ? inLanguage(why.summary, locale) : null
   // The core answers nothing at all when it asks none of the add-ons, as for an offboarded
   // customer's assets.
@@ -162,7 +169,7 @@ function TicketAsset({ linked, asset: a, ticketNumber, open, onToggle, onChanged
         {a && <span aria-hidden="true"><KindIcon icon={a.kind_icon} name={a.kind} /></span>}
         <div className="ticket-asset-who">
           <h2 id={`${id}-name`}><a href={assetHref(linked.id)}>{name}</a></h2>
-          <StateWord asset={a} />
+          {a && <AssetStateWord asset={a} named />}
           <p className="ticket-asset-sub">
             {sub}
             {!open && why && <> · {addonName(why.addon)}{summary && <>: {summary}</>}</>}
@@ -196,28 +203,10 @@ function TicketAsset({ linked, asset: a, ticketNumber, open, onToggle, onChanged
               ))}
             </div>
           )}
-          <AssetTickets assetId={linked.id} tickets={tickets} onTicket />
+          <AssetTickets assetId={linked.id} tickets={tickets} level={3}
+            title={t('ticketAssets.otherTickets')} empty={t('ticketAssets.noOtherTickets')} />
         </div>
       )}
     </section>
-  )
-}
-
-/**
- * The asset state in a word beside its shape; the date of a retired asset, whose add-ons are not
- * asked; that it has no add-ons, or no state from them. Nothing until the asset list has come.
- */
-function StateWord({ asset: a }: { asset: AssetWithState | null }) {
-  const { t, formatTime } = useI18n()
-  if (!a) return null
-  if (a.retired_at) return <span className="marker retired">{t('assets.retired', { date: formatTime(a.retired_at) })}</span>
-  if (!a.state) {
-    return <span className="muted">{addonsOf(a).length === 0 ? t('assetList.noAddons') : t('asset.noState')}</span>
-  }
-  return (
-    <span className={`asset-state state-${a.state}`}>
-      <span className="visually-hidden">{t('asset.stateLabel')} </span>
-      {t(`assetState.${a.state}`)}
-    </span>
   )
 }
