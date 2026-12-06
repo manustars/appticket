@@ -328,9 +328,9 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
 .tickets tbody tr:hover { background: var(--bg); }
 .tickets td a { color: inherit; text-decoration: none; }
 .tickets td a:hover, .tickets td a:focus-visible { text-decoration: underline; }
-/* The title keeps a readable width, and the customer, sites and assignee wrap, so that the table
-   fits a narrower window; one that needs more scrolls instead (.table-scroll). The requester goes
-   under the title, muted and smaller, a long address breaking after its @ and, where a part is
+/* The title keeps a readable width, and the topic, customer, sites and assignee wrap, so that the
+   table fits a narrower window; one that needs more scrolls instead (.table-scroll). The requester
+   goes under the title, muted and smaller, a long address breaking after its @ and, where a part is
    still wider than the cell, anywhere in it. */
 .tickets td.title { min-width: 14rem; }
 .tickets td.wraps { white-space: normal; }
@@ -405,6 +405,8 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
 .label-values dt { color: var(--muted); font-size: 0.8667rem; }
 .label-values dd { margin: 0; overflow-wrap: break-word; }
 .ticket-facts select { width: 100%; max-width: 22rem; }
+/* A topic's levels, one field each, under one another. */
+.topic-picker { display: flex; flex-direction: column; gap: 0.35rem; }
 /* The state's shape beside its field; the field ends where the priority and assignee fields do. */
 .field-with-state { display: flex; align-items: center; gap: 0.5rem; }
 .field-with-state select { flex: 1 1 auto; width: auto; min-width: 0; max-width: calc(22rem - 8px - 0.5rem); }
