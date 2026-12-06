@@ -29,7 +29,7 @@ function flatten(topics: readonly Topic[], level = 1): { topic: Topic; level: nu
   return topics.flatMap((topic) => [{ topic, level }, ...flatten(topic.children, level + 1)])
 }
 
-/** The names of a topic's fields, one per language of the product, each named in itself. */
+/** A topic's name fields, one per language of the product, each language named in itself. */
 function NameFields({ names, onChange, autoFocus }: {
   names: Names
   onChange: (names: Names) => void
