@@ -33,6 +33,8 @@ mod live_details;
 mod moves_within_access;
 mod name_lists;
 mod parents_within_access;
+mod portal_sessions;
+mod portal_sign_in;
 mod proposals_within_access;
 mod references_within_access;
 mod remote_access;
@@ -172,6 +174,33 @@ impl Client {
         }
     }
 
+    /// A browser that sends `cookie` (`name=value`) to the core of `state`.
+    pub fn with_cookie(state: AppState, cookie: &str) -> Client {
+        Client {
+            state,
+            cookie: cookie.to_owned(),
+            bearer: None,
+            agent: Uuid::nil(),
+        }
+    }
+
+    /// The requester with the address `address`, signed in to the portal with it.
+    pub async fn requester(db: &PgPool, address: &str) -> Client {
+        let requester: Uuid =
+            sqlx::query_scalar("SELECT requester_id FROM requester_addresses WHERE address = $1")
+                .bind(address)
+                .fetch_one(db)
+                .await
+                .unwrap();
+        let token = crate::portal::open_session(db, requester, address, crate::auth::tests::now())
+            .await
+            .unwrap();
+        Client::with_cookie(
+            AppState::for_tests(db),
+            &format!("{}={token}", crate::portal::SESSION_COOKIE),
+        )
+    }
+
     /// The same agent, signed in to the core of `state`.
     pub fn in_state(self, state: AppState) -> Client {
         Client { state, ..self }
@@ -199,11 +228,36 @@ impl Client {
         uri: &str,
         body: Option<Value>,
     ) -> (StatusCode, axum::http::HeaderMap, Value) {
+        self.send(method, uri, body, None).await
+    }
+
+    /// As [`Client::call`] without a body, with the request header `name: value`.
+    pub async fn call_with_extra_header(
+        &self,
+        method: &str,
+        uri: &str,
+        name: &str,
+        value: &str,
+    ) -> (StatusCode, Value) {
+        let (status, _, json) = self.send(method, uri, None, Some((name, value))).await;
+        (status, json)
+    }
+
+    async fn send(
+        &self,
+        method: &str,
+        uri: &str,
+        body: Option<Value>,
+        extra_header: Option<(&str, &str)>,
+    ) -> (StatusCode, axum::http::HeaderMap, Value) {
         let mut request = Request::builder()
             .method(method)
             .uri(uri)
             .header(header::COOKIE, &self.cookie)
             .extension(connection_from("192.0.2.1"));
+        if let Some((name, value)) = extra_header {
+            request = request.header(name, value);
+        }
         if let Some(token) = &self.bearer {
             request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
         }
@@ -1357,8 +1411,12 @@ async fn an_agent_without_permissions_changes_nothing(db: PgPool) {
     let spec = serde_json::to_value(super::openapi()).unwrap();
     let mut checked = 0;
     for (path, operations) in spec["paths"].as_object().unwrap() {
-        // Signing in and out and one's own password are for everyone; add-ons use tokens.
-        if path.starts_with("/api/session") || path.starts_with("/api/addon/") {
+        // Signing in and out and one's own password are for everyone; add-ons use tokens; the
+        // portal is requesters', and its own tests show that an agent's session opens none of it.
+        if path.starts_with("/api/session")
+            || path.starts_with("/api/addon/")
+            || path.starts_with("/api/portal/")
+        {
             continue;
         }
         for (method, operation) in operations.as_object().unwrap() {
@@ -2779,8 +2837,9 @@ async fn an_addon_s_token_changes_nothing_but_its_own_calls(db: PgPool) {
                 addon_writes.push(format!("{} {path}", method.to_uppercase()));
                 continue;
             }
-            // Signing in and out are open to anyone and need no session.
-            if path == "/api/session" {
+            // Signing in and out are open to anyone and need no session; the portal is
+            // requesters', with a session cookie of its own, and an add-on's token is none.
+            if path == "/api/session" || path.starts_with("/api/portal/") {
                 continue;
             }
             let uri = path

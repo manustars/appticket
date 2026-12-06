@@ -44,6 +44,24 @@ export interface Messages {
   "session.timeLeft": { plural: false; placeholders: "left"; tags: never }
   "session.staySignedIn": { plural: false; placeholders: never; tags: never }
   "session.maximumSoon": { plural: false; placeholders: "time"; tags: never }
+  "portal.title": { plural: false; placeholders: never; tags: never }
+  "portal.ask.intro": { plural: false; placeholders: never; tags: never }
+  "portal.ask.address": { plural: false; placeholders: never; tags: never }
+  "portal.ask.submit": { plural: false; placeholders: never; tags: never }
+  "portal.ask.unavailable": { plural: false; placeholders: never; tags: never }
+  "portal.sent.heading": { plural: false; placeholders: never; tags: never }
+  "portal.sent.text": { plural: false; placeholders: "address"; tags: never }
+  "portal.sent.another": { plural: false; placeholders: never; tags: never }
+  "portal.follow.intro": { plural: false; placeholders: never; tags: never }
+  "portal.follow.submit": { plural: false; placeholders: never; tags: never }
+  "portal.follow.refused": { plural: false; placeholders: never; tags: never }
+  "portal.follow.askAgain": { plural: false; placeholders: never; tags: never }
+  "portal.ended.inactivity": { plural: false; placeholders: never; tags: never }
+  "portal.ended.maximum": { plural: false; placeholders: never; tags: never }
+  "portal.signOut": { plural: false; placeholders: never; tags: never }
+  "portal.greeting": { plural: false; placeholders: "name"; tags: never }
+  "portal.tickets": { plural: false; placeholders: never; tags: never }
+  "portal.tickets.none": { plural: false; placeholders: never; tags: never }
   "action.save": { plural: false; placeholders: never; tags: never }
   "action.cancel": { plural: false; placeholders: never; tags: never }
   "action.edit": { plural: false; placeholders: never; tags: never }

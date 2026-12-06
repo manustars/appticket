@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Help desk core API",
-    "description": "API of the help desk core.\n\nAn agent's requests carry the session cookie `hd_session`. A request that also carries the header `hd-refresh`, with any value, is one the UI makes on its own, such as a periodic refresh: it needs a live session, on every route, but is no activity of the agent's and does not keep the session open (ADR 0013).",
+    "description": "API of the help desk core.\n\nAn agent's requests carry the session cookie `hd_session`. A request that also carries the header `hd-refresh`, with any value, is one the UI makes on its own, such as a periodic refresh: it needs a live session, on every route, but is no activity of the agent's and does not keep the session open (ADR 0013).\n\nA requester's requests to the portal's API, under `/api/portal`, carry the session cookie `hd_portal_session` instead, which the browser sends there only; each cookie opens its own API and not the other. The header `hd-refresh` means the same there.",
     "license": {
       "name": "AGPL-3.0-only",
       "identifier": "AGPL-3.0-only"
@@ -4605,6 +4605,199 @@
             }
           },
           "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/portal/language": {
+      "put": {
+        "tags": [
+          "portal"
+        ],
+        "summary": "Keeps the language the requester chose for the portal, which it then speaks to them wherever\nthey sign in, and writes their sign-in links in.",
+        "operationId": "choose_language",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LanguageChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/portal/session": {
+      "get": {
+        "tags": [
+          "portal"
+        ],
+        "summary": "The requester signed in to the portal.",
+        "operationId": "current_session",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortalSession"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "portal"
+        ],
+        "summary": "Follows a sign-in link: signs the requester in and sets the portal's session cookie. A link\nworks once, and not after it ends; one that does not work any more is refused (401), the same\nfor every reason.",
+        "operationId": "follow_sign_in_link",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FollowedLink"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortalSession"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "portal"
+        ],
+        "summary": "Signs the requester out of the portal.",
+        "operationId": "sign_out",
+        "responses": {
+          "204": {}
+        }
+      }
+    },
+    "/api/portal/session/time-left": {
+      "get": {
+        "tags": [
+          "portal"
+        ],
+        "summary": "How long the requester's session has left, for the portal to warn before either limit. Asked\nwith the header `hd-refresh` it is no activity; asked without, it is, and keeps the requester\nsigned in.",
+        "operationId": "time_left",
+        "parameters": [
+          {
+            "name": "hd-refresh",
+            "in": "header",
+            "description": "Any value: a request the portal makes on its own, which is no activity",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimeLeft"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/portal/sign-in-link": {
+      "post": {
+        "tags": [
+          "portal"
+        ],
+        "summary": "Sends a link to sign in to the portal to the address, when it is one of a requester's, valid\nonce for 15 minutes. The answer is the same whether or not the address leads to anyone. Refused\n(503) when the deployment does not say the help desk's public address or its own address, which\nlinks need.",
+        "operationId": "ask_sign_in_link",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignInLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Sent, if the address leads to a requester"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The help desk cannot send sign-in links: `code` is `sign_in_links_unavailable`",
             "content": {
               "application/json": {
                 "schema": {
@@ -10004,6 +10197,23 @@
           }
         }
       },
+      "FollowedLink": {
+        "type": "object",
+        "description": "The token of a sign-in link, as the portal's page found it in the link.",
+        "required": [
+          "token",
+          "language"
+        ],
+        "properties": {
+          "language": {
+            "$ref": "#/components/schemas/Language",
+            "description": "The language the portal speaks in the requester's browser, which becomes theirs at their\nfirst sign-in."
+          },
+          "token": {
+            "type": "string"
+          }
+        }
+      },
       "GeneratedPassword": {
         "type": "object",
         "description": "A password made by the core, shown once to the agent who asked for it.",
@@ -10308,6 +10518,26 @@
               "null"
             ],
             "description": "One of the requester's addresses, where the messages for key requesters go. It can be\nleft out for a requester with one address, and for a key requester, who keeps theirs."
+          }
+        }
+      },
+      "Language": {
+        "type": "string",
+        "description": "The languages the portal speaks to requesters.",
+        "enum": [
+          "en",
+          "it"
+        ]
+      },
+      "LanguageChoice": {
+        "type": "object",
+        "description": "The language a requester chooses for the portal.",
+        "required": [
+          "language"
+        ],
+        "properties": {
+          "language": {
+            "$ref": "#/components/schemas/Language"
           }
         }
       },
@@ -11158,6 +11388,36 @@
           "assets.remote_control"
         ]
       },
+      "PortalSession": {
+        "type": "object",
+        "description": "The requester signed in to the portal.",
+        "required": [
+          "address",
+          "customer",
+          "language"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "The address they signed in with."
+          },
+          "customer": {
+            "type": "string",
+            "description": "Their customer's name."
+          },
+          "language": {
+            "$ref": "#/components/schemas/Language",
+            "description": "The language the portal speaks to them."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Their name, when the help desk knows it."
+          }
+        }
+      },
       "Priority": {
         "type": "string",
         "description": "How soon a ticket needs attention.",
@@ -11206,7 +11466,8 @@
         "type": "string",
         "description": "A refusal the UI recognises, whatever the wording of `error`.",
         "enum": [
-          "local_sign_in_off"
+          "local_sign_in_off",
+          "sign_in_links_unavailable"
         ]
       },
       "ProblemCount": {
@@ -12140,6 +12401,24 @@
             }
           }
         ]
+      },
+      "SignInLinkRequest": {
+        "type": "object",
+        "description": "An address to send a sign-in link to.",
+        "required": [
+          "address",
+          "language"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "One of the requester's addresses."
+          },
+          "language": {
+            "$ref": "#/components/schemas/Language",
+            "description": "The language of the page that asks, which the e-mail is written in until the requester has\nchosen one for the portal."
+          }
+        }
       },
       "SignInOptions": {
         "type": "object",

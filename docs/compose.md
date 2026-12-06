@@ -230,7 +230,8 @@ of them. Set at least:
   add-ons' profiles, `assistant`, `zabbix` and `meshcentral`, come after the first start
   ([The add-ons](#the-add-ons)).
 - `HD_PUBLIC_URL`: the `https://` address agents open the help desk at, with no path
-  (`http://localhost:8080` for [a trial](#trying-it-on-one-machine)).
+  (`http://localhost:8080` for [a trial](#trying-it-on-one-machine)); requesters' sign-in links
+  lead to the [portal](deploy.md#the-requesters-portal) under it.
 - `HD_HTTP_PORT` (and `HD_HTTP_ADDRESS`): where the core is published on the host for the proxy
   in front of it, `127.0.0.1:8080` unless set.
 - The mail servers: `HD_SECRET_IMAP_URL`, `HD_SECRET_SMTP_URL` and `HD_MAIL_FROM`, with the URLs
@@ -639,6 +640,11 @@ sends the agent back to the help desk's sign-in page: register `HD_PUBLIC_URL` f
 such as `https://helpdesk.example.com/`, as a post-logout redirect URI of the client at the
 provider (Keycloak: Valid post logout redirect URIs), or the provider shows an error in place of
 the sign-in page.
+
+Requesters get a portal at `HD_PUBLIC_URL` followed by `/portal/`, where they sign in with a link
+sent by e-mail ([The requesters' portal](deploy.md#the-requesters-portal)). Nothing in `.env`
+changes: the links use `HD_PUBLIC_URL` and the mail settings already there. The upgrade adds the
+portal's tables and keeps everything else as it was.
 
 ## Restore
 

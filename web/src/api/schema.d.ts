@@ -1491,6 +1491,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/portal/language": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Keeps the language the requester chose for the portal, which it then speaks to them wherever
+         *     they sign in, and writes their sign-in links in.
+         */
+        put: operations["choose_language"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/portal/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The requester signed in to the portal. */
+        get: operations["current_session"];
+        put?: never;
+        /**
+         * Follows a sign-in link: signs the requester in and sets the portal's session cookie. A link
+         *     works once, and not after it ends; one that does not work any more is refused (401), the same
+         *     for every reason.
+         */
+        post: operations["follow_sign_in_link"];
+        /** Signs the requester out of the portal. */
+        delete: operations["sign_out"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/portal/session/time-left": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How long the requester's session has left, for the portal to warn before either limit. Asked
+         *     with the header `hd-refresh` it is no activity; asked without, it is, and keeps the requester
+         *     signed in.
+         */
+        get: operations["time_left"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/portal/sign-in-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sends a link to sign in to the portal to the address, when it is one of a requester's, valid
+         *     once for 15 minutes. The answer is the same whether or not the address leads to anyone. Refused
+         *     (503) when the deployment does not say the help desk's public address or its own address, which
+         *     links need.
+         */
+        post: operations["ask_sign_in_link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/proposals/{id}/accept": {
         parameters: {
             query?: never;
@@ -3286,6 +3372,15 @@ export interface components {
             ticket_number?: number | null;
             to_address?: string | null;
         };
+        /** @description The token of a sign-in link, as the portal's page found it in the link. */
+        FollowedLink: {
+            /**
+             * @description The language the portal speaks in the requester's browser, which becomes theirs at their
+             *     first sign-in.
+             */
+            language: components["schemas"]["Language"];
+            token: string;
+        };
         /** @description A password made by the core, shown once to the agent who asked for it. */
         GeneratedPassword: {
             password: string;
@@ -3395,6 +3490,15 @@ export interface components {
              *     left out for a requester with one address, and for a key requester, who keeps theirs.
              */
             contact_address?: string | null;
+        };
+        /**
+         * @description The languages the portal speaks to requesters.
+         * @enum {string}
+         */
+        Language: "en" | "it";
+        /** @description The language a requester chooses for the portal. */
+        LanguageChoice: {
+            language: components["schemas"]["Language"];
         };
         /** @description An add-on linked to an asset, which is not its source, with the reference it knows it by. */
         LinkedAddon: {
@@ -3713,6 +3817,17 @@ export interface components {
          * @enum {string}
          */
         Permission: "tickets.work" | "tickets.reply" | "tickets.open" | "tickets.assign" | "tickets.move" | "inbox.triage" | "customers.manage" | "catalog.manage" | "topics.manage" | "agents.manage" | "roles.manage" | "addons.manage" | "mail.view" | "assets.remote_control";
+        /** @description The requester signed in to the portal. */
+        PortalSession: {
+            /** @description The address they signed in with. */
+            address: string;
+            /** @description Their customer's name. */
+            customer: string;
+            /** @description The language the portal speaks to them. */
+            language: components["schemas"]["Language"];
+            /** @description Their name, when the help desk knows it. */
+            name?: string | null;
+        };
         /**
          * @description How soon a ticket needs attention.
          * @enum {string}
@@ -3730,7 +3845,7 @@ export interface components {
          * @description A refusal the UI recognises, whatever the wording of `error`.
          * @enum {string}
          */
-        ProblemCode: "local_sign_in_off";
+        ProblemCode: "local_sign_in_off" | "sign_in_links_unavailable";
         /** @description The number of assets with a problem. */
         ProblemCount: {
             /** @description The active assets within the agent's customer access whose asset state is `problem`. */
@@ -4103,6 +4218,16 @@ export interface components {
             runs_on: components["schemas"]["Asset"][];
             /** @description The customers that use it, those within the agent's customer access. */
             used_by: components["schemas"]["CustomerRef"][];
+        };
+        /** @description An address to send a sign-in link to. */
+        SignInLinkRequest: {
+            /** @description One of the requester's addresses. */
+            address: string;
+            /**
+             * @description The language of the page that asks, which the e-mail is written in until the requester has
+             *     chosen one for the portal.
+             */
+            language: components["schemas"]["Language"];
         };
         /** @description How agents can sign in, for the sign-in page. */
         SignInOptions: {
@@ -8145,6 +8270,179 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    choose_language: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LanguageChoice"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    current_session: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalSession"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    follow_sign_in_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FollowedLink"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalSession"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    sign_out: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    time_left: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Any value: a request the portal makes on its own, which is no activity */
+                "hd-refresh"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeLeft"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ask_sign_in_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignInLinkRequest"];
+            };
+        };
+        responses: {
+            /** @description Sent, if the address leads to a requester */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The help desk cannot send sign-in links: `code` is `sign_in_links_unavailable` */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

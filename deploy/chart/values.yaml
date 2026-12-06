@@ -95,8 +95,9 @@ core:
     maxHours: 10
 
   # HD_PUBLIC_URL: the address agents open the help desk at, such as
-  # https://helpdesk.example.com; the identity provider sends them back to it. Empty: https:// and
-  # ingress.host when the Ingress is enabled; required with an identity provider otherwise.
+  # https://helpdesk.example.com; the identity provider sends them back to it, and requesters'
+  # sign-in links lead to the portal under it. Empty: https:// and ingress.host when the Ingress
+  # is enabled; required with an identity provider otherwise, and for the portal's links.
   publicUrl: ""
 
   # Signing in through an OpenID Connect identity provider (docs/deploy.md). Off while the issuer

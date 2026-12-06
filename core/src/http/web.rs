@@ -1,6 +1,7 @@
-//! The agents' UI, built by `npm run build` into `web/dist`, served next to the API when
-//! `HD_WEB_DIR` points at it. The UI routes with `#`, so the server only needs its files, with
-//! `index.html` for any other path.
+//! The agents' UI and the requesters' portal, built by `npm run build` into `web/dist`, served next
+//! to the API when `HD_WEB_DIR` points at it. Both route with `#`, so the server only needs their
+//! files, with `portal/index.html` for any other path under `/portal/` (`/portal` itself is sent
+//! there) and `index.html` for any other path.
 
 use std::convert::Infallible;
 use std::path::Path;
@@ -33,7 +34,8 @@ fn with_cache(response: Response, value: &'static str) -> Response {
 }
 
 /// `api` plus the UI built into `dir`: hashed files under `/assets/` (404 when missing), other
-/// files of `dir`, and `index.html` for any other path. Unknown `/api` paths stay JSON errors.
+/// files of `dir`, `portal/index.html` for any other path under `/portal/`, and `index.html` for
+/// any other path. Unknown `/api` paths stay JSON errors.
 pub fn with_web(api: Router, dir: &Path) -> Router {
     let hashed = ServeDir::new(dir.join("assets"));
     let assets = service_fn(move |request: Request| {
@@ -44,14 +46,20 @@ pub fn with_web(api: Router, dir: &Path) -> Router {
         }
     });
     let files = ServeDir::new(dir).fallback(ServeFile::new(dir.join("index.html")));
+    let portal_files = ServeDir::new(dir).fallback(ServeFile::new(dir.join("portal/index.html")));
     let fallback = service_fn(move |request: Request| {
         let files = files.clone();
+        let portal_files = portal_files.clone();
         async move {
             let path = request.uri().path();
             if path == "/api" || path.starts_with("/api/") {
                 return Ok::<_, Infallible>(ApiError::NotFound("API route").into_response());
             }
-            let response = files.oneshot(request).await?;
+            let response = if path.starts_with("/portal/") {
+                portal_files.oneshot(request).await?
+            } else {
+                files.oneshot(request).await?
+            };
             Ok(with_cache(response.map(Body::new), NO_CACHE))
         }
     });
@@ -77,6 +85,12 @@ mod tests {
         )
         .unwrap();
         std::fs::write(dir.join("assets/index-3f2a9c.js"), "console.log('ui')").unwrap();
+        std::fs::create_dir_all(dir.join("portal")).unwrap();
+        std::fs::write(
+            dir.join("portal/index.html"),
+            "<!doctype html><title>Portal</title>",
+        )
+        .unwrap();
         dir
     }
 
@@ -121,6 +135,24 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(cache.as_deref(), Some(NO_CACHE));
         assert!(body.contains("<title>Help desk</title>"));
+
+        // The portal, at its own path, with any path under it, opens the portal; a path that only
+        // begins the same does not.
+        let response = app
+            .clone()
+            .oneshot(Request::get("/portal").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert!(response.status().is_redirection());
+        assert_eq!(response.headers()[header::LOCATION], "/portal/");
+        for path in ["/portal/", "/portal/sign-in/whatever"] {
+            let (status, cache, body) = get(&app, path).await;
+            assert_eq!(status, StatusCode::OK, "{path}");
+            assert_eq!(cache.as_deref(), Some(NO_CACHE), "{path}");
+            assert!(body.contains("<title>Portal</title>"), "{path}: {body}");
+        }
+        let (_, _, body) = get(&app, "/portals").await;
+        assert!(body.contains("<title>Help desk</title>"), "{body}");
 
         // A missing asset is missing, and nothing marks the 404 as cacheable forever.
         let (status, cache, _) = get(&app, "/assets/index-000000.js").await;

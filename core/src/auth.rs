@@ -60,8 +60,22 @@ impl SessionLimits {
     }
 
     /// The times a session must have opened after and been active after to be live `now`.
-    fn live_since(&self, now: OffsetDateTime) -> (OffsetDateTime, OffsetDateTime) {
+    pub(crate) fn live_since(&self, now: OffsetDateTime) -> (OffsetDateTime, OffsetDateTime) {
         (now - self.maximum, now - self.idle)
+    }
+
+    /// How long a session opened at `opened_at` and last active at `last_active_at` has left
+    /// `now`.
+    pub(crate) fn remaining(
+        &self,
+        opened_at: OffsetDateTime,
+        last_active_at: OffsetDateTime,
+        now: OffsetDateTime,
+    ) -> Remaining {
+        Remaining {
+            inactivity: last_active_at + self.idle - now,
+            maximum: opened_at + self.maximum - now,
+        }
     }
 }
 
@@ -85,11 +99,12 @@ impl SessionLimits {
     }
 }
 
-/// Whether a request is the agent's activity, or a refresh the UI makes on its own: the latter
-/// needs a live session, but does not keep it open.
+/// Whether a request is the activity of the person signed in, an agent or a requester in the
+/// portal, or a refresh the UI makes on its own: the latter needs a live session, but does not keep
+/// it open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Activity {
-    Agent,
+    Person,
     OwnRefresh,
 }
 
@@ -258,7 +273,7 @@ pub async fn sign_out(
 
 /// The agent a session token belongs to, with what their role allows and their customer access
 /// now, if the session is live and the agent not deactivated. A request of the agent's
-/// (`Activity::Agent`) starts the time without activity again.
+/// (`Activity::Person`) starts the time without activity again.
 pub async fn agent_for(
     db: &PgPool,
     token: &str,
@@ -286,7 +301,7 @@ pub async fn agent_for(
     .bind(now)
     .bind(opened_since)
     .bind(active_since)
-    .bind(activity == Activity::Agent)
+    .bind(activity == Activity::Person)
     .fetch_optional(db)
     .await?;
     Ok(row.map(
@@ -304,7 +319,7 @@ pub async fn agent_for(
             last_active_at,
         )| {
             let last_active_at = match activity {
-                Activity::Agent => last_active_at.max(now),
+                Activity::Person => last_active_at.max(now),
                 Activity::OwnRefresh => last_active_at,
             };
             SignedIn {
@@ -316,10 +331,7 @@ pub async fn agent_for(
                 grant: Grant::from_stored(administrator, &permissions),
                 customer_access: CustomerAccess::from_stored(all_customers, customers),
                 token: token.to_owned(),
-                time_left: Remaining {
-                    inactivity: last_active_at + limits.idle - now,
-                    maximum: opened_at + limits.maximum - now,
-                },
+                time_left: limits.remaining(opened_at, last_active_at, now),
             }
         },
     ))

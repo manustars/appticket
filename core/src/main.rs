@@ -41,6 +41,7 @@ mod name_lists;
 mod oidc;
 mod outbound;
 mod parents;
+mod portal;
 mod postgres_version;
 mod proposals;
 mod remote_access;
@@ -254,6 +255,7 @@ async fn main() -> anyhow::Result<()> {
             if sender.is_none() {
                 tracing::warn!("HD_MAIL_FROM is not set: agents cannot reply");
             }
+            let portal_links = portal_links(public_url.as_deref(), sender.as_ref());
             let mut mail = mail_status::MailStatus::default();
             match imap_url.read()? {
                 Some(url) => {
@@ -298,6 +300,11 @@ async fn main() -> anyhow::Result<()> {
                 session_limits.clone(),
                 Duration::from_secs(60),
             ));
+            tokio::spawn(portal::forget_ended_every(
+                db.clone(),
+                session_limits.clone(),
+                Duration::from_secs(60),
+            ));
             if trusted_proxies.is_empty() {
                 tracing::info!("HD_TRUSTED_PROXIES is not set: X-Forwarded-For is ignored");
             }
@@ -316,10 +323,34 @@ async fn main() -> anyhow::Result<()> {
                 addon_client: live_details::http_client()?,
                 clock: clock::Clock::system(),
                 asset_states: asset_states::Cache::default(),
+                portal_links,
             };
             http::serve(state, listen, web_dir).await
         }
     }
+}
+
+/// Where requesters' sign-in links to the portal lead and who sends them: under `public_url`
+/// (HD_PUBLIC_URL), from `sender` (HD_MAIL_FROM). Without either, or with a public address that is
+/// not https:// away from this machine, over which a link would travel in clear, the portal sends
+/// no links, as the log says; the rest of the help desk works as before.
+fn portal_links(
+    public_url: Option<&str>,
+    sender: Option<&outbound::Sender>,
+) -> Option<portal::LinkSender> {
+    let why_not = match (
+        public_url.map(str::trim).filter(|url| !url.is_empty()),
+        sender,
+    ) {
+        (None, _) => "HD_PUBLIC_URL is not set".to_owned(),
+        (_, None) => "HD_MAIL_FROM is not set".to_owned(),
+        (Some(url), Some(sender)) => match oidc::secure_unless_local(url, "HD_PUBLIC_URL") {
+            Ok(()) => return Some(portal::LinkSender::new(url, sender.clone())),
+            Err(error) => format!("{error:#}"),
+        },
+    };
+    tracing::warn!("{why_not}: requesters cannot get links to sign in to the portal");
+    None
 }
 
 /// Refuses a setting that is gone, rather than giving the deployment another session length than
@@ -359,6 +390,21 @@ mod tests {
     use super::{Cli, Command};
     use crate::cli::{AddonCommand, AgentCommand, CustomerCommand, RoleCommand};
     use crate::database::Database;
+
+    /// Sign-in links need the help desk's public address and its own; they travel in clear only
+    /// on this machine.
+    #[test]
+    fn the_portal_sends_links_only_with_both_addresses_and_https() {
+        let sender = crate::testing::sender();
+        let links = |url| super::portal_links(url, Some(&sender)).is_some();
+        assert!(links(Some("https://helpdesk.example.com")));
+        assert!(links(Some("http://localhost:5173")));
+        assert!(!links(Some("http://helpdesk.example.com")));
+        assert!(!links(Some("not a url")));
+        assert!(!links(Some("  ")));
+        assert!(!links(None));
+        assert!(super::portal_links(Some("https://helpdesk.example.com"), None).is_none());
+    }
 
     /// The command line `args` give, with the environment of the tests (such as CI's
     /// HD_DATABASE_URL) left out.
