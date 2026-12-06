@@ -149,7 +149,7 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
         <div className="asset-main">
           {asks && !notAsked && addons.map((addon) => (
             <AddonPanel key={addon} asset={a} addon={addon} details={detailsOf(addon)}
-              onOpened={() => void reloadSessions()} onSignedOut={onSignedOut} />
+              onAttempted={() => void reloadSessions()} onSignedOut={onSignedOut} />
           ))}
           <AssetRemoteSessions list={sessions} />
         </div>
@@ -300,13 +300,13 @@ function StateBand({ asset: a, notAsked }: {
  * What one add-on says of the asset now, as its live details: its state, every value and link it
  * gives, and the views of remote access it offers to the agents whose role allows it.
  */
-function AddonPanel({ asset: a, addon, details, onOpened, onSignedOut }: {
+function AddonPanel({ asset: a, addon, details, onAttempted, onSignedOut }: {
   asset: AssetWithState
   addon: string
   /** Undefined while it is asked; null when it did not answer in time, or could not. */
   details: AssetLiveDetails['details'] | undefined
-  /** A view was opened through the add-on. */
-  onOpened: () => void
+  /** A view was asked of the add-on, whether it opened or was refused: both are recorded. */
+  onAttempted: () => void
   onSignedOut: () => void
 }) {
   const { t, locale } = useI18n()
@@ -347,7 +347,7 @@ function AddonPanel({ asset: a, addon, details, onOpened, onSignedOut }: {
         </ul>
       )}
       {details?.remote_access && can('assets.remote_control') && (
-        <RemoteAccess assetId={a.id} addon={addon} offered={details.remote_access} onOpened={onOpened}
+        <RemoteAccess assetId={a.id} addon={addon} offered={details.remote_access} onAttempted={onAttempted}
           onSignedOut={onSignedOut} />
       )}
     </section>

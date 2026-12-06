@@ -17,8 +17,10 @@ the remote session before it asks the add-on for the link. In the remote access 
 runs as the add-on's own account, with the agent's name as a label; so the help desk keeps its own
 record of every remote session, refused attempts included: agent, asset, customer, view, start
 and end, the ticket it was opened from and the tool's identifier of the share. Nobody changes or
-deletes that record, and it shows in the ticket's history and, for agents with access to all
-customers, in Administration.
+deletes that record. It shows in the ticket's history; on the asset's page to every agent with
+access to its customer, whatever the role allows, with the ticket only when that ticket's customer
+is within the agent's access too; and in full, for agents with access to all customers, in
+Administration.
 
 Remote access is a capability of the add-on contract, so that other remote access tools can offer
 it without changes to the core; MeshCentral offers it first. It is off unless the add-on's

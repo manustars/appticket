@@ -151,11 +151,16 @@ pub struct Filter {
 /// ended at the link's end once that is past, and an attempt whose outcome was never recorded
 /// reads as unanswered once it is no longer waited for. `$now` is the parameter that holds the
 /// time now, and `$waited` the one before which an outcome is no longer waited for.
+/// `$ticket_number` is what reads as the number of the ticket it was opened from, `t.number` for
+/// any ticket: a reader that may not see every ticket passes one that leaves out the others, and
+/// no other column holds the number.
 macro_rules! remote_session_columns {
-    ($now:literal, $waited:literal) => {
+    ($now:literal, $waited:literal, $ticket_number:literal) => {
         concat!(
             "r.id, r.agent_id, ag.name AS agent_name, r.asset_id, a.name AS asset_name,
-             r.customer_id, c.name AS customer_name, r.view, r.addon, t.number AS ticket_number,
+             r.customer_id, c.name AS customer_name, r.view, r.addon, ",
+            $ticket_number,
+            " AS ticket_number,
              r.started_at,
              CASE WHEN r.refused IS NOT NULL THEN r.refused
                   WHEN r.link_ends_at IS NULL AND r.started_at < ",
@@ -207,7 +212,7 @@ pub async fn of_ticket(
 ) -> Result<Vec<RemoteSessionEntry>> {
     Ok(sqlx::query_as(concat!(
         "SELECT ",
-        remote_session_columns!("$3", "$4"),
+        remote_session_columns!("$3", "$4", "t.number"),
         " WHERE r.ticket_id = $1 AND r.link_ends_at IS NOT NULL
             AND ($2::uuid[] IS NULL OR r.customer_id = ANY($2))
           ORDER BY r.started_at"
@@ -235,7 +240,6 @@ pub struct AssetRemoteSession {
     pub addon: Option<String>,
     /// The ticket it was opened from, when that ticket's customer is within the agent's customer
     /// access: null as well for one outside it, such as a ticket moved since to another customer.
-    #[sqlx(rename = "ticket_within_access")]
     pub ticket_number: Option<i64>,
     #[serde(with = "time::serde::rfc3339")]
     pub started_at: OffsetDateTime,
@@ -321,10 +325,14 @@ pub async fn of_asset(
         .ok_or(Error::NotFound("asset"))?;
     access.require_customer(customer, "asset")?;
     // One more than a page, to tell whether there are older ones.
+    // The ticket's number only within the access: no column holds it otherwise.
     let mut remote_sessions: Vec<AssetRemoteSession> = sqlx::query_as(concat!(
-        "SELECT CASE WHEN $2::uuid[] IS NULL OR t.customer_id = ANY($2) THEN t.number END
-                    AS ticket_within_access, ",
-        remote_session_columns!("$6", "$7"),
+        "SELECT ",
+        remote_session_columns!(
+            "$6",
+            "$7",
+            "CASE WHEN $2::uuid[] IS NULL OR t.customer_id = ANY($2) THEN t.number END"
+        ),
         " WHERE r.asset_id = $1
            AND ($3::timestamptz IS NULL OR (r.started_at, r.id) < ($3, $4::uuid))
          ORDER BY r.started_at DESC, r.id DESC
@@ -357,7 +365,7 @@ pub async fn of_asset(
 pub async fn list(db: &PgPool, filter: &Filter, now: OffsetDateTime) -> Result<Vec<RemoteSession>> {
     Ok(sqlx::query_as(concat!(
         "SELECT ",
-        remote_session_columns!("$7", "$8"),
+        remote_session_columns!("$7", "$8", "t.number"),
         " WHERE ($1::uuid IS NULL OR r.agent_id = $1)
             AND ($2::uuid IS NULL OR r.customer_id = $2)
             AND ($3::uuid IS NULL OR r.asset_id = $3)

@@ -1,4 +1,5 @@
-// How a remote session reads (ADR 0014), the same in the ticket's history and in Administration.
+// How a remote session reads (ADR 0014), the same in the ticket's history, on the asset's page and
+// in Administration.
 import type { RemoteSession } from './api/client'
 import type { I18n } from './i18n/translate'
 

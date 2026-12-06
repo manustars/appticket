@@ -81,13 +81,18 @@ export function RemoteAccessProblem({ opener }: { opener: RemoteAccessOpener }) 
   )
 }
 
-/** The views an add-on opens on an asset, disabled while the device is offline. */
-export function RemoteAccess({ assetId, addon, offered, ticketNumber, onOpened, onSignedOut }: {
+/**
+ * The views an add-on opens on an asset, disabled while the device is offline. `onOpened` follows
+ * a view that opened; `onAttempted` follows every attempt, opened or refused, since the help desk
+ * records both.
+ */
+export function RemoteAccess({ assetId, addon, offered, ticketNumber, onOpened, onAttempted, onSignedOut }: {
   assetId: string
   addon: string
   offered: Offered
   ticketNumber?: number
   onOpened?: () => void
+  onAttempted?: () => void
   onSignedOut: () => void
 }) {
   const { t } = useI18n()
@@ -96,7 +101,7 @@ export function RemoteAccess({ assetId, addon, offered, ticketNumber, onOpened, 
   function open(view: RemoteAccessView) {
     void opener.open(assetId, addon, view, ticketNumber).then((ok) => {
       if (ok) onOpened?.()
-    })
+    }).finally(() => onAttempted?.())
   }
 
   return (
