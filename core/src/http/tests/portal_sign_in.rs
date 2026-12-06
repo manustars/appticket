@@ -774,6 +774,19 @@ async fn an_address_of_a_registered_domain_becomes_a_requester_when_its_link_is_
     assert!(mail[0].1.starts_with("Hello,\n"), "{}", mail[0].1);
     let link = link_in(&mail[0].1);
     assert_eq!(requesters_of(&agent, oakmont).await, []);
+    // The loop that delivers the outbox sends it, although it is nobody's yet.
+    let transport = AsyncStubTransport::new_ok();
+    let clock = portal.state.session_limits.clock();
+    let sent = crate::outbound::deliver_due(&db, &transport, clock, None).await;
+    assert_eq!(sent.unwrap(), 1);
+    let delivered = transport.messages().await;
+    let to: Vec<String> = delivered[0]
+        .0
+        .to()
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(to, ["eli@oakmont.test"]);
 
     let (status, cookie, session) = follow(&portal, &link, "it").await;
     assert_eq!(status, StatusCode::OK, "{session}");

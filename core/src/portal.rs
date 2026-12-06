@@ -25,8 +25,8 @@ pub const API_PATH: &str = "/api/portal";
 pub const LINK_LIFETIME: Duration = Duration::minutes(15);
 
 /// The class of the advisory locks that requests for links to one address take their turn under,
-/// apart from those of the limits on failed sign-ins.
-const LINKS_LOCK_CLASS: i32 = 3;
+/// apart from the other classes the core takes advisory locks under (1 to 4).
+const LINKS_LOCK_CLASS: i32 = 5;
 
 /// The languages the portal speaks to requesters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, sqlx::Type)]
