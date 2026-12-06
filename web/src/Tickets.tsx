@@ -92,7 +92,7 @@ function CountLine({ tickets }: { tickets: TicketSummary[] }) {
 /**
  * Tickets as rows, each a link to its ticket; resolved and closed ones dimmed (index.css). The
  * requester goes under the title, so that a narrow window leaves the title its width; a ticket
- * without one has no line there.
+ * without one (planned work) has no line there.
  */
 export function TicketTable({ tickets }: { tickets: TicketSummary[] }) {
   const { t, formatTime } = useI18n()
@@ -113,10 +113,11 @@ export function TicketTable({ tickets }: { tickets: TicketSummary[] }) {
             <td className="number">{ticket.number}</td>
             <td className="title">
               <a href={ticketHref(ticket.number)}>{ticket.title}</a>
-              {ticket.requester_email && (
+              {(ticket.requester_email || ticket.requester_departed) && (
+                // A departed requester whose addresses passed to someone else has none left.
                 <span className="requester">
                   <span className="visually-hidden">{t('tickets.requester')}: </span>
-                  {breakAfterAt(ticket.requester_email)}
+                  {ticket.requester_email ? breakAfterAt(ticket.requester_email) : '—'}
                   {ticket.requester_departed && <DepartedMarker />}
                 </span>
               )}
