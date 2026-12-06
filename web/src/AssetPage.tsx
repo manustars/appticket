@@ -227,9 +227,11 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
           <WhereItComesFrom asset={a} />
           <Problem error={proposals.error} />
           {/* Every agent sees them; those who manage the catalog act on them, as on the customer's
-              page, unless the customer is offboarded. */}
+              page, unless the customer is offboarded. Not on a retired asset's page, which only
+              reads: the core links an add-on to no retired asset, and the proposal is discarded
+              among the customer's. */}
           <LinkProposals proposals={proposals.data?.filter((p) => p.asset_id === a.id) ?? []}
-            readOnly={!manages || c === null || Boolean(c.offboarded_at)} busy={proposalAction.busy}
+            readOnly={!manages || !changeable} busy={proposalAction.busy}
             onAccept={acceptLink} onDiscard={discardLink} />
           <Problem error={proposalAction.error} />
         </div>
