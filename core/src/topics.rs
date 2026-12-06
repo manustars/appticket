@@ -55,8 +55,8 @@ pub struct TicketTopic {
     pub retired_at: Option<OffsetDateTime>,
 }
 
-/// Every topic, retired ones included, by id, as tickets give it.
-pub async fn on_tickets(db: &PgPool) -> Result<HashMap<Uuid, TicketTopic>> {
+/// Every topic of the list, retired ones included, by id, as tickets give it.
+pub async fn by_id(db: &PgPool) -> Result<HashMap<Uuid, TicketTopic>> {
     fn walk(topics: Vec<Topic>, into: &mut HashMap<Uuid, TicketTopic>) {
         for topic in topics {
             walk(topic.children, into);

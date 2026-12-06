@@ -68,6 +68,14 @@ export function browserLocale(): Locale {
   return fallback
 }
 
+/**
+ * A text the core gives in each language of the product, such as a topic's name or path, in
+ * `locale`; in English where it has none in that language, as in one the product adds later.
+ */
+export function inLocale(texts: Record<string, string>, locale: Locale): string {
+  return texts[locale] ?? texts[fallback]
+}
+
 /** A language with its catalog. */
 export interface Loaded {
   locale: Locale

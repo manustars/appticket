@@ -36,6 +36,19 @@ async fn set_topic(api: &Client, number: i64, id: Option<&str>) -> (StatusCode, 
     .await
 }
 
+/// The topic of `ticket`, as an answer gives it: null for none, which the answer still names.
+fn topic_of(ticket: &Value) -> Value {
+    ticket
+        .get("topic")
+        .cloned()
+        .unwrap_or_else(|| panic!("no topic given: {ticket}"))
+}
+
+/// The ticket's topic as the ticket gives it.
+async fn ticket_topic(api: &Client, number: i64) -> Value {
+    topic_of(&api.get(&format!("/api/tickets/{number}")).await)
+}
+
 /// The ticket's topic as the ticket list gives it.
 async fn listed_topic(api: &Client, number: i64) -> Value {
     let list = api.get("/api/tickets").await;
@@ -45,7 +58,7 @@ async fn listed_topic(api: &Client, number: i64) -> Value {
         .iter()
         .find(|t| t["number"] == number)
         .unwrap_or_else(|| panic!("ticket {number} not listed: {list}"));
-    ticket["topic"].clone()
+    topic_of(ticket)
 }
 
 /// A ticket's topic is set at any level, changed and removed: the ticket and the ticket list give
@@ -57,9 +70,8 @@ async fn a_topic_is_set_at_any_level_changed_and_removed(db: PgPool) {
     let unlock = topic(&admin, Some(&account), "Unlock", "Sblocco").await;
     let brightfield = testing::customer(&db, "Brightfield").await;
     let number = testing::ticket(&db, brightfield, None, "<one@brightfield.test>").await;
-    let ticket = format!("/api/tickets/{number}");
 
-    assert_eq!(admin.get(&ticket).await["topic"], Value::Null);
+    assert_eq!(ticket_topic(&admin, number).await, Value::Null);
     assert_eq!(listed_topic(&admin, number).await, Value::Null);
 
     for (id, path) in [
@@ -72,13 +84,13 @@ async fn a_topic_is_set_at_any_level_changed_and_removed(db: PgPool) {
         let (status, json) = set_topic(&admin, number, Some(id)).await;
         assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
         let expected = json!({"id": id, "path": path, "retired_at": null});
-        assert_eq!(admin.get(&ticket).await["topic"], expected);
+        assert_eq!(ticket_topic(&admin, number).await, expected);
         assert_eq!(listed_topic(&admin, number).await, expected);
     }
 
     let (status, json) = set_topic(&admin, number, None).await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
-    assert_eq!(admin.get(&ticket).await["topic"], Value::Null);
+    assert_eq!(ticket_topic(&admin, number).await, Value::Null);
     assert_eq!(listed_topic(&admin, number).await, Value::Null);
 }
 
@@ -180,10 +192,7 @@ async fn a_retired_topic_is_refused_as_a_new_value_and_kept_where_it_is(db: PgPo
         refusal(set_topic(&admin, other, Some(&installation)).await),
         (StatusCode::CONFLICT, retired.clone())
     );
-    assert_eq!(
-        admin.get(&format!("/api/tickets/{other}")).await["topic"],
-        Value::Null
-    );
+    assert_eq!(ticket_topic(&admin, other).await, Value::Null);
 
     let on = |action: &str| format!("/api/tickets/{holding}/{action}");
     for (uri, body) in [
@@ -255,7 +264,7 @@ async fn agents_choose_among_all_active_topics_those_hidden_from_requesters_incl
 
 /// Setting the topic is an agent's work on the ticket, as setting its priority is: the add-on that
 /// opened the ticket, without a topic even when it names one, reads that an agent has worked on
-/// it, and the ticket's last change moves.
+/// it, and the topic they gave it, and the ticket's last change moves.
 #[sqlx::test]
 async fn an_addon_opens_without_a_topic_and_setting_one_is_an_agents_work(db: PgPool) {
     let admin = Client::new(&db).await;
@@ -288,7 +297,7 @@ async fn an_addon_opens_without_a_topic_and_setting_one_is_an_agents_work(db: Pg
     let number = opened["number"].as_i64().unwrap();
     let ticket = format!("/api/tickets/{number}");
     let read = bot.get(&format!("/api/addon/tickets/{number}")).await;
-    assert_eq!(read["topic"], Value::Null, "{read}");
+    assert_eq!(topic_of(&read), Value::Null, "{read}");
     assert_eq!(read["worked_on_by_agent"], false, "{read}");
     let before = admin.get(&ticket).await["updated_at"].clone();
 
@@ -296,6 +305,10 @@ async fn an_addon_opens_without_a_topic_and_setting_one_is_an_agents_work(db: Pg
     assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
     let read = bot.get(&format!("/api/addon/tickets/{number}")).await;
     assert_eq!(read["worked_on_by_agent"], true, "{read}");
+    assert_eq!(
+        topic_of(&read),
+        json!({"id": mail, "path": {"en": "Mail", "it": "Posta"}, "retired_at": null})
+    );
     let after = admin.get(&ticket).await["updated_at"].clone();
     assert!(
         after.as_str().unwrap() > before.as_str().unwrap(),

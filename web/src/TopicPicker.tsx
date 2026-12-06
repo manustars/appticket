@@ -5,6 +5,7 @@
 import { useEffect, useRef } from 'react'
 import { listTopics, type TicketTopic, type Topic } from './api/client'
 import { useI18n } from './i18n/context'
+import { inLocale } from './i18n/locale'
 import { Problem } from './Problem'
 import { useLoad } from './useAction'
 
@@ -20,20 +21,28 @@ function chainTo(topics: readonly Topic[], id: string): Topic[] | null {
   return null
 }
 
+/** A ticket's topic by its full path in the agent's language, a retired one marked so in words. */
+export function TopicPath({ topic }: { topic: TicketTopic }) {
+  const { t, locale } = useI18n()
+  const path = inLocale(topic.path, locale)
+  return topic.retired_at ? t('ticket.topicRetired', { name: path }) : path
+}
+
 interface Props {
   /** The id of the first field, which the label beside it names. */
   id: string
   topic: TicketTopic | null
-  disabled: boolean
-  /** Called with the topic chosen, or null for none. */
-  onChoose: (topicId: string | null) => void
+  /** While a change is on its way. */
+  busy: boolean
+  /** Called with the topic chosen, or null for none; resolves to whether the core took it. */
+  onChoose: (topicId: string | null) => Promise<boolean>
   onSignedOut: () => void
 }
 
-export function TopicPicker({ id, topic, disabled, onChoose, onSignedOut }: Props) {
+export function TopicPicker({ id, topic, busy, onChoose, onSignedOut }: Props) {
   const { t, locale } = useI18n()
   const topics = useLoad(loadTopics, onSignedOut)
-  const nameOf = (x: Topic) => x.names[locale] ?? x.names.en
+  const nameOf = (x: Topic) => inLocale(x.names, locale)
   const found = topic && topics.data ? chainTo(topics.data, topic.id) : null
   // A topic added after the list was read, which another agent gave the ticket: read it again,
   // once for that topic.
@@ -45,6 +54,14 @@ export function TopicPicker({ id, topic, disabled, onChoose, onSignedOut }: Prop
     reloadedFor.current = unknownId
     void reload()
   }, [unknownId, reload])
+
+  function choose(topicId: string | null) {
+    // A refusal may come from a list changed since it was read, a topic retired meanwhile: read it
+    // again, so that the fields offer what the core takes.
+    void onChoose(topicId).then((ok) => {
+      if (!ok) void reload()
+    })
+  }
 
   const chain = found ?? []
   // The fields, one per level: the top of the list, then the topics under each one chosen, as long
@@ -67,16 +84,20 @@ export function TopicPicker({ id, topic, disabled, onChoose, onSignedOut }: Prop
       {levels.map(({ options, above }, level) => (
         <select key={above?.id ?? 'top'} id={level === 0 ? id : undefined}
           aria-label={above ? t('ticket.topicUnder', { name: nameOf(above) }) : undefined}
-          value={chain[level]?.id ?? (level === 0 && topic ? topic.id : '')} disabled={disabled || !topics.data}
-          onChange={(e) => onChoose(e.target.value || (above ? above.id : null))}>
-          <option value="">{above ? t('ticket.topicNoMore') : t('ticket.noTopic')}</option>
+          value={chain[level]?.id ?? (level === 0 && topic ? topic.id : '')} disabled={busy || !topics.data}
+          onChange={(e) => choose(e.target.value || (above ? above.id : null))}>
+          {/* Stopping at a level gives the ticket the topic above, which the core refuses once
+              retired unless it is the ticket's own. */}
+          {(!above?.retired_at || above.id === topic?.id) && (
+            <option value="">{above ? t('ticket.topicNoMore') : t('ticket.noTopic')}</option>
+          )}
           {options.map((x) => (
             <option key={x.id} value={x.id}>
               {x.retired_at ? t('ticket.topicRetired', { name: nameOf(x) }) : nameOf(x)}
             </option>
           ))}
           {/* The ticket's topic before the list arrives, or one the list does not have yet: by its path. */}
-          {level === 0 && topic && !found && <option value={topic.id}>{topic.path[locale] ?? topic.path.en}</option>}
+          {level === 0 && topic && !found && <option value={topic.id}>{inLocale(topic.path, locale)}</option>}
         </select>
       ))}
       <Problem error={topics.error} />
