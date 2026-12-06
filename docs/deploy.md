@@ -260,12 +260,13 @@ limits on [failed sign-ins](kubernetes.md#failed-sign-ins), with their settings,
 asked for and from the browser's address: an agent's address included, so that many requests for
 a link to it hold back that agent's password sign-in too. The page answers the same whatever the
 address, and whether a request was refused, before the address is looked up; a slowed one answers
-later. A failure to send a link is logged without the address. People of one office behind one
-public address share its count, as agents do. The link leads to `HD_PUBLIC_URL`, never to the
-address a
-request came to, and the e-mail is sent from `HD_MAIL_FROM`, named after `HD_MAIL_FROM_NAME`
-("Your link to sign in to the Help desk portal"), through the server of `HD_SMTP_URL` with the
-replies' retries. Without `HD_PUBLIC_URL`, `HD_MAIL_FROM` or `HD_SMTP_URL`, or with a public address on
+later. A failure to send a link is logged without the address; a core that stops waits up to 5
+seconds for the links it has answered for, then logs how many it leaves unsent. People of one
+office behind one public address share its count, as agents do. The link leads to
+`HD_PUBLIC_URL`, never to the address a request came to, and the e-mail is sent from
+`HD_MAIL_FROM`, named after `HD_MAIL_FROM_NAME` ("Your link to sign in to the Help desk portal"),
+through the server of `HD_SMTP_URL` with the replies' retries. Without `HD_PUBLIC_URL`,
+`HD_MAIL_FROM` or `HD_SMTP_URL`, or with a public address on
 `http://` away from this machine, the core logs at startup that requesters cannot get links, and
 the portal says so to whoever asks for one. In the chart, `core.publicUrl` is `https://` and
 `ingress.host` when it is empty and the Ingress is on; with the Ingress off, set it.

@@ -1104,7 +1104,7 @@ async fn links_asked_at_once_for_two_addresses_of_a_requester_leave_one_working(
         let (status, _, _) = super::post_from(&state, from, &[], uri, body).await;
         assert_eq!(status, StatusCode::ACCEPTED);
     }
-    let mut checks = 0;
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
     let waiting = loop {
         let waiting: Vec<(String, String)> = sqlx::query_as(
             "SELECT wait_event, query FROM pg_stat_activity
@@ -1117,9 +1117,11 @@ async fn links_asked_at_once_for_two_addresses_of_a_requester_leave_one_working(
         if waiting.len() == 2 {
             break waiting;
         }
-        checks += 1;
-        assert!(checks < 100_000, "the links never got on their way");
-        tokio::task::yield_now().await;
+        assert!(
+            std::time::Instant::now() < until,
+            "the links never got on their way"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     };
     holding.commit().await.unwrap();
     state.settle().await;

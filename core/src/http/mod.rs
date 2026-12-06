@@ -389,6 +389,7 @@ pub async fn serve(
     let listener = tokio::net::TcpListener::bind(listen)
         .await
         .with_context(|| format!("binding {listen}"))?;
+    let after_answer = state.after_answer.clone();
     let app = match &web_dir {
         Some(dir) => {
             tracing::info!(dir = %dir.display(), "serving the UI");
@@ -404,7 +405,30 @@ pub async fn serve(
     )
     .with_graceful_shutdown(shutdown_signal())
     .await
-    .context("serving the HTTP API")
+    .context("serving the HTTP API")?;
+    // The requests have answered: what they left running, such as a sign-in link the page said
+    // was on its way, gets a short while to end before the process does.
+    if !finish_after_answers(&after_answer, AFTER_ANSWER_LIMIT).await {
+        tracing::warn!(
+            left = after_answer.len(),
+            "stopping before the work requests left running ended, such as sending sign-in links"
+        );
+    }
+    Ok(())
+}
+
+/// How long a core that stops waits for the work its requests left running once they answered:
+/// shorter than the time a container gets to stop (10 seconds in Podman and Docker).
+const AFTER_ANSWER_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Takes no more work and waits up to `limit` for the work left running to end; false when some
+/// is still running.
+async fn finish_after_answers(
+    tracker: &tokio_util::task::TaskTracker,
+    limit: std::time::Duration,
+) -> bool {
+    tracker.close();
+    tokio::time::timeout(limit, tracker.wait()).await.is_ok()
 }
 
 /// Ctrl-C, or SIGTERM where there is one: a container's stop signal.
