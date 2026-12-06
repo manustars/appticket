@@ -1,8 +1,8 @@
 //! What belongs to the whole installation needs access to all customers, whatever the role allows
 //! (ADR 0012): add-ons and their conflicts, the state of the mail and of signing in, the record of
-//! remote sessions, imports, asset kinds, topics, creating, changing and retiring services, creating,
-//! offboarding and bringing back customers, and sending announcements from a parent ticket and
-//! resolving its children. Managing agents and roles, which need it too, are walked in
+//! remote sessions, imports, asset kinds, topics, creating, changing and retiring services,
+//! creating, offboarding and bringing back customers, and sending announcements from a parent
+//! ticket and resolving its children. Managing agents and roles, which need it too, are walked in
 //! `customer_access`.
 
 use axum::http::StatusCode;
