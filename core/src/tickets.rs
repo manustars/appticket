@@ -558,22 +558,39 @@ impl<'a> Outgoing<'a> {
     }
 }
 
+/// A ticket an agent opens by hand.
+#[derive(Deserialize, ToSchema)]
+pub struct NewTicket {
+    pub customer_id: Uuid,
+    pub title: String,
+    /// The requester's address; a new one is registered with the customer, and one of a requester
+    /// who departed from another customer passes to a new requester. A departed requester of
+    /// this customer is refused. Omit it for planned work without a requester.
+    pub requester_email: Option<String>,
+    /// An internal note recording what was said, e.g. on the phone.
+    pub note: Option<String>,
+    /// Active assets of the customer the ticket is about, linked as it is opened, such as the asset
+    /// whose page it is opened from. Opening tickets is enough to link them here.
+    #[serde(default)]
+    pub asset_ids: Vec<Uuid>,
+}
+
 /// Opens a ticket by hand, for example after a phone call (docs/domain-rules.md, "Incoming
 /// messages"). With a requester's address, that requester is used or, if new, registered with
 /// the customer; a departed requester, and an address that is a requester of another customer, are
 /// refused, unless that requester departed from a customer within `access`: then the address
 /// passes to the new requester. A refusal names the customer the address belongs to as `access`
-/// lets the agent see it. The optional note records what was said. Returns the ticket's number.
+/// lets the agent see it. The optional note records what was said. The ticket and the assets it
+/// links are written together or not at all: an asset of another customer, or a retired one,
+/// refuses the whole ticket, with a sentence naming it. Returns the ticket's number.
 pub async fn open(
     db: &PgPool,
-    customer: Uuid,
-    title: &str,
-    requester_email: Option<&str>,
-    note: Option<&str>,
+    new: &NewTicket,
     author: Uuid,
     access: &CustomerAccess,
 ) -> Result<i64> {
-    let title = title.trim();
+    let customer = new.customer_id;
+    let title = new.title.trim();
     if title.is_empty() {
         return rule("a ticket needs a title");
     }
@@ -588,13 +605,23 @@ pub async fn open(
         Some(true) => return rule("the customer is offboarded and gets no new tickets"),
         Some(false) => {}
     }
-    let requester = match requester_email.map(str::trim).filter(|e| !e.is_empty()) {
+    let requester = match new
+        .requester_email
+        .as_deref()
+        .map(str::trim)
+        .filter(|e| !e.is_empty())
+    {
         None => None,
         Some(email) => {
             let email = crate::requesters::clean_address(email)?;
             Some(crate::requesters::find_or_create(&mut tx, customer, &email, None, access).await?)
         }
     };
+    // After the requester, as locks are taken customers first, then requesters, then assets. Each
+    // asset stays shared-locked until the ticket links it, so that retiring it waits for the link.
+    for &asset in &new.asset_ids {
+        crate::catalog::ensure_asset_fits(&mut tx, asset, customer).await?;
+    }
     let id = Uuid::new_v4();
     let number: i64 = sqlx::query_scalar(
         "INSERT INTO tickets (id, customer_id, requester_id, title) VALUES ($1, $2, $3, $4)
@@ -606,8 +633,17 @@ pub async fn open(
     .bind(title)
     .fetch_one(&mut *tx)
     .await?;
+    sqlx::query(
+        "INSERT INTO ticket_assets (ticket_id, customer_id, asset_id)
+         SELECT $1, $2, unnest($3::uuid[]) ON CONFLICT DO NOTHING",
+    )
+    .bind(id)
+    .bind(customer)
+    .bind(&new.asset_ids)
+    .execute(&mut *tx)
+    .await?;
     emit_opened(&mut tx, number).await?;
-    if let Some(note) = note.map(str::trim).filter(|n| !n.is_empty()) {
+    if let Some(note) = new.note.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
         insert_note(&mut tx, id, NoteAuthor::Agent(author), note).await?;
     }
     tx.commit().await?;
@@ -1557,6 +1593,22 @@ mod tests {
         ));
     }
 
+    /// A ticket of `customer` opened by hand, linking no asset.
+    fn by_hand(
+        customer: Uuid,
+        title: &str,
+        requester_email: Option<&str>,
+        note: Option<&str>,
+    ) -> NewTicket {
+        NewTicket {
+            customer_id: customer,
+            title: title.to_owned(),
+            requester_email: requester_email.map(str::to_owned),
+            note: note.map(str::to_owned),
+            asset_ids: vec![],
+        }
+    }
+
     #[sqlx::test]
     async fn an_agent_opens_a_ticket_by_hand(db: PgPool) {
         let brightfield = testing::customer(&db, "Brightfield").await;
@@ -1564,17 +1616,13 @@ mod tests {
         let a = testing::agent(&db, "marco@northgate.test").await;
         testing::requester(&db, harbor, "ivo@harbor.test").await;
 
-        let n = open(
-            &db,
+        let called = by_hand(
             brightfield,
             "Phone: VPN down",
             Some("Ada@Brightfield.test"),
             Some("Called at 9."),
-            a,
-            &CustomerAccess::All,
-        )
-        .await
-        .unwrap();
+        );
+        let n = open(&db, &called, a, &CustomerAccess::All).await.unwrap();
         let ticket = detail_without_remote_sessions(&db, n).await.unwrap();
         assert_eq!(
             ticket.requester.map(|r| r.email).as_deref(),
@@ -1585,17 +1633,10 @@ mod tests {
         );
         assert!(!ticket.customer.is_help_desk);
 
-        let planned = open(
-            &db,
-            brightfield,
-            "Renew the certificate",
-            None,
-            None,
-            a,
-            &CustomerAccess::All,
-        )
-        .await
-        .unwrap();
+        let certificate = by_hand(brightfield, "Renew the certificate", None, None);
+        let planned = open(&db, &certificate, a, &CustomerAccess::All)
+            .await
+            .unwrap();
         assert!(
             detail_without_remote_sessions(&db, planned)
                 .await
@@ -1603,21 +1644,14 @@ mod tests {
                 .requester
                 .is_none()
         );
+        let ivo = by_hand(brightfield, "x", Some("ivo@harbor.test"), None);
         assert!(matches!(
-            open(
-                &db,
-                brightfield,
-                "x",
-                Some("ivo@harbor.test"),
-                None,
-                a,
-                &CustomerAccess::All
-            )
-            .await,
+            open(&db, &ivo, a, &CustomerAccess::All).await,
             Err(Error::Rule(_))
         ));
+        let untitled = by_hand(brightfield, "  ", None, None);
         assert!(matches!(
-            open(&db, brightfield, "  ", None, None, a, &CustomerAccess::All).await,
+            open(&db, &untitled, a, &CustomerAccess::All).await,
             Err(Error::Rule(_))
         ));
     }
@@ -1630,32 +1664,27 @@ mod tests {
         let ada = testing::requester(&db, brightfield, "ada@brightfield.test").await;
         crate::requesters::depart(&db, ada).await.unwrap();
 
-        let Err(Error::Rule(why)) = open(
-            &db,
+        let for_brightfield = by_hand(
             brightfield,
             "Phone: VPN down",
             Some("ada@brightfield.test"),
             None,
-            a,
-            &CustomerAccess::All,
-        )
-        .await
+        );
+        let Err(Error::Rule(why)) = open(&db, &for_brightfield, a, &CustomerAccess::All).await
         else {
             panic!("a ticket opened for a departed requester");
         };
         assert!(why.contains("departed"), "{why}");
 
-        let n = open(
-            &db,
+        let for_harbor = by_hand(
             harbor,
             "Phone: VPN down",
             Some("ada@brightfield.test"),
             None,
-            a,
-            &CustomerAccess::All,
-        )
-        .await
-        .unwrap();
+        );
+        let n = open(&db, &for_harbor, a, &CustomerAccess::All)
+            .await
+            .unwrap();
         let requester = detail_without_remote_sessions(&db, n)
             .await
             .unwrap()

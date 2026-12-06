@@ -14,8 +14,10 @@ Rules agreed with the maintainer that the ticket schema must respect. Terms are 
   registered on a customer, which creates a new requester of that customer); otherwise the sender
   is unidentified.
 - E-mail is the only automatic channel; an agent can also open a ticket by hand, for a customer,
-  with or without a requester (the same requester rules as for the inbox apply) and with an
-  optional internal note recording what was said.
+  with or without a requester (the same requester rules as for the inbox apply), with an
+  optional internal note recording what was said, and with the customer's assets it is about
+  linked as it is opened, such as the one whose page it is opened from with its holder as the
+  requester.
 
 ## People
 

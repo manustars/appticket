@@ -697,12 +697,16 @@ mod tests {
         let marco = testing::agent(&db, "marco@northgate.test").await;
         let watchtower = addon(&db, "watchtower").await;
         let pinger = addon(&db, "pinger").await;
+        let phone_call = crate::tickets::NewTicket {
+            customer_id: brightfield,
+            title: "Phone call".to_owned(),
+            requester_email: None,
+            note: None,
+            asset_ids: vec![],
+        };
         let by_hand = crate::tickets::open(
             &db,
-            brightfield,
-            "Phone call",
-            None,
-            None,
+            &phone_call,
             marco,
             &crate::customer_access::CustomerAccess::All,
         )

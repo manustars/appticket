@@ -6332,7 +6332,7 @@
         "tags": [
           "tickets"
         ],
-        "summary": "Opens a ticket by hand for a customer within the agent's customer access.",
+        "summary": "Opens a ticket by hand for a customer within the agent's customer access, with the assets it is\nabout linked; an asset outside that access is not found.",
         "operationId": "open_ticket",
         "requestBody": {
           "content": {
@@ -10718,11 +10718,20 @@
       },
       "NewTicket": {
         "type": "object",
+        "description": "A ticket an agent opens by hand.",
         "required": [
           "customer_id",
           "title"
         ],
         "properties": {
+          "asset_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Active assets of the customer the ticket is about, linked as it is opened, such as the asset\nwhose page it is opened from. Opening tickets is enough to link them here."
+          },
           "customer_id": {
             "type": "string",
             "format": "uuid"
