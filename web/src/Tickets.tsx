@@ -92,7 +92,8 @@ function CountLine({ tickets }: { tickets: TicketSummary[] }) {
 /**
  * Tickets as rows, each a link to its ticket; resolved and closed ones dimmed (index.css). The
  * requester goes under the title, so that a narrow window leaves the title its width; a ticket
- * without one (planned work) has no line there.
+ * without one, for example planned work or one an add-on opened, has no line there. Customer, sites
+ * and assignee wrap too, so that the table fits a narrower window before it scrolls.
  */
 export function TicketTable({ tickets }: { tickets: TicketSummary[] }) {
   const { t, formatTime } = useI18n()
@@ -122,9 +123,9 @@ export function TicketTable({ tickets }: { tickets: TicketSummary[] }) {
                 </span>
               )}
             </td>
-            <td>{ticket.customer_name}</td>
-            <td>{ticket.sites.length > 0 ? ticket.sites.map((s) => s.name).join(', ') : '—'}</td>
-            <td>{ticket.assignee_name ?? '—'}</td>
+            <td className="wraps">{ticket.customer_name}</td>
+            <td className="wraps">{ticket.sites.length > 0 ? ticket.sites.map((s) => s.name).join(', ') : '—'}</td>
+            <td className="wraps">{ticket.assignee_name ?? '—'}</td>
             <td><span className={`state ${ticket.state}`}>{t(`state.${ticket.state}`)}</span></td>
             <td><span className={`priority ${ticket.priority}`}>{t(`priority.${ticket.priority}`)}</span></td>
             <td className="when">{formatTime(ticket.updated_at)}</td>
