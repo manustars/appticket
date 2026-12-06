@@ -99,8 +99,8 @@ pub struct TopicParent {
 
 /// Puts a topic under another or at the top of the list, with the topics under it, keeping its
 /// tickets: at most three levels deep counting the topics under it, never under itself or a topic
-/// under it, never under a retired topic, and with names its new siblings do not have. A retired
-/// topic stays where it is until it is brought back.
+/// under it, never under a retired topic unless it is retired too, and with names its new siblings
+/// do not have. A retired topic moves and stays retired.
 #[utoipa::path(put, path = "/api/topics/{id}/parent", tag = "topics",
     params(("id" = Uuid, Path, description = "The topic")), request_body = TopicParent,
     responses((status = NO_CONTENT), (status = NOT_FOUND, body = Problem),

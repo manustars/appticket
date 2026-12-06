@@ -127,9 +127,8 @@ It starts with a list of [topics](../GLOSSARY.md#work) too, named in English and
 Account (Unlock, Password reset, New account), Software (Installation, Problem), Hardware
 (Failure), Network (Connection), Mail and Printing, which agents who manage topics
 (`topics.manage`) add to, rename, move, hide from requesters, retire and bring back under
-Administration, Topics. A help desk whose database was
-already there gets no topics from the upgrade, and only the Administrator manages them until a role
-is given the permission.
+Administration, Topics. A help desk whose database was already there gets no topics from the
+upgrade, and only the Administrator manages them until a role is given the permission.
 
 ### Agents and roles
 
