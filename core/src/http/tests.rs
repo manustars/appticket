@@ -44,6 +44,7 @@ mod ticket_references;
 mod tickets_of_an_asset;
 mod tickets_opened_on_an_asset;
 mod tickets_within_access;
+mod topics;
 
 /// What the core logs on this thread while the guard [`Logs::capture`] returns is kept.
 #[derive(Clone, Default)]
@@ -1409,6 +1410,7 @@ async fn an_agent_without_permissions_changes_nothing(db: PgPool) {
     // Reading stays open to every agent.
     api.get("/api/tickets").await;
     api.get("/api/asset-kinds").await;
+    api.get("/api/topics").await;
     api.get(&format!("/api/tickets/{number}")).await;
     api.get("/api/inbox").await;
     let me = api.get("/api/session").await;

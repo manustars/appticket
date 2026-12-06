@@ -13,9 +13,35 @@ const STARTING_ASSET_KINDS: [(&str, bool); 5] = [
     ("Server", false),
 ];
 
+/// A topic's names, as `(English, Italian)`.
+type Named = (&'static str, &'static str);
+
+/// The topics a new help desk starts with, all seen by requesters (docs/domain-rules.md,
+/// "Topics"), as `(English name, Italian name, the topics under it)`.
+const STARTING_TOPICS: [(&str, &str, &[Named]); 6] = [
+    (
+        "Account",
+        "Account",
+        &[
+            ("Unlock", "Sblocco"),
+            ("Password reset", "Reimpostazione password"),
+            ("New account", "Nuovo account"),
+        ],
+    ),
+    (
+        "Software",
+        "Software",
+        &[("Installation", "Installazione"), ("Problem", "Problema")],
+    ),
+    ("Hardware", "Hardware", &[("Failure", "Guasto")]),
+    ("Network", "Rete", &[("Connection", "Connessione")]),
+    ("Mail", "Posta", &[]),
+    ("Printing", "Stampa", &[]),
+];
+
 /// Applies the migrations the database does not have yet. A database that had none, a new help
-/// desk's, then gets the asset kinds a help desk starts with; one that was already there keeps
-/// its list as it is.
+/// desk's, then gets the asset kinds and the topics a help desk starts with; one that was already
+/// there keeps its lists as they are, even empty.
 pub async fn apply(db: &PgPool) -> anyhow::Result<()> {
     let new = !any_applied(db).await?;
     sqlx::migrate!()
@@ -24,6 +50,7 @@ pub async fn apply(db: &PgPool) -> anyhow::Result<()> {
         .context("applying database migrations")?;
     if new {
         add_starting_asset_kinds(db).await?;
+        add_starting_topics(db).await?;
     }
     Ok(())
 }
@@ -62,10 +89,156 @@ async fn add_starting_asset_kinds(db: &PgPool) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Adds the topics a new help desk starts with. A topic already there, added by a core that
+/// started on the same new database at the same time, is left as it is, and the topics under it
+/// go under that one.
+async fn add_starting_topics(db: &PgPool) -> anyhow::Result<()> {
+    let context = "adding the topics a new help desk starts with";
+    for (en, it, children) in STARTING_TOPICS {
+        let parent = add_starting_topic(db, None, en, it)
+            .await
+            .context(context)?;
+        for (en, it) in children {
+            add_starting_topic(db, Some(parent), en, it)
+                .await
+                .context(context)?;
+        }
+    }
+    Ok(())
+}
+
+/// Adds a topic called `en` and `it` under `parent`, unless one is already called `en` there; the
+/// id of the topic called so.
+async fn add_starting_topic(
+    db: &PgPool,
+    parent: Option<uuid::Uuid>,
+    en: &str,
+    it: &str,
+) -> sqlx::Result<uuid::Uuid> {
+    sqlx::query(
+        "INSERT INTO topics (id, parent_id, names) \
+         VALUES ($1, $2, jsonb_build_object('en', $3::text, 'it', $4::text)) \
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(uuid::Uuid::new_v4())
+    .bind(parent)
+    .bind(en)
+    .bind(it)
+    .execute(db)
+    .await?;
+    sqlx::query_scalar(
+        "SELECT id FROM topics \
+         WHERE parent_id IS NOT DISTINCT FROM $1 AND lower(names ->> 'en') = lower($2)",
+    )
+    .bind(parent)
+    .bind(en)
+    .fetch_one(db)
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::asset_kinds;
+    use crate::topics;
+
+    /// Every topic as `path in English / path in Italian, seen by requesters or not`, in the
+    /// order of the tree.
+    async fn topic_paths(db: &PgPool) -> Vec<String> {
+        fn walk(list: Vec<topics::Topic>, into: &mut Vec<String>) {
+            for topic in list {
+                assert!(topic.retired_at.is_none(), "{}", topic.path["en"]);
+                into.push(format!(
+                    "{} / {}{}",
+                    topic.path["en"],
+                    topic.path["it"],
+                    if topic.seen_by_requesters {
+                        ""
+                    } else {
+                        ", hidden"
+                    }
+                ));
+                walk(topic.children, into);
+            }
+        }
+        let mut into = Vec::new();
+        walk(topics::list(db).await.unwrap(), &mut into);
+        into
+    }
+
+    /// The topics a new help desk starts with (docs/domain-rules.md, "Topics").
+    const STARTING_PATHS: [&str; 13] = [
+        "Account / Account",
+        "Account › New account / Account › Nuovo account",
+        "Account › Password reset / Account › Reimpostazione password",
+        "Account › Unlock / Account › Sblocco",
+        "Hardware / Hardware",
+        "Hardware › Failure / Hardware › Guasto",
+        "Mail / Posta",
+        "Network / Rete",
+        "Network › Connection / Rete › Connessione",
+        "Printing / Stampa",
+        "Software / Software",
+        "Software › Installation / Software › Installazione",
+        "Software › Problem / Software › Problema",
+    ];
+
+    /// A help desk installed new starts with a list of topics, all seen by requesters, so that the
+    /// portal is usable on the first day.
+    #[sqlx::test(migrations = false)]
+    async fn a_new_database_starts_with_the_list_of_topics(db: PgPool) {
+        apply(&db).await.unwrap();
+
+        assert_eq!(topic_paths(&db).await, STARTING_PATHS);
+    }
+
+    /// A help desk whose database was already there gets no topics: it builds its list itself.
+    #[sqlx::test(migrations = false)]
+    async fn a_database_already_there_gets_no_topics(db: PgPool) {
+        let migrator = sqlx::migrate!();
+        let topics = migrator
+            .iter()
+            .find(|m| &*m.description == "topics")
+            .unwrap()
+            .version;
+        migrator.run_to(topics - 1, &db).await.unwrap();
+
+        apply(&db).await.unwrap();
+
+        assert_eq!(topic_paths(&db).await, Vec::<String>::new());
+    }
+
+    /// The core applies the migrations at every start: what the help desk made of the topics it
+    /// started with stays as it is, and none comes back.
+    #[sqlx::test(migrations = false)]
+    async fn a_later_start_leaves_the_topics_as_the_help_desk_made_them(db: PgPool) {
+        apply(&db).await.unwrap();
+        let listed = topics::list(&db).await.unwrap();
+        let mail = listed.iter().find(|t| t.names["en"] == "Mail").unwrap();
+        let names = |en: &str, it: &str| {
+            crate::sentences::PerLanguage::from([
+                ("en".to_owned(), en.to_owned()),
+                ("it".to_owned(), it.to_owned()),
+            ])
+        };
+        topics::rename(&db, mail.id, &names("E-mail", "Posta elettronica"))
+            .await
+            .unwrap();
+        topics::create(&db, None, &names("Telephony", "Telefonia"))
+            .await
+            .unwrap();
+
+        apply(&db).await.unwrap();
+
+        let mut expected: Vec<String> = STARTING_PATHS
+            .iter()
+            .filter(|p| **p != "Mail / Posta")
+            .map(|p| (*p).to_owned())
+            .collect();
+        expected.insert(4, "E-mail / Posta elettronica".to_owned());
+        expected.push("Telephony / Telefonia".to_owned());
+        assert_eq!(topic_paths(&db).await, expected);
+    }
 
     /// The asset kinds, as `(name, moves with its holder)`, by name.
     async fn kinds(db: &PgPool) -> Vec<(String, bool)> {

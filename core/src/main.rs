@@ -54,6 +54,7 @@ mod supplied_assets;
 #[cfg(test)]
 mod testing;
 mod tickets;
+mod topics;
 mod triage;
 
 #[derive(Parser)]

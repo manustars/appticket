@@ -37,6 +37,9 @@ pub enum Permission {
     /// Adding, changing and retiring assets and services.
     #[serde(rename = "catalog.manage")]
     ManageCatalog,
+    /// Adding and renaming topics (ADR 0016).
+    #[serde(rename = "topics.manage")]
+    ManageTopics,
     /// Adding agents, giving them roles, resetting passwords, deactivating agents.
     #[serde(rename = "agents.manage")]
     ManageAgents,
@@ -57,7 +60,7 @@ pub enum Permission {
 }
 
 impl Permission {
-    pub const ALL: [Permission; 13] = [
+    pub const ALL: [Permission; 14] = [
         Permission::WorkTickets,
         Permission::Reply,
         Permission::OpenTickets,
@@ -66,6 +69,7 @@ impl Permission {
         Permission::SortInbox,
         Permission::ManageCustomers,
         Permission::ManageCatalog,
+        Permission::ManageTopics,
         Permission::ManageAgents,
         Permission::ManageRoles,
         Permission::ManageAddons,
@@ -84,6 +88,7 @@ impl Permission {
             Permission::SortInbox => "inbox.triage",
             Permission::ManageCustomers => "customers.manage",
             Permission::ManageCatalog => "catalog.manage",
+            Permission::ManageTopics => "topics.manage",
             Permission::ManageAgents => "agents.manage",
             Permission::ManageRoles => "roles.manage",
             Permission::ManageAddons => "addons.manage",
@@ -107,6 +112,7 @@ impl Permission {
             Permission::SortInbox => "sorting the inbox",
             Permission::ManageCustomers => "managing customers",
             Permission::ManageCatalog => "managing assets and services",
+            Permission::ManageTopics => "managing topics",
             Permission::ManageAgents => "managing agents",
             Permission::ManageRoles => "managing roles",
             Permission::ManageAddons => "managing add-ons",
@@ -532,9 +538,10 @@ mod tests {
             .unwrap()
             .version;
         migrator.run_to(this - 1, &db).await.unwrap();
+        // Without the permissions later versions add, which this schema does not know either.
         let before: Vec<String> = Permission::ALL
             .into_iter()
-            .filter(|p| *p != Permission::ControlAssetsRemotely)
+            .filter(|p| ![Permission::ControlAssetsRemotely, Permission::ManageTopics].contains(p))
             .map(|p| p.as_str().to_owned())
             .collect();
         // Written directly: the code of today knows a permission this schema does not have yet.
@@ -560,6 +567,56 @@ mod tests {
                 "{}",
                 role.name
             );
+        }
+    }
+
+    /// Managing topics came with topics: after the upgrade only the Administrator, which allows
+    /// every permission, has it. The roles there before, the default one and one that held every
+    /// permission of then included, keep what they held and no more.
+    #[sqlx::test(migrations = false)]
+    async fn after_the_upgrade_only_the_administrator_manages_topics(db: PgPool) {
+        let migrator = sqlx::migrate!();
+        let this = migrator
+            .iter()
+            .find(|m| &*m.description == "topics")
+            .unwrap()
+            .version;
+        migrator.run_to(this - 1, &db).await.unwrap();
+        let before: Vec<String> = Permission::ALL
+            .into_iter()
+            .filter(|p| *p != Permission::ManageTopics)
+            .map(|p| p.as_str().to_owned())
+            .collect();
+        // Written directly: the code of today knows a permission this schema does not have yet.
+        sqlx::query(
+            "INSERT INTO roles (id, name, permissions) VALUES (gen_random_uuid(), 'Everything', $1)",
+        )
+        .bind(&before)
+        .execute(&db)
+        .await
+        .unwrap();
+
+        migrator.run(&db).await.unwrap();
+        let roles = list(&db).await.unwrap();
+        assert_eq!(roles.len(), 3);
+        for role in roles {
+            let grant = Grant {
+                administrator: role.administrator,
+                permissions: role.permissions,
+            };
+            assert_eq!(
+                grant.has(Permission::ManageTopics),
+                role.administrator,
+                "{}",
+                role.name
+            );
+            if role.name == "Everything" {
+                assert_eq!(
+                    grant.permissions.len(),
+                    before.len(),
+                    "it keeps what it held"
+                );
+            }
         }
     }
 }
