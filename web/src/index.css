@@ -1059,6 +1059,13 @@ span.priority:is(.high, .urgent) { padding: 0.05em 0.6em; border: 1px solid tran
    taller than a select, and a date only as wide as it needs. */
 .admin .inline-form :is(input, select) { height: 2.4rem; }
 .admin .inline-form input[type='date'] { width: auto; }
+/* The list of topics as the tree it is: each level under its parent, set in by a line that runs
+   along the topics under it, as nested lists that screen readers announce with their levels. */
+.topic-tree { list-style: none; margin: 0; padding: 0; }
+.topic-tree .topic-tree { margin-left: 0.6rem; padding-left: 1rem; border-left: 1px solid var(--line); }
+.topic-tree li { padding: 0.15rem 0; }
+.topic-row { display: flex; align-items: baseline; gap: 0.8rem; min-height: 1.9rem; }
+.topic-tree .inline-form { padding: 0.3rem 0; }
 .panel h3 { margin: 0.3rem 0 0; font-size: 0.9rem; color: var(--muted); font-weight: 600; }
 .small { font-size: 0.85rem; }
 .panel > p { margin: 0; }

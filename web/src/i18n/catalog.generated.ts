@@ -82,6 +82,8 @@ export interface Messages {
   "permissionHint.customers.manage": { plural: false; placeholders: never; tags: never }
   "permission.catalog.manage": { plural: false; placeholders: never; tags: never }
   "permissionHint.catalog.manage": { plural: false; placeholders: never; tags: never }
+  "permission.topics.manage": { plural: false; placeholders: never; tags: never }
+  "permissionHint.topics.manage": { plural: false; placeholders: never; tags: never }
   "permission.agents.manage": { plural: false; placeholders: never; tags: never }
   "permissionHint.agents.manage": { plural: false; placeholders: never; tags: never }
   "permission.roles.manage": { plural: false; placeholders: never; tags: never }
@@ -569,6 +571,15 @@ export interface Messages {
   "kinds.staysAtSite": { plural: false; placeholders: never; tags: never }
   "kinds.add": { plural: false; placeholders: never; tags: never }
   "kinds.icon": { plural: false; placeholders: never; tags: never }
+  "topics.title": { plural: false; placeholders: never; tags: never }
+  "topics.hint": { plural: false; placeholders: never; tags: never }
+  "topics.empty": { plural: false; placeholders: never; tags: never }
+  "topics.nameIn": { plural: false; placeholders: "language"; tags: never }
+  "topics.rename": { plural: false; placeholders: never; tags: never }
+  "topics.renameNamed": { plural: false; placeholders: "name"; tags: never }
+  "topics.under": { plural: false; placeholders: never; tags: never }
+  "topics.atTheTop": { plural: false; placeholders: never; tags: never }
+  "topics.add": { plural: false; placeholders: never; tags: never }
   "kindIcon.workstation": { plural: false; placeholders: never; tags: never }
   "kindIcon.laptop": { plural: false; placeholders: never; tags: never }
   "kindIcon.server": { plural: false; placeholders: never; tags: never }
@@ -667,6 +678,7 @@ export interface Messages {
   "admin.agents": { plural: false; placeholders: never; tags: never }
   "admin.roles": { plural: false; placeholders: never; tags: never }
   "admin.kinds": { plural: false; placeholders: never; tags: never }
+  "admin.topics": { plural: false; placeholders: never; tags: never }
   "admin.addons": { plural: false; placeholders: never; tags: never }
   "admin.mail": { plural: false; placeholders: never; tags: never }
   "admin.remoteSessions": { plural: false; placeholders: never; tags: never }

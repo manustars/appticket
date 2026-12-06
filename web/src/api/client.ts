@@ -54,6 +54,7 @@ export type TicketState = Schemas['TicketState']
 export type TicketSummary = Schemas['TicketSummary']
 export type TimelineEntry = Schemas['TimelineEntry']
 export type TimeLeft = Schemas['TimeLeft']
+export type Topic = Schemas['Topic']
 
 export class Unauthorized extends Error {}
 
@@ -573,6 +574,23 @@ export async function updateAssetKind(
 ): Promise<void> {
   const request: Schemas['AssetKindFields'] = { name, moves_with_holder: movesWithHolder, icon }
   await call('PUT', `/api/asset-kinds/${encodeURIComponent(id)}`, request)
+}
+
+/** The whole list of topics as a tree, each level by English name, retired topics included. */
+export function listTopics(): Promise<Topic[]> {
+  return json('GET', '/api/topics')
+}
+
+/** A topic under `parentId`, or at the top of the list when null, named in every language of the product. */
+export async function createTopic(parentId: string | null, names: Record<string, string>): Promise<void> {
+  const request: Schemas['NewTopic'] = { parent_id: parentId, names }
+  await call('POST', '/api/topics', request)
+}
+
+/** The names replace the topic's own, one in every language of the product. */
+export async function renameTopic(id: string, names: Record<string, string>): Promise<void> {
+  const request: Schemas['TopicNames'] = { names }
+  await call('PUT', `/api/topics/${encodeURIComponent(id)}/names`, request)
 }
 
 /** The customer's assets, active ones first. */
