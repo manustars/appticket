@@ -600,6 +600,28 @@ export async function renameTopic(id: string, names: Record<string, string>): Pr
   await call('PUT', `/api/topics/${encodeURIComponent(id)}/names`, request)
 }
 
+/** Puts the topic, with the topics under it, under `parentId`, or at the top of the list when null. */
+export async function moveTopic(id: string, parentId: string | null): Promise<void> {
+  const request: Schemas['TopicParent'] = { parent_id: parentId }
+  await call('PUT', `/api/topics/${encodeURIComponent(id)}/parent`, request)
+}
+
+/** Marks the topic as seen by requesters or not; one hidden from them hides the topics under it. */
+export async function markTopicForRequesters(id: string, seen: boolean): Promise<void> {
+  const request: Schemas['TopicForRequesters'] = { seen_by_requesters: seen }
+  await call('PUT', `/api/topics/${encodeURIComponent(id)}/seen-by-requesters`, request)
+}
+
+/** Retires the topic and the topics under it. */
+export async function retireTopic(id: string): Promise<void> {
+  await call('POST', `/api/topics/${encodeURIComponent(id)}/retire`)
+}
+
+/** Brings the retired topic back where it was; the topics under it stay retired. */
+export async function bringTopicBack(id: string): Promise<void> {
+  await call('POST', `/api/topics/${encodeURIComponent(id)}/bring-back`)
+}
+
 /** The customer's assets, active ones first. */
 export function listCustomerAssets(id: string): Promise<Asset[]> {
   return json('GET', `${customerPath(id)}/assets`)
