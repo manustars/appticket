@@ -69,7 +69,7 @@ export type Route =
   | { view: 'admin'; tab: AdminTab | null }
   | { view: 'account' }
 
-export const adminTabs = ['agents', 'roles', 'kinds', 'addons', 'mail', 'remote-sessions'] as const
+export const adminTabs = ['agents', 'roles', 'kinds', 'topics', 'addons', 'mail', 'remote-sessions'] as const
 export type AdminTab = (typeof adminTabs)[number]
 
 export const ticketHref = (number: number) => `#/tickets/${number}`

@@ -130,8 +130,8 @@ enum Command {
         #[command(flatten)]
         identity_provider: Box<oidc::Settings>,
     },
-    /// Apply pending database migrations and exit; a new database gets the asset kinds a help
-    /// desk starts with.
+    /// Apply pending database migrations and exit; a new database gets the asset kinds and the
+    /// topics a help desk starts with.
     Migrate,
     /// Manage customers.
     #[command(subcommand)]

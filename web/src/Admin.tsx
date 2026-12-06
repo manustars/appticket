@@ -1,5 +1,5 @@
-// Administration: the help desk's agents, its roles, its asset kinds, its add-ons, the state of its
-// mail and the record of remote sessions. Each tab but the record needs a permission of its own,
+// Administration: the help desk's agents, its roles, its asset kinds, its topics, its add-ons, the
+// state of its mail and the record of remote sessions. Each tab but the record needs a permission of its own,
 // and every one access to all customers too; only the tabs the agent may see are shown.
 import { Fragment, useId, useState, type FormEvent } from 'react'
 import { AdminAddons } from './AdminAddons'
@@ -7,6 +7,7 @@ import { AdminKinds } from './AdminKinds'
 import { AdminMail } from './AdminMail'
 import { AdminRemoteSessions } from './AdminRemoteSessions'
 import { AdminRoles } from './AdminRoles'
+import { AdminTopics } from './AdminTopics'
 import {
   addAgent,
   deactivateAgent,
@@ -40,6 +41,7 @@ const tabLabel = {
   agents: 'admin.agents',
   roles: 'admin.roles',
   kinds: 'admin.kinds',
+  topics: 'admin.topics',
   addons: 'admin.addons',
   mail: 'admin.mail',
   'remote-sessions': 'admin.remoteSessions',
@@ -71,6 +73,8 @@ export function Admin({ tab, onSignedOut }: { tab: AdminTab | null; onSignedOut:
         <AdminRoles onSignedOut={onSignedOut} />
       ) : shown === 'kinds' ? (
         <AdminKinds onSignedOut={onSignedOut} />
+      ) : shown === 'topics' ? (
+        <AdminTopics onSignedOut={onSignedOut} />
       ) : shown === 'addons' ? (
         <AdminAddons onSignedOut={onSignedOut} />
       ) : shown === 'mail' ? (

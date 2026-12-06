@@ -32,6 +32,7 @@ const adminTabPermission = {
   agents: 'agents.manage',
   roles: 'roles.manage',
   kinds: 'catalog.manage',
+  topics: 'topics.manage',
   addons: 'addons.manage',
   mail: 'mail.view',
   'remote-sessions': null,

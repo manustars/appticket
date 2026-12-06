@@ -121,6 +121,13 @@ rename, change and add to under Administration, Asset kinds. The kinds an add-on
 rules, are names on that list; an asset of a kind not on it is refused. A help desk whose database
 was already there keeps its list as it is: add there the kinds its add-ons name.
 
+It starts with a list of [topics](../GLOSSARY.md#work) too, named in English and Italian:
+Account (Unlock, Password reset, New account), Software (Installation, Problem), Hardware
+(Failure), Network (Connection), Mail and Printing, which agents who manage topics
+(`topics.manage`) add to and rename under Administration, Topics. A help desk whose database was
+already there gets no topics from the upgrade, and only the Administrator manages them until a role
+is given the permission.
+
 ### Agents and roles
 
 Every agent has one role ([ADR 0007](adr/0007-roles-and-permissions.md)). The first agent gets
@@ -180,8 +187,8 @@ Administrator always has access to all customers: an agent added with the Admini
 it whatever the default, and giving an agent the Administrator role, in the UI or with
 `hd agent set-role`, gives it to them too. What belongs to the whole installation needs access to
 all customers, whatever the role allows: an agent with a list of customers has no administration
-(agents, roles, asset kinds, add-ons, the state of the mail and of signing in, the record of remote
-sessions), does not add, import, offboard or bring back customers, and does not add, change or
+(agents, roles, asset kinds, topics, add-ons, the state of the mail and of signing in, the record
+of remote sessions), does not add, import, offboard or bring back customers, and does not add, change or
 retire services. They see
 every service, but on a service's page only their customers among those that use it and their
 customers' assets among those it runs on, with a count made of their customers. Of an add-on's name
