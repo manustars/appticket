@@ -4771,7 +4771,7 @@
         "tags": [
           "portal"
         ],
-        "summary": "Sends a link to sign in to the portal to the address, valid once for 15 minutes, when it is one\nof a requester's or its domain is registered on a customer; it voids the links sent before to\nthe address or to the requester. Every request counts in the limits on failed sign-ins, for the\naddress and from the client's network address: past them it is slowed, then refused without a\nlink. The answer is the same whether or not the address leads to anyone, and whether or not the\nrequest was slowed or refused. Refused (503) when the deployment does not say the help desk's\npublic address or its own address, which links need.",
+        "summary": "Sends a link to sign in to the portal to the address, valid once for 15 minutes, when it is one\nof a requester's or its domain is registered on a customer; it voids the links sent before to\nthe address or to any of the requester's. Every request counts in the limits on failed\nsign-ins, for the address and from the client's network address: past them it is slowed, then\nrefused without a link. The answer is the same whether or not the address leads to anyone, and\nwhether or not the request was refused; it comes once the request is counted, before the\naddress is looked up, so that its time says nothing of the address either. Refused (503) when\nthe deployment does not say the help desk's public address or its own address, which links\nneed.",
         "operationId": "ask_sign_in_link",
         "requestBody": {
           "content": {
