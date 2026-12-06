@@ -62,6 +62,24 @@ export interface Messages {
   "portal.greeting": { plural: false; placeholders: "name"; tags: never }
   "portal.tickets": { plural: false; placeholders: never; tags: never }
   "portal.tickets.none": { plural: false; placeholders: never; tags: never }
+  "portal.tickets.noneHere": { plural: false; placeholders: never; tags: never }
+  "portal.filter.label": { plural: false; placeholders: never; tags: never }
+  "portal.filter.notClosed": { plural: false; placeholders: never; tags: never }
+  "portal.filter.closed": { plural: false; placeholders: never; tags: never }
+  "portal.filter.all": { plural: false; placeholders: never; tags: never }
+  "portal.ticket.back": { plural: false; placeholders: never; tags: never }
+  "portal.ticket.changed": { plural: false; placeholders: "time"; tags: never }
+  "portal.ticket.state": { plural: false; placeholders: never; tags: never }
+  "portal.ticket.topic": { plural: false; placeholders: never; tags: never }
+  "portal.ticket.opened": { plural: false; placeholders: never; tags: never }
+  "portal.ticket.lastChange": { plural: false; placeholders: never; tags: never }
+  "portal.ticket.conversation": { plural: false; placeholders: never; tags: never }
+  "portal.ticket.noMessages": { plural: false; placeholders: never; tags: never }
+  "portal.ticket.notFound": { plural: false; placeholders: "number"; tags: never }
+  "portal.message.message": { plural: false; placeholders: never; tags: never }
+  "portal.message.reply": { plural: false; placeholders: never; tags: never }
+  "portal.message.you": { plural: false; placeholders: never; tags: never }
+  "portal.message.helpDesk": { plural: false; placeholders: never; tags: never }
   "action.save": { plural: false; placeholders: never; tags: never }
   "action.cancel": { plural: false; placeholders: never; tags: never }
   "action.edit": { plural: false; placeholders: never; tags: never }
