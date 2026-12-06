@@ -417,8 +417,8 @@ pub async fn serve(
     Ok(())
 }
 
-/// How long a core that stops waits for the work its requests left running once they answered:
-/// shorter than the time a container gets to stop (10 seconds in Podman and Docker).
+/// How long a core that stops waits, once the requests under way have ended (which has no limit of
+/// its own), for the work they left running after they answered.
 const AFTER_ANSWER_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Takes no more work and waits up to `limit` for the work left running to end; false when some
