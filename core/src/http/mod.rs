@@ -536,10 +536,10 @@ fn whole_seconds(wait: std::time::Duration) -> u64 {
     wait.as_secs() + u64::from(wait.subsec_nanos() > 0)
 }
 
-/// Shown to agents as is: capitalised and ending with a full stop. A message therefore starts with
-/// a word, not with a name or other data, which would lose its case: "the asset mac-03 is
-/// offline", not "mac-03 is offline". An add-on's name may start it, as the UI too writes it
-/// capitalised ("Meshcentral is switched off").
+/// Every error the API answers (bad request, forbidden, conflict, not found), shown as is:
+/// capitalised and ending with a full stop. No message therefore starts with a name or other
+/// data, which would lose its case: "the asset mac-03 is offline", not "mac-03 is offline"; "the
+/// add-on meshcentral offers no desktop on …", not "meshcentral offers …".
 fn sentence(text: &str) -> String {
     let mut chars = text.trim().chars();
     let mut out: String = match chars.next() {

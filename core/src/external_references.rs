@@ -215,11 +215,11 @@ async fn taken(
     .await?;
     Ok(taken.map(|(taken_system, taken_name, owner, owner_name)| {
         if access.includes(owner) {
-            format!("the name {taken_name} in {taken_system} already names {owner_name}")
+            format!("the name {taken_name} in {taken_system} already belongs to {owner_name}")
         } else {
             // Nothing of the reference of a customer outside the access, not even how it is
             // spelled: what the agent typed.
-            format!("the name {name} in {system} already names another customer")
+            format!("the name {name} in {system} already belongs to another customer")
         }
     }))
 }
@@ -515,7 +515,7 @@ mod tests {
                 )
                 .await
             ),
-            "the name Brightfield/Offices in Watchtower already names Brightfield"
+            "the name Brightfield/Offices in Watchtower already belongs to Brightfield"
         );
         add(
             &db,

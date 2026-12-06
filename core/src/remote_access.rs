@@ -520,7 +520,7 @@ pub async fn open(db: &PgPool, client: &reqwest::Client, opening: &Opening<'_>) 
     if !to_ask.enabled {
         return refuse(
             Refusal::AddonSwitchedOff,
-            format!("{addon} is switched off"),
+            format!("the add-on {addon} is switched off"),
         )
         .await;
     }
@@ -529,7 +529,9 @@ pub async fn open(db: &PgPool, client: &reqwest::Client, opening: &Opening<'_>) 
     let Some(details) = crate::live_details::read(client, &to_ask, deadline).await else {
         return refuse(
             Refusal::AddonUnavailable,
-            format!("{addon} did not say what it offers on {asset}: try again in a moment"),
+            format!(
+                "the add-on {addon} did not say what it offers on {asset}: try again in a moment"
+            ),
         )
         .await;
     };
@@ -583,10 +585,12 @@ pub async fn open(db: &PgPool, client: &reqwest::Client, opening: &Opening<'_>) 
         Refusal::DeviceOffline => offline(asset),
         Refusal::NotOffered => not_offered(addon, opening.view, asset),
         Refusal::AddonNoRights => format!(
-            "{addon} has no rights to open remote access to {asset} in its system: those who \
-             manage it there can give them"
+            "the add-on {addon} has no rights to open remote access to {asset} in its system: \
+             those who manage it there can give them"
         ),
-        _ => format!("{addon} could not open remote access to {asset}: the core's log says why"),
+        _ => format!(
+            "the add-on {addon} could not open remote access to {asset}: the core's log says why"
+        ),
     }))
 }
 
@@ -595,7 +599,7 @@ fn offline(asset: &str) -> String {
 }
 
 fn not_offered(addon: &str, view: View, asset: &str) -> String {
-    format!("{addon} offers no {} on {asset}", view.as_str())
+    format!("the add-on {addon} offers no {} on {asset}", view.as_str())
 }
 
 /// Records an attempt, refused with `refused` or about to be asked for a link.

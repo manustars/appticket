@@ -80,16 +80,17 @@ pub(crate) async fn link(
                 // not keep this one out.
                 Some("asset_linked_addons_pkey") => reference_of_another_customer(reference),
                 Some("addon_reference_names_one_asset") => format!(
-                    "{addon} knows another asset by the reference {reference}: a reference names \
-                     one asset"
+                    "the add-on {addon} knows another asset by the reference {reference}: a \
+                     reference names one asset"
                 ),
                 Some("asset_linked_addons_not_the_source") => format!(
-                    "{addon} is the source of {}: an add-on is not linked to an asset it is the \
-                     source of",
+                    "the add-on {addon} is the source of {}: an add-on is not linked to an asset \
+                     it is the source of",
                     asset.name
                 ),
                 Some("asset_linked_addons_asset_id_addon_key") => format!(
-                    "{addon} is linked to {} already: an add-on knows an asset by one reference",
+                    "the add-on {addon} is linked to {} already: an add-on knows an asset by one \
+                     reference",
                     asset.name
                 ),
                 _ => return e.into(),
@@ -110,8 +111,8 @@ pub async fn unlink(db: &PgPool, addon: &str, asset: Uuid) -> Result<()> {
     let (_, stored) = crate::supplied_assets::lock_with_customer(&mut tx, asset).await?;
     if stored.source_addon.as_deref() == Some(addon) {
         return rule(format!(
-            "{addon} is the source of {}: an asset's source retires it when it leaves its system, \
-             and is never unlinked",
+            "the add-on {addon} is the source of {}: an asset's source retires it when it leaves \
+             its system, and is never unlinked",
             stored.name
         ));
     }
@@ -134,8 +135,8 @@ pub async fn unlink(db: &PgPool, addon: &str, asset: Uuid) -> Result<()> {
         .await?;
         if !was_linked {
             return rule(format!(
-                "{addon} is not linked to {}: an add-on unlinks itself only from an asset it is \
-                 linked to",
+                "the add-on {addon} is not linked to {}: an add-on unlinks itself only from an \
+                 asset it is linked to",
                 stored.name
             ));
         }
@@ -345,8 +346,8 @@ mod tests {
             .unwrap();
         assert_eq!(
             refusal(asset_link_proposals::accept(&db, second.id, carla).await),
-            "watchtower is linked to PC-0042 already, by the reference host-1: an add-on knows \
-             an asset by one reference"
+            "the add-on watchtower is linked to PC-0042 already, by the reference host-1: an \
+             add-on knows an asset by one reference"
         );
         // An asset the add-on is linked to matches no other host of its own, as its own assets
         // do not: a third host with that name is an asset of its own.
@@ -503,12 +504,13 @@ mod tests {
 
         assert_eq!(
             refusal(asset_link_proposals::accept(&db, on_pc.id, carla).await),
-            "watchtower is the source of PC-0042: an add-on is not linked to an asset it is the \
-             source of"
+            "the add-on watchtower is the source of PC-0042: an add-on is not linked to an asset \
+             it is the source of"
         );
         assert_eq!(
             refusal(asset_link_proposals::accept(&db, on_printer.id, carla).await),
-            "watchtower knows another asset by the reference host-2: a reference names one asset"
+            "the add-on watchtower knows another asset by the reference host-2: a reference \
+             names one asset"
         );
         assert_eq!(
             asset_link_proposals::open_of(&db, brightfield)
@@ -634,14 +636,14 @@ mod tests {
         );
         assert_eq!(
             refusal(supplied_assets::retire(&db, "watchtower", srv).await),
-            "watchtower is linked to SRV-01: an add-on linked to an asset unlinks itself from it, \
-             and never retires it"
+            "the add-on watchtower is linked to SRV-01: an add-on linked to an asset unlinks \
+             itself from it, and never retires it"
         );
         // Its source is not unlinked: it retires the asset when it leaves its system.
         assert_eq!(
             refusal(unlink(&db, "netscope", srv).await),
-            "netscope is the source of SRV-01: an asset's source retires it when it leaves its \
-             system, and is never unlinked"
+            "the add-on netscope is the source of SRV-01: an asset's source retires it when it \
+             leaves its system, and is never unlinked"
         );
         assert!(matches!(
             unlink(&db, "watchtower", Uuid::new_v4()).await,
@@ -651,8 +653,8 @@ mod tests {
         testing::addon(&db, "scanner").await;
         assert_eq!(
             refusal(unlink(&db, "scanner", srv).await),
-            "scanner is not linked to SRV-01: an add-on unlinks itself only from an asset it is \
-             linked to"
+            "the add-on scanner is not linked to SRV-01: an add-on unlinks itself only from an \
+             asset it is linked to"
         );
 
         unlink(&db, "watchtower", srv).await.unwrap();

@@ -194,8 +194,8 @@ pub async fn retire(db: &PgPool, addon: &str, id: Uuid) -> Result<()> {
     let (_, asset, known) = lock_known(&mut tx, addon, id).await?;
     if known == Known::Linked {
         return rule(format!(
-            "{addon} is linked to {}: an add-on linked to an asset unlinks itself from it, and \
-             never retires it",
+            "the add-on {addon} is linked to {}: an add-on linked to an asset unlinks itself \
+             from it, and never retires it",
             asset.name
         ));
     }

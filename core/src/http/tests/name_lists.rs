@@ -70,7 +70,7 @@ async fn an_addon_lists_its_names_and_agents_pick_references_from_them(db: PgPoo
     assert_eq!(status, StatusCode::CONFLICT, "{json}");
     assert_eq!(
         json["error"],
-        "The name Brightfield in Watchtower already names Brightfield."
+        "The name Brightfield in Watchtower already belongs to Brightfield."
     );
     let (uri, body) = pick(harbor, "Watchtower", "Harbor Lane/Docks");
     let (status, json) = api.call("POST", &uri, Some(body)).await;

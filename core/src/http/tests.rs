@@ -2387,6 +2387,50 @@ async fn key_requesters_are_marked_and_written_to_through_the_api(db: PgPool) {
     assert_eq!(status, StatusCode::CONFLICT, "nobody to reply to: {json}");
 }
 
+/// A key requester who stops being one while a reply to them is being queued is a change the agent
+/// reloads for, and the refusal names their address as written.
+#[sqlx::test]
+async fn a_reply_to_one_who_just_stopped_being_a_key_requester_names_their_address(db: PgPool) {
+    let api = Client::new(&db).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    let ada = testing::requester(&db, brightfield, "ada@brightfield.test").await;
+    crate::key_requesters::mark(&db, ada, None).await.unwrap();
+    let n = testing::ticket(&db, brightfield, None, "alert@monitor.test").await;
+    // Ada stops being a key requester after the core has read the key requesters, just before
+    // the message to her is written.
+    sqlx::raw_sql(
+        "CREATE FUNCTION unmark_before_writing() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN
+             DELETE FROM key_requesters WHERE contact_address = NEW.to_address;
+             RETURN NEW;
+         END;
+         $$;
+         CREATE TRIGGER unmark_before_writing BEFORE INSERT ON messages
+             FOR EACH ROW EXECUTE FUNCTION unmark_before_writing();",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let (status, json) = api
+        .call(
+            "POST",
+            &format!("/api/tickets/{n}/replies"),
+            Some(serde_json::json!({ "body": "We are on it." })),
+        )
+        .await;
+    assert_eq!(
+        (status, &json["error"]),
+        (
+            StatusCode::CONFLICT,
+            &Value::from(
+                "The address ada@brightfield.test no longer belongs to the ticket's requester or \
+                 a key requester of its customer; reload and try again."
+            )
+        )
+    );
+}
+
 /// Add-ons read a ticket without its customer's key requesters and their contact addresses: no
 /// add-on needs them.
 #[sqlx::test]

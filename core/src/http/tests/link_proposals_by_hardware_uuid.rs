@@ -715,8 +715,9 @@ async fn a_proposal_whose_hardware_uuids_come_to_differ_is_refused_acceptance_bu
     assert_eq!(
         json["error"],
         format!(
-            "Watchtower sends the hardware UUID {OTHER_MACHINE_UUID} and PC-0050 has \
-             {FRONT_DESK_UUID}: they are two machines, so the link proposal can only be discarded."
+            "The add-on watchtower sends the hardware UUID {OTHER_MACHINE_UUID} and PC-0050 has \
+             {FRONT_DESK_UUID}: they are two machines, so the link proposal can only be \
+             discarded."
         )
     );
     assert_eq!(
