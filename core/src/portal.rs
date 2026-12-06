@@ -24,8 +24,8 @@ pub const API_PATH: &str = "/api/portal";
 /// How long a sign-in link works after it was asked for.
 pub const LINK_LIFETIME: Duration = Duration::minutes(15);
 
-/// The class of the advisory locks that requests for links to one address take their turn under,
-/// apart from the other classes the core takes advisory locks under (1 to 4).
+/// The class of the advisory locks that requests for links take their turn under: one that no other
+/// `pg_advisory_xact_lock` of the core takes, so that they wait for nothing else.
 const LINKS_LOCK_CLASS: i32 = 5;
 
 /// The languages the portal speaks to requesters.
@@ -77,7 +77,7 @@ impl std::fmt::Debug for LinkToken {
 /// of a customer not offboarded, or an address of nobody whose domain is registered on a customer
 /// not offboarded, which becomes a requester of that customer only when the link is followed. Any
 /// other address gets nothing. The link works once, for [`LINK_LIFETIME`] from `now`, and voids
-/// the links sent before to the address or to the requester. The e-mail is written in the
+/// the links sent before to the address or to any of the requester's. The e-mail is written in the
 /// requester's portal language, or before their first sign-in in `language`, the page's, and
 /// queued for the loop that delivers the outbox.
 pub async fn send_link(
@@ -89,16 +89,14 @@ pub async fn send_link(
 ) -> Result<()> {
     let mut tx = db.begin().await?;
     // Requests for the same address take their turn, so that the last one voids the others'
-    // links, also for an address of nobody, which has no requester to lock. The requester is not
-    // locked: following a link locks the link, then the requester, and locking them here in the
-    // other order could deadlock with it.
-    sqlx::query("SELECT pg_advisory_xact_lock($1, hashtext($2))")
-        .bind(LINKS_LOCK_CLASS)
-        .bind(address)
-        .execute(&mut *tx)
-        .await?;
+    // links, also for an address of nobody, which has no requester.
+    take_turn(&mut tx, address).await?;
     let (requester, name, portal_language) = match requesters::recognise(&mut tx, address).await? {
         Recognised::Requester { id, .. } => {
+            // And so do requests for any of the requester's addresses. Their row is not locked:
+            // following a link locks the link, then the requester, and locking them here in the
+            // other order could deadlock with it.
+            take_turn(&mut tx, &id.to_string()).await?;
             let (name, portal_language): (Option<String>, Option<Language>) =
                 sqlx::query_as("SELECT name, portal_language FROM requesters WHERE id = $1")
                     .bind(id)
@@ -109,12 +107,17 @@ pub async fn send_link(
         Recognised::Domain { .. } => (None, None, None),
         Recognised::Excluded | Recognised::Unknown => return Ok(()),
     };
-    // Their e-mail, if still queued, goes with them.
-    sqlx::query("DELETE FROM portal_sign_in_links WHERE address = $1 OR requester_id = $2")
-        .bind(address)
-        .bind(requester)
-        .execute(&mut *tx)
-        .await?;
+    // The links sent before to the address and to any of the requester's, their e-mail with them
+    // if still queued; a link sent to one of their addresses before it was theirs too.
+    sqlx::query(
+        "DELETE FROM portal_sign_in_links
+         WHERE address = $1 OR requester_id = $2
+            OR address IN (SELECT address FROM requester_addresses WHERE requester_id = $2)",
+    )
+    .bind(address)
+    .bind(requester)
+    .execute(&mut *tx)
+    .await?;
     let token = LinkToken(crate::agents::generate_password());
     let hash = token_hash(&token.0);
     sqlx::query(
@@ -149,6 +152,17 @@ pub async fn send_link(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+    Ok(())
+}
+
+/// Waits for the other requests for links that took their turn under `key`, an address or a
+/// requester's id, until `tx` ends.
+async fn take_turn(tx: &mut Transaction<'_, Postgres>, key: &str) -> Result<()> {
+    sqlx::query("SELECT pg_advisory_xact_lock($1, hashtext($2))")
+        .bind(LINKS_LOCK_CLASS)
+        .bind(key)
+        .execute(&mut **tx)
+        .await?;
     Ok(())
 }
 
@@ -294,8 +308,9 @@ async fn who_follows(
                     attempt.commit().await?;
                     Ok(Some(id))
                 }
-                // A first e-mail or an agent made the address a requester's at the same time:
-                // the link leads to them, as long as they may enter.
+                // The only rule it can break, with the customer locked and the address clean, is
+                // that an address belongs to one requester: a first e-mail or an agent made it a
+                // requester's at the same time. The link leads to them, as long as they may enter.
                 Err(Error::Rule(_)) => {
                     attempt.rollback().await?;
                     match requesters::recognise(tx, address).await? {

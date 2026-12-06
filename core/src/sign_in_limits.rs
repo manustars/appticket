@@ -55,14 +55,10 @@ impl SignInLimits {
         check: impl Future<Output = anyhow::Result<Option<T>>>,
     ) -> anyhow::Result<Guarded<T>> {
         let account = AccountKey::new(account);
-        let address = AddressKey::new(address);
-        let (attempt, delay) = match self.reserve(db, &account, &address).await? {
+        let attempt = match self.admit(db, &account, address).await? {
             Reserved::Refused { retry_after } => return Ok(Guarded::Refused { retry_after }),
-            Reserved::Allowed { attempt, delay } => (attempt, delay),
+            Reserved::Allowed { attempt, .. } => attempt,
         };
-        if !delay.is_zero() {
-            self.clock.sleep(delay).await;
-        }
         let checked = match check.await {
             Ok(checked) => checked,
             Err(error) => {
@@ -88,33 +84,32 @@ impl SignInLimits {
         }
     }
 
-    /// Runs `request`, a request for `account` from `address` that counts as a failed sign-in
-    /// whatever it finds, such as asking for a link to sign in to the portal, within the limits:
-    /// past them it is slowed, then refused without being run. A request that could not be made
-    /// for an error is not counted.
-    pub async fn count<T>(
+    /// Counts a request for `account` from `address` as a failed sign-in, whatever it then finds,
+    /// such as asking for a link to sign in to the portal: past the limits it waits first, then
+    /// is refused. Whether it may go on: false when refused, and then it is not counted.
+    pub async fn count(&self, db: &PgPool, account: &str, address: IpAddr) -> anyhow::Result<bool> {
+        let account = AccountKey::new(account);
+        Ok(matches!(
+            self.admit(db, &account, address).await?,
+            Reserved::Allowed { .. }
+        ))
+    }
+
+    /// Records an attempt for `account` from `address` as a failure, unless it is refused, and
+    /// waits as long as the limits say before it goes on.
+    async fn admit(
         &self,
         db: &PgPool,
-        account: &str,
+        account: &AccountKey,
         address: IpAddr,
-        request: impl Future<Output = anyhow::Result<T>>,
-    ) -> anyhow::Result<Guarded<T>> {
-        let account = AccountKey::new(account);
-        let address = AddressKey::new(address);
-        let (attempt, delay) = match self.reserve(db, &account, &address).await? {
-            Reserved::Refused { retry_after } => return Ok(Guarded::Refused { retry_after }),
-            Reserved::Allowed { attempt, delay } => (attempt, delay),
-        };
-        if !delay.is_zero() {
-            self.clock.sleep(delay).await;
+    ) -> anyhow::Result<Reserved> {
+        let reserved = self.reserve(db, account, &AddressKey::new(address)).await?;
+        if let Reserved::Allowed { delay, .. } = &reserved
+            && !delay.is_zero()
+        {
+            self.clock.sleep(*delay).await;
         }
-        match request.await {
-            Ok(value) => Ok(Guarded::Passed(value)),
-            Err(error) => {
-                withdraw(db, attempt).await?;
-                Err(error)
-            }
-        }
+        Ok(reserved)
     }
 
     /// Records the attempt as a failure, unless it is refused, and says how long it waits first.

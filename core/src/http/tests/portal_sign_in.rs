@@ -2,11 +2,9 @@
 //! for 15 minutes and once (docs/domain-rules.md, "Portal"; ADR 0017).
 
 use axum::http::{StatusCode, header};
-use http_body_util::BodyExt;
 use lettre::transport::stub::AsyncStubTransport;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use tower::ServiceExt;
 use uuid::Uuid;
 
 use super::{Client, Logs};
@@ -25,15 +23,18 @@ async fn ada(db: &PgPool) -> Uuid {
     ada
 }
 
-/// Asks for a link to `address` from a portal page in `language`.
+/// Asks for a link to `address` from a portal page in `language`, and waits for the link to be
+/// sent, which the core does once it has answered.
 async fn ask_link(portal: &Client, address: &str, language: &str) -> (StatusCode, Value) {
-    portal
+    let answer = portal
         .call(
             "POST",
             "/api/portal/sign-in-link",
             Some(json!({"address": address, "language": language})),
         )
-        .await
+        .await;
+    portal.state.settle().await;
+    answer
 }
 
 /// The e-mails waiting in the queue for `address`: subject and text.
@@ -478,33 +479,27 @@ async fn the_e_mail_speaks_the_requester_s_language(db: PgPool) {
 }
 
 /// Asks for a link to `address` in English on a connection from `from` that carries the
-/// `X-Forwarded-For` lines `forwarded`: the status, the headers and the body of the answer.
+/// `X-Forwarded-For` lines `forwarded`, and waits for the link to be sent: the status, the headers
+/// and the body of the answer, as they came.
 async fn ask_link_from(
     state: &AppState,
     from: &str,
     forwarded: &[&str],
     address: &str,
-) -> (StatusCode, axum::http::HeaderMap, Value) {
-    let mut request = axum::http::Request::builder()
-        .method("POST")
-        .uri("/api/portal/sign-in-link")
-        .header(header::CONTENT_TYPE, "application/json")
-        .extension(super::connection_from(from));
-    for line in forwarded {
-        request = request.header("x-forwarded-for", *line);
-    }
-    let body = json!({"address": address, "language": "en"}).to_string();
-    let response = crate::http::router(state.clone())
-        .oneshot(request.body(axum::body::Body::from(body)).unwrap())
-        .await
-        .unwrap();
-    let status = response.status();
-    let mut headers = response.headers().clone();
+) -> (StatusCode, axum::http::HeaderMap, axum::body::Bytes) {
+    let body = json!({"address": address, "language": "en"});
+    let (status, mut headers, bytes) =
+        super::post_from(state, from, forwarded, "/api/portal/sign-in-link", body).await;
+    state.settle().await;
     // The only header that may differ between two answers that are otherwise the same.
     headers.remove(header::DATE);
-    let bytes = response.into_body().collect().await.unwrap().to_bytes();
-    let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
-    (status, headers, body)
+    (status, headers, bytes)
+}
+
+/// The customer of `requester`, as an agent reads it on their page.
+async fn customer_of(agent: &Client, requester: Uuid) -> Uuid {
+    let page = agent.get(&format!("/api/requesters/{requester}")).await;
+    page["customer"]["id"].as_str().unwrap().parse().unwrap()
 }
 
 /// The link last queued for `address`, if any.
@@ -571,17 +566,13 @@ async fn depart(agent: &Client, requester: impl std::fmt::Display) {
 async fn the_answer_tells_nothing(db: PgPool) {
     let ada = ada(&db).await;
     let (_, agent) = oakmont_with_domain(&db).await;
+    let brightfield = customer_of(&agent, ada).await;
     depart(&agent, ada).await;
-    let brightfield: Uuid = sqlx::query_scalar("SELECT customer_id FROM requesters WHERE id = $1")
-        .bind(ada)
-        .fetch_one(&db)
-        .await
-        .unwrap();
     testing::requester(&db, brightfield, "kim@brightfield.test").await;
     let state = AppState::for_tests(&db);
 
     let expected = ask_link_from(&state, "203.0.113.7", &[], "kim@brightfield.test").await;
-    assert_eq!(expected.0, StatusCode::ACCEPTED, "{}", expected.2);
+    assert_eq!(expected.0, StatusCode::ACCEPTED, "{:?}", expected.2);
     for address in [
         "eli@oakmont.test",
         "nobody@nowhere.test",
@@ -1007,18 +998,14 @@ async fn agents_see_when_a_requester_last_signed_in_to_the_portal(db: PgPool) {
 #[sqlx::test]
 async fn a_merge_keeps_the_last_sign_in_of_either(db: PgPool) {
     let ada = ada(&db).await;
-    let brightfield: Uuid = sqlx::query_scalar("SELECT customer_id FROM requesters WHERE id = $1")
-        .bind(ada)
-        .fetch_one(&db)
-        .await
-        .unwrap();
+    let agent = Client::new(&db).await;
+    let brightfield = customer_of(&agent, ada).await;
     let twin = testing::requester(&db, brightfield, "a.fenwright@brightfield.test").await;
     let portal = Client::anonymous(AppState::for_tests(&db));
     ask_link(&portal, "a.fenwright@brightfield.test", "en").await;
     let link = queued_link(&db, "a.fenwright@brightfield.test").await;
     assert_eq!(follow(&portal, &link, "en").await.0, StatusCode::OK);
 
-    let agent = Client::new(&db).await;
     let (status, body) = agent
         .call(
             "POST",
@@ -1031,4 +1018,152 @@ async fn a_merge_keeps_the_last_sign_in_of_either(db: PgPool) {
         agent.get(&format!("/api/requesters/{ada}")).await["portal_signed_in_at"],
         "2026-03-02T09:00:00Z"
     );
+}
+
+/// An address longer than e-mail allows, at a registered domain or not, is answered and counted as
+/// any other request, and gets nothing.
+#[sqlx::test]
+async fn an_overlong_address_is_answered_and_counted_as_any_other(db: PgPool) {
+    oakmont_with_domain(&db).await;
+    let state = AppState::for_tests(&db);
+    let expected = ask_link_from(&state, "203.0.113.7", &[], "nobody@nowhere.test").await;
+    let local = "e".repeat(8000);
+    let logs = Logs::default();
+    for domain in ["oakmont.test", "nowhere.test"] {
+        let overlong = format!("{local}@{domain}");
+        for _ in 0..4 {
+            let _capture = logs.capture();
+            let answer = ask_link_from(&state, "203.0.113.7", &[], &overlong).await;
+            assert_eq!(answer, expected, "{domain}");
+        }
+        assert!(queued_mail(&db, &overlong).await.is_empty());
+    }
+    // Nine counted from the address: the next one is held back.
+    assert_eq!(slowed(&state), [1, 2, 4, 8]);
+    // Nothing failed on the way, the database's index included.
+    let logs = logs.text();
+    assert!(!logs.contains("failed"), "{logs}");
+}
+
+/// The answer does not wait for the link: an e-mail of an earlier link being sent, which holds its
+/// row in the queue, holds back the new link but not the answer.
+#[sqlx::test]
+async fn the_answer_does_not_wait_for_the_link(db: PgPool) {
+    ada(&db).await;
+    let state = AppState::for_tests(&db);
+    ask_link_from(&state, "203.0.113.7", &[], "ada@brightfield.test").await;
+    let first = last_link(&db, "ada@brightfield.test").await;
+    // The outbox holds the e-mail's row while it sends it.
+    let mut sending = db.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM portal_sign_in_mail FOR UPDATE")
+        .execute(&mut *sending)
+        .await
+        .unwrap();
+
+    let body = json!({"address": "ada@brightfield.test", "language": "en"});
+    let asked = super::post_from(&state, "203.0.113.7", &[], "/api/portal/sign-in-link", body);
+    // Only a failing test waits: the answer of a passing one comes at once.
+    let (status, _, _) = tokio::time::timeout(std::time::Duration::from_secs(30), asked)
+        .await
+        .expect("the answer waited for the e-mail being sent");
+    assert_eq!(status, StatusCode::ACCEPTED);
+    sending.commit().await.unwrap();
+    state.settle().await;
+    let second = last_link(&db, "ada@brightfield.test").await;
+    assert!(second.is_some());
+    assert_ne!(second, first);
+}
+
+/// Requests for two of a requester's addresses at once take their turn: only the last link works.
+#[sqlx::test]
+async fn links_asked_at_once_for_two_addresses_of_a_requester_leave_one_working(db: PgPool) {
+    let ada = ada(&db).await;
+    let agent = Client::new(&db).await;
+    let (status, body) = agent
+        .call(
+            "POST",
+            &format!("/api/requesters/{ada}/addresses"),
+            Some(json!({"address": "ada.home@brightfield.test"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let state = AppState::for_tests(&db);
+    // Holding Ada's row stops each link where it is stored, so that both are on their way at once.
+    let mut holding = db.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM requesters WHERE id = $1 FOR UPDATE")
+        .bind(ada)
+        .execute(&mut *holding)
+        .await
+        .unwrap();
+    let uri = "/api/portal/sign-in-link";
+    for (from, address) in [
+        ("203.0.113.7", "ada@brightfield.test"),
+        ("198.51.100.4", "ada.home@brightfield.test"),
+    ] {
+        let body = json!({"address": address, "language": "en"});
+        let (status, _, _) = super::post_from(&state, from, &[], uri, body).await;
+        assert_eq!(status, StatusCode::ACCEPTED);
+    }
+    let mut checks = 0;
+    let waiting = loop {
+        let waiting: Vec<(String, String)> = sqlx::query_as(
+            "SELECT wait_event, query FROM pg_stat_activity
+             WHERE datname = current_database() AND backend_type = 'client backend'
+               AND wait_event_type = 'Lock'",
+        )
+        .fetch_all(&db)
+        .await
+        .unwrap();
+        if waiting.len() == 2 {
+            break waiting;
+        }
+        checks += 1;
+        assert!(checks < 100_000, "the links never got on their way");
+        tokio::task::yield_now().await;
+    };
+    holding.commit().await.unwrap();
+    state.settle().await;
+
+    let mut links = Vec::new();
+    for address in ["ada@brightfield.test", "ada.home@brightfield.test"] {
+        links.extend(last_link(&db, address).await);
+    }
+    assert_eq!(links.len(), 1, "{links:?}, waiting were {waiting:?}");
+}
+
+/// A link sent to an address of nobody is voided once the address has become a requester's and
+/// the requester asks for a link to another of their addresses.
+#[sqlx::test]
+async fn a_new_link_voids_one_sent_to_an_address_before_it_became_the_requester_s(db: PgPool) {
+    let (oakmont, agent) = oakmont_with_domain(&db).await;
+    let portal = Client::anonymous(AppState::for_tests(&db));
+    ask_link(&portal, "eli@oakmont.test", "en").await;
+    let before = queued_link(&db, "eli@oakmont.test").await;
+    let (status, created) = agent
+        .call(
+            "POST",
+            &format!("/api/customers/{oakmont}/requesters"),
+            Some(json!({"email": "eli@oakmont.test", "name": "Eli Marsh"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let eli = created["id"].as_str().unwrap();
+    let (status, body) = agent
+        .call(
+            "POST",
+            &format!("/api/requesters/{eli}/addresses"),
+            Some(json!({"address": "e.marsh@oakmont.test"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+
+    ask_link(&portal, "e.marsh@oakmont.test", "en").await;
+    let after = queued_link(&db, "e.marsh@oakmont.test").await;
+    assert_eq!(
+        follow(&portal, &before, "en").await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    let (status, _, session) = follow(&portal, &after, "en").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(session["name"], "Eli Marsh");
 }

@@ -344,6 +344,9 @@ pub struct AppState {
     pub asset_states: crate::asset_states::Cache,
     /// Where requesters' sign-in links lead and who sends them, when the deployment says both.
     pub portal_links: Option<crate::portal::LinkSender>,
+    /// Work a request leaves running once it has answered, such as sending a sign-in link, so
+    /// that how long the answer takes says nothing of it; tests wait for it here.
+    pub after_answer: tokio_util::task::TaskTracker,
 }
 
 #[cfg(test)]
@@ -365,7 +368,15 @@ impl AppState {
                 "https://helpdesk.example.com",
                 crate::testing::sender(),
             )),
+            after_answer: tokio_util::task::TaskTracker::new(),
         }
+    }
+
+    /// Waits until the work requests left running once they answered is done.
+    pub async fn settle(&self) {
+        self.after_answer.close();
+        self.after_answer.wait().await;
+        self.after_answer.reopen();
     }
 }
 

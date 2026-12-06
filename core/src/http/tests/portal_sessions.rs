@@ -62,6 +62,8 @@ async fn the_session_cookie_goes_to_the_portal_s_api_only_and_ends_with_the_brow
             Some(json!({"address": "ada@brightfield.test", "language": "en"})),
         )
         .await;
+    // The link is sent once the core has answered.
+    portal.state.settle().await;
     let text: String =
         sqlx::query_scalar("SELECT body_text FROM portal_sign_in_mail WHERE to_address = $1")
             .bind("ada@brightfield.test")
@@ -434,6 +436,8 @@ async fn a_requester_signed_in_can_be_merged(db: PgPool) {
         )
         .await;
     assert_eq!(status, StatusCode::ACCEPTED);
+    // The link is sent once the core has answered.
+    portal.state.settle().await;
 
     let agent = Client::new(&db).await;
     let (status, body) = agent
