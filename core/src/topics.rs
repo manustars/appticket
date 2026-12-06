@@ -36,6 +36,7 @@ pub struct Topic {
     /// Whether requesters may choose it in the portal.
     pub seen_by_requesters: bool,
     /// When it was retired; a retired topic stays on the tickets that have it.
+    #[serde(with = "time::serde::rfc3339::option")]
     pub retired_at: Option<OffsetDateTime>,
     /// The topics under it, by English name.
     #[schema(no_recursion)]
