@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
+use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -24,10 +25,24 @@ pub const TIMEOUT: Duration = Duration::from_secs(2);
 /// A label in each language the add-on wrote it in: `{"en": "Disk", "it": "Disco"}`.
 pub type Label = BTreeMap<String, String>;
 
-/// What an add-on says of an asset now.
+/// What an add-on says of an asset now. Problems, measures and times are left out when the
+/// add-on gives none, so that an answer without them reads as it did before them (ADR 0018).
 #[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
 pub struct LiveDetails {
     pub state: DetailState,
+    /// The open problems, worst first as the add-on orders them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schema(required = false)]
+    pub problems: Vec<DetailProblem>,
+    /// How many problems are open, when more than those listed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub problems_total: Option<u32>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schema(required = false)]
+    pub measures: Vec<DetailMeasure>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schema(required = false)]
+    pub times: Vec<DetailTime>,
     pub fields: Vec<DetailField>,
     pub links: Vec<DetailLink>,
     /// The remote access the add-on offers on the asset; left out when it offers none.
@@ -58,6 +73,130 @@ pub struct DetailField {
     /// Per language; agents read theirs, else English.
     pub label: Label,
     pub value: String,
+    /// Colours this field alone; the asset's state is the answer's `state`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state: Option<DetailState>,
+    /// The standard measure the value is, as a measure's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub measure: Option<String>,
+    /// When the value was read, if not now.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        with = "time::serde::rfc3339::option"
+    )]
+    pub as_of: Option<OffsetDateTime>,
+}
+
+/// An open problem of the asset in the add-on's system.
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
+pub struct DetailProblem {
+    /// In the language of the add-on's system.
+    pub name: String,
+    pub state: ProblemState,
+    /// In the words of the add-on's system, such as `High`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub severity: Option<String>,
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        with = "time::serde::rfc3339::option"
+    )]
+    pub since: Option<OffsetDateTime>,
+    /// An `http` or `https` URL of the problem in the add-on's system.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+}
+
+/// How bad an open problem is: never ok, since it is open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ProblemState {
+    Warning,
+    Problem,
+}
+
+/// A value with its unit, such as a disk's use, which the core formats for each agent.
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
+pub struct DetailMeasure {
+    /// Per language; agents read theirs, else English.
+    pub label: Label,
+    pub value: f64,
+    pub unit: MeasureUnit,
+    /// The largest the value can be, which makes the measure a bar; a `percent` is a bar out of
+    /// 100 without it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+    /// How the add-on's system judges the value; the core sets no thresholds of its own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state: Option<DetailState>,
+    /// The standard measure the value is, which other add-ons of the asset may give too: `cpu`,
+    /// `memory`, `volume:<name>`, `boot` or `os`, a volume's name read as one name for one volume
+    /// (`volume:C:`, `volume:/var`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub measure: Option<String>,
+    /// When the value was read, if not now.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        with = "time::serde::rfc3339::option"
+    )]
+    pub as_of: Option<OffsetDateTime>,
+}
+
+/// The unit of a measure: one the core formats, or a text shown as the add-on gave it.
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
+#[serde(untagged)]
+pub enum MeasureUnit {
+    Known(KnownUnit),
+    Text { text: String },
+}
+
+/// A unit the core formats in each agent's language: bytes in base 1024, as monitoring tools
+/// show them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum KnownUnit {
+    Percent,
+    Bytes,
+    BitsPerSecond,
+    Celsius,
+    Rpm,
+}
+
+impl KnownUnit {
+    const ALL: [KnownUnit; 5] = [
+        KnownUnit::Percent,
+        KnownUnit::Bytes,
+        KnownUnit::BitsPerSecond,
+        KnownUnit::Celsius,
+        KnownUnit::Rpm,
+    ];
+
+    fn as_str(self) -> &'static str {
+        match self {
+            KnownUnit::Percent => "percent",
+            KnownUnit::Bytes => "bytes",
+            KnownUnit::BitsPerSecond => "bits_per_second",
+            KnownUnit::Celsius => "celsius",
+            KnownUnit::Rpm => "rpm",
+        }
+    }
+}
+
+/// An instant of the asset, such as when it started, which agents see as how long ago.
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
+pub struct DetailTime {
+    /// Per language; agents read theirs, else English.
+    pub label: Label,
+    #[serde(with = "time::serde::rfc3339")]
+    pub at: OffsetDateTime,
+    /// The standard measure the instant is, as a measure's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub measure: Option<String>,
+    /// When the instant was read, if not now.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        with = "time::serde::rfc3339::option"
+    )]
+    pub as_of: Option<OffsetDateTime>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
@@ -82,7 +221,21 @@ pub struct AssetLiveDetails {
 /// The most an add-on's answer may weigh; a larger one is not live details.
 pub const MAX_ANSWER_BYTES: usize = 64 * 1024;
 /// The most fields an answer may have.
-pub const MAX_FIELDS: usize = 20;
+pub const MAX_FIELDS: usize = 40;
+/// The most problems an answer may list; `problems_total` says how many are open beyond them.
+pub const MAX_PROBLEMS: usize = 20;
+/// The most measures an answer may have.
+pub const MAX_MEASURES: usize = 30;
+/// The most times an answer may have.
+pub const MAX_TIMES: usize = 10;
+/// The longest name of a problem, in characters.
+pub const MAX_PROBLEM_NAME: usize = 300;
+/// The longest severity of a problem, in characters.
+pub const MAX_SEVERITY: usize = 50;
+/// The longest unit given as text, in characters.
+pub const MAX_UNIT_TEXT: usize = 20;
+/// The longest name of a volume in a standard measure, in characters.
+pub const MAX_VOLUME_NAME: usize = 200;
 /// The most links an answer may have.
 pub const MAX_LINKS: usize = 10;
 /// The longest label, in characters.
@@ -269,7 +422,12 @@ async fn ask(client: &reqwest::Client, one: &ToAsk) -> anyhow::Result<LiveDetail
     if response.status() != reqwest::StatusCode::OK {
         anyhow::bail!("the add-on answered {}", response.status());
     }
-    parse(&read_answer(response, MAX_ANSWER_BYTES).await?).map_err(anyhow::Error::msg)
+    parse(&read_answer(response, MAX_ANSWER_BYTES).await?).map_err(|why| {
+        anyhow::anyhow!(
+            "{why}: the answer breaks the contract, and its live details are unavailable until \
+             it keeps to sdk/README.md"
+        )
+    })
 }
 
 /// A label as an add-on sends it: one per language, or a single one taken as English.
@@ -284,6 +442,38 @@ pub(crate) enum LabelInput {
 struct FieldInput {
     label: LabelInput,
     value: String,
+    state: Option<DetailState>,
+    measure: Option<String>,
+    as_of: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ProblemInput {
+    name: String,
+    state: ProblemState,
+    severity: Option<String>,
+    since: Option<String>,
+    url: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct MeasureInput {
+    label: LabelInput,
+    value: f64,
+    /// Checked by [`unit`], which says why one is not a unit.
+    unit: serde_json::Value,
+    max: Option<f64>,
+    state: Option<DetailState>,
+    measure: Option<String>,
+    as_of: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct TimeInput {
+    label: LabelInput,
+    at: String,
+    measure: Option<String>,
+    as_of: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -292,9 +482,18 @@ struct LinkInput {
     url: String,
 }
 
+/// No key is refused, here or in a value: one the core does not know, as a newer add-on may give,
+/// is left out.
 #[derive(Deserialize)]
 struct AnswerInput {
     state: DetailState,
+    #[serde(default)]
+    problems: Vec<ProblemInput>,
+    problems_total: Option<u32>,
+    #[serde(default)]
+    measures: Vec<MeasureInput>,
+    #[serde(default)]
+    times: Vec<TimeInput>,
     #[serde(default)]
     fields: Vec<FieldInput>,
     #[serde(default)]
@@ -331,53 +530,208 @@ impl RemoteAccessInput {
 pub fn parse(body: &[u8]) -> std::result::Result<LiveDetails, String> {
     let answer: AnswerInput =
         serde_json::from_slice(body).map_err(|e| format!("the answer is not live details: {e}"))?;
-    if answer.fields.len() > MAX_FIELDS {
-        return Err(format!("more than {MAX_FIELDS} fields"));
+    for (given, most, what) in [
+        (answer.problems.len(), MAX_PROBLEMS, "problems"),
+        (answer.measures.len(), MAX_MEASURES, "measures"),
+        (answer.times.len(), MAX_TIMES, "times"),
+        (answer.fields.len(), MAX_FIELDS, "fields"),
+        (answer.links.len(), MAX_LINKS, "links"),
+    ] {
+        if given > most {
+            return Err(format!("more than {most} {what}"));
+        }
     }
-    if answer.links.len() > MAX_LINKS {
-        return Err(format!("more than {MAX_LINKS} links"));
+    if let Some(total) = answer.problems_total
+        && (total as usize) < answer.problems.len()
+    {
+        return Err(format!(
+            "problems_total is {total}, fewer than the {} problems listed",
+            answer.problems.len()
+        ));
     }
-    let fields = answer
-        .fields
-        .into_iter()
-        .map(|field| {
-            let value = field.value.trim();
-            if value.chars().count() > MAX_VALUE {
-                return Err(format!("a value is longer than {MAX_VALUE} characters"));
-            }
-            Ok(DetailField {
-                label: clean_label(field.label, MAX_LABEL)?,
-                value: value.to_owned(),
-            })
-        })
-        .collect::<std::result::Result<_, String>>()?;
-    let links = answer
-        .links
-        .into_iter()
-        .map(|link| {
-            let url = link.url.trim();
-            match web_url(url, MAX_URL) {
-                Ok(_) => {}
-                Err(NotWebUrl::TooLong) => {
-                    return Err(format!("a link is longer than {MAX_URL} characters"));
-                }
-                Err(NotWebUrl::NotUrl) => return Err(format!("{url:?} is not a URL")),
-                Err(NotWebUrl::NotHttp) => {
-                    return Err(format!("the link {url:?} is not http or https"));
-                }
-            }
-            // Kept as the add-on wrote it.
-            Ok(DetailLink {
-                label: clean_label(link.label, MAX_LABEL)?,
-                url: url.to_owned(),
-            })
-        })
-        .collect::<std::result::Result<_, String>>()?;
     Ok(LiveDetails {
         state: answer.state,
-        fields,
-        links,
+        problems: each(answer.problems, problem)?,
+        problems_total: answer.problems_total,
+        measures: each(answer.measures, measure)?,
+        times: each(answer.times, detail_time)?,
+        fields: each(answer.fields, field)?,
+        links: each(answer.links, |link| {
+            Ok(DetailLink {
+                label: clean_label(link.label, MAX_LABEL)?,
+                url: link_url(&link.url)?,
+            })
+        })?,
         remote_access: answer.remote_access.and_then(RemoteAccessInput::offered),
+    })
+}
+
+/// Each of `given` through `check`, or why the first that breaks the contract breaks it.
+fn each<I, T>(
+    given: Vec<I>,
+    check: impl Fn(I) -> std::result::Result<T, String>,
+) -> std::result::Result<Vec<T>, String> {
+    given.into_iter().map(check).collect()
+}
+
+fn field(field: FieldInput) -> std::result::Result<DetailField, String> {
+    let value = field.value.trim();
+    if value.chars().count() > MAX_VALUE {
+        return Err(format!("a value is longer than {MAX_VALUE} characters"));
+    }
+    Ok(DetailField {
+        label: clean_label(field.label, MAX_LABEL)?,
+        value: value.to_owned(),
+        state: field.state,
+        measure: field.measure.as_deref().map(standard_measure).transpose()?,
+        as_of: field.as_of.as_deref().map(instant).transpose()?,
+    })
+}
+
+fn problem(problem: ProblemInput) -> std::result::Result<DetailProblem, String> {
+    let name = problem.name.trim();
+    if name.is_empty() {
+        return Err("a problem has no name".into());
+    }
+    if name.chars().count() > MAX_PROBLEM_NAME {
+        return Err(format!(
+            "a problem's name is longer than {MAX_PROBLEM_NAME} characters"
+        ));
+    }
+    // An empty severity is none, as an empty label in one language is.
+    let severity = problem
+        .severity
+        .as_deref()
+        .map(str::trim)
+        .filter(|severity| !severity.is_empty());
+    if severity.is_some_and(|severity| severity.chars().count() > MAX_SEVERITY) {
+        return Err(format!(
+            "a problem's severity is longer than {MAX_SEVERITY} characters"
+        ));
+    }
+    Ok(DetailProblem {
+        name: name.to_owned(),
+        state: problem.state,
+        severity: severity.map(str::to_owned),
+        since: problem.since.as_deref().map(instant).transpose()?,
+        url: problem.url.as_deref().map(link_url).transpose()?,
+    })
+}
+
+fn measure(measure: MeasureInput) -> std::result::Result<DetailMeasure, String> {
+    Ok(DetailMeasure {
+        label: clean_label(measure.label, MAX_LABEL)?,
+        value: measure.value,
+        unit: unit(&measure.unit)?,
+        max: measure.max,
+        state: measure.state,
+        measure: measure
+            .measure
+            .as_deref()
+            .map(standard_measure)
+            .transpose()?,
+        as_of: measure.as_of.as_deref().map(instant).transpose()?,
+    })
+}
+
+fn detail_time(time: TimeInput) -> std::result::Result<DetailTime, String> {
+    Ok(DetailTime {
+        label: clean_label(time.label, MAX_LABEL)?,
+        at: instant(&time.at)?,
+        measure: time.measure.as_deref().map(standard_measure).transpose()?,
+        as_of: time.as_of.as_deref().map(instant).transpose()?,
+    })
+}
+
+/// A link agents open, kept as the add-on wrote it but trimmed.
+fn link_url(given: &str) -> std::result::Result<String, String> {
+    let url = given.trim();
+    match web_url(url, MAX_URL) {
+        Ok(_) => Ok(url.to_owned()),
+        Err(NotWebUrl::TooLong) => Err(format!("a link is longer than {MAX_URL} characters")),
+        Err(NotWebUrl::NotUrl) => Err(format!("{url:?} is not a URL")),
+        Err(NotWebUrl::NotHttp) => Err(format!("the link {url:?} is not http or https")),
+    }
+}
+
+/// A measure's unit: the name of one the core formats, or `{"text": ...}` for any other.
+fn unit(given: &serde_json::Value) -> std::result::Result<MeasureUnit, String> {
+    use serde_json::Value;
+    match given {
+        Value::String(name) => KnownUnit::ALL
+            .into_iter()
+            .find(|unit| unit.as_str() == name)
+            .map(MeasureUnit::Known)
+            .ok_or_else(|| {
+                let known: Vec<&str> = KnownUnit::ALL.iter().map(|u| u.as_str()).collect();
+                format!(
+                    "{name:?} is not a unit: one of {} or {{\"text\": ...}}",
+                    known.join(", ")
+                )
+            }),
+        Value::Object(unit) => match unit.get("text") {
+            Some(Value::String(text)) => {
+                let text = text.trim();
+                if text.is_empty() {
+                    Err("a unit's text is empty".into())
+                } else if text.chars().count() > MAX_UNIT_TEXT {
+                    Err(format!(
+                        "a unit's text is longer than {MAX_UNIT_TEXT} characters"
+                    ))
+                } else {
+                    Ok(MeasureUnit::Text {
+                        text: text.to_owned(),
+                    })
+                }
+            }
+            _ => Err("a unit given as an object has no text".into()),
+        },
+        _ => Err(format!("{given} is not a unit")),
+    }
+}
+
+/// An RFC 3339 instant, with its offset.
+fn instant(given: &str) -> std::result::Result<OffsetDateTime, String> {
+    OffsetDateTime::parse(given, &time::format_description::well_known::Rfc3339)
+        .map_err(|_| format!("{given:?} is not an RFC 3339 instant"))
+}
+
+/// `given` as a standard measure (ADR 0018), a volume's name read as one name for one volume: a
+/// drive letter with or without its root as the drive in upper case (`c:\` is `C:`), any other
+/// name in lower case and without a trailing `/` or `\`, unless that is all of it (`/Var/` is
+/// `/var`, `/` is `/`).
+fn standard_measure(given: &str) -> std::result::Result<String, String> {
+    if ["cpu", "memory", "boot", "os"].contains(&given) {
+        return Ok(given.to_owned());
+    }
+    let Some(name) = given.strip_prefix("volume:") else {
+        return Err(format!(
+            "{given:?} is not a standard measure: cpu, memory, volume:<name>, boot or os"
+        ));
+    };
+    if name.is_empty() {
+        return Err("a volume has no name".into());
+    }
+    if name.chars().count() > MAX_VOLUME_NAME {
+        return Err(format!(
+            "a volume's name is longer than {MAX_VOLUME_NAME} characters"
+        ));
+    }
+    let bytes = name.as_bytes();
+    let drive = bytes.len() >= 2
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(&bytes[2..], [] | [b'/'] | [b'\\']);
+    if drive {
+        return Ok(format!(
+            "volume:{}:",
+            char::from(bytes[0].to_ascii_uppercase())
+        ));
+    }
+    let name = name.to_lowercase();
+    Ok(match name.strip_suffix(['/', '\\']) {
+        Some(shorter) if !shorter.is_empty() => format!("volume:{shorter}"),
+        _ => format!("volume:{name}"),
     })
 }
 
@@ -427,6 +781,31 @@ mod tests {
             .collect()
     }
 
+    /// A field with a label and a value alone.
+    fn text(label: Label, value: &str) -> DetailField {
+        DetailField {
+            label,
+            value: value.into(),
+            state: None,
+            measure: None,
+            as_of: None,
+        }
+    }
+
+    /// Live details with a state, fields and links alone, without remote access.
+    fn plain(state: DetailState, fields: Vec<DetailField>, links: Vec<DetailLink>) -> LiveDetails {
+        LiveDetails {
+            state,
+            problems: vec![],
+            problems_total: None,
+            measures: vec![],
+            times: vec![],
+            fields,
+            links,
+            remote_access: None,
+        }
+    }
+
     /// The core asks an asset's source with the reference it knows the asset by, signed with
     /// the add-on's event secret, and gives its fields, state and links, a single label taken as
     /// English.
@@ -444,24 +823,20 @@ mod tests {
             [AssetLiveDetails {
                 asset_id: srv,
                 addon: "watchtower".into(),
-                details: Some(LiveDetails {
-                    state: DetailState::Warning,
-                    fields: vec![
-                        DetailField {
-                            label: label(&[("en", "Disk /var"), ("it", "Disco /var")]),
-                            value: "91% full".into(),
-                        },
-                        DetailField {
-                            label: label(&[("en", "Uptime")]),
-                            value: "12 days".into(),
-                        },
+                details: Some(plain(
+                    DetailState::Warning,
+                    vec![
+                        text(
+                            label(&[("en", "Disk /var"), ("it", "Disco /var")]),
+                            "91% full"
+                        ),
+                        text(label(&[("en", "Uptime")]), "12 days"),
                     ],
-                    links: vec![DetailLink {
+                    vec![DetailLink {
                         label: label(&[("en", "Open in Watchtower")]),
                         url: "https://watchtower.example.com/hosts/1042".into(),
                     }],
-                    remote_access: None,
-                }),
+                )),
             }]
         );
 
@@ -538,18 +913,14 @@ mod tests {
                 AssetLiveDetails {
                     asset_id: srv,
                     addon: "watchtower".into(),
-                    details: Some(LiveDetails {
-                        state: DetailState::Problem,
-                        fields: vec![DetailField {
-                            label: label(&[("en", "Disk /var")]),
-                            value: "100% full".into(),
-                        }],
-                        links: vec![DetailLink {
+                    details: Some(plain(
+                        DetailState::Problem,
+                        vec![text(label(&[("en", "Disk /var")]), "100% full")],
+                        vec![DetailLink {
                             label: label(&[("en", "Open")]),
                             url: "https://watchtower.example.com/hosts/1042".into(),
                         }],
-                        remote_access: None,
-                    }),
+                    )),
                 },
                 AssetLiveDetails {
                     asset_id: unknown,
@@ -877,22 +1248,14 @@ mod tests {
         }
     }
 
-    /// What an add-on answers is checked as a whole: a state of the list, at most 20 fields and
+    /// What an add-on answers is checked as a whole: a state of the list, at most 40 fields and
     /// 10 links, labels with language tags, values and links within their length, and links to
     /// http or https only, since agents open them.
     #[test]
     fn an_answer_is_live_details_only_when_it_keeps_the_contract() {
         let parsed = |v: Value| parse(v.to_string().as_bytes());
         let minimal = parsed(json!({"state": "ok"})).unwrap();
-        assert_eq!(
-            minimal,
-            LiveDetails {
-                state: DetailState::Ok,
-                fields: vec![],
-                links: vec![],
-                remote_access: None,
-            }
-        );
+        assert_eq!(minimal, plain(DetailState::Ok, vec![], vec![]));
         let trimmed = parsed(json!({"state": "problem", "fields": [
             {"label": {"en": " Disk ", "it": " "}, "value": " full "}]}))
         .unwrap();
@@ -906,7 +1269,7 @@ mod tests {
             ("unknown state", json!({"state": "critical"})),
             (
                 "too many fields",
-                json!({"state": "ok", "fields": vec![field.clone(); 21]}),
+                json!({"state": "ok", "fields": vec![field.clone(); 41]}),
             ),
             (
                 "too many links",
@@ -949,9 +1312,9 @@ mod tests {
             assert!(parsed(answer).is_err(), "{why}");
         }
         assert_eq!(
-            parsed(json!({"state": "ok", "fields": vec![field; 20], "links": vec![link; 10]}))
+            parsed(json!({"state": "ok", "fields": vec![field; 40], "links": vec![link; 10]}))
                 .map(|d| (d.fields.len(), d.links.len())),
-            Ok((20, 10))
+            Ok((40, 10))
         );
     }
 }
