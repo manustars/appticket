@@ -2,7 +2,7 @@
 // three levels, each topic named in every language of the product (ADR 0016). Agents who manage
 // topics add them at the top or under another, rename them, move them, hide them from requesters,
 // retire them and bring them back; each agent reads them in their own language. Retired topics are
-// shown apart, where they are brought back.
+// shown apart, where they are moved and brought back.
 import { useId, useState, type FormEvent } from 'react'
 import {
   bringTopicBack, createTopic, listTopics, markTopicForRequesters, moveTopic, renameTopic, retireTopic,
@@ -36,10 +36,6 @@ function flatten(topics: readonly Topic[], level = 1): { topic: Topic; level: nu
 /** How many levels go under a topic, retired topics included, as the core counts them on a move. */
 const levelsUnder = (topic: Topic): number =>
   Math.max(0, ...topic.children.map((child) => 1 + levelsUnder(child)))
-
-/** The tree without its retired topics, which take the topics under them along, all retired too. */
-const active = (topics: readonly Topic[]): Topic[] =>
-  topics.filter((topic) => !topic.retired_at).map((topic) => ({ ...topic, children: active(topic.children) }))
 
 /** A topic's name fields, one per language of the product, each language named in itself. */
 function NameFields({ names, onChange, autoFocus }: {
@@ -81,8 +77,11 @@ export function AdminTopics({ onSignedOut }: { onSignedOut: () => void }) {
   const byName = (a: Topic, b: Topic) => nameOf(a).localeCompare(nameOf(b), locale)
   const sorted = (list: readonly Topic[]): Topic[] =>
     [...list].sort(byName).map((topic) => ({ ...topic, children: sorted(topic.children) }))
-  const all = topics.data ? flatten(sorted(topics.data)) : []
-  const tree = topics.data ? active(sorted(topics.data)) : null
+  // The whole tree, retired topics included, as the core counts levels with them; the tree shown
+  // leaves them out, and with them the topics under them, all retired too.
+  const tree = topics.data ? sorted(topics.data) : null
+  const all = tree ? flatten(tree) : []
+  const shown = (list: readonly Topic[]) => list.filter((topic) => !topic.retired_at)
   const byId = new Map(all.map(({ topic }) => [topic.id, topic]))
   const retired = all
     .filter(({ topic }) => topic.retired_at)
@@ -93,11 +92,14 @@ export function AdminTopics({ onSignedOut }: { onSignedOut: () => void }) {
 
   /** Where `topic` can go: under an active topic that is neither it nor under it, with room for the levels under it. */
   function destinations(topic: Topic) {
-    // The tree shown leaves retired topics out; the levels under the topic count them.
-    const room = LEVELS - 1 - levelsUnder(byId.get(topic.id) ?? topic)
+    const room = LEVELS - 1 - levelsUnder(topic)
     const inside = new Set(flatten([topic]).map(({ topic }) => topic.id))
     return parents.filter(({ topic: parent, level }) => level <= room && !inside.has(parent.id))
   }
+
+  /** Whether `topic` can go anywhere but where it is: the top of the list, or a destination. */
+  const movable = (topic: Topic) =>
+    topic.parent_id !== null || destinations(topic).length > 0
 
   function add(event: FormEvent) {
     event.preventDefault()
@@ -197,6 +199,26 @@ export function AdminTopics({ onSignedOut }: { onSignedOut: () => void }) {
     )
   }
 
+  /** The action opening the move field under `topic`, left out when the topic can go nowhere else. */
+  function moveButton(topic: Topic) {
+    if (!movable(topic)) return null
+    return (
+      <button type="button" className="link" disabled={busy}
+        aria-label={t('topics.moveNamed', { name: nameOf(topic) })}
+        aria-expanded={moving?.id === topic.id}
+        onClick={() => {
+          changing.clear()
+          setEditing(null)
+          // The field starts where the topic is; under a retired topic, which it is not offered,
+          // at the top.
+          const here = destinations(topic).some(({ topic: parent }) => parent.id === topic.parent_id)
+          setMoving(moving?.id === topic.id ? null : { id: topic.id, parentId: here ? topic.parent_id ?? '' : '' })
+        }}>
+        {t('topics.move')}
+      </button>
+    )
+  }
+
   /** What requesters get of a topic, in words: hidden by its own mark, or with the topic above it. */
   function requesterMark(topic: Topic) {
     if (!topic.seen_by_requesters) return <span className="marker">{t('topics.hidden')}</span>
@@ -207,7 +229,7 @@ export function AdminTopics({ onSignedOut }: { onSignedOut: () => void }) {
   function branch(list: readonly Topic[]) {
     return (
       <ul className="topic-tree">
-        {list.map((topic) => (
+        {shown(list).map((topic) => (
           <li key={topic.id}>
             {editing?.id === topic.id ? renameForm(topic) : (
               <div className="topic-row">
@@ -219,16 +241,7 @@ export function AdminTopics({ onSignedOut }: { onSignedOut: () => void }) {
                     onClick={() => startRenaming(topic)}>
                     {t('topics.rename')}
                   </button>
-                  <button type="button" className="link" disabled={busy}
-                    aria-label={t('topics.moveNamed', { name: nameOf(topic) })}
-                    aria-expanded={moving?.id === topic.id}
-                    onClick={() => {
-                      changing.clear()
-                      setEditing(null)
-                      setMoving(moving?.id === topic.id ? null : { id: topic.id, parentId: topic.parent_id ?? '' })
-                    }}>
-                    {t('topics.move')}
-                  </button>
+                  {moveButton(topic)}
                   <button type="button" className="link" disabled={busy}
                     aria-label={t(topic.seen_by_requesters ? 'topics.hideNamed' : 'topics.showNamed', { name: nameOf(topic) })}
                     onClick={() => change(topic, () => markTopicForRequesters(topic.id, !topic.seen_by_requesters))}>
@@ -244,7 +257,7 @@ export function AdminTopics({ onSignedOut }: { onSignedOut: () => void }) {
             )}
             {moving?.id === topic.id && moveForm(topic)}
             {changed === topic.id && <Problem error={changing.error} />}
-            {topic.children.length > 0 && branch(topic.children)}
+            {shown(topic.children).length > 0 && branch(topic.children)}
           </li>
         ))}
       </ul>
@@ -256,8 +269,8 @@ export function AdminTopics({ onSignedOut }: { onSignedOut: () => void }) {
       <h2 id={`${id}-title`}>{t('topics.title')}</h2>
       <p className="hint">{t('topics.hint')}</p>
       <Problem error={topics.error} />
-      {tree?.length === 0 && <p className="empty">{t('topics.empty')}</p>}
-      {tree && tree.length > 0 && branch(tree)}
+      {tree && shown(tree).length === 0 && <p className="empty">{t('topics.empty')}</p>}
+      {tree && shown(tree).length > 0 && branch(tree)}
       <form className="inline-form" onSubmit={add} aria-labelledby={`${id}-add`}>
         <h3 id={`${id}-add`} className="visually-hidden">{t('topics.add')}</h3>
         <label>
@@ -292,9 +305,8 @@ export function AdminTopics({ onSignedOut }: { onSignedOut: () => void }) {
                           onClick={() => startRenaming(topic)}>
                           {t('topics.rename')}
                         </button>
-                        {parent?.retired_at ? (
-                          <span className="hint">{t('topics.parentRetired', { name: nameOf(parent) })}</span>
-                        ) : (
+                        {moveButton(topic)}
+                        {!parent?.retired_at && (
                           <button type="button" className="link" disabled={busy}
                             aria-label={t('topics.bringBackNamed', { name: nameOf(topic) })}
                             onClick={() => change(topic, () => bringTopicBack(topic.id))}>
@@ -304,6 +316,9 @@ export function AdminTopics({ onSignedOut }: { onSignedOut: () => void }) {
                       </span>
                     </div>
                   )}
+                  {/* Why it cannot be brought back yet, as a sentence under it rather than among its actions. */}
+                  {parent?.retired_at && <p className="hint">{t('topics.parentRetired', { name: pathOf(parent) })}</p>}
+                  {moving?.id === topic.id && moveForm(topic)}
                   {changed === topic.id && <Problem error={changing.error} />}
                 </li>
               )
