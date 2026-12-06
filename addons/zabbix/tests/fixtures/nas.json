@@ -1,0 +1,135 @@
+{
+  "host.get": [
+    {
+      "hostid": "10773",
+      "host": "bf-nas-01",
+      "name": "BF-NAS-01",
+      "status": "0",
+      "inventory_mode": "1",
+      "active_available": "0",
+      "hostgroups": [{ "groupid": "22" }],
+      "parentTemplates": [{ "templateid": "10512", "name": "NAS by SNMP (community)" }],
+      "tags": [],
+      "interfaces": [
+        {
+          "interfaceid": "91",
+          "type": "2",
+          "main": "1",
+          "useip": "1",
+          "ip": "203.0.113.40",
+          "dns": "",
+          "available": "1"
+        }
+      ],
+      "inventory": {
+        "type": "",
+        "name": "BF-PRINT-02",
+        "alias": "",
+        "os": "Linux 5.10.60",
+        "os_full": "",
+        "serialno_a": "Q22B0F8814",
+        "macaddress_a": "",
+        "hardware": "NX-453 storage",
+        "software": "5.2.3.3006 build 20250108",
+        "contact": "Facilities desk, ext. 214",
+        "location": "Rack B, Brightfield office",
+        "hw_arch": "x86_64",
+        "vendor": "Corvid Storage",
+        "notes": ""
+      }
+    }
+  ],
+  "item.get": [
+    {
+      "itemid": "70301",
+      "hostid": "10773",
+      "name": "Firmware version",
+      "key_": "nas.firmware",
+      "type": "20",
+      "status": "0",
+      "value_type": "1",
+      "interfaceid": "91",
+      "inventory_link": "16",
+      "lastvalue": "5.2.3.3006 build 20250108",
+      "lastclock": "1796349390"
+    },
+    {
+      "itemid": "70302",
+      "hostid": "10773",
+      "name": "Model",
+      "key_": "nas.model",
+      "type": "20",
+      "status": "0",
+      "value_type": "1",
+      "interfaceid": "91",
+      "inventory_link": "14",
+      "lastvalue": "NX-453 storage",
+      "lastclock": "1796349390"
+    },
+    {
+      "itemid": "70303",
+      "hostid": "10773",
+      "name": "Vendor",
+      "key_": "nas.vendor",
+      "type": "20",
+      "status": "0",
+      "value_type": "1",
+      "interfaceid": "91",
+      "inventory_link": "31",
+      "lastvalue": "Corvid Storage",
+      "lastclock": "1796349390"
+    },
+    {
+      "itemid": "70304",
+      "hostid": "10773",
+      "name": "System description",
+      "key_": "system.descr[sysDescr.0]",
+      "type": "20",
+      "status": "0",
+      "value_type": "1",
+      "interfaceid": "91",
+      "inventory_link": "5",
+      "lastvalue": "Linux 5.10.60",
+      "lastclock": "1796349390"
+    },
+    {
+      "itemid": "70305",
+      "hostid": "10773",
+      "name": "Serial number",
+      "key_": "nas.serial",
+      "type": "20",
+      "status": "0",
+      "value_type": "1",
+      "interfaceid": "91",
+      "inventory_link": "8",
+      "lastvalue": "Q22B0F8814",
+      "lastclock": "1796349390"
+    },
+    {
+      "itemid": "70306",
+      "hostid": "10773",
+      "name": "CPU architecture",
+      "key_": "nas.cpu.arch",
+      "type": "20",
+      "status": "1",
+      "value_type": "1",
+      "interfaceid": "91",
+      "inventory_link": "30",
+      "lastvalue": "",
+      "lastclock": "0"
+    },
+    {
+      "itemid": "70307",
+      "hostid": "10773",
+      "name": "SNMP agent availability",
+      "key_": "zabbix[host,snmp,available]",
+      "type": "5",
+      "status": "0",
+      "value_type": "3",
+      "interfaceid": "0",
+      "inventory_link": "0",
+      "lastvalue": "1",
+      "lastclock": "1796349390"
+    }
+  ]
+}

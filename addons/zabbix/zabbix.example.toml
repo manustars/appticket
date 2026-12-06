@@ -38,11 +38,19 @@ default_kind = "Server"
 hardware_uuid_items = ['wmi.get[root\cimv2,"select UUID from Win32_ComputerSystemProduct"]']
 
 # The first mapping that matches a host decides its kind: by a template it is linked to (its
-# visible name), or by a tag, with or without a value; names and values compared ignoring case.
+# visible name), by a tag, with or without a value, or by text the operating system it reports
+# contains (os_contains); names, values and text compared ignoring case. Template mappings need the
+# add-on's Zabbix user group to read the template groups (README, "Its user in Zabbix").
 [[assets.kinds]]
 tag = "device"
 value = "printer"
 kind = "Printer"
+
+# The operating system is the latest value of the item system.sw.os, else the inventory's OS when
+# an item fills it: before the template's mapping, it makes Windows servers servers.
+[[assets.kinds]]
+os_contains = "Server"
+kind = "Server"
 
 [[assets.kinds]]
 template = "Windows by Zabbix agent"

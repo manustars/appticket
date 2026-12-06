@@ -38,14 +38,27 @@ async fn an_asset_of_a_host_shows_its_availability_problems_interface_and_os() {
     common::serve(listener, zabbix.details(), &core.event_secret);
     let brightfield = core.customer("Brightfield").await;
     let group = zabbix.group("Brightfield").await;
+    // Its inventory is automatic, with a name typed by hand, copied from another host, and the
+    // OS an item fills.
     let host = zabbix
         .host(
             "srv-01",
             &[&group],
             json!({"interfaces": [{"type": 1, "main": 1, "useip": 1, "ip": "192.0.2.10",
                                    "dns": "srv-01.brightfield.example.com", "port": "10050"}],
-                   "inventory_mode": 0, "inventory": {"os": "Debian GNU/Linux 12"}}),
+                   "inventory_mode": 1, "inventory": {"name": "srv-07"}}),
         )
+        .await;
+    let os = zabbix
+        .item(
+            &host,
+            "Operating system",
+            json!({"key_": "system.sw.os", "type": 2, "value_type": 1, "inventory_link": 5}),
+        )
+        .await;
+    zabbix.push_latest(&os, "Debian GNU/Linux 12").await;
+    zabbix
+        .wait_for_inventory(&host, "os", "Debian GNU/Linux 12")
         .await;
     // A trapper item, which uses no interface: Zabbix polls nothing of the host.
     let errors = zabbix
@@ -173,6 +186,8 @@ async fn an_asset_the_add_on_is_linked_to_shows_the_host_s_details() {
         .get(&format!("/api/customers/{old_quay}/assets/live-details"))
         .await;
     assert_eq!(read[0]["asset_id"], json!(by_hand), "{read}");
+    // Its inventory is manual, typed by hand: no field of it shows, though its serial number
+    // linked the host to the asset.
     assert_eq!(
         live_details(&core, old_quay).await,
         [Some((
@@ -185,7 +200,6 @@ async fn an_asset_the_add_on_is_linked_to_shows_the_host_s_details() {
                     "Interfaccia principale",
                     "nas-01.oldquay.example.com"
                 ),
-                field("OS", "Sistema operativo", "FreeBSD 14"),
             ],
             vec![
                 (

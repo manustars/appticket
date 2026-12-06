@@ -1,0 +1,48 @@
+{
+  "host.get": [
+    {
+      "hostid": "10774",
+      "host": "bf-srv-02",
+      "name": "BF-SRV-02",
+      "status": "0",
+      "inventory_mode": "0",
+      "active_available": "0",
+      "hostgroups": [{ "groupid": "22" }],
+      "parentTemplates": [{ "templateid": "10001", "name": "Linux by Zabbix agent" }],
+      "tags": [],
+      "interfaces": [
+        {
+          "interfaceid": "92",
+          "type": "1",
+          "main": "1",
+          "useip": "1",
+          "ip": "192.0.2.30",
+          "dns": "bf-srv-02.brightfield.example.com",
+          "available": "1"
+        }
+      ],
+      "inventory": {
+        "name": "BF-SRV-01",
+        "os": "Debian GNU/Linux 11",
+        "serialno_a": "SN-0042",
+        "contact": "Brightfield IT",
+        "location": "Brightfield office"
+      }
+    }
+  ],
+  "item.get": [
+    {
+      "itemid": "70401",
+      "hostid": "10774",
+      "name": "Operating system",
+      "key_": "system.sw.os",
+      "type": "0",
+      "status": "0",
+      "value_type": "1",
+      "interfaceid": "92",
+      "inventory_link": "5",
+      "lastvalue": "Debian GNU/Linux 12 (bookworm)",
+      "lastclock": "1796349390"
+    }
+  ]
+}

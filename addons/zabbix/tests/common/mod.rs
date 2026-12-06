@@ -838,6 +838,31 @@ impl TestZabbix {
         }
     }
 
+    /// Waits until the field `field` of the host's inventory holds `value`, as the server writes
+    /// there the value of an item linked to it a moment after taking the value.
+    pub async fn wait_for_inventory(&self, host: &str, field: &str, value: &str) {
+        let started = Instant::now();
+        loop {
+            let hosts: Vec<Value> = self
+                .admin
+                .call(
+                    "host.get",
+                    json!({"hostids": [host], "output": ["hostid"], "selectInventory": [field]}),
+                )
+                .await
+                .unwrap();
+            if hosts[0]["inventory"][field] == value {
+                return;
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(60),
+                "the inventory of host {host} is {}, not {field} {value:?}",
+                hosts[0]["inventory"]
+            );
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+    }
+
     /// Sends `value` to the trapper item, again until `until` holds of the host's open problems:
     /// the server may learn of a new item before its trigger, and a value it takes then raises
     /// no problem.

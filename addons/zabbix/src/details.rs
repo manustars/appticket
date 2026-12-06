@@ -15,6 +15,7 @@ use hd_addon_sdk::{DetailState, Field, Link, LiveDetails, Verifier};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::inventory;
 use crate::rules::Severity;
 use crate::sync::host_of;
 use crate::zabbix::{Refused, Zabbix};
@@ -197,30 +198,58 @@ impl Details {
             .with_context(|| format!("Zabbix did not answer within {DEADLINE:?}"))?
     }
 
-    /// The host, its enabled items and its open problems, asked at once.
+    /// The host with its inventory, its enabled items, its open problems and the inventory fields
+    /// its enabled items fill, asked at once.
     async fn read(&self, host: &str) -> anyhow::Result<Option<LiveDetails>> {
         let ids = [host];
-        let (hosts, items, problems) = tokio::try_join!(
+        let (hosts, items, problems, filling) = tokio::try_join!(
             self.zabbix
-                .call::<Vec<RawHost>>("host.get", host_params(&ids)),
+                .call::<Vec<RawHost>>("host.get", details_host_params(host)),
             self.zabbix
                 .call::<Vec<RawItem>>("item.get", item_params(&ids)),
             self.zabbix
                 .call::<Vec<RawProblem>>("problem.get", problem_params(&ids)),
+            self.zabbix
+                .call::<Vec<RawInventoryItem>>("item.get", inventory_item_params(host)),
         )?;
+        let links: Vec<u8> = filling
+            .iter()
+            .filter_map(|item| item.inventory_link.parse().ok())
+            .collect();
         Ok(hosts
             .first()
-            .map(|h| describe(&self.frontend, h, &items, &problems)))
+            .map(|h| describe(&self.frontend, h, &items, &problems, &links)))
     }
 }
 
-/// `host.get` of the hosts with these ids, with what their availability and live details need.
+/// `host.get` of the hosts with these ids, with what their availability and state need.
 fn host_params(hosts: &[&str]) -> Value {
     json!({
         "output": ["hostid", "status", "active_available"],
         "hostids": hosts,
         "selectInterfaces": ["interfaceid", "type", "main", "useip", "ip", "dns", "available"],
-        "selectInventory": ["os"],
+    })
+}
+
+/// `host.get` of the host with this id with what its live details need: [`host_params`], and its
+/// inventory's mode and the fields of it that live details may show.
+fn details_host_params(host: &str) -> Value {
+    let mut params = host_params(&[host]);
+    params["output"] = json!(["hostid", "status", "active_available", "inventory_mode"]);
+    params["selectInventory"] = json!(inventory::FIELDS.map(|field| field.name).to_vec());
+    params
+}
+
+/// `item.get` of the enabled items of the host with this id that fill a field of its inventory
+/// that live details may show, whatever their type.
+fn inventory_item_params(host: &str) -> Value {
+    json!({
+        "output": ["inventory_link"],
+        "hostids": [host],
+        "filter": {
+            "status": item::ENABLED,
+            "inventory_link": inventory::FIELDS.map(|field| field.link.to_string()).to_vec(),
+        },
     })
 }
 
@@ -365,7 +394,11 @@ struct RawHost {
     active_available: Reach,
     #[serde(default)]
     interfaces: Vec<RawInterface>,
-    /// An object with the fields asked for, or an empty array when the inventory is off.
+    /// `-1` off, `0` manual, [`AUTOMATIC`](inventory::AUTOMATIC); not asked by the bulk read.
+    #[serde(default)]
+    inventory_mode: String,
+    /// An object with the fields asked for, or an empty array when the inventory is off; not
+    /// asked by the bulk read.
     #[serde(default)]
     inventory: Value,
 }
@@ -398,6 +431,13 @@ struct RawItem {
     /// One of the codes in [`item`].
     #[serde(rename = "type")]
     kind: String,
+}
+
+/// An enabled item that fills a field of the host's inventory, as `item.get` answers it.
+#[derive(Debug, Deserialize)]
+struct RawInventoryItem {
+    /// The field's number in [`inventory::FIELDS`].
+    inventory_link: String,
 }
 
 /// An open problem of the host, as `problem.get` answers it.
@@ -621,13 +661,32 @@ fn entry(reference: String, read: &HostRead) -> Entry {
     }
 }
 
-/// The live details of `host`, whose enabled items are `items` and open problems `problems`,
-/// with links into the frontend at `frontend`.
+/// The most fields live details may have, and the longest value, in characters, that the
+/// contract allows (sdk/README.md, Live details): the core takes an answer with more as no answer.
+const MOST_FIELDS: usize = 20;
+const LONGEST_VALUE: usize = 500;
+
+/// `value`, cut to [`LONGEST_VALUE`] characters with an ellipsis when it is longer, as an
+/// inventory field written by a software list may be.
+fn at_most_longest(value: &str) -> String {
+    if value.chars().count() <= LONGEST_VALUE {
+        return value.to_owned();
+    }
+    let mut cut: String = value.chars().take(LONGEST_VALUE - 1).collect();
+    cut.push('…');
+    cut
+}
+
+/// The live details of `host`, whose enabled items are `items`, open problems `problems` and
+/// enabled items filling its inventory those with the `inventory_link` numbers `links`, with
+/// links into the frontend at `frontend`. The inventory's fields that items fill come after the
+/// others, in Zabbix's order, as many as the contract leaves room for.
 fn describe(
     frontend: &str,
     host: &RawHost,
     items: &[RawItem],
     problems: &[RawProblem],
+    links: &[u8],
 ) -> LiveDetails {
     let health = Health::of(host, items, problems);
     let Health {
@@ -652,15 +711,13 @@ fn describe(
             address,
         ));
     }
-    if let Some(os) = host
-        .inventory
-        .get("os")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|os| !os.is_empty())
-    {
-        fields.push(Field::new(label("OS", "Sistema operativo"), os));
-    }
+    let room = MOST_FIELDS.saturating_sub(fields.len());
+    fields.extend(
+        inventory::filled_by_items(&host.inventory_mode, &host.inventory, links)
+            .into_iter()
+            .take(room)
+            .map(|(field, value)| Field::new(label(field.en, field.it), at_most_longest(value))),
+    );
 
     let host_id = &host.hostid;
     LiveDetails {
@@ -713,12 +770,12 @@ mod tests {
     }
 
     /// A host as Zabbix 7.0 answers `host.get` with an agent interface (the main one, through its
-    /// IP) and an SNMP one, the inventory's OS, items using the agent interface and two open
-    /// problems.
+    /// IP) and an SNMP one, the inventory's OS that an item fills, items using the agent
+    /// interface and two open problems.
     #[test]
     fn a_host_s_details_have_its_availability_problems_interface_os_and_links() {
         let srv = host(json!({
-            "hostid": "10683", "status": "0", "active_available": "0",
+            "hostid": "10683", "status": "0", "active_available": "0", "inventory_mode": "1",
             "interfaces": [
                 {"interfaceid": "31", "type": "2", "main": "1", "useip": "0",
                  "ip": "", "dns": "switch.brightfield.example.com", "available": "0"},
@@ -735,6 +792,7 @@ mod tests {
                 {"eventid": "901", "severity": "2"},
                 {"eventid": "902", "severity": "3"}
             ])),
+            &[inventory::OS.link],
         );
         assert_eq!(details.state, DetailState::Warning, "an Average problem");
         assert_eq!(
@@ -808,7 +866,7 @@ mod tests {
                 ..RawItem::default()
             })
             .collect();
-        let details = describe("https://zabbix.example.com", &host, &items, &[]);
+        let details = describe("https://zabbix.example.com", &host, &items, &[], &[]);
         // The bulk read's entry agrees with the live details.
         let read = HostRead {
             host,
@@ -940,7 +998,7 @@ mod tests {
             json!({"hostid": "7", "status": "1", "active_available": "0",
                                    "interfaces": [interface("1", "1", "0")], "inventory": []}),
         );
-        let details = describe("https://zabbix.example.com", &disabled, &[], &[]);
+        let details = describe("https://zabbix.example.com", &disabled, &[], &[], &[]);
         assert_eq!(
             (details.state, details.fields[0].value.as_str()),
             (DetailState::Warning, "Disabled")
@@ -964,7 +1022,13 @@ mod tests {
                     ..RawProblem::default()
                 })
                 .collect();
-            let details = describe("https://zabbix.example.com", &answering, &polled, &open);
+            let details = describe(
+                "https://zabbix.example.com",
+                &answering,
+                &polled,
+                &open,
+                &[],
+            );
             assert_eq!(details.state, state, "{severities:?}");
             assert_eq!(
                 fields(&details)[1..3]
@@ -978,6 +1042,149 @@ mod tests {
                 "{severities:?}"
             );
         }
+    }
+
+    /// The live details of the recorded host with this id, read as the core reads them, as
+    /// English label and value, with the calls made to Zabbix.
+    async fn recorded_details(id: &str) -> (Vec<(String, String)>, Vec<(String, Value)>) {
+        use crate::zabbix::recorded;
+        let (zabbix, calls) =
+            crate::zabbix::stub(|method, params| recorded::answer(&recorded::ALL, method, params))
+                .await;
+        let read = details(zabbix)
+            .of(&format!("{id}@brightfield"))
+            .await
+            .unwrap()
+            .expect("a recorded host");
+        let shown = fields(&read)
+            .into_iter()
+            .map(|(en, _, value)| (en, value))
+            .collect();
+        let calls = calls.lock().unwrap().clone();
+        (shown, calls)
+    }
+
+    fn shown(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+        pairs
+            .iter()
+            .map(|(en, value)| ((*en).to_owned(), (*value).to_owned()))
+            .collect()
+    }
+
+    /// A NAS whose inventory has a name copied from another host, a contact and a location typed
+    /// by hand, and its firmware, model, vendor and OS filled by items: only these, in Zabbix's
+    /// order and by its fields' names. The serial number an item fills goes to the catalog, not
+    /// here, and the architecture a disabled item filled once is left out.
+    #[tokio::test]
+    async fn a_host_s_inventory_shows_only_the_fields_its_enabled_items_fill() {
+        let (nas, calls) = recorded_details("10773").await;
+        assert_eq!(
+            nas,
+            shown(&[
+                ("Availability", "Available"),
+                ("Open problems", "0"),
+                ("Main interface", "203.0.113.40"),
+                ("OS", "Linux 5.10.60"),
+                ("Hardware", "NX-453 storage"),
+                ("Software", "5.2.3.3006 build 20250108"),
+                ("Vendor", "Corvid Storage"),
+            ])
+        );
+        // The inventory asked for with its mode, and the items that fill it whatever their type.
+        let host_get = calls.iter().find(|c| c.0 == "host.get").unwrap();
+        assert!(
+            host_get.1["output"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("inventory_mode")),
+            "{host_get:?}"
+        );
+        assert_eq!(
+            host_get.1["selectInventory"].as_array().unwrap().len(),
+            inventory::FIELDS.len()
+        );
+        let filling = calls
+            .iter()
+            .find(|c| c.0 == "item.get" && c.1["filter"]["inventory_link"].is_array())
+            .unwrap();
+        assert!(filling.1["filter"].get("type").is_none(), "{filling:?}");
+
+        // On a Windows server, the items fill the name and the architecture; its location was
+        // typed by hand.
+        let (server, _) = recorded_details("10771").await;
+        assert_eq!(
+            server,
+            shown(&[
+                ("Availability", "Available"),
+                ("Open problems", "0"),
+                ("Main interface", "198.51.100.21"),
+                ("Name", "OAK-FS01"),
+                ("HW architecture", "x64"),
+            ])
+        );
+    }
+
+    /// A host whose inventory is manual: every field was typed by hand, even the one an item is
+    /// linked to, which fills nothing in that mode.
+    #[tokio::test]
+    async fn a_host_whose_inventory_is_manual_shows_no_inventory_field() {
+        let (typed, _) = recorded_details("10774").await;
+        assert_eq!(
+            typed,
+            shown(&[
+                ("Availability", "Available"),
+                ("Open problems", "0"),
+                ("Main interface", "192.0.2.30"),
+            ])
+        );
+    }
+
+    /// Items filling every field, one of them with a long list: the fields the contract allows,
+    /// the others' first, and the value cut to its length.
+    #[test]
+    fn the_inventory_s_fields_keep_to_the_contract_s_limits() {
+        let mut inventory = serde_json::Map::new();
+        for field in inventory::FIELDS {
+            inventory.insert(field.name.into(), json!(format!("{} value", field.en)));
+        }
+        let long = "Ledger Suite 4.2; ".repeat(60);
+        inventory.insert("type".into(), json!(long));
+        let busy = host(json!({
+            "hostid": "14", "status": "0", "active_available": "0", "inventory_mode": "1",
+            "interfaces": [interface("1", "1", "1")], "inventory": inventory
+        }));
+        let links: Vec<u8> = inventory::FIELDS.iter().map(|f| f.link).collect();
+        let details = describe(
+            "https://zabbix.example.com",
+            &busy,
+            &[],
+            &problems(json!([{"eventid": "901", "severity": "4"}])),
+            &links,
+        );
+        assert_eq!(details.fields.len(), MOST_FIELDS);
+        let labels: Vec<&str> = details
+            .fields
+            .iter()
+            .map(|f| f.label["en"].as_str())
+            .collect();
+        assert_eq!(
+            labels[..6],
+            [
+                "Availability",
+                "Open problems",
+                "Highest severity",
+                "Main interface",
+                "Type",
+                "Type (Full details)"
+            ]
+        );
+        let cut = &details.fields[4].value;
+        assert_eq!(cut.chars().count(), LONGEST_VALUE);
+        assert!(
+            cut.starts_with("Ledger Suite 4.2; ") && cut.ends_with('…'),
+            "{cut}"
+        );
+        assert_eq!(details.fields[5].value, "Type (Full details) value");
     }
 
     /// The main interface is the default one of the agent, else SNMP, JMX and IPMI, by the DNS
@@ -995,7 +1202,13 @@ mod tests {
             ],
             "inventory": {"os": ""}
         }));
-        let shown = fields(&describe("https://zabbix.example.com", &printer, &[], &[]));
+        let shown = fields(&describe(
+            "https://zabbix.example.com",
+            &printer,
+            &[],
+            &[],
+            &[],
+        ));
         assert_eq!(
             shown
                 .iter()
@@ -1009,7 +1222,14 @@ mod tests {
         );
         let bare = host(json!({"hostid": "13", "status": "0", "interfaces": [], "inventory": []}));
         assert_eq!(
-            fields(&describe("https://zabbix.example.com", &bare, &[], &[])).len(),
+            fields(&describe(
+                "https://zabbix.example.com",
+                &bare,
+                &[],
+                &[],
+                &[]
+            ))
+            .len(),
             2
         );
     }
@@ -1099,6 +1319,7 @@ mod tests {
                 &read.host,
                 &read.items,
                 &read.problems,
+                &[],
             );
             assert_eq!(entry.state, live.state, "{severities:?}");
             let value = |label: &str| {
@@ -1196,6 +1417,7 @@ mod tests {
                 &read.host,
                 &read.items,
                 &read.problems,
+                &[],
             );
             assert_eq!(entry.state, live.state, "{what}");
             let availability = live.fields[0].value.to_lowercase();
@@ -1234,6 +1456,8 @@ mod tests {
         };
         Some(match method {
             "host.get" => json!([host("101"), host("102")]),
+            // No item fills their inventories, which are off.
+            "item.get" if params["filter"]["inventory_link"].is_array() => json!([]),
             "item.get" => json!([
                 {"hostid": "101", "interfaceid": "101", "type": "0"},
                 {"hostid": "102", "interfaceid": "102", "type": "0"},
@@ -1348,10 +1572,12 @@ mod tests {
     }
 
     /// A Zabbix with the host `101`, available and without problems.
-    fn one_host_without_problems(method: &str, _: &Value) -> Option<Value> {
+    fn one_host_without_problems(method: &str, params: &Value) -> Option<Value> {
         Some(match method {
             "host.get" => json!([{"hostid": "101", "status": "0", "active_available": "0",
                                   "interfaces": [interface("101", "1", "1")], "inventory": []}]),
+            // No item fills its inventory, which is off.
+            "item.get" if params["filter"]["inventory_link"].is_array() => json!([]),
             "item.get" => json!([{"hostid": "101", "interfaceid": "101", "type": "0"}]),
             "problem.get" => json!([]),
             _ => return None,

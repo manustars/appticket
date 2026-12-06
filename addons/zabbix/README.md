@@ -33,9 +33,10 @@ At startup and every few minutes (`sync.interval_minutes`) the add-on:
    customer becomes an asset of that customer:
    - name: the host's visible name;
    - kind, its [asset kind](../../GLOSSARY.md#what-tickets-refer-to): from the first mapping of
-     `assets.kinds` that matches one of the host's tags or of the templates linked to the host
+     `assets.kinds` that matches one of the host's tags, one of the templates linked to the host
      itself (`selectParentTemplates`; a template that one of those templates links does not
-     count), else `assets.default_kind`;
+     count) or the [operating system it reports](#asset-kind-by-operating-system), else
+     `assets.default_kind`;
    - serial number: the inventory's `serialno_a`, when the inventory is on and has one;
    - hardware UUID: the latest value of the first of the host's items of
      `assets.hardware_uuid_items` that has one, by default the WMI query that Zabbix's agent on
@@ -49,7 +50,8 @@ At startup and every few minutes (`sync.interval_minutes`) the add-on:
 
 Every host of those groups counts, disabled ones included, and so do hosts that discovery
 created: they come and go with discovery, and so do their assets. Renamed, given another serial
-number, hardware UUID, tag or template, a host updates its asset at the next round.
+number, hardware UUID, tag, template or operating system, a host updates its asset at the next
+round.
 
 The asset's reference combines the host's id and the customer's (`10084@<customer id>`), since a
 reference names one asset of one customer for good: a host that moves to another customer's
@@ -137,6 +139,33 @@ After upgrading, the hosts supplied before get their hardware UUID at the first 
 item has a value. Only the source of an asset gives it a hardware UUID: the add-on supplies nothing
 for an asset it is linked to.
 
+## Asset kind by operating system
+
+A mapping of `assets.kinds` with `os_contains` matches a host whose operating system contains its
+text, ignoring case. Mappings keep their order, so `os_contains = "Server"` before a mapping by
+the template `Windows by Zabbix agent` makes Windows servers servers and the other Windows hosts
+desktops, with no tag in Zabbix. The operating system a host reports is
+
+1. the latest value of its enabled item `system.sw.os`, which Zabbix's agent answers on Windows,
+   such as `Windows Server 2025 Standard 24H2 build 26100.4061` or
+   `Windows 11 Pro 23H2 build 22631.5335`, and on Linux;
+2. else its inventory's OS, when the host's inventory is automatic and an enabled item fills the
+   OS (the item's *Populates host inventory field*). An OS typed by hand, or with the inventory
+   manual, never counts.
+
+A host with neither matches no mapping by operating system. A host with either that holds no value
+now, none yet or the item's latest value older than Zabbix's *Max history display period* (see
+[Hardware UUID](#hardware-uuid)), as for a computer switched off over a weekend, keeps the kind the
+add-on supplied before, unless a mapping before the one by operating system matches it, rather than
+taking the next mapping's kind meanwhile; a host the add-on supplied nothing for yet takes the next
+mapping's kind until it reports one.
+
+Only when a mapping has `os_contains` does each round read the operating systems, in two calls to
+`item.get` for all the hosts, which [its user's role](#its-user-in-zabbix) must then allow; a round
+where Zabbix does not answer them stops before supplying anything, as for the hardware UUID. Which
+mapping gave a host its kind is not logged: `hd-zabbix check` tells which rule an alert meets, not
+which mapping a host matches.
+
 ## Live details
 
 When agents look at the asset of a host, one it supplied or one it is linked to, the core asks the
@@ -150,7 +179,19 @@ frontend words them, since the contract has values in one language only.
 | Open problems (*Problemi aperti*) | How many problems of the host are open, leaving out suppressed ones and symptoms, as Zabbix's problem view does by default. |
 | Highest severity (*Gravità massima*) | The highest severity of those problems, by Zabbix's default names (`Not classified`, `Information`, `Warning`, `Average`, `High`, `Disaster`); none without problems. |
 | Main interface (*Interfaccia principale*) | The IP or DNS name Zabbix connects through, of the default interface of the agent, else SNMP, JMX or IPMI, as Zabbix's host list picks it; none without interfaces. |
-| OS (*Sistema operativo*) | The inventory's OS; none when the inventory is off or has none. |
+| Inventory fields | Each field of the host's inventory that an enabled item fills (the item's *Populates host inventory field*), when the inventory is automatic, by Zabbix's name for the field and in Zabbix's order, such as OS (*Sistema operativo*), Hardware, Software or Vendor (*Produttore*); see below. |
+
+Only what came from the device is shown of the inventory: a field typed by hand, or copied from
+another host, may say anything, so no field that no item fills is shown, nor any field of an
+inventory that is manual or off. Nor are the serial numbers, which go to the catalog
+([What it does](#what-it-does)), and the MAC addresses, even when an item fills them. A value
+longer than 500 characters is cut, and the inventory's fields stop where the contract's 20 fields
+are reached.
+
+**Upgrading from 0.10.0 or earlier**, the OS field was the inventory's OS whatever filled it, and no
+other field of the inventory was shown: a host whose inventory is manual, or whose OS no item
+fills, no longer shows its OS. To show it, set the host's inventory to *Automatic*
+(*Data collection → Hosts*, the host, *Inventory*) and have an item populate the field.
 
 The state is **problem** when the host is not available or has an open High or Disaster problem,
 **warning** when it has other open problems or its availability is anything but available, and
@@ -169,16 +210,17 @@ the host), on `zabbix.frontend_url`. Agents open them as their own Zabbix user, 
 allow those pages and who must be able to read the host; the configuration page also needs write
 access, which is why the host link is not it.
 
-The core waits 2 seconds: the add-on asks Zabbix its three questions at once (`host.get`,
-`item.get` and `problem.get`) and gives up after 1.5 seconds, answering with an error, so that the
-agents see the details as unavailable in time. Each read is answered on its own, beside the rounds
-of the catalog: one waiting for Zabbix holds up nothing else. A host Zabbix does not have, or that
-the add-on's user cannot read, has no live details.
+The core waits 2 seconds: the add-on asks Zabbix its four questions at once (`host.get`,
+`item.get` for the items that count for availability and for those that fill the inventory, and
+`problem.get`) and gives up after 1.5 seconds, answering with an error, so that the agents see the
+details as unavailable in time. Each read is answered on its own, beside the rounds of the
+catalog: one waiting for Zabbix holds up nothing else. A host Zabbix does not have, or that the
+add-on's user cannot read, has no live details.
 
 The contract advises answering from what an add-on already knows; this add-on asks Zabbix on each
 read instead, so that agents see a host as it is now rather than as it was at the last round, as
 issue #117 asks, with a deadline short enough for the core. Each asset an agent's page shows costs
-three calls to Zabbix, and the core reads 8 assets of an add-on at a time within its 2 seconds: on
+four calls to Zabbix, and the core reads 8 assets of an add-on at a time within its 2 seconds: on
 a page with many assets, or with a slow Zabbix, the last ones may show their details as
 unavailable.
 
@@ -375,15 +417,22 @@ groups*, the tab *Host permissions*) with
   is no external reference itself, looks to the add-on as if its hosts had left Zabbix, since it
   keeps no record of the groups it saw before: their assets are retired, and lose their holders;
 - *Read-write* on the host groups of the problems a rule closes (`close_in_zabbix = true`), since
-  Zabbix closes an event only for a user with read-write rights on its trigger.
+  Zabbix closes an event only for a user with read-write rights on its trigger;
+- *Read* on the template groups (the tab *Template permissions*: the group *Templates*, with
+  *Include subgroups*, or the groups of the templates `assets.kinds` names), when a mapping of
+  `assets.kinds` names a template: Zabbix shows a host's templates only to a user who may read
+  them, and answers as if the host had none otherwise, so the mappings by template match nothing
+  and every host takes the next mapping's kind. A round that finds templates in such mappings but
+  none on any host logs a warning saying so.
 
 The user's role (*Users → User roles*) must allow, under *Access to actions*, *Acknowledge
 problems* and *Add problem comments*, and *Close problems* when a rule closes them; and under
 *Access to API*, the API, with these methods when it lists those allowed: `hostgroup.get`,
 `host.get`, `item.get`, `problem.get`, `event.get`, `event.acknowledge`, `alert.get`,
-`mediatype.get` and `user.get`; `item.get` reads the live details, the asset states and the
-[hardware UUID](#hardware-uuid), and without it the rounds stop unless `assets.hardware_uuid_items`
-is `[]`. The add-on also calls `apiinfo.version` and
+`mediatype.get` and `user.get`; `item.get` reads the live details, the asset states, the
+[hardware UUID](#hardware-uuid) and the [operating system](#asset-kind-by-operating-system), and
+without it the rounds stop unless `assets.hardware_uuid_items` is `[]` and no mapping of
+`assets.kinds` has `os_contains`. The add-on also calls `apiinfo.version` and
 `user.checkAuthentication`, which every user may call and a role does not list. A role of the
 type *User* is enough from Zabbix 7.0.6, which opened `mediatype.get` to it (the acceptance test
 runs the add-on with such a role, and *Read* on its host group alone); on an earlier 7.0,
@@ -461,7 +510,7 @@ Administration, Asset kinds. A host of a kind not on the list is refused.
 | `zabbix.timeout_seconds` | 30 | How long a call to Zabbix may take. |
 | `sync.interval_minutes` | 5 | Minutes between two reads of the hosts. |
 | `assets.default_kind` | required | The asset kind of a host no mapping matches, from the help desk's list. |
-| `assets.kinds` | none | Mappings, in order: each a `template` (its visible name) or a `tag` (with an optional `value`), and the `kind` it gives; names and values compared ignoring case. |
+| `assets.kinds` | none | Mappings, in order: each a `template` (its visible name), a `tag` (with an optional `value`) or `os_contains` (text the [operating system the host reports](#asset-kind-by-operating-system) contains), and the `kind` it gives; names, values and text compared ignoring case. Mappings by template need [*Read* on the template groups](#its-user-in-zabbix). |
 | `assets.hardware_uuid_items` | `wmi.get[root\cimv2,"select UUID from Win32_ComputerSystemProduct"]` | The keys of the items whose latest value is a host's [hardware UUID](#hardware-uuid), tried in order, each as Zabbix has it; `[]` reads none. Written in TOML in single quotes, a literal string, the backslash and the double quotes stay as they are. |
 | `alerts.rules` | the default list | The [rules for alerts](#alert-rules), in order. |
 | `alerts.safety_limit_tickets` | 20 | The most tickets the alerts open in `alerts.safety_limit_minutes`, before the [safety limit](#safety-limit) stops them. |
@@ -471,8 +520,9 @@ Administration, Asset kinds. A host of a kind not on the list is refused.
 | `webhook.secret_file` | none | The file holding the webhook's secret, of 16 characters or more, which Zabbix's media type sends; without a `[webhook]` section, the add-on receives no alerts and says so at startup. |
 | `webhook.media_type` | `Help desk` | The name of the media type that sends Zabbix's events to the webhook, whose alerts the [reconciliation](#reconciliation) reads. |
 
-A file that does not fit, such as an unknown setting, a mapping with both a template and a tag, a
-blank item key or an invalid rule, stops the add-on with a sentence naming it. A kind the help
+A file that does not fit, such as an unknown setting, a mapping with more than one of a template,
+a tag and `os_contains`, a blank item key or an invalid rule, stops the add-on with a sentence
+naming it. A kind the help
 desk does not have is refused by the core for each host it would be given to, and logged.
 
 The secrets come from the environment, also read from a `.env` file in the working directory or a
@@ -798,7 +848,12 @@ which a Windows agent's item has, pushes the value the same way and waits until 
 it as the item's latest value before the round that reads it.
 
 The tests of live details register the add-on at a port of their own, where they serve its reads,
-and raise problems the same way. One waits for Zabbix to
+and raise problems the same way; one gives its host an automatic inventory and a trapper item that
+populates the OS, pushes its value and waits until the server fills the inventory. The test of the
+[asset kind by operating system](#asset-kind-by-operating-system) pushes `system.sw.os` the same
+way. What items fill of the inventory of a Windows server, a Windows PC, a NAS and a host typed by
+hand is tested without Zabbix too, against Zabbix's answers about them recorded in
+`tests/fixtures`, made anonymous. One waits for Zabbix to
 mark an interface nobody answers at as not available, which takes a minute or two. The tests of
 asset states read the asset list through the real core, for a host the add-on supplies and one
 linked to an asset the customer had, with a problem of a trigger on both, and compare it with

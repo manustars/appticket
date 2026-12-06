@@ -917,3 +917,130 @@ async fn a_host_s_hardware_uuid_is_the_value_of_its_item_under_the_configured_ke
     );
     zabbix.clean_up().await;
 }
+
+/// The item Zabbix's agent answers with the operating system is a trapper item here, under the
+/// same key, whose value the test pushes as the agent would send it.
+#[tokio::test]
+#[ignore = "needs the Zabbix in containers and the test database"]
+async fn a_mapping_by_operating_system_before_one_by_template_tells_servers_from_pcs() {
+    let core = Core::start().await;
+    let mut zabbix = TestZabbix::connect().await;
+    let oakmont = core.customer("Oakmont").await;
+    let group = zabbix.group("Oakmont").await;
+    let template = zabbix.template("Windows hosts").await;
+    let windows = json!({"templates": [{"templateid": template}]});
+    let server = zabbix.host("fs-01", &[&group], windows.clone()).await;
+    let pc = zabbix.host("pc-014", &[&group], windows.clone()).await;
+    let silent = zabbix.host("pc-015", &[&group], windows).await;
+    let os_item = |host: String| {
+        let zabbix = &zabbix;
+        async move {
+            zabbix
+                .item(
+                    &host,
+                    "Operating system",
+                    json!({"key_": "system.sw.os", "type": 2, "value_type": 1}),
+                )
+                .await
+        }
+    };
+    let server_os = os_item(server.clone()).await;
+    let pc_os = os_item(pc).await;
+    // An item without a value yet.
+    os_item(silent).await;
+    zabbix
+        .push_latest(
+            &server_os,
+            "Windows Server 2025 Standard 24H2 build 26100.4061",
+        )
+        .await;
+    zabbix
+        .push_latest(&pc_os, "Windows 11 Pro 23H2 build 22631.5335")
+        .await;
+    core.reference(oakmont, &zabbix.name("Oakmont")).await;
+    let kinds = Kinds {
+        mappings: vec![
+            KindMapping {
+                matches: Match::Os("server".into()),
+                kind: "Server".into(),
+            },
+            KindMapping {
+                matches: Match::Template(zabbix.name("Windows hosts")),
+                kind: "Desktop".into(),
+            },
+        ],
+        default: "Network device".into(),
+    };
+    let addon = zabbix.addon(&core, kinds.clone());
+    let round = addon.run().await.unwrap();
+    assert_eq!((round.created, round.refused), (3, 0), "{round:?}");
+    let kinds_of = || async {
+        let assets = core.assets(oakmont).await;
+        assets.into_iter().map(|a| (a.0, a.1)).collect::<Vec<_>>()
+    };
+    let named = |host: &str, kind: &str| (zabbix.host_name(host), kind.to_owned());
+    // A host whose item has no value, and no kind before: the template's mapping.
+    assert_eq!(
+        kinds_of().await,
+        [
+            named("fs-01", "Server"),
+            named("pc-014", "Desktop"),
+            named("pc-015", "Desktop"),
+        ]
+    );
+
+    // The server's item without a value, as one whose value is older than Zabbix's Max history
+    // display period: the server keeps its kind rather than taking the template's.
+    let _: Value = zabbix
+        .admin
+        .call("item.delete", json!([server_os]))
+        .await
+        .unwrap();
+    os_item(server).await;
+    let round = addon.run().await.unwrap();
+    assert_eq!((round.updated, round.refused), (3, 0), "{round:?}");
+    assert_eq!(
+        kinds_of().await,
+        [
+            named("fs-01", "Server"),
+            named("pc-014", "Desktop"),
+            named("pc-015", "Desktop"),
+        ]
+    );
+
+    // A role without item.get: with a mapping by operating system, the round stops before
+    // supplying anything, saying what to do.
+    let role = zabbix
+        .role_of_type(
+            "Hosts reader",
+            1,
+            json!({"api.access": 1, "api.mode": 1, "api": ["hostgroup.get", "host.get"]}),
+        )
+        .await;
+    let readers = zabbix
+        .user_group("Hosts readers", json!([{"id": group, "permission": 2}]))
+        .await;
+    let user = zabbix
+        .user(
+            "hosts",
+            json!({"roleid": role, "usrgrps": [{"usrgrpid": readers}]}),
+        )
+        .await;
+    let token = zabbix.token_of(&user).await;
+    let refused = zabbix
+        .addon_with(&token, &core, kinds)
+        .with_hardware_uuid_items(vec![])
+        .run()
+        .await
+        .unwrap_err();
+    let refused = format!("{refused:#}");
+    assert!(
+        refused.starts_with(
+            "reading the operating systems the hosts report with item.get, which the role of the \
+             add-on's Zabbix user must allow for the mappings of assets.kinds by os_contains: \
+             Zabbix refused item.get: "
+        ),
+        "{refused}"
+    );
+    zabbix.clean_up().await;
+}
