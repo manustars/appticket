@@ -44,9 +44,9 @@ pub struct PortalTicketDetail {
     /// When the ticket last changed.
     #[serde(with = "time::serde::rfc3339")]
     pub updated_at: OffsetDateTime,
-    /// The messages the help desk received on the ticket and the replies it sent, oldest first:
-    /// never an internal note, a draft, a proposal, a reply still waiting to leave, nor an
-    /// announcement.
+    /// The messages the help desk received on the ticket and the replies it sent to the requester,
+    /// at one of their addresses, oldest first: never an internal note, a draft, a proposal, a
+    /// reply still waiting to leave or sent to someone else, nor an announcement.
     pub conversation: Vec<PortalMessage>,
 }
 
@@ -79,27 +79,25 @@ struct Seen {
 
 /// The tickets `requester` sees, the last changed first: those in `states` when given, only the
 /// one numbered `number` when given. The one place that decides what the portal shows: the
-/// tickets the requester is the requester of, never a parent, whoever's it is. A parent gathers
-/// what every customer the failure affects wrote and was told; the requester sees their
-/// customer's child instead.
+/// tickets the requester is the requester of, never a parent, even one the requester is the
+/// requester of. A parent gathers what every customer the failure affects wrote and was told; the
+/// requester sees their customer's child instead.
 async fn seen(
     db: &PgPool,
     requester: &SignedInRequester,
     states: Option<&[TicketState]>,
     number: Option<i64>,
 ) -> Result<Vec<Seen>> {
-    // A parent as crate::parents::is_parent says: it has children, or sent announcements.
-    Ok(sqlx::query_as(
+    Ok(sqlx::query_as(concat!(
         "SELECT t.id, t.number, t.title, t.state, t.topic_id, t.created_at, t.updated_at
          FROM tickets t
-         WHERE t.requester_id = $1
-           AND NOT EXISTS (SELECT 1 FROM tickets c WHERE c.parent_id = t.id)
-           AND NOT EXISTS (SELECT 1 FROM announcements n WHERE n.ticket_id = t.id)
-           AND ($2::text[] IS NULL OR t.state = ANY($2))
-           AND ($3::bigint IS NULL OR t.number = $3)
+         WHERE t.requester_id = $1 AND NOT ",
+        crate::parents::ticket_is_parent!(),
+        " AND ($2::text[] IS NULL OR t.state = ANY($2))
+          AND ($3::bigint IS NULL OR t.number = $3)
          ORDER BY t.updated_at DESC, t.number DESC
-         LIMIT $4",
-    )
+         LIMIT $4"
+    ))
     .bind(requester.id)
     .bind(states)
     .bind(number)
@@ -143,6 +141,9 @@ pub async fn detail(
         .await?
         .pop()
         .ok_or(Error::NotFound("ticket"))?;
+    // A reply is stored once for each person it went to, as an agent replying to the key
+    // requesters, or resolving a parent's children, sends it: the requester reads the copies sent
+    // to one of their addresses, as their mailbox received them.
     let conversation: Vec<PortalMessage> = sqlx::query_as(
         "SELECT m.id, m.direction,
                 CASE WHEN m.direction = 'inbound'
@@ -154,7 +155,10 @@ pub async fn detail(
                 m.body_text AS body, m.created_at
          FROM messages m
          WHERE m.ticket_id = $1 AND m.announcement_id IS NULL
-           AND (m.direction = 'inbound' OR m.sent_at IS NOT NULL)
+           AND (m.direction = 'inbound'
+                OR (m.sent_at IS NOT NULL
+                    AND EXISTS (SELECT 1 FROM requester_addresses a
+                                WHERE a.address = m.to_address AND a.requester_id = $2)))
          ORDER BY m.created_at, m.id",
     )
     .bind(ticket.id)

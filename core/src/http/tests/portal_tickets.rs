@@ -273,11 +273,13 @@ async fn the_list_is_filtered_by_state(db: PgPool) {
     );
 }
 
-/// A ticket's topic shows with its path in each language, also when it is hidden from requesters:
-/// the requester's ticket never looks unclassified.
-#[sqlx::test]
-async fn the_topic_shows_with_its_path_even_when_hidden_from_requesters(db: PgPool) {
-    let desk = desk(&db).await;
+/// The path of Account › Unlock, which [`unlock_ada_s_account`] gives Ada's open ticket.
+fn account_unlock() -> Value {
+    json!({"en": "Account › Unlock", "it": "Account › Sblocco"})
+}
+
+/// Adds Account › Unlock to the list of topics and gives it to Ada's open ticket.
+async fn unlock_ada_s_account(desk: &Desk) {
     let mut topics: Vec<String> = Vec::new();
     for (en, it) in [("Account", "Account"), ("Unlock", "Sblocco")] {
         let (status, added) = desk
@@ -300,19 +302,48 @@ async fn the_topic_shows_with_its_path_even_when_hidden_from_requesters(db: PgPo
         )
         .await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
+}
+
+/// A ticket's topic shows with its path in each language, also when it is hidden from requesters:
+/// the requester's ticket never looks unclassified.
+#[sqlx::test]
+async fn the_topic_shows_with_its_path_even_when_hidden_from_requesters(db: PgPool) {
+    let desk = desk(&db).await;
+    unlock_ada_s_account(&desk).await;
     // Hidden from requesters, as the list of topics will let agents say.
     sqlx::query("UPDATE topics SET seen_by_requesters = false")
         .execute(&db)
         .await
         .unwrap();
 
-    let path = json!({"en": "Account › Unlock", "it": "Account › Sblocco"});
     let list = desk.ada.get("/api/portal/tickets?state=open").await;
-    assert_eq!(list[0]["topic"], path, "{list}");
-    assert_eq!(read(&desk.ada, desk.ada_open).await.1["topic"], path);
+    assert_eq!(list[0]["topic"], account_unlock(), "{list}");
+    assert_eq!(
+        read(&desk.ada, desk.ada_open).await.1["topic"],
+        account_unlock()
+    );
     assert_eq!(
         read(&desk.ada, desk.ada_child).await.1["topic"],
         json!(null)
+    );
+}
+
+/// A ticket keeps a retired topic, and the requester still sees it, by the same path.
+#[sqlx::test]
+async fn a_retired_topic_still_shows(db: PgPool) {
+    let desk = desk(&db).await;
+    unlock_ada_s_account(&desk).await;
+    // Retired with the topic above it, as the list of topics will let agents do.
+    sqlx::query("UPDATE topics SET retired_at = now()")
+        .execute(&db)
+        .await
+        .unwrap();
+
+    let list = desk.ada.get("/api/portal/tickets?state=open").await;
+    assert_eq!(list[0]["topic"], account_unlock(), "{list}");
+    assert_eq!(
+        read(&desk.ada, desk.ada_open).await.1["topic"],
+        account_unlock()
     );
 }
 
@@ -467,4 +498,83 @@ async fn a_child_s_conversation_is_its_own(db: PgPool) {
         .map(|message| message["body"].as_str().unwrap())
         .collect();
     assert_eq!(bodies, ["It jams."]);
+}
+
+/// The bodies of the conversation of ticket `number` as `client` reads it, with each one's
+/// direction.
+async fn conversation(client: &Client, number: i64) -> Vec<(String, String)> {
+    let (status, ticket) = read(client, number).await;
+    assert_eq!(status, StatusCode::OK, "{ticket}");
+    ticket["conversation"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| {
+            (
+                m["direction"].as_str().unwrap().to_owned(),
+                m["body"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+/// Resolving a parent's children writes to each child's requester and to the key requesters of
+/// each child's customer, each in a message of their own, on the child: the child's requester
+/// reads the copy sent to them, once, and not the one sent to their customer's key requester.
+#[sqlx::test]
+async fn resolving_the_children_shows_the_requester_only_their_own_copy(db: PgPool) {
+    let desk = desk(&db).await;
+    let (status, answer) = desk
+        .agent
+        .call(
+            "POST",
+            &format!("/api/tickets/{}/resolve-children", desk.parent),
+            Some(json!({"body": "The mail is back."})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let copies: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM messages m JOIN tickets t ON t.id = m.ticket_id
+         WHERE t.number = $1 AND m.direction = 'outbound'",
+    )
+    .bind(desk.ada_child)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(copies, 2, "Ada's copy and Kim's, both on Ada's child");
+    outbox_sends_everything(&db).await;
+
+    assert_eq!(
+        conversation(&desk.ada, desk.ada_child).await,
+        [
+            ("inbound".to_owned(), "It jams.".to_owned()),
+            ("outbound".to_owned(), "The mail is back.".to_owned()),
+        ]
+    );
+}
+
+/// A reply on the requester's ticket that went only to someone else, such as a key requester of
+/// their customer, is not shown to them: they never received it.
+#[sqlx::test]
+async fn a_reply_sent_only_to_someone_else_is_not_shown(db: PgPool) {
+    let desk = desk(&db).await;
+    // As the outbox keeps a reply to Kim, Brightfield's key requester, at her contact address.
+    sqlx::query(
+        "INSERT INTO messages (id, ticket_id, direction, from_address, from_name, to_address,
+                               author_id, subject, body_text, sent_at)
+         SELECT $1, t.id, 'outbound', 'helpdesk@helpdesk.test', 'Help desk',
+                'kim@brightfield.test', $3, t.title, 'Kim, can you check the printer?', now()
+         FROM tickets t WHERE t.number = $2",
+    )
+    .bind(Uuid::new_v4())
+    .bind(desk.ada_open)
+    .bind(desk.agent.agent)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    assert_eq!(
+        conversation(&desk.ada, desk.ada_open).await,
+        [("inbound".to_owned(), "It jams.".to_owned())]
+    );
 }
