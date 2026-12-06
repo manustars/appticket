@@ -8380,7 +8380,7 @@
     "live_details": {
       "get": {
         "summary": "The live details of an asset",
-        "description": "Asked as `GET <url>/assets/{reference}` of the source of an asset and of each add-on linked to it, each with its own reference for the asset, whenever agents look at the asset; at most 8 reads of one add-on at once. The core waits 2 seconds at most; an add-on that does not answer in time, answers another status (404 too) or something that is not live details has its details shown as unavailable. A label may also be a single string, taken as English.",
+        "description": "Asked as `GET <url>/assets/{reference}` of the source of an asset and of each add-on linked to it, each with its own reference for the asset, whenever agents look at the asset; at most 8 reads of one add-on at once. The core waits 2 seconds at most; an add-on that does not answer in time, answers another status (404 too) or something that is not live details has its details shown as unavailable. A label may also be a single string, taken as English, a key the core does not know is left out, and instants are RFC 3339.",
         "parameters": [
           {
             "name": "reference",
@@ -10460,9 +10460,35 @@
           "value"
         ],
         "properties": {
+          "as_of": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the value was read, if not now."
+          },
           "label": {
             "$ref": "#/components/schemas/BTreeMap",
             "description": "Per language; agents read theirs, else English."
+          },
+          "measure": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The standard measure the value is, as a measure's."
+          },
+          "state": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DetailState",
+                "description": "Colours this field alone; the asset's state is the answer's `state`."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "value": {
             "type": "string"
@@ -10486,6 +10512,100 @@
           }
         }
       },
+      "DetailMeasure": {
+        "type": "object",
+        "description": "A value with its unit, such as a disk's use, which the core formats for each agent.",
+        "required": [
+          "label",
+          "value",
+          "unit"
+        ],
+        "properties": {
+          "as_of": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the value was read, if not now."
+          },
+          "label": {
+            "$ref": "#/components/schemas/BTreeMap",
+            "description": "Per language; agents read theirs, else English."
+          },
+          "max": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The largest the value can be, which makes the measure a bar; a `percent` is a bar out of\n100 without it."
+          },
+          "measure": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The standard measure the value is, which other add-ons of the asset may give too: `cpu`,\n`memory`, `volume:<name>`, `boot` or `os`, a volume's name read as one name for one volume\n(`volume:C:`, `volume:/var`)."
+          },
+          "state": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DetailState",
+                "description": "How the add-on's system judges the value; the core sets no thresholds of its own."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "$ref": "#/components/schemas/MeasureUnit"
+          },
+          "value": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "DetailProblem": {
+        "type": "object",
+        "description": "An open problem of the asset in the add-on's system.",
+        "required": [
+          "name",
+          "state"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "In the language of the add-on's system."
+          },
+          "severity": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "In the words of the add-on's system, such as `High`."
+          },
+          "since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ProblemState"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An `http` or `https` URL of the problem in the add-on's system."
+          }
+        }
+      },
       "DetailState": {
         "type": "string",
         "description": "How the asset is doing, as the add-on sees it.",
@@ -10494,6 +10614,39 @@
           "warning",
           "problem"
         ]
+      },
+      "DetailTime": {
+        "type": "object",
+        "description": "An instant of the asset, such as when it started, which agents see as how long ago.",
+        "required": [
+          "label",
+          "at"
+        ],
+        "properties": {
+          "as_of": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the instant was read, if not now."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "label": {
+            "$ref": "#/components/schemas/BTreeMap",
+            "description": "Per language; agents read theirs, else English."
+          },
+          "measure": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The standard measure the instant is, as a measure's."
+          }
+        }
       },
       "Direction": {
         "type": "string",
@@ -10962,6 +11115,17 @@
           }
         }
       },
+      "KnownUnit": {
+        "type": "string",
+        "description": "A unit the core formats in each agent's language: bytes in base 1024, as monitoring tools\nshow them.",
+        "enum": [
+          "percent",
+          "bytes",
+          "bits_per_second",
+          "celsius",
+          "rpm"
+        ]
+      },
       "Language": {
         "type": "string",
         "description": "The languages the portal speaks to requesters.",
@@ -11069,7 +11233,7 @@
       },
       "LiveDetails": {
         "type": "object",
-        "description": "What an add-on says of an asset now.",
+        "description": "What an add-on says of an asset now. Problems, measures and times are left out when the\nadd-on gives none, so that an answer without them reads as it did before them (ADR 0018).",
         "required": [
           "state",
           "fields",
@@ -11088,6 +11252,28 @@
               "$ref": "#/components/schemas/DetailLink"
             }
           },
+          "measures": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DetailMeasure"
+            }
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DetailProblem"
+            },
+            "description": "The open problems, worst first as the add-on orders them."
+          },
+          "problems_total": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "How many problems are open, when more than those listed.",
+            "minimum": 0
+          },
           "remote_access": {
             "oneOf": [
               {
@@ -11101,6 +11287,12 @@
           },
           "state": {
             "$ref": "#/components/schemas/DetailState"
+          },
+          "times": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DetailTime"
+            }
           }
         }
       },
@@ -11152,6 +11344,25 @@
           "serial_number",
           "name"
         ]
+      },
+      "MeasureUnit": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/KnownUnit"
+          },
+          {
+            "type": "object",
+            "required": [
+              "text"
+            ],
+            "properties": {
+              "text": {
+                "type": "string"
+              }
+            }
+          }
+        ],
+        "description": "The unit of a measure: one the core formats, or a text shown as the add-on gave it."
       },
       "MergedRequester": {
         "type": "object",
@@ -12060,6 +12271,14 @@
             "minimum": 0
           }
         }
+      },
+      "ProblemState": {
+        "type": "string",
+        "description": "How bad an open problem is: never ok, since it is open.",
+        "enum": [
+          "warning",
+          "problem"
+        ]
       },
       "ProposalCreated": {
         "type": "object",

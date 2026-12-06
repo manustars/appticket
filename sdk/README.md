@@ -163,7 +163,7 @@ percent-encoded), in place of a body: check them before answering. The add-on an
 | Field | Meaning |
 |---|---|
 | `state` | `ok`, `warning` or `problem`: how the asset is doing in the add-on's system. |
-| `fields` | Up to 20 values (at most 500 characters each), each with its `label`. Optional. |
+| `fields` | Up to 40 values (at most 500 characters each), each with its `label`. Optional. |
 | `links` | Up to 10 `http` or `https` links (at most 2000 characters each) into the add-on's system, each with its `label`. Optional. |
 
 A `label` (at most 100 characters) is written in every language of the agents' UI, as a
@@ -172,13 +172,84 @@ read the label in their language; when it is missing, in English; and only when 
 missing, in the first language the add-on gave. They see the fields, state and links beside the
 asset.
 
+Beside its fields, an add-on may give typed values: the asset's open problems, measures such as
+CPU, memory and disks, and times such as when it started
+([ADR 0018](../docs/adr/0018-live-details-carry-typed-values-and-one-add-on-speaks-for-each-standard-measure.md)).
+Values carry no language: the core formats numbers, units, sizes and times in each agent's
+language. All of them are optional, and a key the core does not know is left out, so an older
+core reads the rest of the answer as before and an add-on that gives none of them is read as
+before:
+
+```json
+{ "state": "problem",
+  "problems": [{ "name": "CPU utilization is over 90% for 5 minutes", "state": "problem",
+                 "severity": "High", "since": "2026-12-07T07:12:00Z",
+                 "url": "https://watchtower.example.com/problems/7731" },
+               { "name": "Less than 10% free on C:", "state": "warning", "severity": "Warning" }],
+  "problems_total": 3,
+  "measures": [{ "label": "CPU", "value": 97.5, "unit": "percent", "state": "problem",
+                 "measure": "cpu", "as_of": "2026-12-07T09:58:00Z" },
+               { "label": { "en": "Disk C:", "it": "Disco C:" }, "value": 461708984320,
+                 "unit": "bytes", "max": 511101108224, "state": "warning",
+                 "measure": "volume:C:\\" },
+               { "label": { "en": "CPU temperature", "it": "Temperatura CPU" }, "value": 71,
+                 "unit": "celsius" },
+               { "label": "Disk I/O", "value": 240, "unit": { "text": "IOPS" } }],
+  "times": [{ "label": { "en": "Started", "it": "Avviato" }, "at": "2026-11-21T06:40:00+01:00",
+              "measure": "boot" }],
+  "fields": [{ "label": { "en": "Operating system", "it": "Sistema operativo" },
+               "value": "Windows Server 2022 Standard", "measure": "os" },
+             { "label": "Firewall", "value": "Off", "state": "warning",
+               "as_of": "2026-12-07T06:00:00Z" }],
+  "links": [{ "label": { "en": "Open in Watchtower" },
+              "url": "https://watchtower.example.com/hosts/1042" }] }
+```
+
+| Field | Meaning |
+|---|---|
+| `problems` | Up to 20 open problems, worst first as the add-on orders them. Optional. |
+| `problems[].name` | What is wrong, in the language of the add-on's system, at most 300 characters. |
+| `problems[].state` | `warning` or `problem`. |
+| `problems[].severity` | The severity in the words of the add-on's system, at most 50 characters. Optional. |
+| `problems[].since` | When the problem started. Optional. |
+| `problems[].url` | An `http` or `https` link to the problem in the add-on's system, as links are. Optional. |
+| `problems_total` | How many problems are open, when there are more than those listed; not fewer than those listed. Optional. |
+| `measures` | Up to 30 measures. Optional. |
+| `measures[].label` | As a field's label. |
+| `measures[].value` | A number. |
+| `measures[].unit` | `percent`, `bytes`, `bits_per_second`, `celsius` or `rpm`; or `{ "text": "IOPS" }`, at most 20 characters shown as given, for any other unit. |
+| `measures[].max` | The largest the value can be, as a disk's size, which makes the measure a bar; a `percent` is a bar out of 100 without it. Without it, other units show the value as a number. Optional. |
+| `measures[].state` | `ok`, `warning` or `problem`: how the add-on's system judges the value, which colours it. The core sets no thresholds of its own. Optional. |
+| `measures[].measure` | The standard measure the value is, below. Optional. |
+| `measures[].as_of` | When the value was read, if not now: agents see when once it is older than 15 minutes. Optional. |
+| `times` | Up to 10 instants, as when the asset started, which agents see as how long ago. Optional. |
+| `times[].label` | As a field's label. |
+| `times[].at` | The instant. |
+| `times[].measure`, `times[].as_of` | As for measures. Optional. |
+| `fields[].state` | `ok`, `warning` or `problem`, which colours that field alone, as a firewall that is off. Optional. |
+| `fields[].measure`, `fields[].as_of` | As for measures. Optional. |
+
+Instants (`since`, `at`, `as_of`) are RFC 3339, with their offset: `2026-12-07T07:12:00Z`. A
+state of a problem, measure or field does not change the asset's state, which is the answer's
+`state` alone.
+
+A **standard measure** says that a value is one that other add-ons may give of the same asset:
+`cpu`, `memory`, `volume:<name>` (a volume by its name, as `volume:C:` or `volume:/var`), `boot`
+(when the asset started) or `os` (its operating system). When two add-ons of an asset give the
+same one, agents see the value of the add-on that comes first in the order the help desk sets.
+Volume names compare ignoring case and a trailing `/` or `\`, and a drive letter reads as the
+drive: `C:\`, `c:` and `C:` are the volume `C:`, `/var/` is `/var`, and `/` stays `/`. A volume
+name has at most 200 characters. Values that are not one of these, such as a temperature or an
+antivirus, name no standard measure and are always shown.
+
 An add-on answers for every asset it supplies or is linked to. The core
 asks every add-on at once, at most 8 reads of one add-on at a time, the others waiting their
 turn, and all of them end within one deadline 2 seconds after the agents' page asked, whatever
 is still under way, so one slow add-on holds nothing else up. When the add-on does not answer by
 then, answers any other status (404 included), or answers anything that does not keep to the
-above as a whole (an unknown state, too many fields, a link to another scheme, more than 64 KiB),
-agents see its details as unavailable, and the core's log says why. The core does not follow
+above as a whole (an unknown state, unit or standard measure, too many fields, problems,
+measures or times, a text too long, an instant that is not RFC 3339, a link to another scheme,
+more than 64 KiB), agents see its details as unavailable, and the core's log says why. The core does not follow
 redirects, since the signature is for the add-on's own URL. A switched-off add-on is not asked:
 its details are unavailable. Answer from what the add-on already knows rather than asking its
 own system on every read.

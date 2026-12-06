@@ -2614,7 +2614,7 @@ export interface webhooks {
         };
         /**
          * The live details of an asset
-         * @description Asked as `GET <url>/assets/{reference}` of the source of an asset and of each add-on linked to it, each with its own reference for the asset, whenever agents look at the asset; at most 8 reads of one add-on at once. The core waits 2 seconds at most; an add-on that does not answer in time, answers another status (404 too) or something that is not live details has its details shown as unavailable. A label may also be a single string, taken as English.
+         * @description Asked as `GET <url>/assets/{reference}` of the source of an asset and of each add-on linked to it, each with its own reference for the asset, whenever agents look at the asset; at most 8 reads of one add-on at once. The core waits 2 seconds at most; an add-on that does not answer in time, answers another status (404 too) or something that is not live details has its details shown as unavailable. A label may also be a single string, taken as English, a key the core does not know is left out, and instants are RFC 3339.
          */
         get: {
             parameters: {
@@ -3449,8 +3449,16 @@ export interface components {
             kind: "none";
         };
         DetailField: {
+            /**
+             * Format: date-time
+             * @description When the value was read, if not now.
+             */
+            as_of?: string | null;
             /** @description Per language; agents read theirs, else English. */
             label: components["schemas"]["BTreeMap"];
+            /** @description The standard measure the value is, as a measure's. */
+            measure?: string | null;
+            state?: components["schemas"]["DetailState"] | null;
             value: string;
         };
         DetailLink: {
@@ -3459,11 +3467,63 @@ export interface components {
             /** @description An `http` or `https` URL in the add-on's system. */
             url: string;
         };
+        /** @description A value with its unit, such as a disk's use, which the core formats for each agent. */
+        DetailMeasure: {
+            /**
+             * Format: date-time
+             * @description When the value was read, if not now.
+             */
+            as_of?: string | null;
+            /** @description Per language; agents read theirs, else English. */
+            label: components["schemas"]["BTreeMap"];
+            /**
+             * Format: double
+             * @description The largest the value can be, which makes the measure a bar; a `percent` is a bar out of
+             *     100 without it.
+             */
+            max?: number | null;
+            /**
+             * @description The standard measure the value is, which other add-ons of the asset may give too: `cpu`,
+             *     `memory`, `volume:<name>`, `boot` or `os`, a volume's name read as one name for one volume
+             *     (`volume:C:`, `volume:/var`).
+             */
+            measure?: string | null;
+            state?: components["schemas"]["DetailState"] | null;
+            unit: components["schemas"]["MeasureUnit"];
+            /** Format: double */
+            value: number;
+        };
+        /** @description An open problem of the asset in the add-on's system. */
+        DetailProblem: {
+            /** @description In the language of the add-on's system. */
+            name: string;
+            /** @description In the words of the add-on's system, such as `High`. */
+            severity?: string | null;
+            /** Format: date-time */
+            since?: string | null;
+            state: components["schemas"]["ProblemState"];
+            /** @description An `http` or `https` URL of the problem in the add-on's system. */
+            url?: string | null;
+        };
         /**
          * @description How the asset is doing, as the add-on sees it.
          * @enum {string}
          */
         DetailState: "ok" | "warning" | "problem";
+        /** @description An instant of the asset, such as when it started, which agents see as how long ago. */
+        DetailTime: {
+            /**
+             * Format: date-time
+             * @description When the instant was read, if not now.
+             */
+            as_of?: string | null;
+            /** Format: date-time */
+            at: string;
+            /** @description Per language; agents read theirs, else English. */
+            label: components["schemas"]["BTreeMap"];
+            /** @description The standard measure the instant is, as a measure's. */
+            measure?: string | null;
+        };
         /**
          * @description Whether the help desk received a message or sent it.
          * @enum {string}
@@ -3637,6 +3697,12 @@ export interface components {
             contact_address?: string | null;
         };
         /**
+         * @description A unit the core formats in each agent's language: bytes in base 1024, as monitoring tools
+         *     show them.
+         * @enum {string}
+         */
+        KnownUnit: "percent" | "bytes" | "bits_per_second" | "celsius" | "rpm";
+        /**
          * @description The languages the portal speaks to requesters.
          * @enum {string}
          */
@@ -3671,12 +3737,24 @@ export interface components {
             /** @description The name it is nested in, listed before it; none at the top. */
             parent?: string | null;
         };
-        /** @description What an add-on says of an asset now. */
+        /**
+         * @description What an add-on says of an asset now. Problems, measures and times are left out when the
+         *     add-on gives none, so that an answer without them reads as it did before them (ADR 0018).
+         */
         LiveDetails: {
             fields: components["schemas"]["DetailField"][];
             links: components["schemas"]["DetailLink"][];
+            measures?: components["schemas"]["DetailMeasure"][];
+            /** @description The open problems, worst first as the add-on orders them. */
+            problems?: components["schemas"]["DetailProblem"][];
+            /**
+             * Format: int32
+             * @description How many problems are open, when more than those listed.
+             */
+            problems_total?: number | null;
             remote_access?: components["schemas"]["RemoteAccess"] | null;
             state: components["schemas"]["DetailState"];
+            times?: components["schemas"]["DetailTime"][];
         };
         MailState: {
             /** @description The address replies come from; null when agents cannot reply. */
@@ -3690,6 +3768,10 @@ export interface components {
          * @enum {string}
          */
         MatchedBy: "hardware_uuid" | "serial_number" | "name";
+        /** @description The unit of a measure: one the core formats, or a text shown as the add-on gave it. */
+        MeasureUnit: components["schemas"]["KnownUnit"] | {
+            text: string;
+        };
         MergedRequester: {
             /**
              * Format: uuid
@@ -4054,6 +4136,11 @@ export interface components {
             /** @description The active assets within the agent's customer access whose asset state is `problem`. */
             problems: number;
         };
+        /**
+         * @description How bad an open problem is: never ok, since it is open.
+         * @enum {string}
+         */
+        ProblemState: "warning" | "problem";
         ProposalCreated: {
             /** Format: uuid */
             id: string;
