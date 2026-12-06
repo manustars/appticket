@@ -20,7 +20,7 @@ import { useHash } from '../route'
 import { useSessionEnd, type Deadlines, type EndReason } from '../sessionEnd'
 import { SessionWarnings } from '../SessionWarnings'
 import { ThemeSwitcher } from '../ThemeSwitcher'
-import { TicketList, TicketPage, type Shown } from './PortalTickets'
+import { TicketList, TicketPage, type ListFilter } from './PortalTickets'
 import { ticketInAddress } from './route'
 
 const linkRoute = '#/sign-in/'
@@ -256,7 +256,7 @@ function Home({ requester, ticket, onSignedOut, onLeft, onDeadlines }: {
   const { t } = useI18n()
   const name = requester.name ?? requester.address
   // Kept while the requester opens a ticket and comes back to the list.
-  const [shown, setShown] = useState<Shown>('notClosed')
+  const [filter, setFilter] = useState<ListFilter>('notClosed')
 
   async function leave() {
     // The session may be gone already: the page asking for a link follows all the same.
@@ -287,9 +287,9 @@ function Home({ requester, ticket, onSignedOut, onLeft, onDeadlines }: {
           {ticket === null ? (
             <>
               <h1>{t('portal.greeting', { name })}</h1>
-              <TicketList shown={shown} onShow={setShown} onSignedOut={onSignedOut} />
+              <TicketList filter={filter} onFilter={setFilter} onSignedOut={onSignedOut} />
             </>
-          ) : <TicketPage written={ticket} onSignedOut={onSignedOut} />}
+          ) : <TicketPage numberInAddress={ticket} onSignedOut={onSignedOut} />}
         </div>
       </main>
     </div>

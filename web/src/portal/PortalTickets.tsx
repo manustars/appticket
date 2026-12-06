@@ -1,7 +1,7 @@
 // The requester's tickets in the portal (docs/domain-rules.md, "Portal"): the list, filtered by
 // state, and each ticket with its conversation. The core gives the portal only what the requester
 // may read: no notes, nor where the help desk's replies went.
-import { useCallback, useEffect, useId } from 'react'
+import { useCallback, useEffect, useId, type ReactNode } from 'react'
 import {
   getPortalTicket,
   listPortalTickets,
@@ -17,16 +17,16 @@ import { useLoad } from '../useAction'
 import { usePoll } from '../usePoll'
 import { portalHomeHref, portalTicketHref, ticketNumber } from './route'
 
-/** The states the list may show, as the requester picks them. */
-export type Shown = 'notClosed' | 'closed' | 'all'
+/** Which tickets the list shows, by state, as the requester picks them with its pills. */
+export type ListFilter = 'notClosed' | 'closed' | 'all'
 
-const shownStates: Record<Shown, TicketState[]> = {
+const filterStates: Record<ListFilter, TicketState[]> = {
   notClosed,
   closed: ['closed'],
   all: allStates,
 }
 
-const shownLabels = {
+const filterLabels = {
   notClosed: 'portal.filter.notClosed',
   closed: 'portal.filter.closed',
   all: 'portal.filter.all',
@@ -39,14 +39,14 @@ function PortalTopicPath({ path }: { path: Record<string, string> }) {
 }
 
 /** The tickets the requester sees, in the states picked, the last changed first. */
-export function TicketList({ shown, onShow, onSignedOut }: {
-  shown: Shown
-  onShow: (shown: Shown) => void
+export function TicketList({ filter, onFilter, onSignedOut }: {
+  filter: ListFilter
+  onFilter: (filter: ListFilter) => void
   onSignedOut: () => void
 }) {
   const { t, formatTime, errorText } = useI18n()
   const heading = useId()
-  const load = useCallback((ownRefresh: boolean) => listPortalTickets(shownStates[shown], ownRefresh), [shown])
+  const load = useCallback((ownRefresh: boolean) => listPortalTickets(filterStates[filter], ownRefresh), [filter])
   const { data: tickets, error, reload } = useLoad(load, onSignedOut)
   usePoll(reload)
 
@@ -54,15 +54,15 @@ export function TicketList({ shown, onShow, onSignedOut }: {
     <section className="panel portal-tickets" aria-labelledby={heading}>
       <h2 id={heading}>{t('portal.tickets')}</h2>
       <Pills label={t('portal.filter.label')}>
-        {(Object.keys(shownLabels) as Shown[]).map((choice) => (
-          <Pill key={choice} pressed={shown === choice} onPress={() => onShow(choice)}>
-            {t(shownLabels[choice])}
+        {(Object.keys(filterLabels) as ListFilter[]).map((choice) => (
+          <Pill key={choice} pressed={filter === choice} onPress={() => onFilter(choice)}>
+            {t(filterLabels[choice])}
           </Pill>
         ))}
       </Pills>
       {error !== null && <p className="error" role="alert">{errorText(error)}</p>}
       {tickets !== null && tickets.length === 0 && (
-        <p className="empty">{shown === 'all' ? t('portal.tickets.none') : t('portal.tickets.noneHere')}</p>
+        <p className="empty">{filter === 'all' ? t('portal.tickets.none') : t('portal.tickets.noneHere')}</p>
       )}
       {tickets !== null && tickets.length > 0 && (
         <ul className="portal-ticket-list">
@@ -95,41 +95,70 @@ export function TicketList({ shown, onShow, onSignedOut }: {
 }
 
 /**
- * A ticket the requester sees: what it is, where it stands, and its conversation. `written` is its
- * number as the address writes it; one too long to be any ticket's is not found, as the core would
- * answer.
+ * The ticket the address opens, numbered `numberInAddress` as the address writes it: one too long
+ * to be any ticket's is not among the requester's, as the core answers for one it does not show.
  */
-export function TicketPage({ written, onSignedOut }: { written: string; onSignedOut: () => void }) {
-  const { t, formatTime, errorText } = useI18n()
-  const conversation = useId()
-  const load = useCallback((ownRefresh: boolean) => {
-    const number = ticketNumber(written)
-    return number === null
-      ? Promise.reject(new Refused(404, 'Ticket not found.'))
-      : getPortalTicket(number, ownRefresh)
-  }, [written])
-  const { data: ticket, error, reload } = useLoad(load, onSignedOut)
-  usePoll(reload)
+export function TicketPage({ numberInAddress, onSignedOut }: {
+  numberInAddress: string
+  onSignedOut: () => void
+}) {
   // A ticket opens at its top, wherever the list was scrolled to.
-  useEffect(() => { window.scrollTo(0, 0) }, [written])
+  useEffect(() => { window.scrollTo(0, 0) }, [numberInAddress])
+  const number = ticketNumber(numberInAddress)
+  return number === null
+    ? <NotFound numberInAddress={numberInAddress} />
+    : <Ticket number={number} numberInAddress={numberInAddress} onSignedOut={onSignedOut} />
+}
 
-  const back = <a className="back" href={portalHomeHref}>{t('portal.ticket.back')}</a>
-  // Not found also once shown: the ticket became a parent, say, and the requester sees it no more.
-  const notFound = error instanceof Refused && error.status === 404
-  if (notFound || (error !== null && ticket === null)) {
-    return (
-      <>
-        {back}
-        <p className={notFound ? 'empty' : 'error'} role="alert">
-          {notFound ? t('portal.ticket.notFound', { number: written }) : errorText(error)}
-        </p>
-      </>
-    )
-  }
-  if (ticket === null) return back
+/**
+ * A ticket's page that knows only its number, while it loads or when it cannot be shown: the way
+ * back and a heading naming the ticket by that number, above what is said instead.
+ */
+function NumberOnly({ numberInAddress, children }: { numberInAddress: string; children?: ReactNode }) {
+  const { t } = useI18n()
   return (
     <>
-      {back}
+      <a className="back" href={portalHomeHref}>{t('portal.ticket.back')}</a>
+      <h1>{t('portal.ticket.heading', { number: numberInAddress })}</h1>
+      {children}
+    </>
+  )
+}
+
+/** A ticket that is not among the requester's, whether it exists or not. */
+function NotFound({ numberInAddress }: { numberInAddress: string }) {
+  const { t } = useI18n()
+  return (
+    <NumberOnly numberInAddress={numberInAddress}>
+      <p className="empty" role="alert">{t('portal.ticket.notFound', { number: numberInAddress })}</p>
+    </NumberOnly>
+  )
+}
+
+/** A ticket the requester sees: what it is, where it stands, and its conversation. */
+function Ticket({ number, numberInAddress, onSignedOut }: {
+  number: number
+  numberInAddress: string
+  onSignedOut: () => void
+}) {
+  const { t, formatTime, errorText } = useI18n()
+  const conversation = useId()
+  const load = useCallback((ownRefresh: boolean) => getPortalTicket(number, ownRefresh), [number])
+  const { data: ticket, error, reload } = useLoad(load, onSignedOut)
+  usePoll(reload)
+
+  // Not found also once shown: the ticket became a parent, say, and the requester sees it no more.
+  if (error instanceof Refused && error.status === 404) return <NotFound numberInAddress={numberInAddress} />
+  if (ticket === null) {
+    return (
+      <NumberOnly numberInAddress={numberInAddress}>
+        {error !== null && <p className="error" role="alert">{errorText(error)}</p>}
+      </NumberOnly>
+    )
+  }
+  return (
+    <>
+      <a className="back" href={portalHomeHref}>{t('portal.ticket.back')}</a>
       <h1>
         <span className="number">#{ticket.number}</span> {ticket.title}
       </h1>

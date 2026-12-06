@@ -298,6 +298,11 @@ Decided in [ADR 0017](adr/0017-requesters-sign-in-to-the-portal-with-an-e-mail-l
   a new ticket. Agents' replies still go by e-mail: on a ticket the requester opened in the portal,
   to the address they signed in with, until they write on it by e-mail; on any other ticket a
   message written in the portal changes no address replies go to.
+- The conversation a requester reads is the messages the help desk received on the ticket and the
+  replies sent to one of the requester's own addresses once they have left the outbox, as their
+  mailbox received them: a reply that went only to someone else, such as a key requester, is not
+  theirs to read. Notes, drafts, the Assistant's proposals and announcements are never shown, nor
+  where a reply went.
 - The portal is in English or Italian, from the browser at first, then as the requester chooses;
   the choice is kept on the requester.
 

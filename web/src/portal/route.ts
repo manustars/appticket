@@ -10,7 +10,7 @@ export function ticketInAddress(hash: string): string | null {
 }
 
 /** A ticket's number as an address writes it; null when too long to be any ticket's. */
-export function ticketNumber(written: string): number | null {
-  const number = Number(written)
+export function ticketNumber(numberInAddress: string): number | null {
+  const number = Number(numberInAddress)
   return Number.isSafeInteger(number) ? number : null
 }
