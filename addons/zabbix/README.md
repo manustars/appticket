@@ -852,8 +852,9 @@ and raise problems the same way; one gives its host an automatic inventory and a
 populates the OS, pushes its value and waits until the server fills the inventory. The test of the
 [asset kind by operating system](#asset-kind-by-operating-system) pushes `system.sw.os` the same
 way. What items fill of the inventory of a Windows server, a Windows PC, a NAS and a host typed by
-hand is tested without Zabbix too, against Zabbix's answers about them recorded in
-`tests/fixtures`, made anonymous. One waits for Zabbix to
+hand is tested without Zabbix too, against answers about them in `tests/fixtures`, in the shape
+Zabbix 7.0 answers real hosts with, their names, addresses and values invented. One waits for
+Zabbix to
 mark an interface nobody answers at as not available, which takes a minute or two. The tests of
 asset states read the asset list through the real core, for a host the add-on supplies and one
 linked to an asset the customer had, with a problem of a trigger on both, and compare it with

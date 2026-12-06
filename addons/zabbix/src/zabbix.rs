@@ -474,9 +474,9 @@ pub(crate) async fn stub(
     (zabbix, calls)
 }
 
-/// The recorded answers of Zabbix 7.0 about single hosts in `tests/fixtures`, made anonymous,
-/// each the host as `host.get` answers it with every field the add-on asks for, and its items
-/// as `item.get` does:
+/// Answers of Zabbix 7.0 about single hosts in `tests/fixtures`, in the shape real hosts are
+/// answered with, their names, addresses and values invented: each the host as `host.get`
+/// answers it with every field the add-on asks for, and its items as `item.get` does:
 ///
 /// - `windows-server.json`: a Windows server with Zabbix's agent, whose host name and
 ///   architecture items fill the inventory, and whose location was typed by hand;
