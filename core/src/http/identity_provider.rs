@@ -1276,6 +1276,71 @@ mod tests {
         assert!(failing["last_error_at"].is_string(), "{failing}");
     }
 
+    /// The cookies a step set, each as its whole line, and where it sends the browser.
+    fn answered(
+        jar: axum_extra::extract::cookie::CookieJar,
+        redirect: axum::response::Redirect,
+    ) -> (Vec<String>, String) {
+        use axum::response::IntoResponse;
+        let response = (jar, redirect).into_response();
+        let cookies = response
+            .headers()
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .map(|v| v.to_str().unwrap().to_owned())
+            .collect();
+        let location = response.headers()[header::LOCATION].to_str().unwrap();
+        (cookies, location.to_owned())
+    }
+
+    /// Each step goes by the side of the provider it is given, here one beside the agents': a
+    /// provider that cannot be reached sends the browser back to that side's sign-in page, shown
+    /// as failing in that provider's record; and a return removes that side's state cookie, under
+    /// that side's path.
+    #[sqlx::test]
+    async fn the_steps_follow_the_side_of_the_provider_they_are_given(db: PgPool) {
+        use axum_extra::extract::cookie::CookieJar;
+
+        let other = crate::oidc::other_side::config("http://127.0.0.1:9/realms/customers");
+        let (provider, activity) = super::connect(other).unwrap();
+        let address = "203.0.113.9".parse().unwrap();
+
+        let (jar, failed) =
+            super::set_out(&db, &provider, Some(&activity), address, CookieJar::new())
+                .await
+                .unwrap();
+        let (cookies, location) = answered(jar, failed);
+        assert_eq!(location, "/other/?sign_in_error=failed");
+        assert!(cookies.is_empty(), "{cookies:?}");
+        let recorded = activity.snapshot();
+        assert!(recorded.last_error.is_some(), "{recorded:?}");
+        assert_eq!(recorded.server, "http://127.0.0.1:9/realms/customers");
+
+        // As the browser brings it back.
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert(header::COOKIE, "hd_other_sign_in_state=s".parse().unwrap());
+        let kept = CookieJar::from_headers(&headers);
+        let query = crate::oidc::CallbackQuery {
+            code: Some("c".to_owned()),
+            state: Some("another".to_owned()),
+            error: None,
+        };
+        let (jar, back) = super::come_back(&db, &provider, Some(&activity), kept, &query).await;
+        let Err(failed) = back else {
+            panic!("a state the browser did not set out with signed someone in");
+        };
+        let (cookies, location) = answered(jar, failed);
+        assert_eq!(location, "/other/?sign_in_error=failed");
+        assert!(
+            cookies
+                .iter()
+                .any(|c| c.starts_with("hd_other_sign_in_state=;")
+                    && c.contains("Path=/api/other/identity-provider")),
+            "{cookies:?}"
+        );
+        assert!(!cookies.iter().any(|c| c.starts_with("hd_sign_in_state")));
+    }
+
     /// A client secret Keycloak does not accept fails at the code's exchange, which is shown
     /// without the secret; a sign-in Keycloak confirms shows the provider working.
     #[sqlx::test]
