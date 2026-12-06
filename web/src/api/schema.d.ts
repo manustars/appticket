@@ -2412,6 +2412,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/topics/{id}/bring-back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Brings a retired topic back where it was, only under a topic that is not retired or at the top;
+         *     the topics under it stay retired.
+         */
+        post: operations["bring_topic_back"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/topics/{id}/names": {
         parameters: {
             query?: never;
@@ -2425,6 +2445,68 @@ export interface paths {
          *     language of the product.
          */
         put: operations["rename_topic"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/topics/{id}/parent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Puts a topic under another or at the top of the list, with the topics under it, keeping its
+         *     tickets: at most three levels deep counting the topics under it, never under itself or a topic
+         *     under it, never under a retired topic, and with names its new siblings do not have. A retired
+         *     topic stays where it is until it is brought back.
+         */
+        put: operations["move_topic"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/topics/{id}/retire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retires a topic and the topics under it: they stay on the tickets that have them and are given
+         *     to no other. Nothing is deleted.
+         */
+        post: operations["retire_topic"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/topics/{id}/seen-by-requesters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Marks a topic as seen by requesters or not. The topics under it keep their own mark, which
+         *     counts again once it is seen.
+         */
+        put: operations["mark_topic_for_requesters"];
         post?: never;
         delete?: never;
         options?: never;
@@ -4559,11 +4641,22 @@ export interface components {
              */
             path: components["schemas"]["BTreeMap"];
             /**
+             * @description Whether requesters see it in the portal: it is seen by requesters and so is every topic
+             *     above it, as a topic hidden from requesters hides the topics under it whatever their own
+             *     mark. It says nothing of retirement: requesters choose among topics that also have no
+             *     `retired_at`.
+             */
+            requesters_see: boolean;
+            /**
              * Format: date-time
-             * @description When it was retired; a retired topic stays on the tickets that have it.
+             * @description When it was retired; a retired topic stays on the tickets that have it, and the topics
+             *     under it are retired too.
              */
             retired_at?: string | null;
-            /** @description Whether requesters may choose it in the portal. */
+            /**
+             * @description Its own mark: whether requesters may choose it in the portal, unless a topic above it is
+             *     hidden from them. Agents change it; `requesters_see` says what requesters get.
+             */
             seen_by_requesters: boolean;
         };
         TopicChange: {
@@ -4575,10 +4668,25 @@ export interface components {
              */
             topic_id?: string | null;
         };
+        TopicForRequesters: {
+            /**
+             * @description Whether requesters may choose it in the portal; a topic hidden from them hides the topics
+             *     under it, whatever their own mark.
+             */
+            seen_by_requesters: boolean;
+        };
         /** @description A topic's names to give it: one in each language of the product. */
         TopicNames: {
             /** @description `{"en": "...", "it": "..."}`, each required. */
             names: components["schemas"]["BTreeMap"];
+        };
+        TopicParent: {
+            /**
+             * Format: uuid
+             * @description The topic to put it under; null for the top of the list. Required, so that a body that
+             *     forgets it moves nothing.
+             */
+            parent_id: string | null;
         };
         Triage: {
             /** @enum {string} */
@@ -10909,6 +11017,58 @@ export interface operations {
             };
         };
     };
+    bring_topic_back: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The topic */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     rename_topic: {
         parameters: {
             query?: never;
@@ -10956,6 +11116,162 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    move_topic: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The topic */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TopicParent"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    retire_topic: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The topic */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    mark_topic_for_requesters: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The topic */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TopicForRequesters"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -198,11 +198,15 @@ async fn a_limited_agent_is_refused_on_every_installation_wide_function(db: PgPo
             "POST /api/tickets/{number}/announcements",
             "POST /api/tickets/{number}/resolve-children",
             "POST /api/topics",
+            "POST /api/topics/{id}/bring-back",
+            "POST /api/topics/{id}/retire",
             "PUT /api/admin/addons/{name}/enabled",
             "PUT /api/admin/addons/{name}/url",
             "PUT /api/asset-kinds/{id}",
             "PUT /api/services/{id}",
             "PUT /api/topics/{id}/names",
+            "PUT /api/topics/{id}/parent",
+            "PUT /api/topics/{id}/seen-by-requesters",
         ]
     );
     assert_eq!(installation(&admin).await, before);

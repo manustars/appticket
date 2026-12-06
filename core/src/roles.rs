@@ -37,7 +37,8 @@ pub enum Permission {
     /// Adding, changing and retiring assets and services.
     #[serde(rename = "catalog.manage")]
     ManageCatalog,
-    /// Adding and renaming topics (ADR 0016).
+    /// Adding, renaming, moving, hiding from requesters, retiring and bringing back topics
+    /// (ADR 0016).
     #[serde(rename = "topics.manage")]
     ManageTopics,
     /// Adding agents, giving them roles, resetting passwords, deactivating agents.
