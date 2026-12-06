@@ -532,8 +532,9 @@ pub struct OpenedTicket {
 /// Opens a ticket by hand for a customer within the agent's customer access, with the assets it is
 /// about linked; an asset outside that access is not found.
 #[utoipa::path(post, path = "/api/tickets", tag = "tickets", request_body = tickets::NewTicket,
-    responses((status = CREATED, body = OpenedTicket), (status = NOT_FOUND, body = Problem),
-        (status = CONFLICT, body = Problem), (status = UNAUTHORIZED, body = Problem)))]
+    responses((status = CREATED, body = OpenedTicket), (status = BAD_REQUEST, body = Problem),
+        (status = NOT_FOUND, body = Problem), (status = CONFLICT, body = Problem),
+        (status = UNAUTHORIZED, body = Problem)))]
 async fn open_ticket(
     State(state): State<AppState>,
     agent: SignedIn,

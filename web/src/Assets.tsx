@@ -147,7 +147,7 @@ const sameAs: Record<
  * asset. A proposal whose hardware UUIDs differ by now, as either changed since it was recorded,
  * says so and is only discarded: those are two machines.
  */
-export function LinkProposals({ proposals, readOnly, busy, onAccept, onDiscard }: {
+function LinkProposals({ proposals, readOnly, busy, onAccept, onDiscard }: {
   proposals: AssetLinkProposal[]
   readOnly: boolean
   busy: boolean
