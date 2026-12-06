@@ -601,6 +601,8 @@ export type AssetQuery = {
   kind?: string
   /** An add-on's name: the assets it is the source of or is linked to. */
   addon?: string
+  /** A ticket's number: the assets it links. */
+  ticket?: string
   /** `true` to list retired assets too. */
   include_retired?: string
 }
@@ -639,11 +641,6 @@ export async function retireAsset(id: string): Promise<void> {
  */
 export function getAssetLiveDetails(id: string, ownRefresh: OwnRefresh = false): Promise<AssetLiveDetails[]> {
   return json('GET', `${assetPath(id)}/live-details`, undefined, { ownRefresh })
-}
-
-/** The live details of the ticket's active assets, asked as a customer's are. */
-export function listTicketAssetLiveDetails(number: number): Promise<AssetLiveDetails[]> {
-  return json('GET', `${ticketPath(number)}/assets/live-details`)
 }
 
 /**

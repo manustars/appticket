@@ -2785,6 +2785,16 @@
             }
           },
           {
+            "name": "ticket",
+            "in": "query",
+            "description": "A ticket's number: the assets it links, which the ticket shows above its conversation.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
             "name": "include_retired",
             "in": "query",
             "description": "`true` to list retired assets too, which are left out otherwise.",

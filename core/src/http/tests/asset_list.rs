@@ -556,6 +556,90 @@ async fn filters_find_nothing_outside_the_access(db: PgPool) {
     assert_eq!(c.names(&limited, "?addon=lantern").await, ["PC-BF-02"]);
 }
 
+/// Opens a ticket of `customer` on `assets` as `agent`, answering its number.
+async fn open_ticket(agent: &Client, customer: Uuid, assets: &[Uuid]) -> i64 {
+    let opened = succeeds(
+        agent,
+        "POST",
+        "/api/tickets",
+        json!({"customer_id": customer, "title": "Cannot print", "asset_ids": assets}),
+    )
+    .await;
+    opened["number"].as_i64().unwrap()
+}
+
+/// The ticket filter lists the assets a ticket links, as a ticket shows them above its
+/// conversation: a retired one only when retired assets are asked for, as in the rest of the list,
+/// and combined with the other filters. A ticket of a customer outside the access finds none, as a
+/// number no ticket has and a ticket linking no asset do, as other filters naming what is outside
+/// the access find nothing.
+#[sqlx::test]
+async fn the_ticket_filter_lists_the_assets_a_ticket_links_within_the_access(db: PgPool) {
+    let c = catalogs(&db).await;
+    let limited = agent_with(
+        &db,
+        "lena@northgate.test",
+        &[],
+        &CustomerAccess::Only(vec![c.brightfield]),
+    )
+    .await;
+    let listed = c.admin.get("/api/assets").await;
+    let id = |name: &str| {
+        let asset = listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["name"] == name)
+            .unwrap();
+        Uuid::parse_str(asset["id"].as_str().unwrap()).unwrap()
+    };
+    let tag = id("TAG_BF_04");
+    let brightfield = open_ticket(&c.admin, c.brightfield, &[c.laptop, tag, id("SRV-BF-01")]).await;
+    let other = open_ticket(&c.admin, c.brightfield, &[id("PR-BF-01")]).await;
+    let none = open_ticket(&c.admin, c.brightfield, &[]).await;
+    let oakmont = open_ticket(&c.admin, c.oakmont, &[c.oakmont_computer]).await;
+    succeeds(
+        &c.admin,
+        "POST",
+        &format!("/api/assets/{tag}/retire"),
+        Value::Null,
+    )
+    .await;
+
+    for agent in [&limited, &c.admin] {
+        for (query, found) in [
+            (
+                format!("ticket={brightfield}"),
+                &["LT-BF-01", "SRV-BF-01"][..],
+            ),
+            (
+                format!("ticket={brightfield}&include_retired=true"),
+                &["LT-BF-01", "SRV-BF-01", "TAG_BF_04"],
+            ),
+            (
+                format!("ticket={brightfield}&addon=watchtower"),
+                &["SRV-BF-01"],
+            ),
+            (format!("ticket=%20{other}%20"), &["PR-BF-01"]),
+            (format!("ticket={none}"), &[]),
+        ] {
+            assert_eq!(c.names(agent, &format!("?{query}")).await, found, "{query}");
+        }
+    }
+    assert_eq!(
+        c.names(&c.admin, &format!("?ticket={oakmont}")).await,
+        ["PC-OM-02"]
+    );
+    let outside = limited
+        .call("GET", &format!("/api/assets?ticket={oakmont}"), None)
+        .await;
+    assert_eq!(outside, (StatusCode::OK, json!([])));
+    assert_eq!(
+        outside,
+        limited.call("GET", "/api/assets?ticket=999999", None).await
+    );
+}
+
 /// A malformed id, in the address or in a filter, or a malformed choice of retired assets is a bad
 /// request that says what is wrong.
 #[sqlx::test]
@@ -565,6 +649,7 @@ async fn malformed_ids_and_filters_are_bad_requests(db: PgPool) {
         ("customer=Brightfield", "Customer must be a customer's id."),
         ("site=12", "Site must be a site's id."),
         ("kind=laptop", "Kind must be a kind's id."),
+        ("ticket=%2312", "Ticket must be a ticket's number."),
         (
             "include_retired=yes",
             "The filter include_retired must be true or false.",

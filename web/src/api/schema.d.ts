@@ -6626,6 +6626,8 @@ export interface operations {
                 kind?: string;
                 /** @description An add-on's name: the assets it is the source of or is linked to. */
                 addon?: string;
+                /** @description A ticket's number: the assets it links, which the ticket shows above its conversation. */
+                ticket?: number;
                 /** @description `true` to list retired assets too, which are left out otherwise. */
                 include_retired?: boolean;
             };

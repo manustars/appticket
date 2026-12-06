@@ -21,7 +21,7 @@ import {
   type OwnRefresh,
   type RemoteAccessView,
 } from './api/client'
-import { addonName, inLanguage } from './addon'
+import { addonName, detailsFrom, inLanguage, whyOf } from './addon'
 import { AssetRemoteSessions } from './AssetRemoteSessions'
 import { AssetTickets } from './AssetTickets'
 import { draftOf, type Draft } from './assetDraft'
@@ -160,10 +160,7 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
   // What each add-on says now: undefined while it is asked, null when it did not say. The core
   // answers nothing at all when it asks none of them, as for an offboarded customer's assets.
   const notAsked = asks && live.data?.length === 0
-  const detailsOf = (addon: string): AssetLiveDetails['details'] | undefined => {
-    if (!live.data) return live.error ? null : undefined
-    return live.data.find((d) => d.addon === addon)?.details ?? null
-  }
+  const detailsOf = (addon: string) => detailsFrom(live, addon)
   const offers = active && can('assets.remote_control')
     ? offersByView(addons, (addon) => detailsOf(addon)?.remote_access)
     : []
@@ -243,7 +240,7 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
  * add-on that offers it; when several do, it opens a small menu naming them, so that the agent can
  * fall back on another when one does not work.
  */
-function HeadRemoteAccess({ assetId, offers, opener }: {
+export function HeadRemoteAccess({ assetId, offers, opener }: {
   assetId: string
   offers: ViewOffers[]
   opener: RemoteAccessOpener
@@ -355,9 +352,7 @@ function StateBand({ asset: a, notAsked, onOpenTicket, openTicketRef }: {
     )
   }
   const state = a.state ?? null
-  const why = state === 'problem' || state === 'warning'
-    ? a.state_by_addon.find((e) => e.state === state) ?? null
-    : null
+  const why = whyOf(a)
   const summary = why?.summary ? inLanguage(why.summary, locale) : null
   const withAddons = Boolean(a.source_addon) || a.linked_addons.length > 0
   return (
@@ -385,11 +380,15 @@ function StateBand({ asset: a, notAsked, onOpenTicket, openTicketRef }: {
  * What one add-on says of the asset now, as its live details: its state, every value and link it
  * gives, and the views of remote access it offers to the agents whose role allows it.
  */
-function AddonPanel({ asset: a, addon, details, onAttempted, onSignedOut }: {
+export function AddonPanel({ asset: a, addon, details, ticketNumber, level = 2, onAttempted, onSignedOut }: {
   asset: AssetWithState
   addon: string
   /** Undefined while it is asked; null when it did not answer in time, or could not. */
   details: AssetLiveDetails['details'] | undefined
+  /** The ticket remote access is opened from, when the panel is on one. */
+  ticketNumber?: number
+  /** Its title's heading level: 3 under the asset's own heading on a ticket. */
+  level?: 2 | 3
   /** A view was asked of the add-on, whether it opened or was refused: both are recorded. */
   onAttempted: () => void
   onSignedOut: () => void
@@ -398,10 +397,11 @@ function AddonPanel({ asset: a, addon, details, onAttempted, onSignedOut }: {
   const { can } = useSession()
   const id = useId()
   const name = addonName(addon)
+  const Heading = level === 3 ? 'h3' : 'h2'
   return (
     <section className="panel addon-panel" aria-labelledby={`${id}-title`}>
       <div className="addon-head">
-        <h2 id={`${id}-title`}>{name}</h2>
+        <Heading id={`${id}-title`}>{name}</Heading>
         <span className="marker">{addon === a.source_addon ? t('asset.source') : t('asset.linked')}</span>
         {details === undefined ? (
           <span className="muted">{t('liveDetails.asking', { addon: name })}</span>
@@ -432,8 +432,8 @@ function AddonPanel({ asset: a, addon, details, onAttempted, onSignedOut }: {
         </ul>
       )}
       {details?.remote_access && can('assets.remote_control') && (
-        <RemoteAccess assetId={a.id} addon={addon} offered={details.remote_access} onAttempted={onAttempted}
-          onSignedOut={onSignedOut} />
+        <RemoteAccess assetId={a.id} addon={addon} offered={details.remote_access} ticketNumber={ticketNumber}
+          onAttempted={onAttempted} onSignedOut={onSignedOut} />
       )}
     </section>
   )

@@ -260,6 +260,14 @@ export interface Messages {
   "asset.noTickets": { plural: false; placeholders: never; tags: never }
   "asset.allTickets": { plural: false; placeholders: never; tags: never }
   "asset.ticketUnassigned": { plural: false; placeholders: never; tags: never }
+  "ticketAssets.label": { plural: false; placeholders: never; tags: never }
+  "ticketAssets.showDetails": { plural: false; placeholders: never; tags: never }
+  "ticketAssets.hideDetails": { plural: false; placeholders: never; tags: never }
+  "ticketAssets.showDetailsOf": { plural: false; placeholders: "name"; tags: never }
+  "ticketAssets.hideDetailsOf": { plural: false; placeholders: "name"; tags: never }
+  "ticketAssets.heldBy": { plural: false; placeholders: "holder"; tags: never }
+  "ticketAssets.otherTickets": { plural: false; placeholders: never; tags: never }
+  "ticketAssets.noOtherTickets": { plural: false; placeholders: never; tags: never }
   "assetState.problem": { plural: false; placeholders: never; tags: never }
   "assetState.warning": { plural: false; placeholders: never; tags: never }
   "assetState.no_answer": { plural: false; placeholders: never; tags: never }
@@ -541,7 +549,6 @@ export interface Messages {
   "assets.discardLinkNamed": { plural: false; placeholders: "name"; tags: never }
   "assets.confirmDiscardLink": { plural: false; placeholders: "addon" | "asset" | "name"; tags: never }
   "liveDetails.asking": { plural: false; placeholders: "addon"; tags: never }
-  "liveDetails.unavailable": { plural: false; placeholders: "addon"; tags: never }
   "liveDetails.ok": { plural: false; placeholders: never; tags: never }
   "liveDetails.warning": { plural: false; placeholders: never; tags: never }
   "liveDetails.problem": { plural: false; placeholders: never; tags: never }

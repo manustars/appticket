@@ -143,6 +143,11 @@ pub struct AssetListFilter {
     kind: Option<String>,
     /// An add-on's name: the assets it is the source of or is linked to.
     addon: Option<String>,
+    /// A ticket's number: the assets it links, which the ticket shows above its conversation.
+    // A string parsed by the handler, as include_retired below, so that a bad number is refused
+    // with a Problem body.
+    #[param(value_type = Option<i64>)]
+    ticket: Option<String>,
     /// `true` to list retired assets too, which are left out otherwise.
     // A string parsed by the handler rather than a bool, so that a bad value is refused with a
     // Problem body as the other filters are, not with axum's plain-text rejection; the
@@ -172,6 +177,14 @@ async fn list_assets(
             ));
         }
     };
+    let ticket = match filter.ticket.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some(number) => Some(
+            number
+                .parse()
+                .map_err(|_| ApiError::BadRequest("ticket must be a ticket's number".into()))?,
+        ),
+    };
     let filter = AssetFilter {
         customer: optional_id(filter.customer.as_deref(), "customer")?,
         site: optional_id(filter.site.as_deref(), "site")?,
@@ -180,6 +193,7 @@ async fn list_assets(
             .addon
             .map(|addon| addon.trim().to_owned())
             .filter(|addon| !addon.is_empty()),
+        ticket,
         search: filter.q,
         include_retired,
     };
