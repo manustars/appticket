@@ -5,17 +5,18 @@
 
 use axum::{
     Json,
-    extract::{FromRequestParts, State},
+    extract::{FromRequestParts, Path, Query, State},
     http::{StatusCode, request::Parts},
 };
 use axum_extra::extract::cookie::{Cookie, CookieJar};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 use super::{ApiError, AppState, Problem, TimeLeft};
 use crate::auth::Activity;
 use crate::portal::{self, API_PATH, Language, SESSION_COOKIE, SignedInRequester};
+use crate::portal_tickets::{self, PortalTicket, PortalTicketDetail};
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -23,6 +24,8 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(current_session, follow_sign_in_link, sign_out))
         .routes(routes!(time_left))
         .routes(routes!(choose_language))
+        .routes(routes!(list_tickets))
+        .routes(routes!(get_ticket))
 }
 
 /// Requires a requester signed in to the portal, in a live session; an agent's session opens
@@ -207,4 +210,44 @@ async fn choose_language(
 ) -> Result<StatusCode, ApiError> {
     portal::choose_language(&state.db, requester.id, choice.language).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Which of the requester's tickets to list.
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+struct PortalTicketFilter {
+    /// Comma-separated states, e.g. `open,waiting`; every state when empty.
+    state: Option<String>,
+}
+
+/// The tickets the requester sees: those they are the requester of, never a parent ticket; the
+/// last changed first (at most 200).
+#[utoipa::path(get, path = "/api/portal/tickets", tag = "portal", params(PortalTicketFilter),
+    responses((status = OK, body = Vec<PortalTicket>), (status = BAD_REQUEST, body = Problem),
+        (status = UNAUTHORIZED, body = Problem)))]
+async fn list_tickets(
+    requester: SignedInRequester,
+    State(state): State<AppState>,
+    Query(filter): Query<PortalTicketFilter>,
+) -> Result<Json<Vec<PortalTicket>>, ApiError> {
+    let states = super::tickets::states(filter.state.as_deref())?;
+    Ok(Json(
+        portal_tickets::list(&state.db, &requester, states.as_deref()).await?,
+    ))
+}
+
+/// A ticket the requester sees, with its conversation: the messages the help desk received on it
+/// and the replies it sent. Any other ticket is not found, as one that does not exist.
+#[utoipa::path(get, path = "/api/portal/tickets/{number}", tag = "portal",
+    params(("number" = i64, Path, description = "The ticket's number")),
+    responses((status = OK, body = PortalTicketDetail), (status = NOT_FOUND, body = Problem),
+        (status = UNAUTHORIZED, body = Problem)))]
+async fn get_ticket(
+    requester: SignedInRequester,
+    State(state): State<AppState>,
+    Path(number): Path<i64>,
+) -> Result<Json<PortalTicketDetail>, ApiError> {
+    Ok(Json(
+        portal_tickets::detail(&state.db, &requester, number).await?,
+    ))
 }

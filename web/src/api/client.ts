@@ -902,6 +902,9 @@ export function getIdentityProviderState(ownRefresh: OwnRefresh = false): Promis
 
 export type PortalLanguage = Schemas['Language']
 export type PortalSession = Schemas['PortalSession']
+export type PortalTicket = Schemas['PortalTicket']
+export type PortalTicketDetail = Schemas['PortalTicketDetail']
+export type PortalMessage = Schemas['PortalMessage']
 
 /**
  * Asks for a link to sign in to the portal at `address`, written in `language` until the
@@ -957,4 +960,15 @@ export async function portalSignOut(): Promise<void> {
 export async function choosePortalLanguage(language: PortalLanguage): Promise<void> {
   const request: Schemas['LanguageChoice'] = { language }
   await call('PUT', '/api/portal/language', request)
+}
+
+/** The tickets the requester sees, in `states`, the last changed first. */
+export function listPortalTickets(states: TicketState[], ownRefresh: OwnRefresh = false): Promise<PortalTicket[]> {
+  const query = new URLSearchParams({ state: states.join(',') })
+  return json('GET', `/api/portal/tickets?${query}`, undefined, { ownRefresh })
+}
+
+/** A ticket the requester sees, with its conversation; not found as any other number. */
+export function getPortalTicket(number: number, ownRefresh: OwnRefresh = false): Promise<PortalTicketDetail> {
+  return json('GET', `/api/portal/tickets/${number}`, undefined, { ownRefresh })
 }

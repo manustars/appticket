@@ -87,6 +87,24 @@ pub struct TicketFilter {
     q: Option<String>,
 }
 
+/// The states a `state` filter names, comma-separated as `open,waiting`; none for no filter or an
+/// empty one. Refused when it names a state tickets do not have.
+pub(super) fn states(filter: Option<&str>) -> Result<Option<Vec<TicketState>>, ApiError> {
+    use serde::de::{IntoDeserializer, value::Error};
+    match filter.map(str::trim) {
+        None | Some("") => Ok(None),
+        Some(list) => list
+            .split(',')
+            .map(str::trim)
+            .map(|s| {
+                TicketState::deserialize(IntoDeserializer::<Error>::into_deserializer(s))
+                    .map_err(|_| ApiError::BadRequest(format!("unknown ticket state {s:?}")))
+            })
+            .collect::<Result<_, _>>()
+            .map(Some),
+    }
+}
+
 /// Tickets within the agent's customer access, most recently updated first (at most 200).
 #[utoipa::path(get, path = "/api/tickets", tag = "tickets", params(TicketFilter),
     responses((status = OK, body = Vec<TicketSummary>), (status = BAD_REQUEST, body = Problem),
@@ -96,19 +114,7 @@ async fn list_tickets(
     agent: SignedIn,
     Query(filter): Query<TicketFilter>,
 ) -> Result<Json<Vec<TicketSummary>>, ApiError> {
-    let states: Option<Vec<String>> = match filter.state.as_deref().map(str::trim) {
-        None | Some("") => None,
-        Some(list) => {
-            let mut states = Vec::new();
-            for s in list.split(',').map(str::trim) {
-                if !["open", "waiting", "resolved", "closed"].contains(&s) {
-                    return Err(ApiError::BadRequest(format!("unknown ticket state {s:?}")));
-                }
-                states.push(s.to_owned());
-            }
-            Some(states)
-        }
-    };
+    let states = states(filter.state.as_deref())?;
     let (unassigned, assignee) = match filter.assignee.as_deref().map(str::trim) {
         None | Some("") => (false, None),
         Some("none") => (true, None),
