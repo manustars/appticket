@@ -126,6 +126,7 @@ export interface Messages {
   "tickets.assignee": { plural: false; placeholders: never; tags: never }
   "tickets.state": { plural: false; placeholders: never; tags: never }
   "tickets.priority": { plural: false; placeholders: never; tags: never }
+  "tickets.topic": { plural: false; placeholders: never; tags: never }
   "tickets.updated": { plural: false; placeholders: never; tags: never }
   "tickets.countLine": { plural: false; placeholders: "notClosed" | "unassigned"; tags: never }
   "tickets.notClosedCount": { plural: true; placeholders: "count"; tags: never }
@@ -167,6 +168,11 @@ export interface Messages {
   "ticket.noRequester": { plural: false; placeholders: never; tags: never }
   "ticket.state": { plural: false; placeholders: never; tags: never }
   "ticket.priority": { plural: false; placeholders: never; tags: never }
+  "ticket.topic": { plural: false; placeholders: never; tags: never }
+  "ticket.noTopic": { plural: false; placeholders: never; tags: never }
+  "ticket.topicUnder": { plural: false; placeholders: "name"; tags: never }
+  "ticket.topicNoMore": { plural: false; placeholders: never; tags: never }
+  "ticket.topicRetired": { plural: false; placeholders: "name"; tags: never }
   "ticket.assignee": { plural: false; placeholders: never; tags: never }
   "ticket.unassigned": { plural: false; placeholders: never; tags: never }
   "ticket.opened": { plural: false; placeholders: never; tags: never }

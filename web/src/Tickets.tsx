@@ -92,16 +92,18 @@ function CountLine({ tickets }: { tickets: TicketSummary[] }) {
 /**
  * Tickets as rows, each a link to its ticket; resolved and closed ones dimmed (index.css). The
  * requester goes under the title, so that a narrow window leaves the title its width; a ticket
- * without one, for example planned work or one an add-on opened, has no line there. Customer, sites
- * and assignee wrap too, so that the table fits a narrower window before it scrolls.
+ * without one, for example planned work or one an add-on opened, has no line there. The topic, by
+ * its path in the agent's language, customer, sites and assignee wrap too, so that the table fits a
+ * narrower window before it scrolls.
  */
 export function TicketTable({ tickets }: { tickets: TicketSummary[] }) {
-  const { t, formatTime } = useI18n()
+  const { t, locale, formatTime } = useI18n()
   return (
     <table className="tickets">
       <thead>
         <tr>
-          <th>{t('tickets.number')}</th><th>{t('tickets.title')}</th><th>{t('tickets.customer')}</th>
+          <th>{t('tickets.number')}</th><th>{t('tickets.title')}</th><th>{t('tickets.topic')}</th>
+          <th>{t('tickets.customer')}</th>
           <th>{t('tickets.sites')}</th><th>{t('tickets.assignee')}</th><th>{t('tickets.state')}</th>
           <th>{t('tickets.priority')}</th>
           <th>{t('tickets.updated')}</th>
@@ -123,6 +125,7 @@ export function TicketTable({ tickets }: { tickets: TicketSummary[] }) {
                 </span>
               )}
             </td>
+            <td className="wraps">{ticket.topic ? ticket.topic.path[locale] ?? ticket.topic.path.en : '—'}</td>
             <td className="wraps">{ticket.customer_name}</td>
             <td className="wraps">{ticket.sites.length > 0 ? ticket.sites.map((s) => s.name).join(', ') : '—'}</td>
             <td className="wraps">{ticket.assignee_name ?? '—'}</td>

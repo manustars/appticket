@@ -52,6 +52,7 @@ export type ServiceDetail = Schemas['ServiceDetail']
 export type TicketDetail = Schemas['TicketDetail']
 export type TicketState = Schemas['TicketState']
 export type TicketSummary = Schemas['TicketSummary']
+export type TicketTopic = Schemas['TicketTopic']
 export type TimelineEntry = Schemas['TimelineEntry']
 export type TimeLeft = Schemas['TimeLeft']
 export type Topic = Schemas['Topic']
@@ -296,6 +297,12 @@ export async function saveDraft(number: number, mode: DraftMode, body: string, k
 export async function setPriority(number: number, priority: Priority): Promise<void> {
   const request: Schemas['PriorityChange'] = { priority }
   await call('PUT', `${ticketPath(number)}/priority`, request)
+}
+
+/** Gives the ticket the topic `topicId`, at any level of the list, or none when null. */
+export async function setTopic(number: number, topicId: string | null): Promise<void> {
+  const request: Schemas['TopicChange'] = { topic_id: topicId }
+  await call('PUT', `${ticketPath(number)}/topic`, request)
 }
 
 /**

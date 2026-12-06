@@ -11,6 +11,7 @@ import {
   setAssignee,
   setPriority,
   setState,
+  setTopic,
   Unauthorized,
   type AgentEntry,
   type CustomerEntry,
@@ -34,6 +35,7 @@ import { remoteSessionEnd } from './remoteSession'
 import { assetHref, requesterHref } from './route'
 import { useSession } from './session'
 import { TicketAssets, TicketFamily, TicketServices } from './TicketLinks'
+import { TopicPicker } from './TopicPicker'
 import { RequesterMoveWarnings, UnlinkWarning } from './MoveWarnings'
 import { useMovePreview } from './movePreview'
 import { useLoad } from './useAction'
@@ -314,6 +316,13 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
                   onChange={(e) => void change(() => setPriority(number, e.target.value as Priority))}>
                   {priorities.map((p) => <option key={p} value={p}>{t(`priority.${p}`)}</option>)}
                 </select>
+              </dd>
+            </div>
+            <div>
+              <dt><label htmlFor="ticket-topic">{t('ticket.topic')}</label></dt>
+              <dd>
+                <TopicPicker id="ticket-topic" topic={ticket.topic ?? null} disabled={closed || busy || !canWork}
+                  onChoose={(topicId) => void change(() => setTopic(number, topicId))} onSignedOut={onSignedOut} />
               </dd>
             </div>
             <div>
