@@ -201,6 +201,30 @@ async fn the_asset_filter_stays_within_the_customer_access(db: PgPool) {
     );
 }
 
+/// A retired asset stays on the tickets that link it: the asset filter still lists them, and the
+/// asset, read alone or with the retired assets, still counts those that are not closed.
+#[sqlx::test]
+async fn a_retired_asset_keeps_its_tickets_and_their_count(db: PgPool) {
+    let t = asset_tickets(&db).await;
+    let (status, json) = t
+        .admin
+        .call("POST", &format!("/api/assets/{}/retire", t.printer), None)
+        .await;
+    assert!(status.is_success(), "{status} {json}");
+
+    for agent in [&t.admin, &t.limited] {
+        assert_eq!(
+            listed(agent, &format!("asset={}", t.printer)).await,
+            [t.both, t.printer_ticket]
+        );
+        let printer = agent.get(&format!("/api/assets/{}", t.printer)).await;
+        assert!(printer["retired_at"].is_string(), "{printer}");
+        assert_eq!(printer["active_tickets"], json!(2), "{printer}");
+        let with_retired = agent.get("/api/assets?include_retired=true").await;
+        assert_eq!(active_tickets_of(&with_retired, "PR-BF-01"), json!(2));
+    }
+}
+
 /// The `active_tickets` of the asset named `name` in a list of assets.
 fn active_tickets_of(list: &Value, name: &str) -> Value {
     list.as_array()

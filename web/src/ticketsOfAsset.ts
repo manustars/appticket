@@ -6,10 +6,11 @@ import { notClosed } from './route'
 const shown = 10
 
 /**
- * Up to 10 of the asset's tickets: those not closed, then the closed ones, each the most recently
- * updated first, as the core lists them; a closed ticket changes no more, so its last update is
- * when it was closed. Asked by state, so that closed tickets never push out one that is not, and
- * the closed ones only when there is room for them.
+ * Up to `shown` of the asset's tickets: those not closed, then the closed ones, each the most
+ * recently updated first, as the core lists them. No close time is kept, and a closed ticket is
+ * still updated by a note or by its requester's merge or move, so the closed ones are those most
+ * recently updated rather than most recently closed. Asked by state, so that closed tickets never
+ * push out one that is not, and the closed ones only when there is room for them.
  */
 export async function ticketsOfAsset(assetId: string, ownRefresh: OwnRefresh): Promise<TicketSummary[]> {
   const active = await listTickets({ asset: assetId, state: notClosed.join(',') }, ownRefresh)

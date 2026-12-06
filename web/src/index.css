@@ -756,7 +756,7 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
 /* An asset's tickets: the number and title on the left, the last update on the right, the state and
    assignee below; "All tickets of this asset" under them, as wide as its words. */
 .asset-tickets a { overflow-wrap: anywhere; }
-.asset-tickets .when { font-size: 0.8667rem; white-space: nowrap; }
+.asset-tickets .when { color: var(--muted); font-size: 0.8667rem; white-space: nowrap; }
 .asset-tickets p { grid-column: 1 / -1; margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.75rem; font-size: 0.8667rem; }
 .asset-tickets + a { justify-self: start; }
 
