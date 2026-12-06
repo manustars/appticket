@@ -9,23 +9,26 @@ import { allStates, defaultFilters, ticketHref, ticketsHref } from './route'
 import type { Loaded } from './useAction'
 
 /**
- * The panel of the asset's tickets, each a link to it, and "All tickets of this asset". On a ticket
- * (`onTicket`), they are the asset's other tickets, under the asset's own heading.
+ * The panel of the asset's tickets, each a link to it, and "All tickets of this asset", under the
+ * caller's title and with its words for none: on a ticket they are the asset's other tickets.
  */
-export function AssetTickets({ assetId, tickets, onTicket = false }: {
+export function AssetTickets({ assetId, tickets, title, empty, level = 2 }: {
   assetId: string
   tickets: Loaded<TicketSummary[]>
-  onTicket?: boolean
+  title: string
+  empty: string
+  /** Its title's heading level: 3 under the asset's own heading on a ticket. */
+  level?: 2 | 3
 }) {
   const { t, formatTime } = useI18n()
   const id = useId()
   const list = tickets.data
-  const Heading = onTicket ? 'h3' : 'h2'
+  const Heading = level === 3 ? 'h3' : 'h2'
   return (
     <section className="panel" aria-labelledby={`${id}-title`}>
-      <Heading id={`${id}-title`}>{onTicket ? t('ticketAssets.otherTickets') : t('asset.tickets')}</Heading>
+      <Heading id={`${id}-title`}>{title}</Heading>
       <Problem error={tickets.error} />
-      {list?.length === 0 && <p className="empty">{onTicket ? t('ticketAssets.noOtherTickets') : t('asset.noTickets')}</p>}
+      {list?.length === 0 && <p className="empty">{empty}</p>}
       {list && list.length > 0 && (
         <>
           <ul className="asset-tickets">

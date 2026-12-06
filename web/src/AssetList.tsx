@@ -18,9 +18,10 @@ import {
 } from './api/client'
 import { addonName, inLanguage } from './addon'
 import { WhereItIs } from './Assets'
+import { AssetStateWord } from './AssetStateWord'
 import { useI18n } from './i18n/context'
 import { KindIcon } from './KindIcon'
-import { RemoteAccessProblem } from './LiveDetails'
+import { RemoteAccessProblem } from './RemoteAccess'
 import { PageHead } from './PageHead'
 import { requesterLabel } from './people'
 import { Problem } from './Problem'
@@ -352,7 +353,7 @@ function AssetRow({ asset: a, offboarded, namesCustomer, remote }: {
   namesCustomer: boolean
   remote: RemoteAccessOpener | null
 }) {
-  const { t, formatTime, formatNumber } = useI18n()
+  const { t, formatNumber } = useI18n()
   const addons = addonsOf(a)
   return (
     // The row of an asset with a problem or a warning has a bar in its colour on its left (index.css).
@@ -367,15 +368,7 @@ function AssetRow({ asset: a, offboarded, namesCustomer, remote }: {
           </span>
         </div>
       </td>
-      <td>
-        {a.retired_at ? (
-          <span className="marker retired">{t('assets.retired', { date: formatTime(a.retired_at) })}</span>
-        ) : a.state ? (
-          <span className={`asset-state state-${a.state}`}>{t(`assetState.${a.state}`)}</span>
-        ) : (
-          <span className="muted">{addons.length === 0 ? t('assetList.noAddons') : t('asset.noState')}</span>
-        )}
-      </td>
+      <td><AssetStateWord asset={a} /></td>
       <td><AddonLines asset={a} addons={addons} offboarded={offboarded} /></td>
       <td>
         {namesCustomer ? (

@@ -353,10 +353,10 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
 .inbox .error { margin-top: 0.5rem; }
 
 /* The ticket view: the conversation on the left, under the ticket's assets; on the right the side, in
-   this order: what add-ons suggest, the ticket's details, what it links to. From 1000 px of window up; below, one column, the
-   conversation first, as in the page's order. The side keeps between 18 and 22 rem. An asset's page
-   has the same columns: what its add-ons say and its remote sessions on the left, its data on the
-   right. */
+   this order: what add-ons suggest, the ticket's details, what it links to. From 1000 px of window
+   up; below, one column, the conversation first, as in the page's order. The side keeps between 18
+   and 22 rem. An asset's page has the same columns: what its add-ons say and its remote sessions on
+   the left, its data on the right. */
 .ticket, .asset-page { max-width: 80rem; display: grid; gap: 1rem 1.5rem; align-items: start; }
 :is(.ticket, .asset-page) > .error { grid-column: 1 / -1; }
 @media (width >= 1000px) {
