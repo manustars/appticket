@@ -67,7 +67,10 @@ export function Tickets({ filters, tickets, error, onSignedOut }: Props) {
       {tickets !== null && tickets.length === 0 && (
         <p className="empty">{filtered ? t('tickets.noMatch') : t('tickets.empty')}</p>
       )}
-      {tickets !== null && tickets.length > 0 && <TicketTable tickets={tickets} />}
+      {tickets !== null && tickets.length > 0 && (
+        // In a narrow window the table scrolls on its own, under the filters, rather than the page.
+        <div className="table-scroll"><TicketTable tickets={tickets} /></div>
+      )}
     </div>
   )
 }
@@ -86,7 +89,11 @@ function CountLine({ tickets }: { tickets: TicketSummary[] }) {
   })
 }
 
-/** Tickets as rows, each a link to its ticket; resolved and closed ones dimmed (index.css). */
+/**
+ * Tickets as rows, each a link to its ticket; resolved and closed ones dimmed (index.css). The
+ * requester goes under the title, so that a narrow window leaves the title its width; a ticket
+ * without one has no line there.
+ */
 export function TicketTable({ tickets }: { tickets: TicketSummary[] }) {
   const { t, formatTime } = useI18n()
   return (
@@ -94,7 +101,7 @@ export function TicketTable({ tickets }: { tickets: TicketSummary[] }) {
       <thead>
         <tr>
           <th>{t('tickets.number')}</th><th>{t('tickets.title')}</th><th>{t('tickets.customer')}</th>
-          <th>{t('tickets.sites')}</th><th>{t('tickets.requester')}</th><th>{t('tickets.assignee')}</th><th>{t('tickets.state')}</th>
+          <th>{t('tickets.sites')}</th><th>{t('tickets.assignee')}</th><th>{t('tickets.state')}</th>
           <th>{t('tickets.priority')}</th>
           <th>{t('tickets.updated')}</th>
         </tr>
@@ -104,13 +111,18 @@ export function TicketTable({ tickets }: { tickets: TicketSummary[] }) {
           // The title is the link; the rest of the row is a larger target for the mouse.
           <tr key={ticket.id} className={ticket.state} onClick={() => go(ticketHref(ticket.number))}>
             <td className="number">{ticket.number}</td>
-            <td><a href={ticketHref(ticket.number)}>{ticket.title}</a></td>
+            <td className="title">
+              <a href={ticketHref(ticket.number)}>{ticket.title}</a>
+              {ticket.requester_email && (
+                <span className="requester">
+                  <span className="visually-hidden">{t('tickets.requester')}: </span>
+                  {breakAfterAt(ticket.requester_email)}
+                  {ticket.requester_departed && <DepartedMarker />}
+                </span>
+              )}
+            </td>
             <td>{ticket.customer_name}</td>
             <td>{ticket.sites.length > 0 ? ticket.sites.map((s) => s.name).join(', ') : '—'}</td>
-            <td>
-              {ticket.requester_email ? breakAfterAt(ticket.requester_email) : '—'}
-              {ticket.requester_departed && <DepartedMarker />}
-            </td>
             <td>{ticket.assignee_name ?? '—'}</td>
             <td><span className={`state ${ticket.state}`}>{t(`state.${ticket.state}`)}</span></td>
             <td><span className={`priority ${ticket.priority}`}>{t(`priority.${ticket.priority}`)}</span></td>
