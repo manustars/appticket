@@ -653,6 +653,7 @@ export interface Messages {
   "kindIcon.server": { plural: false; placeholders: never; tags: never }
   "kindIcon.firewall": { plural: false; placeholders: never; tags: never }
   "kindIcon.switch": { plural: false; placeholders: never; tags: never }
+  "kindIcon.access_point": { plural: false; placeholders: never; tags: never }
   "kindIcon.nas": { plural: false; placeholders: never; tags: never }
   "kindIcon.printer": { plural: false; placeholders: never; tags: never }
   "kindIcon.phone": { plural: false; placeholders: never; tags: never }

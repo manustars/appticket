@@ -9507,6 +9507,7 @@
           "server",
           "firewall",
           "switch",
+          "access_point",
           "nas",
           "printer",
           "phone",

@@ -50,6 +50,14 @@ const drawings: Record<AssetKindIcon, ReactNode> = {
       <path d="M6 9.5h.01M12 9.5h.01M18 9.5h.01" />
     </>
   ),
+  // A small rounded box with its lights, and three arcs of signal above it.
+  access_point: (
+    <>
+      <rect x="4.5" y="15.5" width="15" height="5" rx="2.5" />
+      <path d="M8 18h.01M11 18h.01" />
+      <path d="M10.23 11.23a2.5 2.5 0 0 1 3.54 0M8.11 9.11a5.5 5.5 0 0 1 7.78 0M5.99 6.99a8.5 8.5 0 0 1 12.02 0" />
+    </>
+  ),
   // A small box with two drive bays side by side and a light under each.
   nas: (
     <>

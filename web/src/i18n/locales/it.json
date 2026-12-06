@@ -767,6 +767,7 @@
   "kindIcon.server": "Server",
   "kindIcon.firewall": "Firewall",
   "kindIcon.switch": "Switch",
+  "kindIcon.access_point": "Access point",
   "kindIcon.nas": "NAS",
   "kindIcon.printer": "Stampante",
   "kindIcon.phone": "Telefono",
