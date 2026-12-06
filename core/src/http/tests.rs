@@ -3382,3 +3382,30 @@ async fn the_state_of_the_identity_provider_is_shown_with_the_state_of_the_mail(
     let watcher = Client::with_role(&db, "wim@northgate.test", mail).await;
     watcher.get("/api/admin/identity-provider").await;
 }
+
+#[tokio::test]
+async fn a_core_that_stops_waits_for_the_work_it_answered_for() {
+    let tracker = tokio_util::task::TaskTracker::new();
+    let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let flag = done.clone();
+    tracker.spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        flag.store(true, std::sync::atomic::Ordering::SeqCst);
+    });
+
+    let finished = super::finish_after_answers(&tracker, std::time::Duration::from_secs(5)).await;
+
+    assert!(finished);
+    assert!(done.load(std::sync::atomic::Ordering::SeqCst));
+}
+
+#[tokio::test]
+async fn a_core_that_stops_waits_for_the_work_it_answered_for_only_so_long() {
+    let tracker = tokio_util::task::TaskTracker::new();
+    tracker.spawn(std::future::pending::<()>());
+
+    let finished =
+        super::finish_after_answers(&tracker, std::time::Duration::from_millis(50)).await;
+
+    assert!(!finished);
+}
