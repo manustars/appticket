@@ -116,8 +116,9 @@ export function TicketPage({ number, onSignedOut }: { number: number; onSignedOu
   useEffect(() => window.scrollTo(0, 0), [number])
 
   const back = <a className="back" href={portalHomeHref}>{t('portal.ticket.back')}</a>
-  if (error !== null && ticket === null) {
-    const notFound = error instanceof Refused && error.status === 404
+  // Not found also once shown: the ticket became a parent, say, and the requester sees it no more.
+  const notFound = error instanceof Refused && error.status === 404
+  if (notFound || (error !== null && ticket === null)) {
     return (
       <>
         {back}
