@@ -28,7 +28,7 @@ Lena, Otto and Piet are in the group `helpdesk-agents`, which the client sends i
 These are for development and CI only. `podman compose up -d keycloak` starts it alone.
 
 A test Zabbix 7.0, for the Zabbix add-on, starts only with its profile, naming its three
-containers, its database, server and frontend:
+services (database, server, frontend):
 
 ```sh
 podman compose --profile zabbix up -d zabbix-db zabbix-server zabbix-web

@@ -26,8 +26,11 @@ does not write it and fails if it is out of date.
 - Keys are grouped by screen (`ticket.`, `inbox.`, `customers.`, …). Keep the domain words of
   `GLOSSARY.md` and their established translations: in Italian, Ticket, Richiedente, Operatore,
   Cliente, Assegnatario, Nota interna, Posta in arrivo, and so on.
-- Where English speaks to the agent, Italian does in the second person singular: "Il tuo account",
-  "Il tuo ruolo permette…", never "Il proprio account" or "Il suo ruolo".
+- In Italian, a full sentence that speaks to the agent uses "tu": "Il tuo ruolo permette…",
+  "Nulla cambia finché non importi", not "Il proprio ruolo…" nor the impersonal "finché non si
+  importa". Short labels, button texts, placeholders and confirmation questions may keep the
+  infinitive ("Dismettere {name}?", "Scegliere un asset"). "Suo/sua" stays where it means the
+  "its" or "his/her" of a thing or of another person: the rule is only about the agent's own.
 - The core's error texts (`{error}` in its responses) are shown as the core sends them and are not
   in these files.
 
