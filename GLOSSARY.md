@@ -66,13 +66,19 @@ Said of a requester who no longer works for their customer; their history stays,
 ticket is opened for them and their messages wait in the inbox. A departed requester can come back.
 _Avoid_: Deleted, offboarded, deactivated, inactive
 
+**Portal**:
+Where requesters sign in to open tickets of their own and follow them; a key requester also
+follows every ticket of their customer.
+_Avoid_: Self-service, frontend, customer area, panel
+
 **Agent**:
 A member of the help desk's staff who handles tickets.
 _Avoid_: Operator, technician, user
 
 **Identity provider**:
-A system outside the product that confirms who an agent is when they sign in, such as the
-organization's sign-in service or its directory; it never decides what the agent may do.
+A system outside the product that confirms who an agent, or a requester in the portal, is when
+they sign in, such as the organization's sign-in service or its directory; it never decides what
+they may do.
 _Avoid_: SSO, IdP, directory, authentication server
 
 **Deactivated**:
@@ -126,14 +132,20 @@ _Avoid_: External ID, problem ID, correlation key
 How soon a ticket needs attention: low, normal, high or urgent.
 _Avoid_: Severity, urgency, importance
 
+**Topic**:
+What a ticket is about, from a list the help desk defines in up to three levels, such as
+Account › Unlock or Software › Installation, named in each language of the product; a ticket has
+at most one, and requesters see only the topics marked for them.
+_Avoid_: Category, type, item, classification, request type, help topic
+
 **Assignee**:
 The one agent responsible for a ticket at a given time.
 _Avoid_: Owner, handler
 
 **Message**:
-An e-mail the help desk receives or sends; once attached to a ticket, it is part of that ticket's
-conversation with its requester.
-_Avoid_: Mail, e-mail
+What a requester or an agent writes in a ticket's conversation, received or sent as an e-mail or
+written in the portal; an e-mail no ticket has claimed yet waits in the inbox.
+_Avoid_: Mail, e-mail, post
 
 **Reply**:
 A message an agent writes to the requester of a ticket, or to the key requesters of its customer

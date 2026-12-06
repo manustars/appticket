@@ -13,18 +13,19 @@ Rules agreed with the maintainer that the ticket schema must respect. Terms are 
 - The sender is identified first by address (a registered requester), then by domain (a domain
   registered on a customer, which creates a new requester of that customer); otherwise the sender
   is unidentified.
-- E-mail is the only automatic channel; an agent can also open a ticket by hand, for a customer,
-  with or without a requester (the same requester rules as for the inbox apply), with an
-  optional internal note recording what was said, and with the customer's assets it is about
-  linked as it is opened.
+- Requesters write by e-mail or in the portal (see Portal); an agent can also open a ticket by
+  hand, for a customer, with or without a requester (the same requester rules as for the inbox
+  apply), with an optional internal note recording what was said, and with the customer's assets
+  it is about linked as it is opened.
 
 ## People
 
 - Every requester belongs to exactly one customer.
 - A requester who has not departed has one or more e-mail addresses, and each address belongs to
   exactly one requester; a message from any of them identifies the requester. A reply goes to the
-  address the requester last wrote from on that ticket; on a ticket they have not written on, the
-  agent picks one, and later replies there go to it unless the agent picks another.
+  address the requester last wrote from on that ticket; on a ticket they opened in the portal, to
+  the address they signed in with (see Portal); on a ticket they have not written on, the agent
+  picks one, and later replies there go to it unless the agent picks another.
 - A requester also has a name, phone numbers, a job title and internal notes; agents who manage
   customers correct them.
 - A requester who leaves their customer is departed: their history stays, no ticket is opened for
@@ -47,7 +48,7 @@ Rules agreed with the maintainer that the ticket schema must respect. Terms are 
   and the replies on its tickets that have no requester. These go to the key requester's contact
   address: one of their addresses, chosen by the agent who marks them as a key requester and
   changed by agents who manage customers; it is always one of their addresses.
-- Requesters have no access to the product for now: they only exchange messages.
+- Requesters have no access to the product beyond the portal (see Portal).
 - Agents are always staff of the help desk; each sees the customers of their customer access.
 - A ticket has at most one assignee; other agents can still write messages and notes on it.
 
@@ -56,12 +57,13 @@ Rules agreed with the maintainer that the ticket schema must respect. Terms are 
 - Every agent has exactly one role. Every signed-in agent can read tickets, the inbox, customers,
   assets and services within their customer access; anything else needs a permission of the
   agent's role.
-- The product defines the permissions: work tickets (notes, state, priority, links to assets and
-  services, parent and child tickets, taking a ticket for oneself), reply to requesters, open
-  tickets by hand (linking at once the customer's assets the ticket is about), assign tickets to
-  others, move tickets to another customer, sort the inbox, manage customers, manage the catalog
-  (assets and services), manage agents, manage roles, manage add-ons, view the state of the mail
-  and of signing in, and control assets remotely. The help desk defines the roles.
+- The product defines the permissions: work tickets (notes, state, priority, topic, links to
+  assets and services, parent and child tickets, taking a ticket for oneself), reply to
+  requesters, open tickets by hand (linking at once the customer's assets the ticket is about),
+  assign tickets to others, move tickets to another customer, sort the inbox, manage customers,
+  manage the catalog (assets and services), manage topics, manage agents, manage roles, manage
+  add-ons, view the state of the mail and of signing in, and control assets remotely. The help
+  desk defines the roles.
 - Managing customers covers their sites, external references, requesters and key requesters;
   managing the catalog covers asset kinds and every detail of an asset, its holder included.
 - Permissions apply to every customer of the agent's customer access.
@@ -103,7 +105,7 @@ Decided in [ADR 0012](adr/0012-customer-access-is-on-the-agent-apart-from-the-ro
   caused by it never names it.
 - Needs access to all customers, whatever the role allows: managing agents and roles, add-ons,
   viewing the state of the mail and of signing in, reading the record of remote sessions,
-  importing, asset kinds, creating, changing and removing services, creating, offboarding and
+  importing, asset kinds, topics, creating, changing and removing services, creating, offboarding and
   bringing back customers, mapping a name of an add-on's system that no customer has yet, sending
   an announcement from a parent ticket and resolving its children.
 - A limited agent sees in the inbox only the messages whose sender leads to one of their customers
@@ -208,6 +210,9 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
   ticket's customer if new, with the name the message carries; a sender who is already a requester of another customer is refused.
 - A ticket links zero or more assets of its own customer and zero or more services its customer
   uses, at any time.
+- A ticket has at most one topic, at any level of the list; it is optional, except when a
+  requester opens the ticket in the portal. Agents who work tickets set and change it, except on
+  a closed ticket; add-ons do not set it for now.
 - A ticket's states are open, waiting, resolved (a reply from the requester reopens it) and closed
   (final; a new message opens a new ticket).
 - A ticket that is not closed can be moved to another customer. Linked assets and services that do
@@ -224,6 +229,72 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
   the services the parent links. This is the only link between tickets of different customers.
   Parents are one level deep, a parent stays with the help desk's own organization, and closed
   tickets are neither attached nor detached.
+
+## Topics
+
+Decided in [ADR 0016](adr/0016-a-ticket-has-one-topic-from-one-translated-list-that-drives-nothing.md).
+
+- The help desk keeps one list of topics, the same for every customer, as a tree of at most three
+  levels. A topic describes the ticket and drives nothing: no priority, no assignee.
+- Every topic has a name in each language of the product (English and Italian for now), all
+  required; each agent and requester reads it in their own language, and a name missing in a
+  language the product adds later is read in English. Topics under the same parent, or at the
+  top, have different names in each language, ignoring case.
+- A topic says whether requesters may choose it in the portal; a topic hidden from requesters
+  hides the topics under it. A requester still sees the topic an agent gave their ticket, hidden
+  or not.
+- Topics are retired, never deleted: a retired topic stays on the tickets that have it but is
+  given to no other; retiring a topic retires the topics under it, and a topic is brought back
+  only under a parent that is not retired. A topic can move in the tree, within three levels, and
+  keeps its tickets.
+- Managing topics needs its permission and access to all customers.
+- A new help desk starts with Account › Unlock, Password reset, New account; Software ›
+  Installation, Problem; Hardware › Failure; Network › Connection; Mail; Printing, in English and
+  Italian, all seen by requesters, and can rename and change them; a help desk whose database was
+  already there starts with none.
+
+## Portal
+
+Decided in [ADR 0017](adr/0017-requesters-sign-in-to-the-portal-with-an-e-mail-link-or-one-identity-provider.md).
+
+- The portal is part of every installation, at its own path on the same host, with sessions apart
+  from the agents': a person who is both agent and requester signs in to each separately.
+- A requester signs in with a link sent by e-mail to one of their addresses, valid for 15 minutes
+  and once, or through the identity provider for requesters: at most one OpenID Connect provider
+  per installation, apart from the agents' one and configured with the deployment like it. The
+  sign-in page offers both; the installation can switch the e-mail link off, but not while no
+  identity provider for requesters is configured.
+- The person is recognised as an incoming message's sender is: an address of a requester leads to
+  that requester, a domain registered on a customer creates a requester of that customer, anything
+  else is refused. The page answers the same whether or not the address leads anywhere. From the
+  identity provider only a verified address counts; after the first sign-in the provider's stable
+  identifier links the requester. The provider never says which customer a person belongs to and
+  never changes a requester's name or addresses; an authorized group, when configured, limits who
+  enters, checked at every sign-in. Accounts in that provider are the help desk's to make there:
+  the product neither creates nor syncs them. A departed requester, or one of an offboarded customer, does
+  not sign in, and is never created or brought back by signing in.
+- Requests for e-mail links are slowed and refused like failed sign-ins, per address and per
+  network address, with the same settings; a new link voids the one sent before.
+- A requester's session ends as an agent's does (browser closing, inactivity, maximum from sign-in,
+  same settings), and at once when the requester departs, is moved to another customer, is merged
+  into another requester, or their customer is offboarded. Signing out also ends the identity
+  provider's session when it offers it.
+- A requester sees the tickets they are the requester of; a key requester also sees every ticket of
+  their customer, those without a requester included, from their next request after becoming one
+  and no longer once they stop. Notes are never shown, and parent tickets are never shown to
+  anyone, not even to key requesters of the help desk's own organization; a requester sees their
+  customer's child.
+- A requester opens a ticket of their own, for their customer, with a title, a message and a topic
+  seen by requesters, and optionally an active asset they hold; no priority, and no ticket for
+  someone else. It does not pass through the inbox, and no e-mail confirms it.
+- A requester reads the conversation of the tickets they see, with the state of each, and writes
+  messages on them, as a key requester on their colleagues' tickets too; a message written in the
+  portal counts as one received by e-mail: it reopens a resolved ticket, and on a closed one opens
+  a new ticket. Agents' replies still go by e-mail: on a ticket the requester opened in the portal,
+  to the address they signed in with, until they write on it by e-mail; on any other ticket a
+  message written in the portal changes no address replies go to.
+- The portal is in English or Italian, from the browser at first, then as the requester chooses;
+  the choice is kept on the requester.
 
 ## Customers, assets and services
 
@@ -427,4 +498,5 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
 
 ## Out of scope for now
 
-SLAs, contracts and billing; a web form or API for requesters; custom ticket states.
+SLAs, contracts and billing; an API for requesters' own programs; identity providers of single
+customers for the portal; attachments; custom ticket states.
