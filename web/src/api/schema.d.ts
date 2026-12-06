@@ -1566,10 +1566,13 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Sends a link to sign in to the portal to the address, when it is one of a requester's, valid
-         *     once for 15 minutes. The answer is the same whether or not the address leads to anyone. Refused
-         *     (503) when the deployment does not say the help desk's public address or its own address, which
-         *     links need.
+         * Sends a link to sign in to the portal to the address, valid once for 15 minutes, when it is one
+         *     of a requester's or its domain is registered on a customer; it voids the links sent before to
+         *     the address or to the requester. Every request counts in the limits on failed sign-ins, for the
+         *     address and from the client's network address: past them it is slowed, then refused without a
+         *     link. The answer is the same whether or not the address leads to anyone, and whether or not the
+         *     request was slowed or refused. Refused (503) when the deployment does not say the help desk's
+         *     public address or its own address, which links need.
          */
         post: operations["ask_sign_in_link"];
         delete?: never;
@@ -4297,6 +4300,11 @@ export interface components {
             /** @description Internal notes, seen only by agents. */
             notes: string;
             phone_numbers: string[];
+            /**
+             * Format: date-time
+             * @description When the requester last signed in to the portal; empty while they never have.
+             */
+            portal_signed_in_at?: string | null;
             site?: components["schemas"]["SiteRef"] | null;
         };
         /** @description What agents who manage customers correct on a requester. */
@@ -8676,7 +8684,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Sent, if the address leads to a requester */
+            /** @description Sent, if the address leads to a requester or a registered domain and the request is within the limits */
             202: {
                 headers: {
                     [name: string]: unknown;

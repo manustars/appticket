@@ -116,7 +116,7 @@ interface Draft {
 }
 
 function Details({ requester: r, readOnly, onChanged, onSignedOut }: PartProps) {
-  const { t } = useI18n()
+  const { t, formatTime } = useI18n()
   const action = useAction(onSignedOut)
   const [draft, setDraft] = useState<Draft | null>(null)
   // The customer's sites, to choose from while editing.
@@ -174,6 +174,14 @@ function Details({ requester: r, readOnly, onChanged, onSignedOut }: PartProps) 
             </div>
             <div><dt>{t('requester.jobTitle')}</dt><dd>{r.job_title ?? <span className="muted">—</span>}</dd></div>
             <div><dt>{t('requester.site')}</dt><dd>{r.site?.name ?? <span className="muted">—</span>}</dd></div>
+            <div>
+              <dt>{t('requester.portal')}</dt>
+              <dd>
+                {r.portal_signed_in_at
+                  ? t('requester.portalSignedIn', { date: formatTime(r.portal_signed_in_at) })
+                  : <span className="muted">{t('requester.portalNever')}</span>}
+              </dd>
+            </div>
             <div>
               <dt>{t('requester.notes')}</dt>
               <dd className="notes">{r.notes || <span className="muted">—</span>}</dd>

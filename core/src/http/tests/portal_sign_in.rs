@@ -2,9 +2,11 @@
 //! for 15 minutes and once (docs/domain-rules.md, "Portal"; ADR 0017).
 
 use axum::http::{StatusCode, header};
+use http_body_util::BodyExt;
 use lettre::transport::stub::AsyncStubTransport;
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use tower::ServiceExt;
 use uuid::Uuid;
 
 use super::{Client, Logs};
@@ -202,13 +204,13 @@ async fn a_link_ends_15_minutes_after_it_was_asked_for(db: PgPool) {
     ada(&db).await;
     let portal = Client::anonymous(AppState::for_tests(&db));
     ask_link(&portal, "ada@brightfield.test", "en").await;
-    ask_link(&portal, "ada@brightfield.test", "en").await;
-    let mail = queued_mail(&db, "ada@brightfield.test").await;
-    let (first, second) = (link_in(&mail[0].1), link_in(&mail[1].1));
-
+    let first = queued_link(&db, "ada@brightfield.test").await;
     later(&portal.state, 15 * 60 - 1);
     assert_eq!(follow(&portal, &first, "en").await.0, StatusCode::OK);
-    later(&portal.state, 1);
+
+    ask_link(&portal, "ada@brightfield.test", "en").await;
+    let second = queued_link(&db, "ada@brightfield.test").await;
+    later(&portal.state, 15 * 60);
     let (status, cookie, _) = follow(&portal, &second, "en").await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     assert_eq!(cookie, None);
@@ -473,4 +475,547 @@ async fn the_e_mail_speaks_the_requester_s_language(db: PgPool) {
     ask_link(&portal, "ada@brightfield.test", "en").await;
     let mail = queued_mail(&db, "ada@brightfield.test").await;
     assert_eq!(mail[0].0, "Il tuo link per accedere al portale Help desk");
+}
+
+/// Asks for a link to `address` in English on a connection from `from` that carries the
+/// `X-Forwarded-For` lines `forwarded`: the status, the headers and the body of the answer.
+async fn ask_link_from(
+    state: &AppState,
+    from: &str,
+    forwarded: &[&str],
+    address: &str,
+) -> (StatusCode, axum::http::HeaderMap, Value) {
+    let mut request = axum::http::Request::builder()
+        .method("POST")
+        .uri("/api/portal/sign-in-link")
+        .header(header::CONTENT_TYPE, "application/json")
+        .extension(super::connection_from(from));
+    for line in forwarded {
+        request = request.header("x-forwarded-for", *line);
+    }
+    let body = json!({"address": address, "language": "en"}).to_string();
+    let response = crate::http::router(state.clone())
+        .oneshot(request.body(axum::body::Body::from(body)).unwrap())
+        .await
+        .unwrap();
+    let status = response.status();
+    let mut headers = response.headers().clone();
+    // The only header that may differ between two answers that are otherwise the same.
+    headers.remove(header::DATE);
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    (status, headers, body)
+}
+
+/// The link last queued for `address`, if any.
+async fn last_link(db: &PgPool, address: &str) -> Option<String> {
+    queued_mail(db, address)
+        .await
+        .last()
+        .map(|(_, text)| link_in(text))
+}
+
+/// How long each slowed request for a link waited, in seconds.
+fn slowed(state: &AppState) -> Vec<u64> {
+    state
+        .sign_in_limits
+        .clock()
+        .sleeps()
+        .iter()
+        .map(std::time::Duration::as_secs)
+        .collect()
+}
+
+/// Oakmont, with the mail domain `oakmont.test` registered by an agent; returns its id and the
+/// agent, an Administrator.
+async fn oakmont_with_domain(db: &PgPool) -> (Uuid, Client) {
+    let oakmont = testing::customer(db, "Oakmont").await;
+    let agent = Client::new(db).await;
+    let (status, body) = agent
+        .call(
+            "POST",
+            &format!("/api/customers/{oakmont}/domains"),
+            Some(json!({"domain": "oakmont.test"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    (oakmont, agent)
+}
+
+/// The requesters of `customer` as agents see them: their addresses, and whether they departed,
+/// in the order of their addresses.
+async fn requesters_of(agent: &Client, customer: Uuid) -> Vec<(Value, bool)> {
+    let detail = agent.get(&format!("/api/customers/{customer}")).await;
+    let mut requesters: Vec<(Value, bool)> = detail["requester_list"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| (r["addresses"].clone(), r["departed"].as_bool().unwrap()))
+        .collect();
+    requesters.sort_by_key(|(addresses, _)| addresses.to_string());
+    requesters
+}
+
+/// Marks a requester departed, as an agent who manages customers does.
+async fn depart(agent: &Client, requester: impl std::fmt::Display) {
+    let (status, body) = agent
+        .call("POST", &format!("/api/requesters/{requester}/depart"), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+}
+
+/// The answer is the same, headers included, for an address of a requester, one of a registered
+/// domain, one that leads nowhere, one of a departed requester, and for a request that is slowed
+/// or refused: nobody learns from it who is registered, nor that they are being held back.
+#[sqlx::test]
+async fn the_answer_tells_nothing(db: PgPool) {
+    let ada = ada(&db).await;
+    let (_, agent) = oakmont_with_domain(&db).await;
+    depart(&agent, ada).await;
+    let brightfield: Uuid = sqlx::query_scalar("SELECT customer_id FROM requesters WHERE id = $1")
+        .bind(ada)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    testing::requester(&db, brightfield, "kim@brightfield.test").await;
+    let state = AppState::for_tests(&db);
+
+    let expected = ask_link_from(&state, "203.0.113.7", &[], "kim@brightfield.test").await;
+    assert_eq!(expected.0, StatusCode::ACCEPTED, "{}", expected.2);
+    for address in [
+        "eli@oakmont.test",
+        "nobody@nowhere.test",
+        "ada@brightfield.test",
+    ] {
+        let answer = ask_link_from(&state, "203.0.113.7", &[], address).await;
+        assert_eq!(answer, expected, "{address}");
+    }
+    // Five in all are answered at once, the next four are slowed, and those after are refused.
+    for _ in 0..6 {
+        let answer = ask_link_from(&state, "203.0.113.7", &[], "kim@brightfield.test").await;
+        assert_eq!(answer, expected);
+    }
+    assert_eq!(slowed(&state), [1, 2, 4, 8]);
+    let kept = last_link(&db, "kim@brightfield.test").await;
+    let refused = ask_link_from(&state, "203.0.113.7", &[], "kim@brightfield.test").await;
+    assert_eq!(refused, expected);
+    assert_eq!(last_link(&db, "kim@brightfield.test").await, kept);
+}
+
+/// Requests for links count as failed sign-ins for the address asked for, from any network
+/// address, whatever its case: past the limit they are slowed, then refused without a link,
+/// until a window has passed since the last one.
+#[sqlx::test]
+async fn requests_for_links_to_one_address_are_slowed_then_refused(db: PgPool) {
+    ada(&db).await;
+    let oakmont = testing::customer(&db, "Oakmont").await;
+    testing::requester(&db, oakmont, "kim@oakmont.test").await;
+    let state = AppState::for_tests(&db);
+    for n in 1..=9 {
+        let from = format!("203.0.113.{n}");
+        let address = if n % 2 == 0 {
+            " ADA@brightfield.test"
+        } else {
+            "ada@brightfield.test"
+        };
+        ask_link_from(&state, &from, &[], address).await;
+    }
+    assert_eq!(slowed(&state), [1, 2, 4, 8]);
+    let ninth = last_link(&db, "ada@brightfield.test").await;
+    assert!(ninth.is_some());
+
+    ask_link_from(&state, "198.51.100.4", &[], "ada@brightfield.test").await;
+    assert_eq!(last_link(&db, "ada@brightfield.test").await, ninth);
+    // Another address from the same network address is not held back.
+    ask_link_from(&state, "198.51.100.4", &[], "kim@oakmont.test").await;
+    assert!(last_link(&db, "kim@oakmont.test").await.is_some());
+
+    state
+        .sign_in_limits
+        .clock()
+        .advance(std::time::Duration::from_secs(15 * 60));
+    ask_link_from(&state, "198.51.100.4", &[], "ada@brightfield.test").await;
+    let after = last_link(&db, "ada@brightfield.test").await;
+    assert!(after.is_some());
+    assert_ne!(after, ninth);
+}
+
+/// Requests for links count as failed sign-ins from the network address they come from, for any
+/// address asked for; an IPv6 client counts by its /64 network, as for agents.
+#[sqlx::test]
+async fn requests_for_links_from_one_network_address_are_slowed_then_refused(db: PgPool) {
+    ada(&db).await;
+    let state = AppState::for_tests(&db);
+    for n in 1..=9 {
+        let guess = format!("guess{n}@brightfield.test");
+        ask_link_from(&state, "203.0.113.7", &[], &guess).await;
+    }
+    assert_eq!(slowed(&state), [1, 2, 4, 8]);
+    ask_link_from(&state, "203.0.113.7", &[], "ada@brightfield.test").await;
+    assert_eq!(last_link(&db, "ada@brightfield.test").await, None);
+    for n in 1..=9 {
+        let guess = format!("try{n}@brightfield.test");
+        ask_link_from(&state, &format!("2001:db8:7:1::{n:x}"), &[], &guess).await;
+    }
+    ask_link_from(&state, "2001:db8:7:1:ffff::1", &[], "ada@brightfield.test").await;
+    assert_eq!(last_link(&db, "ada@brightfield.test").await, None);
+
+    ask_link_from(&state, "198.51.100.4", &[], "ada@brightfield.test").await;
+    assert!(last_link(&db, "ada@brightfield.test").await.is_some());
+}
+
+/// Behind a trusted proxy a request counts under the address the proxy forwards, as an agent's
+/// sign-in does; a client cannot pick it by writing the header itself.
+#[sqlx::test]
+async fn requests_for_links_behind_a_trusted_proxy_count_under_the_forwarded_address(db: PgPool) {
+    ada(&db).await;
+    let state = AppState {
+        trusted_proxies: crate::http::parse_proxies("192.0.2.0/24").unwrap(),
+        ..AppState::for_tests(&db)
+    };
+    for n in 1..=9 {
+        let guess = format!("guess{n}@brightfield.test");
+        ask_link_from(&state, "192.0.2.10", &["203.0.113.7"], &guess).await;
+    }
+    // The leftmost entry is whatever the client wrote: it does not get the client out.
+    let spoofed = "203.0.113.8, 203.0.113.7";
+    ask_link_from(&state, "192.0.2.10", &[spoofed], "ada@brightfield.test").await;
+    assert_eq!(last_link(&db, "ada@brightfield.test").await, None);
+    ask_link_from(
+        &state,
+        "192.0.2.10",
+        &["203.0.113.8"],
+        "ada@brightfield.test",
+    )
+    .await;
+    let sent = last_link(&db, "ada@brightfield.test").await;
+    assert!(sent.is_some());
+
+    // From a connection that is no trusted proxy the header is the client's own writing.
+    for n in 1..=9 {
+        let guess = format!("try{n}@brightfield.test");
+        let forwarded = format!("203.0.113.{}", 20 + n);
+        ask_link_from(&state, "198.51.100.4", &[&forwarded], &guess).await;
+    }
+    ask_link_from(
+        &state,
+        "198.51.100.4",
+        &["203.0.113.99"],
+        "ada@brightfield.test",
+    )
+    .await;
+    assert_eq!(last_link(&db, "ada@brightfield.test").await, sent);
+}
+
+/// Requests for links count in the limits of agents' failed sign-ins, for the same address:
+/// someone asking for links to an agent's address holds back that agent's password sign-in as
+/// wrong passwords typed for it would.
+#[sqlx::test]
+async fn requests_for_links_count_with_an_agent_s_failed_sign_ins(db: PgPool) {
+    // Marco, an agent whose password is "pw".
+    Client::new(&db).await;
+    let state = AppState::for_tests(&db);
+    for n in 1..=9 {
+        let from = format!("203.0.113.{n}");
+        ask_link_from(&state, &from, &[], "marco@northgate.test").await;
+    }
+    let right =
+        super::sign_in_from(&state, "198.51.100.4", &[], "marco@northgate.test", "pw").await;
+    super::assert_refused(&right);
+}
+
+/// A new link for an address voids the ones sent before to that address, or to any other address
+/// of the same requester, with their e-mail if still queued: only the latest works.
+#[sqlx::test]
+async fn a_new_link_voids_the_ones_sent_before(db: PgPool) {
+    let ada = ada(&db).await;
+    let agent = Client::new(&db).await;
+    let (status, body) = agent
+        .call(
+            "POST",
+            &format!("/api/requesters/{ada}/addresses"),
+            Some(json!({"address": "ada.home@brightfield.test"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let portal = Client::anonymous(AppState::for_tests(&db));
+    ask_link(&portal, "ada@brightfield.test", "en").await;
+    let first = queued_link(&db, "ada@brightfield.test").await;
+    ask_link(&portal, "ada@brightfield.test", "en").await;
+    let second = queued_link(&db, "ada@brightfield.test").await;
+    assert_ne!(first, second);
+    ask_link(&portal, "ada.home@brightfield.test", "en").await;
+    let third = queued_link(&db, "ada.home@brightfield.test").await;
+    assert!(queued_mail(&db, "ada@brightfield.test").await.is_empty());
+
+    for link in [&first, &second] {
+        assert_eq!(
+            follow(&portal, link, "en").await.0,
+            StatusCode::UNAUTHORIZED
+        );
+    }
+    let (status, _, session) = follow(&portal, &third, "en").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(session["address"], "ada.home@brightfield.test");
+}
+
+/// An address of nobody whose domain is registered on a customer gets a link; the requester is
+/// made only when the link is followed, of that customer with that address, as a first e-mail
+/// would make them, and only once.
+#[sqlx::test]
+async fn an_address_of_a_registered_domain_becomes_a_requester_when_its_link_is_followed(
+    db: PgPool,
+) {
+    let (oakmont, agent) = oakmont_with_domain(&db).await;
+    let portal = Client::anonymous(AppState::for_tests(&db));
+    ask_link(&portal, " Eli@OAKMONT.test", "en").await;
+    let mail = queued_mail(&db, "eli@oakmont.test").await;
+    assert_eq!(mail.len(), 1);
+    assert!(mail[0].1.starts_with("Hello,\n"), "{}", mail[0].1);
+    let link = link_in(&mail[0].1);
+    assert_eq!(requesters_of(&agent, oakmont).await, []);
+
+    let (status, cookie, session) = follow(&portal, &link, "it").await;
+    assert_eq!(status, StatusCode::OK, "{session}");
+    let expected = json!({"name": null, "address": "eli@oakmont.test", "customer": "Oakmont",
+                          "language": "it"});
+    assert_eq!(session, expected);
+    let eli = signed_in(&portal.state, &cookie.unwrap());
+    assert_eq!(eli.get("/api/portal/session").await, expected);
+    assert_eq!(
+        requesters_of(&agent, oakmont).await,
+        [(json!(["eli@oakmont.test"]), false)]
+    );
+    assert_eq!(
+        follow(&portal, &link, "en").await.0,
+        StatusCode::UNAUTHORIZED
+    );
+
+    // From now on the address is the requester's: their next link, in their language, signs
+    // them in and makes nobody new.
+    ask_link(&portal, "eli@oakmont.test", "en").await;
+    let mail = queued_mail(&db, "eli@oakmont.test").await;
+    assert!(mail[0].0.starts_with("Il tuo link"), "{}", mail[0].0);
+    assert_eq!(
+        follow(&portal, &link_in(&mail[0].1), "en").await.0,
+        StatusCode::OK
+    );
+    assert_eq!(requesters_of(&agent, oakmont).await.len(), 1);
+}
+
+/// Two requests for a registered domain's address, and the same link followed twice at once, make
+/// one requester.
+#[sqlx::test]
+async fn a_registered_domain_s_address_makes_one_requester(db: PgPool) {
+    let (oakmont, agent) = oakmont_with_domain(&db).await;
+    let portal = Client::anonymous(AppState::for_tests(&db));
+    ask_link(&portal, "eli@oakmont.test", "en").await;
+    let first = queued_link(&db, "eli@oakmont.test").await;
+    ask_link(&portal, "eli@oakmont.test", "en").await;
+    let second = queued_link(&db, "eli@oakmont.test").await;
+    assert_eq!(
+        follow(&portal, &first, "en").await.0,
+        StatusCode::UNAUTHORIZED
+    );
+
+    let (one, other) = tokio::join!(
+        follow(&portal, &second, "en"),
+        follow(&portal, &second, "en")
+    );
+    let mut statuses = [one.0, other.0];
+    statuses.sort();
+    assert_eq!(statuses, [StatusCode::OK, StatusCode::UNAUTHORIZED]);
+    assert_eq!(
+        requesters_of(&agent, oakmont).await,
+        [(json!(["eli@oakmont.test"]), false)]
+    );
+}
+
+/// Between asking for a link and following it, a first e-mail or an agent may make the address a
+/// requester's: following the link signs that requester in, and makes nobody else.
+#[sqlx::test]
+async fn a_registered_domain_s_link_signs_in_whoever_the_address_has_become(db: PgPool) {
+    let (oakmont, agent) = oakmont_with_domain(&db).await;
+    let portal = Client::anonymous(AppState::for_tests(&db));
+    ask_link(&portal, "eli@oakmont.test", "en").await;
+    let link = queued_link(&db, "eli@oakmont.test").await;
+    let (status, body) = agent
+        .call(
+            "POST",
+            &format!("/api/customers/{oakmont}/requesters"),
+            Some(json!({"email": "eli@oakmont.test", "name": "Eli Marsh"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+
+    let (status, _, session) = follow(&portal, &link, "en").await;
+    assert_eq!(status, StatusCode::OK, "{session}");
+    assert_eq!(session["name"], "Eli Marsh");
+    assert_eq!(requesters_of(&agent, oakmont).await.len(), 1);
+}
+
+/// A registered domain's address gets no link when it belongs to a departed requester, of the
+/// domain's customer or of another, nor when the domain's customer is offboarded; and a link sent
+/// does not work once the address has become a departed requester's, the domain is unregistered
+/// or its customer offboarded. Nobody is made, nor brought back.
+#[sqlx::test]
+async fn a_registered_domain_s_address_never_makes_or_brings_back_who_may_not_enter(db: PgPool) {
+    let (oakmont, agent) = oakmont_with_domain(&db).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    let gone = testing::requester(&db, brightfield, "gone@oakmont.test").await;
+    let left = testing::requester(&db, oakmont, "left@oakmont.test").await;
+    depart(&agent, gone).await;
+    depart(&agent, left).await;
+    let portal = Client::anonymous(AppState::for_tests(&db));
+    for address in ["gone@oakmont.test", "left@oakmont.test"] {
+        ask_link(&portal, address, "en").await;
+        assert!(queued_mail(&db, address).await.is_empty(), "{address}");
+    }
+
+    // The address becomes a departed requester's after the link was sent.
+    ask_link(&portal, "eli@oakmont.test", "en").await;
+    let eli_link = queued_link(&db, "eli@oakmont.test").await;
+    let (status, created) = agent
+        .call(
+            "POST",
+            &format!("/api/customers/{oakmont}/requesters"),
+            Some(json!({"email": "eli@oakmont.test"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    depart(&agent, created["id"].as_str().unwrap()).await;
+    assert_eq!(
+        follow(&portal, &eli_link, "en").await.0,
+        StatusCode::UNAUTHORIZED
+    );
+
+    // The domain is unregistered after the link was sent.
+    ask_link(&portal, "una@oakmont.test", "en").await;
+    let una_link = queued_link(&db, "una@oakmont.test").await;
+    let (status, body) = agent
+        .call(
+            "DELETE",
+            &format!("/api/customers/{oakmont}/domains/oakmont.test"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(
+        follow(&portal, &una_link, "en").await.0,
+        StatusCode::UNAUTHORIZED
+    );
+
+    // The customer is offboarded after the link was sent, and from then on gets none.
+    let (status, body) = agent
+        .call(
+            "POST",
+            &format!("/api/customers/{oakmont}/domains"),
+            Some(json!({"domain": "oakmont.test"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    ask_link(&portal, "ola@oakmont.test", "en").await;
+    let ola_link = queued_link(&db, "ola@oakmont.test").await;
+    let (status, body) = agent
+        .call("POST", &format!("/api/customers/{oakmont}/offboard"), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(
+        follow(&portal, &ola_link, "en").await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    ask_link(&portal, "ola@oakmont.test", "en").await;
+    assert!(queued_mail(&db, "ola@oakmont.test").await.is_empty());
+
+    assert_eq!(
+        requesters_of(&agent, oakmont).await,
+        [
+            (json!(["eli@oakmont.test"]), true),
+            (json!(["left@oakmont.test"]), true),
+        ]
+    );
+    assert_eq!(
+        requesters_of(&agent, brightfield).await,
+        [(json!(["gone@oakmont.test"]), true)]
+    );
+}
+
+/// Agents see on a requester's page whether and when the requester last signed in to the portal;
+/// an agent limited to other customers does not find the requester.
+#[sqlx::test]
+async fn agents_see_when_a_requester_last_signed_in_to_the_portal(db: PgPool) {
+    let ada = ada(&db).await;
+    let agent = Client::new(&db).await;
+    let page = format!("/api/requesters/{ada}");
+    assert_eq!(agent.get(&page).await["portal_signed_in_at"], Value::Null);
+
+    let portal = Client::anonymous(AppState::for_tests(&db));
+    ask_link(&portal, "ada@brightfield.test", "en").await;
+    let link = queued_link(&db, "ada@brightfield.test").await;
+    later(&portal.state, 60);
+    assert_eq!(follow(&portal, &link, "en").await.0, StatusCode::OK);
+    assert_eq!(
+        agent.get(&page).await["portal_signed_in_at"],
+        "2026-03-02T09:01:00Z"
+    );
+    // A link that does not work changes nothing; the next sign-in is the last.
+    later(&portal.state, 3600);
+    follow(&portal, &link, "en").await;
+    assert_eq!(
+        agent.get(&page).await["portal_signed_in_at"],
+        "2026-03-02T09:01:00Z"
+    );
+    ask_link(&portal, "ada@brightfield.test", "en").await;
+    let link = queued_link(&db, "ada@brightfield.test").await;
+    assert_eq!(follow(&portal, &link, "en").await.0, StatusCode::OK);
+    assert_eq!(
+        agent.get(&page).await["portal_signed_in_at"],
+        "2026-03-02T10:01:00Z"
+    );
+
+    let oakmont = testing::customer(&db, "Oakmont").await;
+    let limited = super::agent_with(
+        &db,
+        "rita.b@northgate.test",
+        &[],
+        &crate::customer_access::CustomerAccess::Only(vec![oakmont]),
+    )
+    .await;
+    assert_eq!(
+        limited.call("GET", &page, None).await,
+        (
+            StatusCode::NOT_FOUND,
+            json!({"error": "Requester not found."})
+        )
+    );
+}
+
+/// Merging keeps the later of the two requesters' last sign-ins to the portal.
+#[sqlx::test]
+async fn a_merge_keeps_the_last_sign_in_of_either(db: PgPool) {
+    let ada = ada(&db).await;
+    let brightfield: Uuid = sqlx::query_scalar("SELECT customer_id FROM requesters WHERE id = $1")
+        .bind(ada)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    let twin = testing::requester(&db, brightfield, "a.fenwright@brightfield.test").await;
+    let portal = Client::anonymous(AppState::for_tests(&db));
+    ask_link(&portal, "a.fenwright@brightfield.test", "en").await;
+    let link = queued_link(&db, "a.fenwright@brightfield.test").await;
+    assert_eq!(follow(&portal, &link, "en").await.0, StatusCode::OK);
+
+    let agent = Client::new(&db).await;
+    let (status, body) = agent
+        .call(
+            "POST",
+            &format!("/api/requesters/{ada}/merge"),
+            Some(json!({"requester_id": twin})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(
+        agent.get(&format!("/api/requesters/{ada}")).await["portal_signed_in_at"],
+        "2026-03-02T09:00:00Z"
+    );
 }

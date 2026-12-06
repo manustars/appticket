@@ -479,6 +479,9 @@ export interface Messages {
   "requester.jobTitle": { plural: false; placeholders: never; tags: never }
   "requester.site": { plural: false; placeholders: never; tags: never }
   "requester.noSite": { plural: false; placeholders: never; tags: never }
+  "requester.portal": { plural: false; placeholders: never; tags: never }
+  "requester.portalSignedIn": { plural: false; placeholders: "date"; tags: never }
+  "requester.portalNever": { plural: false; placeholders: never; tags: never }
   "requester.notes": { plural: false; placeholders: never; tags: never }
   "requester.notesHint": { plural: false; placeholders: never; tags: never }
   "requester.edit": { plural: false; placeholders: never; tags: never }

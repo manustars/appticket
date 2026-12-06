@@ -3,14 +3,15 @@
 //! ADR 0017). A requester's session follows the agents' limits (ADR 0013).
 
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
+use sqlx::{Acquire, PgPool, Postgres, Transaction};
 use time::{Duration, OffsetDateTime};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::auth::{Activity, Remaining, SessionLimits, SessionStore, live_session, token_hash};
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::outbound::Sender;
+use crate::requesters::{self, Recognised};
 
 /// Name of the cookie that carries a requester's session token: apart from the agents' one, so
 /// that a person who is both signs in to each separately.
@@ -22,6 +23,10 @@ pub const API_PATH: &str = "/api/portal";
 
 /// How long a sign-in link works after it was asked for.
 pub const LINK_LIFETIME: Duration = Duration::minutes(15);
+
+/// The class of the advisory locks that requests for links to one address take their turn under,
+/// apart from those of the limits on failed sign-ins.
+const LINKS_LOCK_CLASS: i32 = 3;
 
 /// The languages the portal speaks to requesters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, sqlx::Type)]
@@ -67,11 +72,14 @@ impl std::fmt::Debug for LinkToken {
     }
 }
 
-/// Sends a link to sign in to the portal to `address`, already clean, when it is an address of a
-/// requester who has not departed, of a customer not offboarded; any other address gets nothing.
-/// The link works once, for [`LINK_LIFETIME`] from `now`. The e-mail is written in the requester's
-/// portal language, or before their first sign-in in `language`, the page's, and queued for the
-/// loop that delivers the outbox.
+/// Sends a link to sign in to the portal to `address`, already clean, when the address is
+/// recognised as an incoming message's sender is: an address of a requester who has not departed,
+/// of a customer not offboarded, or an address of nobody whose domain is registered on a customer
+/// not offboarded, which becomes a requester of that customer only when the link is followed. Any
+/// other address gets nothing. The link works once, for [`LINK_LIFETIME`] from `now`, and voids
+/// the links sent before to the address or to the requester. The e-mail is written in the
+/// requester's portal language, or before their first sign-in in `language`, the page's, and
+/// queued for the loop that delivers the outbox.
 pub async fn send_link(
     db: &PgPool,
     links: &LinkSender,
@@ -80,19 +88,33 @@ pub async fn send_link(
     now: OffsetDateTime,
 ) -> Result<()> {
     let mut tx = db.begin().await?;
-    let requester: Option<(Uuid, Option<String>, Option<Language>)> = sqlx::query_as(
-        "SELECT r.id, r.name, r.portal_language
-         FROM requester_addresses a
-         JOIN requesters r ON r.id = a.requester_id
-         JOIN customers c ON c.id = r.customer_id
-         WHERE a.address = $1 AND r.departed_at IS NULL AND c.offboarded_at IS NULL",
-    )
-    .bind(address)
-    .fetch_optional(&mut *tx)
-    .await?;
-    let Some((requester, name, portal_language)) = requester else {
-        return Ok(());
+    // Requests for the same address take their turn, so that the last one voids the others'
+    // links, also for an address of nobody, which has no requester to lock. The requester is not
+    // locked: following a link locks the link, then the requester, and locking them here in the
+    // other order could deadlock with it.
+    sqlx::query("SELECT pg_advisory_xact_lock($1, hashtext($2))")
+        .bind(LINKS_LOCK_CLASS)
+        .bind(address)
+        .execute(&mut *tx)
+        .await?;
+    let (requester, name, portal_language) = match requesters::recognise(&mut tx, address).await? {
+        Recognised::Requester { id, .. } => {
+            let (name, portal_language): (Option<String>, Option<Language>) =
+                sqlx::query_as("SELECT name, portal_language FROM requesters WHERE id = $1")
+                    .bind(id)
+                    .fetch_one(&mut *tx)
+                    .await?;
+            (Some(id), name, portal_language)
+        }
+        Recognised::Domain { .. } => (None, None, None),
+        Recognised::Excluded | Recognised::Unknown => return Ok(()),
     };
+    // Their e-mail, if still queued, goes with them.
+    sqlx::query("DELETE FROM portal_sign_in_links WHERE address = $1 OR requester_id = $2")
+        .bind(address)
+        .bind(requester)
+        .execute(&mut *tx)
+        .await?;
     let token = LinkToken(crate::agents::generate_password());
     let hash = token_hash(&token.0);
     sqlx::query(
@@ -181,7 +203,9 @@ fn link_mail(
 /// leads to, with the address it was sent to, and returns the session's token. The link is used
 /// up whatever the outcome. None for a token of no link, of one already followed or ended, or of
 /// one whose requester has since departed or lost that address, or whose customer was offboarded.
-/// A requester without a portal language yet gets `language`, their browser's.
+/// A link sent to an address of nobody leads to whoever the address is now: a requester made then
+/// for a domain still registered on a customer not offboarded, or one the address has become
+/// meanwhile. A requester without a portal language yet gets `language`, their browser's.
 pub async fn follow_link(
     db: &PgPool,
     token: &str,
@@ -189,23 +213,28 @@ pub async fn follow_link(
     now: OffsetDateTime,
 ) -> Result<Option<String>> {
     let mut tx = db.begin().await?;
-    let link: Option<(Uuid, String, OffsetDateTime)> = sqlx::query_as(
+    let link: Option<(Option<Uuid>, String, OffsetDateTime)> = sqlx::query_as(
         "DELETE FROM portal_sign_in_links WHERE token_hash = $1
          RETURNING requester_id, address, ends_at",
     )
     .bind(token_hash(token))
     .fetch_optional(&mut *tx)
     .await?;
-    let Some((requester, address)) = link
+    let Some((sent_to, address)) = link
         .filter(|(_, _, ends_at)| *ends_at > now)
         .map(|(requester, address, _)| (requester, address))
     else {
         tx.commit().await?;
         return Ok(None);
     };
+    let Some(requester) = who_follows(&mut tx, sent_to, &address).await? else {
+        tx.commit().await?;
+        return Ok(None);
+    };
     // Locks the requester, so that one departing at the same time is seen.
     let may_enter = sqlx::query(
-        "UPDATE requesters r SET portal_language = coalesce(r.portal_language, $3)
+        "UPDATE requesters r SET portal_language = coalesce(r.portal_language, $3),
+                                 portal_signed_in_at = $4
          FROM customers c
          WHERE r.id = $1 AND c.id = r.customer_id
            AND r.departed_at IS NULL AND c.offboarded_at IS NULL
@@ -215,6 +244,7 @@ pub async fn follow_link(
     .bind(requester)
     .bind(&address)
     .bind(language)
+    .bind(now)
     .execute(&mut *tx)
     .await?
     .rows_affected()
@@ -226,6 +256,58 @@ pub async fn follow_link(
     let session = open_session(&mut *tx, requester, &address, now).await?;
     tx.commit().await?;
     Ok(Some(session))
+}
+
+/// The requester who follows a link sent to `address`, `sent_to` when it was a requester's: that
+/// requester while the address is still theirs. A link sent to an address of nobody leads to
+/// whoever the address is now: a requester it has become meanwhile, or one made now of the
+/// customer its domain is registered on. None for anyone else: nobody is made for an address of a
+/// departed requester, nor is a departed requester brought back.
+async fn who_follows(
+    tx: &mut Transaction<'_, Postgres>,
+    sent_to: Option<Uuid>,
+    address: &str,
+) -> Result<Option<Uuid>> {
+    match (requesters::recognise(tx, address).await?, sent_to) {
+        (Recognised::Requester { id, .. }, None) => Ok(Some(id)),
+        (Recognised::Requester { id, .. }, Some(sent_to)) if id == sent_to => Ok(Some(id)),
+        (Recognised::Domain { customer }, None) => {
+            // Locked, so that the customer is not offboarded until the requester is made.
+            let active: Option<Uuid> = sqlx::query_scalar(
+                "SELECT id FROM customers WHERE id = $1 AND offboarded_at IS NULL FOR SHARE",
+            )
+            .bind(customer)
+            .fetch_optional(&mut **tx)
+            .await?;
+            if active.is_none() {
+                return Ok(None);
+            }
+            let mut attempt = tx.begin().await?;
+            match requesters::create_with_new_addresses(
+                &mut attempt,
+                customer,
+                &[address.to_owned()],
+            )
+            .await
+            {
+                Ok(id) => {
+                    attempt.commit().await?;
+                    Ok(Some(id))
+                }
+                // A first e-mail or an agent made the address a requester's at the same time:
+                // the link leads to them, as long as they may enter.
+                Err(Error::Rule(_)) => {
+                    attempt.rollback().await?;
+                    match requesters::recognise(tx, address).await? {
+                        Recognised::Requester { id, .. } => Ok(Some(id)),
+                        _ => Ok(None),
+                    }
+                }
+                Err(error) => Err(error),
+            }
+        }
+        _ => Ok(None),
+    }
 }
 
 /// Opens a session at `now` for the requester, signed in with `address`. Returns its token.

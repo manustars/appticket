@@ -87,7 +87,10 @@ the host has with Compose, or Caddy of the Compose install
 
 A failed sign-in counts under the address of the connection it comes on, which behind a proxy is
 the proxy's: with no proxy trusted, a handful of failures by anyone (nine with the defaults)
-refuse every agent for a while ([Failed sign-ins](kubernetes.md#failed-sign-ins)).
+refuse every agent for a while ([Failed sign-ins](kubernetes.md#failed-sign-ins)). Every request
+for a link to the requesters' [portal](#the-requesters-portal) counts the same way, so that with
+no proxy trusted a handful of requests by anyone leave every requester without a link for a
+while, without a word.
 `HD_TRUSTED_PROXIES` lists the proxies whose `X-Forwarded-For` the core believes, as addresses or
 networks separated by commas (`192.0.2.10, 198.51.100.0/24`); empty, it believes none.
 
@@ -248,9 +251,16 @@ session (see below). No setting keeps a session longer, and there is no "remembe
 Requesters have a portal at `/portal/` of the same address, such as
 `https://helpdesk.example.com/portal/`
 ([ADR 0017](adr/0017-requesters-sign-in-to-the-portal-with-an-e-mail-link-or-one-identity-provider.md)).
-It needs nothing more from the proxy, which passes every path on. A requester types one of their
-addresses and gets a link by e-mail that signs them in, once and within 15 minutes; the page
-answers the same whatever the address. The link leads to `HD_PUBLIC_URL`, never to the address a
+It needs nothing more from the proxy, which passes every path on, as long as the core
+[trusts it](#trusted-proxies). A requester types one of their addresses and gets a link by e-mail
+that signs them in, once and within 15 minutes; a new link voids the ones sent before. An address
+of nobody whose domain is registered on a customer gets a link too, and becomes a requester of
+that customer when the link is followed, as with a first e-mail. Requests for links count in the
+limits on [failed sign-ins](kubernetes.md#failed-sign-ins), with their settings, for the address
+asked for and from the browser's address: an agent's address included, so that many requests for
+a link to it hold back that agent's password sign-in too. The page answers the same whatever the
+address, and whether a request was slowed or refused; people of one office behind one public
+address share its count, as agents do. The link leads to `HD_PUBLIC_URL`, never to the address a
 request came to, and the e-mail is sent from `HD_MAIL_FROM`, named after `HD_MAIL_FROM_NAME`
 ("Your link to sign in to the Help desk portal"), through the server of `HD_SMTP_URL` with the
 replies' retries. Without `HD_PUBLIC_URL`, `HD_MAIL_FROM` or `HD_SMTP_URL`, or with a public address on
@@ -263,7 +273,8 @@ warnings, apart from the agents': its cookie, `hd_portal_session`, goes to the p
 (`/api/portal/`) only, and a person who is both an agent and a requester signs in to each
 separately; signing in again in the same browser ends the session it had. The portal speaks
 English or Italian, from the requester's browser at their first sign-in, then as they choose; the
-e-mail with the link is in the same language.
+e-mail with the link is in the same language. Agents see on a requester's page when they last
+signed in to the portal.
 
 Signed in, a requester sees the tickets they are the requester of, never a parent ticket, and reads
 each one's conversation: the messages the help desk received on it and the replies it sent to one of

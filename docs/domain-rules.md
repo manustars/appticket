@@ -280,7 +280,12 @@ Decided in [ADR 0017](adr/0017-requesters-sign-in-to-the-portal-with-an-e-mail-l
   the product neither creates nor syncs them. A departed requester, or one of an offboarded customer, does
   not sign in, and is never created or brought back by signing in.
 - Requests for e-mail links are slowed and refused like failed sign-ins, per address and per
-  network address, with the same settings; a new link voids the one sent before.
+  network address, with the same settings, counted with agents' failed sign-ins for the same
+  address; the page answers a slowed or refused request as any other. A new link voids the ones
+  sent before to the same address or to the same requester. An address of a registered domain
+  becomes a requester when its link is followed, by the rule as it stands then, not when the link
+  is asked for.
+- Agents see on a requester's page whether and when they last signed in to the portal.
 - A requester's session ends as an agent's does (browser closing, inactivity, maximum from sign-in,
   same settings), and at once when the requester departs, is moved to another customer, is merged
   into another requester, or their customer is offboarded. Signing out also ends the identity
