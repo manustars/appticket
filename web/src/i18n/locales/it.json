@@ -85,7 +85,7 @@
   "priority.urgent": "Urgente",
   "role.administrator": "Amministratore",
   "permission.tickets.work": "Lavorare i ticket",
-  "permissionHint.tickets.work": "Scrivere note interne; cambiare stato e priorità; collegare asset, servizi e ticket padre; prendere in carico un ticket.",
+  "permissionHint.tickets.work": "Scrivere note interne; cambiare stato, priorità e argomento; collegare asset, servizi e ticket padre; prendere in carico un ticket.",
   "permission.tickets.reply": "Rispondere ai richiedenti",
   "permissionHint.tickets.reply": "Inviare risposte per e-mail e conservarne le bozze.",
   "permission.tickets.open": "Aprire ticket a mano",

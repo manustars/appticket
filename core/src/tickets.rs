@@ -53,6 +53,36 @@ pub async fn set_priority(db: &PgPool, number: i64, priority: Priority) -> Resul
     Ok(())
 }
 
+/// Gives the ticket the topic `topic`, at any level of the list, or none. A retired topic is
+/// refused, while the one the ticket already has, retired or not, is written again; either way it
+/// is the agent's work on the ticket, as changing its priority is.
+pub async fn set_topic(db: &PgPool, number: i64, topic: Option<Uuid>) -> Result<()> {
+    let mut tx = db.begin().await?;
+    let (ticket_id, state) = lock(&mut tx, number).await?;
+    not_closed(state)?;
+    let updated = sqlx::query("UPDATE tickets SET topic_id = $2, updated_at = now() WHERE id = $1")
+        .bind(ticket_id)
+        .bind(topic)
+        .execute(&mut *tx)
+        .await;
+    match updated {
+        Err(sqlx::Error::Database(e)) if e.constraint() == Some("tickets_topic_id_fkey") => {
+            return Err(Error::NotFound("topic"));
+        }
+        Err(sqlx::Error::Database(e)) if e.constraint() == Some("tickets_topic_not_retired") => {
+            tx.rollback().await?;
+            return rule(format!(
+                "the topic {} is retired and is given to no more tickets: choose another one",
+                crate::topics::path_of(db, topic).await?
+            ));
+        }
+        updated => updated?,
+    };
+    worked_on(&mut tx, ticket_id).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
 /// Records that a ticket was opened, for the add-ons registered for `ticket.opened`.
 pub async fn emit_opened(tx: &mut Transaction<'_, Postgres>, number: i64) -> Result<()> {
     crate::addons::emit(
@@ -875,6 +905,8 @@ pub struct TicketDetail {
     pub title: String,
     pub state: TicketState,
     pub priority: Priority,
+    /// What the ticket is about, from the list of topics; none until an agent gives it one.
+    pub topic: Option<crate::topics::TicketTopic>,
     pub customer: TicketCustomer,
     pub requester: Option<Requester>,
     /// The key requesters of the ticket's customer. Without a requester, a reply on the ticket goes
@@ -888,9 +920,9 @@ pub struct TicketDetail {
     pub opened_by_addon: Option<String>,
     /// Whether an agent has worked on the ticket: once they have been its assignee, written a
     /// reply, a note or an announcement on it, or changed it by hand (its state, even to the one it
-    /// had, as when attaching an inbox message to it; its priority, links or customer; a child
-    /// attached to or detached from it, or it to or from a parent). It stays so, also once the
-    /// agent is unassigned. Notes of add-ons and messages received do not count.
+    /// had, as when attaching an inbox message to it; its priority, topic, links or customer; a
+    /// child attached to or detached from it, or it to or from a parent). It stays so, also once
+    /// the agent is unassigned. Notes of add-ons and messages received do not count.
     pub worked_on_by_agent: bool,
     /// Assets of the ticket's customer the ticket is about.
     pub assets: Vec<crate::catalog::LinkedAsset>,
@@ -1045,6 +1077,7 @@ async fn detail_of(
         title: String,
         state: TicketState,
         priority: Priority,
+        topic_id: Option<Uuid>,
         customer_id: Uuid,
         customer_name: String,
         customer_is_help_desk: bool,
@@ -1061,8 +1094,8 @@ async fn detail_of(
         updated_at: OffsetDateTime,
     }
     let row: Row = sqlx::query_as(
-        "SELECT t.id, t.title, t.state, t.priority, c.id AS customer_id, c.name AS customer_name,
-                c.is_help_desk AS customer_is_help_desk,
+        "SELECT t.id, t.title, t.state, t.priority, t.topic_id, c.id AS customer_id,
+                c.name AS customer_name, c.is_help_desk AS customer_is_help_desk,
                 r.id AS requester_id, ticket_requester_address(t.id) AS requester_address,
                 r.name AS requester_name,
                 (SELECT count(*) FROM tickets o WHERE o.requester_id = r.id) AS requester_tickets,
@@ -1149,6 +1182,10 @@ async fn detail_of(
     let proposals = crate::proposals::open_on_ticket(db, row.id, access).await?;
     let recipient = crate::requesters::recipient(&mut *db.acquire().await?, row.id).await?;
     let key_requesters = crate::key_requesters::of_customer(db, row.customer_id).await?;
+    let topic = match row.topic_id {
+        Some(id) => crate::topics::on_tickets(db).await?.remove(&id),
+        None => None,
+    };
 
     Ok(TicketDetail {
         id: row.id,
@@ -1156,6 +1193,7 @@ async fn detail_of(
         title: row.title,
         state: row.state,
         priority: row.priority,
+        topic,
         customer: TicketCustomer {
             id: row.customer_id,
             name: row.customer_name,

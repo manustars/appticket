@@ -7730,6 +7730,76 @@
         }
       }
     },
+    "/api/tickets/{number}/topic": {
+      "put": {
+        "tags": [
+          "tickets"
+        ],
+        "summary": "Gives the ticket a topic, changes it or removes it, except on a closed ticket.",
+        "operationId": "set_topic",
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "description": "The ticket's number",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TopicChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/topics": {
       "get": {
         "tags": [
@@ -12883,13 +12953,24 @@
           "title": {
             "type": "string"
           },
+          "topic": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TicketTopic",
+                "description": "What the ticket is about, from the list of topics; none until an agent gives it one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "updated_at": {
             "type": "string",
             "format": "date-time"
           },
           "worked_on_by_agent": {
             "type": "boolean",
-            "description": "Whether an agent has worked on the ticket: once they have been its assignee, written a\nreply, a note or an announcement on it, or changed it by hand (its state, even to the one it\nhad, as when attaching an inbox message to it; its priority, links or customer; a child\nattached to or detached from it, or it to or from a parent). It stays so, also once the\nagent is unassigned. Notes of add-ons and messages received do not count."
+            "description": "Whether an agent has worked on the ticket: once they have been its assignee, written a\nreply, a note or an announcement on it, or changed it by hand (its state, even to the one it\nhad, as when attaching an inbox message to it; its priority, topic, links or customer; a\nchild attached to or detached from it, or it to or from a parent). It stays so, also once\nthe agent is unassigned. Notes of add-ons and messages received do not count."
           }
         }
       },
@@ -13023,9 +13104,46 @@
           "title": {
             "type": "string"
           },
+          "topic": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TicketTopic",
+                "description": "What the ticket is about, from the list of topics; none until an agent gives it one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "updated_at": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "TicketTopic": {
+        "type": "object",
+        "description": "A ticket's topic, as the ticket and the ticket list give it.",
+        "required": [
+          "id",
+          "path"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "path": {
+            "$ref": "#/components/schemas/BTreeMap",
+            "description": "Its place in the list, from the top, in each language of the product, in English where it\nhas no name in a language: `{\"en\": \"Account › Unlock\", \"it\": \"Account › Sblocco\"}`."
+          },
+          "retired_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it was retired: a ticket keeps a retired topic, but it is given to no other."
           }
         }
       },
@@ -13194,6 +13312,19 @@
           "seen_by_requesters": {
             "type": "boolean",
             "description": "Whether requesters may choose it in the portal."
+          }
+        }
+      },
+      "TopicChange": {
+        "type": "object",
+        "properties": {
+          "topic_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "A topic of the list, at any level and not retired, those requesters do not see included;\nnull removes the ticket's topic. The topic the ticket already has is accepted even once\nretired."
           }
         }
       },

@@ -112,6 +112,7 @@ fn actions_on(number: i64, d: &Desk) -> Vec<(&'static str, String, Option<Value>
         ),
         ("PUT", on("state"), Some(json!({"state": "resolved"}))),
         ("PUT", on("priority"), Some(json!({"priority": "high"}))),
+        ("PUT", on("topic"), Some(json!({"topic_id": null}))),
         (
             "PUT",
             on("draft"),

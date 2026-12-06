@@ -2374,6 +2374,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tickets/{number}/topic": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Gives the ticket a topic, changes it or removes it, except on a closed ticket. */
+        put: operations["set_topic"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/topics": {
         parameters: {
             query?: never;
@@ -4408,14 +4425,15 @@ export interface components {
             /** @description Messages, notes, announcements and remote sessions opened from the ticket, oldest first. */
             timeline: components["schemas"]["TimelineEntry"][];
             title: string;
+            topic?: components["schemas"]["TicketTopic"] | null;
             /** Format: date-time */
             updated_at: string;
             /**
              * @description Whether an agent has worked on the ticket: once they have been its assignee, written a
              *     reply, a note or an announcement on it, or changed it by hand (its state, even to the one it
-             *     had, as when attaching an inbox message to it; its priority, links or customer; a child
-             *     attached to or detached from it, or it to or from a parent). It stays so, also once the
-             *     agent is unassigned. Notes of add-ons and messages received do not count.
+             *     had, as when attaching an inbox message to it; its priority, topic, links or customer; a
+             *     child attached to or detached from it, or it to or from a parent). It stays so, also once
+             *     the agent is unassigned. Notes of add-ons and messages received do not count.
              */
             worked_on_by_agent: boolean;
         };
@@ -4474,8 +4492,24 @@ export interface components {
             sites: components["schemas"]["SiteRef"][];
             state: components["schemas"]["TicketState"];
             title: string;
+            topic?: components["schemas"]["TicketTopic"] | null;
             /** Format: date-time */
             updated_at: string;
+        };
+        /** @description A ticket's topic, as the ticket and the ticket list give it. */
+        TicketTopic: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description Its place in the list, from the top, in each language of the product, in English where it
+             *     has no name in a language: `{"en": "Account › Unlock", "it": "Account › Sblocco"}`.
+             */
+            path: components["schemas"]["BTreeMap"];
+            /**
+             * Format: date-time
+             * @description When it was retired: a ticket keeps a retired topic, but it is given to no other.
+             */
+            retired_at?: string | null;
         };
         /** @description How long the session has left before it ends, in whole seconds. */
         TimeLeft: {
@@ -4531,6 +4565,15 @@ export interface components {
             retired_at?: string | null;
             /** @description Whether requesters may choose it in the portal. */
             seen_by_requesters: boolean;
+        };
+        TopicChange: {
+            /**
+             * Format: uuid
+             * @description A topic of the list, at any level and not retired, those requesters do not see included;
+             *     null removes the ticket's topic. The topic the ticket already has is accepted even once
+             *     retired.
+             */
+            topic_id?: string | null;
         };
         /** @description A topic's names to give it: one in each language of the product. */
         TopicNames: {
@@ -10703,6 +10746,62 @@ export interface operations {
                 content?: never;
             };
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    set_topic: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The ticket's number */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TopicChange"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

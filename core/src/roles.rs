@@ -11,8 +11,8 @@ use crate::error::{Error, Result, rule};
 /// stored permissions against it (migration 0012), so a new one needs a migration too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 pub enum Permission {
-    /// Notes, state, priority, links to assets and services, parent and child tickets, drafts,
-    /// taking a ticket for oneself.
+    /// Notes, state, priority, topic, links to assets and services, parent and child tickets,
+    /// drafts, taking a ticket for oneself.
     #[serde(rename = "tickets.work")]
     WorkTickets,
     /// Sending replies to requesters.

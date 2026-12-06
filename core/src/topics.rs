@@ -43,6 +43,38 @@ pub struct Topic {
     pub children: Vec<Topic>,
 }
 
+/// A ticket's topic, as the ticket and the ticket list give it.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct TicketTopic {
+    pub id: Uuid,
+    /// Its place in the list, from the top, in each language of the product, in English where it
+    /// has no name in a language: `{"en": "Account › Unlock", "it": "Account › Sblocco"}`.
+    pub path: PerLanguage,
+    /// When it was retired: a ticket keeps a retired topic, but it is given to no other.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub retired_at: Option<OffsetDateTime>,
+}
+
+/// Every topic, retired ones included, by id, as tickets give it.
+pub async fn on_tickets(db: &PgPool) -> Result<HashMap<Uuid, TicketTopic>> {
+    fn walk(topics: Vec<Topic>, into: &mut HashMap<Uuid, TicketTopic>) {
+        for topic in topics {
+            walk(topic.children, into);
+            into.insert(
+                topic.id,
+                TicketTopic {
+                    id: topic.id,
+                    path: topic.path,
+                    retired_at: topic.retired_at,
+                },
+            );
+        }
+    }
+    let mut topics = HashMap::new();
+    walk(list(db).await?, &mut topics);
+    Ok(topics)
+}
+
 /// A topic's names to give it: one in each language of the product.
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct TopicNames {
@@ -275,7 +307,7 @@ async fn refused(
 }
 
 /// The English path of the topic `id`, such as Account › Unlock.
-async fn path_of(db: &PgPool, id: Option<Uuid>) -> Result<String> {
+pub(crate) async fn path_of(db: &PgPool, id: Option<Uuid>) -> Result<String> {
     Ok(sqlx::query_scalar(
         "WITH RECURSIVE up (id, parent_id, name, depth) AS (
              SELECT id, parent_id, names ->> 'en', 0 FROM topics WHERE id = $1

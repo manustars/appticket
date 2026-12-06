@@ -16,6 +16,7 @@ use crate::catalog;
 use crate::requesters::SiteRef;
 use crate::roles::Permission;
 use crate::tickets::{self, Moved, Priority, RequesterMove, TicketDetail, TicketState};
+use crate::topics::{self, TicketTopic};
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -25,6 +26,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(reply))
         .routes(routes!(set_state))
         .routes(routes!(set_priority))
+        .routes(routes!(set_topic))
         .routes(routes!(get_draft, save_draft))
         .routes(routes!(accept_proposal))
         .routes(routes!(discard_proposal))
@@ -44,6 +46,11 @@ pub struct TicketSummary {
     title: String,
     state: TicketState,
     priority: Priority,
+    #[serde(skip)]
+    topic_id: Option<Uuid>,
+    /// What the ticket is about, from the list of topics; none until an agent gives it one.
+    #[sqlx(skip)]
+    topic: Option<TicketTopic>,
     customer_name: String,
     /// The address a reply goes to: the one the requester last wrote from on the ticket, else the
     /// one an agent last picked there, else the first they registered.
@@ -122,7 +129,7 @@ async fn list_tickets(
     let pattern = q.map(crate::catalog::containing);
 
     let mut tickets: Vec<TicketSummary> = sqlx::query_as(
-        "SELECT t.id, t.number, t.title, t.state, t.priority, c.name AS customer_name,
+        "SELECT t.id, t.number, t.title, t.state, t.priority, t.topic_id, c.name AS customer_name,
                 ticket_requester_address(t.id) AS requester_email,
                 coalesce(r.departed_at IS NOT NULL, false) AS requester_departed,
                 a.name AS assignee_name, t.updated_at
@@ -161,8 +168,10 @@ async fn list_tickets(
     .await?;
     let ids: Vec<Uuid> = tickets.iter().map(|t| t.id).collect();
     let mut sites = tickets::sites(&state.db, &ids).await?;
+    let topics = topics::on_tickets(&state.db).await?;
     for ticket in &mut tickets {
         ticket.sites = sites.remove(&ticket.id).unwrap_or_default();
+        ticket.topic = ticket.topic_id.and_then(|id| topics.get(&id).cloned());
     }
     Ok(Json(tickets))
 }
@@ -587,6 +596,33 @@ async fn set_priority(
     tickets::require_within(&state.db, number, &agent.customer_access).await?;
     agent.grant.require(Permission::WorkTickets)?;
     tickets::set_priority(&state.db, number, change.priority).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct TopicChange {
+    /// A topic of the list, at any level and not retired, those requesters do not see included;
+    /// null removes the ticket's topic. The topic the ticket already has is accepted even once
+    /// retired.
+    topic_id: Option<Uuid>,
+}
+
+/// Gives the ticket a topic, changes it or removes it, except on a closed ticket.
+#[utoipa::path(put, path = "/api/tickets/{number}/topic", tag = "tickets",
+    params(("number" = i64, Path, description = "The ticket's number")),
+    request_body = TopicChange,
+    responses((status = NO_CONTENT), (status = NOT_FOUND, body = Problem),
+        (status = CONFLICT, body = Problem), (status = FORBIDDEN, body = Problem),
+        (status = UNAUTHORIZED, body = Problem)))]
+async fn set_topic(
+    State(state): State<AppState>,
+    agent: SignedIn,
+    Path(number): Path<i64>,
+    Json(change): Json<TopicChange>,
+) -> Result<StatusCode, ApiError> {
+    tickets::require_within(&state.db, number, &agent.customer_access).await?;
+    agent.grant.require(Permission::WorkTickets)?;
+    tickets::set_topic(&state.db, number, change.topic_id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
