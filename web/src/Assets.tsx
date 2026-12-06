@@ -20,6 +20,7 @@ import { useI18n } from './i18n/context'
 import type { I18n } from './i18n/translate'
 import { KindIcon } from './KindIcon'
 import { liveDetailsByAsset } from './addon'
+import { draftOf, type Draft } from './assetDraft'
 import { LiveDetails } from './LiveDetails'
 import { requesterLabel } from './people'
 import { Problem } from './Problem'
@@ -117,28 +118,6 @@ export function HeldAssets({ assets }: { assets: Asset[] }) {
   )
 }
 
-/** What is picked and typed for the asset being edited. */
-interface Draft {
-  id: string
-  /** The add-on it comes from: only that add-on changes its kind, name, serial number and site. */
-  source: string | null
-  kindId: string
-  name: string
-  serialNumber: string
-  siteId: string
-  holderId: string
-}
-
-const draftOf = (a: Asset): Draft => ({
-  id: a.id,
-  source: a.source_addon ?? null,
-  kindId: a.kind_id,
-  name: a.name,
-  serialNumber: a.serial_number ?? '',
-  siteId: a.site?.id ?? '',
-  holderId: a.holder?.id ?? '',
-})
-
 const loadKinds = () => listAssetKinds()
 
 interface Props {
@@ -161,14 +140,14 @@ const sameAs: Record<
 }
 
 /**
- * The open link proposals on the customer's assets: an add-on would create an asset with the same
- * hardware UUID, serial number or name as one the customer has, and the core asked the agents
- * instead. Every agent sees them; those who manage the catalog accept them, linking the add-on to
- * that asset, or discard them, and the add-on then creates its own asset. A proposal whose hardware
- * UUIDs differ by now, as either changed since it was recorded, says so and is only discarded:
- * those are two machines.
+ * The open link proposals on the customer's assets, or on one asset on its page: an add-on would
+ * create an asset with the same hardware UUID, serial number or name as one the customer has, and
+ * the core asked the agents instead. Every agent sees them; those who manage the catalog accept
+ * them, linking the add-on to that asset, or discard them, and the add-on then creates its own
+ * asset. A proposal whose hardware UUIDs differ by now, as either changed since it was recorded,
+ * says so and is only discarded: those are two machines.
  */
-function LinkProposals({ proposals, readOnly, busy, onAccept, onDiscard }: {
+export function LinkProposals({ proposals, readOnly, busy, onAccept, onDiscard }: {
   proposals: AssetLinkProposal[]
   readOnly: boolean
   busy: boolean
