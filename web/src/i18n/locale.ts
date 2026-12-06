@@ -54,10 +54,13 @@ function storeLocale(surface: Surface, locale: Locale) {
   }
 }
 
-/** The stored choice, else the first of the browser's languages the UI speaks, else English. */
+/** The stored choice, else the browser's language. */
 export function initialLocale(surface: Surface): Locale {
-  const stored = storedLocale(surface)
-  if (stored) return stored
+  return storedLocale(surface) ?? browserLocale()
+}
+
+/** The first of the browser's languages the UI speaks, else English. */
+export function browserLocale(): Locale {
   for (const tag of browserTags()) {
     const language = primary(tag)
     if (isLocale(language)) return language

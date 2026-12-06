@@ -4679,7 +4679,7 @@
         "tags": [
           "portal"
         ],
-        "summary": "Follows a sign-in link: signs the requester in and sets the portal's session cookie. A link\nworks once, and not after it ends; one that does not work any more is refused (401), the same\nfor every reason.",
+        "summary": "Follows a sign-in link: signs the requester in and sets the portal's session cookie, ending the\nsession the browser had, if any. A link\nworks once, and not after it ends; one that does not work any more is refused (401), the same\nfor every reason.",
         "operationId": "follow_sign_in_link",
         "requestBody": {
           "content": {

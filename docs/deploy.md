@@ -253,7 +253,7 @@ addresses and gets a link by e-mail that signs them in, once and within 15 minut
 answers the same whatever the address. The link leads to `HD_PUBLIC_URL`, never to the address a
 request came to, and the e-mail is sent from `HD_MAIL_FROM`, named after `HD_MAIL_FROM_NAME`
 ("Your link to sign in to the Help desk portal"), through the server of `HD_SMTP_URL` with the
-replies' retries. Without `HD_PUBLIC_URL` or `HD_MAIL_FROM`, or with a public address on
+replies' retries. Without `HD_PUBLIC_URL`, `HD_MAIL_FROM` or `HD_SMTP_URL`, or with a public address on
 `http://` away from this machine, the core logs at startup that requesters cannot get links, and
 the portal says so to whoever asks for one. In the chart, `core.publicUrl` is `https://` and
 `ingress.host` when it is empty and the Ingress is on; with the Ingress off, set it.
@@ -261,8 +261,9 @@ the portal says so to whoever asks for one. In the chart, `core.publicUrl` is `h
 A requester's session follows the agents' [limits](#sessions), with the same settings and
 warnings, apart from the agents': its cookie, `hd_portal_session`, goes to the portal's API
 (`/api/portal/`) only, and a person who is both an agent and a requester signs in to each
-separately. The portal speaks English or Italian, from the requester's browser at their first
-sign-in, then as they choose; the e-mail with the link is in the same language.
+separately; signing in again in the same browser ends the session it had. The portal speaks
+English or Italian, from the requester's browser at their first sign-in, then as they choose; the
+e-mail with the link is in the same language.
 
 ### Signing in through an identity provider
 

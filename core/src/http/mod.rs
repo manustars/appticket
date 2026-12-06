@@ -618,19 +618,28 @@ impl FromRequestParts<AppState> for SignedIn {
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
-        let jar = CookieJar::from_headers(&parts.headers);
-        let Some(cookie) = jar.get(SESSION_COOKIE) else {
-            return Err(ApiError::Unauthorized);
-        };
-        let activity = if parts.headers.contains_key(REFRESH_HEADER) {
-            Activity::OwnRefresh
-        } else {
-            Activity::Person
-        };
-        auth::agent_for(&state.db, cookie.value(), &state.session_limits, activity)
+        let (token, activity) = session_token(parts, SESSION_COOKIE)?;
+        auth::agent_for(&state.db, &token, &state.session_limits, activity)
             .await?
             .ok_or(ApiError::Unauthorized)
     }
+}
+
+/// The session token a request carries in the cookie `name`, and whether the request is the
+/// person's activity or, with [`REFRESH_HEADER`], one the UI makes on its own. Unauthorized
+/// without the cookie.
+fn session_token(parts: &Parts, name: &str) -> Result<(String, Activity), ApiError> {
+    let jar = CookieJar::from_headers(&parts.headers);
+    let token = jar
+        .get(name)
+        .map(|cookie| cookie.value().to_owned())
+        .ok_or(ApiError::Unauthorized)?;
+    let activity = if parts.headers.contains_key(REFRESH_HEADER) {
+        Activity::OwnRefresh
+    } else {
+        Activity::Person
+    };
+    Ok((token, activity))
 }
 
 #[derive(Serialize, ToSchema)]
@@ -822,15 +831,16 @@ async fn sign_in(
         }
         Err(error) => return Err(error.into()),
     };
-    let cookie = session_cookie(token);
+    let cookie = session_cookie(SESSION_COOKIE, "/", token);
     Ok((jar.add(cookie), StatusCode::NO_CONTENT))
 }
 
-/// The cookie that carries a session's token. It has no expiry, so that the browser forgets it
-/// when it closes; how long the session lasts is the core's to say (ADR 0013).
-fn session_cookie(token: String) -> Cookie<'static> {
-    Cookie::build((SESSION_COOKIE, token))
-        .path("/")
+/// The cookie `name` that carries a session's token to the API under `path`. It has no expiry, so
+/// that the browser forgets it when it closes; how long the session lasts is the core's to say
+/// (ADR 0013).
+fn session_cookie(name: &'static str, path: &'static str, token: String) -> Cookie<'static> {
+    Cookie::build((name, token))
+        .path(path)
         .http_only(true)
         .secure(true)
         .same_site(SameSite::Lax)

@@ -8,7 +8,9 @@ use time::{Duration, OffsetDateTime};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::auth::{Activity, Remaining, SessionLimits, token_hash};
+use crate::auth::{
+    Activity, Remaining, SessionLimits, SessionStore, end_session, live_session, token_hash,
+};
 use crate::error::Result;
 use crate::outbound::Sender;
 
@@ -273,62 +275,36 @@ pub async fn requester_for(
     limits: &SessionLimits,
     activity: Activity,
 ) -> Result<Option<SignedInRequester>> {
-    let now = limits.now();
-    let (opened_since, active_since) = limits.live_since(now);
-    type Row = (
-        Uuid,
-        Option<String>,
-        String,
-        String,
-        Option<Language>,
-        OffsetDateTime,
-        OffsetDateTime,
-    );
-    // The update and the read see the session as it was: the read gives the time of the last
-    // activity before this one.
-    let row: Option<Row> = sqlx::query_as(
-        "WITH active AS (
-             UPDATE requester_sessions SET last_active_at = greatest(last_active_at, $2)
-             WHERE token_hash = $1 AND $5 AND created_at > $3 AND last_active_at > $4
-         )
-         SELECT r.id, r.name, s.address, c.name, r.portal_language, s.created_at,
-                s.last_active_at
+    let Some(session) = live_session(db, SessionStore::Requesters, token, limits, activity).await?
+    else {
+        return Ok(None);
+    };
+    let row: Option<(Option<String>, String, String, Option<Language>)> = sqlx::query_as(
+        "SELECT r.name, s.address, c.name, r.portal_language
          FROM requester_sessions s
          JOIN requesters r ON r.id = s.requester_id
          JOIN customers c ON c.id = r.customer_id
-         WHERE s.token_hash = $1 AND s.created_at > $3 AND s.last_active_at > $4",
+         WHERE s.token_hash = $1",
     )
     .bind(token_hash(token))
-    .bind(now)
-    .bind(opened_since)
-    .bind(active_since)
-    .bind(activity == Activity::Person)
     .fetch_optional(db)
     .await?;
-    Ok(row.map(
-        |(id, name, address, customer, language, opened_at, last_active_at)| {
-            let last_active_at = match activity {
-                Activity::Person => last_active_at.max(now),
-                Activity::OwnRefresh => last_active_at,
-            };
-            SignedInRequester {
-                id,
-                name,
-                address,
-                customer,
-                language,
-                time_left: limits.remaining(opened_at, last_active_at, now),
-            }
-        },
-    ))
+    Ok(
+        row.map(|(name, address, customer, language)| SignedInRequester {
+            id: session.owner,
+            name,
+            address,
+            customer,
+            language,
+            time_left: session.time_left,
+        }),
+    )
 }
 
-/// Ends the session, if there is one with that token.
+/// Ends the session, if there is one with that token: on signing out, or when the browser signs in
+/// again.
 pub async fn sign_out(db: &PgPool, token: &str) -> Result<()> {
-    sqlx::query("DELETE FROM requester_sessions WHERE token_hash = $1")
-        .bind(token_hash(token))
-        .execute(db)
-        .await?;
+    end_session(db, SessionStore::Requesters, token).await?;
     Ok(())
 }
 
@@ -342,25 +318,9 @@ pub async fn choose_language(db: &PgPool, requester: Uuid, language: Language) -
     Ok(())
 }
 
-/// Deletes the requesters' sessions that have ended, and the sign-in links that have, with the
-/// e-mail that carried one if it is still queued, so that its token in clear goes too. A failure
-/// is only logged.
-pub async fn forget_ended(db: &PgPool, limits: &SessionLimits) {
-    let now = limits.now();
-    let (opened_since, active_since) = limits.live_since(now);
-    let sessions = sqlx::query(
-        "DELETE FROM requester_sessions WHERE token_hash IN (
-             SELECT token_hash FROM requester_sessions
-             WHERE created_at <= $1 OR last_active_at <= $2
-             LIMIT 1000 FOR UPDATE SKIP LOCKED)",
-    )
-    .bind(opened_since)
-    .bind(active_since)
-    .execute(db)
-    .await;
-    if let Err(error) = sessions {
-        tracing::warn!(%error, "deleting ended portal sessions");
-    }
+/// Deletes the sign-in links that have ended by `now`, with the e-mail that carried one if it is
+/// still queued, so that its token in clear goes too. A failure is only logged.
+pub async fn forget_ended_links(db: &PgPool, now: OffsetDateTime) {
     let links = sqlx::query(
         "DELETE FROM portal_sign_in_links WHERE token_hash IN (
              SELECT token_hash FROM portal_sign_in_links WHERE ends_at <= $1
@@ -371,13 +331,5 @@ pub async fn forget_ended(db: &PgPool, limits: &SessionLimits) {
     .await;
     if let Err(error) = links {
         tracing::warn!(%error, "deleting ended sign-in links");
-    }
-}
-
-/// Deletes what has ended, again and again, `every` so often.
-pub async fn forget_ended_every(db: PgPool, limits: SessionLimits, every: std::time::Duration) {
-    loop {
-        forget_ended(&db, &limits).await;
-        tokio::time::sleep(every).await;
     }
 }

@@ -41,7 +41,7 @@ import {
 } from './route'
 import { ServicePage, Services } from './Services'
 import { allowedAdminTabs, roleLabel, SessionContext, type Session } from './session'
-import { endReason, type Deadlines, type EndReason } from './sessionEnd'
+import { useSessionEnd, type Deadlines, type EndReason } from './sessionEnd'
 import { SessionWarnings } from './SessionWarnings'
 import { ThemeSwitcher } from './ThemeSwitcher'
 import { Tickets } from './Tickets'
@@ -55,9 +55,9 @@ function App() {
   const { t } = useI18n()
   const [agent, setAgent] = useState<Agent | null | undefined>(undefined)
   const [unreachable, setUnreachable] = useState(false)
-  // When the session ends by each limit, as the core last said, and why the last one ended.
-  const deadlines = useRef<Deadlines | null>(null)
-  const [ended, setEnded] = useState<EndReason | null>(null)
+  // The core refused the session: it ended on its own, or was ended, as when the agent was
+  // deactivated; the deadlines say which.
+  const { ended, signedOut, left, began, noteDeadlines } = useSessionEnd(setAgent)
 
   useEffect(() => {
     currentAgent().then((signedIn) => {
@@ -66,23 +66,10 @@ function App() {
     }, () => setUnreachable(true))
   }, [])
 
-  // The core refused the session: it ended on its own, or was ended, as when the agent was
-  // deactivated; the deadlines say which. Several screens may find out at once: the first one tells.
-  const signedOut = useCallback(() => {
-    if (deadlines.current) setEnded(endReason(deadlines.current, Date.now()))
-    deadlines.current = null
-    setAgent(null)
-  }, [])
-  const left = useCallback(() => {
-    setEnded(null)
-    deadlines.current = null
-    setAgent(null)
-  }, [])
   const signedIn = useCallback((again: Agent) => {
-    setEnded(null)
+    began()
     setAgent(again)
-  }, [])
-  const noteDeadlines = useCallback((fresh: Deadlines) => { deadlines.current = fresh }, [])
+  }, [began])
 
   // In the sign-in page's panel, as every page before signing in.
   if (unreachable) {

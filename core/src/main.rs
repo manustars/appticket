@@ -255,7 +255,9 @@ async fn main() -> anyhow::Result<()> {
             if sender.is_none() {
                 tracing::warn!("HD_MAIL_FROM is not set: agents cannot reply");
             }
-            let portal_links = portal_links(public_url.as_deref(), sender.as_ref());
+            let smtp_url = smtp_url.read()?;
+            let portal_links =
+                portal_links(public_url.as_deref(), sender.as_ref(), smtp_url.is_some());
             let mut mail = mail_status::MailStatus::default();
             match imap_url.read()? {
                 Some(url) => {
@@ -276,7 +278,7 @@ async fn main() -> anyhow::Result<()> {
                 }
                 None => tracing::warn!("HD_IMAP_URL is not set: no mail will be read"),
             }
-            match smtp_url.read()? {
+            match smtp_url {
                 Some(url) => {
                     let transport = outbound::transport(&url, mail_ca_file.as_ref())?;
                     let tracker = outbound::tracker(&url)?;
@@ -286,6 +288,7 @@ async fn main() -> anyhow::Result<()> {
                         transport,
                         Duration::from_secs(5),
                         tracker,
+                        clock::Clock::system(),
                     ));
                 }
                 None => tracing::warn!("HD_SMTP_URL is not set: replies stay in the outbox"),
@@ -295,12 +298,7 @@ async fn main() -> anyhow::Result<()> {
                 addons::http_client()?,
                 Duration::from_secs(5),
             ));
-            tokio::spawn(auth::forget_ended_sessions_every(
-                db.clone(),
-                session_limits.clone(),
-                Duration::from_secs(60),
-            ));
-            tokio::spawn(portal::forget_ended_every(
+            tokio::spawn(auth::forget_ended_every(
                 db.clone(),
                 session_limits.clone(),
                 Duration::from_secs(60),
@@ -331,12 +329,14 @@ async fn main() -> anyhow::Result<()> {
 }
 
 /// Where requesters' sign-in links to the portal lead and who sends them: under `public_url`
-/// (HD_PUBLIC_URL), from `sender` (HD_MAIL_FROM). Without either, or with a public address that is
-/// not https:// away from this machine, over which a link would travel in clear, the portal sends
-/// no links, as the log says; the rest of the help desk works as before.
+/// (HD_PUBLIC_URL), from `sender` (HD_MAIL_FROM), through the mail server when `smtp` says one is
+/// set (HD_SMTP_URL). Without any of them, or with a public address that is not https:// away from
+/// this machine, over which a link would travel in clear, the portal sends no links, as the log
+/// says; the rest of the help desk works as before.
 fn portal_links(
     public_url: Option<&str>,
     sender: Option<&outbound::Sender>,
+    smtp: bool,
 ) -> Option<portal::LinkSender> {
     let why_not = match (
         public_url.map(str::trim).filter(|url| !url.is_empty()),
@@ -344,6 +344,7 @@ fn portal_links(
     ) {
         (None, _) => "HD_PUBLIC_URL is not set".to_owned(),
         (_, None) => "HD_MAIL_FROM is not set".to_owned(),
+        _ if !smtp => "HD_SMTP_URL is not set".to_owned(),
         (Some(url), Some(sender)) => match oidc::secure_unless_local(url, "HD_PUBLIC_URL") {
             Ok(()) => return Some(portal::LinkSender::new(url, sender.clone())),
             Err(error) => format!("{error:#}"),
@@ -391,19 +392,21 @@ mod tests {
     use crate::cli::{AddonCommand, AgentCommand, CustomerCommand, RoleCommand};
     use crate::database::Database;
 
-    /// Sign-in links need the help desk's public address and its own; they travel in clear only
-    /// on this machine.
+    /// Sign-in links need the help desk's public address, its own address and a mail server to
+    /// send them through; they travel in clear only on this machine.
     #[test]
-    fn the_portal_sends_links_only_with_both_addresses_and_https() {
+    fn the_portal_sends_links_only_with_both_addresses_a_mail_server_and_https() {
         let sender = crate::testing::sender();
-        let links = |url| super::portal_links(url, Some(&sender)).is_some();
+        let links = |url| super::portal_links(url, Some(&sender), true).is_some();
         assert!(links(Some("https://helpdesk.example.com")));
         assert!(links(Some("http://localhost:5173")));
         assert!(!links(Some("http://helpdesk.example.com")));
         assert!(!links(Some("not a url")));
         assert!(!links(Some("  ")));
         assert!(!links(None));
-        assert!(super::portal_links(Some("https://helpdesk.example.com"), None).is_none());
+        let public = Some("https://helpdesk.example.com");
+        assert!(super::portal_links(public, None, true).is_none());
+        assert!(super::portal_links(public, Some(&sender), false).is_none());
     }
 
     /// The command line `args` give, with the environment of the tests (such as CI's

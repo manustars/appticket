@@ -11,11 +11,11 @@ use super::{Client, Logs};
 use crate::http::AppState;
 use crate::testing;
 
-/// Ada Byron, a requester of Brightfield with the address `ada@brightfield.test`.
+/// Ada Fenwright, a requester of Brightfield with the address `ada@brightfield.test`.
 async fn ada(db: &PgPool) -> Uuid {
     let brightfield = testing::customer(db, "Brightfield").await;
     let ada = testing::requester(db, brightfield, "ada@brightfield.test").await;
-    sqlx::query("UPDATE requesters SET name = 'Ada Byron' WHERE id = $1")
+    sqlx::query("UPDATE requesters SET name = 'Ada Fenwright' WHERE id = $1")
         .bind(ada)
         .execute(db)
         .await
@@ -107,13 +107,13 @@ async fn a_requester_signs_in_with_the_link_sent_to_their_address(db: PgPool) {
     assert_eq!(mail.len(), 1);
     let (subject, text) = &mail[0];
     assert_eq!(subject, "Your link to sign in to the Help desk portal");
-    assert!(text.starts_with("Hello Ada Byron,"), "{text}");
+    assert!(text.starts_with("Hello Ada Fenwright,"), "{text}");
     assert!(text.contains("15 minutes"), "{text}");
 
     let (status, cookie, body) = follow(&portal, &link_in(text), "en").await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let session = json!({
-        "name": "Ada Byron",
+        "name": "Ada Fenwright",
         "address": "ada@brightfield.test",
         "customer": "Brightfield",
         "language": "en",
@@ -144,6 +144,56 @@ async fn a_link_works_once(db: PgPool) {
     let (status, cookie, body) = follow(&portal, &link, "en").await;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
     assert_eq!(cookie, None);
+}
+
+/// Signing in again in a browser that has a session ends that session: the cookie the browser had
+/// opens nothing any more. A link refused leaves it as it was.
+#[sqlx::test]
+async fn signing_in_again_ends_the_session_the_browser_had(db: PgPool) {
+    ada(&db).await;
+    let portal = Client::anonymous(AppState::for_tests(&db));
+    ask_link(&portal, "ada@brightfield.test", "en").await;
+    let (_, cookie, _) = follow(
+        &portal,
+        &queued_link(&db, "ada@brightfield.test").await,
+        "en",
+    )
+    .await;
+    let before = signed_in(&portal.state, &cookie.unwrap());
+
+    assert_eq!(
+        follow(
+            &before,
+            "https://helpdesk.example.com/portal/#/sign-in/unknown",
+            "en"
+        )
+        .await
+        .0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        before.get("/api/portal/session").await["address"],
+        "ada@brightfield.test"
+    );
+
+    ask_link(&portal, "ada@brightfield.test", "en").await;
+    let mail = queued_mail(&db, "ada@brightfield.test").await;
+    let (status, cookie, _) = follow(&before, &link_in(&mail.last().unwrap().1), "en").await;
+    assert_eq!(status, StatusCode::OK);
+    let after = signed_in(&portal.state, &cookie.unwrap());
+    assert_eq!(
+        before.call("GET", "/api/portal/session", None).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        after.get("/api/portal/session").await["address"],
+        "ada@brightfield.test"
+    );
+    let sessions: i64 = sqlx::query_scalar("SELECT count(*) FROM requester_sessions")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(sessions, 1);
 }
 
 /// A link works up to 15 minutes after it was asked for, and not from then on.
@@ -298,7 +348,7 @@ async fn the_e_mail_is_delivered_then_forgotten(db: PgPool) {
     let now = || portal.state.session_limits.now();
 
     let transport = AsyncStubTransport::new_ok();
-    let sent = crate::outbound::deliver_sign_in_mail(&db, &transport, now(), None).await;
+    let sent = crate::outbound::deliver_due(&db, &transport, now(), None).await;
     assert_eq!(sent.unwrap(), 1);
     let delivered = transport.messages().await;
     assert_eq!(delivered.len(), 1);
@@ -317,7 +367,7 @@ async fn the_e_mail_is_delivered_then_forgotten(db: PgPool) {
     assert!(raw.replace("=\r\n", "").contains(&link), "{raw}");
 
     assert!(queued_mail(&db, "ada@brightfield.test").await.is_empty());
-    let again = crate::outbound::deliver_sign_in_mail(&db, &transport, now(), None).await;
+    let again = crate::outbound::deliver_due(&db, &transport, now(), None).await;
     assert_eq!(again.unwrap(), 0);
     assert_eq!(follow(&portal, &link, "en").await.0, StatusCode::OK);
 }
@@ -333,17 +383,17 @@ async fn an_e_mail_not_sent_is_tried_again(db: PgPool) {
     let working = AsyncStubTransport::new_ok();
 
     let status = crate::outbound::tracker("smtp://127.0.0.1:9").unwrap();
-    let sent = crate::outbound::deliver_sign_in_mail(&db, &broken, now(), Some(&status)).await;
+    let sent = crate::outbound::deliver_due(&db, &broken, now(), Some(&status)).await;
     assert_eq!(sent.unwrap(), 0);
     assert!(
         status.snapshot().last_error.is_some(),
         "the failure is recorded"
     );
     assert_eq!(queued_mail(&db, "ada@brightfield.test").await.len(), 1);
-    let sent = crate::outbound::deliver_sign_in_mail(&db, &working, now(), None).await;
+    let sent = crate::outbound::deliver_due(&db, &working, now(), None).await;
     assert_eq!(sent.unwrap(), 0, "not yet");
     later(&portal.state, 30);
-    let sent = crate::outbound::deliver_sign_in_mail(&db, &working, now(), None).await;
+    let sent = crate::outbound::deliver_due(&db, &working, now(), None).await;
     assert_eq!(sent.unwrap(), 1);
 }
 
@@ -356,15 +406,15 @@ async fn an_e_mail_unsent_goes_with_its_link(db: PgPool) {
     ask_link(&portal, "ada@brightfield.test", "en").await;
     let now = || portal.state.session_limits.now();
     let broken = AsyncStubTransport::new_error();
-    crate::outbound::deliver_sign_in_mail(&db, &broken, now(), None)
+    crate::outbound::deliver_due(&db, &broken, now(), None)
         .await
         .unwrap();
 
     later(&portal.state, 15 * 60);
     let working = AsyncStubTransport::new_ok();
-    let sent = crate::outbound::deliver_sign_in_mail(&db, &working, now(), None).await;
+    let sent = crate::outbound::deliver_due(&db, &working, now(), None).await;
     assert_eq!(sent.unwrap(), 0);
-    crate::portal::forget_ended(&db, &portal.state.session_limits).await;
+    crate::portal::forget_ended_links(&db, now()).await;
     assert!(queued_mail(&db, "ada@brightfield.test").await.is_empty());
 }
 
@@ -380,13 +430,13 @@ async fn the_token_is_never_logged(db: PgPool) {
         let link = queued_link(&db, "ada@brightfield.test").await;
         let now = portal.state.session_limits.now();
         let broken = AsyncStubTransport::new_error();
-        crate::outbound::deliver_sign_in_mail(&db, &broken, now, None)
+        crate::outbound::deliver_due(&db, &broken, now, None)
             .await
             .unwrap();
         later(&portal.state, 30);
         let now = portal.state.session_limits.now();
         let working = AsyncStubTransport::new_ok();
-        crate::outbound::deliver_sign_in_mail(&db, &working, now, None)
+        crate::outbound::deliver_due(&db, &working, now, None)
             .await
             .unwrap();
         let (_, cookie, _) = follow(&portal, &link, "en").await;
@@ -414,7 +464,7 @@ async fn the_e_mail_speaks_the_requester_s_language(db: PgPool) {
     let mail = queued_mail(&db, "ada@brightfield.test").await;
     let (subject, text) = &mail[0];
     assert_eq!(subject, "Il tuo link per accedere al portale Help desk");
-    assert!(text.starts_with("Ciao Ada Byron,"), "{text}");
+    assert!(text.starts_with("Ciao Ada Fenwright,"), "{text}");
     assert!(text.contains("entro 15 minuti"), "{text}");
 
     let (_, _, session) = follow(&portal, &link_in(text), "it").await;
