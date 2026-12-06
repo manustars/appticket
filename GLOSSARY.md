@@ -186,8 +186,10 @@ _Avoid_: Machine ID, device ID, product UUID
 
 **Live details**:
 What an add-on says of an asset now, asked when agents look at it and never stored in the
-database: a state (ok, warning or problem), a few labelled values and links into the add-on's
-system; unavailable when the add-on does not answer in time.
+database: a state (ok, warning or problem), its open problems, measures such as CPU, memory and
+disks, times such as when it started, labelled values and links into the add-on's system;
+unavailable when the add-on does not answer in time. Where two add-ons give the same standard
+measure of an asset, agents see the preferred add-on's.
 _Avoid_: Status, telemetry, live data
 
 **Asset state**:
