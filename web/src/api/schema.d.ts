@@ -1993,7 +1993,10 @@ export interface paths {
         /** Tickets within the agent's customer access, most recently updated first (at most 200). */
         get: operations["list_tickets"];
         put?: never;
-        /** Opens a ticket by hand for a customer within the agent's customer access. */
+        /**
+         * Opens a ticket by hand for a customer within the agent's customer access, with the assets it is
+         *     about linked; an asset outside that access is not found.
+         */
         post: operations["open_ticket"];
         delete?: never;
         options?: never;
@@ -3567,7 +3570,13 @@ export interface components {
             description?: string;
             name: string;
         };
+        /** @description A ticket an agent opens by hand. */
         NewTicket: {
+            /**
+             * @description Active assets of the customer the ticket is about, linked as it is opened, such as the asset
+             *     whose page it is opened from. Opening tickets is enough to link them here.
+             */
+            asset_ids?: string[];
             /** Format: uuid */
             customer_id: string;
             /** @description An internal note recording what was said, e.g. on the phone. */

@@ -674,17 +674,16 @@ mod tests {
             .await
             .unwrap();
         let agent = testing::agent(&db, "marco@northgate.test").await;
-        crate::tickets::open(
-            &db,
-            brightfield,
-            "Printer jams",
-            Some("ada@brightfield.test"),
-            None,
-            agent,
-            &CustomerAccess::All,
-        )
-        .await
-        .unwrap();
+        let by_hand = crate::tickets::NewTicket {
+            customer_id: brightfield,
+            title: "Printer jams".to_owned(),
+            requester_email: Some("ada@brightfield.test".to_owned()),
+            note: None,
+            asset_ids: vec![],
+        };
+        crate::tickets::open(&db, &by_hand, agent, &CustomerAccess::All)
+            .await
+            .unwrap();
     }
 
     #[sqlx::test]

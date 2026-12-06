@@ -12,6 +12,7 @@ use uuid::Uuid;
 use super::directory::AgentEntry;
 use super::{ApiError, AppState, Problem, optional_id};
 use crate::auth::SignedIn;
+use crate::catalog;
 use crate::requesters::SiteRef;
 use crate::roles::Permission;
 use crate::tickets::{self, Moved, Priority, RequesterMove, TicketDetail, TicketState};
@@ -519,46 +520,32 @@ async fn announce(
     Ok((StatusCode::CREATED, Json(sent)))
 }
 
-#[derive(Deserialize, ToSchema)]
-pub struct NewTicket {
-    customer_id: Uuid,
-    title: String,
-    /// The requester's address; a new one is registered with the customer, and one of a requester
-    /// who departed from another customer passes to a new requester. A departed requester of
-    /// this customer is refused. Omit it for planned work without a requester.
-    requester_email: Option<String>,
-    /// An internal note recording what was said, e.g. on the phone.
-    note: Option<String>,
-}
-
 #[derive(Serialize, ToSchema)]
 pub struct OpenedTicket {
     number: i64,
 }
 
-/// Opens a ticket by hand for a customer within the agent's customer access.
-#[utoipa::path(post, path = "/api/tickets", tag = "tickets", request_body = NewTicket,
+/// Opens a ticket by hand for a customer within the agent's customer access, with the assets it is
+/// about linked; an asset outside that access is not found.
+#[utoipa::path(post, path = "/api/tickets", tag = "tickets", request_body = tickets::NewTicket,
     responses((status = CREATED, body = OpenedTicket), (status = NOT_FOUND, body = Problem),
         (status = CONFLICT, body = Problem), (status = UNAUTHORIZED, body = Problem)))]
 async fn open_ticket(
     State(state): State<AppState>,
     agent: SignedIn,
-    Json(new): Json<NewTicket>,
+    Json(new): Json<tickets::NewTicket>,
 ) -> Result<(StatusCode, Json<OpenedTicket>), ApiError> {
     agent
         .customer_access
         .require_customer(new.customer_id, "customer")?;
     agent.grant.require(Permission::OpenTickets)?;
-    let number = tickets::open(
-        &state.db,
-        new.customer_id,
-        &new.title,
-        new.requester_email.as_deref(),
-        new.note.as_deref(),
-        agent.id,
-        &agent.customer_access,
-    )
-    .await?;
+    // After the permission, which does not depend on the assets, so that the order tells nothing:
+    // an asset outside the access is not found, as one that does not exist, rather than refused
+    // by its name as another customer's.
+    for &asset in &new.asset_ids {
+        catalog::require_asset_within(&state.db, asset, &agent.customer_access).await?;
+    }
+    let number = tickets::open(&state.db, &new, agent.id, &agent.customer_access).await?;
     Ok((StatusCode::CREATED, Json(OpenedTicket { number })))
 }
 
