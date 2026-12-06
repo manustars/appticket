@@ -653,7 +653,7 @@
   "assets.linkProposals": "Proposte di collegamento",
   "assets.linkedAddon": "Collegato: {addon}",
   "assets.linkProposalsHint": "Un add-on fornirebbe un asset che questo cliente sembra avere già, quindi non ha creato nulla. Accettando la proposta, l'add-on viene collegato all'asset esistente; scartandola, l'add-on crea un asset suo.",
-  "assets.linkProposal": "<strong>{addon}</strong> fornirebbe {name} (suo riferimento {reference}), che potrebbe essere <strong>{asset}</strong>.",
+  "assets.linkProposal": "<strong>{addon}</strong> fornirebbe {name} (suo riferimento {reference}), che potrebbe essere <strong>{asset}</strong>",
   "assets.sameHardwareUuid": "stesso UUID hardware",
   "assets.sameSerialNumber": "stesso numero di serie, {serialNumber}",
   "assets.sameName": "stesso nome",

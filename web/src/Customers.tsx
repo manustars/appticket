@@ -26,6 +26,7 @@ import {
   type CustomerDetail,
   type NameList,
 } from './api/client'
+import { addonName } from './addon'
 import { CustomerAssets } from './Assets'
 import { countries, countryName } from './countries'
 import { useI18n } from './i18n/context'
@@ -158,7 +159,7 @@ export function CustomerPage({ id, onChanged, onSignedOut }: PageProps) {
   // Offboarding and bringing back belong to the whole installation.
   const offboards = canInstallationWide(session, 'customers.manage')
   return (
-    <div className="page">
+    <div className="page customer-page">
       <PageHead back={{ href: customersHref, label: t('customer.back') }} title={c.name}
         line={(c.is_help_desk || c.offboarded_at) ? <>
           {c.is_help_desk && <span className="marker">{t('marker.helpDesk')}</span>}
@@ -580,10 +581,10 @@ function ExternalReferences({ customer: c, readOnly, onChanged, onSignedOut }: P
       {!readOnly && list && (
         <p className="hint">
           {!canPickName
-            ? t('externalReferences.listedForAllCustomers', { addon: list.addon, system: list.system })
+            ? t('externalReferences.listedForAllCustomers', { addon: addonName(list.addon), system: list.system })
             : list.names.length === 0
-              ? t('externalReferences.listedNone', { addon: list.addon, system: list.system, time: formatTime(list.updated_at) })
-              : t('externalReferences.listedBy', { addon: list.addon, system: list.system, time: formatTime(list.updated_at) })}
+              ? t('externalReferences.listedNone', { addon: addonName(list.addon), system: list.system, time: formatTime(list.updated_at) })
+              : t('externalReferences.listedBy', { addon: addonName(list.addon), system: list.system, time: formatTime(list.updated_at) })}
         </p>
       )}
       <Problem error={action.error} />
