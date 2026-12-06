@@ -8,9 +8,7 @@ use time::{Duration, OffsetDateTime};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::auth::{
-    Activity, Remaining, SessionLimits, SessionStore, end_session, live_session, token_hash,
-};
+use crate::auth::{Activity, Remaining, SessionLimits, SessionStore, live_session, token_hash};
 use crate::error::Result;
 use crate::outbound::Sender;
 
@@ -304,7 +302,10 @@ pub async fn requester_for(
 /// Ends the session, if there is one with that token: on signing out, or when the browser signs in
 /// again.
 pub async fn sign_out(db: &PgPool, token: &str) -> Result<()> {
-    end_session(db, SessionStore::Requesters, token).await?;
+    sqlx::query("DELETE FROM requester_sessions WHERE token_hash = $1")
+        .bind(token_hash(token))
+        .execute(db)
+        .await?;
     Ok(())
 }
 

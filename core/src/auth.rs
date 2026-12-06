@@ -180,55 +180,50 @@ pub enum SessionStore {
     Requesters,
 }
 
-/// The statements on a store's sessions, written once for both tables.
-struct SessionStatements {
-    /// Reads a session live at `$2` (opened after `$3`, active after `$4`) by its token's hash
-    /// (`$1`): whose it is, when it opened and when it was last active before this request, which
-    /// it records when `$5` says it is the person's activity.
-    live: &'static str,
-    /// Deletes up to 1000 sessions ended by `$1` (opened at or before) or `$2` (last active at or
-    /// before), without waiting for a row another request holds.
-    forget: &'static str,
-    /// Deletes the session with the token's hash `$1`.
-    end: &'static str,
-}
-
-macro_rules! session_statements {
-    ($table:literal, $owner:literal) => {
-        SessionStatements {
-            // The update and the read see the session as it was: the read gives the time of the
-            // last activity before this one.
-            live: concat!(
-                "WITH active AS (UPDATE ",
-                $table,
-                " SET last_active_at = greatest(last_active_at, $2)
-                   WHERE token_hash = $1 AND $5 AND created_at > $3 AND last_active_at > $4)
-                 SELECT ",
-                $owner,
-                ", created_at, last_active_at FROM ",
-                $table,
-                " WHERE token_hash = $1 AND created_at > $3 AND last_active_at > $4"
-            ),
-            forget: concat!(
-                "DELETE FROM ",
-                $table,
-                " WHERE token_hash IN (SELECT token_hash FROM ",
-                $table,
-                " WHERE created_at <= $1 OR last_active_at <= $2
-                   LIMIT 1000 FOR UPDATE SKIP LOCKED)"
-            ),
-            end: concat!("DELETE FROM ", $table, " WHERE token_hash = $1"),
-        }
-    };
-}
-
 impl SessionStore {
     const ALL: [SessionStore; 2] = [SessionStore::Agents, SessionStore::Requesters];
 
-    fn statements(self) -> SessionStatements {
+    /// Reads a session live at `$2` (opened after `$3`, active after `$4`) by its token's hash
+    /// (`$1`): whose it is, when it opened and when it was last active before this request, which
+    /// it records when `$5` says it is the person's activity. The update and the read see the
+    /// session as it was.
+    fn live_statement(self) -> &'static str {
         match self {
-            SessionStore::Agents => session_statements!("agent_sessions", "agent_id"),
-            SessionStore::Requesters => session_statements!("requester_sessions", "requester_id"),
+            SessionStore::Agents => {
+                "WITH active AS (
+                     UPDATE agent_sessions SET last_active_at = greatest(last_active_at, $2)
+                     WHERE token_hash = $1 AND $5 AND created_at > $3 AND last_active_at > $4
+                 )
+                 SELECT agent_id, created_at, last_active_at FROM agent_sessions
+                 WHERE token_hash = $1 AND created_at > $3 AND last_active_at > $4"
+            }
+            SessionStore::Requesters => {
+                "WITH active AS (
+                     UPDATE requester_sessions SET last_active_at = greatest(last_active_at, $2)
+                     WHERE token_hash = $1 AND $5 AND created_at > $3 AND last_active_at > $4
+                 )
+                 SELECT requester_id, created_at, last_active_at FROM requester_sessions
+                 WHERE token_hash = $1 AND created_at > $3 AND last_active_at > $4"
+            }
+        }
+    }
+
+    /// Deletes up to 1000 sessions ended by `$1` (opened at or before) or `$2` (last active at or
+    /// before), without waiting for a row another request holds.
+    fn forget_statement(self) -> &'static str {
+        match self {
+            SessionStore::Agents => {
+                "DELETE FROM agent_sessions WHERE token_hash IN (
+                     SELECT token_hash FROM agent_sessions
+                     WHERE created_at <= $1 OR last_active_at <= $2
+                     LIMIT 1000 FOR UPDATE SKIP LOCKED)"
+            }
+            SessionStore::Requesters => {
+                "DELETE FROM requester_sessions WHERE token_hash IN (
+                     SELECT token_hash FROM requester_sessions
+                     WHERE created_at <= $1 OR last_active_at <= $2
+                     LIMIT 1000 FOR UPDATE SKIP LOCKED)"
+            }
         }
     }
 }
@@ -253,7 +248,7 @@ pub async fn live_session(
     let now = limits.now();
     let (opened_since, active_since) = limits.live_since(now);
     let row: Option<(Uuid, OffsetDateTime, OffsetDateTime)> =
-        sqlx::query_as(store.statements().live)
+        sqlx::query_as(store.live_statement())
             .bind(token_hash(token))
             .bind(now)
             .bind(opened_since)
@@ -273,25 +268,12 @@ pub async fn live_session(
     }))
 }
 
-/// Ends the session with that token in `store`, if there is one.
-pub async fn end_session(
-    db: impl sqlx::PgExecutor<'_>,
-    store: SessionStore,
-    token: &str,
-) -> sqlx::Result<()> {
-    sqlx::query(store.statements().end)
-        .bind(token_hash(token))
-        .execute(db)
-        .await?;
-    Ok(())
-}
-
 /// Deletes the sessions that have ended, agents' and requesters', with the ID tokens agents'
 /// kept; rows another request holds go with a later call. A failure is only logged.
 pub async fn forget_ended_sessions(db: &PgPool, limits: &SessionLimits) {
     let (opened_since, active_since) = limits.live_since(limits.now());
     for store in SessionStore::ALL {
-        let deleted = sqlx::query(store.statements().forget)
+        let deleted = sqlx::query(store.forget_statement())
             .bind(opened_since)
             .bind(active_since)
             .execute(db)
