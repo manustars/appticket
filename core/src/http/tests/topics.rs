@@ -527,7 +527,9 @@ async fn a_move_stays_within_three_levels_and_out_of_the_topic_itself(db: PgPool
              under {under}: move it higher up."
         )
     };
-    let itself = "A topic goes neither under itself nor under a topic under it.".to_owned();
+    let itself = "A topic goes neither under itself nor under a topic under it: choose a place \
+                  outside it."
+        .to_owned();
     for (id, parent, expected) in [
         (
             &mail,
@@ -574,6 +576,12 @@ async fn a_move_stays_within_three_levels_and_out_of_the_topic_itself(db: PgPool
         ),
         (
             &mail,
+            &unknown,
+            (StatusCode::NOT_FOUND, "Parent topic not found.".to_owned()),
+        ),
+        // Two levels under it: the database counts the levels before it looks for the parent.
+        (
+            &software,
             &unknown,
             (StatusCode::NOT_FOUND, "Parent topic not found.".to_owned()),
         ),
@@ -887,15 +895,14 @@ async fn bringing_a_topic_back_does_not_bring_back_the_topics_under_it(db: PgPoo
 }
 
 /// No topic that is not retired ever sits under a retired one: adding a topic under a retired one,
-/// putting one there and bringing one back under it are refused with a sentence naming it, and a
-/// retired topic stays where it is until it is brought back. A retired topic keeps its name, which
-/// another topic beside it does not take. None of them changes the list.
+/// putting one there and bringing one back under it are refused with a sentence naming it. A
+/// retired topic keeps its name, which another topic beside it does not take. None of them changes
+/// the list.
 #[sqlx::test]
 async fn no_topic_that_is_not_retired_goes_under_a_retired_one(db: PgPool) {
     let admin = Client::new(&db).await;
     let software = add(&admin, None, "Software", "Software").await;
     let installation = add(&admin, Some(&software), "Installation", "Installazione").await;
-    let hardware = add(&admin, None, "Hardware", "Hardware").await;
     let mail = add(&admin, None, "Mail", "Posta").await;
     let (status, json) = on_topic(&admin, &software, "retire").await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
@@ -903,7 +910,6 @@ async fn no_topic_that_is_not_retired_goes_under_a_retired_one(db: PgPool) {
 
     let under_retired =
         "The topic Software is retired: a topic goes only under one that is not retired.";
-    let stays = "The topic is retired and stays where it is: bring it back first.";
     for (method, uri, body, why) in [
         (
             "POST",
@@ -921,25 +927,8 @@ async fn no_topic_that_is_not_retired_goes_under_a_retired_one(db: PgPool) {
             "POST",
             format!("/api/topics/{installation}/bring-back"),
             Value::Null,
-            "The topic above it, Software, is retired: bring that one back first.",
-        ),
-        (
-            "PUT",
-            format!("/api/topics/{installation}/parent"),
-            json!({"parent_id": hardware}),
-            stays,
-        ),
-        (
-            "PUT",
-            format!("/api/topics/{installation}/parent"),
-            json!({"parent_id": null}),
-            stays,
-        ),
-        (
-            "PUT",
-            format!("/api/topics/{software}/parent"),
-            json!({"parent_id": hardware}),
-            stays,
+            "The topic above it, Software, is retired: bring that one back first, or move the \
+             topic under one that is not retired.",
         ),
         (
             "POST",
@@ -956,4 +945,121 @@ async fn no_topic_that_is_not_retired_goes_under_a_retired_one(db: PgPool) {
         );
     }
     assert_eq!(admin.get("/api/topics").await, before);
+}
+
+/// A retired topic moves like any other and stays retired, under a topic that is not retired, at
+/// the top or under a retired one: a topic retired with the one above it is brought back once
+/// moved out from under it, and the topic above stays retired.
+#[sqlx::test]
+async fn a_retired_topic_moves_and_stays_retired(db: PgPool) {
+    let admin = Client::new(&db).await;
+    let software = add(&admin, None, "Software", "Software").await;
+    let installation = add(&admin, Some(&software), "Installation", "Installazione").await;
+    let licences = add(&admin, Some(&software), "Licences", "Licenze").await;
+    let hardware = add(&admin, None, "Hardware", "Hardware").await;
+    let (status, json) = on_topic(&admin, &software, "retire").await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+
+    for (id, parent, expected) in [
+        (
+            &installation,
+            Some(&hardware),
+            [
+                "Hardware",
+                "Hardware › Installation (retired)",
+                "Software (retired)",
+                "Software › Licences (retired)",
+            ],
+        ),
+        (
+            &installation,
+            None,
+            [
+                "Hardware",
+                "Installation (retired)",
+                "Software (retired)",
+                "Software › Licences (retired)",
+            ],
+        ),
+        (
+            &installation,
+            Some(&software),
+            [
+                "Hardware",
+                "Software (retired)",
+                "Software › Installation (retired)",
+                "Software › Licences (retired)",
+            ],
+        ),
+        (
+            &licences,
+            Some(&hardware),
+            [
+                "Hardware",
+                "Hardware › Licences (retired)",
+                "Software (retired)",
+                "Software › Installation (retired)",
+            ],
+        ),
+    ] {
+        let (status, json) = move_to(&admin, id, parent.map(String::as_str)).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+        assert_eq!(retirement(&admin).await, expected);
+    }
+
+    let (status, json) = on_topic(&admin, &licences, "bring-back").await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    assert_eq!(
+        retirement(&admin).await,
+        [
+            "Hardware",
+            "Hardware › Licences",
+            "Software (retired)",
+            "Software › Installation (retired)",
+        ]
+    );
+}
+
+/// The levels under a topic count its retired topics too, which keep their place in the list: a
+/// move that would take a retired topic under it to a fourth level is refused.
+#[sqlx::test]
+async fn retired_topics_under_a_moved_one_count_toward_the_three_levels(db: PgPool) {
+    let admin = Client::new(&db).await;
+    let software = add(&admin, None, "Software", "Software").await;
+    let installation = add(&admin, Some(&software), "Installation", "Installazione").await;
+    let office = add(
+        &admin,
+        Some(&installation),
+        "Office suite",
+        "Suite per ufficio",
+    )
+    .await;
+    let hardware = add(&admin, None, "Hardware", "Hardware").await;
+    let (status, json) = on_topic(&admin, &office, "retire").await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+
+    assert_eq!(
+        refused(
+            &admin,
+            "PUT",
+            &format!("/api/topics/{software}/parent"),
+            json!({"parent_id": hardware})
+        )
+        .await,
+        (
+            StatusCode::CONFLICT,
+            "Topics go at most three levels deep, and the topics under Software would go deeper \
+             under Hardware: move it higher up."
+                .to_owned()
+        )
+    );
+    assert_eq!(
+        retirement(&admin).await,
+        [
+            "Hardware",
+            "Software",
+            "Software › Installation",
+            "Software › Installation › Office suite (retired)",
+        ]
+    );
 }
