@@ -778,7 +778,8 @@ Rule 2 ("Mail at Brightfield") matches: a ticket opened with priority high, link
 ## Development
 
 ```sh
-podman compose --profile zabbix up -d    # Zabbix on http://127.0.0.1:55180, Admin / zabbix
+# Zabbix on http://127.0.0.1:55180, Admin / zabbix
+podman compose --profile zabbix up -d zabbix-db zabbix-server zabbix-web
 cargo run -p hd-zabbix                   # with a configuration file and the secrets above
 cargo test -p hd-zabbix                  # what needs no Zabbix
 cargo build -p hd-core && cargo test -p hd-zabbix -- --ignored
