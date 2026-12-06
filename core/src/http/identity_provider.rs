@@ -1341,6 +1341,47 @@ mod tests {
         assert!(!cookies.iter().any(|c| c.starts_with("hd_sign_in_state")));
     }
 
+    /// Setting a sign-in out at a provider of another side keeps its state in that side's
+    /// cookie, under that side's path, and has the provider send the browser back to that side's
+    /// callback.
+    #[sqlx::test]
+    #[ignore = "needs the development Keycloak (podman compose up -d keycloak)"]
+    async fn a_sign_in_set_out_at_another_side_s_provider_keeps_to_that_side(db: PgPool) {
+        let other = crate::oidc::other_side::config(ISSUER);
+        let (provider, activity) = super::connect(other).unwrap();
+        let address = "203.0.113.9".parse().unwrap();
+        let (jar, redirect) = super::set_out(
+            &db,
+            &provider,
+            Some(&activity),
+            address,
+            axum_extra::extract::cookie::CookieJar::new(),
+        )
+        .await
+        .unwrap();
+        let (cookies, location) = answered(jar, redirect);
+        let url = url::Url::parse(&location).unwrap();
+        assert!(url.as_str().starts_with(ISSUER), "{url}");
+        let query: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
+        assert_eq!(
+            query["redirect_uri"],
+            "http://127.0.0.1:8080/api/other/identity-provider/callback"
+        );
+        let [cookie] = cookies.as_slice() else {
+            panic!("one cookie: {cookies:?}");
+        };
+        assert!(
+            cookie.starts_with(&format!("hd_other_sign_in_state={};", query["state"])),
+            "{cookie}"
+        );
+        assert!(
+            cookie
+                .split("; ")
+                .any(|part| part == "Path=/api/other/identity-provider"),
+            "{cookie}"
+        );
+    }
+
     /// A client secret Keycloak does not accept fails at the code's exchange, which is shown
     /// without the secret; a sign-in Keycloak confirms shows the provider working.
     #[sqlx::test]
