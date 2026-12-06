@@ -308,8 +308,8 @@ pub async fn accept(db: &PgPool, id: Uuid, agent: Uuid) -> Result<()> {
         crate::linked_addons::reference_of(&mut tx, &open.addon, open.asset).await?
     {
         return rule(format!(
-            "{} is linked to {} already, by the reference {other}: an add-on knows an asset by \
-             one reference",
+            "the add-on {} is linked to {} already, by the reference {other}: an add-on knows an \
+             asset by one reference",
             open.addon, stored.name
         ));
     }
@@ -319,8 +319,8 @@ pub async fn accept(db: &PgPool, id: Uuid, agent: Uuid) -> Result<()> {
         && sent != its
     {
         return rule(format!(
-            "{} sends the hardware UUID {sent} and {} has {its}: they are two machines, so the \
-             link proposal can only be discarded",
+            "the add-on {} sends the hardware UUID {sent} and {} has {its}: they are two \
+             machines, so the link proposal can only be discarded",
             open.addon, stored.name
         ));
     }

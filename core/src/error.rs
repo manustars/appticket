@@ -6,11 +6,13 @@ use std::fmt;
 pub enum Error {
     /// The named thing does not exist.
     NotFound(&'static str),
-    /// The operation would break a rule of docs/domain-rules.md; the text says which. The API
-    /// capitalises it, so it starts with a word rather than a name (see `http::sentence`).
+    /// The operation would break a rule of docs/domain-rules.md; the text says which. Like that of
+    /// `Forbidden`, it never starts with a name or other data, as the API capitalises every
+    /// error it answers ("the asset mac-03 is offline", never "mac-03 is offline"; see
+    /// `http::sentence`).
     Rule(String),
     /// The agent's role does not allow it, or it needs access to all customers, which the agent
-    /// does not have; the text says what.
+    /// does not have; the text says what, starting with a word as `Rule`'s does.
     Forbidden(String),
     Internal(anyhow::Error),
 }

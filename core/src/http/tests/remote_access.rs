@@ -377,28 +377,31 @@ async fn the_core_refuses_what_cannot_be_opened_and_records_why(db: PgPool) {
             "inventory",
             "desktop",
             None,
-            conflict("Inventory is switched off."),
+            conflict("The add-on inventory is switched off."),
         ),
         (
             silent,
             "meshcentral",
             "desktop",
             None,
-            conflict("Meshcentral did not say what it offers on PC-0004: try again in a moment."),
+            conflict(
+                "The add-on meshcentral did not say what it offers on PC-0004: try again in a \
+                 moment.",
+            ),
         ),
         (
             plain,
             "meshcentral",
             "desktop",
             None,
-            conflict("Meshcentral offers no desktop on PC-0005."),
+            conflict("The add-on meshcentral offers no desktop on PC-0005."),
         ),
         (
             pc,
             "meshcentral",
             "terminal",
             None,
-            conflict("Meshcentral offers no terminal on PC-0007."),
+            conflict("The add-on meshcentral offers no terminal on PC-0007."),
         ),
         (
             offline,
@@ -508,15 +511,18 @@ async fn the_addon_s_refusals_and_failures_are_recorded(db: PgPool) {
     addon_at(&db, "meshcentral", &stub.url).await;
     let brightfield = testing::customer(&db, "Brightfield").await;
     let failed = |asset: &str| {
-        format!("Meshcentral could not open remote access to {asset}: the core's log says why.")
+        format!(
+            "The add-on meshcentral could not open remote access to {asset}: the core's log says \
+         why."
+        )
     };
     let mut cases = Vec::new();
     for (name, reference, answer) in [
         (
             "PC-0001",
             "rights",
-            "Meshcentral has no rights to open remote access to PC-0001 in its system: those who \
-             manage it there can give them."
+            "The add-on meshcentral has no rights to open remote access to PC-0001 in its system: \
+             those who manage it there can give them."
                 .to_owned(),
         ),
         (
@@ -527,7 +533,7 @@ async fn the_addon_s_refusals_and_failures_are_recorded(db: PgPool) {
         (
             "PC-0003",
             "stale",
-            "Meshcentral offers no desktop on PC-0003.".to_owned(),
+            "The add-on meshcentral offers no desktop on PC-0003.".to_owned(),
         ),
         ("PC-0004", "puzzled", failed("PC-0004")),
         ("PC-0005", "failing", failed("PC-0005")),
@@ -667,7 +673,8 @@ async fn a_link_the_core_refuses_keeps_the_addon_s_identifier_but_is_no_session(
             assert_eq!(status, StatusCode::CREATED, "{name}: {error}");
         } else {
             let failed = format!(
-                "Meshcentral could not open remote access to {name}: the core's log says why."
+                "The add-on meshcentral could not open remote access to {name}: the core's log \
+                 says why."
             );
             assert_eq!((status, error), (StatusCode::CONFLICT, json!(failed)));
         }
@@ -1135,8 +1142,8 @@ async fn an_addon_built_on_the_sdk_opens_and_ends_remote_sessions(db: PgPool) {
     assert_eq!(
         error,
         json!(
-            "Meshcentral has no rights to open remote access to PC-0042 in its system: those \
-             who manage it there can give them."
+            "The add-on meshcentral has no rights to open remote access to PC-0042 in its system: \
+             those who manage it there can give them."
         )
     );
     let (status, _) = open(&api, away, "meshcentral", "desktop", None).await;

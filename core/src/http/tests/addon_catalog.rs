@@ -595,8 +595,8 @@ async fn a_link_proposal_is_accepted_and_the_linked_addon_unlinks_itself_through
     assert_eq!(status, StatusCode::CONFLICT, "{json}");
     assert_eq!(
         json["error"],
-        "Watchtower is linked to SRV-01: an add-on linked to an asset unlinks itself from it, \
-         and never retires it."
+        "The add-on watchtower is linked to SRV-01: an add-on linked to an asset unlinks itself \
+         from it, and never retires it."
     );
     let (status, json) = netscope
         .call("POST", &format!("/api/addon/assets/{srv}/unlink"), None)
@@ -609,8 +609,8 @@ async fn a_link_proposal_is_accepted_and_the_linked_addon_unlinks_itself_through
     assert_eq!(status, StatusCode::CONFLICT, "{json}");
     assert_eq!(
         json["error"],
-        "Scanner is not linked to SRV-01: an add-on unlinks itself only from an asset it is \
-         linked to."
+        "The add-on scanner is not linked to SRV-01: an add-on unlinks itself only from an \
+         asset it is linked to."
     );
     let (status, _) = watchtower
         .call(

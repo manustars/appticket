@@ -202,7 +202,8 @@ impl Table {
             for (row, why) in rows {
                 let mut cells = row.cells.clone();
                 cells.resize(header.len(), String::new());
-                // A spreadsheet would take a reason starting with a name like =1+1 for a formula.
+                // A reason starts with a word; should one start with data such as a name like
+                // =1+1, a spreadsheet would take it for a formula.
                 cells[error_at] = if why.starts_with(['=', '+', '-', '@']) {
                     format!("'{why}")
                 } else {
@@ -982,7 +983,7 @@ async fn recognise(
         {
             let owner = name_of(tx, id).await?;
             return rule(format!(
-                "{} in {} names {owner}, not {other}",
+                "the name {} in {} belongs to {owner}, not {other}",
                 reference.name, reference.system
             ));
         }
@@ -1009,7 +1010,7 @@ async fn not_offboarded(tx: &mut Transaction<'_, Postgres>, id: Uuid) -> Result<
             .await?;
     if offboarded {
         return rule(format!(
-            "{name} is offboarded: bring it back first, an import does not"
+            "the customer {name} is offboarded: bring it back first, an import does not"
         ));
     }
     Ok(())
@@ -1147,7 +1148,7 @@ async fn named_customer(
         && owner.to_lowercase() != name.to_lowercase()
     {
         return rule(format!(
-            "{} in {} names {owner}, not {name}",
+            "the name {} in {} belongs to {owner}, not {name}",
             reference.name, reference.system
         ));
     }
@@ -1368,7 +1369,7 @@ async fn named_site(
             "the site {retired} is retired: a retired site gets no new requesters or assets"
         )),
         None => rule(format!(
-            "{} has no site named {name}",
+            "the customer {} has no site called {name}",
             name_of(tx, customer).await?
         )),
     }
@@ -1570,13 +1571,15 @@ fn changeable(asset: &StoredAsset, look: Look) -> Result<()> {
     };
     if let Some(addon) = &asset.source_addon {
         return rule(format!(
-            "{} {comes} from the add-on {addon}: only its source changes it, an import does not",
+            "the asset {} {comes} from the add-on {addon}: only its source changes it, an import \
+             does not",
             asset.name
         ));
     }
     if asset.retired {
         return rule(format!(
-            "{} {is} retired: an import neither changes a retired asset nor brings it back",
+            "the asset {} {is} retired: an import neither changes a retired asset nor brings it \
+             back",
             asset.name
         ));
     }
@@ -1598,8 +1601,8 @@ fn keeps_its_serial_number(
             Look::UnderTheLock => "has just been given",
         };
         return rule(format!(
-            "{} {has} the serial number {theirs}, not {serial_number}: an import does not \
-             replace a serial number; correct it on the asset's page",
+            "the asset {} {has} the serial number {theirs}, not {serial_number}: an import does \
+             not replace a serial number; correct it on the asset's page",
             asset.name
         ));
     }
@@ -2107,13 +2110,13 @@ mod tests {
             &report.files[0],
             &[
                 (2, "no customer is named Nowhere"),
-                (3, "Ninefold is offboarded"),
+                (3, "the customer Ninefold is offboarded"),
                 (4, "an asset needs its customer"),
                 (5, "an asset needs a name or a serial number"),
                 (6, "a new asset needs a kind"),
                 (7, "a new asset needs a name"),
                 (8, "there is no asset kind called Tablet"),
-                (9, "Brightfield has no site named Quay office"),
+                (9, "the customer Brightfield has no site called Quay office"),
                 (10, "the site Old lab is retired"),
                 (
                     11,
@@ -2194,17 +2197,20 @@ mod tests {
         assert_reasons(
             &report.files[0],
             &[
-                (2, "NAS-01 comes from the add-on watchtower"),
-                (3, "NAS-01 comes from the add-on watchtower"),
-                (4, "PC-0001 is retired"),
-                (5, "PC-0001 is retired"),
+                (2, "the asset NAS-01 comes from the add-on watchtower"),
+                (3, "the asset NAS-01 comes from the add-on watchtower"),
+                (4, "the asset PC-0001 is retired"),
+                (5, "the asset PC-0001 is retired"),
                 (
                     7,
                     "2 assets of Brightfield have the serial number SN-0003, ignoring case",
                 ),
                 (8, "2 assets of Brightfield are named SPARE, ignoring case"),
                 (9, "2 assets of Brightfield are named spare, ignoring case"),
-                (10, "PC-0005 has the serial number SN-0005, not SN-0008"),
+                (
+                    10,
+                    "the asset PC-0005 has the serial number SN-0005, not SN-0008",
+                ),
                 // Named like a retired asset only: an import does not add another in its place.
                 (11, "PC-0001 is retired"),
             ],
@@ -2588,11 +2594,11 @@ mod tests {
             &report.files[0],
             &[
                 (2, "no customer is named Nowhere"),
-                (3, "Ninefold is offboarded"),
+                (3, "the customer Ninefold is offboarded"),
                 (4, "a requester needs its customer"),
                 (5, "a requester needs an e-mail address"),
                 (6, "is not an e-mail address"),
-                (7, "Brightfield has no site named Lab"),
+                (7, "the customer Brightfield has no site called Lab"),
                 (8, "the site Old lab is retired"),
                 (10, "line 9 already imports this requester"),
             ],
@@ -3482,7 +3488,7 @@ mod tests {
             &[
                 (2, "no customer is named Nowhere"),
                 (3, "no customer has ZZ in Watchtower"),
-                (4, "names Harbor Lane, not Copperleaf"),
+                (4, "belongs to Harbor Lane, not Copperleaf"),
                 (5, "offboarded"),
                 (6, "a site needs a name"),
                 (7, "a site needs its customer"),
@@ -3609,8 +3615,9 @@ mod tests {
         );
     }
 
-    /// A spreadsheet takes a cell starting with = + - or @ for a formula: a reason that starts
-    /// with a name could run one. The file's own cells come back as they were.
+    /// A spreadsheet takes a cell starting with = + - or @ for a formula: a reason starts with a
+    /// word and names the customer after it, so it runs none. The file's own cells come back as
+    /// they were.
     #[sqlx::test]
     async fn a_reason_is_never_a_formula(db: PgPool) {
         for name in [
@@ -3629,7 +3636,7 @@ mod tests {
             .await;
             let left_out = report.files[0].left_out.clone().unwrap();
             assert!(
-                left_out.contains(&format!("\r\n{name},\"'{name} is offboarded")),
+                left_out.contains(&format!("\r\n{name},\"the customer {name} is offboarded")),
                 "{left_out}"
             );
         }
