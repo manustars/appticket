@@ -493,7 +493,6 @@ export interface Messages {
   "externalReferences.listedForAllCustomers": { plural: false; placeholders: "addon" | "system"; tags: never }
   "assets.title": { plural: false; placeholders: never; tags: never }
   "assets.hint": { plural: false; placeholders: never; tags: never }
-  "assets.empty": { plural: false; placeholders: never; tags: never }
   "assets.noneHeld": { plural: false; placeholders: never; tags: never }
   "assets.kind": { plural: false; placeholders: never; tags: never }
   "assets.name": { plural: false; placeholders: never; tags: never }
@@ -521,7 +520,6 @@ export interface Messages {
   "assets.suppliedHint": { plural: false; placeholders: never; tags: never }
   "assets.linkProposals": { plural: false; placeholders: never; tags: never }
   "assets.linkedAddon": { plural: false; placeholders: "addon"; tags: never }
-  "assets.linkedHint": { plural: false; placeholders: never; tags: never }
   "assets.linkProposalsHint": { plural: false; placeholders: never; tags: never }
   "assets.linkProposal": { plural: false; placeholders: "addon" | "asset" | "name" | "reference"; tags: "strong" }
   "assets.sameHardwareUuid": { plural: false; placeholders: never; tags: never }

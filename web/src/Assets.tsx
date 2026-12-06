@@ -283,18 +283,6 @@ export function CustomerAssets({ customer: c, readOnly, onSignedOut }: Props) {
 
   const kindOptions = kinds.data?.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)
 
-  function acceptLink(p: AssetLinkProposal) {
-    if (!window.confirm(t('assets.confirmAcceptLink', { addon: p.addon, asset: p.asset_name, reference: p.reference }))) return
-    void action.run(() => acceptAssetLinkProposal(p.id)).then(async (ok) => {
-      if (ok) await Promise.all([proposals.reload(), list.current?.reload()])
-    })
-  }
-
-  function discardLink(p: AssetLinkProposal) {
-    if (!window.confirm(t('assets.confirmDiscardLink', { addon: p.addon, name: p.name, asset: p.asset_name }))) return
-    void action.run(() => discardAssetLinkProposal(p.id)).then(async (ok) => { if (ok) await proposals.reload() })
-  }
-
   return (
     <section className="panel" aria-labelledby={`${id}-title`}>
       {/* Above the list's numbers: the panel's title, its hint, what the panel could not load, and
@@ -309,8 +297,10 @@ export function CustomerAssets({ customer: c, readOnly, onSignedOut }: Props) {
           <Problem error={proposals.error} />
           <Problem error={kinds.error} />
           {proposals.data && (
-            <LinkProposals proposals={proposals.data} readOnly={readOnly} busy={action.busy}
-              onAccept={acceptLink} onDiscard={discardLink} />
+            // Accepting links an add-on to one of the assets listed: what it says shows in the list.
+            <DecidedLinkProposals proposals={proposals.data} readOnly={readOnly}
+              onAccepted={() => Promise.all([proposals.reload(), list.current?.reload()])}
+              onDiscarded={proposals.reload} onSignedOut={onSignedOut} />
           )}
         </>
       )} />

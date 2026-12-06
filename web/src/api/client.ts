@@ -631,15 +631,6 @@ export async function retireAsset(id: string): Promise<void> {
 }
 
 /**
- * The live details of the customer's active assets, asked now of the source of each and the
- * add-ons linked to it: the
- * core waits up to 2 seconds for them, so they may come after the assets themselves.
- */
-export function listCustomerAssetLiveDetails(customerId: string): Promise<AssetLiveDetails[]> {
-  return json('GET', `${customerPath(customerId)}/assets/live-details`)
-}
-
-/**
  * The live details of one asset, asked now of its source and the add-ons linked to it, as a
  * customer's are; none for a retired asset or one of an offboarded customer, whose add-ons are not
  * asked. Not found outside the agent's customer access, as an unknown asset.
