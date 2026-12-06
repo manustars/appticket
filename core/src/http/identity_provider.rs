@@ -1301,7 +1301,14 @@ mod tests {
     async fn the_steps_follow_the_side_of_the_provider_they_are_given(db: PgPool) {
         use axum_extra::extract::cookie::CookieJar;
 
-        let other = crate::oidc::other_side::config("http://127.0.0.1:9/realms/customers");
+        // A port nothing listens on any more.
+        let closed = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let issuer = format!("http://127.0.0.1:{closed}/realms/customers");
+        let other = crate::oidc::other_side::config(&issuer);
         let (provider, activity) = super::connect(other).unwrap();
         let address = "203.0.113.9".parse().unwrap();
 
@@ -1314,7 +1321,7 @@ mod tests {
         assert!(cookies.is_empty(), "{cookies:?}");
         let recorded = activity.snapshot();
         assert!(recorded.last_error.is_some(), "{recorded:?}");
-        assert_eq!(recorded.server, "http://127.0.0.1:9/realms/customers");
+        assert_eq!(recorded.server, issuer);
 
         // As the browser brings it back.
         let mut headers = axum::http::HeaderMap::new();

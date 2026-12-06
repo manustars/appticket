@@ -59,7 +59,7 @@ pub mod keycloak {
 pub mod other_side {
     /// The side.
     pub const SIDE: super::Side = super::Side {
-        variables: "HD_OTHER_OIDC",
+        variable_prefix: "HD_OTHER_OIDC",
         begin_path: "/api/other/identity-provider",
         callback_path: "/api/other/identity-provider/callback",
         state_cookie: "hd_other_sign_in_state",
@@ -95,9 +95,9 @@ pub const CALLBACK_PATH: &str = "/api/session/identity-provider/callback";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Side {
     /// The prefix of the variables, such as HD_OIDC for HD_OIDC_ISSUER and the others.
-    pub variables: &'static str,
+    pub variable_prefix: &'static str,
     /// Where the browser sets out from. The cookie that keeps a sign-in's state is sent under it
-    /// only, so the callback is under it too.
+    /// only, so the callback is under it too, which a test checks of every side.
     pub begin_path: &'static str,
     /// Where the provider sends the browser back to, under the core's public URL.
     pub callback_path: &'static str,
@@ -111,13 +111,13 @@ pub struct Side {
 impl Side {
     /// The variable `name` of this side, such as HD_OIDC_ISSUER for ISSUER.
     pub fn variable(&self, name: &str) -> String {
-        format!("{}_{name}", self.variables)
+        format!("{}_{name}", self.variable_prefix)
     }
 }
 
 /// The agents' identity provider (ADR 0008).
 pub const AGENTS: Side = Side {
-    variables: "HD_OIDC",
+    variable_prefix: "HD_OIDC",
     begin_path: "/api/session/identity-provider",
     callback_path: CALLBACK_PATH,
     state_cookie: "hd_sign_in_state",
@@ -796,6 +796,23 @@ mod tests {
         );
         assert_eq!(held(serde_json::json!({"groups": []})), "[]");
         assert_eq!(held(serde_json::json!({"groups": null})), "null");
+    }
+
+    /// Every side the core has, and the one the tests add. A new side, such as the identity
+    /// provider for requesters, is added here so that the test below checks it too.
+    const SIDES: [Side; 2] = [AGENTS, other_side::SIDE];
+
+    #[test]
+    fn every_side_s_callback_is_under_where_its_browser_sets_out() {
+        // The state cookie is sent under the begin path only: a callback elsewhere would never
+        // get it back, and every sign-in would fail.
+        for side in SIDES {
+            let under = side
+                .callback_path
+                .strip_prefix(side.begin_path)
+                .is_some_and(|rest| rest.starts_with('/'));
+            assert!(under, "{side:?}");
+        }
     }
 
     const PUBLIC_URL: Option<&str> = Some("https://helpdesk.example.com/");
