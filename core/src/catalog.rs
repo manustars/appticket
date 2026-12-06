@@ -237,6 +237,9 @@ pub struct AssetFilter {
     pub kind: Option<Uuid>,
     /// The add-on, by name, that is the asset's source or is linked to it.
     pub addon: Option<String>,
+    /// A ticket's number: the assets it links. A ticket of a customer outside the access links
+    /// none within it, as a number no ticket has.
+    pub ticket: Option<i64>,
     /// Retired assets too; otherwise they are left out.
     pub include_retired: bool,
 }
@@ -301,6 +304,9 @@ pub async fn assets_within(
            AND ($8::text IS NULL OR a.source_addon = $8
                 OR EXISTS (SELECT 1 FROM asset_linked_addons l
                            WHERE l.asset_id = a.id AND l.addon = $8))
+           AND ($9::bigint IS NULL
+                OR EXISTS (SELECT 1 FROM ticket_assets ta JOIN tickets t ON t.id = ta.ticket_id
+                           WHERE ta.asset_id = a.id AND t.number = $9))
          ORDER BY lower(a.name), lower(c.name), a.id"
     ))
     .bind(access.narrowing())
@@ -311,6 +317,7 @@ pub async fn assets_within(
     .bind(filter.site)
     .bind(filter.kind)
     .bind(filter.addon.as_deref())
+    .bind(filter.ticket)
     .fetch_all(db)
     .await?;
     Ok(rows.into_iter().map(Asset::from).collect())

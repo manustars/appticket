@@ -1,5 +1,6 @@
-// An asset's tickets on its page (ticketsOfAsset.ts reads them): up to ten, those not closed first,
-// then the latest closed, and the ticket list filtered on the asset for all of them.
+// An asset's tickets (ticketsOfAsset.ts reads them): on its page up to ten, on a ticket the others
+// up to five, those not closed first, then the latest closed, and the ticket list filtered on the
+// asset for all of them.
 import { useId } from 'react'
 import type { TicketSummary } from './api/client'
 import { useI18n } from './i18n/context'
@@ -7,16 +8,24 @@ import { Problem } from './Problem'
 import { allStates, defaultFilters, ticketHref, ticketsHref } from './route'
 import type { Loaded } from './useAction'
 
-/** The panel of the asset's tickets, each a link to it, and "All tickets of this asset". */
-export function AssetTickets({ assetId, tickets }: { assetId: string; tickets: Loaded<TicketSummary[]> }) {
+/**
+ * The panel of the asset's tickets, each a link to it, and "All tickets of this asset". On a ticket
+ * (`onTicket`), they are the asset's other tickets, under the asset's own heading.
+ */
+export function AssetTickets({ assetId, tickets, onTicket = false }: {
+  assetId: string
+  tickets: Loaded<TicketSummary[]>
+  onTicket?: boolean
+}) {
   const { t, formatTime } = useI18n()
   const id = useId()
   const list = tickets.data
+  const Heading = onTicket ? 'h3' : 'h2'
   return (
     <section className="panel" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>{t('asset.tickets')}</h2>
+      <Heading id={`${id}-title`}>{onTicket ? t('ticketAssets.otherTickets') : t('asset.tickets')}</Heading>
       <Problem error={tickets.error} />
-      {list?.length === 0 && <p className="empty">{t('asset.noTickets')}</p>}
+      {list?.length === 0 && <p className="empty">{onTicket ? t('ticketAssets.noOtherTickets') : t('asset.noTickets')}</p>}
       {list && list.length > 0 && (
         <>
           <ul className="asset-tickets">

@@ -1,14 +1,5 @@
-import type { AssetLiveDetails } from './api/client'
-
-/** The live details the add-ons gave of each asset, by the asset's id; null until they came. */
-export function liveDetailsByAsset(
-  details: AssetLiveDetails[] | null,
-): ReadonlyMap<string, AssetLiveDetails[]> | null {
-  if (!details) return null
-  const map = new Map<string, AssetLiveDetails[]>()
-  for (const d of details) map.set(d.asset_id, [...(map.get(d.asset_id) ?? []), d])
-  return map
-}
+import type { AssetLiveDetails, AssetWithState } from './api/client'
+import type { Loaded } from './useAction'
 
 /** An add-on's name as a name: `assistant` reads as "Assistant". */
 export const addonName = (name: string) => name.charAt(0).toUpperCase() + name.slice(1)
@@ -21,4 +12,27 @@ export const addonName = (name: string) => name.charAt(0).toUpperCase() + name.s
 export function inLanguage(texts: Readonly<Record<string, string>>, locale: string): string | null {
   const given = (language: string) => texts[language]?.trim() || null
   return given(locale) ?? given('en') ?? Object.keys(texts).map(given).find((r) => r !== null) ?? null
+}
+
+/**
+ * Why an asset has a problem or a warning: the entry of the first of its add-ons, its source then
+ * those linked to it, that gives it that state in their reads of all their assets; null for any
+ * other asset state.
+ */
+export function whyOf(a: AssetWithState): AssetWithState['state_by_addon'][number] | null {
+  const state = a.state
+  if (state !== 'problem' && state !== 'warning') return null
+  return a.state_by_addon.find((e) => e.state === state) ?? null
+}
+
+/**
+ * What `addon` says of an asset now, from the read of the asset's live details: undefined while
+ * it is asked, null when it did not say or the read failed.
+ */
+export function detailsFrom(
+  live: Loaded<AssetLiveDetails[] | null>,
+  addon: string,
+): AssetLiveDetails['details'] | undefined {
+  if (!live.data) return live.error ? null : undefined
+  return live.data.find((d) => d.addon === addon)?.details ?? null
 }

@@ -24,6 +24,7 @@ import {
 } from './api/client'
 import { useI18n } from './i18n/context'
 import { addonName } from './addon'
+import { AssetsOnTicket } from './AssetsOnTicket'
 import { useDraftKeeper, type SaveState } from './drafts'
 import { PageHead } from './PageHead'
 import { TicketProposals } from './Proposals'
@@ -219,6 +220,7 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
       {loadError !== null && <p className="error" role="alert">{errorText(loadError)}</p>}
 
       <div className="conversation">
+        <AssetsOnTicket ticket={ticket} onChanged={changed} onSignedOut={onSignedOut} />
         <ol className="timeline">
           {ticket.timeline.map((entry) => <Entry key={`${entry.kind}-${entry.id}`} entry={entry} />)}
           {ticket.timeline.length === 0 && <li className="empty">{t('ticket.emptyTimeline')}</li>}

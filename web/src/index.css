@@ -352,8 +352,8 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
 .inbox .action-form input { width: 8rem; margin-top: 0; }
 .inbox .error { margin-top: 0.5rem; }
 
-/* The ticket view: the conversation on the left; on the right the side, in this order: what add-ons
-   suggest, the ticket's details, what it links to. From 1000 px of window up; below, one column, the
+/* The ticket view: the conversation on the left, under the ticket's assets; on the right the side, in
+   this order: what add-ons suggest, the ticket's details, what it links to. From 1000 px of window up; below, one column, the
    conversation first, as in the page's order. The side keeps between 18 and 22 rem. An asset's page
    has the same columns: what its add-ons say and its remote sessions on the left, its data on the
    right. */
@@ -643,9 +643,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
   vertical-align: 0.1em;
 }
 .marker.offboarded, .marker.retired, .marker.departed { border-style: dashed; color: var(--closed); }
-/* What an add-on says of an asset now, beside the asset. */
-.live-details { display: grid; gap: 0.2rem; margin-top: 0.25rem; font-size: 0.85rem; flex-basis: 100%; }
-.live { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.75rem; white-space: normal; }
+/* What an add-on says of an asset now, in its live details. */
 .marker.live-ok { color: var(--accent); border-color: var(--accent); }
 .marker.live-warning { color: var(--warn); border-color: var(--warn); }
 .marker.live-problem { color: var(--danger); border-color: var(--danger); }
@@ -759,6 +757,35 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
 .asset-tickets .when { color: var(--muted); font-size: 0.8667rem; white-space: nowrap; }
 .asset-tickets p { grid-column: 1 / -1; margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.75rem; font-size: 0.8667rem; }
 .asset-tickets + a { justify-self: start; }
+/* A ticket's assets, above its conversation, each in a box of its own: its head (kind icon, name,
+   asset state, what it is and where, remote access and the button that opens or closes it) and,
+   open, the worst add-on's summary on its state's tint, a panel per add-on side by side where there
+   is room, and its other tickets, each part under a line. An asset with a problem or a warning has
+   a bar in its colour on its left, as in the asset list; the state's word says which. */
+.ticket-assets { display: grid; gap: 0.6rem; min-width: 0; }
+.ticket-assets > .error { margin: 0; }
+.ticket-asset { display: grid; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.ticket-asset:is(.state-problem, .state-warning) { border-color: color-mix(in srgb, var(--state-colour) 35%, var(--line)); box-shadow: inset 4px 0 0 var(--state-colour); }
+@media (forced-colors: active) {
+  .ticket-asset:is(.state-problem, .state-warning) { border-left: 4px solid CanvasText; }
+}
+.ticket-asset-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; padding: 0.6rem 1rem; }
+.ticket-asset-head > [aria-hidden] { display: inline-flex; color: var(--muted); }
+.ticket-asset-head .kind-icon { width: 1.5rem; height: 1.5rem; }
+@media (forced-colors: active) {
+  .ticket-asset-head > [aria-hidden] { color: CanvasText; }
+}
+.ticket-asset-who { flex: 1 1 14rem; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.1rem 0.6rem; }
+.ticket-asset-who h2 { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
+.ticket-asset-sub { flex-basis: 100%; margin: 0; color: var(--muted); font-size: 0.8667rem; }
+.ticket-asset-toggle { padding: 0.2rem 0.6rem; font-size: 0.8667rem; }
+.ticket-asset-body { display: grid; min-width: 0; }
+.ticket-asset-body > :is(.hint, .error) { margin: 0; padding: 0 1rem 0.5rem; }
+.ticket-asset-why { margin: 0; padding: 0.5rem 1rem; border-top: 1px solid var(--line); }
+.ticket-asset.state-problem .ticket-asset-why { background: var(--danger-bg); }
+.ticket-asset.state-warning .ticket-asset-why { background: var(--warn-bg); }
+.ticket-asset-addons { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); }
+.ticket-asset-body .panel { border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; }
 
 /* The number of assets with a problem beside Assets in the sidebar: in the danger colour, and in
    words, so that the colour is never all that says it. */
