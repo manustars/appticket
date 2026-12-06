@@ -263,6 +263,7 @@ export interface Messages {
   "assetList.customerCount": { plural: true; placeholders: "count"; tags: never }
   "assetList.loading": { plural: false; placeholders: never; tags: never }
   "assetList.empty": { plural: false; placeholders: never; tags: never }
+  "assetList.customerEmpty": { plural: false; placeholders: never; tags: never }
   "assetList.noMatch": { plural: false; placeholders: never; tags: never }
   "assetList.groupEmpty": { plural: false; placeholders: "group"; tags: never }
   "assetList.tally": { plural: false; placeholders: never; tags: never }

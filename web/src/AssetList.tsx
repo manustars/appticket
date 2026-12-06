@@ -94,7 +94,7 @@ export function AssetList({ filters, onSignedOut }: { filters: AssetFilters; onS
   const { t } = useI18n()
   return (
     <AssetStates filters={filters} onFilters={setFilters} onSignedOut={onSignedOut}
-      head={(assets) => <PageHead title={t('desk.assets')} line={assets && <CountLine assets={assets} />} />} />
+      above={(assets) => <PageHead title={t('desk.assets')} line={assets && <CountLine assets={assets} />} />} />
   )
 }
 
@@ -108,20 +108,19 @@ export interface AssetListHandle {
  * The same list on a customer's page, of that customer's assets alone and without the customer
  * filter. Its filters stay on the page: the address is the customer's.
  */
-export function CustomerAssetList({ customer, head, ref, onSignedOut }: {
+export function CustomerAssetList({ customer, above, ref, onSignedOut }: {
   /** The customer, as its page read it last. */
   customer: CustomerDetail
-  head: (assets: AssetWithState[] | null) => ReactNode
+  /** What the panel shows above the numbers, from the assets listed (null while they load). */
+  above: (assets: AssetWithState[] | null) => ReactNode
   ref: Ref<AssetListHandle>
   onSignedOut: () => void
 }) {
-  const [filters, setFilters] = useState<AssetFilters>({ ...defaultAssetFilters, customer: customer.id })
-  const onFilters = useCallback(
-    (change: Partial<AssetFilters>) => setFilters((f) => ({ ...f, ...change, customer: customer.id })),
-    [customer.id])
+  const [filters, setFilters] = useState(defaultAssetFilters)
+  const onFilters = useCallback((change: Partial<AssetFilters>) => setFilters((f) => ({ ...f, ...change })), [])
   return (
-    <AssetStates filters={filters} onFilters={onFilters} onSignedOut={onSignedOut} head={head}
-      customer={customer} handle={ref} />
+    <AssetStates filters={filters} onFilters={onFilters} onSignedOut={onSignedOut} above={above}
+      pageCustomer={customer} handle={ref} />
   )
 }
 
@@ -135,16 +134,19 @@ function CountLine({ assets }: { assets: AssetWithState[] }) {
 }
 
 /**
- * The numbers on top, the filters and the assets in their groups, asked again every minute. `head`
- * draws the page's head from the assets listed, null while they load.
+ * The numbers on top, the filters and the assets in their groups, asked again every minute. `above`
+ * draws what comes above the numbers from the assets listed, null while they load.
  */
-function AssetStates({ filters, onFilters, onSignedOut, head, customer: fixed = null, handle }: {
+function AssetStates({ filters, onFilters, onSignedOut, above, pageCustomer = null, handle }: {
   filters: AssetFilters
   onFilters: (change: Partial<AssetFilters>) => void
   onSignedOut: () => void
-  head: (assets: AssetWithState[] | null) => ReactNode
-  /** The customer whose page the list is on, whose assets alone it lists; null in the Assets section. */
-  customer?: CustomerDetail | null
+  above: (assets: AssetWithState[] | null) => ReactNode
+  /**
+   * The customer whose page the list is on, as the page read it last: the list is of its assets
+   * alone, and its filters never name a customer. Null in the Assets section.
+   */
+  pageCustomer?: CustomerDetail | null
   handle?: Ref<AssetListHandle>
 }) {
   const { t } = useI18n()
@@ -155,10 +157,8 @@ function AssetStates({ filters, onFilters, onSignedOut, head, customer: fixed = 
   const { q, customer, site, kind, addon, retired } = filters
   const load = useCallback(
     (ownRefresh: OwnRefresh) => listAssets(
-      queryOf({ group: '', q, customer: fixed ? fixed.id : customer, site, kind, addon, retired }), ownRefresh),
-    [q, fixed, customer, site, kind, addon, retired])
-  // The filters that leave the list whole: on a customer's page, that customer.
-  const unfiltered = fixed ? { ...defaultAssetFilters, customer: fixed.id } : defaultAssetFilters
+      queryOf({ group: '', q, customer: pageCustomer ? pageCustomer.id : customer, site, kind, addon, retired }), ownRefresh),
+    [q, pageCustomer, customer, site, kind, addon, retired])
   const query = assetsHref({ ...filters, group: '' })
   const assets = useLoad(load, onSignedOut)
   const { reload } = assets
@@ -172,17 +172,19 @@ function AssetStates({ filters, onFilters, onSignedOut, head, customer: fixed = 
   const listed = assets.data ?? (assets.error === null ? last : null)
   // The customers, for the filter and to tell which are offboarded, whose assets' add-ons the core
   // does not ask: whether each is offboarded, by id, null until they are known. On a customer's page,
-  // only that customer: known from the page meanwhile, read again with the page's own read, which
-  // follows its offboarding or bringing back there, and every minute below, which follows one made
-  // elsewhere while the page is open.
+  // only that customer, as the page read it, which follows its offboarding or bringing back there;
+  // it is read here only at the minute's refresh, which follows one made elsewhere while the page is
+  // open, and the page's next read takes over again.
   const loadCustomers = useCallback(
-    (ownRefresh: OwnRefresh) => (fixed ? getCustomer(fixed.id, ownRefresh).then((c) => [c]) : listAllCustomers(ownRefresh)),
-    [fixed])
+    (ownRefresh: OwnRefresh) => (!pageCustomer ? listAllCustomers(ownRefresh)
+      : ownRefresh ? getCustomer(pageCustomer.id, ownRefresh).then((c) => [c])
+        : Promise.resolve([pageCustomer])),
+    [pageCustomer])
   const customers = useLoad<CustomerSummary[]>(loadCustomers, onSignedOut)
   const offboarded = useMemo(() => {
-    const known = customers.data ?? (fixed && [fixed])
+    const known = customers.data ?? (pageCustomer && [pageCustomer])
     return known && new Map(known.map((c) => [c.id, Boolean(c.offboarded_at)]))
-  }, [customers.data, fixed])
+  }, [customers.data, pageCustomer])
   // Every minute, the customers first, so that one offboarded meanwhile is known as such when the
   // list comes, then the list.
   usePoll(async (ownRefresh) => {
@@ -194,30 +196,32 @@ function AssetStates({ filters, onFilters, onSignedOut, head, customer: fixed = 
   // The last group's page: back to the first 50 whenever the list is asked for something else.
   const [paging, setPaging] = useState({ query, shown: page })
   if (paging.query !== query) setPaging({ query, shown: page })
-  const narrowed = query !== assetsHref(unfiltered)
+  const narrowed = query !== assetsHref(defaultAssetFilters)
 
   // A group picked by its number may have no assets, or come to have none at a refresh.
   const pickedEmpty = groups !== null && filters.group !== '' && groups[filters.group].length === 0
 
   return (
     <div className="asset-list">
-      {head(listed)}
+      {above(listed)}
       <Problem error={assets.error} />
       {groups && <Tally groups={groups} picked={filters.group} onPick={(group) => onFilters({ group })} />}
-      <AssetFilterBar filters={filters} unfiltered={unfiltered} fixed={fixed} listed={listed} customers={customers}
+      <AssetFilterBar filters={filters} pageCustomer={pageCustomer} listed={listed} customers={customers}
         onFilters={onFilters} onSignedOut={onSignedOut} />
       <RemoteAccessProblem opener={opener} />
       {/* Always in the page, so that screen readers hear its words when they come. */}
       <p className="muted loading-line" role="status">{loading ? t('assetList.loading') : ''}</p>
       {listed?.length === 0 && (
-        <p className="empty">{narrowed ? t('assetList.noMatch') : fixed ? t('assets.empty') : t('assetList.empty')}</p>
+        <p className="empty">
+          {narrowed ? t('assetList.noMatch') : pageCustomer ? t('assetList.customerEmpty') : t('assetList.empty')}
+        </p>
       )}
       {listed && listed.length > 0 && pickedEmpty && filters.group && (
         <p className="empty">{t('assetList.groupEmpty', { group: t(groupLabels[filters.group]) })}</p>
       )}
       {groups && listed && listed.length > 0 && !pickedEmpty && (
         <AssetTable groups={groups} only={filters.group} shown={paging.shown} busy={loading} offboarded={offboarded}
-          namesCustomer={!fixed} remote={can('assets.remote_control') ? opener : null}
+          namesCustomer={!pageCustomer} remote={can('assets.remote_control') ? opener : null}
           onMore={() => setPaging({ query, shown: paging.shown + page })} />
       )}
     </div>
@@ -467,12 +471,10 @@ const loadKinds = () => listAssetKinds()
  * The search and the filters: by customer, then one of its sites, by kind and by add-on, and
  * retired assets, left out unless asked for. On a customer's page the customer is not a filter.
  */
-function AssetFilterBar({ filters, unfiltered, fixed, listed, customers, onFilters, onSignedOut }: {
+function AssetFilterBar({ filters, pageCustomer, listed, customers, onFilters, onSignedOut }: {
   filters: AssetFilters
-  /** The filters Reset goes back to. */
-  unfiltered: AssetFilters
-  /** The customer whose page the list is on; null in the Assets section. */
-  fixed: CustomerDetail | null
+  /** The customer whose page the list is on, as the page read it last; null in the Assets section. */
+  pageCustomer: CustomerDetail | null
   /** The assets listed now, whose add-ons the add-on filter offers. */
   listed: AssetWithState[] | null
   customers: Loaded<CustomerSummary[]>
@@ -484,10 +486,10 @@ function AssetFilterBar({ filters, unfiltered, fixed, listed, customers, onFilte
   // A site is picked among the chosen customer's: site names are only unique within a customer. On
   // its page, among those the page read last, so that a site added or retired there is offered as such.
   const loadSites = useCallback(
-    () => (fixed ? Promise.resolve(fixed.sites)
-      : filters.customer ? getCustomer(filters.customer).then((c) => c.sites) : Promise.resolve([])),
-    [fixed, filters.customer])
-  const sites = useLoad<CustomerDetail['sites']>(loadSites, onSignedOut)
+    () => (filters.customer ? getCustomer(filters.customer).then((c) => c.sites) : Promise.resolve([])),
+    [filters.customer])
+  const loadedSites = useLoad<CustomerDetail['sites']>(loadSites, onSignedOut)
+  const sites = pageCustomer ? pageCustomer.sites : loadedSites.data
   // Agents may not read the add-ons registered, which those who manage add-ons do: the add-ons
   // offered are those of the assets listed, and the one picked.
   const addons = [...new Set([
@@ -515,11 +517,11 @@ function AssetFilterBar({ filters, unfiltered, fixed, listed, customers, onFilte
   const active = customers.data?.filter((c) => !c.offboarded_at) ?? []
   const offboarded = customers.data?.filter((c) => c.offboarded_at) ?? []
   const knownCustomer = !filters.customer || customers.data?.some((c) => c.id === filters.customer)
-  const activeSites = sites.data?.filter((s) => !s.retired_at) ?? []
-  const retiredSites = sites.data?.filter((s) => s.retired_at) ?? []
-  const knownSite = !filters.site || sites.data?.some((s) => s.id === filters.site)
+  const activeSites = sites?.filter((s) => !s.retired_at) ?? []
+  const retiredSites = sites?.filter((s) => s.retired_at) ?? []
+  const knownSite = !filters.site || sites?.some((s) => s.id === filters.site)
   const knownKind = !filters.kind || kinds.data?.some((k) => k.id === filters.kind)
-  const isDefault = assetsHref(filters) === assetsHref(unfiltered)
+  const isDefault = assetsHref(filters) === assetsHref(defaultAssetFilters)
 
   return (
     <form className="filters" role="search" aria-label={t('assetList.filters')}
@@ -533,7 +535,7 @@ function AssetFilterBar({ filters, unfiltered, fixed, listed, customers, onFilte
         <input type="search" value={text} placeholder={t('assetList.searchPlaceholder')}
           onChange={(e) => search(e.target.value)} />
       </label>
-      {!fixed && (
+      {!pageCustomer && (
         <label>
           {t('filters.customer')}
           <select value={filters.customer} onChange={(e) => onFilters({ customer: e.target.value, site: '' })}>
@@ -550,7 +552,7 @@ function AssetFilterBar({ filters, unfiltered, fixed, listed, customers, onFilte
           </select>
         </label>
       )}
-      {(filters.customer || filters.site) && (
+      {(pageCustomer || filters.customer || filters.site) && (
         <label>
           {t('filters.site')}
           <select value={filters.site} onChange={(e) => onFilters({ site: e.target.value })}>
@@ -561,7 +563,7 @@ function AssetFilterBar({ filters, unfiltered, fixed, listed, customers, onFilte
                 {retiredSites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </optgroup>
             )}
-            {!knownSite && sites.data && <option value={filters.site}>{filters.site}</option>}
+            {!knownSite && sites && <option value={filters.site}>{filters.site}</option>}
           </select>
         </label>
       )}
@@ -589,12 +591,12 @@ function AssetFilterBar({ filters, unfiltered, fixed, listed, customers, onFilte
         <button type="button" className="quiet" onClick={() => {
           clearTimeout(timer.current)
           setText('')
-          onFilters(unfiltered)
+          onFilters(defaultAssetFilters)
         }}>{t('filters.reset')}</button>
       )}
       {/* What the filters could not load, under them. */}
       <Problem error={customers.error} />
-      <Problem error={sites.error} />
+      <Problem error={loadedSites.error} />
       <Problem error={kinds.error} />
     </form>
   )
