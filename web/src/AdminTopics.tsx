@@ -48,7 +48,10 @@ function NameFields({ names, onChange, autoFocus }: {
 export function AdminTopics({ onSignedOut }: { onSignedOut: () => void }) {
   const { t, locale } = useI18n()
   const topics = useLoad(loadTopics, onSignedOut)
+  // Adding and renaming each keep their own refusal, shown beside their own form.
   const action = useAction(onSignedOut)
+  const renaming = useAction(onSignedOut)
+  const busy = action.busy || renaming.busy
   // The topic being renamed, with what is typed for it.
   const [editing, setEditing] = useState<{ id: string; names: Names } | null>(null)
   const [adding, setAdding] = useState<{ parentId: string; names: Names }>({ parentId: '', names: blank })
@@ -70,8 +73,9 @@ export function AdminTopics({ onSignedOut }: { onSignedOut: () => void }) {
     void action.run(() => createTopic(adding.parentId || null, trimmed(adding.names)))
       .then(async (ok) => {
         if (!ok) return
-        // The parent stays chosen, so that several topics go under it one after the other.
-        setAdding({ ...adding, names: blank })
+        // The parent stays chosen, so that several topics go under it one after the other: the
+        // one chosen now, should it have changed while the topic was being added.
+        setAdding((current) => ({ ...current, names: blank }))
         await topics.reload()
       })
   }
@@ -79,7 +83,7 @@ export function AdminTopics({ onSignedOut }: { onSignedOut: () => void }) {
   function save(event: FormEvent) {
     event.preventDefault()
     if (!editing || !complete(editing.names)) return
-    void action.run(() => renameTopic(editing.id, trimmed(editing.names)))
+    void renaming.run(() => renameTopic(editing.id, trimmed(editing.names)))
       .then(async (ok) => {
         if (!ok) return
         setEditing(null)
@@ -93,22 +97,25 @@ export function AdminTopics({ onSignedOut }: { onSignedOut: () => void }) {
         {list.map((topic) => (
           <li key={topic.id}>
             {editing?.id === topic.id ? (
-              <form className="inline-form" onSubmit={save} aria-label={t('topics.renameNamed', { name: nameOf(topic) })}>
-                <NameFields names={editing.names} autoFocus onChange={(names) => setEditing({ ...editing, names })} />
-                <span className="row-actions">
-                  <button type="submit" disabled={action.busy || !complete(editing.names)}>{t('action.save')}</button>
-                  <button type="button" className="quiet" onClick={() => { setEditing(null); action.clear() }}>
-                    {t('action.cancel')}
-                  </button>
-                </span>
-              </form>
+              <>
+                <form className="inline-form" onSubmit={save} aria-label={t('topics.renameNamed', { name: nameOf(topic) })}>
+                  <NameFields names={editing.names} autoFocus onChange={(names) => setEditing({ ...editing, names })} />
+                  <span className="row-actions">
+                    <button type="submit" disabled={busy || !complete(editing.names)}>{t('action.save')}</button>
+                    <button type="button" className="quiet" onClick={() => { setEditing(null); renaming.clear() }}>
+                      {t('action.cancel')}
+                    </button>
+                  </span>
+                </form>
+                <Problem error={renaming.error} />
+              </>
             ) : (
               <div className="topic-row">
                 <span>{nameOf(topic)}</span>
-                <button type="button" className="link" disabled={action.busy}
+                <button type="button" className="link" disabled={busy}
                   aria-label={t('topics.renameNamed', { name: nameOf(topic) })}
                   onClick={() => {
-                    action.clear()
+                    renaming.clear()
                     setEditing({
                       id: topic.id,
                       names: Object.fromEntries(locales.map((l) => [l, topic.names[l] ?? topic.names.en])) as Names,
@@ -142,7 +149,7 @@ export function AdminTopics({ onSignedOut }: { onSignedOut: () => void }) {
           </select>
         </label>
         <NameFields names={adding.names} onChange={(names) => setAdding({ ...adding, names })} />
-        <button type="submit" disabled={action.busy || !complete(adding.names)}>{t('topics.add')}</button>
+        <button type="submit" disabled={busy || !complete(adding.names)}>{t('topics.add')}</button>
       </form>
       <Problem error={action.error} />
     </section>

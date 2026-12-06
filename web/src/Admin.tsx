@@ -1,6 +1,6 @@
 // Administration: the help desk's agents, its roles, its asset kinds, its topics, its add-ons, the
-// state of its mail and the record of remote sessions. Each tab but the record needs a permission of its own,
-// and every one access to all customers too; only the tabs the agent may see are shown.
+// state of its mail and the record of remote sessions. Each tab but the record needs a permission
+// of its own, and every one access to all customers too; only the tabs the agent may see are shown.
 import { Fragment, useId, useState, type FormEvent } from 'react'
 import { AdminAddons } from './AdminAddons'
 import { AdminKinds } from './AdminKinds'
