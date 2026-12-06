@@ -761,14 +761,13 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
    asset state, what it is and where, remote access and the button that opens or closes it) and,
    open, the worst add-on's summary on its state's tint, a panel per add-on side by side where there
    is room, and its other tickets, each part under a line. An asset with a problem or a warning has
-   a bar in its colour on its left, as in the asset list; the state's word says which. */
+   a bar in its colour on its left, as in the asset list, as a border so that the summary's tint
+   does not cover it; the state's word says which. Nothing is clipped at the box's edge, so that the
+   menu of a view several add-ons offer opens over what is below. */
 .ticket-assets { display: grid; gap: 0.6rem; min-width: 0; }
 .ticket-assets > .error { margin: 0; }
-.ticket-asset { display: grid; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
-.ticket-asset:is(.state-problem, .state-warning) { border-color: color-mix(in srgb, var(--state-colour) 35%, var(--line)); box-shadow: inset 4px 0 0 var(--state-colour); }
-@media (forced-colors: active) {
-  .ticket-asset:is(.state-problem, .state-warning) { border-left: 4px solid CanvasText; }
-}
+.ticket-asset { display: grid; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+.ticket-asset:is(.state-problem, .state-warning) { border-color: color-mix(in srgb, var(--state-colour) 35%, var(--line)); border-left: 4px solid var(--state-colour); }
 .ticket-asset-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; padding: 0.6rem 1rem; }
 .ticket-asset-head > [aria-hidden] { display: inline-flex; color: var(--muted); }
 .ticket-asset-head .kind-icon { width: 1.5rem; height: 1.5rem; }
@@ -779,6 +778,10 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
 .ticket-asset-who h2 { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
 .ticket-asset-sub { flex-basis: 100%; margin: 0; color: var(--muted); font-size: 0.8667rem; }
 .ticket-asset-toggle { padding: 0.2rem 0.6rem; font-size: 0.8667rem; }
+/* The views' buttons wrap under the name in a narrow column, to the box's left: a view's menu opens
+   from its button's left edge, rather than from its right as at the top of the asset's page, so
+   that it stays in the window. */
+.ticket-asset-head .view-menu-list { right: auto; left: 0; }
 .ticket-asset-body { display: grid; min-width: 0; }
 .ticket-asset-body > :is(.hint, .error) { margin: 0; padding: 0 1rem 0.5rem; }
 .ticket-asset-why { margin: 0; padding: 0.5rem 1rem; border-top: 1px solid var(--line); }
