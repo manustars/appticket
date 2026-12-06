@@ -4,15 +4,18 @@ import {
   getCustomer,
   listAgents,
   listAllCustomers,
+  listTopics,
   Refused,
   type AgentEntry,
   type CustomerDetail,
   type CustomerSummary,
   type TicketState,
   type TicketSummary,
+  type Topic,
 } from './api/client'
 import { DepartedMarker } from './DepartedMarker'
 import { useI18n } from './i18n/context'
+import { inLocale, type Locale } from './i18n/locale'
 import { NewTicket } from './NewTicket'
 import { PageHead } from './PageHead'
 import { Pill, Pills } from './Pills'
@@ -166,9 +169,20 @@ function setFilters(change: Partial<TicketFilters>) {
 }
 
 const loadCustomers = () => listAllCustomers()
+const loadTopics = () => listTopics()
+
+/**
+ * Every topic of the list as the filter offers them: each topic followed by the topics under it,
+ * each level by name in `locale`.
+ */
+function flatten(topics: readonly Topic[], locale: Locale): Topic[] {
+  return [...topics]
+    .sort((a, b) => inLocale(a.names, locale).localeCompare(inLocale(b.names, locale), locale))
+    .flatMap((topic) => [topic, ...flatten(topic.children, locale)])
+}
 
 function TicketFilterBar({ filters, onSignedOut }: { filters: TicketFilters; onSignedOut: () => void }) {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   // Agents are named only for an agent's id in the address; the pills need none.
   const byAgent = !assigneePills.some(([value]) => value === filters.assignee)
   const loadAgents = useCallback(() => (byAgent ? listAgents() : Promise.resolve([])), [byAgent])
@@ -185,6 +199,7 @@ function TicketFilterBar({ filters, onSignedOut }: { filters: TicketFilters; onS
     () => (filters.asset ? getAsset(filters.asset).then((a) => a.name) : Promise.resolve(null)),
     [filters.asset])
   const assetName = useLoad<string | null>(loadAsset, onSignedOut)
+  const topics = useLoad<Topic[]>(loadTopics, onSignedOut)
   const choice = stateChoice(filters.states)
   const isDefault = ticketsHref(filters) === ticketsHref(defaultFilters)
 
@@ -213,6 +228,12 @@ function TicketFilterBar({ filters, onSignedOut }: { filters: TicketFilters; onS
   const retiredSites = sites.data?.filter((s) => s.retired_at) ?? []
   const knownSite = !filters.site || sites.data?.some((s) => s.id === filters.site)
   const agentName = agents.data?.find((a) => a.id === filters.assignee)?.name
+  // Retired topics stay on their tickets, so they can be picked too, apart from the others; picking
+  // one gives its tickets and those of the topics under it.
+  const allTopics = topics.data ? flatten(topics.data, locale) : []
+  const activeTopics = allTopics.filter((x) => !x.retired_at)
+  const retiredTopics = allTopics.filter((x) => x.retired_at)
+  const knownTopic = !filters.topic || allTopics.some((x) => x.id === filters.topic)
 
   return (
     <form className="filters" role="search" aria-label={t('filters.label')}
@@ -275,6 +296,19 @@ function TicketFilterBar({ filters, onSignedOut }: { filters: TicketFilters; onS
           </select>
         </label>
       )}
+      <label>
+        {t('filters.topic')}
+        <select value={filters.topic} onChange={(e) => setFilters({ topic: e.target.value })}>
+          <option value="">{t('filters.allTopics')}</option>
+          {activeTopics.map((x) => <option key={x.id} value={x.id}>{inLocale(x.path, locale)}</option>)}
+          {retiredTopics.length > 0 && (
+            <optgroup label={t('filters.retiredTopics')}>
+              {retiredTopics.map((x) => <option key={x.id} value={x.id}>{inLocale(x.path, locale)}</option>)}
+            </optgroup>
+          )}
+          {!knownTopic && topics.data && <option value={filters.topic}>{filters.topic}</option>}
+        </select>
+      </label>
       <label className="search">
         {t('filters.search')}
         <input type="search" value={text} placeholder={t('filters.searchPlaceholder')}

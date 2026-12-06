@@ -18,11 +18,13 @@ export interface TicketFilters {
   site: string
   /** '' for every asset, else an asset's id: the tickets linking that asset. */
   asset: string
+  /** '' for every topic, else a topic's id: the tickets that have it or a topic under it. */
+  topic: string
   q: string
 }
 
 export const defaultFilters: TicketFilters = {
-  states: notClosed, assignee: '', customer: '', site: '', asset: '', q: '',
+  states: notClosed, assignee: '', customer: '', site: '', asset: '', topic: '', q: '',
 }
 
 /**
@@ -98,6 +100,7 @@ export function ticketsHref(filters: TicketFilters = defaultFilters): string {
   if (filters.customer) parts.push(`customer=${encodeURIComponent(filters.customer)}`)
   if (filters.site) parts.push(`site=${encodeURIComponent(filters.site)}`)
   if (filters.asset) parts.push(`asset=${encodeURIComponent(filters.asset)}`)
+  if (filters.topic) parts.push(`topic=${encodeURIComponent(filters.topic)}`)
   if (filters.q) parts.push(`q=${encodeURIComponent(filters.q)}`)
   return parts.length ? `#/tickets?${parts.join('&')}` : '#/tickets'
 }
@@ -110,6 +113,7 @@ export function ticketQuery(filters: TicketFilters): TicketQuery {
     customer: filters.customer || undefined,
     site: filters.site || undefined,
     asset: filters.asset || undefined,
+    topic: filters.topic || undefined,
     q: filters.q || undefined,
   }
 }
@@ -156,6 +160,7 @@ function parseFilters(search: string): TicketFilters {
     customer: params.get('customer')?.trim() ?? '',
     site: params.get('site')?.trim() ?? '',
     asset: params.get('asset')?.trim() ?? '',
+    topic: params.get('topic')?.trim() ?? '',
     q: params.get('q')?.trim() ?? '',
   }
 }

@@ -153,6 +153,7 @@ export interface Messages {
   "newTicket.customer": { plural: false; placeholders: never; tags: never }
   "newTicket.asset": { plural: false; placeholders: never; tags: never }
   "newTicket.title": { plural: false; placeholders: never; tags: never }
+  "newTicket.topic": { plural: false; placeholders: never; tags: never }
   "newTicket.requester": { plural: false; placeholders: never; tags: never }
   "newTicket.requesterHint": { plural: false; placeholders: never; tags: never }
   "newTicket.holderHint": { plural: false; placeholders: never; tags: never }
@@ -176,6 +177,9 @@ export interface Messages {
   "filters.asset": { plural: false; placeholders: never; tags: never }
   "filters.anyAsset": { plural: false; placeholders: never; tags: never }
   "filters.retiredSites": { plural: false; placeholders: never; tags: never }
+  "filters.topic": { plural: false; placeholders: never; tags: never }
+  "filters.allTopics": { plural: false; placeholders: never; tags: never }
+  "filters.retiredTopics": { plural: false; placeholders: never; tags: never }
   "filters.search": { plural: false; placeholders: never; tags: never }
   "filters.searchPlaceholder": { plural: false; placeholders: never; tags: never }
   "filters.reset": { plural: false; placeholders: never; tags: never }
