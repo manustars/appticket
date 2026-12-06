@@ -1,0 +1,470 @@
+//! The tickets a requester sees in the portal, and their conversation (docs/domain-rules.md,
+//! "Portal"; ADR 0017): those they are the requester of, never a parent ticket, not even to the
+//! help desk's own organization's requesters; a child of their customer they are the requester of
+//! is theirs to see. Any other ticket answers as one that does not exist.
+
+use axum::http::StatusCode;
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use super::{Client, addon};
+use crate::testing;
+
+/// A number no ticket has.
+const MISSING: i64 = 999_999;
+
+/// Northgate, the help desk's own organization, with Sara; Brightfield with Ada and Kim, Kim its
+/// key requester; Oakmont with Otto. Sara's "Mail is down" is a parent, of Ada's child; her
+/// "Backup failed" sent an announcement to the customers of the hosted mail service, Brightfield,
+/// and is a parent too, without children; her "New laptop" is a ticket of her own. Ada has a
+/// ticket open and one closed besides her child; Kim, Otto and nobody (Brightfield's, opened
+/// without a requester) have one each. Each ticket was last changed in the order listed here.
+struct Desk {
+    agent: Client,
+    ada: Client,
+    sara: Client,
+    ada_open: i64,
+    ada_closed: i64,
+    ada_child: i64,
+    kim_ticket: i64,
+    otto_ticket: i64,
+    nobody_s_ticket: i64,
+    parent: i64,
+    announcing: i64,
+    sara_s_own: i64,
+}
+
+/// A ticket of `customer` titled `title`, with one message received, of `requester` if any.
+async fn ticket(db: &PgPool, customer: Uuid, requester: Option<Uuid>, title: &str) -> i64 {
+    let number = testing::ticket(db, customer, requester, &format!("<{}>", Uuid::new_v4())).await;
+    sqlx::query("UPDATE tickets SET title = $2, updated_at = clock_timestamp() WHERE number = $1")
+        .bind(number)
+        .bind(title)
+        .execute(db)
+        .await
+        .unwrap();
+    number
+}
+
+async fn desk(db: &PgPool) -> Desk {
+    let northgate = testing::help_desk(db).await;
+    let brightfield = testing::customer(db, "Brightfield").await;
+    let oakmont = testing::customer(db, "Oakmont").await;
+    let sara = testing::requester(db, northgate, "sara@northgate.test").await;
+    let ada = testing::requester(db, brightfield, "ada@brightfield.test").await;
+    let kim = testing::requester(db, brightfield, "kim@brightfield.test").await;
+    let otto = testing::requester(db, oakmont, "otto@oakmont.test").await;
+    crate::key_requesters::mark(db, kim, None).await.unwrap();
+    let mail = crate::catalog::create_service(db, "Hosted mail", "")
+        .await
+        .unwrap();
+    crate::catalog::use_service(db, mail, brightfield)
+        .await
+        .unwrap();
+
+    let parent = ticket(db, northgate, Some(sara), "Mail is down").await;
+    let announcing = ticket(db, northgate, Some(sara), "Backup failed").await;
+    let sara_s_own = ticket(db, northgate, Some(sara), "New laptop").await;
+    let kim_ticket = ticket(db, brightfield, Some(kim), "Monitor flickers").await;
+    let otto_ticket = ticket(db, oakmont, Some(otto), "Scanner offline").await;
+    let nobody_s_ticket = ticket(db, brightfield, None, "Disk almost full").await;
+    let ada_closed = ticket(db, brightfield, Some(ada), "Old badge").await;
+    let ada_open = ticket(db, brightfield, Some(ada), "Printer jams").await;
+    let ada_child = ticket(db, brightfield, Some(ada), "No mail since this morning").await;
+
+    let agent = Client::new(db).await;
+    for (method, uri, body, expected) in [
+        (
+            "PUT",
+            format!("/api/tickets/{ada_child}/parent"),
+            json!({"parent_number": parent}),
+            StatusCode::NO_CONTENT,
+        ),
+        (
+            "PUT",
+            format!("/api/tickets/{ada_closed}/state"),
+            json!({"state": "closed"}),
+            StatusCode::NO_CONTENT,
+        ),
+        (
+            "PUT",
+            format!("/api/tickets/{announcing}/services/{mail}"),
+            json!({}),
+            StatusCode::NO_CONTENT,
+        ),
+        (
+            "POST",
+            format!("/api/tickets/{announcing}/announcements"),
+            json!({"body": "The backup is running again."}),
+            StatusCode::CREATED,
+        ),
+    ] {
+        let (status, answer) = agent.call(method, &uri, Some(body)).await;
+        assert_eq!(status, expected, "{method} {uri}: {answer}");
+    }
+    // The order of their last change: Ada's open ticket, then her child, last.
+    for number in [ada_closed, ada_open, ada_child] {
+        sqlx::query("UPDATE tickets SET updated_at = clock_timestamp() WHERE number = $1")
+            .bind(number)
+            .execute(db)
+            .await
+            .unwrap();
+    }
+
+    Desk {
+        ada: Client::requester(db, "ada@brightfield.test").await,
+        sara: Client::requester(db, "sara@northgate.test").await,
+        agent,
+        ada_open,
+        ada_closed,
+        ada_child,
+        kim_ticket,
+        otto_ticket,
+        nobody_s_ticket,
+        parent,
+        announcing,
+        sara_s_own,
+    }
+}
+
+/// The numbers of the tickets `client` lists at `uri`, in the list's order.
+async fn listed(client: &Client, uri: &str) -> Vec<i64> {
+    client
+        .get(uri)
+        .await
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|ticket| ticket["number"].as_i64().unwrap())
+        .collect()
+}
+
+/// A requester lists the tickets they are the requester of, the last changed first, their child
+/// among them; none of their colleagues', nor of another customer, nor their customer's without a
+/// requester.
+#[sqlx::test]
+async fn a_requester_lists_the_tickets_they_are_the_requester_of(db: PgPool) {
+    let desk = desk(&db).await;
+    assert_eq!(
+        listed(&desk.ada, "/api/portal/tickets").await,
+        [desk.ada_child, desk.ada_open, desk.ada_closed]
+    );
+}
+
+/// What the portal answers for `number` to `client`.
+async fn read(client: &Client, number: i64) -> (StatusCode, Value) {
+    client
+        .call("GET", &format!("/api/portal/tickets/{number}"), None)
+        .await
+}
+
+/// A requester reads their own tickets, their child included; a colleague's, another customer's,
+/// their customer's without a requester and a parent answer exactly as a ticket that does not
+/// exist.
+#[sqlx::test]
+async fn every_other_ticket_answers_as_one_that_does_not_exist(db: PgPool) {
+    let desk = desk(&db).await;
+    let missing = read(&desk.ada, MISSING).await;
+    assert_eq!(
+        missing,
+        (StatusCode::NOT_FOUND, json!({"error": "Ticket not found."}))
+    );
+    for number in [desk.ada_open, desk.ada_closed, desk.ada_child] {
+        let (status, ticket) = read(&desk.ada, number).await;
+        assert_eq!(status, StatusCode::OK, "{number}: {ticket}");
+        assert_eq!(ticket["number"], number);
+    }
+    for (whose, number) in [
+        ("a colleague's", desk.kim_ticket),
+        ("another customer's", desk.otto_ticket),
+        ("her customer's without a requester", desk.nobody_s_ticket),
+        ("her child's parent", desk.parent),
+        ("a parent that announced to her customer", desk.announcing),
+    ] {
+        assert_eq!(read(&desk.ada, number).await, missing, "{whose}");
+    }
+}
+
+/// A parent ticket is never shown, not even to its requester of the help desk's own organization,
+/// whether it has children or only sent announcements; their other tickets are.
+#[sqlx::test]
+async fn a_parent_ticket_is_never_shown_not_even_to_its_requester(db: PgPool) {
+    let desk = desk(&db).await;
+    assert_eq!(
+        listed(&desk.sara, "/api/portal/tickets").await,
+        [desk.sara_s_own]
+    );
+    let missing = read(&desk.sara, MISSING).await;
+    for parent in [desk.parent, desk.announcing] {
+        assert_eq!(read(&desk.sara, parent).await, missing, "{parent}");
+    }
+    assert_eq!(read(&desk.sara, desk.sara_s_own).await.0, StatusCode::OK);
+
+    // A ticket stops being shown once it becomes a parent.
+    let (status, answer) = desk
+        .agent
+        .call(
+            "PUT",
+            &format!("/api/tickets/{}/parent", desk.kim_ticket),
+            Some(json!({"parent_number": desk.sara_s_own})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
+    assert_eq!(
+        listed(&desk.sara, "/api/portal/tickets").await,
+        Vec::<i64>::new()
+    );
+    assert_eq!(read(&desk.sara, desk.sara_s_own).await, missing);
+}
+
+/// The list gives each ticket's number, title, state, topic and last change, and nothing else.
+#[sqlx::test]
+async fn the_list_gives_number_title_state_topic_and_last_change(db: PgPool) {
+    let desk = desk(&db).await;
+    let list = desk.ada.get("/api/portal/tickets?state=closed").await;
+    let updated_at = list[0]["updated_at"].clone();
+    assert!(updated_at.is_string(), "{list}");
+    assert_eq!(
+        list,
+        json!([{
+            "number": desk.ada_closed,
+            "title": "Old badge",
+            "state": "closed",
+            "topic": null,
+            "updated_at": updated_at,
+        }])
+    );
+}
+
+/// The list is filtered by state, one or several; a state tickets do not have is refused.
+#[sqlx::test]
+async fn the_list_is_filtered_by_state(db: PgPool) {
+    let desk = desk(&db).await;
+    let (status, answer) = desk
+        .agent
+        .call(
+            "PUT",
+            &format!("/api/tickets/{}/state", desk.ada_child),
+            Some(json!({"state": "waiting"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
+    for (filter, expected) in [
+        ("open", vec![desk.ada_open]),
+        ("waiting,closed", vec![desk.ada_child, desk.ada_closed]),
+        ("resolved", vec![]),
+        ("", vec![desk.ada_child, desk.ada_open, desk.ada_closed]),
+    ] {
+        assert_eq!(
+            listed(&desk.ada, &format!("/api/portal/tickets?state={filter}")).await,
+            expected,
+            "{filter}"
+        );
+    }
+    assert_eq!(
+        desk.ada
+            .call("GET", "/api/portal/tickets?state=pending", None)
+            .await,
+        (
+            StatusCode::BAD_REQUEST,
+            json!({"error": "Unknown ticket state \"pending\"."})
+        )
+    );
+}
+
+/// A ticket's topic shows with its path in each language, also when it is hidden from requesters:
+/// the requester's ticket never looks unclassified.
+#[sqlx::test]
+async fn the_topic_shows_with_its_path_even_when_hidden_from_requesters(db: PgPool) {
+    let desk = desk(&db).await;
+    let mut topics: Vec<String> = Vec::new();
+    for (en, it) in [("Account", "Account"), ("Unlock", "Sblocco")] {
+        let (status, added) = desk
+            .agent
+            .call(
+                "POST",
+                "/api/topics",
+                Some(json!({"parent_id": topics.last(), "names": {"en": en, "it": it}})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{added}");
+        topics.push(added["id"].as_str().unwrap().to_owned());
+    }
+    let (status, answer) = desk
+        .agent
+        .call(
+            "PUT",
+            &format!("/api/tickets/{}/topic", desk.ada_open),
+            Some(json!({"topic_id": topics[1]})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
+    // Hidden from requesters, as the list of topics will let agents say.
+    sqlx::query("UPDATE topics SET seen_by_requesters = false")
+        .execute(&db)
+        .await
+        .unwrap();
+
+    let path = json!({"en": "Account › Unlock", "it": "Account › Sblocco"});
+    let list = desk.ada.get("/api/portal/tickets?state=open").await;
+    assert_eq!(list[0]["topic"], path, "{list}");
+    assert_eq!(read(&desk.ada, desk.ada_open).await.1["topic"], path);
+    assert_eq!(
+        read(&desk.ada, desk.ada_child).await.1["topic"],
+        json!(null)
+    );
+}
+
+/// A message received on ticket `number` from `address`, which its e-mail names `name`.
+async fn received(db: &PgPool, number: i64, address: &str, name: &str, body: &str) {
+    sqlx::query(
+        "INSERT INTO messages (id, ticket_id, direction, from_address, from_name, subject, body_text)
+         SELECT $1, id, 'inbound', $3, $4, title, $5 FROM tickets WHERE number = $2",
+    )
+    .bind(Uuid::new_v4())
+    .bind(number)
+    .bind(address)
+    .bind(name)
+    .bind(body)
+    .execute(db)
+    .await
+    .unwrap();
+}
+
+/// The outbox sends every message waiting in it.
+async fn outbox_sends_everything(db: &PgPool) {
+    sqlx::query("UPDATE messages SET sent_at = now() WHERE direction = 'outbound'")
+        .execute(db)
+        .await
+        .unwrap();
+}
+
+/// The conversation is the messages the help desk received on the ticket, by whom the e-mail
+/// named, and the replies it sent, under its own name, oldest first: never a note, a draft, a
+/// proposal, a reply still waiting in the outbox, nor where a reply went.
+#[sqlx::test]
+async fn the_conversation_is_the_messages_received_and_the_replies_sent(db: PgPool) {
+    let desk = desk(&db).await;
+    let number = desk.ada_open;
+    received(
+        &db,
+        number,
+        "ada@brightfield.test",
+        "Ada Fenwright",
+        "It jams on every page.",
+    )
+    .await;
+    let agent = &desk.agent;
+    let on = |what: &str| format!("/api/tickets/{number}/{what}");
+    for (method, uri, body, expected) in [
+        (
+            "POST",
+            on("replies"),
+            json!({"body": "Please open tray 2."}),
+            StatusCode::ACCEPTED,
+        ),
+        (
+            "POST",
+            on("notes"),
+            json!({"body": "Tray 2 has a worn roller."}),
+            StatusCode::CREATED,
+        ),
+    ] {
+        let (status, answer) = agent.call(method, &uri, Some(body)).await;
+        assert_eq!(status, expected, "{method} {uri}: {answer}");
+    }
+    outbox_sends_everything(&db).await;
+    received(&db, number, "kim@brightfield.test", "", "Same here.").await;
+    for (method, uri, body, expected) in [
+        (
+            "POST",
+            on("replies"),
+            json!({"body": "A technician is on the way."}),
+            StatusCode::ACCEPTED,
+        ),
+        (
+            "PUT",
+            on("draft"),
+            json!({"mode": "reply", "body": "The roller is replaced"}),
+            StatusCode::NO_CONTENT,
+        ),
+    ] {
+        let (status, answer) = agent.call(method, &uri, Some(body)).await;
+        assert_eq!(status, expected, "{method} {uri}: {answer}");
+    }
+    let assistant = addon(&db, agent, "assistant", &["proposals:write"]).await;
+    let (status, answer) = assistant
+        .call(
+            "POST",
+            "/api/addon/proposals",
+            Some(
+                json!({"ticket_number": number, "rationale": "It stops the work.",
+                "content": {"kind": "priority", "priority": "high"}}),
+            ),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{answer}");
+
+    let (status, ticket) = read(&desk.ada, number).await;
+    assert_eq!(status, StatusCode::OK, "{ticket}");
+    let conversation = ticket["conversation"].as_array().unwrap();
+    let at = |i: usize| conversation[i]["created_at"].clone();
+    let id = |i: usize| conversation[i]["id"].clone();
+    assert_eq!(
+        ticket,
+        json!({
+            "number": number,
+            "title": "Printer jams",
+            "state": "waiting",
+            "topic": null,
+            "created_at": ticket["created_at"],
+            "updated_at": ticket["updated_at"],
+            "conversation": [
+                {"id": id(0), "direction": "inbound", "author": "someone@brightfield.test",
+                    "yours": false, "body": "It jams.", "created_at": at(0)},
+                {"id": id(1), "direction": "inbound", "author": "Ada Fenwright",
+                    "yours": true, "body": "It jams on every page.", "created_at": at(1)},
+                {"id": id(2), "direction": "outbound", "author": "Help desk",
+                    "yours": false, "body": "Please open tray 2.", "created_at": at(2)},
+                {"id": id(3), "direction": "inbound", "author": "kim@brightfield.test",
+                    "yours": false, "body": "Same here.", "created_at": at(3)},
+            ],
+        })
+    );
+}
+
+/// On a child, the conversation is the child's own: neither the parent's messages nor the
+/// announcements sent from it to the key requesters of the child's customer.
+#[sqlx::test]
+async fn a_child_s_conversation_is_its_own(db: PgPool) {
+    let desk = desk(&db).await;
+    received(
+        &db,
+        desk.parent,
+        "sara@northgate.test",
+        "Sara",
+        "The mail server is down.",
+    )
+    .await;
+    let (status, answer) = desk
+        .agent
+        .call(
+            "POST",
+            &format!("/api/tickets/{}/announcements", desk.parent),
+            Some(json!({"body": "The mail is back."})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{answer}");
+    outbox_sends_everything(&db).await;
+
+    let (status, child) = read(&desk.ada, desk.ada_child).await;
+    assert_eq!(status, StatusCode::OK, "{child}");
+    let bodies: Vec<&str> = child["conversation"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|message| message["body"].as_str().unwrap())
+        .collect();
+    assert_eq!(bodies, ["It jams."]);
+}

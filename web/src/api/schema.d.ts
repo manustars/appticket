@@ -1578,6 +1578,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/portal/tickets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The tickets the requester sees: those they are the requester of, never a parent ticket; the
+         *     last changed first (at most 200).
+         */
+        get: operations["list_tickets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/portal/tickets/{number}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A ticket the requester sees, with its conversation: the messages the help desk received on it
+         *     and the replies it sent. Any other ticket is not found, as one that does not exist.
+         */
+        get: operations["get_ticket"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/proposals/{id}/accept": {
         parameters: {
             query?: never;
@@ -3917,6 +3957,23 @@ export interface components {
          * @enum {string}
          */
         Permission: "tickets.work" | "tickets.reply" | "tickets.open" | "tickets.assign" | "tickets.move" | "inbox.triage" | "customers.manage" | "catalog.manage" | "topics.manage" | "agents.manage" | "roles.manage" | "addons.manage" | "mail.view" | "assets.remote_control";
+        /** @description A message of a ticket's conversation, as the requester reads it. */
+        PortalMessage: {
+            /**
+             * @description Who wrote it, as its e-mail named them: for a message received, its sender's name, else
+             *     their address; for a reply, the help desk's name, if it has one.
+             */
+            author?: string | null;
+            body: string;
+            /** Format: date-time */
+            created_at: string;
+            /** @description `inbound` for a message the help desk received, `outbound` for a reply it sent. */
+            direction: components["schemas"]["Direction"];
+            /** Format: uuid */
+            id: string;
+            /** @description The requester wrote it, from one of their addresses. */
+            yours: boolean;
+        };
         /** @description The requester signed in to the portal. */
         PortalSession: {
             /** @description The address they signed in with. */
@@ -3927,6 +3984,40 @@ export interface components {
             language: components["schemas"]["Language"];
             /** @description Their name, when the help desk knows it. */
             name?: string | null;
+        };
+        /** @description A ticket as the requester's list shows it. */
+        PortalTicket: {
+            /** Format: int64 */
+            number: number;
+            state: components["schemas"]["TicketState"];
+            title: string;
+            topic?: components["schemas"]["BTreeMap"] | null;
+            /**
+             * Format: date-time
+             * @description When the ticket last changed.
+             */
+            updated_at: string;
+        };
+        /** @description A ticket the requester sees, with its conversation. */
+        PortalTicketDetail: {
+            /**
+             * @description The messages the help desk received on the ticket and the replies it sent, oldest first:
+             *     never an internal note, a draft, a proposal, a reply still waiting to leave, nor an
+             *     announcement.
+             */
+            conversation: components["schemas"]["PortalMessage"][];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: int64 */
+            number: number;
+            state: components["schemas"]["TicketState"];
+            title: string;
+            topic?: components["schemas"]["BTreeMap"] | null;
+            /**
+             * Format: date-time
+             * @description When the ticket last changed.
+             */
+            updated_at: string;
         };
         /**
          * @description How soon a ticket needs attention.
@@ -8595,6 +8686,82 @@ export interface operations {
             };
             /** @description The help desk cannot send sign-in links: `code` is `sign_in_links_unavailable` */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    list_tickets: {
+        parameters: {
+            query?: {
+                /** @description Comma-separated states, e.g. `open,waiting`; every state when empty. */
+                state?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalTicket"][];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_ticket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The ticket's number */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalTicketDetail"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
