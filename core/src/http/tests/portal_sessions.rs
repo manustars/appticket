@@ -193,7 +193,8 @@ async fn an_agent_s_session_never_opens_the_portal_nor_a_requester_s_the_agents_
         }
     }
     assert!(
-        portal_calls >= 3,
+        // The session, its time left, the language, the tickets and a ticket.
+        portal_calls >= 5,
         "only {portal_calls} portal calls checked"
     );
     assert!(

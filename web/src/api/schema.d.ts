@@ -4001,9 +4001,9 @@ export interface components {
         /** @description A ticket the requester sees, with its conversation. */
         PortalTicketDetail: {
             /**
-             * @description The messages the help desk received on the ticket and the replies it sent, oldest first:
-             *     never an internal note, a draft, a proposal, a reply still waiting to leave, nor an
-             *     announcement.
+             * @description The messages the help desk received on the ticket and the replies it sent to the requester,
+             *     at one of their addresses, oldest first: never an internal note, a draft, a proposal, a
+             *     reply still waiting to leave or sent to someone else, nor an announcement.
              */
             conversation: components["schemas"]["PortalMessage"][];
             /** Format: date-time */
