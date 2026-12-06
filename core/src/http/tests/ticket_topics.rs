@@ -102,18 +102,12 @@ fn refusal((status, json): (StatusCode, Value)) -> (StatusCode, String) {
     )
 }
 
-/// Retires the topic `id` and the topics under it, as retiring will once the list offers it.
-async fn retire(db: &PgPool, id: &str) {
-    sqlx::query(
-        "WITH RECURSIVE under (id) AS (
-             SELECT $1::uuid UNION ALL SELECT t.id FROM topics t JOIN under u ON t.parent_id = u.id
-         )
-         UPDATE topics SET retired_at = now() WHERE id IN (SELECT id FROM under)",
-    )
-    .bind(Uuid::parse_str(id).unwrap())
-    .execute(db)
-    .await
-    .unwrap();
+/// Retires the topic `id` and, with it, the topics under it.
+async fn retire(api: &Client, id: &str) {
+    let (status, json) = api
+        .call("POST", &format!("/api/topics/{id}/retire"), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
 }
 
 /// Setting, changing or removing a ticket's topic needs the permission to work tickets, and is
@@ -183,7 +177,7 @@ async fn a_retired_topic_is_refused_as_a_new_value_and_kept_where_it_is(db: PgPo
     let other = testing::ticket(&db, brightfield, None, "<two@brightfield.test>").await;
     let (status, json) = set_topic(&admin, holding, Some(&installation)).await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
-    retire(&db, &software).await;
+    retire(&admin, &software).await;
     let retired = "The topic Software › Installation is retired and is given to no more tickets: \
                    choose another one."
         .to_owned();
@@ -233,11 +227,14 @@ async fn agents_choose_among_all_active_topics_those_hidden_from_requesters_incl
         "Regola del firewall",
     )
     .await;
-    sqlx::query("UPDATE topics SET seen_by_requesters = false WHERE id = $1")
-        .bind(Uuid::parse_str(&network).unwrap())
-        .execute(&db)
-        .await
-        .unwrap();
+    let (status, json) = admin
+        .call(
+            "PUT",
+            &format!("/api/topics/{network}/seen-by-requesters"),
+            Some(json!({"seen_by_requesters": false})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
     let brightfield = testing::customer(&db, "Brightfield").await;
     let number = testing::ticket(&db, brightfield, None, "<one@brightfield.test>").await;
     let limited = agent_with(

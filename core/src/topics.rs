@@ -33,9 +33,16 @@ pub struct Topic {
     /// Its place in the list, from the top, in each language of the product as `names` gives it:
     /// `{"en": "Account › Unlock", "it": "Account › Sblocco"}`.
     pub path: PerLanguage,
-    /// Whether requesters may choose it in the portal.
+    /// Its own mark: whether requesters may choose it in the portal, unless a topic above it is
+    /// hidden from them. Agents change it; `requesters_see` says what requesters get.
     pub seen_by_requesters: bool,
-    /// When it was retired; a retired topic stays on the tickets that have it.
+    /// Whether requesters see it in the portal: it is seen by requesters and so is every topic
+    /// above it, as a topic hidden from requesters hides the topics under it whatever their own
+    /// mark. It says nothing of retirement: requesters choose among topics that also have no
+    /// `retired_at`.
+    pub requesters_see: bool,
+    /// When it was retired; a retired topic stays on the tickets that have it, and the topics
+    /// under it are retired too.
     #[serde(with = "time::serde::rfc3339::option")]
     pub retired_at: Option<OffsetDateTime>,
     /// The topics under it, by English name.
@@ -103,14 +110,22 @@ pub async fn list(db: &PgPool) -> Result<Vec<Topic>> {
     for row in rows {
         under.entry(row.parent_id).or_default().push(row);
     }
-    Ok(tree(&mut under, None, &PerLanguage::new(), UI_LANGUAGES))
+    Ok(tree(
+        &mut under,
+        None,
+        &PerLanguage::new(),
+        true,
+        UI_LANGUAGES,
+    ))
 }
 
-/// The topics under `parent`, whose path is `above`, with theirs, named in `languages`.
+/// The topics under `parent`, whose path is `above`, with theirs, named in `languages`; requesters
+/// see none of them unless `seen_above`, when they see the parent or there is none.
 fn tree(
     under: &mut HashMap<Option<Uuid>, Vec<Row>>,
     parent: Option<Uuid>,
     above: &PerLanguage,
+    seen_above: bool,
     languages: &[&str],
 ) -> Vec<Topic> {
     let rows = under.remove(&parent).unwrap_or_default();
@@ -127,13 +142,15 @@ fn tree(
                     (language.clone(), path)
                 })
                 .collect();
+            let requesters_see = seen_above && row.seen_by_requesters;
             Topic {
                 id: row.id,
                 parent_id: row.parent_id,
-                children: tree(under, Some(row.id), &path, languages),
+                children: tree(under, Some(row.id), &path, requesters_see, languages),
                 names,
                 path,
                 seen_by_requesters: row.seen_by_requesters,
+                requesters_see,
                 retired_at: row.retired_at,
             }
         })
@@ -190,6 +207,168 @@ pub async fn rename(db: &PgPool, id: Uuid, names: &PerLanguage) -> Result<()> {
         return Err(Error::NotFound("topic"));
     }
     Ok(())
+}
+
+/// Puts a topic under `parent`, or at the top of the list, with the topics under it, which keeps
+/// its tickets. A retired topic stays where it is, so that it comes back where it was retired.
+pub async fn move_to(db: &PgPool, id: Uuid, parent: Option<Uuid>) -> Result<()> {
+    let moved =
+        sqlx::query("UPDATE topics SET parent_id = $2 WHERE id = $1 AND retired_at IS NULL")
+            .bind(id)
+            .bind(parent)
+            .execute(db)
+            .await;
+    let e = match moved {
+        Ok(moved) if moved.rows_affected() == 0 => {
+            return if exists(db, id).await? {
+                rule("the topic is retired and stays where it is: bring it back first")
+            } else {
+                Err(Error::NotFound("topic"))
+            };
+        }
+        Err(sqlx::Error::Database(e)) => e,
+        moved => return Ok(moved.map(|_| ())?),
+    };
+    match e.constraint() {
+        Some("topics_parent_id_fkey") => Err(Error::NotFound("parent topic")),
+        // Under itself, which the table refuses, or under a topic under it, which always makes
+        // more than three levels.
+        Some("topics_check" | "topics_three_levels") if under_itself(db, id, parent).await? => {
+            rule("a topic goes neither under itself nor under a topic under it")
+        }
+        Some("topics_three_levels") => {
+            let place = path_of(db, parent).await?;
+            if levels_above(db, parent).await? >= 3 {
+                rule(format!(
+                    "topics go at most three levels deep, and {place} is on the third: move the \
+                     topic beside it or higher up"
+                ))
+            } else {
+                rule(format!(
+                    "topics go at most three levels deep, and the topics under {} would go \
+                     deeper under {place}: move it higher up",
+                    path_of(db, Some(id)).await?
+                ))
+            }
+        }
+        _ => {
+            let names: Json<PerLanguage> =
+                sqlx::query_scalar("SELECT names FROM topics WHERE id = $1")
+                    .bind(id)
+                    .fetch_one(db)
+                    .await?;
+            refused(db, Err(sqlx::Error::Database(e)), parent, &names.0)
+                .await
+                .map(|_| ())
+        }
+    }
+}
+
+/// Whether `parent` is the topic `id` or a topic under it.
+async fn under_itself(db: &PgPool, id: Uuid, parent: Option<Uuid>) -> Result<bool> {
+    Ok(sqlx::query_scalar(
+        "WITH RECURSIVE up (id, parent_id, depth) AS (
+             SELECT id, parent_id, 0 FROM topics WHERE id = $2
+             UNION ALL
+             SELECT t.id, t.parent_id, u.depth + 1
+             FROM topics t JOIN up u ON t.id = u.parent_id WHERE u.depth < 3
+         )
+         SELECT EXISTS (SELECT 1 FROM up WHERE id = $1)",
+    )
+    .bind(id)
+    .bind(parent)
+    .fetch_one(db)
+    .await?)
+}
+
+/// How many levels go from the top of the list down to `topic`, itself included; none for the top.
+async fn levels_above(db: &PgPool, topic: Option<Uuid>) -> Result<i64> {
+    Ok(sqlx::query_scalar(
+        "WITH RECURSIVE up (id, parent_id, depth) AS (
+             SELECT id, parent_id, 1 FROM topics WHERE id = $1
+             UNION ALL
+             SELECT t.id, t.parent_id, u.depth + 1
+             FROM topics t JOIN up u ON t.id = u.parent_id WHERE u.depth < 3
+         )
+         SELECT count(*) FROM up",
+    )
+    .bind(topic)
+    .fetch_one(db)
+    .await?)
+}
+
+/// Whether there is a topic `id`.
+async fn exists(db: &PgPool, id: Uuid) -> Result<bool> {
+    Ok(
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM topics WHERE id = $1)")
+            .bind(id)
+            .fetch_one(db)
+            .await?,
+    )
+}
+
+/// Marks a topic as seen by requesters or not; one hidden from them hides the topics under it,
+/// whatever their own mark, which comes back into force when it is seen again.
+pub async fn set_seen_by_requesters(db: &PgPool, id: Uuid, seen: bool) -> Result<()> {
+    let updated = sqlx::query("UPDATE topics SET seen_by_requesters = $2 WHERE id = $1")
+        .bind(id)
+        .bind(seen)
+        .execute(db)
+        .await?;
+    if updated.rows_affected() == 0 {
+        return Err(Error::NotFound("topic"));
+    }
+    Ok(())
+}
+
+/// Retires a topic and the topics under it, which the database retires with it: they stay on the
+/// tickets that have them and are given to no other. Nothing is deleted.
+pub async fn retire(db: &PgPool, id: Uuid) -> Result<()> {
+    let retired_now =
+        sqlx::query("UPDATE topics SET retired_at = now() WHERE id = $1 AND retired_at IS NULL")
+            .bind(id)
+            .execute(db)
+            .await?
+            .rows_affected();
+    if retired_now == 0 {
+        return if exists(db, id).await? {
+            rule("the topic is already retired")
+        } else {
+            Err(Error::NotFound("topic"))
+        };
+    }
+    Ok(())
+}
+
+/// Brings a retired topic back, where it was, under a topic that is not retired or at the top; the
+/// topics under it stay retired, each to be brought back on its own.
+pub async fn bring_back(db: &PgPool, id: Uuid) -> Result<()> {
+    let brought_back =
+        sqlx::query("UPDATE topics SET retired_at = NULL WHERE id = $1 AND retired_at IS NOT NULL")
+            .bind(id)
+            .execute(db)
+            .await;
+    match brought_back {
+        Err(sqlx::Error::Database(e)) if e.constraint() == Some("topics_not_under_retired") => {
+            let parent: Option<Uuid> =
+                sqlx::query_scalar("SELECT parent_id FROM topics WHERE id = $1")
+                    .bind(id)
+                    .fetch_one(db)
+                    .await?;
+            rule(format!(
+                "the topic above it, {}, is retired: bring that one back first",
+                path_of(db, parent).await?
+            ))
+        }
+        Ok(done) if done.rows_affected() == 0 => {
+            if exists(db, id).await? {
+                rule("the topic is not retired")
+            } else {
+                Err(Error::NotFound("topic"))
+            }
+        }
+        done => Ok(done.map(|_| ())?),
+    }
 }
 
 /// The names trimmed, one in every language of the product and in no other.
@@ -277,6 +456,12 @@ async fn refused(
             path_of(db, parent).await?
         ));
     }
+    if e.constraint() == Some("topics_not_under_retired") {
+        return rule(format!(
+            "the topic {} is retired: a topic goes only under one that is not retired",
+            path_of(db, parent).await?
+        ));
+    }
     let Some(language) = e
         .constraint()
         .and_then(|c| c.strip_prefix("topics_name_"))
@@ -286,8 +471,8 @@ async fn refused(
     };
     let name = &names[language];
     // The other topic may have been renamed since; then its name is not known any more.
-    let other: Option<String> = sqlx::query_scalar(
-        "SELECT names ->> $3 FROM topics
+    let other: Option<(String, bool)> = sqlx::query_as(
+        "SELECT names ->> $3, retired_at IS NOT NULL FROM topics
          WHERE parent_id IS NOT DISTINCT FROM $1 AND lower(names ->> $3) = lower($2)",
     )
     .bind(parent)
@@ -299,11 +484,20 @@ async fn refused(
         None => "at the top of the list".to_owned(),
         Some(_) => format!("under {}", path_of(db, parent).await?),
     };
-    rule(format!(
-        "another topic {place} is already called {} in {}",
-        other.as_deref().unwrap_or(name),
-        language_name(language)
-    ))
+    let language = language_name(language);
+    match other {
+        // A retired topic keeps its name, which the list shows apart from the others.
+        Some((other, true)) => rule(format!(
+            "a retired topic {place} is already called {other} in {language}: bring it back, or \
+             rename it"
+        )),
+        other => rule(format!(
+            "another topic {place} is already called {} in {language}",
+            other
+                .as_ref()
+                .map_or(name.as_str(), |(other, _)| other.as_str()),
+        )),
+    }
 }
 
 /// The English path of the topic `id`, such as Account › Unlock.
@@ -368,7 +562,13 @@ mod tests {
             ),
         ]);
 
-        let list = tree(&mut under, None, &PerLanguage::new(), &["de", "en", "it"]);
+        let list = tree(
+            &mut under,
+            None,
+            &PerLanguage::new(),
+            true,
+            &["de", "en", "it"],
+        );
 
         let unlock = &list[0].children[0];
         assert_eq!(
@@ -493,5 +693,105 @@ mod tests {
         insert(Some(other), named("Installation", "Installazione"))
             .await
             .expect("the name of a topic under another parent");
+    }
+
+    /// The database keeps a retired topic's children retired, whatever writes it: retiring a topic
+    /// retires the topics under it, at every level, at the same time; and no topic that is not
+    /// retired goes under a retired one, whether added, put under it or brought back there.
+    #[sqlx::test]
+    async fn the_database_keeps_retired_topics_children_retired(db: PgPool) {
+        let insert = |parent: Option<Uuid>, en: &str| {
+            let db = db.clone();
+            let names = json!({"en": en, "it": en});
+            async move {
+                let id = Uuid::new_v4();
+                sqlx::query("INSERT INTO topics (id, parent_id, names) VALUES ($1, $2, $3)")
+                    .bind(id)
+                    .bind(parent)
+                    .bind(names)
+                    .execute(&db)
+                    .await
+                    .map(|_| id)
+            }
+        };
+        let run = |sql: &'static str, id: Uuid, other: Option<Uuid>| {
+            let db = db.clone();
+            async move {
+                sqlx::query(sql)
+                    .bind(id)
+                    .bind(other)
+                    .execute(&db)
+                    .await
+                    .map(|_| ())
+            }
+        };
+        let retired_at = |id: Uuid| {
+            let db = db.clone();
+            async move {
+                sqlx::query_scalar::<_, Option<OffsetDateTime>>(
+                    "SELECT retired_at FROM topics WHERE id = $1",
+                )
+                .bind(id)
+                .fetch_one(&db)
+                .await
+                .unwrap()
+            }
+        };
+
+        let software = insert(None, "Software").await.unwrap();
+        let installation = insert(Some(software), "Installation").await.unwrap();
+        let office = insert(Some(installation), "Office suite").await.unwrap();
+        let problem = insert(Some(software), "Problem").await.unwrap();
+        let mail = insert(None, "Mail").await.unwrap();
+
+        run(
+            "UPDATE topics SET retired_at = now() WHERE id = $1 AND $2::uuid IS NULL",
+            software,
+            None,
+        )
+        .await
+        .unwrap();
+        let when = retired_at(software).await.expect("the topic retired");
+        for id in [installation, office, problem] {
+            assert_eq!(retired_at(id).await, Some(when), "a topic under it");
+        }
+        assert_eq!(retired_at(mail).await, None, "a topic beside it");
+
+        assert!(
+            insert(Some(software), "Licence").await.is_err(),
+            "a topic added under a retired one"
+        );
+        assert!(
+            run(
+                "UPDATE topics SET parent_id = $2 WHERE id = $1",
+                mail,
+                Some(installation)
+            )
+            .await
+            .is_err(),
+            "a topic put under a retired one"
+        );
+        assert!(
+            run(
+                "UPDATE topics SET retired_at = NULL WHERE id = $1 AND $2::uuid IS NULL",
+                installation,
+                None
+            )
+            .await
+            .is_err(),
+            "a topic brought back under a retired one"
+        );
+        run(
+            "UPDATE topics SET retired_at = NULL WHERE id = $1 AND $2::uuid IS NULL",
+            software,
+            None,
+        )
+        .await
+        .expect("a topic brought back at the top");
+        assert_eq!(
+            retired_at(installation).await,
+            Some(when),
+            "a topic under one brought back stays retired"
+        );
     }
 }

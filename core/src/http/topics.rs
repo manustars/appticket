@@ -1,6 +1,6 @@
-//! The list of topics (ADR 0016): every agent reads it; adding and renaming topics needs the
-//! permission to manage topics and access to all customers, as the list belongs to the whole help
-//! desk.
+//! The list of topics (ADR 0016): every agent reads it; adding, renaming, moving, marking for
+//! requesters, retiring and bringing back topics needs the permission to manage topics and access
+//! to all customers, as the list belongs to the whole help desk.
 
 use axum::{
     Json,
@@ -22,6 +22,10 @@ pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(list_topics, create_topic))
         .routes(routes!(rename_topic))
+        .routes(routes!(move_topic))
+        .routes(routes!(mark_topic_for_requesters))
+        .routes(routes!(retire_topic))
+        .routes(routes!(bring_topic_back))
 }
 
 #[derive(Serialize, ToSchema)]
@@ -81,5 +85,96 @@ async fn rename_topic(
     agent.customer_access.require_all("manage topics")?;
     agent.grant.require(Permission::ManageTopics)?;
     topics::rename(&state.db, id, &topic.names).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct TopicParent {
+    /// The topic to put it under; null for the top of the list. Required, so that a body that
+    /// forgets it moves nothing.
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[schema(required = true)]
+    parent_id: Option<Uuid>,
+}
+
+/// Puts a topic under another or at the top of the list, with the topics under it, keeping its
+/// tickets: at most three levels deep counting the topics under it, never under itself or a topic
+/// under it, never under a retired topic, and with names its new siblings do not have. A retired
+/// topic stays where it is until it is brought back.
+#[utoipa::path(put, path = "/api/topics/{id}/parent", tag = "topics",
+    params(("id" = Uuid, Path, description = "The topic")), request_body = TopicParent,
+    responses((status = NO_CONTENT), (status = NOT_FOUND, body = Problem),
+        (status = CONFLICT, body = Problem), (status = FORBIDDEN, body = Problem),
+        (status = UNAUTHORIZED, body = Problem)))]
+async fn move_topic(
+    State(state): State<AppState>,
+    agent: SignedIn,
+    Path(id): Path<Uuid>,
+    Json(place): Json<TopicParent>,
+) -> Result<StatusCode, ApiError> {
+    agent.customer_access.require_all("manage topics")?;
+    agent.grant.require(Permission::ManageTopics)?;
+    topics::move_to(&state.db, id, place.parent_id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct TopicForRequesters {
+    /// Whether requesters may choose it in the portal; a topic hidden from them hides the topics
+    /// under it, whatever their own mark.
+    seen_by_requesters: bool,
+}
+
+/// Marks a topic as seen by requesters or not. The topics under it keep their own mark, which
+/// counts again once it is seen.
+#[utoipa::path(put, path = "/api/topics/{id}/seen-by-requesters", tag = "topics",
+    params(("id" = Uuid, Path, description = "The topic")), request_body = TopicForRequesters,
+    responses((status = NO_CONTENT), (status = NOT_FOUND, body = Problem),
+        (status = FORBIDDEN, body = Problem), (status = UNAUTHORIZED, body = Problem)))]
+async fn mark_topic_for_requesters(
+    State(state): State<AppState>,
+    agent: SignedIn,
+    Path(id): Path<Uuid>,
+    Json(mark): Json<TopicForRequesters>,
+) -> Result<StatusCode, ApiError> {
+    agent.customer_access.require_all("manage topics")?;
+    agent.grant.require(Permission::ManageTopics)?;
+    topics::set_seen_by_requesters(&state.db, id, mark.seen_by_requesters).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Retires a topic and the topics under it: they stay on the tickets that have them and are given
+/// to no other. Nothing is deleted.
+#[utoipa::path(post, path = "/api/topics/{id}/retire", tag = "topics",
+    params(("id" = Uuid, Path, description = "The topic")),
+    responses((status = NO_CONTENT), (status = NOT_FOUND, body = Problem),
+        (status = CONFLICT, body = Problem), (status = FORBIDDEN, body = Problem),
+        (status = UNAUTHORIZED, body = Problem)))]
+async fn retire_topic(
+    State(state): State<AppState>,
+    agent: SignedIn,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    agent.customer_access.require_all("manage topics")?;
+    agent.grant.require(Permission::ManageTopics)?;
+    topics::retire(&state.db, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Brings a retired topic back where it was, only under a topic that is not retired or at the top;
+/// the topics under it stay retired.
+#[utoipa::path(post, path = "/api/topics/{id}/bring-back", tag = "topics",
+    params(("id" = Uuid, Path, description = "The topic")),
+    responses((status = NO_CONTENT), (status = NOT_FOUND, body = Problem),
+        (status = CONFLICT, body = Problem), (status = FORBIDDEN, body = Problem),
+        (status = UNAUTHORIZED, body = Problem)))]
+async fn bring_topic_back(
+    State(state): State<AppState>,
+    agent: SignedIn,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    agent.customer_access.require_all("manage topics")?;
+    agent.grant.require(Permission::ManageTopics)?;
+    topics::bring_back(&state.db, id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
