@@ -137,6 +137,9 @@ async fn list_tickets(
     let number: Option<i64> = q.and_then(|q| q.trim_start_matches('#').parse().ok());
     let pattern = q.map(crate::catalog::containing);
 
+    // The topic and the topics under it are read once, as an array, so that the tickets that have
+    // them are looked up by their index; checked ticket by ticket, as `IN (subquery)` beside the
+    // other filters is, every ticket would be read.
     let mut tickets: Vec<TicketSummary> = sqlx::query_as(
         "SELECT t.id, t.number, t.title, t.state, t.priority, t.topic_id, c.name AS customer_name,
                 ticket_requester_address(t.id) AS requester_email,
@@ -161,12 +164,13 @@ async fn list_tickets(
            AND ($10::uuid IS NULL
                 OR EXISTS (SELECT 1 FROM ticket_assets ta WHERE ta.ticket_id = t.id AND ta.asset_id = $10))
            AND ($11::uuid IS NULL
-                OR t.topic_id IN (WITH RECURSIVE under (id) AS (
-                                      SELECT $11::uuid
-                                      UNION ALL
-                                      SELECT tp.id FROM topics tp JOIN under u ON tp.parent_id = u.id
-                                  )
-                                  SELECT id FROM under))
+                OR t.topic_id = ANY (ARRAY (
+                       WITH RECURSIVE under (id) AS (
+                           SELECT $11::uuid
+                           UNION ALL
+                           SELECT tp.id FROM topics tp JOIN under u ON tp.parent_id = u.id
+                       )
+                       SELECT id FROM under)))
          ORDER BY t.updated_at DESC
          LIMIT 200",
     )

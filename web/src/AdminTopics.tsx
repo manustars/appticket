@@ -11,6 +11,7 @@ import {
 import { useI18n } from './i18n/context'
 import { inLocale, languages, locales, type Locale } from './i18n/locale'
 import { Problem } from './Problem'
+import { flatten, sortedByName } from './topicTree'
 import { useAction, useLoad } from './useAction'
 
 const loadTopics = () => listTopics()
@@ -27,11 +28,6 @@ const trimmed = (names: Names) =>
   Object.fromEntries(locales.map((l) => [l, names[l].trim()])) as Names
 
 const complete = (names: Names) => locales.every((l) => names[l].trim() !== '')
-
-/** The topics in the tree's order, each with its level from 1. */
-function flatten(topics: readonly Topic[], level = 1): { topic: Topic; level: number }[] {
-  return topics.flatMap((topic) => [{ topic, level }, ...flatten(topic.children, level + 1)])
-}
 
 /** How many levels go under a topic, retired topics included, as the core counts them on a move. */
 const levelsUnder = (topic: Topic): number =>
@@ -73,13 +69,9 @@ export function AdminTopics({ onSignedOut }: { onSignedOut: () => void }) {
 
   const nameOf = (topic: Topic) => inLocale(topic.names, locale)
   const pathOf = (topic: Topic) => inLocale(topic.path, locale)
-  // Each level in the agent's language, as they read it.
-  const byName = (a: Topic, b: Topic) => nameOf(a).localeCompare(nameOf(b), locale)
-  const sorted = (list: readonly Topic[]): Topic[] =>
-    [...list].sort(byName).map((topic) => ({ ...topic, children: sorted(topic.children) }))
   // The whole tree, retired topics included, as the core counts levels with them; the tree shown
   // leaves them out, and with them the topics under them, all retired too.
-  const tree = topics.data ? sorted(topics.data) : null
+  const tree = topics.data ? sortedByName(topics.data, locale) : null
   const all = tree ? flatten(tree) : []
   const shown = (list: readonly Topic[]) => list.filter((topic) => !topic.retired_at)
   const byId = new Map(all.map(({ topic }) => [topic.id, topic]))

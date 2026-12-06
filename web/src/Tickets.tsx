@@ -15,11 +15,12 @@ import {
 } from './api/client'
 import { DepartedMarker } from './DepartedMarker'
 import { useI18n } from './i18n/context'
-import { inLocale, type Locale } from './i18n/locale'
+import { inLocale } from './i18n/locale'
 import { NewTicket } from './NewTicket'
 import { PageHead } from './PageHead'
 import { Pill, Pills } from './Pills'
 import { TopicPath } from './TopicPicker'
+import { flatten, sortedByName } from './topicTree'
 import { breakAfterAt } from './people'
 import {
   allStates,
@@ -171,16 +172,6 @@ function setFilters(change: Partial<TicketFilters>) {
 const loadCustomers = () => listAllCustomers()
 const loadTopics = () => listTopics()
 
-/**
- * Every topic of the list as the filter offers them: each topic followed by the topics under it,
- * each level by name in `locale`.
- */
-function flatten(topics: readonly Topic[], locale: Locale): Topic[] {
-  return [...topics]
-    .sort((a, b) => inLocale(a.names, locale).localeCompare(inLocale(b.names, locale), locale))
-    .flatMap((topic) => [topic, ...flatten(topic.children, locale)])
-}
-
 function TicketFilterBar({ filters, onSignedOut }: { filters: TicketFilters; onSignedOut: () => void }) {
   const { t, locale } = useI18n()
   // Agents are named only for an agent's id in the address; the pills need none.
@@ -230,7 +221,7 @@ function TicketFilterBar({ filters, onSignedOut }: { filters: TicketFilters; onS
   const agentName = agents.data?.find((a) => a.id === filters.assignee)?.name
   // Retired topics stay on their tickets, so they can be picked too, apart from the others; picking
   // one gives its tickets and those of the topics under it.
-  const allTopics = topics.data ? flatten(topics.data, locale) : []
+  const allTopics = topics.data ? flatten(sortedByName(topics.data, locale)).map(({ topic }) => topic) : []
   const activeTopics = allTopics.filter((x) => !x.retired_at)
   const retiredTopics = allTopics.filter((x) => x.retired_at)
   const knownTopic = !filters.topic || allTopics.some((x) => x.id === filters.topic)
