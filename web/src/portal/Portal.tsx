@@ -16,6 +16,7 @@ import {
 import { useI18n } from '../i18n/context'
 import { LanguageSwitcher } from '../i18n/LanguageSwitcher'
 import { browserLocale, type Locale } from '../i18n/locale'
+import { useHash } from '../route'
 import { useSessionEnd, type Deadlines, type EndReason } from '../sessionEnd'
 import { SessionWarnings } from '../SessionWarnings'
 import { ThemeSwitcher } from '../ThemeSwitcher'
@@ -36,10 +37,14 @@ function requestersLanguage(shown: Locale): Locale {
   return languageChosenHere ? shown : browserLocale()
 }
 
+/** The token of the sign-in link in the address after the #, if any. */
+function linkTokenIn(hash: string): string | null {
+  return hash.startsWith(linkRoute) && hash.length > linkRoute.length ? hash.slice(linkRoute.length) : null
+}
+
 /** The token of the sign-in link the portal was opened with, if any. Only reads. */
 function linkTokenInAddress(): string | null {
-  const hash = window.location.hash
-  return hash.startsWith(linkRoute) && hash.length > linkRoute.length ? hash.slice(linkRoute.length) : null
+  return linkTokenIn(window.location.hash)
 }
 
 /** Takes the link out of the address, so that it stays neither in the history nor on the screen. */
@@ -71,19 +76,20 @@ export function Portal() {
     setRequester(session)
   }, [locale, setLocale, began])
 
-  // A link opened in a tab the portal is already in changes only the part after the #.
-  useEffect(() => {
-    dropLinkFromAddress()
-    const opened = () => {
-      const followed = linkTokenInAddress()
-      if (followed === null) return
-      dropLinkFromAddress()
+  // The address after the #: a sign-in link, a ticket, or the list.
+  const hash = useHash()
+  // A link opened in a tab the portal is already in changes only the part after the #: its page
+  // shows, whoever is signed in. The link the portal was opened with is already in `token`.
+  const [lastHash, setLastHash] = useState(hash)
+  if (hash !== lastHash) {
+    setLastHash(hash)
+    const followed = linkTokenIn(hash)
+    if (followed !== null) {
       setToken(followed)
       setRequester(null)
     }
-    window.addEventListener('hashchange', opened)
-    return () => window.removeEventListener('hashchange', opened)
-  }, [])
+  }
+  useEffect(() => { dropLinkFromAddress() }, [hash])
 
   // Whether someone is signed in, asked once when the portal opens.
   useEffect(() => {
@@ -108,7 +114,10 @@ export function Portal() {
     }
     return <AskLink ended={ended} />
   }
-  return <Home requester={requester} onSignedOut={signedOut} onLeft={left} onDeadlines={noteDeadlines} />
+  return (
+    <Home requester={requester} ticket={ticketInAddress(hash)} onSignedOut={signedOut} onLeft={left}
+      onDeadlines={noteDeadlines} />
+  )
 }
 
 /** The panel of every page before signing in: the portal's name, the page, then the preferences. */
@@ -230,23 +239,14 @@ function FollowLink({ token, onSignedIn, onAskAgain }: {
   )
 }
 
-/** The ticket the address opens, following the back button and links; null for the list. */
-function useTicketInAddress(): number | null {
-  const [ticket, setTicket] = useState(() => ticketInAddress(window.location.hash))
-  useEffect(() => {
-    const moved = () => setTicket(ticketInAddress(window.location.hash))
-    window.addEventListener('hashchange', moved)
-    return () => window.removeEventListener('hashchange', moved)
-  }, [])
-  return ticket
-}
-
 /**
  * The signed-in requester's page: a bar with who they are and the way out, then their tickets, or
  * the one the address opens.
  */
-function Home({ requester, onSignedOut, onLeft, onDeadlines }: {
+function Home({ requester, ticket, onSignedOut, onLeft, onDeadlines }: {
   requester: PortalSession
+  /** The number of the ticket the address opens, as written there; null for the list. */
+  ticket: string | null
   /** The core no longer knows the session. */
   onSignedOut: () => void
   /** The requester signed out. */
@@ -255,7 +255,6 @@ function Home({ requester, onSignedOut, onLeft, onDeadlines }: {
 }) {
   const { t } = useI18n()
   const name = requester.name ?? requester.address
-  const ticket = useTicketInAddress()
   // Kept while the requester opens a ticket and comes back to the list.
   const [shown, setShown] = useState<Shown>('notClosed')
 
@@ -290,7 +289,7 @@ function Home({ requester, onSignedOut, onLeft, onDeadlines }: {
               <h1>{t('portal.greeting', { name })}</h1>
               <TicketList shown={shown} onShow={setShown} onSignedOut={onSignedOut} />
             </>
-          ) : <TicketPage number={ticket} onSignedOut={onSignedOut} />}
+          ) : <TicketPage written={ticket} onSignedOut={onSignedOut} />}
         </div>
       </main>
     </div>

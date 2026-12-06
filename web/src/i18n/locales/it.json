@@ -75,7 +75,7 @@
   "portal.ticket.lastChange": "Ultima modifica",
   "portal.ticket.conversation": "Conversazione",
   "portal.ticket.noMessages": "Nessun messaggio su questo ticket.",
-  "portal.ticket.notFound": "Il ticket {number} non è tra i tuoi ticket.",
+  "portal.ticket.notFound": "Il ticket #{number} non è tra i tuoi ticket.",
   "portal.message.message": "Messaggio",
   "portal.message.reply": "Risposta",
   "portal.message.you": "Tu",
