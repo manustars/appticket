@@ -21,14 +21,15 @@ pub struct AssetKind {
 /// The icon the UI draws for the assets of a kind, from a fixed set: generic until those who
 /// manage the catalog choose another. Add-ons never set it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema, sqlx::Type)]
-#[serde(rename_all = "lowercase")]
-#[sqlx(type_name = "text", rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
 pub enum AssetKindIcon {
     Workstation,
     Laptop,
     Server,
     Firewall,
     Switch,
+    AccessPoint,
     Nas,
     Printer,
     Phone,
@@ -38,12 +39,13 @@ pub enum AssetKindIcon {
 }
 
 impl AssetKindIcon {
-    pub const ALL: [AssetKindIcon; 11] = [
+    pub const ALL: [AssetKindIcon; 12] = [
         AssetKindIcon::Workstation,
         AssetKindIcon::Laptop,
         AssetKindIcon::Server,
         AssetKindIcon::Firewall,
         AssetKindIcon::Switch,
+        AssetKindIcon::AccessPoint,
         AssetKindIcon::Nas,
         AssetKindIcon::Printer,
         AssetKindIcon::Phone,
@@ -60,6 +62,7 @@ impl AssetKindIcon {
             AssetKindIcon::Server => "server",
             AssetKindIcon::Firewall => "firewall",
             AssetKindIcon::Switch => "switch",
+            AssetKindIcon::AccessPoint => "access_point",
             AssetKindIcon::Nas => "nas",
             AssetKindIcon::Printer => "printer",
             AssetKindIcon::Phone => "phone",

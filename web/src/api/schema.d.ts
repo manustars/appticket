@@ -3130,7 +3130,7 @@ export interface components {
          *     manage the catalog choose another. Add-ons never set it.
          * @enum {string}
          */
-        AssetKindIcon: "workstation" | "laptop" | "server" | "firewall" | "switch" | "nas" | "printer" | "phone" | "application" | "licence" | "generic";
+        AssetKindIcon: "workstation" | "laptop" | "server" | "firewall" | "switch" | "access_point" | "nas" | "printer" | "phone" | "application" | "licence" | "generic";
         /** @description A proposal that the asset an add-on would supply is an asset its customer already has. */
         AssetLinkProposal: {
             /** @description The add-on that would supply the asset. */

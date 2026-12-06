@@ -332,11 +332,11 @@ Decided in [ADR 0017](adr/0017-requesters-sign-in-to-the-portal-with-an-e-mail-l
 - Every asset has an asset kind from the list the help desk manages; the kind says whether its
   assets move with their holder or stay at their site. No two asset kinds have names that differ
   only in case. Each kind has an icon from a fixed set (workstation, laptop, server, firewall,
-  switch, NAS, printer, phone, application, licence, generic), generic until those who manage the
-  catalog choose another. An add-on that supplies assets maps its own kinds to that list in its
-  configuration, and never sets an icon. A new help desk starts with Desktop, Laptop (which
-  moves with its holder), Network device, Printer and Server, which it can rename and change; a
-  help desk whose database was already there keeps its list as it is.
+  switch, access point, NAS, printer, phone, application, licence, generic), generic until those
+  who manage the catalog choose another. An add-on that supplies assets maps its own kinds to that
+  list in its configuration, and never sets an icon. A new help desk starts with Desktop, Laptop
+  (which moves with its holder), Network device, Printer and Server, which it can rename and
+  change; a help desk whose database was already there keeps its list as it is.
 - An asset has optionally a serial number, a hardware UUID, which only its source supplies (see
   Add-ons), a site of its customer and a holder, who is a requester of its customer and not
   departed. An asset whose kind moves with its holder is at its holder's site while it has a

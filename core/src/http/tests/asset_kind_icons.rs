@@ -12,12 +12,13 @@ use crate::roles::Permission;
 use crate::testing;
 
 /// The icons a kind can have, as the issue lists them.
-const ICONS: [&str; 11] = [
+const ICONS: [&str; 12] = [
     "workstation",
     "laptop",
     "server",
     "firewall",
     "switch",
+    "access_point",
     "nas",
     "printer",
     "phone",
@@ -71,6 +72,80 @@ async fn the_upgrade_gives_every_existing_kind_the_generic_icon(db: PgPool) {
             ("Laptop".to_owned(), "generic".to_owned()),
             ("Printer".to_owned(), "generic".to_owned()),
         ]
+    );
+}
+
+/// The upgrade that adds the access point icon leaves every kind with the icon it had, and a kind
+/// can be given the new icon afterwards.
+#[sqlx::test(migrations = false)]
+async fn the_upgrade_to_the_access_point_icon_keeps_every_kind_s_icon(db: PgPool) {
+    let migrator = sqlx::migrate!();
+    let this = migrator
+        .iter()
+        .find(|m| &*m.description == "access point icon")
+        .unwrap()
+        .version;
+    migrator.run_to(this - 1, &db).await.unwrap();
+    let wireless = Uuid::new_v4();
+    // Written directly, as the core of before stored a kind.
+    for (id, name, icon) in [
+        (Uuid::new_v4(), "Firewall", "firewall"),
+        (Uuid::new_v4(), "Laptop", "laptop"),
+        (wireless, "Wireless", "switch"),
+    ] {
+        sqlx::query(
+            "INSERT INTO asset_kinds (id, name, moves_with_holder, icon) \
+             VALUES ($1, $2, false, $3)",
+        )
+        .bind(id)
+        .bind(name)
+        .bind(icon)
+        .execute(&db)
+        .await
+        .unwrap();
+    }
+
+    migrator.run(&db).await.unwrap();
+    let api = Client::new(&db).await;
+    let pair = |name: &str, icon: &str| (name.to_owned(), icon.to_owned());
+    assert_eq!(
+        icons(&api).await,
+        [
+            pair("Firewall", "firewall"),
+            pair("Laptop", "laptop"),
+            pair("Wireless", "switch"),
+        ]
+    );
+    let body = json!({"name": "Wireless", "moves_with_holder": false, "icon": "access_point"});
+    let (status, json) = api
+        .call("PUT", &format!("/api/asset-kinds/{wireless}"), Some(body))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    assert_eq!(icon_of(&api, &wireless.to_string()).await, "access_point");
+}
+
+/// A kind added with the access point icon keeps it, and its assets carry it.
+#[sqlx::test]
+async fn a_kind_can_have_the_access_point_icon(db: PgPool) {
+    let api = Client::new(&db).await;
+    let wireless = add_kind(
+        &api,
+        json!({"name": "Wireless", "moves_with_holder": false, "icon": "access_point"}),
+    )
+    .await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    let ap = testing::asset(&db, brightfield, "Wireless", "AP-BF-01").await;
+
+    assert_eq!(
+        api.get("/api/asset-kinds").await,
+        json!([{
+            "id": wireless, "name": "Wireless", "moves_with_holder": false,
+            "icon": "access_point"
+        }])
+    );
+    assert_eq!(
+        api.get(&format!("/api/assets/{ap}")).await["kind_icon"],
+        "access_point"
     );
 }
 
@@ -203,12 +278,22 @@ async fn an_unknown_icon_is_refused(db: PgPool) {
     let refusal = |icon: &str| {
         format!(
             "There is no icon called {icon:?}: an asset kind's icon is one of workstation, \
-             laptop, server, firewall, switch, nas, printer, phone, application, licence, \
-             generic."
+             laptop, server, firewall, switch, access_point, nas, printer, phone, application, \
+             licence, generic."
         )
     };
 
-    for icon in ["rocket", "Server", " server ", "", "license"] {
+    for icon in [
+        "rocket",
+        "Server",
+        " server ",
+        "",
+        "license",
+        "access point",
+        "access-point",
+        "accesspoint",
+        "Access_Point",
+    ] {
         let body = json!({"name": "Printer", "moves_with_holder": true, "icon": icon});
         let path = format!("/api/asset-kinds/{printer}");
         let (status, json) = api.call("PUT", &path, Some(body)).await;

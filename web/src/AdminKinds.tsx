@@ -19,8 +19,9 @@ const movesValue = (movesWithHolder: boolean) => (movesWithHolder ? 'holder' : '
  * until it is listed, and one listed twice or unknown does too.
  */
 const icons = Object.keys({
-  workstation: true, laptop: true, server: true, firewall: true, switch: true, nas: true,
-  printer: true, phone: true, application: true, licence: true, generic: true,
+  workstation: true, laptop: true, server: true, firewall: true, switch: true,
+  access_point: true, nas: true, printer: true, phone: true, application: true, licence: true,
+  generic: true,
 } satisfies Record<AssetKindIcon, true>) as AssetKindIcon[]
 
 /** What is typed and picked for a kind, new or being edited. */
