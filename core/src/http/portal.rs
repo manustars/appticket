@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
+use super::client_address::ClientAddress;
 use super::{ApiError, AppState, Problem, TimeLeft};
 use crate::auth::Activity;
 use crate::portal::{self, API_PATH, Language, SESSION_COOKIE, SignedInRequester};
@@ -55,19 +56,25 @@ struct SignInLinkRequest {
     language: Language,
 }
 
-/// Sends a link to sign in to the portal to the address, when it is one of a requester's, valid
-/// once for 15 minutes. The answer is the same whether or not the address leads to anyone. Refused
-/// (503) when the deployment does not say the help desk's public address or its own address, which
-/// links need.
+/// Sends a link to sign in to the portal to the address, valid once for 15 minutes, when it is one
+/// of a requester's or its domain is registered on a customer; it voids the links sent before to
+/// the address or to the requester. Every request counts in the limits on failed sign-ins, for the
+/// address and from the client's network address: past them it is slowed, then refused without a
+/// link. The answer is the same whether or not the address leads to anyone, and whether or not the
+/// request was slowed or refused. Refused (503) when the deployment does not say the help desk's
+/// public address or its own address, which links need.
 #[utoipa::path(post, path = "/api/portal/sign-in-link", tag = "portal",
     request_body = SignInLinkRequest,
-    responses((status = ACCEPTED, description = "Sent, if the address leads to a requester"),
+    responses((status = ACCEPTED,
+            description = "Sent, if the address leads to a requester or a registered domain and \
+                the request is within the limits"),
         (status = BAD_REQUEST, body = Problem),
         (status = SERVICE_UNAVAILABLE, body = Problem,
             description = "The help desk cannot send sign-in links: `code` is \
                 `sign_in_links_unavailable`")))]
 async fn ask_sign_in_link(
     State(state): State<AppState>,
+    ClientAddress(client): ClientAddress,
     Json(request): Json<SignInLinkRequest>,
 ) -> Result<StatusCode, ApiError> {
     let address = crate::requesters::clean_address(&request.address)
@@ -75,14 +82,23 @@ async fn ask_sign_in_link(
     let Some(links) = &state.portal_links else {
         return Err(ApiError::SignInLinksUnavailable);
     };
-    portal::send_link(
-        &state.db,
-        links,
-        &address,
-        request.language,
-        state.session_limits.now(),
-    )
-    .await?;
+    let send = async {
+        portal::send_link(
+            &state.db,
+            links,
+            &address,
+            request.language,
+            state.session_limits.now(),
+        )
+        .await
+        .map_err(crate::error::Error::into_anyhow)
+    };
+    // Sent or not, slowed or refused, the answer is the same: a refusal told apart would show
+    // whoever floods an address that they are being held back.
+    state
+        .sign_in_limits
+        .count(&state.db, &address, client, send)
+        .await?;
     Ok(StatusCode::ACCEPTED)
 }
 

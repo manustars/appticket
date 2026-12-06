@@ -88,6 +88,35 @@ impl SignInLimits {
         }
     }
 
+    /// Runs `request`, a request for `account` from `address` that counts as a failed sign-in
+    /// whatever it finds, such as asking for a link to sign in to the portal, within the limits:
+    /// past them it is slowed, then refused without being run. A request that could not be made
+    /// for an error is not counted.
+    pub async fn count<T>(
+        &self,
+        db: &PgPool,
+        account: &str,
+        address: IpAddr,
+        request: impl Future<Output = anyhow::Result<T>>,
+    ) -> anyhow::Result<Guarded<T>> {
+        let account = AccountKey::new(account);
+        let address = AddressKey::new(address);
+        let (attempt, delay) = match self.reserve(db, &account, &address).await? {
+            Reserved::Refused { retry_after } => return Ok(Guarded::Refused { retry_after }),
+            Reserved::Allowed { attempt, delay } => (attempt, delay),
+        };
+        if !delay.is_zero() {
+            self.clock.sleep(delay).await;
+        }
+        match request.await {
+            Ok(value) => Ok(Guarded::Passed(value)),
+            Err(error) => {
+                withdraw(db, attempt).await?;
+                Err(error)
+            }
+        }
+    }
+
     /// Records the attempt as a failure, unless it is refused, and says how long it waits first.
     /// Attempts for the same account or from the same address take their turn, so that attempts
     /// sent at once cannot all pass before any is counted.

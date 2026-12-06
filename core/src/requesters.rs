@@ -76,6 +76,60 @@ pub async fn owner_of(tx: &mut Transaction<'_, Postgres>, address: &str) -> Resu
         .await?)
 }
 
+/// Who a clean address is, by the rule an incoming message's sender is identified by, which the
+/// portal recognises the person signing in by too (docs/domain-rules.md, "Incoming messages" and
+/// "Portal").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Recognised {
+    /// A requester who has not departed, of a customer not offboarded.
+    Requester { id: Uuid, customer: Uuid },
+    /// A departed requester, or one of an offboarded customer: never anyone else, so that the
+    /// address makes no new requester either.
+    Excluded,
+    /// Nobody's yet, of a domain registered on a customer not offboarded: a requester of that
+    /// customer is made for it.
+    Domain { customer: Uuid },
+    /// Nobody's, of no domain registered on a customer not offboarded.
+    Unknown,
+}
+
+/// Who `address`, already clean, is now. Nothing is locked.
+pub(crate) async fn recognise(
+    conn: &mut sqlx::PgConnection,
+    address: &str,
+) -> sqlx::Result<Recognised> {
+    let owner: Option<(Uuid, Uuid, bool)> = sqlx::query_as(
+        "SELECT r.id, r.customer_id, r.departed_at IS NOT NULL OR c.offboarded_at IS NOT NULL
+         FROM requester_addresses a
+         JOIN requesters r ON r.id = a.requester_id
+         JOIN customers c ON c.id = r.customer_id
+         WHERE a.address = $1",
+    )
+    .bind(address)
+    .fetch_optional(&mut *conn)
+    .await?;
+    match owner {
+        Some((id, customer, false)) => return Ok(Recognised::Requester { id, customer }),
+        Some((_, _, true)) => return Ok(Recognised::Excluded),
+        None => {}
+    }
+    let Some((_, domain)) = address.rsplit_once('@') else {
+        return Ok(Recognised::Unknown);
+    };
+    let customer: Option<Uuid> = sqlx::query_scalar(
+        "SELECT d.customer_id FROM customer_domains d JOIN customers c ON c.id = d.customer_id
+         WHERE d.domain = $1 AND c.offboarded_at IS NULL",
+    )
+    .bind(domain)
+    .fetch_optional(&mut *conn)
+    .await?;
+    Ok(
+        customer.map_or(Recognised::Unknown, |customer| Recognised::Domain {
+            customer,
+        }),
+    )
+}
+
 /// Who the addresses belong to, those that belong to someone, in their order. Nothing is locked,
 /// so that a reader that ends up changing nothing waits for no one.
 pub(crate) async fn owners<'e>(
@@ -396,6 +450,9 @@ pub struct RequesterDetail {
     /// gets no tickets and their messages wait in the inbox.
     #[serde(with = "time::serde::rfc3339::option")]
     pub departed_at: Option<OffsetDateTime>,
+    /// When the requester last signed in to the portal; empty while they never have.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub portal_signed_in_at: Option<OffsetDateTime>,
     /// The assets they hold, by kind.
     pub held_assets: Vec<crate::catalog::Asset>,
 }
@@ -414,11 +471,12 @@ pub async fn detail(db: &PgPool, id: Uuid) -> Result<RequesterDetail> {
         site_id: Option<Uuid>,
         site_name: Option<String>,
         departed_at: Option<OffsetDateTime>,
+        portal_signed_in_at: Option<OffsetDateTime>,
     }
     let row: Row = sqlx::query_as(
         "SELECT r.customer_id, c.name AS customer_name, c.offboarded_at IS NOT NULL AS offboarded,
                 r.name, r.phone_numbers, r.job_title, r.notes,
-                r.site_id, s.name AS site_name, r.departed_at
+                r.site_id, s.name AS site_name, r.departed_at, r.portal_signed_in_at
          FROM requesters r
          JOIN customers c ON c.id = r.customer_id
          LEFT JOIN sites s ON s.id = r.site_id
@@ -445,6 +503,7 @@ pub async fn detail(db: &PgPool, id: Uuid) -> Result<RequesterDetail> {
             .zip(row.site_name)
             .map(|(id, name)| SiteRef { id, name }),
         departed_at: row.departed_at,
+        portal_signed_in_at: row.portal_signed_in_at,
         held_assets: crate::catalog::held_by(db, id).await?,
     })
 }
@@ -556,7 +615,8 @@ pub async fn merge(db: &PgPool, kept: Uuid, merged: Uuid) -> Result<()> {
                  || ARRAY(SELECT p FROM unnest(m.phone_numbers) WITH ORDINALITY AS u(p, i)
                           WHERE p <> ALL (k.phone_numbers) ORDER BY i),
              notes = CASE WHEN m.notes = '' THEN k.notes WHEN k.notes = '' THEN m.notes
-                          ELSE k.notes || E'\\n\\n' || m.notes END
+                          ELSE k.notes || E'\\n\\n' || m.notes END,
+             portal_signed_in_at = greatest(k.portal_signed_in_at, m.portal_signed_in_at)
          FROM requesters m
          WHERE k.id = $1 AND m.id = $2",
     )
