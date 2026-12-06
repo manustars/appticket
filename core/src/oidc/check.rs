@@ -315,6 +315,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn another_side_s_failure_names_that_side_s_variables() {
+        let closed = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let issuer = format!("http://127.0.0.1:{closed}/realms/customers");
+        let config = crate::oidc::other_side::config(&issuer);
+        let failure = Provider::new(config).unwrap().check().await.unwrap_err();
+        assert!(
+            matches!(failure, CheckFailure::Unreachable { .. }),
+            "{failure:?}"
+        );
+        let said = failure.to_string();
+        assert!(said.contains("check HD_OTHER_OIDC_ISSUER"), "{said}");
+        assert!(!said.contains("HD_OIDC_"), "{said}");
+    }
+
+    #[tokio::test]
     #[ignore = "needs the development Keycloak (podman compose up -d keycloak)"]
     async fn an_issuer_keycloak_names_otherwise_is_a_wrong_issuer() {
         // Keycloak names its issuer without the trailing slash, and with the host it is

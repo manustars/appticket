@@ -53,6 +53,39 @@ pub mod keycloak {
     }
 }
 
+/// A side beside the agents', with invented variables and places, as the identity provider for
+/// requesters (ADR 0017) will be one; for tests that each step follows the side it is given.
+#[cfg(test)]
+pub mod other_side {
+    /// The side.
+    pub const SIDE: super::Side = super::Side {
+        variables: "HD_OTHER_OIDC",
+        begin_path: "/api/other/identity-provider",
+        callback_path: "/api/other/identity-provider/callback",
+        state_cookie: "hd_other_sign_in_state",
+        sign_in_page: "/other/",
+    };
+
+    /// The settings of a provider of the side at `issuer`, with an invented client.
+    pub fn given(issuer: &str) -> super::Given {
+        super::Given {
+            issuer: Some(issuer.to_owned()),
+            client_id: Some("brightfield-portal".to_owned()),
+            client_secret: Some("invented-secret".to_owned()),
+            label: None,
+            authorized_group: None,
+            group_claim: "groups".to_owned(),
+        }
+    }
+
+    /// The side's provider at `issuer`, for a core at http://127.0.0.1:8080.
+    pub fn config(issuer: &str) -> super::Config {
+        super::Config::new(SIDE, given(issuer), Some("http://127.0.0.1:8080"))
+            .unwrap()
+            .unwrap()
+    }
+}
+
 /// Where the agents' provider sends the browser back to, under the core's public URL.
 pub const CALLBACK_PATH: &str = "/api/session/identity-provider/callback";
 
@@ -863,5 +896,84 @@ mod tests {
         .unwrap()
         .unwrap();
         assert_eq!(config.label, "Northgate");
+    }
+
+    #[test]
+    fn another_side_s_provider_comes_back_to_that_side_s_places() {
+        let config = Config::new(
+            other_side::SIDE,
+            other_side::given("https://login.example.com/realms/customers"),
+            PUBLIC_URL,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(config.side, other_side::SIDE);
+        assert_eq!(
+            config.redirect.as_str(),
+            "https://helpdesk.example.com/api/other/identity-provider/callback"
+        );
+        assert_eq!(
+            config.sign_in_page.as_str(),
+            "https://helpdesk.example.com/other/"
+        );
+        assert!(!format!("{config:?}").contains("invented-secret"));
+    }
+
+    #[test]
+    fn another_side_s_settings_are_refused_in_that_side_s_variables() {
+        let given = other_side::given;
+        let issuer = "https://login.example.com/realms/customers";
+        let refused = |settings, public_url| {
+            Config::new(other_side::SIDE, settings, public_url)
+                .unwrap_err()
+                .to_string()
+        };
+
+        let partial = refused(
+            Given {
+                client_id: None,
+                client_secret: None,
+                ..given(issuer)
+            },
+            PUBLIC_URL,
+        );
+        assert!(partial.contains("HD_OTHER_OIDC_CLIENT_ID"), "{partial}");
+        assert!(
+            partial.contains("HD_OTHER_OIDC_CLIENT_SECRET (or HD_OTHER_OIDC_CLIENT_SECRET_FILE)"),
+            "{partial}"
+        );
+        let alone = refused(
+            Given {
+                issuer: None,
+                client_id: None,
+                client_secret: None,
+                authorized_group: Some("brightfield-staff".to_owned()),
+                ..given(issuer)
+            },
+            PUBLIC_URL,
+        );
+        assert!(alone.contains("HD_OTHER_OIDC_ISSUER"), "{alone}");
+        let plain = refused(
+            given("http://login.example.com/realms/customers"),
+            PUBLIC_URL,
+        );
+        assert!(plain.contains("HD_OTHER_OIDC_ISSUER must be"), "{plain}");
+        let no_claim = refused(
+            Given {
+                authorized_group: Some("brightfield-staff".to_owned()),
+                group_claim: " ".to_owned(),
+                ..given(issuer)
+            },
+            PUBLIC_URL,
+        );
+        assert!(no_claim.contains("HD_OTHER_OIDC_GROUP_CLAIM"), "{no_claim}");
+        // The core's public URL is the same for every side.
+        let no_public_url = refused(given(issuer), None);
+        assert!(no_public_url.contains("HD_PUBLIC_URL"), "{no_public_url}");
+
+        for said in [partial, alone, plain, no_claim, no_public_url] {
+            assert!(!said.contains("HD_OIDC_"), "{said}");
+            assert!(!said.contains("invented-secret"), "{said}");
+        }
     }
 }
