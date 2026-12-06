@@ -172,33 +172,142 @@ pub async fn open_session(
     Ok(token)
 }
 
-/// Deletes the sessions that have ended, with the ID tokens they kept, without waiting for a row
-/// another request holds; rows it leaves go with a later call. A failure is only logged.
-pub async fn forget_ended_sessions(db: &PgPool, limits: &SessionLimits) {
-    let (opened_since, active_since) = limits.live_since(limits.now());
-    let deleted = sqlx::query(
-        "DELETE FROM agent_sessions WHERE token_hash IN (
-             SELECT token_hash FROM agent_sessions
-             WHERE created_at <= $1 OR last_active_at <= $2
-             LIMIT 1000 FOR UPDATE SKIP LOCKED)",
-    )
-    .bind(opened_since)
-    .bind(active_since)
-    .execute(db)
-    .await;
-    if let Err(error) = deleted {
-        tracing::warn!(%error, "deleting ended sessions");
+/// Where sessions are kept: the agents' and the requesters' apart, each opened by its own cookie,
+/// both by the same limits (ADR 0013, ADR 0017).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionStore {
+    Agents,
+    Requesters,
+}
+
+/// The statements on a store's sessions, written once for both tables.
+struct SessionStatements {
+    /// Reads a session live at `$2` (opened after `$3`, active after `$4`) by its token's hash
+    /// (`$1`): whose it is, when it opened and when it was last active before this request, which
+    /// it records when `$5` says it is the person's activity.
+    live: &'static str,
+    /// Deletes up to 1000 sessions ended by `$1` (opened at or before) or `$2` (last active at or
+    /// before), without waiting for a row another request holds.
+    forget: &'static str,
+    /// Deletes the session with the token's hash `$1`.
+    end: &'static str,
+}
+
+macro_rules! session_statements {
+    ($table:literal, $owner:literal) => {
+        SessionStatements {
+            // The update and the read see the session as it was: the read gives the time of the
+            // last activity before this one.
+            live: concat!(
+                "WITH active AS (UPDATE ",
+                $table,
+                " SET last_active_at = greatest(last_active_at, $2)
+                   WHERE token_hash = $1 AND $5 AND created_at > $3 AND last_active_at > $4)
+                 SELECT ",
+                $owner,
+                ", created_at, last_active_at FROM ",
+                $table,
+                " WHERE token_hash = $1 AND created_at > $3 AND last_active_at > $4"
+            ),
+            forget: concat!(
+                "DELETE FROM ",
+                $table,
+                " WHERE token_hash IN (SELECT token_hash FROM ",
+                $table,
+                " WHERE created_at <= $1 OR last_active_at <= $2
+                   LIMIT 1000 FOR UPDATE SKIP LOCKED)"
+            ),
+            end: concat!("DELETE FROM ", $table, " WHERE token_hash = $1"),
+        }
+    };
+}
+
+impl SessionStore {
+    const ALL: [SessionStore; 2] = [SessionStore::Agents, SessionStore::Requesters];
+
+    fn statements(self) -> SessionStatements {
+        match self {
+            SessionStore::Agents => session_statements!("agent_sessions", "agent_id"),
+            SessionStore::Requesters => session_statements!("requester_sessions", "requester_id"),
+        }
     }
 }
 
-/// Deletes the sessions that have ended, again and again, `every` so often.
-pub async fn forget_ended_sessions_every(
-    db: PgPool,
-    limits: SessionLimits,
-    every: std::time::Duration,
-) {
+/// A session live as of a request.
+#[derive(Debug, Clone, Copy)]
+pub struct LiveSession {
+    /// The agent or the requester whose session it is.
+    pub owner: Uuid,
+    pub time_left: Remaining,
+}
+
+/// The session a token opens in `store`, if it is live. A request of the person's
+/// (`Activity::Person`) starts the time without activity again.
+pub async fn live_session(
+    db: &PgPool,
+    store: SessionStore,
+    token: &str,
+    limits: &SessionLimits,
+    activity: Activity,
+) -> sqlx::Result<Option<LiveSession>> {
+    let now = limits.now();
+    let (opened_since, active_since) = limits.live_since(now);
+    let row: Option<(Uuid, OffsetDateTime, OffsetDateTime)> =
+        sqlx::query_as(store.statements().live)
+            .bind(token_hash(token))
+            .bind(now)
+            .bind(opened_since)
+            .bind(active_since)
+            .bind(activity == Activity::Person)
+            .fetch_optional(db)
+            .await?;
+    Ok(row.map(|(owner, opened_at, last_active_at)| {
+        let last_active_at = match activity {
+            Activity::Person => last_active_at.max(now),
+            Activity::OwnRefresh => last_active_at,
+        };
+        LiveSession {
+            owner,
+            time_left: limits.remaining(opened_at, last_active_at, now),
+        }
+    }))
+}
+
+/// Ends the session with that token in `store`, if there is one.
+pub async fn end_session(
+    db: impl sqlx::PgExecutor<'_>,
+    store: SessionStore,
+    token: &str,
+) -> sqlx::Result<()> {
+    sqlx::query(store.statements().end)
+        .bind(token_hash(token))
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// Deletes the sessions that have ended, agents' and requesters', with the ID tokens agents'
+/// kept; rows another request holds go with a later call. A failure is only logged.
+pub async fn forget_ended_sessions(db: &PgPool, limits: &SessionLimits) {
+    let (opened_since, active_since) = limits.live_since(limits.now());
+    for store in SessionStore::ALL {
+        let deleted = sqlx::query(store.statements().forget)
+            .bind(opened_since)
+            .bind(active_since)
+            .execute(db)
+            .await;
+        if let Err(error) = deleted {
+            tracing::warn!(%error, ?store, "deleting ended sessions");
+        }
+    }
+}
+
+/// Deletes the sessions and the portal's sign-in links that have ended, again and again, `every`
+/// so often.
+pub async fn forget_ended_every(db: PgPool, limits: SessionLimits, every: std::time::Duration) {
     loop {
         forget_ended_sessions(&db, &limits).await;
+        crate::portal::forget_ended_links(&db, limits.now()).await;
         tokio::time::sleep(every).await;
     }
 }
@@ -280,28 +389,18 @@ pub async fn agent_for(
     limits: &SessionLimits,
     activity: Activity,
 ) -> anyhow::Result<Option<SignedIn>> {
-    let now = limits.now();
-    let (opened_since, active_since) = limits.live_since(now);
-    // The update and the read see the session as it was: the read gives the time of the last
-    // activity before this one.
-    let row: Option<SessionRow> = sqlx::query_as(
-        "WITH active AS (
-             UPDATE agent_sessions SET last_active_at = greatest(last_active_at, $2)
-             WHERE token_hash = $1 AND $5 AND created_at > $3 AND last_active_at > $4
-         )
-         SELECT a.id, a.email, a.name, a.password_hash IS NOT NULL, r.name, r.is_administrator,
+    let Some(session) = live_session(db, SessionStore::Agents, token, limits, activity).await?
+    else {
+        return Ok(None);
+    };
+    let row: Option<AgentRow> = sqlx::query_as(
+        "SELECT a.id, a.email, a.name, a.password_hash IS NOT NULL, r.name, r.is_administrator,
                 r.permissions, a.all_customers,
-                array(SELECT ac.customer_id FROM agent_customers ac WHERE ac.agent_id = a.id),
-                s.created_at, s.last_active_at
-         FROM agent_sessions s JOIN agents a ON a.id = s.agent_id JOIN roles r ON r.id = a.role_id
-         WHERE s.token_hash = $1 AND s.created_at > $3 AND s.last_active_at > $4
-             AND a.deactivated_at IS NULL",
+                array(SELECT ac.customer_id FROM agent_customers ac WHERE ac.agent_id = a.id)
+         FROM agents a JOIN roles r ON r.id = a.role_id
+         WHERE a.id = $1 AND a.deactivated_at IS NULL",
     )
-    .bind(token_hash(token))
-    .bind(now)
-    .bind(opened_since)
-    .bind(active_since)
-    .bind(activity == Activity::Person)
+    .bind(session.owner)
     .fetch_optional(db)
     .await?;
     Ok(row.map(
@@ -315,29 +414,21 @@ pub async fn agent_for(
             permissions,
             all_customers,
             customers,
-            opened_at,
-            last_active_at,
-        )| {
-            let last_active_at = match activity {
-                Activity::Person => last_active_at.max(now),
-                Activity::OwnRefresh => last_active_at,
-            };
-            SignedIn {
-                id,
-                email,
-                name,
-                has_local_password,
-                role_name,
-                grant: Grant::from_stored(administrator, &permissions),
-                customer_access: CustomerAccess::from_stored(all_customers, customers),
-                token: token.to_owned(),
-                time_left: limits.remaining(opened_at, last_active_at, now),
-            }
+        )| SignedIn {
+            id,
+            email,
+            name,
+            has_local_password,
+            role_name,
+            grant: Grant::from_stored(administrator, &permissions),
+            customer_access: CustomerAccess::from_stored(all_customers, customers),
+            token: token.to_owned(),
+            time_left: session.time_left,
         },
     ))
 }
 
-type SessionRow = (
+type AgentRow = (
     Uuid,
     String,
     String,
@@ -347,8 +438,6 @@ type SessionRow = (
     Vec<String>,
     bool,
     Vec<Uuid>,
-    OffsetDateTime,
-    OffsetDateTime,
 );
 
 /// How long a session has left, as of the request.

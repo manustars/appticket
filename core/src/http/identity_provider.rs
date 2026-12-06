@@ -142,7 +142,7 @@ async fn callback(
     match identities::sign_in(&state.db, &identity, now).await? {
         Ok(signed_in) => {
             tracing::info!(agent = %signed_in.agent, "signed in through the identity provider");
-            let cookie = super::session_cookie(signed_in.token);
+            let cookie = super::session_cookie(crate::auth::SESSION_COOKIE, "/", signed_in.token);
             Ok((jar.add(cookie), Redirect::to("/")))
         }
         Err(refusal) => {

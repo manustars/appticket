@@ -1,7 +1,7 @@
 // The requesters' portal (ADR 0017): signing in with a link sent by e-mail, then the requester's
 // own page. It routes with `#`, as the agents' UI does: a sign-in link opens `#/sign-in/<token>`,
 // which the browser keeps to itself, so that no server or proxy logs the token.
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import {
   askSignInLink,
   choosePortalLanguage,
@@ -14,11 +14,24 @@ import {
 } from '../api/client'
 import { useI18n } from '../i18n/context'
 import { LanguageSwitcher } from '../i18n/LanguageSwitcher'
-import { endReason, type Deadlines, type EndReason } from '../sessionEnd'
+import { browserLocale, type Locale } from '../i18n/locale'
+import { useSessionEnd, type Deadlines, type EndReason } from '../sessionEnd'
 import { SessionWarnings } from '../SessionWarnings'
 import { ThemeSwitcher } from '../ThemeSwitcher'
 
 const linkRoute = '#/sign-in/'
+
+/**
+ * Whether the person chose a language on the pages before signing in, in this visit. Until they
+ * do, the language those pages speak may be another requester's, kept in this browser as on a
+ * shared computer: a first sign-in, and the e-mail with a link, take the browser's instead.
+ */
+let languageChosenHere = false
+
+/** The language a first sign-in and a link's e-mail take: chosen here, else the browser's. */
+function requestersLanguage(shown: Locale): Locale {
+  return languageChosenHere ? shown : browserLocale()
+}
 
 /** The token of the sign-in link the portal was opened with, if any. Only reads. */
 function linkTokenInAddress(): string | null {
@@ -42,17 +55,18 @@ export function Portal() {
   const [requester, setRequester] = useState<PortalSession | null | undefined>(
     () => (linkTokenInAddress() === null ? undefined : null))
   const [unreachable, setUnreachable] = useState(false)
-  // When the session ends by each limit, as the core last said, and why the last one ended.
-  const deadlines = useRef<Deadlines | null>(null)
-  const [ended, setEnded] = useState<EndReason | null>(null)
+  // The core refused the session: it ended on its own, or was ended; the deadlines say which.
+  const { ended, signedOut, left, began, noteDeadlines } = useSessionEnd(setRequester)
 
   const signedIn = useCallback((session: PortalSession) => {
     // The language kept on the requester wins over this browser's.
     if (session.language !== locale) setLocale(session.language)
-    setEnded(null)
+    // Whoever signs in next starts again from their browser's language.
+    languageChosenHere = false
+    began()
     setToken(null)
     setRequester(session)
-  }, [locale, setLocale])
+  }, [locale, setLocale, began])
 
   // A link opened in a tab the portal is already in changes only the part after the #.
   useEffect(() => {
@@ -76,19 +90,6 @@ export function Portal() {
       else setRequester(null)
     }, () => setUnreachable(true))
   }, [requester, signedIn])
-
-  // The core refused the session: it ended on its own, or was ended; the deadlines say which.
-  const signedOut = useCallback(() => {
-    if (deadlines.current) setEnded(endReason(deadlines.current, Date.now()))
-    deadlines.current = null
-    setRequester(null)
-  }, [])
-  const left = useCallback(() => {
-    setEnded(null)
-    deadlines.current = null
-    setRequester(null)
-  }, [])
-  const noteDeadlines = useCallback((fresh: Deadlines) => { deadlines.current = fresh }, [])
 
   if (unreachable) {
     return (
@@ -115,7 +116,7 @@ function SignInPanel({ onSubmit, children }: { onSubmit?: (event: FormEvent) => 
       <h1>{t('portal.title')}</h1>
       {children}
       <div className="preferences">
-        <LanguageSwitcher />
+        <LanguageSwitcher onChoose={() => { languageChosenHere = true }} />
         <ThemeSwitcher />
       </div>
     </>
@@ -147,7 +148,7 @@ function AskLink({ ended }: { ended: EndReason | null }) {
     setBusy(true)
     setFailed(null)
     try {
-      const outcome = await askSignInLink(address, locale)
+      const outcome = await askSignInLink(address, requestersLanguage(locale))
       if (outcome === 'sent') setSentTo(address.trim())
       else setFailed(t('portal.ask.unavailable'))
     } catch (error) {
@@ -199,7 +200,7 @@ function FollowLink({ token, onSignedIn, onAskAgain }: {
     setBusy(true)
     setOutcome(null)
     try {
-      const session = await followSignInLink(token, locale)
+      const session = await followSignInLink(token, requestersLanguage(locale))
       if (session) onSignedIn(session)
       else setOutcome('refused')
     } catch {

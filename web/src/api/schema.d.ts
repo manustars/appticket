@@ -1522,7 +1522,8 @@ export interface paths {
         get: operations["current_session"];
         put?: never;
         /**
-         * Follows a sign-in link: signs the requester in and sets the portal's session cookie. A link
+         * Follows a sign-in link: signs the requester in and sets the portal's session cookie, ending the
+         *     session the browser had, if any. A link
          *     works once, and not after it ends; one that does not work any more is refused (401), the same
          *     for every reason.
          */

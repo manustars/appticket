@@ -1,5 +1,6 @@
-// When the agent's session ends, as the core last said, and why it ended once the core no longer
-// knows it (ADR 0013).
+// When the session of an agent, or of a requester in the portal, ends, as the core last said, and
+// why it ended once the core no longer knows it (ADR 0013).
+import { useCallback, useRef, useState } from 'react'
 import type { TimeLeft } from './api/client'
 
 /** When the session ends by each limit, in the browser's milliseconds, as the core last said. */
@@ -33,4 +34,29 @@ export function endReason(deadlines: Deadlines | null, now: number): EndReason |
     .filter((limit) => now >= deadlines[limit] - slackMs)
     .sort((a, b) => deadlines[a] - deadlines[b])
   return reached[0] ?? null
+}
+
+/**
+ * How a page follows the end of the session it shows: the deadlines the core last gave, kept by
+ * `noteDeadlines`; `signedOut` when the core refused the session, which the deadlines tell why;
+ * `left` when the person signed out; `began` when they signed in again. `forget` clears the person
+ * signed in, and must not change from one render to the next, as a state setter does not.
+ */
+export function useSessionEnd(forget: (person: null) => void) {
+  const deadlines = useRef<Deadlines | null>(null)
+  const [ended, setEnded] = useState<EndReason | null>(null)
+  // Several screens may find out at once: the first one tells.
+  const signedOut = useCallback(() => {
+    if (deadlines.current) setEnded(endReason(deadlines.current, Date.now()))
+    deadlines.current = null
+    forget(null)
+  }, [forget])
+  const left = useCallback(() => {
+    setEnded(null)
+    deadlines.current = null
+    forget(null)
+  }, [forget])
+  const began = useCallback(() => setEnded(null), [])
+  const noteDeadlines = useCallback((fresh: Deadlines) => { deadlines.current = fresh }, [])
+  return { ended, signedOut, left, began, noteDeadlines }
 }

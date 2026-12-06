@@ -8,12 +8,12 @@ use axum::{
     extract::{FromRequestParts, State},
     http::{StatusCode, request::Parts},
 };
-use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
+use axum_extra::extract::cookie::{Cookie, CookieJar};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
-use super::{ApiError, AppState, Problem, REFRESH_HEADER, TimeLeft};
+use super::{ApiError, AppState, Problem, TimeLeft};
 use crate::auth::Activity;
 use crate::portal::{self, API_PATH, Language, SESSION_COOKIE, SignedInRequester};
 
@@ -35,16 +35,8 @@ impl FromRequestParts<AppState> for SignedInRequester {
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
-        let jar = CookieJar::from_headers(&parts.headers);
-        let Some(cookie) = jar.get(SESSION_COOKIE) else {
-            return Err(ApiError::Unauthorized);
-        };
-        let activity = if parts.headers.contains_key(REFRESH_HEADER) {
-            Activity::OwnRefresh
-        } else {
-            Activity::Person
-        };
-        portal::requester_for(&state.db, cookie.value(), &state.session_limits, activity)
+        let (token, activity) = super::session_token(parts, SESSION_COOKIE)?;
+        portal::requester_for(&state.db, &token, &state.session_limits, activity)
             .await?
             .ok_or(ApiError::Unauthorized)
     }
@@ -124,7 +116,8 @@ impl From<SignedInRequester> for PortalSession {
     }
 }
 
-/// Follows a sign-in link: signs the requester in and sets the portal's session cookie. A link
+/// Follows a sign-in link: signs the requester in and sets the portal's session cookie, ending the
+/// session the browser had, if any. A link
 /// works once, and not after it ends; one that does not work any more is refused (401), the same
 /// for every reason.
 #[utoipa::path(post, path = "/api/portal/session", tag = "portal", request_body = FollowedLink,
@@ -142,6 +135,10 @@ async fn follow_sign_in_link(
     )
     .await?
     .ok_or(ApiError::Unauthorized)?;
+    // The browser's earlier session, whoever's it was, ends: its cookie is replaced.
+    if let Some(earlier) = jar.get(SESSION_COOKIE) {
+        portal::sign_out(&state.db, earlier.value()).await?;
+    }
     // Not counted as activity again: the session has just opened.
     let requester = portal::requester_for(
         &state.db,
@@ -151,19 +148,9 @@ async fn follow_sign_in_link(
     )
     .await?
     .ok_or(ApiError::Unauthorized)?;
-    Ok((jar.add(session_cookie(token)), Json(requester.into())))
-}
-
-/// The cookie that carries a requester's session token, sent only to the portal's API. It has no
-/// expiry, so that the browser forgets it when it closes; how long the session lasts is the
-/// core's to say (ADR 0013).
-fn session_cookie(token: String) -> Cookie<'static> {
-    Cookie::build((SESSION_COOKIE, token))
-        .path(API_PATH)
-        .http_only(true)
-        .secure(true)
-        .same_site(SameSite::Lax)
-        .build()
+    // Sent only to the portal's API.
+    let cookie = super::session_cookie(SESSION_COOKIE, API_PATH, token);
+    Ok((jar.add(cookie), Json(requester.into())))
 }
 
 /// The requester signed in to the portal.

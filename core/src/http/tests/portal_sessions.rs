@@ -10,15 +10,17 @@ use super::Client;
 use crate::http::{AppState, REFRESH_HEADER};
 use crate::testing;
 
-/// Ada Byron, a requester of Brightfield, signed in to the portal with `ada@brightfield.test`.
+/// Ada Fenwright, a requester of Brightfield, signed in to the portal with `ada@brightfield.test`.
 async fn ada(db: &PgPool) -> (Uuid, Client) {
     let brightfield = testing::customer(db, "Brightfield").await;
     let ada = testing::requester(db, brightfield, "ada@brightfield.test").await;
-    sqlx::query("UPDATE requesters SET name = 'Ada Byron', portal_language = 'en' WHERE id = $1")
-        .bind(ada)
-        .execute(db)
-        .await
-        .unwrap();
+    sqlx::query(
+        "UPDATE requesters SET name = 'Ada Fenwright', portal_language = 'en' WHERE id = $1",
+    )
+    .bind(ada)
+    .execute(db)
+    .await
+    .unwrap();
     (ada, Client::requester(db, "ada@brightfield.test").await)
 }
 
@@ -95,59 +97,110 @@ async fn the_session_cookie_goes_to_the_portal_s_api_only_and_ends_with_the_brow
     assert_eq!(got, expected, "no expiry, and nothing else: {set_cookie}");
 }
 
+/// The portal's calls open to anyone: asking for a link, following one and signing out.
+const OPEN_PORTAL_CALLS: [(&str, &str); 3] = [
+    ("POST", "/api/portal/sign-in-link"),
+    ("POST", "/api/portal/session"),
+    ("DELETE", "/api/portal/session"),
+];
+
+/// Every call the API's specification lists: its method, its path as listed, the URI to call, with
+/// a ticket number or a UUID for each of the path's parameters, and a sample body.
+fn every_call(spec: &Value) -> Vec<(String, String, String, Option<Value>)> {
+    let mut calls = Vec::new();
+    for (path, operations) in spec["paths"].as_object().unwrap() {
+        let uri = path
+            .split('/')
+            .map(|segment| match segment {
+                "{number}" => "1".to_owned(),
+                parameter if parameter.starts_with('{') => Uuid::new_v4().to_string(),
+                segment => segment.to_owned(),
+            })
+            .collect::<Vec<_>>()
+            .join("/");
+        for (method, operation) in operations.as_object().unwrap() {
+            let body = operation
+                .pointer("/requestBody/content/application~1json/schema")
+                .map(|schema| super::sample(spec, schema));
+            calls.push((method.to_uppercase(), path.clone(), uri.clone(), body));
+        }
+    }
+    calls
+}
+
 /// A person who is both an agent and a requester signs in to each separately: neither session
-/// opens the other's API, under either cookie's name.
+/// opens the other's API, under either cookie's name. Every call of the portal's but those open to
+/// anyone needs a requester's session: an agent's, an add-on's token or no session at all is
+/// refused. Every call of the agents' answers a requester's session as it answers no session. Both
+/// walk the specification, so that a new route is checked here as soon as it is added.
 #[sqlx::test]
 async fn an_agent_s_session_never_opens_the_portal_nor_a_requester_s_the_agents_api(db: PgPool) {
     let (_, ada) = ada(&db).await;
     let agent = Client::new(&db).await;
+    let addon = testing::addon(&db, "watchtower").await;
     let (portal_cookie, agent_cookie) =
         (crate::portal::SESSION_COOKIE, crate::auth::SESSION_COOKIE);
     let agent_token = token(&agent).to_owned();
     let ada_token = token(&ada).to_owned();
     let state = AppState::for_tests(&db);
+    let anonymous = Client::anonymous(state.clone());
+    let not_requesters = [
+        ("no session", Client::anonymous(state.clone())),
+        (
+            "an agent's cookie",
+            Client::with_cookie(state.clone(), &format!("{agent_cookie}={agent_token}")),
+        ),
+        (
+            "an agent's token as the portal's cookie",
+            Client::with_cookie(state.clone(), &format!("{portal_cookie}={agent_token}")),
+        ),
+        (
+            "an add-on's token",
+            Client::new_with_token(&db, &addon.token, agent.agent),
+        ),
+    ];
+    let requesters = [
+        Client::with_cookie(state.clone(), &format!("{portal_cookie}={ada_token}")),
+        Client::with_cookie(state.clone(), &format!("{agent_cookie}={ada_token}")),
+    ];
 
-    for cookie in [
-        format!("{agent_cookie}={agent_token}"),
-        format!("{portal_cookie}={agent_token}"),
-    ] {
-        let browser = Client::with_cookie(state.clone(), &cookie);
-        for uri in ["/api/portal/session", "/api/portal/session/time-left"] {
-            assert_eq!(
-                browser.call("GET", uri, None).await,
-                signed_out(),
-                "{cookie}"
-            );
-        }
-        let chosen = browser
-            .call(
-                "PUT",
-                "/api/portal/language",
-                Some(json!({"language": "it"})),
-            )
-            .await;
-        assert_eq!(chosen, signed_out());
-    }
-    for cookie in [
-        format!("{portal_cookie}={ada_token}"),
-        format!("{agent_cookie}={ada_token}"),
-    ] {
-        let browser = Client::with_cookie(state.clone(), &cookie);
-        for uri in ["/api/session", "/api/tickets", "/api/session/time-left"] {
-            assert_eq!(
-                browser.call("GET", uri, None).await.0,
-                StatusCode::UNAUTHORIZED,
-                "{cookie} {uri}"
-            );
+    let spec = serde_json::to_value(crate::http::openapi()).unwrap();
+    let (mut portal_calls, mut agents_calls) = (0, 0);
+    for (method, path, uri, body) in every_call(&spec) {
+        if path.starts_with("/api/portal/") {
+            if OPEN_PORTAL_CALLS.contains(&(method.as_str(), path.as_str())) {
+                continue;
+            }
+            for (who, client) in &not_requesters {
+                assert_eq!(
+                    client.call(&method, &uri, body.clone()).await,
+                    signed_out(),
+                    "{method} {uri} with {who}"
+                );
+            }
+            portal_calls += 1;
+        } else {
+            let (expected, _) = anonymous.call(&method, &uri, body.clone()).await;
+            for requester in &requesters {
+                let (status, answer) = requester.call(&method, &uri, body.clone()).await;
+                assert_eq!(
+                    status, expected,
+                    "{method} {uri} with {}: {answer}",
+                    requester.cookie
+                );
+            }
+            agents_calls += 1;
         }
     }
-    // Nor does an add-on's token open the portal.
-    let addon = testing::addon(&db, "watchtower").await;
-    let bot = Client::new_with_token(&db, &addon.token, agent.agent);
-    assert_eq!(
-        bot.call("GET", "/api/portal/session", None).await,
-        signed_out()
+    assert!(
+        portal_calls >= 3,
+        "only {portal_calls} portal calls checked"
     );
+    assert!(
+        agents_calls > 100,
+        "only {agents_calls} agents' calls checked"
+    );
+
     // Both still work, each on its own side.
     assert_eq!(
         agent.call("GET", "/api/session", None).await.0,
@@ -306,7 +359,7 @@ async fn ended_sessions_are_deleted(db: PgPool) {
             .unwrap()
     };
     later(&ada.state, 30);
-    crate::portal::forget_ended(&db, &ada.state.session_limits).await;
+    crate::auth::forget_ended_sessions(&db, &ada.state.session_limits).await;
     assert_eq!(sessions().await, 1, "Ada's has ended, Kim's is live");
     let kim = Client::with_cookie(
         ada.state.clone(),
@@ -370,7 +423,7 @@ async fn a_requester_signed_in_can_be_merged(db: PgPool) {
         .fetch_one(&db)
         .await
         .unwrap();
-    let kept = testing::requester(&db, brightfield, "a.byron@brightfield.test").await;
+    let kept = testing::requester(&db, brightfield, "a.fenwright@brightfield.test").await;
     let portal = Client::anonymous(AppState::for_tests(&db));
     let (status, _) = portal
         .call(
