@@ -297,7 +297,9 @@ export function CustomerAssets({ customer: c, readOnly, onSignedOut }: Props) {
 
   return (
     <section className="panel" aria-labelledby={`${id}-title`}>
-      <CustomerAssetList ref={list} customer={c} onSignedOut={onSignedOut} head={(assets) => (
+      {/* Above the list's numbers: the panel's title, its hint, what the panel could not load, and
+          the link proposals. */}
+      <CustomerAssetList ref={list} customer={c} onSignedOut={onSignedOut} above={(assets) => (
         <>
           <div className="title-row">
             <h2 id={`${id}-title`}>{t('assets.title')}</h2>
@@ -305,13 +307,13 @@ export function CustomerAssets({ customer: c, readOnly, onSignedOut }: Props) {
           </div>
           <p className="hint">{t('assets.hint')}</p>
           <Problem error={proposals.error} />
+          <Problem error={kinds.error} />
           {proposals.data && (
             <LinkProposals proposals={proposals.data} readOnly={readOnly} busy={action.busy}
               onAccept={acceptLink} onDiscard={discardLink} />
           )}
         </>
       )} />
-      <Problem error={kinds.error} />
       {!readOnly && kinds.data?.length === 0 && (
         <p className="hint">
           {addsKinds
