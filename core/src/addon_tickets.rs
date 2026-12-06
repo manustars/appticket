@@ -120,9 +120,7 @@ pub async fn open(db: &PgPool, addon: Uuid, new: &NewTicket) -> Result<Opened> {
         }
         Some((_, false)) => {}
     }
-    for &asset in &new.asset_ids {
-        crate::catalog::ensure_asset_fits(&mut tx, asset, new.customer_id).await?;
-    }
+    crate::catalog::ensure_assets_fit(&mut tx, &new.asset_ids, new.customer_id).await?;
     for &service in &new.service_ids {
         crate::catalog::ensure_service_fits(&mut tx, service, new.customer_id).await?;
     }
@@ -141,15 +139,7 @@ pub async fn open(db: &PgPool, addon: Uuid, new: &NewTicket) -> Result<Opened> {
     .bind(reference)
     .fetch_one(&mut *tx)
     .await?;
-    sqlx::query(
-        "INSERT INTO ticket_assets (ticket_id, customer_id, asset_id)
-         SELECT $1, $2, unnest($3::uuid[]) ON CONFLICT DO NOTHING",
-    )
-    .bind(id)
-    .bind(new.customer_id)
-    .bind(&new.asset_ids)
-    .execute(&mut *tx)
-    .await?;
+    crate::catalog::link_on_opening(&mut tx, id, new.customer_id, &new.asset_ids).await?;
     sqlx::query(
         "INSERT INTO ticket_services (ticket_id, customer_id, service_id)
          SELECT $1, $2, unnest($3::uuid[]) ON CONFLICT DO NOTHING",

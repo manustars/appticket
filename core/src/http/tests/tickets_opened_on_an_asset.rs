@@ -211,3 +211,82 @@ async fn an_asset_outside_the_access_is_not_found_when_a_ticket_is_opened_on_it(
     assert_eq!(tickets_of(&c.opener, c.brightfield).await, 0);
     assert_eq!(tickets_of(&c.opener, c.oakmont).await, 0);
 }
+
+/// A ticket of `customer` on `assets`, without a requester.
+fn on_assets(customer: Uuid, assets: &[Uuid]) -> Option<Value> {
+    Some(json!({"customer_id": customer, "title": "Does not start", "asset_ids": assets}))
+}
+
+/// The same asset named twice is linked once; one asset that cannot be linked among others that
+/// can refuses the whole ticket, and nothing is opened.
+#[sqlx::test]
+async fn the_assets_of_a_ticket_opened_by_hand_are_linked_together_or_not_at_all(db: PgPool) {
+    let c = catalog(&db).await;
+
+    let (status, json) = c
+        .opener
+        .call(
+            "POST",
+            "/api/tickets",
+            on_assets(c.brightfield, &[c.printer, c.laptop, c.printer]),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{json}");
+    let ticket = c
+        .opener
+        .get(&format!("/api/tickets/{}", json["number"]))
+        .await;
+    assert_eq!(
+        ticket["assets"],
+        json!([
+            {"id": c.laptop, "kind": "Laptop", "name": "NB-BF-01"},
+            {"id": c.printer, "kind": "Printer", "name": "PRN-BF-01"},
+        ])
+    );
+
+    for (assets, status) in [
+        (vec![c.printer, c.spare], StatusCode::CONFLICT),
+        (vec![c.printer, Uuid::new_v4()], StatusCode::NOT_FOUND),
+        (vec![c.laptop, c.oakmont_pc], StatusCode::CONFLICT),
+    ] {
+        let (refused, json) = c
+            .opener
+            .call("POST", "/api/tickets", on_assets(c.brightfield, &assets))
+            .await;
+        assert_eq!(refused, status, "{assets:?}: {json}");
+    }
+    assert_eq!(
+        tickets_of(&c.opener, c.brightfield).await,
+        1,
+        "only the first"
+    );
+}
+
+/// More assets than a ticket links as it is opened are refused as a malformed request, before any
+/// of them is looked at, with what to do instead.
+#[sqlx::test]
+async fn a_ticket_is_opened_by_hand_with_at_most_100_assets(db: PgPool) {
+    let c = catalog(&db).await;
+    let too_many = vec![c.printer; 101];
+
+    assert_eq!(
+        c.opener
+            .call("POST", "/api/tickets", on_assets(c.brightfield, &too_many))
+            .await,
+        (
+            StatusCode::BAD_REQUEST,
+            json!({"error": "A ticket links at most 100 assets as it is opened: open it with \
+                             fewer, and link the others from the ticket."})
+        )
+    );
+    assert_eq!(tickets_of(&c.opener, c.brightfield).await, 0);
+    let (status, json) = c
+        .opener
+        .call(
+            "POST",
+            "/api/tickets",
+            on_assets(c.brightfield, &too_many[..100]),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{json}");
+}

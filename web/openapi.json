@@ -10730,7 +10730,7 @@
               "type": "string",
               "format": "uuid"
             },
-            "description": "Active assets of the customer the ticket is about, linked as it is opened, such as the asset\nwhose page it is opened from. Opening tickets is enough to link them here."
+            "description": "Active assets of the customer the ticket is about, linked as it is opened, such as the asset\nwhose page it is opened from: at most 100, each linked once. Opening tickets is enough to\nlink them here."
           },
           "customer_id": {
             "type": "string",

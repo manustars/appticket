@@ -992,6 +992,41 @@ pub(crate) async fn ensure_asset_fits(
     }
 }
 
+/// Refuses `assets` for a ticket of `customer` being opened unless each fits it
+/// ([`ensure_asset_fits`]), each then shared-locked until the transaction ends. Checked before the
+/// ticket is written, so that a refused ticket takes no number; [`link_on_opening`] links them once
+/// it is.
+pub(crate) async fn ensure_assets_fit(
+    conn: &mut PgConnection,
+    assets: &[Uuid],
+    customer: Uuid,
+) -> Result<()> {
+    for &asset in assets {
+        ensure_asset_fits(&mut *conn, asset, customer).await?;
+    }
+    Ok(())
+}
+
+/// Links `assets`, checked by [`ensure_assets_fit`], to the ticket of `customer` just written, each
+/// once however many times it is named.
+pub(crate) async fn link_on_opening(
+    conn: &mut PgConnection,
+    ticket: Uuid,
+    customer: Uuid,
+    assets: &[Uuid],
+) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO ticket_assets (ticket_id, customer_id, asset_id)
+         SELECT $1, $2, unnest($3::uuid[]) ON CONFLICT DO NOTHING",
+    )
+    .bind(ticket)
+    .bind(customer)
+    .bind(assets)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
 /// Refuses a service that a ticket of `customer` cannot link: one that is retired, or that the
 /// customer does not use; the refusal names it. The service stays shared-locked until the
 /// transaction ends, so that retiring it waits for the link; the link's key to the customer's use
