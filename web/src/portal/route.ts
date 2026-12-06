@@ -4,8 +4,13 @@
 export const portalHomeHref = '#/'
 export const portalTicketHref = (number: number) => `#/tickets/${number}`
 
-/** The ticket a portal address opens, or null for the list. */
-export function ticketInAddress(hash: string): number | null {
-  const match = /^#\/tickets\/(\d+)$/.exec(hash)
-  return match ? Number(match[1]) : null
+/** The number of the ticket a portal address opens, as written there, or null for the list. */
+export function ticketInAddress(hash: string): string | null {
+  return /^#\/tickets\/(\d+)$/.exec(hash)?.[1] ?? null
+}
+
+/** A ticket's number as an address writes it; null when too long to be any ticket's. */
+export function ticketNumber(written: string): number | null {
+  const number = Number(written)
+  return Number.isSafeInteger(number) ? number : null
 }

@@ -203,8 +203,13 @@ function subscribe(onChange: () => void) {
   return () => window.removeEventListener('hashchange', onChange)
 }
 
+/** The address after `#`, following links and the back button; the portal routes on it too. */
+export function useHash(): string {
+  return useSyncExternalStore(subscribe, () => window.location.hash)
+}
+
 export function useRoute(): Route {
-  const hash = useSyncExternalStore(subscribe, () => window.location.hash)
+  const hash = useHash()
   // Parsed once per address, so that the filters keep their identity between renders.
   return routeOf(hash)
 }

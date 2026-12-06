@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   getAsset,
   getCustomer,
@@ -15,6 +15,7 @@ import { DepartedMarker } from './DepartedMarker'
 import { useI18n } from './i18n/context'
 import { NewTicket } from './NewTicket'
 import { PageHead } from './PageHead'
+import { Pill, Pills } from './Pills'
 import { TopicPath } from './TopicPicker'
 import { breakAfterAt } from './people'
 import {
@@ -286,30 +287,5 @@ function TicketFilterBar({ filters, onSignedOut }: { filters: TicketFilters; onS
         }}>{t('filters.reset')}</button>
       )}
     </form>
-  )
-}
-
-/** A filter's choices as a row of pills, named by the filter's label. */
-function Pills({ label, children }: { label: string; children: ReactNode }) {
-  const id = useId()
-  return (
-    <div className="filter-pills">
-      <span id={id}>{label}</span>
-      <div role="group" aria-labelledby={id}>{children}</div>
-    </div>
-  )
-}
-
-/**
- * One choice of a filter, pressed when it is the one in the address. Without `onPress` it is what
- * an address asks for that no pill offers (one state, an agent, an asset): shown pressed so the
- * list says what narrows it, and inert, since only the other pills change it.
- */
-function Pill({ pressed, onPress, children }: { pressed: boolean; onPress?: () => void; children: ReactNode }) {
-  return (
-    <button type="button" className="pill" aria-pressed={pressed} aria-disabled={onPress ? undefined : true}
-      onClick={onPress}>
-      {children}
-    </button>
   )
 }
