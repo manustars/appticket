@@ -6286,6 +6286,15 @@
             }
           },
           {
+            "name": "asset",
+            "in": "query",
+            "description": "An asset's id, retired ones included: the tickets linking that asset.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "q",
             "in": "query",
             "description": "Text found in the title, any of the requester's addresses or the customer's name; `#12` or\n`12` also finds ticket 12.",
@@ -8470,9 +8479,15 @@
           "kind_icon",
           "moves_with_holder",
           "name",
-          "linked_addons"
+          "linked_addons",
+          "active_tickets"
         ],
         "properties": {
+          "active_tickets": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many of the tickets linking it are not closed. They are all of its customer's, so that\nwhoever reads the asset may read them."
+          },
           "at_site": {
             "oneOf": [
               {

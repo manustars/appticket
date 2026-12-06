@@ -31,9 +31,11 @@ import {
   assetsHref,
   customerHref,
   defaultAssetFilters,
+  defaultFilters,
   parseRoute,
   replace,
   requesterHref,
+  ticketsHref,
   type AssetFilters,
   type AssetGroup,
 } from './route'
@@ -290,7 +292,7 @@ function AssetTable({ groups, only, shown, busy, offboarded, namesCustomer, remo
   onMore: () => void
 }) {
   const { t } = useI18n()
-  const columns = remote ? 6 : 5
+  const columns = remote ? 7 : 6
   return (
     // In a narrow window the table scrolls on its own, under the numbers and filters.
     <div className="table-scroll" aria-busy={busy}>
@@ -302,6 +304,7 @@ function AssetTable({ groups, only, shown, busy, offboarded, namesCustomer, remo
             <th>{t('assetList.addonsSay')}</th>
             <th>{namesCustomer ? t('assetList.customerAndSite') : t('assetList.site')}</th>
             <th>{t('assets.holder')}</th>
+            <th className="figure">{t('assetList.activeTickets')}</th>
             {remote && <th>{t('asset.remoteAccess')}</th>}
           </tr>
         </thead>
@@ -337,7 +340,10 @@ function AssetTable({ groups, only, shown, busy, offboarded, namesCustomer, remo
   )
 }
 
-/** One asset: its name and kind, its state, what each add-on says, where it is and who holds it. */
+/**
+ * One asset: its name and kind, its state, what each add-on says, where it is, who holds it and
+ * how many of its tickets are not closed.
+ */
 function AssetRow({ asset: a, offboarded, namesCustomer, remote }: {
   asset: AssetWithState
   /** Its customer is offboarded; null while that is not known. */
@@ -346,7 +352,7 @@ function AssetRow({ asset: a, offboarded, namesCustomer, remote }: {
   namesCustomer: boolean
   remote: RemoteAccessOpener | null
 }) {
-  const { t, formatTime } = useI18n()
+  const { t, formatTime, formatNumber } = useI18n()
   const addons = addonsOf(a)
   return (
     // The row of an asset with a problem or a warning has a bar in its colour on its left (index.css).
@@ -383,6 +389,16 @@ function AssetRow({ asset: a, offboarded, namesCustomer, remote }: {
         {a.holder
           ? <a href={requesterHref(a.holder.id)}>{requesterLabel(t, a.holder.name, a.holder.address)}</a>
           : <span className="muted">—</span>}
+      </td>
+      <td className="figure">
+        {/* The count the core gives with the asset, and the same tickets in the ticket list, whose
+            default states are those not closed. */}
+        {a.active_tickets > 0 ? (
+          <a href={ticketsHref({ ...defaultFilters, asset: a.id })}
+            aria-label={t('assetList.activeTicketsOf', { count: a.active_tickets, name: a.name })}>
+            {formatNumber(a.active_tickets)}
+          </a>
+        ) : <span className="muted">{formatNumber(0)}</span>}
       </td>
       {remote && <td><RowRemoteAccess asset={a} opener={remote} /></td>}
     </tr>

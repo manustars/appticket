@@ -73,6 +73,8 @@ pub struct TicketFilter {
     requester: Option<String>,
     /// A site's id, retired ones included: the tickets at that site.
     site: Option<String>,
+    /// An asset's id, retired ones included: the tickets linking that asset.
+    asset: Option<String>,
     /// Text found in the title, any of the requester's addresses or the customer's name; `#12` or
     /// `12` also finds ticket 12.
     q: Option<String>,
@@ -114,6 +116,7 @@ async fn list_tickets(
     let customer = optional_id(filter.customer.as_deref(), "customer")?;
     let requester = optional_id(filter.requester.as_deref(), "requester")?;
     let site = optional_id(filter.site.as_deref(), "site")?;
+    let asset = optional_id(filter.asset.as_deref(), "asset")?;
     let q = filter.q.as_deref().map(str::trim).filter(|q| !q.is_empty());
     let number: Option<i64> = q.and_then(|q| q.trim_start_matches('#').parse().ok());
     let pattern = q.map(crate::catalog::containing);
@@ -139,6 +142,8 @@ async fn list_tickets(
                 OR EXISTS (SELECT 1 FROM requester_addresses ra
                            WHERE ra.requester_id = t.requester_id AND ra.address ILIKE $5))
            AND ($9::uuid[] IS NULL OR t.customer_id = ANY($9))
+           AND ($10::uuid IS NULL
+                OR EXISTS (SELECT 1 FROM ticket_assets ta WHERE ta.ticket_id = t.id AND ta.asset_id = $10))
          ORDER BY t.updated_at DESC
          LIMIT 200",
     )
@@ -151,6 +156,7 @@ async fn list_tickets(
     .bind(requester)
     .bind(site)
     .bind(agent.customer_access.narrowing())
+    .bind(asset)
     .fetch_all(&state.db)
     .await?;
     let ids: Vec<Uuid> = tickets.iter().map(|t| t.id).collect();

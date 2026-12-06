@@ -203,6 +203,8 @@ export type TicketQuery = {
   requester?: string
   /** A site's id, retired ones included. */
   site?: string
+  /** An asset's id, retired ones included: the tickets linking it. */
+  asset?: string
   q?: string
 }
 

@@ -41,6 +41,7 @@ mod services_within_access;
 pub mod session_limits;
 mod ticket_actions_within_access;
 mod ticket_references;
+mod tickets_of_an_asset;
 mod tickets_opened_on_an_asset;
 mod tickets_within_access;
 
