@@ -93,7 +93,8 @@ export function AdminTopics({ onSignedOut }: { onSignedOut: () => void }) {
 
   /** Where `topic` can go: under an active topic that is neither it nor under it, with room for the levels under it. */
   function destinations(topic: Topic) {
-    const room = LEVELS - 1 - levelsUnder(topic)
+    // The tree shown leaves retired topics out; the levels under the topic count them.
+    const room = LEVELS - 1 - levelsUnder(byId.get(topic.id) ?? topic)
     const inside = new Set(flatten([topic]).map(({ topic }) => topic.id))
     return parents.filter(({ topic: parent, level }) => level <= room && !inside.has(parent.id))
   }
