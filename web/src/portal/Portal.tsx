@@ -1,6 +1,7 @@
 // The requesters' portal (ADR 0017): signing in with a link sent by e-mail, then the requester's
 // own page. It routes with `#`, as the agents' UI does: a sign-in link opens `#/sign-in/<token>`,
-// which the browser keeps to itself, so that no server or proxy logs the token.
+// which the browser keeps to itself, so that no server or proxy logs the token; a ticket is
+// `#/tickets/<number>`.
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import {
   askSignInLink,
@@ -18,6 +19,8 @@ import { browserLocale, type Locale } from '../i18n/locale'
 import { useSessionEnd, type Deadlines, type EndReason } from '../sessionEnd'
 import { SessionWarnings } from '../SessionWarnings'
 import { ThemeSwitcher } from '../ThemeSwitcher'
+import { TicketList, TicketPage, type Shown } from './PortalTickets'
+import { ticketInAddress } from './route'
 
 const linkRoute = '#/sign-in/'
 
@@ -227,7 +230,21 @@ function FollowLink({ token, onSignedIn, onAskAgain }: {
   )
 }
 
-/** The signed-in requester's page: a bar with who they are and the way out, then their tickets. */
+/** The ticket the address opens, following the back button and links; null for the list. */
+function useTicketInAddress(): number | null {
+  const [ticket, setTicket] = useState(() => ticketInAddress(window.location.hash))
+  useEffect(() => {
+    const moved = () => setTicket(ticketInAddress(window.location.hash))
+    window.addEventListener('hashchange', moved)
+    return () => window.removeEventListener('hashchange', moved)
+  }, [])
+  return ticket
+}
+
+/**
+ * The signed-in requester's page: a bar with who they are and the way out, then their tickets, or
+ * the one the address opens.
+ */
 function Home({ requester, onSignedOut, onLeft, onDeadlines }: {
   requester: PortalSession
   /** The core no longer knows the session. */
@@ -238,6 +255,9 @@ function Home({ requester, onSignedOut, onLeft, onDeadlines }: {
 }) {
   const { t } = useI18n()
   const name = requester.name ?? requester.address
+  const ticket = useTicketInAddress()
+  // Kept while the requester opens a ticket and comes back to the list.
+  const [shown, setShown] = useState<Shown>('notClosed')
 
   async function leave() {
     // The session may be gone already: the page asking for a link follows all the same.
@@ -265,11 +285,12 @@ function Home({ requester, onSignedOut, onLeft, onDeadlines }: {
       <main>
         <div className="portal-page">
           <SessionWarnings getTimeLeft={getPortalTimeLeft} onDeadlines={onDeadlines} onSignedOut={onSignedOut} />
-          <h1>{t('portal.greeting', { name })}</h1>
-          <section className="panel" aria-labelledby="portal-tickets">
-            <h2 id="portal-tickets">{t('portal.tickets')}</h2>
-            <p className="empty">{t('portal.tickets.none')}</p>
-          </section>
+          {ticket === null ? (
+            <>
+              <h1>{t('portal.greeting', { name })}</h1>
+              <TicketList shown={shown} onShow={setShown} onSignedOut={onSignedOut} />
+            </>
+          ) : <TicketPage number={ticket} onSignedOut={onSignedOut} />}
         </div>
       </main>
     </div>
