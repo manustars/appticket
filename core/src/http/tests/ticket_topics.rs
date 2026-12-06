@@ -336,3 +336,281 @@ async fn a_ticket_moved_to_another_customer_keeps_its_topic(db: PgPool) {
     assert_eq!(moved["customer"]["name"], "Oakmont", "{moved}");
     assert_eq!(moved["topic"]["id"], printing.as_str(), "{moved}");
 }
+
+/// The numbers of the tickets the list gives for `query`, in every state, smallest first.
+async fn listed(api: &Client, query: &str) -> Vec<i64> {
+    let list = api.get(&format!("/api/tickets?{query}")).await;
+    let mut numbers: Vec<i64> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["number"].as_i64().unwrap())
+        .collect();
+    numbers.sort_unstable();
+    numbers
+}
+
+/// Filtering the ticket list by a topic gives the tickets that have it or any topic under it, at
+/// every level of the list, and no other: not those of a topic above or beside it, nor those
+/// without one. A retired topic is filtered by as before, the topics under it with it, as its
+/// tickets keep it.
+#[sqlx::test]
+async fn the_list_filters_by_a_topic_and_every_topic_under_it_retired_ones_included(db: PgPool) {
+    let admin = Client::new(&db).await;
+    let software = topic(&admin, None, "Software", "Software").await;
+    let installation = topic(&admin, Some(&software), "Installation", "Installazione").await;
+    let office = topic(
+        &admin,
+        Some(&installation),
+        "Office suite",
+        "Suite per ufficio",
+    )
+    .await;
+    let problem = topic(&admin, Some(&software), "Problem", "Problema").await;
+    let mail = topic(&admin, None, "Mail", "Posta").await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    let mut numbers = Vec::new();
+    for (n, id) in [&software, &installation, &office, &problem, &mail]
+        .into_iter()
+        .enumerate()
+    {
+        let message_id = format!("<{n}@brightfield.test>");
+        let number = testing::ticket(&db, brightfield, None, &message_id).await;
+        let (status, json) = set_topic(&admin, number, Some(id)).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+        numbers.push(number);
+    }
+    let [on_software, on_installation, on_office, on_problem, on_mail] = numbers[..] else {
+        unreachable!()
+    };
+    let without = testing::ticket(&db, brightfield, None, "<none@brightfield.test>").await;
+    testing::set_state(&db, on_office, TicketState::Closed)
+        .await
+        .unwrap();
+    assert_eq!(
+        listed(&admin, "").await,
+        [
+            on_software,
+            on_installation,
+            on_office,
+            on_problem,
+            on_mail,
+            without
+        ]
+    );
+
+    let expected = [
+        (
+            &software,
+            vec![on_software, on_installation, on_office, on_problem],
+        ),
+        (&installation, vec![on_installation, on_office]),
+        (&office, vec![on_office]),
+        (&problem, vec![on_problem]),
+        (&mail, vec![on_mail]),
+    ];
+    for (id, tickets) in &expected {
+        assert_eq!(
+            &listed(&admin, &format!("topic={id}")).await,
+            tickets,
+            "{id}"
+        );
+    }
+
+    retire(&admin, &installation).await;
+    for (id, tickets) in &expected {
+        assert_eq!(
+            &listed(&admin, &format!("topic={id}")).await,
+            tickets,
+            "{id}, once Installation and the topic under it are retired"
+        );
+    }
+}
+
+/// A topic filter that is not a topic's id is a bad request saying so, as the other filters'; a
+/// topic that does not exist has no tickets, as a customer or an asset that does not exist.
+#[sqlx::test]
+async fn a_malformed_topic_is_a_bad_request_and_an_unknown_one_has_no_tickets(db: PgPool) {
+    let admin = Client::new(&db).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    testing::ticket(&db, brightfield, None, "<one@brightfield.test>").await;
+
+    assert_eq!(
+        admin.call("GET", "/api/tickets?topic=Account", None).await,
+        (
+            StatusCode::BAD_REQUEST,
+            json!({"error": "Topic must be a topic's id."})
+        )
+    );
+    let unknown = Uuid::new_v4();
+    for filter in ["topic", "customer", "asset"] {
+        assert_eq!(
+            admin
+                .call("GET", &format!("/api/tickets?{filter}={unknown}"), None)
+                .await,
+            (StatusCode::OK, json!([])),
+            "{filter}"
+        );
+    }
+}
+
+/// An agent limited to some customers filtering by a topic gets only the tickets of those
+/// customers that have it, as the list gives them every other ticket.
+#[sqlx::test]
+async fn a_limited_agent_filtering_by_a_topic_gets_only_tickets_within_their_access(db: PgPool) {
+    let admin = Client::new(&db).await;
+    let account = topic(&admin, None, "Account", "Account").await;
+    let unlock = topic(&admin, Some(&account), "Unlock", "Sblocco").await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    let oakmont = testing::customer(&db, "Oakmont").await;
+    let ours = testing::ticket(&db, brightfield, None, "<one@brightfield.test>").await;
+    let theirs = testing::ticket(&db, oakmont, None, "<one@oakmont.test>").await;
+    for number in [ours, theirs] {
+        let (status, json) = set_topic(&admin, number, Some(&unlock)).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    }
+    let limited = agent_with(
+        &db,
+        "lena@northgate.test",
+        &[Permission::WorkTickets],
+        &CustomerAccess::Only(vec![brightfield]),
+    )
+    .await;
+
+    for id in [&account, &unlock] {
+        let query = format!("topic={id}");
+        assert_eq!(listed(&admin, &query).await, [ours, theirs], "{id}");
+        assert_eq!(listed(&limited, &query).await, [ours], "{id}");
+        assert_eq!(
+            listed(&limited, &format!("{query}&customer={oakmont}")).await,
+            Vec::<i64>::new(),
+            "{id}"
+        );
+    }
+}
+
+/// Opens a ticket by hand for `customer`, with the requester at `requester` and the topic `topic`
+/// when given, the topic left out otherwise; the status and the answer.
+async fn open(
+    api: &Client,
+    customer: Uuid,
+    requester: Option<&str>,
+    topic: Option<&str>,
+) -> (StatusCode, Value) {
+    let mut ticket = json!({
+        "customer_id": customer,
+        "title": "Cannot sign in",
+        "requester_email": requester,
+    });
+    if let Some(topic) = topic {
+        ticket["topic_id"] = json!(topic);
+    }
+    api.call("POST", "/api/tickets", Some(ticket)).await
+}
+
+/// A ticket opened by hand is given its topic as it is opened, at any level of the list, those
+/// requesters do not see included, or none when the agent gives none. Opening tickets is enough,
+/// as for the assets it is opened on: working on tickets, which setting the topic afterwards needs,
+/// is not; reading the list to choose from needs nothing.
+#[sqlx::test]
+async fn a_ticket_opened_by_hand_is_given_its_topic_as_it_is_opened(db: PgPool) {
+    let admin = Client::new(&db).await;
+    let account = topic(&admin, None, "Account", "Account").await;
+    let unlock = topic(&admin, Some(&account), "Unlock", "Sblocco").await;
+    let (status, json) = admin
+        .call(
+            "PUT",
+            &format!("/api/topics/{account}/seen-by-requesters"),
+            Some(json!({"seen_by_requesters": false})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    let opener = agent_with(
+        &db,
+        "olivia@northgate.test",
+        &[Permission::OpenTickets],
+        &CustomerAccess::Only(vec![brightfield]),
+    )
+    .await;
+    assert_eq!(opener.get("/api/topics").await[0]["id"], account.as_str());
+
+    for (id, path) in [
+        (&account, json!({"en": "Account", "it": "Account"})),
+        (
+            &unlock,
+            json!({"en": "Account › Unlock", "it": "Account › Sblocco"}),
+        ),
+    ] {
+        let (status, json) = open(&opener, brightfield, None, Some(id)).await;
+        assert_eq!(status, StatusCode::CREATED, "{json}");
+        let number = json["number"].as_i64().unwrap();
+        let expected = json!({"id": id, "path": path, "retired_at": null});
+        assert_eq!(ticket_topic(&opener, number).await, expected);
+        assert_eq!(listed_topic(&opener, number).await, expected);
+    }
+
+    for given in [None, Some(Value::Null)] {
+        let mut ticket = json!({"customer_id": brightfield, "title": "Printer jams"});
+        if let Some(given) = given {
+            ticket["topic_id"] = given;
+        }
+        let (status, json) = opener.call("POST", "/api/tickets", Some(ticket)).await;
+        assert_eq!(status, StatusCode::CREATED, "{json}");
+        let number = json["number"].as_i64().unwrap();
+        assert_eq!(ticket_topic(&opener, number).await, Value::Null);
+    }
+}
+
+/// A topic that does not exist, a retired one and one that is not a topic's id refuse the ticket
+/// opened by hand as they refuse setting the topic of a ticket afterwards, with the same status and
+/// sentence; nothing is left of the ticket refused, not even the requester it would have
+/// registered.
+#[sqlx::test]
+async fn opening_with_a_topic_is_refused_as_setting_it_later_and_leaves_nothing(db: PgPool) {
+    let admin = Client::new(&db).await;
+    let software = topic(&admin, None, "Software", "Software").await;
+    let installation = topic(&admin, Some(&software), "Installation", "Installazione").await;
+    retire(&admin, &software).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    let existing = testing::ticket(&db, brightfield, None, "<one@brightfield.test>").await;
+    let requesters = || async {
+        admin.get(&format!("/api/customers/{brightfield}")).await["requester_list"].clone()
+    };
+    let before = requesters().await;
+
+    let unknown = Uuid::new_v4().to_string();
+    for (id, why) in [
+        (unknown.as_str(), "a topic that does not exist"),
+        (installation.as_str(), "a topic retired with the one above"),
+        (software.as_str(), "a retired topic"),
+        ("Software", "no topic's id"),
+    ] {
+        let opened = open(&admin, brightfield, Some("new@brightfield.test"), Some(id)).await;
+        assert_ne!(opened.0, StatusCode::CREATED, "{why}: {}", opened.1);
+        let later = admin
+            .call(
+                "PUT",
+                &format!("/api/tickets/{existing}/topic"),
+                Some(json!({"topic_id": id})),
+            )
+            .await;
+        assert_eq!(opened, later, "{why}");
+    }
+    assert_eq!(
+        refusal(open(&admin, brightfield, None, Some(&installation)).await),
+        (
+            StatusCode::CONFLICT,
+            "The topic Software › Installation is retired and is given to no more tickets: \
+             choose another one."
+                .to_owned()
+        )
+    );
+    assert_eq!(
+        refusal(open(&admin, brightfield, None, Some(&unknown)).await),
+        (StatusCode::NOT_FOUND, "Topic not found.".to_owned())
+    );
+
+    assert_eq!(listed(&admin, "").await, [existing]);
+    assert_eq!(requesters().await, before);
+}

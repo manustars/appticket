@@ -3880,6 +3880,13 @@ export interface components {
              */
             requester_email?: string | null;
             title: string;
+            /**
+             * Format: uuid
+             * @description What the ticket is about, as setting its topic afterwards takes it: a topic of the list, at
+             *     any level and not retired, those requesters do not see included. Omit it, or give null, for
+             *     none. Opening tickets is enough to give it here.
+             */
+            topic_id?: string | null;
         };
         NewTopic: {
             /** @description Its name in each language of the product, `{"en": "...", "it": "..."}`, each required. */
@@ -10095,6 +10102,8 @@ export interface operations {
                 site?: string;
                 /** @description An asset's id, retired ones included: the tickets linking that asset. */
                 asset?: string;
+                /** @description A topic's id, retired ones included: the tickets that have that topic or any topic under it. */
+                topic?: string;
                 /**
                  * @description Text found in the title, any of the requester's addresses or the customer's name; `#12` or
                  *     `12` also finds ticket 12.

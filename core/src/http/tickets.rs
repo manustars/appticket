@@ -82,6 +82,8 @@ pub struct TicketFilter {
     site: Option<String>,
     /// An asset's id, retired ones included: the tickets linking that asset.
     asset: Option<String>,
+    /// A topic's id, retired ones included: the tickets that have that topic or any topic under it.
+    topic: Option<String>,
     /// Text found in the title, any of the requester's addresses or the customer's name; `#12` or
     /// `12` also finds ticket 12.
     q: Option<String>,
@@ -130,6 +132,7 @@ async fn list_tickets(
     let requester = optional_id(filter.requester.as_deref(), "requester")?;
     let site = optional_id(filter.site.as_deref(), "site")?;
     let asset = optional_id(filter.asset.as_deref(), "asset")?;
+    let topic = optional_id(filter.topic.as_deref(), "topic")?;
     let q = filter.q.as_deref().map(str::trim).filter(|q| !q.is_empty());
     let number: Option<i64> = q.and_then(|q| q.trim_start_matches('#').parse().ok());
     let pattern = q.map(crate::catalog::containing);
@@ -157,6 +160,13 @@ async fn list_tickets(
            AND ($9::uuid[] IS NULL OR t.customer_id = ANY($9))
            AND ($10::uuid IS NULL
                 OR EXISTS (SELECT 1 FROM ticket_assets ta WHERE ta.ticket_id = t.id AND ta.asset_id = $10))
+           AND ($11::uuid IS NULL
+                OR t.topic_id IN (WITH RECURSIVE under (id) AS (
+                                      SELECT $11::uuid
+                                      UNION ALL
+                                      SELECT tp.id FROM topics tp JOIN under u ON tp.parent_id = u.id
+                                  )
+                                  SELECT id FROM under))
          ORDER BY t.updated_at DESC
          LIMIT 200",
     )
@@ -170,6 +180,7 @@ async fn list_tickets(
     .bind(site)
     .bind(agent.customer_access.narrowing())
     .bind(asset)
+    .bind(topic)
     .fetch_all(&state.db)
     .await?;
     let ids: Vec<Uuid> = tickets.iter().map(|t| t.id).collect();
