@@ -495,7 +495,9 @@ every connection comes from the ingress controller, which passes the browser's a
 `core.signIn.trustedProxies` (`HD_TRUSTED_PROXIES`, addresses or networks separated by commas).
 With the list empty, the header is ignored and every agent is counted under the controller's
 address, so that a handful of failures by anyone (nine with the defaults) refuse everyone for a
-while. List the addresses the ingress controller's pods connect from, usually the cluster's pod
+while; requests for links to the requesters' portal count the same way, so that a handful of
+them leave every requester without a link for a while
+([The requesters' portal](deploy.md#the-requesters-portal)). List the addresses the ingress controller's pods connect from, usually the cluster's pod
 network:
 
 ```yaml
