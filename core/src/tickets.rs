@@ -65,22 +65,37 @@ pub async fn set_topic(db: &PgPool, number: i64, topic: Option<Uuid>) -> Result<
         .bind(topic)
         .execute(&mut *tx)
         .await;
-    match updated {
-        Err(sqlx::Error::Database(e)) if e.constraint() == Some("tickets_topic_id_fkey") => {
-            return Err(Error::NotFound("topic"));
-        }
-        Err(sqlx::Error::Database(e)) if e.constraint() == Some("tickets_topic_not_retired") => {
-            tx.rollback().await?;
-            return rule(format!(
-                "the topic {} is retired and is given to no more tickets: choose another one",
-                crate::topics::path_of(db, topic).await?
-            ));
-        }
-        updated => updated?,
-    };
+    if let Err(e) = updated {
+        return topic_refused(db, tx, e, topic).await;
+    }
     worked_on(&mut tx, ticket_id).await?;
     tx.commit().await?;
     Ok(())
+}
+
+/// Puts into words the database's refusal `e` of the topic `topic` written on a ticket in `tx`,
+/// which ends, the same whether the ticket is opened with it or given it afterwards: a topic that
+/// does not exist is not found, and a retired one is refused by its path. Any other error stays as
+/// it is.
+async fn topic_refused<T>(
+    db: &PgPool,
+    tx: Transaction<'_, Postgres>,
+    e: sqlx::Error,
+    topic: Option<Uuid>,
+) -> Result<T> {
+    match e {
+        sqlx::Error::Database(e) if e.constraint() == Some("tickets_topic_id_fkey") => {
+            Err(Error::NotFound("topic"))
+        }
+        sqlx::Error::Database(e) if e.constraint() == Some("tickets_topic_not_retired") => {
+            tx.rollback().await?;
+            rule(format!(
+                "the topic {} is retired and is given to no more tickets: choose another one",
+                crate::topics::path_of(db, topic).await?
+            ))
+        }
+        e => Err(e.into()),
+    }
 }
 
 /// Records that a ticket was opened, for the add-ons registered for `ticket.opened`.
@@ -605,6 +620,11 @@ pub struct NewTicket {
     /// link them here.
     #[serde(default)]
     pub asset_ids: Vec<Uuid>,
+    /// What the ticket is about, as setting its topic afterwards takes it: a topic of the list, at
+    /// any level and not retired, those requesters do not see included. Omit it, or give null, for
+    /// none. Opening tickets is enough to give it here.
+    #[serde(default)]
+    pub topic_id: Option<Uuid>,
 }
 
 /// Opens a ticket by hand, for example after a phone call (docs/domain-rules.md, "Incoming
@@ -612,9 +632,10 @@ pub struct NewTicket {
 /// the customer; a departed requester, and an address that is a requester of another customer, are
 /// refused, unless that requester departed from a customer within `access`: then the address
 /// passes to the new requester. A refusal names the customer the address belongs to as `access`
-/// lets the agent see it. The optional note records what was said. The ticket and the assets it
-/// links are written together or not at all: an asset of another customer, or a retired one,
-/// refuses the whole ticket, with a sentence naming it. Returns the ticket's number.
+/// lets the agent see it. The optional note records what was said. The ticket, its topic and the
+/// assets it links are written together or not at all: an asset of another customer, or a retired
+/// one, refuses the whole ticket, with a sentence naming it, and so does a retired topic; a topic
+/// that does not exist is not found. Returns the ticket's number.
 pub async fn open(
     db: &PgPool,
     new: &NewTicket,
@@ -655,16 +676,24 @@ pub async fn open(
     // After the requester, as locks are taken customers first, then requesters, then assets.
     crate::catalog::ensure_assets_fit(&mut tx, &new.asset_ids, customer).await?;
     let id = Uuid::new_v4();
-    let number: i64 = sqlx::query_scalar(
-        "INSERT INTO tickets (id, customer_id, requester_id, title) VALUES ($1, $2, $3, $4)
+    // The database refuses the topic as it does when the topic is set afterwards; it locks the
+    // topic last, after the assets, keeping the order of locks above.
+    let inserted = sqlx::query_scalar(
+        "INSERT INTO tickets (id, customer_id, requester_id, title, topic_id)
+         VALUES ($1, $2, $3, $4, $5)
          RETURNING number",
     )
     .bind(id)
     .bind(customer)
     .bind(requester)
     .bind(title)
+    .bind(new.topic_id)
     .fetch_one(&mut *tx)
-    .await?;
+    .await;
+    let number: i64 = match inserted {
+        Ok(number) => number,
+        Err(e) => return topic_refused(db, tx, e, new.topic_id).await,
+    };
     crate::catalog::link_on_opening(&mut tx, id, customer, &new.asset_ids).await?;
     emit_opened(&mut tx, number).await?;
     if let Some(note) = new.note.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
@@ -1638,6 +1667,7 @@ mod tests {
             requester_email: requester_email.map(str::to_owned),
             note: note.map(str::to_owned),
             asset_ids: vec![],
+            topic_id: None,
         }
     }
 

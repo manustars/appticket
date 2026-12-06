@@ -6600,6 +6600,15 @@
             }
           },
           {
+            "name": "topic",
+            "in": "query",
+            "description": "A topic's id, retired ones included: the tickets that have that topic or any topic under it.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "q",
             "in": "query",
             "description": "Text found in the title, any of the requester's addresses or the customer's name; `#12` or\n`12` also finds ticket 12.",
@@ -11614,6 +11623,14 @@
           },
           "title": {
             "type": "string"
+          },
+          "topic_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "What the ticket is about, as setting its topic afterwards takes it: a topic of the list, at\nany level and not retired, those requesters do not see included. Omit it, or give null, for\nnone. Opening tickets is enough to give it here."
           }
         }
       },

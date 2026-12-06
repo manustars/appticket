@@ -680,6 +680,7 @@ mod tests {
             requester_email: Some("ada@brightfield.test".to_owned()),
             note: None,
             asset_ids: vec![],
+            topic_id: None,
         };
         crate::tickets::open(&db, &by_hand, agent, &CustomerAccess::All)
             .await
