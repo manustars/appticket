@@ -218,6 +218,39 @@ export function LinkProposals({ proposals, readOnly, busy, onAccept, onDiscard }
   )
 }
 
+/**
+ * Link proposals with what accepting and discarding them does: each asks for confirmation, then
+ * the core; its refusal shows under them. `onAccepted` reads again what accepting changed (the
+ * proposals and the asset now linked), `onDiscarded` the proposals.
+ */
+export function DecidedLinkProposals({ proposals, readOnly, onAccepted, onDiscarded, onSignedOut }: {
+  proposals: AssetLinkProposal[]
+  readOnly: boolean
+  onAccepted: () => Promise<unknown>
+  onDiscarded: () => Promise<unknown>
+  onSignedOut: () => void
+}) {
+  const { t } = useI18n()
+  const action = useAction(onSignedOut)
+
+  function accept(p: AssetLinkProposal) {
+    if (!window.confirm(t('assets.confirmAcceptLink', { addon: p.addon, asset: p.asset_name, reference: p.reference }))) return
+    void action.run(() => acceptAssetLinkProposal(p.id)).then(async (ok) => { if (ok) await onAccepted() })
+  }
+
+  function discard(p: AssetLinkProposal) {
+    if (!window.confirm(t('assets.confirmDiscardLink', { addon: p.addon, name: p.name, asset: p.asset_name }))) return
+    void action.run(() => discardAssetLinkProposal(p.id)).then(async (ok) => { if (ok) await onDiscarded() })
+  }
+
+  return (
+    <>
+      <LinkProposals proposals={proposals} readOnly={readOnly} busy={action.busy} onAccept={accept} onDiscard={discard} />
+      <Problem error={action.error} />
+    </>
+  )
+}
+
 /** The customer's assets: added, corrected and retired by those who manage the catalog. */
 export function CustomerAssets({ customer: c, readOnly, onSignedOut }: Props) {
   const { t, rich, formatTime } = useI18n()

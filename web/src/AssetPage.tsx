@@ -4,10 +4,8 @@
 // are edited (only the holder of one an add-on supplies, which retires it itself). A retired asset
 // keeps its page, read-only: its add-ons are not asked about it, it offers no remote access, and
 // no ticket can link it; neither is an offboarded customer's asset changed or given tickets.
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type Ref } from 'react'
 import {
-  acceptAssetLinkProposal,
-  discardAssetLinkProposal,
   getAsset,
   getAssetLiveDetails,
   getCustomer,
@@ -16,7 +14,6 @@ import {
   Refused,
   retireAsset,
   updateAsset,
-  type AssetLinkProposal,
   type AssetLiveDetails,
   type AssetWithState,
   type CustomerDetail,
@@ -26,11 +23,11 @@ import {
 import { addonName, inLanguage } from './addon'
 import { AssetRemoteSessions } from './AssetRemoteSessions'
 import { draftOf, type Draft } from './assetDraft'
-import { LinkProposals, WhereItIs } from './Assets'
+import { DecidedLinkProposals, WhereItIs } from './Assets'
 import { useI18n } from './i18n/context'
 import { KindIcon } from './KindIcon'
 import { RemoteAccess, RemoteAccessProblem } from './LiveDetails'
-import { NewTicket } from './NewTicket'
+import { NewTicketOnAsset } from './NewTicket'
 import { PageHead } from './PageHead'
 import { requesterLabel } from './people'
 import { Problem } from './Problem'
@@ -79,6 +76,14 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
   const sessions = useAssetRemoteSessions(id, onSignedOut)
   const [refreshing, setRefreshing] = useState(false)
   const [openingTicket, setOpeningTicket] = useState(false)
+  const openTicketButton = useRef<HTMLButtonElement>(null)
+  // The new ticket form, closed by Cancel, gives the focus back to the button that opened it,
+  // rather than leaving it nowhere once the form is gone.
+  const wasOpeningTicket = useRef(false)
+  useEffect(() => {
+    if (wasOpeningTicket.current && !openingTicket) openTicketButton.current?.focus()
+    wasOpeningTicket.current = openingTicket
+  }, [openingTicket])
   const manages = can('catalog.manage')
   const opensTickets = can('tickets.open')
   const customerId = a?.customer_id ?? null
@@ -95,7 +100,6 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
     (ownRefresh: OwnRefresh) => (customerId ? listAssetLinkProposals(customerId, ownRefresh) : Promise.resolve(null)),
     [customerId])
   const proposals = useLoad(loadProposals, onSignedOut)
-  const proposalAction = useAction(onSignedOut)
 
   const { reload: reloadAsset } = asset
   const { reload: reloadLive } = live
@@ -170,20 +174,6 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
   const changeable = active && c !== null && !c.offboarded_at
   const opensTicket = opensTickets && changeable
 
-  function acceptLink(p: AssetLinkProposal) {
-    if (!window.confirm(t('assets.confirmAcceptLink', { addon: p.addon, asset: p.asset_name, reference: p.reference }))) return
-    // Accepting links the add-on to the asset: it then says where the asset comes from, and what
-    // that add-on says of it now.
-    void proposalAction.run(() => acceptAssetLinkProposal(p.id)).then(async (ok) => {
-      if (ok) await Promise.all([reloadProposals(), reloadAsset(), reloadLive()])
-    })
-  }
-
-  function discardLink(p: AssetLinkProposal) {
-    if (!window.confirm(t('assets.confirmDiscardLink', { addon: p.addon, name: p.name, asset: p.asset_name }))) return
-    void proposalAction.run(() => discardAssetLinkProposal(p.id)).then(async (ok) => { if (ok) await reloadProposals() })
-  }
-
   return (
     <>
       <PageHead
@@ -200,11 +190,10 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
         <Problem error={asset.error} />
         <Problem error={live.error} />
         <Problem error={customer.error} />
-        <StateBand asset={a} notAsked={notAsked}
+        <StateBand asset={a} notAsked={notAsked} openTicketRef={openTicketButton}
           onOpenTicket={opensTicket && !openingTicket ? () => setOpeningTicket(true) : null} />
         {opensTicket && openingTicket && (
-          // Its customer, the asset linked, and its holder as the requester to start from.
-          <NewTicket customerId={a.customer_id}
+          <NewTicketOnAsset
             asset={{
               id: a.id,
               name: a.name,
@@ -230,10 +219,12 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
               page, unless the customer is offboarded. Not on a retired asset's page, which only
               reads: the core links an add-on to no retired asset, and the proposal is discarded
               among the customer's. */}
-          <LinkProposals proposals={proposals.data?.filter((p) => p.asset_id === a.id) ?? []}
-            readOnly={!manages || !changeable} busy={proposalAction.busy}
-            onAccept={acceptLink} onDiscard={discardLink} />
-          <Problem error={proposalAction.error} />
+          {/* Accepting links the add-on to the asset: it then says where the asset comes from, and
+              what that add-on says of it now. */}
+          <DecidedLinkProposals proposals={proposals.data?.filter((p) => p.asset_id === a.id) ?? []}
+            readOnly={!manages || !changeable}
+            onAccepted={() => Promise.all([reloadProposals(), reloadAsset(), reloadLive()])}
+            onDiscarded={reloadProposals} onSignedOut={onSignedOut} />
         </div>
       </div>
     </>
@@ -339,12 +330,13 @@ function ViewMenu({ view, offers, busy, onChoose }: {
  * date instead, an asset no add-on supplies or is linked to none. Beside it, "Open a ticket" for
  * the agents who may open one on the asset.
  */
-function StateBand({ asset: a, notAsked, onOpenTicket }: {
+function StateBand({ asset: a, notAsked, onOpenTicket, openTicketRef }: {
   asset: AssetWithState
   /** Its add-ons are not asked about it, as the core asks none about an offboarded customer's assets. */
   notAsked: boolean
   /** Shows the form of a new ticket on the asset; null when it is not offered. */
   onOpenTicket: (() => void) | null
+  openTicketRef: Ref<HTMLButtonElement>
 }) {
   const { t, locale, formatTime } = useI18n()
   if (a.retired_at) {
@@ -374,7 +366,9 @@ function StateBand({ asset: a, notAsked, onOpenTicket }: {
         </p>
       )}
       {onOpenTicket && (
-        <button type="button" className="band-action" onClick={onOpenTicket}>{t('asset.openTicket')}</button>
+        <button ref={openTicketRef} type="button" className="band-action" onClick={onOpenTicket}>
+          {t('asset.openTicket')}
+        </button>
       )}
     </div>
   )
@@ -455,8 +449,25 @@ function AssetData({ asset: a, editWith, onChanged, onSignedOut }: {
   const id = useId()
   const action = useAction(onSignedOut)
   const [editing, setEditing] = useState<Draft | null>(null)
-  // Editing ends when the asset can no longer be changed, as once retired by another agent.
+  // Editing ends when the asset can no longer be changed, as once retired by another agent, with
+  // the draft and its refusal: they do not come back if it can be changed again.
   const draft = editWith ? editing : null
+  const mayEdit = editWith !== null
+  const [mayEditBefore, setMayEditBefore] = useState(mayEdit)
+  if (mayEdit !== mayEditBefore) {
+    setMayEditBefore(mayEdit)
+    if (!mayEdit) {
+      setEditing(null)
+      action.clear()
+    }
+  }
+  // Once the form is gone, by Cancel or Save, the focus goes back to Edit rather than nowhere.
+  const editButton = useRef<HTMLButtonElement>(null)
+  const wasEditing = useRef(false)
+  useEffect(() => {
+    if (wasEditing.current && !draft) editButton.current?.focus()
+    wasEditing.current = draft !== null
+  }, [draft])
   // The kinds to choose from, once an asset entered by hand is being edited.
   const needsKinds = draft !== null && !draft.source
   const loadKindsWhenNeeded = useCallback(() => (needsKinds ? listAssetKinds() : Promise.resolve(null)), [needsKinds])
@@ -588,7 +599,7 @@ function AssetData({ asset: a, editWith, onChanged, onSignedOut }: {
         <h2 id={`${id}-title`}>{t('asset.data')}</h2>
         {editWith && (
           // Of an asset an add-on supplies, only the holder is the agents' to change.
-          <button type="button" className="link" disabled={action.busy}
+          <button ref={editButton} type="button" className="link" disabled={action.busy}
             aria-label={a.source_addon ? t('assets.setHolderNamed', { name: a.name }) : t('assets.editNamed', { name: a.name })}
             onClick={() => { setEditing(draftOf(a)); action.clear() }}>
             {a.source_addon ? t('assets.setHolder') : t('action.edit')}
