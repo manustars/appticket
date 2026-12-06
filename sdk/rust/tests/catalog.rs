@@ -85,8 +85,10 @@ async fn fake_core() -> (String, Seen) {
                     if id == HAND_MADE {
                         return (
                             StatusCode::CONFLICT,
-                            Json(json!({"error": "PC-0001 was entered by hand: an add-on \
-                                changes only the assets it is the source of."})),
+                            Json(
+                                json!({"error": "The asset PC-0001 was entered by hand: an add-on \
+                                changes only the assets it is the source of."}),
+                            ),
                         );
                     }
                     (StatusCode::OK, Json(answered(&body)))
@@ -344,8 +346,8 @@ async fn a_refused_asset_carries_the_core_sentence() {
             (status, message.as_str()),
             (
                 409,
-                "PC-0001 was entered by hand: an add-on changes only the assets it is the source \
-                 of."
+                "The asset PC-0001 was entered by hand: an add-on changes only the assets it is \
+                 the source of."
             )
         ),
         other => panic!("{other:?}"),

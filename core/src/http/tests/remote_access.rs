@@ -350,19 +350,20 @@ async fn the_core_refuses_what_cannot_be_opened_and_records_why(db: PgPool) {
     let off = supplied_asset(&db, brightfield, "PC-0003", "inventory", "off").await;
     let silent = supplied_asset(&db, brightfield, "PC-0004", "meshcentral", "silent").await;
     let plain = supplied_asset(&db, brightfield, "PC-0005", "meshcentral", "plain").await;
-    let offline = supplied_asset(&db, brightfield, "PC-0006", "meshcentral", "offline").await;
+    // Named in lower case: a refusal that names it keeps its name as written.
+    let offline = supplied_asset(&db, brightfield, "mac-03", "meshcentral", "offline").await;
     let pc = supplied_asset(&db, brightfield, "PC-0007", "meshcentral", "pc-7").await;
     let ticket = testing::ticket(&db, brightfield, None, "<pc@brightfield.test>").await;
 
     let conflict = |why: &str| (StatusCode::CONFLICT, json!(why));
-    let not_linked = format!("PC-0007 is not one of the assets of ticket #{ticket}.");
+    let not_linked = format!("Ticket #{ticket} does not refer to the asset PC-0007.");
     for (asset, addon, view, from, answer) in [
         (
             retired,
             "meshcentral",
             "desktop",
             None,
-            conflict("PC-0001 is retired."),
+            conflict("The asset PC-0001 is retired."),
         ),
         (
             gone,
@@ -404,14 +405,14 @@ async fn the_core_refuses_what_cannot_be_opened_and_records_why(db: PgPool) {
             "meshcentral",
             "desktop",
             None,
-            conflict("PC-0006 is offline: try again once it is back."),
+            conflict("The asset mac-03 is offline: try again once it is back."),
         ),
         (
             pc,
             "inventory",
             "desktop",
             None,
-            conflict("PC-0007 is not reached through an add-on called inventory."),
+            conflict("The asset PC-0007 is not reached through an add-on called inventory."),
         ),
         (
             pc,
@@ -450,7 +451,7 @@ async fn the_core_refuses_what_cannot_be_opened_and_records_why(db: PgPool) {
             refused("PC-0004", "desktop", "addon_unavailable"),
             refused("PC-0005", "desktop", "not_offered"),
             refused("PC-0007", "terminal", "not_offered"),
-            refused("PC-0006", "desktop", "device_offline"),
+            refused("mac-03", "desktop", "device_offline"),
             refused("PC-0007", "desktop", "not_offered"),
             refused("PC-0007", "desktop", "not_on_ticket"),
         ]
@@ -521,7 +522,7 @@ async fn the_addon_s_refusals_and_failures_are_recorded(db: PgPool) {
         (
             "PC-0002",
             "asleep",
-            "PC-0002 is offline: try again once it is back.".to_owned(),
+            "The asset PC-0002 is offline: try again once it is back.".to_owned(),
         ),
         (
             "PC-0003",

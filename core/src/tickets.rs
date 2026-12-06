@@ -549,7 +549,8 @@ impl<'a> Outgoing<'a> {
                     ) =>
             {
                 rule(format!(
-                    "{to} is no longer the ticket's requester or a key requester of its customer; reload and try again"
+                    "the address {to} no longer belongs to the ticket's requester or a key \
+                     requester of its customer; reload and try again"
                 ))
             }
             Err(e) => Err(e.into()),

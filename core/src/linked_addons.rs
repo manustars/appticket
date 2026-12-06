@@ -268,8 +268,8 @@ mod tests {
                 .await
                 .expect("its id reaches it too");
         }
-        let refused = "PC-0042 was entered by hand: watchtower is linked to it, and an add-on \
-                       changes only the assets it is the source of";
+        let refused = "the asset PC-0042 was entered by hand: watchtower is linked to it, and an \
+                       add-on changes only the assets it is the source of";
         for changed in [
             sent,
             details("Laptop", "PC-0043", Some("SN-0042"), Some("Head office")),
@@ -364,7 +364,7 @@ mod tests {
         crate::catalog::retire_asset(&db, printer).await.unwrap();
         assert_eq!(
             refusal(asset_link_proposals::accept(&db, on_printer.id, carla).await),
-            "PRN-01 is retired: an add-on is linked only to an active asset"
+            "the asset PRN-01 is retired: an add-on is linked only to an active asset"
         );
         crate::customers::offboard(&db, harbor).await.unwrap();
         assert_eq!(
@@ -629,8 +629,8 @@ mod tests {
                 )
                 .await
             ),
-            "SRV-01 comes from the add-on netscope: watchtower is linked to it, and an add-on \
-             changes only the assets it is the source of"
+            "the asset SRV-01 comes from the add-on netscope: watchtower is linked to it, and an \
+             add-on changes only the assets it is the source of"
         );
         assert_eq!(
             refusal(supplied_assets::retire(&db, "watchtower", srv).await),

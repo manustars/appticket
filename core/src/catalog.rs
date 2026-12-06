@@ -675,7 +675,7 @@ pub async fn retire_asset(db: &PgPool, id: Uuid) -> Result<()> {
 /// Refuses an agent's change to an asset `addon` supplied: only its source does `what`.
 fn only_its_source<T>(name: &str, addon: &str, what: &str) -> Result<T> {
     rule(format!(
-        "{name} comes from the add-on {addon}: only its source {what}"
+        "the asset {name} comes from the add-on {addon}: only its source {what}"
     ))
 }
 
@@ -1066,9 +1066,9 @@ pub(crate) async fn ensure_service_fits(
     match row {
         None => Err(Error::NotFound("service")),
         Some((name, true, _, _)) => rule(format!("the service {name} is retired")),
-        Some((name, _, false, customer_name)) => {
-            rule(format!("{customer_name} does not use the service {name}"))
-        }
+        Some((name, _, false, customer_name)) => rule(format!(
+            "the customer {customer_name} does not use the service {name}"
+        )),
         Some(_) => Ok(()),
     }
 }
@@ -1557,8 +1557,8 @@ mod tests {
             };
             assert_eq!(
                 why,
-                "PC-0042 comes from the add-on watchtower: only its source changes its kind, \
-                 name, serial number and site, while agents give it a holder"
+                "the asset PC-0042 comes from the add-on watchtower: only its source changes its \
+                 kind, name, serial number and site, while agents give it a holder"
             );
         }
         let Err(Error::Rule(why)) = retire_asset(&db, pc).await else {
@@ -1566,8 +1566,8 @@ mod tests {
         };
         assert_eq!(
             why,
-            "PC-0042 comes from the add-on watchtower: only its source retires it, when it leaves \
-             the add-on's system"
+            "the asset PC-0042 comes from the add-on watchtower: only its source retires it, when \
+             it leaves the add-on's system"
         );
         let asset = &assets_of(&db, brightfield).await.unwrap()[0];
         assert_eq!(

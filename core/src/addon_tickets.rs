@@ -116,7 +116,9 @@ pub async fn open(db: &PgPool, addon: Uuid, new: &NewTicket) -> Result<Opened> {
     match customer {
         None => return Err(Error::NotFound("customer")),
         Some((name, true)) => {
-            return rule(format!("{name} is offboarded and gets no new tickets"));
+            return rule(format!(
+                "the customer {name} is offboarded and gets no new tickets"
+            ));
         }
         Some((_, false)) => {}
     }
@@ -373,7 +375,7 @@ mod tests {
         let refusals = [
             (
                 ticket_for(gone, "Disk full"),
-                "Old Mill is offboarded and gets no new tickets",
+                "the customer Old Mill is offboarded and gets no new tickets",
             ),
             (ticket_for(brightfield, "   "), "a ticket needs a title"),
             (
@@ -395,7 +397,7 @@ mod tests {
                     service_ids: vec![mail, backup],
                     ..ticket_for(brightfield, "Disk full")
                 },
-                "Brightfield does not use the service Backup",
+                "the customer Brightfield does not use the service Backup",
             ),
             (
                 NewTicket {

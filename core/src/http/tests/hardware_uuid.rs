@@ -569,8 +569,8 @@ async fn a_linked_addon_supplying_another_hardware_uuid_is_refused(db: PgPool) {
         (StatusCode::OK, &json!(srv), &json!(PC_UUID)),
         "the same hardware UUID, however spelt: {reached}"
     );
-    let refused = "SRV-01 comes from the add-on netscope: watchtower is linked to it, and an \
-                   add-on changes only the assets it is the source of.";
+    let refused = "The asset SRV-01 comes from the add-on netscope: watchtower is linked to it, \
+                   and an add-on changes only the assets it is the source of.";
     for (method, uri, body) in [
         (
             "POST",

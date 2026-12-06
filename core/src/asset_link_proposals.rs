@@ -300,7 +300,7 @@ pub async fn accept(db: &PgPool, id: Uuid, agent: Uuid) -> Result<()> {
     let stored = crate::catalog::lock_stored(&mut tx, open.asset).await?;
     if stored.retired {
         return rule(format!(
-            "{} is retired: an add-on is linked only to an active asset",
+            "the asset {} is retired: an add-on is linked only to an active asset",
             stored.name
         ));
     }

@@ -318,12 +318,12 @@ async fn a_name_of_an_addon_s_system_is_mapped_only_with_access_to_all_customers
         (
             "tillbook",
             "oak-1",
-            "Oak-1 in tillbook already names another customer.",
+            "The name oak-1 in tillbook already names another customer.",
         ),
         (
             "ledgerly",
             "brf-0042",
-            "BRF-0042 in Ledgerly already names Brightfield.",
+            "The name BRF-0042 in Ledgerly already names Brightfield.",
         ),
     ] {
         assert_eq!(
@@ -367,12 +367,12 @@ async fn a_name_of_an_addon_s_system_is_mapped_only_with_access_to_all_customers
         (
             "Watchtower",
             "Riverside",
-            "Riverside in Watchtower already names Oakmont.",
+            "The name Riverside in Watchtower already names Oakmont.",
         ),
         (
             "tillbook",
             "oak-1",
-            "OAK-1 in Tillbook already names Oakmont.",
+            "The name OAK-1 in Tillbook already names Oakmont.",
         ),
         (
             "Watchtower",

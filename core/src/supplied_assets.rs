@@ -177,7 +177,7 @@ pub async fn update(db: &PgPool, addon: &str, id: Uuid, details: &SuppliedDetail
     }
     if asset.retired {
         return rule(format!(
-            "{} is retired: supplying it again with its reference brings it back",
+            "the asset {} is retired: supplying it again with its reference brings it back",
             asset.name
         ));
     }
@@ -288,8 +288,8 @@ fn unchanged_by_linked(asset: &StoredAsset, addon: &str, checked: &Checked) -> R
         None => "was entered by hand".to_owned(),
     };
     rule(format!(
-        "{} {whence}: {addon} is linked to it, and an add-on changes only the assets it is the \
-         source of",
+        "the asset {} {whence}: {addon} is linked to it, and an add-on changes only the assets \
+         it is the source of",
         asset.name
     ))
 }
@@ -299,12 +299,13 @@ fn its_own(asset: &StoredAsset, addon: &str) -> Result<()> {
     match &asset.source_addon {
         Some(source) if source == addon => Ok(()),
         Some(source) => rule(format!(
-            "{} comes from the add-on {source}: an add-on changes only the assets it is the \
-             source of",
+            "the asset {} comes from the add-on {source}: an add-on changes only the assets it \
+             is the source of",
             asset.name
         )),
         None => rule(format!(
-            "{} was entered by hand: an add-on changes only the assets it is the source of",
+            "the asset {} was entered by hand: an add-on changes only the assets it is the \
+             source of",
             asset.name
         )),
     }
@@ -430,8 +431,8 @@ async fn site_named(
              customer's active sites"
         )),
         None => rule(format!(
-            "{customer_name} has no site called {name}: an asset is put only at one of its \
-             customer's active sites"
+            "the customer {customer_name} has no site called {name}: an asset is put only at one \
+             of its customer's active sites"
         )),
     }
 }
@@ -603,8 +604,8 @@ mod tests {
             (
                 "host-1",
                 details("Laptop", "PC-01", None, Some("Quay office")),
-                "Brightfield has no site called Quay office: an asset is put only at one of its \
-                 customer's active sites",
+                "the customer Brightfield has no site called Quay office: an asset is put only at \
+                 one of its customer's active sites",
             ),
             (
                 "host-1",
@@ -738,12 +739,13 @@ mod tests {
         for (asset, sentence) in [
             (
                 by_hand,
-                "PC-0001 was entered by hand: an add-on changes only the assets it is the source of",
+                "the asset PC-0001 was entered by hand: an add-on changes only the assets it is \
+                 the source of",
             ),
             (
                 theirs,
-                "PC-0007 comes from the add-on netscope: an add-on changes only the assets it is \
-                 the source of",
+                "the asset PC-0007 comes from the add-on netscope: an add-on changes only the \
+                 assets it is the source of",
             ),
         ] {
             assert_eq!(
@@ -831,7 +833,7 @@ mod tests {
                 )
                 .await
             ),
-            "PC-0042 is retired: supplying it again with its reference brings it back"
+            "the asset PC-0042 is retired: supplying it again with its reference brings it back"
         );
         let asset = &crate::catalog::assets_of(&db, brightfield).await.unwrap()[0];
         assert_eq!(

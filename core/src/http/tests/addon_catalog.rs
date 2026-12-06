@@ -94,7 +94,7 @@ async fn an_addon_supplies_updates_and_retires_its_assets_through_the_api(db: Pg
     assert_eq!(status, StatusCode::CONFLICT, "{json}");
     assert_eq!(
         json["error"],
-        "PC-0043 is retired: supplying it again with its reference brings it back."
+        "The asset PC-0043 is retired: supplying it again with its reference brings it back."
     );
     let listed = watchtower
         .get(&format!("/api/addon/customers/{brightfield}/assets"))
@@ -242,14 +242,15 @@ async fn an_addon_is_refused_a_holder_and_the_assets_it_is_not_the_source_of(db:
             "PUT",
             format!("/api/addon/assets/{by_hand}"),
             json!({"kind": "Laptop", "name": "PC-0001"}),
-            "PC-0001 was entered by hand: an add-on changes only the assets it is the source of.",
+            "The asset PC-0001 was entered by hand: an add-on changes only the assets it is the \
+             source of.",
         ),
         (
             "PUT",
             format!("/api/addon/assets/{theirs}"),
             json!({"kind": "Laptop", "name": "PC-0007"}),
-            "PC-0007 comes from the add-on netscope: an add-on changes only the assets it is the \
-             source of.",
+            "The asset PC-0007 comes from the add-on netscope: an add-on changes only the assets \
+             it is the source of.",
         ),
         (
             "POST",
@@ -262,8 +263,8 @@ async fn an_addon_is_refused_a_holder_and_the_assets_it_is_not_the_source_of(db:
             "POST",
             "/api/addon/assets".to_owned(),
             new(json!({"site": "Quay office"})),
-            "Brightfield has no site called Quay office: an asset is put only at one of its \
-             customer's active sites.",
+            "The customer Brightfield has no site called Quay office: an asset is put only at one \
+             of its customer's active sites.",
         ),
     ] {
         let (status, json) = watchtower.call(method, &uri, Some(body)).await;
@@ -273,12 +274,13 @@ async fn an_addon_is_refused_a_holder_and_the_assets_it_is_not_the_source_of(db:
     for (asset, sentence) in [
         (
             by_hand.to_string(),
-            "PC-0001 was entered by hand: an add-on changes only the assets it is the source of.",
+            "The asset PC-0001 was entered by hand: an add-on changes only the assets it is the \
+             source of.",
         ),
         (
             theirs,
-            "PC-0007 comes from the add-on netscope: an add-on changes only the assets it is the \
-             source of.",
+            "The asset PC-0007 comes from the add-on netscope: an add-on changes only the assets \
+             it is the source of.",
         ),
     ] {
         let (status, json) = watchtower
@@ -358,8 +360,8 @@ async fn agents_set_only_the_holder_of_a_supplied_asset_through_the_api(db: PgPo
     assert_eq!(status, StatusCode::CONFLICT, "{json}");
     assert_eq!(
         json["error"],
-        "PC-0042 comes from the add-on watchtower: only its source changes its kind, name, \
-         serial number and site, while agents give it a holder."
+        "The asset PC-0042 comes from the add-on watchtower: only its source changes its kind, \
+         name, serial number and site, while agents give it a holder."
     );
     let (status, json) = api
         .call("POST", &format!("/api/assets/{pc}/retire"), None)
@@ -568,8 +570,8 @@ async fn a_link_proposal_is_accepted_and_the_linked_addon_unlinks_itself_through
         (&seen[0]["reference"], &seen[0]["linked_addons"]),
         (&Value::Null, &json!(["watchtower"]))
     );
-    let refused = "SRV-01 comes from the add-on netscope: watchtower is linked to it, and an \
-                   add-on changes only the assets it is the source of.";
+    let refused = "The asset SRV-01 comes from the add-on netscope: watchtower is linked to it, \
+                   and an add-on changes only the assets it is the source of.";
     for (method, uri, body) in [
         (
             "POST",
