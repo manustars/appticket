@@ -172,7 +172,8 @@ pub async fn send(
                         .contains("an announcement goes to a key requester") =>
             {
                 return rule(format!(
-                    "{} is no longer a key requester of a customer the failure affects; reload and try again",
+                    "the address {} no longer belongs to a key requester of a customer the failure \
+                     affects; reload and try again",
                     key.contact_address
                 ));
             }

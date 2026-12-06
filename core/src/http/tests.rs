@@ -759,7 +759,7 @@ async fn assets_and_services_are_linked_through_the_api(db: PgPool) {
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(
         refused["error"],
-        "Brightfield does not use the service Hosted mail."
+        "The customer Brightfield does not use the service Hosted mail."
     );
     for (method, uri) in [
         (

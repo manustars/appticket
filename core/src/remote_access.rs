@@ -483,7 +483,7 @@ pub async fn open(db: &PgPool, client: &reqwest::Client, opening: &Opening<'_>) 
     {
         return refuse(
             Refusal::NotOnTicket,
-            format!("{asset} is not one of the assets of ticket #{number}"),
+            format!("ticket #{number} does not refer to the asset {asset}"),
         )
         .await;
     }
@@ -491,12 +491,16 @@ pub async fn open(db: &PgPool, client: &reqwest::Client, opening: &Opening<'_>) 
         // Recorded without the add-on, which does not reach the asset.
         return refuse(
             Refusal::NotOffered,
-            format!("{asset} is not reached through an add-on called {addon}"),
+            format!("the asset {asset} is not reached through an add-on called {addon}"),
         )
         .await;
     }
     if target.retired {
-        return refuse(Refusal::AssetRetired, format!("{asset} is retired")).await;
+        return refuse(
+            Refusal::AssetRetired,
+            format!("the asset {asset} is retired"),
+        )
+        .await;
     }
     if target.offboarded {
         return refuse(
@@ -587,7 +591,7 @@ pub async fn open(db: &PgPool, client: &reqwest::Client, opening: &Opening<'_>) 
 }
 
 fn offline(asset: &str) -> String {
-    format!("{asset} is offline: try again once it is back")
+    format!("the asset {asset} is offline: try again once it is back")
 }
 
 fn not_offered(addon: &str, view: View, asset: &str) -> String {

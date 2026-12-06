@@ -6,7 +6,8 @@ use std::fmt;
 pub enum Error {
     /// The named thing does not exist.
     NotFound(&'static str),
-    /// The operation would break a rule of docs/domain-rules.md; the text says which.
+    /// The operation would break a rule of docs/domain-rules.md; the text says which. The API
+    /// capitalises it, so it starts with a word rather than a name (see `http::sentence`).
     Rule(String),
     /// The agent's role does not allow it, or it needs access to all customers, which the agent
     /// does not have; the text says what.

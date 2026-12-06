@@ -185,7 +185,7 @@ pub(crate) async fn add_in(
         return rule(match taken(tx, system, name, access).await? {
             Some(refused) => refused,
             // The reference that held the name was removed in the meantime.
-            None => format!("{name} in {system} was in use a moment ago: try again"),
+            None => format!("the name {name} in {system} was in use a moment ago: try again"),
         });
     }
     Ok(id)
@@ -215,11 +215,11 @@ async fn taken(
     .await?;
     Ok(taken.map(|(taken_system, taken_name, owner, owner_name)| {
         if access.includes(owner) {
-            format!("{taken_name} in {taken_system} already names {owner_name}")
+            format!("the name {taken_name} in {taken_system} already names {owner_name}")
         } else {
             // Nothing of the reference of a customer outside the access, not even how it is
             // spelled: what the agent typed.
-            format!("{name} in {system} already names another customer")
+            format!("the name {name} in {system} already names another customer")
         }
     }))
 }
@@ -515,7 +515,7 @@ mod tests {
                 )
                 .await
             ),
-            "Brightfield/Offices in Watchtower already names Brightfield"
+            "the name Brightfield/Offices in Watchtower already names Brightfield"
         );
         add(
             &db,
