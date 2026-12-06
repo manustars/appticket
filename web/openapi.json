@@ -4809,6 +4809,108 @@
         }
       }
     },
+    "/api/portal/tickets": {
+      "get": {
+        "tags": [
+          "portal"
+        ],
+        "summary": "The tickets the requester sees: those they are the requester of, never a parent ticket; the\nlast changed first (at most 200).",
+        "operationId": "list_tickets",
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "description": "Comma-separated states, e.g. `open,waiting`; every state when empty.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PortalTicket"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/portal/tickets/{number}": {
+      "get": {
+        "tags": [
+          "portal"
+        ],
+        "summary": "A ticket the requester sees, with its conversation: the messages the help desk received on it\nand the replies it sent. Any other ticket is not found, as one that does not exist.",
+        "operationId": "get_ticket",
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "description": "The ticket's number",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortalTicketDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/proposals/{id}/accept": {
       "post": {
         "tags": [
@@ -11718,6 +11820,45 @@
           "assets.remote_control"
         ]
       },
+      "PortalMessage": {
+        "type": "object",
+        "description": "A message of a ticket's conversation, as the requester reads it.",
+        "required": [
+          "id",
+          "direction",
+          "yours",
+          "body",
+          "created_at"
+        ],
+        "properties": {
+          "author": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who wrote it, as its e-mail named them: for a message received, its sender's name, else\ntheir address; for a reply, the help desk's name, if it has one."
+          },
+          "body": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "direction": {
+            "$ref": "#/components/schemas/Direction",
+            "description": "`inbound` for a message the help desk received, `outbound` for a reply it sent."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "yours": {
+            "type": "boolean",
+            "description": "The requester wrote it, from one of their addresses."
+          }
+        }
+      },
       "PortalSession": {
         "type": "object",
         "description": "The requester signed in to the portal.",
@@ -11745,6 +11886,95 @@
               "null"
             ],
             "description": "Their name, when the help desk knows it."
+          }
+        }
+      },
+      "PortalTicket": {
+        "type": "object",
+        "description": "A ticket as the requester's list shows it.",
+        "required": [
+          "number",
+          "title",
+          "state",
+          "updated_at"
+        ],
+        "properties": {
+          "number": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "state": {
+            "$ref": "#/components/schemas/TicketState"
+          },
+          "title": {
+            "type": "string"
+          },
+          "topic": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BTreeMap",
+                "description": "What the ticket is about: its topic's path from the top of the list, in each language of\nthe product, `{\"en\": \"Account › Unlock\", \"it\": \"Account › Sblocco\"}`; none until an agent\ngives it one. Given also when the topic is hidden from requesters or retired."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the ticket last changed."
+          }
+        }
+      },
+      "PortalTicketDetail": {
+        "type": "object",
+        "description": "A ticket the requester sees, with its conversation.",
+        "required": [
+          "number",
+          "title",
+          "state",
+          "created_at",
+          "updated_at",
+          "conversation"
+        ],
+        "properties": {
+          "conversation": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortalMessage"
+            },
+            "description": "The messages the help desk received on the ticket and the replies it sent, oldest first:\nnever an internal note, a draft, a proposal, a reply still waiting to leave, nor an\nannouncement."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "number": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "state": {
+            "$ref": "#/components/schemas/TicketState"
+          },
+          "title": {
+            "type": "string"
+          },
+          "topic": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BTreeMap",
+                "description": "As in the list."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the ticket last changed."
           }
         }
       },

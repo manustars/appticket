@@ -265,6 +265,11 @@ separately; signing in again in the same browser ends the session it had. The po
 English or Italian, from the requester's browser at their first sign-in, then as they choose; the
 e-mail with the link is in the same language.
 
+Signed in, a requester sees the tickets they are the requester of, never a parent ticket, and reads
+each one's conversation: the messages the help desk received on it and the replies it sent, once
+they have left the outbox. Internal notes, drafts, the Assistant's proposals and announcements are
+never shown, nor where a reply went.
+
 ### Signing in through an identity provider
 
 Agents can sign in through the organization's OpenID Connect identity provider (such as
