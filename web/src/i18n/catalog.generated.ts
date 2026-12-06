@@ -111,9 +111,11 @@ export interface Messages {
   "tickets.notClosedCount": { plural: true; placeholders: "count"; tags: never }
   "tickets.unassignedCount": { plural: true; placeholders: "count"; tags: never }
   "newTicket.customer": { plural: false; placeholders: never; tags: never }
+  "newTicket.asset": { plural: false; placeholders: never; tags: never }
   "newTicket.title": { plural: false; placeholders: never; tags: never }
   "newTicket.requester": { plural: false; placeholders: never; tags: never }
   "newTicket.requesterHint": { plural: false; placeholders: never; tags: never }
+  "newTicket.holderHint": { plural: false; placeholders: never; tags: never }
   "newTicket.note": { plural: false; placeholders: never; tags: never }
   "newTicket.notePlaceholder": { plural: false; placeholders: never; tags: never }
   "newTicket.noteHint": { plural: false; placeholders: never; tags: never }
@@ -228,6 +230,7 @@ export interface Messages {
   "asset.notFound": { plural: false; placeholders: never; tags: never }
   "asset.notFoundHint": { plural: false; placeholders: never; tags: never }
   "asset.refresh": { plural: false; placeholders: never; tags: never }
+  "asset.openTicket": { plural: false; placeholders: never; tags: never }
   "asset.remoteAccess": { plural: false; placeholders: never; tags: never }
   "asset.viewThrough": { plural: false; placeholders: "view"; tags: never }
   "asset.through": { plural: false; placeholders: "addon"; tags: never }

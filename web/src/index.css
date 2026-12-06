@@ -702,6 +702,17 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
 .state-band.state-ok { border-left-color: var(--accent); }
 .state-band:is(.state-no_answer, .state-retired) { border-style: dashed; border-left-style: solid; }
 .state-why { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.75rem; }
+/* "Open a ticket" on the band's right, across its lines; the form it opens spans the page's columns
+   under it. */
+.state-band:has(> .band-action) { grid-template-columns: minmax(0, 1fr) auto; column-gap: 1rem; }
+.state-band > :not(.band-action) { grid-column: 1; }
+.state-band > .band-action { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+.asset-page > .new-ticket-form { grid-column: 1 / -1; }
+/* The asset's data: Edit beside its title; edited in place, each value's field as wide as its
+   column. */
+.data-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem 0.6rem; }
+.asset-edit { display: grid; gap: 0.6rem; }
+.asset-edit dd :is(input, select) { width: 100%; margin: 0; }
 /* An asset state is a word beside a shape: problem a diamond in the danger colour, warning a triangle
    in the warning's, no answer a ring, ok a dot in the accent. */
 /* Each asset state's colour, set where its class is and read by whatever marks that state: its

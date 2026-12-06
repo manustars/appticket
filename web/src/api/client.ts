@@ -394,8 +394,8 @@ export async function createCustomer(name: string, domains: string[]): Promise<s
   return (await json<Schemas['CreatedCustomer']>('POST', '/api/customers/all', request)).id
 }
 
-export function getCustomer(id: string): Promise<CustomerDetail> {
-  return json('GET', customerPath(id))
+export function getCustomer(id: string, ownRefresh: OwnRefresh = false): Promise<CustomerDetail> {
+  return json('GET', customerPath(id), undefined, { ownRefresh })
 }
 
 /** Corrects the customer's name and details; a detail left empty is cleared. */
@@ -683,8 +683,8 @@ export function listAssetRemoteSessions(
 }
 
 /** The open link proposals on the customer's assets, oldest first. */
-export function listAssetLinkProposals(customerId: string): Promise<AssetLinkProposal[]> {
-  return json('GET', `${customerPath(customerId)}/asset-link-proposals`)
+export function listAssetLinkProposals(customerId: string, ownRefresh: OwnRefresh = false): Promise<AssetLinkProposal[]> {
+  return json('GET', `${customerPath(customerId)}/asset-link-proposals`, undefined, { ownRefresh })
 }
 
 /** Accepts a link proposal: the add-on is linked to the asset it matched, with its reference. */
