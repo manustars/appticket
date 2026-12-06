@@ -25,6 +25,8 @@ enum LinkAnswer {
     Refused(&'static str),
     /// This status and body.
     Other(StatusCode, Value),
+    /// No answer at all.
+    Never,
 }
 
 /// The requests for a link the stub received: the reference, the headers and the raw body.
@@ -70,6 +72,7 @@ async fn stub(
                             .into_response()
                     }
                     LinkAnswer::Other(status, body) => (status, axum::Json(body)).into_response(),
+                    LinkAnswer::Never => std::future::pending().await,
                 }
             }
         }),
@@ -1492,4 +1495,144 @@ async fn an_asset_s_remote_sessions_show_only_tickets_within_the_access(db: PgPo
             (json!("not_on_ticket"), json!(ours)),
         ]
     );
+}
+
+/// An asset's page reads its remote sessions as Administration does: one the add-on said ended,
+/// one ended at its link's end, one still open, and an attempt being opened that reads as
+/// unanswered once its outcome is no longer waited for, as when the core stopped while it asked
+/// the add-on.
+#[sqlx::test]
+async fn an_asset_s_page_reads_how_each_remote_session_went(db: PgPool) {
+    let admin = Client::new(&db).await;
+    let in_half_an_hour = in_an_hour() - time::Duration::minutes(30);
+    let stub = stub(
+        |_| Answer::Json(offering(&["desktop", "terminal", "files"], true)),
+        move |reference| match reference {
+            "hang" => LinkAnswer::Never,
+            _ => LinkAnswer::Opened {
+                id: format!("share-{reference}"),
+                ends_at: match reference {
+                    "past" => in_half_an_hour,
+                    "on" => in_an_hour() + time::Duration::hours(2),
+                    _ => in_an_hour(),
+                },
+            },
+        },
+    )
+    .await;
+    let scope = [crate::addons::REMOTE_SESSIONS_WRITE.to_owned()];
+    let meshcentral = crate::addons::register(&db, "meshcentral", &stub.url, &[], &scope)
+        .await
+        .unwrap();
+    // The add-on's calls reach the same core, whose clock the test moves.
+    let meshcentral =
+        Client::new_with_token(&db, &meshcentral.token, admin.agent).in_state(admin.state.clone());
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    let mut assets = Vec::new();
+    for (name, reference) in [
+        ("PC-0001", "ended"),
+        ("PC-0002", "past"),
+        ("PC-0003", "on"),
+        ("PC-0004", "hang"),
+    ] {
+        let asset = supplied_asset(&db, brightfield, name, "meshcentral", reference).await;
+        if reference != "hang" {
+            let (status, error) = open(&admin, asset, "meshcentral", "desktop", None).await;
+            assert_eq!(status, StatusCode::CREATED, "{error}");
+        }
+        assets.push(asset);
+    }
+    let (status, body) = meshcentral
+        .call(
+            "POST",
+            "/api/addon/remote-sessions/end",
+            Some(json!({"id": "share-ended"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    // The core stops while it waits for the add-on's link: the attempt is recorded, its outcome
+    // never.
+    let hang = assets[3];
+    {
+        let opening = open(&admin, hang, "meshcentral", "files", None);
+        tokio::pin!(opening);
+        let asked = async {
+            while !stub.links.lock().unwrap().iter().any(|(r, ..)| r == "hang") {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        };
+        tokio::select! {
+            answer = &mut opening => panic!("the add-on never answers: {answer:?}"),
+            () = asked => {}
+        }
+    }
+
+    // Each asset's page against the record in Administration.
+    let reads = async |admin: &Client| {
+        let record = record(admin, "").await;
+        let mut pages = Vec::new();
+        for (asset, entry) in assets.iter().zip(record.iter().rev()) {
+            let (status, page) = of_asset(admin, *asset, None).await;
+            assert_eq!(status, StatusCode::OK, "{page}");
+            let page = page["remote_sessions"].as_array().unwrap().clone();
+            assert_eq!(page.len(), 1, "{page:?}");
+            for field in [
+                "id",
+                "view",
+                "started_at",
+                "refused",
+                "link_ends_at",
+                "ended_at",
+                "ended_by",
+            ] {
+                assert_eq!(page[0][field], entry[field], "{field} of {entry}");
+            }
+            pages.push(page[0].clone());
+        }
+        pages
+    };
+    let how = |pages: &[Value]| -> Vec<(Value, Value, Value)> {
+        pages
+            .iter()
+            .map(|entry| {
+                (
+                    entry["refused"].clone(),
+                    entry["ended_by"].clone(),
+                    entry["ended_at"].clone(),
+                )
+            })
+            .collect()
+    };
+
+    let now = reads(&admin).await;
+    let ended_at = now[0]["ended_at"].clone();
+    assert!(ended_at.is_string(), "{}", now[0]);
+    assert_eq!(
+        how(&now),
+        [
+            (Value::Null, json!("addon"), ended_at.clone()),
+            (Value::Null, Value::Null, Value::Null),
+            (Value::Null, Value::Null, Value::Null),
+            (Value::Null, Value::Null, Value::Null),
+        ]
+    );
+    assert!(now[3]["link_ends_at"].is_null(), "being opened: {}", now[3]);
+
+    // An hour later the link of the one past has ended, and the attempt is no longer waited for.
+    admin
+        .state
+        .clock
+        .advance(std::time::Duration::from_secs(3600));
+    let later = reads(&admin).await;
+    let past = json!(in_half_an_hour.format(&Rfc3339).unwrap());
+    assert_eq!(
+        how(&later),
+        [
+            (Value::Null, json!("addon"), ended_at),
+            (Value::Null, json!("link_end"), past),
+            (Value::Null, Value::Null, Value::Null),
+            (json!("unanswered"), Value::Null, Value::Null),
+        ]
+    );
+    assert_eq!(later[3]["view"], "files");
 }
