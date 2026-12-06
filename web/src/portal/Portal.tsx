@@ -54,8 +54,18 @@ export function Portal() {
     setRequester(session)
   }, [locale, setLocale])
 
+  // A link opened in a tab the portal is already in changes only the part after the #.
   useEffect(() => {
     dropLinkFromAddress()
+    const opened = () => {
+      const followed = linkTokenInAddress()
+      if (followed === null) return
+      dropLinkFromAddress()
+      setToken(followed)
+      setRequester(null)
+    }
+    window.addEventListener('hashchange', opened)
+    return () => window.removeEventListener('hashchange', opened)
   }, [])
 
   // Whether someone is signed in, asked once when the portal opens.
@@ -90,7 +100,7 @@ export function Portal() {
   if (requester === undefined) return null
   if (requester === null) {
     if (token !== null) {
-      return <FollowLink token={token} onSignedIn={signedIn} onAskAgain={() => setToken(null)} />
+      return <FollowLink key={token} token={token} onSignedIn={signedIn} onAskAgain={() => setToken(null)} />
     }
     return <AskLink ended={ended} />
   }
@@ -251,13 +261,15 @@ function Home({ requester, onSignedOut, onLeft, onDeadlines }: {
           <button type="button" className="link" onClick={leave}>{t('portal.signOut')}</button>
         </div>
       </header>
-      <main className="portal-page">
-        <SessionWarnings getTimeLeft={getPortalTimeLeft} onDeadlines={onDeadlines} onSignedOut={onSignedOut} />
-        <h1>{t('portal.greeting', { name })}</h1>
-        <section className="panel" aria-labelledby="portal-tickets">
-          <h2 id="portal-tickets">{t('portal.tickets')}</h2>
-          <p className="empty">{t('portal.tickets.none')}</p>
-        </section>
+      <main>
+        <div className="portal-page">
+          <SessionWarnings getTimeLeft={getPortalTimeLeft} onDeadlines={onDeadlines} onSignedOut={onSignedOut} />
+          <h1>{t('portal.greeting', { name })}</h1>
+          <section className="panel" aria-labelledby="portal-tickets">
+            <h2 id="portal-tickets">{t('portal.tickets')}</h2>
+            <p className="empty">{t('portal.tickets.none')}</p>
+          </section>
+        </div>
       </main>
     </div>
   )
