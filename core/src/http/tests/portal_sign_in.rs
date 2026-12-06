@@ -345,10 +345,10 @@ async fn the_e_mail_is_delivered_then_forgotten(db: PgPool) {
     let portal = Client::anonymous(AppState::for_tests(&db));
     ask_link(&portal, "ada@brightfield.test", "en").await;
     let link = queued_link(&db, "ada@brightfield.test").await;
-    let now = || portal.state.session_limits.now();
+    let clock = portal.state.session_limits.clock();
 
     let transport = AsyncStubTransport::new_ok();
-    let sent = crate::outbound::deliver_due(&db, &transport, now(), None).await;
+    let sent = crate::outbound::deliver_due(&db, &transport, clock, None).await;
     assert_eq!(sent.unwrap(), 1);
     let delivered = transport.messages().await;
     assert_eq!(delivered.len(), 1);
@@ -367,7 +367,7 @@ async fn the_e_mail_is_delivered_then_forgotten(db: PgPool) {
     assert!(raw.replace("=\r\n", "").contains(&link), "{raw}");
 
     assert!(queued_mail(&db, "ada@brightfield.test").await.is_empty());
-    let again = crate::outbound::deliver_due(&db, &transport, now(), None).await;
+    let again = crate::outbound::deliver_due(&db, &transport, clock, None).await;
     assert_eq!(again.unwrap(), 0);
     assert_eq!(follow(&portal, &link, "en").await.0, StatusCode::OK);
 }
@@ -378,22 +378,22 @@ async fn an_e_mail_not_sent_is_tried_again(db: PgPool) {
     ada(&db).await;
     let portal = Client::anonymous(AppState::for_tests(&db));
     ask_link(&portal, "ada@brightfield.test", "en").await;
-    let now = || portal.state.session_limits.now();
+    let clock = portal.state.session_limits.clock();
     let broken = AsyncStubTransport::new_error();
     let working = AsyncStubTransport::new_ok();
 
     let status = crate::outbound::tracker("smtp://127.0.0.1:9").unwrap();
-    let sent = crate::outbound::deliver_due(&db, &broken, now(), Some(&status)).await;
+    let sent = crate::outbound::deliver_due(&db, &broken, clock, Some(&status)).await;
     assert_eq!(sent.unwrap(), 0);
     assert!(
         status.snapshot().last_error.is_some(),
         "the failure is recorded"
     );
     assert_eq!(queued_mail(&db, "ada@brightfield.test").await.len(), 1);
-    let sent = crate::outbound::deliver_due(&db, &working, now(), None).await;
+    let sent = crate::outbound::deliver_due(&db, &working, clock, None).await;
     assert_eq!(sent.unwrap(), 0, "not yet");
     later(&portal.state, 30);
-    let sent = crate::outbound::deliver_due(&db, &working, now(), None).await;
+    let sent = crate::outbound::deliver_due(&db, &working, clock, None).await;
     assert_eq!(sent.unwrap(), 1);
 }
 
@@ -404,17 +404,17 @@ async fn an_e_mail_unsent_goes_with_its_link(db: PgPool) {
     ada(&db).await;
     let portal = Client::anonymous(AppState::for_tests(&db));
     ask_link(&portal, "ada@brightfield.test", "en").await;
-    let now = || portal.state.session_limits.now();
+    let clock = portal.state.session_limits.clock();
     let broken = AsyncStubTransport::new_error();
-    crate::outbound::deliver_due(&db, &broken, now(), None)
+    crate::outbound::deliver_due(&db, &broken, clock, None)
         .await
         .unwrap();
 
     later(&portal.state, 15 * 60);
     let working = AsyncStubTransport::new_ok();
-    let sent = crate::outbound::deliver_due(&db, &working, now(), None).await;
+    let sent = crate::outbound::deliver_due(&db, &working, clock, None).await;
     assert_eq!(sent.unwrap(), 0);
-    crate::portal::forget_ended_links(&db, now()).await;
+    crate::portal::forget_ended_links(&db, clock.now()).await;
     assert!(queued_mail(&db, "ada@brightfield.test").await.is_empty());
 }
 
@@ -428,15 +428,15 @@ async fn the_token_is_never_logged(db: PgPool) {
         let _capture = logs.capture();
         ask_link(&portal, "ada@brightfield.test", "en").await;
         let link = queued_link(&db, "ada@brightfield.test").await;
-        let now = portal.state.session_limits.now();
+        let clock = portal.state.session_limits.clock();
         let broken = AsyncStubTransport::new_error();
-        crate::outbound::deliver_due(&db, &broken, now, None)
+        crate::outbound::deliver_due(&db, &broken, clock, None)
             .await
             .unwrap();
         later(&portal.state, 30);
-        let now = portal.state.session_limits.now();
+        let clock = portal.state.session_limits.clock();
         let working = AsyncStubTransport::new_ok();
-        crate::outbound::deliver_due(&db, &working, now, None)
+        crate::outbound::deliver_due(&db, &working, clock, None)
             .await
             .unwrap();
         let (_, cookie, _) = follow(&portal, &link, "en").await;
