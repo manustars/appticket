@@ -47,6 +47,9 @@ pub struct Asset {
     pub linked_addons: Vec<LinkedAddon>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub retired_at: Option<OffsetDateTime>,
+    /// How many of the tickets linking it are not closed. They are all of its customer's, so that
+    /// whoever reads the asset may read them.
+    pub active_tickets: i64,
 }
 
 /// The requester an asset has been given to.
@@ -82,6 +85,7 @@ struct AssetRow {
     source_ref: Option<String>,
     linked_addons: sqlx::types::Json<Vec<LinkedAddon>>,
     retired_at: Option<OffsetDateTime>,
+    active_tickets: i64,
 }
 
 impl From<AssetRow> for Asset {
@@ -111,13 +115,15 @@ impl From<AssetRow> for Asset {
             reference: row.source_ref,
             linked_addons: row.linked_addons.0,
             retired_at: row.retired_at,
+            active_tickets: row.active_tickets,
         }
     }
 }
 
 /// The assets picked by the end of the query (`WHERE`, `ORDER BY`, on `assets a` and `asset_kinds
-/// k`), with their site and holder, the site each is at (the `asset_sites` view follows its kind)
-/// and the add-ons linked to each, by name. The end may be in parts, as `concat!` takes them.
+/// k`), with their site and holder, the site each is at (the `asset_sites` view follows its kind),
+/// the add-ons linked to each, by name, and how many of the tickets linking each are not closed. The
+/// end may be in parts, as `concat!` takes them.
 macro_rules! select_assets {
     ($($rest:tt)+) => {
         concat!(
@@ -134,7 +140,9 @@ macro_rules! select_assets {
                                               ORDER BY l.addon)
                               FROM asset_linked_addons l WHERE l.asset_id = a.id),
                              '[]') AS linked_addons,
-                    a.retired_at
+                    a.retired_at,
+                    (SELECT count(*) FROM ticket_assets ta JOIN tickets t ON t.id = ta.ticket_id
+                     WHERE ta.asset_id = a.id AND t.state <> 'closed') AS active_tickets
              FROM assets a
              JOIN customers c ON c.id = a.customer_id
              JOIN asset_kinds k ON k.id = a.kind_id

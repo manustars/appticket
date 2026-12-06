@@ -2773,6 +2773,12 @@ export interface components {
             sent_at?: string | null;
         };
         Asset: {
+            /**
+             * Format: int64
+             * @description How many of the tickets linking it are not closed. They are all of its customer's, so that
+             *     whoever reads the asset may read them.
+             */
+            active_tickets: number;
             at_site?: components["schemas"]["SiteRef"] | null;
             /** Format: uuid */
             customer_id: string;
@@ -9384,6 +9390,8 @@ export interface operations {
                 requester?: string;
                 /** @description A site's id, retired ones included: the tickets at that site. */
                 site?: string;
+                /** @description An asset's id, retired ones included: the tickets linking that asset. */
+                asset?: string;
                 /**
                  * @description Text found in the title, any of the requester's addresses or the customer's name; `#12` or
                  *     `12` also finds ticket 12.

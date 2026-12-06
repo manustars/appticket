@@ -16,10 +16,14 @@ export interface TicketFilters {
   customer: string
   /** '' for every site, else a site's id: the tickets at that site. */
   site: string
+  /** '' for every asset, else an asset's id: the tickets linking that asset. */
+  asset: string
   q: string
 }
 
-export const defaultFilters: TicketFilters = { states: notClosed, assignee: '', customer: '', site: '', q: '' }
+export const defaultFilters: TicketFilters = {
+  states: notClosed, assignee: '', customer: '', site: '', asset: '', q: '',
+}
 
 /**
  * The groups of the asset list, worst first: the asset states, the last one also holding the assets
@@ -93,6 +97,7 @@ export function ticketsHref(filters: TicketFilters = defaultFilters): string {
   if (filters.assignee) parts.push(`assignee=${encodeURIComponent(filters.assignee)}`)
   if (filters.customer) parts.push(`customer=${encodeURIComponent(filters.customer)}`)
   if (filters.site) parts.push(`site=${encodeURIComponent(filters.site)}`)
+  if (filters.asset) parts.push(`asset=${encodeURIComponent(filters.asset)}`)
   if (filters.q) parts.push(`q=${encodeURIComponent(filters.q)}`)
   return parts.length ? `#/tickets?${parts.join('&')}` : '#/tickets'
 }
@@ -104,6 +109,7 @@ export function ticketQuery(filters: TicketFilters): TicketQuery {
     assignee: filters.assignee || undefined,
     customer: filters.customer || undefined,
     site: filters.site || undefined,
+    asset: filters.asset || undefined,
     q: filters.q || undefined,
   }
 }
@@ -149,6 +155,7 @@ function parseFilters(search: string): TicketFilters {
     assignee: params.get('assignee')?.trim() ?? '',
     customer: params.get('customer')?.trim() ?? '',
     site: params.get('site')?.trim() ?? '',
+    asset: params.get('asset')?.trim() ?? '',
     q: params.get('q')?.trim() ?? '',
   }
 }

@@ -133,6 +133,8 @@ export interface Messages {
   "filters.offboarded": { plural: false; placeholders: never; tags: never }
   "filters.site": { plural: false; placeholders: never; tags: never }
   "filters.allSites": { plural: false; placeholders: never; tags: never }
+  "filters.asset": { plural: false; placeholders: never; tags: never }
+  "filters.anyAsset": { plural: false; placeholders: never; tags: never }
   "filters.retiredSites": { plural: false; placeholders: never; tags: never }
   "filters.search": { plural: false; placeholders: never; tags: never }
   "filters.searchPlaceholder": { plural: false; placeholders: never; tags: never }
@@ -254,6 +256,10 @@ export interface Messages {
   "asset.remoteSessionThrough": { plural: false; placeholders: "addon"; tags: never }
   "asset.remoteSessionFrom": { plural: false; placeholders: "number"; tags: "link" }
   "asset.moreRemoteSessions": { plural: false; placeholders: "count"; tags: never }
+  "asset.tickets": { plural: false; placeholders: never; tags: never }
+  "asset.noTickets": { plural: false; placeholders: never; tags: never }
+  "asset.allTickets": { plural: false; placeholders: never; tags: never }
+  "asset.ticketUnassigned": { plural: false; placeholders: never; tags: never }
   "assetState.problem": { plural: false; placeholders: never; tags: never }
   "assetState.warning": { plural: false; placeholders: never; tags: never }
   "assetState.no_answer": { plural: false; placeholders: never; tags: never }
@@ -278,6 +284,8 @@ export interface Messages {
   "assetList.customerAndSite": { plural: false; placeholders: never; tags: never }
   "assetList.site": { plural: false; placeholders: never; tags: never }
   "assetList.noAddons": { plural: false; placeholders: never; tags: never }
+  "assetList.activeTickets": { plural: false; placeholders: never; tags: never }
+  "assetList.activeTicketsOf": { plural: true; placeholders: "count" | "name"; tags: never }
   "assetList.retiredNotAsked": { plural: false; placeholders: never; tags: never }
   "assetList.offboardedNotAsked": { plural: false; placeholders: never; tags: never }
   "assetList.addonNoState": { plural: false; placeholders: never; tags: never }

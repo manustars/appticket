@@ -735,9 +735,9 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
 .addon-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.6rem; }
 /* An asset's remote sessions, a row each between lines: who, which view and from which ticket, the
    start on the right; how it went below, a refusal in the danger colour beside its word. In a
-   narrow window the start goes under the rest. */
-.remote-sessions { list-style: none; margin: 0; padding: 0; }
-.remote-sessions li {
+   narrow window the start goes under the rest. An asset's tickets are rows alike (below). */
+:is(.remote-sessions, .asset-tickets) { list-style: none; margin: 0; padding: 0; }
+:is(.remote-sessions, .asset-tickets) li {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 0.15rem 1rem;
@@ -745,14 +745,20 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
   padding: 0.5rem 0;
   border-top: 1px solid var(--line);
 }
-.remote-sessions li:first-child { border-top: 0; padding-top: 0; }
+:is(.remote-sessions, .asset-tickets) li:first-child { border-top: 0; padding-top: 0; }
 .remote-sessions p { margin: 0; overflow-wrap: anywhere; }
 .remote-sessions .when { color: var(--muted); font-size: 0.8667rem; white-space: nowrap; }
 .remote-sessions .outcome { grid-column: 1 / -1; color: var(--muted); font-size: 0.8667rem; }
 .remote-sessions .outcome.refused { color: var(--danger); font-weight: 600; }
 @media (width < 600px) {
-  .remote-sessions li { grid-template-columns: minmax(0, 1fr); }
+  :is(.remote-sessions, .asset-tickets) li { grid-template-columns: minmax(0, 1fr); }
 }
+/* An asset's tickets: the number and title on the left, the last update on the right, the state and
+   assignee below; "All tickets of this asset" under them, as wide as its words. */
+.asset-tickets a { overflow-wrap: anywhere; }
+.asset-tickets .when { font-size: 0.8667rem; white-space: nowrap; }
+.asset-tickets p { grid-column: 1 / -1; margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.75rem; font-size: 0.8667rem; }
+.asset-tickets + a { justify-self: start; }
 
 /* The number of assets with a problem beside Assets in the sidebar: in the danger colour, and in
    words, so that the colour is never all that says it. */

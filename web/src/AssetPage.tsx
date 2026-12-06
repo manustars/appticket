@@ -1,9 +1,10 @@
-// An asset's page: its asset state and why, what each of its add-ons says of it now, its remote
-// sessions, its data and where it comes from, its link proposals, and what the agent's role allows
-// on it: remote access, opening a ticket on it, and editing or retiring it as its customer's assets
-// are edited (only the holder of one an add-on supplies, which retires it itself). A retired asset
-// keeps its page, read-only: its add-ons are not asked about it, it offers no remote access, and
-// no ticket can link it; neither is an offboarded customer's asset changed or given tickets.
+// An asset's page: its asset state and why, what each of its add-ons says of it now, its tickets
+// and remote sessions, its data and where it comes from, its link proposals, and what the agent's
+// role allows on it: remote access, opening a ticket on it, and editing or retiring it as its
+// customer's assets are edited (only the holder of one an add-on supplies, which retires it itself).
+// A retired asset keeps its page, read-only: its add-ons are not asked about it, it offers no remote
+// access, and no ticket can link it; neither is an offboarded customer's asset changed or given
+// tickets.
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type Ref } from 'react'
 import {
   getAsset,
@@ -22,6 +23,7 @@ import {
 } from './api/client'
 import { addonName, inLanguage } from './addon'
 import { AssetRemoteSessions } from './AssetRemoteSessions'
+import { AssetTickets } from './AssetTickets'
 import { draftOf, type Draft } from './assetDraft'
 import { DecidedLinkProposals, WhereItIs } from './Assets'
 import { useI18n } from './i18n/context'
@@ -34,6 +36,7 @@ import { Problem } from './Problem'
 import { addonsOf, offersByView, type Offer, type ViewOffers } from './remoteViews'
 import { assetsHref, customerHref, requesterHref } from './route'
 import { useSession } from './session'
+import { ticketsOfAsset } from './ticketsOfAsset'
 import { useAction, useLoad } from './useAction'
 import { usePoll } from './usePoll'
 import { useAssetRemoteSessions } from './useAssetRemoteSessions'
@@ -74,6 +77,8 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
   const live = useLoad(loadLive, onSignedOut)
   const opener = useRemoteAccess(onSignedOut)
   const sessions = useAssetRemoteSessions(id, onSignedOut)
+  const loadTickets = useCallback((ownRefresh: OwnRefresh) => ticketsOfAsset(id, ownRefresh), [id])
+  const tickets = useLoad(loadTickets, onSignedOut)
   const [refreshing, setRefreshing] = useState(false)
   const [openingTicket, setOpeningTicket] = useState(false)
   const openTicketButton = useRef<HTMLButtonElement>(null)
@@ -104,6 +109,7 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
   const { reload: reloadAsset } = asset
   const { reload: reloadLive } = live
   const { reload: reloadSessions } = sessions
+  const { reload: reloadTickets } = tickets
   const { reload: reloadCustomer } = customer
   const { reload: reloadProposals } = proposals
   // Whether the latest refresh was the UI's own, on its timer: a read of the live details that the
@@ -112,10 +118,10 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
   const refresh = useCallback((ownRefresh: OwnRefresh) => {
     ownLatest.current = ownRefresh
     return Promise.all([
-      reloadAsset(ownRefresh), reloadLive(ownRefresh), reloadSessions(ownRefresh),
+      reloadAsset(ownRefresh), reloadLive(ownRefresh), reloadSessions(ownRefresh), reloadTickets(ownRefresh),
       reloadCustomer(ownRefresh), reloadProposals(ownRefresh),
     ])
-  }, [reloadAsset, reloadLive, reloadSessions, reloadCustomer, reloadProposals])
+  }, [reloadAsset, reloadLive, reloadSessions, reloadTickets, reloadCustomer, reloadProposals])
   usePoll(refresh, refreshMs)
   // Once the asset is there, and whenever it comes to be asked about.
   useEffect(() => {
@@ -208,6 +214,7 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
             <AddonPanel key={addon} asset={a} addon={addon} details={detailsOf(addon)}
               onAttempted={() => void reloadSessions()} onSignedOut={onSignedOut} />
           ))}
+          <AssetTickets assetId={a.id} tickets={tickets} />
           <AssetRemoteSessions list={sessions} />
         </div>
         <div className="asset-side">

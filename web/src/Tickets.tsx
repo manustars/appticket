@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import {
+  getAsset,
   getCustomer,
   listAgents,
   listAllCustomers,
@@ -159,6 +160,12 @@ function TicketFilterBar({ filters, onSignedOut }: { filters: TicketFilters; onS
     () => (filters.customer ? getCustomer(filters.customer).then((c) => c.sites) : Promise.resolve([])),
     [filters.customer])
   const sites = useLoad<CustomerDetail['sites']>(loadSites, onSignedOut)
+  // An asset is named only for an asset's id in the address, which its page and the asset list
+  // link to: the bar has no list of assets to pick from.
+  const loadAsset = useCallback(
+    () => (filters.asset ? getAsset(filters.asset).then((a) => a.name) : Promise.resolve(null)),
+    [filters.asset])
+  const assetName = useLoad<string | null>(loadAsset, onSignedOut)
   const choice = stateChoice(filters.states)
   const isDefault = ticketsHref(filters) === ticketsHref(defaultFilters)
 
@@ -212,6 +219,13 @@ function TicketFilterBar({ filters, onSignedOut }: { filters: TicketFilters; onS
         ))}
         {byAgent && <Pill pressed>{agentName ?? filters.assignee}</Pill>}
       </Pills>
+      {filters.asset && (
+        // An asset outside the agent's customer access reads as one that does not exist: by its id.
+        <Pills label={t('filters.asset')}>
+          <Pill pressed={false} onPress={() => setFilters({ asset: '' })}>{t('filters.anyAsset')}</Pill>
+          <Pill pressed>{assetName.data ?? (assetName.error ? filters.asset : '…')}</Pill>
+        </Pills>
+      )}
       <label>
         {t('filters.customer')}
         <select value={filters.customer} onChange={(e) => setFilters({ customer: e.target.value, site: '' })}>
@@ -270,7 +284,7 @@ function Pills({ label, children }: { label: string; children: ReactNode }) {
 
 /**
  * One choice of a filter, pressed when it is the one in the address. Without `onPress` it is what
- * an address typed by hand asks for that no pill offers (one state, an agent): shown pressed so the
+ * an address asks for that no pill offers (one state, an agent, an asset): shown pressed so the
  * list says what narrows it, and inert, since only the other pills change it.
  */
 function Pill({ pressed, onPress, children }: { pressed: boolean; onPress?: () => void; children: ReactNode }) {
