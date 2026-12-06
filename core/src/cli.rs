@@ -313,6 +313,12 @@ pub async fn sign_in_check(
              where the core runs, such as in its container"
         );
     };
+    check_provider(config, out).await
+}
+
+/// Checks that the identity provider `config` configures answers and accepts the client, and says
+/// what was and was not checked.
+async fn check_provider(config: crate::oidc::Config, out: &mut impl Write) -> anyhow::Result<()> {
     let client_id = config.client_id.as_str().to_owned();
     let redirect = config.redirect.as_str().to_owned();
     let checked = crate::oidc::Provider::new(config)?.check().await?;

@@ -23,19 +23,32 @@ pub struct Checked {
     pub token_endpoint: String,
 }
 
-/// What keeps agents from signing in through the configured identity provider. None of them
-/// holds the client secret.
+/// What keeps anyone from signing in through the configured identity provider. None of them
+/// holds the client secret. `variables` is the prefix of the provider's variables, which the
+/// failure names (HD_OIDC for the agents' provider).
 #[derive(Debug)]
 pub enum CheckFailure {
     /// Nothing answered at `url`: a wrong host or port, the provider down, a firewall, or a
     /// certificate the core does not trust. `cause` says which.
-    Unreachable { url: String, cause: String },
+    Unreachable {
+        url: String,
+        cause: String,
+        variables: &'static str,
+    },
     /// Something answered at the issuer, but not with an OpenID Connect discovery document and
-    /// keys: most often HD_OIDC_ISSUER names no issuer of the provider.
-    NoDiscovery { issuer: String, answer: String },
-    /// The discovery document names another issuer than HD_OIDC_ISSUER, which must be the
+    /// keys: most often the issuer variable names no issuer of the provider.
+    NoDiscovery {
+        issuer: String,
+        answer: String,
+        variables: &'static str,
+    },
+    /// The discovery document names another issuer than the issuer variable, which must be the
     /// provider's own, character for character.
-    WrongIssuer { issuer: String, answer: String },
+    WrongIssuer {
+        issuer: String,
+        answer: String,
+        variables: &'static str,
+    },
     /// The provider's configuration lacks what a sign-in needs, such as a token endpoint.
     Unusable { issuer: String, answer: String },
     /// The token endpoint refused the client id or its secret.
@@ -43,6 +56,7 @@ pub enum CheckFailure {
         client_id: String,
         /// The provider's answer: its error code, and its description when it gives one.
         answer: String,
+        variables: &'static str,
     },
     /// The token endpoint answered in a way that says neither that it accepts the client nor
     /// that it refuses it.
@@ -52,31 +66,47 @@ pub enum CheckFailure {
 impl std::fmt::Display for CheckFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            CheckFailure::Unreachable { url, cause } => write!(
+            CheckFailure::Unreachable {
+                url,
+                cause,
+                variables,
+            } => write!(
                 f,
                 "the identity provider cannot be reached at {url} ({cause}): check \
-                 HD_OIDC_ISSUER, and that the core can reach the provider and trusts its \
+                 {variables}_ISSUER, and that the core can reach the provider and trusts its \
                  certificate"
             ),
-            CheckFailure::NoDiscovery { issuer, answer } => write!(
+            CheckFailure::NoDiscovery {
+                issuer,
+                answer,
+                variables,
+            } => write!(
                 f,
                 "no OpenID Connect configuration at the issuer {issuer} ({answer}): check \
-                 HD_OIDC_ISSUER"
+                 {variables}_ISSUER"
             ),
-            CheckFailure::WrongIssuer { issuer, answer } => write!(
+            CheckFailure::WrongIssuer {
+                issuer,
+                answer,
+                variables,
+            } => write!(
                 f,
                 "wrong issuer: the provider at {issuer} names another issuer ({answer}): \
-                 HD_OIDC_ISSUER must be the issuer exactly as the provider names it, trailing \
-                 slash included"
+                 {variables}_ISSUER must be the issuer exactly as the provider names it, \
+                 trailing slash included"
             ),
             CheckFailure::Unusable { issuer, answer } => write!(
                 f,
                 "the identity provider at {issuer} cannot be used for signing in ({answer})"
             ),
-            CheckFailure::ClientRejected { client_id, answer } => write!(
+            CheckFailure::ClientRejected {
+                client_id,
+                answer,
+                variables,
+            } => write!(
                 f,
                 "the identity provider rejected the client {client_id} ({answer}): check \
-                 HD_OIDC_CLIENT_ID and the client secret, and that the client may use the \
+                 {variables}_CLIENT_ID and the client secret, and that the client may use the \
                  authorization code flow"
             ),
             CheckFailure::Inconclusive { client_id, answer } => write!(
@@ -95,9 +125,10 @@ impl Provider {
     /// endpoint to exchange a code it never issued, to learn whether it accepts the client.
     pub async fn check(&self) -> Result<Checked, CheckFailure> {
         let issuer = self.config.issuer.as_str().to_owned();
+        let variables = self.config.side.variables;
         let client = match self.client().await {
             Ok(client) => client,
-            Err(error) => return Err(discovery_failure(issuer, &error)),
+            Err(error) => return Err(discovery_failure(issuer, variables, &error)),
         };
         let Some(token_endpoint) = client.token_uri().map(|url| url.as_str().to_owned()) else {
             return Err(CheckFailure::Unusable {
@@ -152,11 +183,13 @@ impl Provider {
                         Err(CheckFailure::ClientRejected {
                             client_id,
                             answer: said,
+                            variables,
                         })
                     }
                     _ if unauthorized => Err(CheckFailure::ClientRejected {
                         client_id,
                         answer: format!("401 Unauthorized, {said}"),
+                        variables,
                     }),
                     _ => Err(CheckFailure::Inconclusive {
                         client_id,
@@ -167,10 +200,12 @@ impl Provider {
             Err(other) if unauthorized => Err(CheckFailure::ClientRejected {
                 client_id,
                 answer: format!("401 Unauthorized, {}", chain(&other)),
+                variables,
             }),
             Err(RequestTokenError::Request(error)) => Err(CheckFailure::Unreachable {
                 url: token_endpoint,
                 cause: chain(&error),
+                variables,
             }),
             Err(other) => Err(CheckFailure::Inconclusive {
                 client_id,
@@ -181,25 +216,33 @@ impl Provider {
 }
 
 /// Why reading the provider's configuration and keys, as a sign-in does, failed.
-fn discovery_failure(issuer: String, error: &anyhow::Error) -> CheckFailure {
+fn discovery_failure(
+    issuer: String,
+    variables: &'static str,
+    error: &anyhow::Error,
+) -> CheckFailure {
     match error.downcast_ref::<DiscoveryError<reqwest::Error>>() {
         Some(DiscoveryError::Request(error)) => CheckFailure::Unreachable {
             url: issuer,
             cause: chain(error),
+            variables,
         },
         // The document, or the keys it points to, answered with another status, or not as JSON.
         Some(DiscoveryError::Response(_, _, answer)) => CheckFailure::NoDiscovery {
             issuer,
             answer: answer.clone(),
+            variables,
         },
         Some(error @ DiscoveryError::Parse(_)) => CheckFailure::NoDiscovery {
             issuer,
             answer: chain(error),
+            variables,
         },
         // The only check discovery makes of the document: that it names the issuer asked for.
         Some(DiscoveryError::Validation(answer)) => CheckFailure::WrongIssuer {
             issuer,
             answer: answer.clone(),
+            variables,
         },
         _ => CheckFailure::Unusable {
             issuer,

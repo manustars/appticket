@@ -1,7 +1,8 @@
-//! Signing in through the installation's OpenID Connect identity provider: authorization code
+//! Signing in through an OpenID Connect identity provider of the installation: authorization code
 //! with PKCE, state and nonce checked, the ID token validated against the provider's keys
 //! (docs/domain-rules.md, "Signing in"; ADR 0008); and signing out there too, by RP-Initiated
-//! Logout (ADR 0013).
+//! Logout (ADR 0013). The same code serves each of the core's providers, told apart by their
+//! [`Side`].
 
 use std::collections::HashMap;
 use std::net::IpAddr;
@@ -52,11 +53,46 @@ pub mod keycloak {
     }
 }
 
-/// Where the provider sends the browser back to, under the core's public URL.
+/// Where the agents' provider sends the browser back to, under the core's public URL.
 pub const CALLBACK_PATH: &str = "/api/session/identity-provider/callback";
 
-/// The identity provider's settings, from the deployment. Without an issuer, a client id and a
-/// client secret there is no identity provider and nothing changes.
+/// What sets one of the core's identity providers apart from another: the variables its settings
+/// come from, which what the core says of them names, and its places in the help desk. The
+/// identity provider for requesters (ADR 0017) is a second side beside the agents'.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Side {
+    /// The prefix of the variables, such as HD_OIDC for HD_OIDC_ISSUER and the others.
+    pub variables: &'static str,
+    /// Where the browser sets out from. The cookie that keeps a sign-in's state is sent under it
+    /// only, so the callback is under it too.
+    pub begin_path: &'static str,
+    /// Where the provider sends the browser back to, under the core's public URL.
+    pub callback_path: &'static str,
+    /// The cookie that keeps a sign-in's state in the browser that set out, until it comes back.
+    pub state_cookie: &'static str,
+    /// The sign-in page: it says why a sign-in did not open a session, and the provider sends the
+    /// browser back to it once it has ended its session.
+    pub sign_in_page: &'static str,
+}
+
+impl Side {
+    /// The variable `name` of this side, such as HD_OIDC_ISSUER for ISSUER.
+    pub fn variable(&self, name: &str) -> String {
+        format!("{}_{name}", self.variables)
+    }
+}
+
+/// The agents' identity provider (ADR 0008).
+pub const AGENTS: Side = Side {
+    variables: "HD_OIDC",
+    begin_path: "/api/session/identity-provider",
+    callback_path: CALLBACK_PATH,
+    state_cookie: "hd_sign_in_state",
+    sign_in_page: "/",
+};
+
+/// The agents' identity provider's settings, from the deployment. Without an issuer, a client id
+/// and a client secret there is no identity provider and nothing changes.
 #[derive(clap::Args, Debug, Clone)]
 pub struct Settings {
     /// The OpenID Connect issuer, such as https://login.example.com/realms/staff: the provider's
@@ -122,16 +158,29 @@ impl AuthorizedGroupClaim {
     }
 }
 
+/// An identity provider's settings as given, whichever side's variables they came from, with the
+/// client secret already read. Not Debug, which would show the secret.
+pub struct Given {
+    pub issuer: Option<String>,
+    pub client_id: Option<String>,
+    pub client_secret: Option<String>,
+    pub label: Option<String>,
+    pub authorized_group: Option<String>,
+    pub group_claim: String,
+}
+
 /// A configured identity provider.
 #[derive(Debug, Clone)]
 pub struct Config {
+    /// Which of the core's identity providers this is.
+    pub side: Side,
     pub issuer: IssuerUrl,
     pub client_id: ClientId,
     pub client_secret: ClientSecret,
     /// The callback under the core's public URL.
     pub redirect: RedirectUrl,
-    /// The help desk's sign-in page, at the core's public URL, which the provider sends the
-    /// browser back to once it has ended its session.
+    /// The side's sign-in page, at the core's public URL, which the provider sends the browser
+    /// back to once it has ended its session.
     pub sign_in_page: url::Url,
     pub label: String,
     /// The authorized group, when the installation names one.
@@ -139,35 +188,56 @@ pub struct Config {
 }
 
 impl Config {
-    /// The provider the settings configure, if any. `public_url` is the core's (HD_PUBLIC_URL),
-    /// which the provider sends agents back to.
+    /// The agents' provider the settings configure, if any. `public_url` is the core's
+    /// (HD_PUBLIC_URL), which the provider sends agents back to.
     pub fn from_settings(
         settings: Settings,
         public_url: Option<&str>,
     ) -> anyhow::Result<Option<Config>> {
-        let given =
+        let given = Given {
+            issuer: settings.issuer,
+            client_id: settings.client_id,
+            client_secret: settings.client_secret.read()?,
+            label: settings.label,
+            authorized_group: settings.authorized_group,
+            group_claim: settings.group_claim,
+        };
+        Config::new(AGENTS, given, public_url)
+    }
+
+    /// The provider of `side` the settings configure, if any: what is missing or wrong is said
+    /// with the side's variables. `public_url` is the core's (HD_PUBLIC_URL), which the provider
+    /// sends the browser back to.
+    pub fn new(
+        side: Side,
+        given: Given,
+        public_url: Option<&str>,
+    ) -> anyhow::Result<Option<Config>> {
+        let trimmed =
             |value: Option<String>| value.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
-        let issuer = given(settings.issuer);
-        let client_id = given(settings.client_id);
-        let secret = settings.client_secret.read()?;
-        let authorized_group = given(settings.authorized_group);
+        let issuer = trimmed(given.issuer);
+        let client_id = trimmed(given.client_id);
+        let secret = given.client_secret;
+        let authorized_group = trimmed(given.authorized_group);
         if issuer.is_none() && client_id.is_none() && secret.is_none() && authorized_group.is_none()
         {
             return Ok(None);
         }
+        let issuer_variable = side.variable("ISSUER");
         let mut missing = Vec::new();
         if issuer.is_none() {
-            missing.push("HD_OIDC_ISSUER");
+            missing.push(issuer_variable.clone());
         }
         if client_id.is_none() {
-            missing.push("HD_OIDC_CLIENT_ID");
+            missing.push(side.variable("CLIENT_ID"));
         }
         if secret.is_none() {
-            missing.push("HD_OIDC_CLIENT_SECRET (or HD_OIDC_CLIENT_SECRET_FILE)");
+            let secret = side.variable("CLIENT_SECRET");
+            missing.push(format!("{secret} (or {secret}_FILE)"));
         }
-        let public_url = given(public_url.map(str::to_owned));
+        let public_url = trimmed(public_url.map(str::to_owned));
         if public_url.is_none() {
-            missing.push("HD_PUBLIC_URL");
+            missing.push("HD_PUBLIC_URL".to_owned());
         }
         if !missing.is_empty() {
             bail!(
@@ -177,16 +247,17 @@ impl Config {
         }
         let client_secret = secret.unwrap_or_default();
         let issuer = issuer.unwrap_or_default();
-        secure_unless_local(&issuer, "HD_OIDC_ISSUER")?;
+        secure_unless_local(&issuer, &issuer_variable)?;
         let public_url = public_url.unwrap_or_default();
         secure_unless_local(&public_url, "HD_PUBLIC_URL")?;
         let authorized_group = match authorized_group {
             None => None,
             Some(value) => {
-                let claim = settings.group_claim.trim();
+                let claim = given.group_claim.trim();
                 if claim.is_empty() {
                     bail!(
-                        "HD_OIDC_GROUP_CLAIM is empty: name the claim the authorized group is in"
+                        "{} is empty: name the claim the authorized group is in",
+                        side.variable("GROUP_CLAIM")
                     );
                 }
                 Some(AuthorizedGroupClaim {
@@ -196,15 +267,17 @@ impl Config {
             }
         };
         let public_url = public_url.trim_end_matches('/');
-        let redirect = format!("{public_url}{CALLBACK_PATH}");
+        let redirect = format!("{public_url}{}", side.callback_path);
         Ok(Some(Config {
-            sign_in_page: url::Url::parse(&format!("{public_url}/"))
+            side,
+            sign_in_page: url::Url::parse(&format!("{public_url}{}", side.sign_in_page))
                 .context("HD_PUBLIC_URL is not a URL")?,
-            issuer: IssuerUrl::new(issuer).context("HD_OIDC_ISSUER is not a URL")?,
+            issuer: IssuerUrl::new(issuer)
+                .with_context(|| format!("{issuer_variable} is not a URL"))?,
             client_id: ClientId::new(client_id.unwrap_or_default()),
             client_secret: ClientSecret::new(client_secret),
             redirect: RedirectUrl::new(redirect).context("HD_PUBLIC_URL is not a URL")?,
-            label: given(settings.label).unwrap_or_else(|| "OpenID Connect".to_owned()),
+            label: trimmed(given.label).unwrap_or_else(|| "OpenID Connect".to_owned()),
             authorized_group,
         }))
     }
@@ -223,6 +296,11 @@ impl Provider {
         // core's requests elsewhere.
         let http = crate::http_client::http_client(reqwest::redirect::Policy::none())?;
         Ok(Arc::new(Provider { config, http }))
+    }
+
+    /// Which of the core's identity providers this is.
+    pub fn side(&self) -> Side {
+        self.config.side
     }
 
     /// What the sign-in button names.
