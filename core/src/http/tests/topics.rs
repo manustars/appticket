@@ -279,6 +279,19 @@ async fn a_topic_is_named_in_english_and_italian(db: PgPool) {
             json!({"en": "Printing", "it": "Stampa\nlaser"}),
             "The name in Italian holds a line break or another control character.",
         ),
+        // Line breaks that are not control characters: the line and paragraph separators.
+        (
+            json!({"en": "Printing\u{2028}laser", "it": "Stampa"}),
+            "The name in English holds a line break or another control character.",
+        ),
+        (
+            json!({"en": "Printing", "it": "Stampa\u{2029}laser"}),
+            "The name in Italian holds a line break or another control character.",
+        ),
+        (
+            json!({"en": "Printing\u{85}laser", "it": "Stampa"}),
+            "The name in English holds a line break or another control character.",
+        ),
         (
             json!({"en": long, "it": "Stampa"}),
             "The name in English is longer than 100 characters.",

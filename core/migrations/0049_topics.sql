@@ -14,13 +14,14 @@ ALTER TABLE roles
         'roles.manage', 'addons.manage', 'mail.view', 'assets.remote_control'
     ]::text[]);
 
--- Whether `name`, a value of a topic's names, is a name: a string, trimmed and not blank, without
--- control characters such as line ends, and at most 100 characters.
+-- Whether `name`, a value of a topic's names, is a name: a string, trimmed and not blank, on one
+-- line (no control characters, line ends among them, nor the line and paragraph separators), and
+-- at most 100 characters.
 CREATE FUNCTION topic_name_is_clean(name jsonb) RETURNS boolean
     LANGUAGE sql IMMUTABLE AS $$
     SELECT coalesce(jsonb_typeof(name) = 'string'
                     AND (name #>> '{}') ~ '^\S(.*\S)?$'
-                    AND (name #>> '{}') !~ '[[:cntrl:]]'
+                    AND (name #>> '{}') !~ '[[:cntrl:]\u2028\u2029]'
                     AND char_length(name #>> '{}') <= 100, false)
 $$;
 

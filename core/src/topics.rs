@@ -182,7 +182,7 @@ fn clean(names: &PerLanguage) -> Result<PerLanguage> {
         if name.is_empty() {
             return rule(format!("a topic needs a name in {named}"));
         }
-        if name.chars().any(char::is_control) {
+        if name.chars().any(breaks_the_line) {
             return rule(format!(
                 "the name in {named} holds a line break or another control character"
             ));
@@ -195,6 +195,13 @@ fn clean(names: &PerLanguage) -> Result<PerLanguage> {
         clean.insert((*language).to_owned(), name.to_owned());
     }
     Ok(clean)
+}
+
+/// Whether `c` has no place in a name on one line: a control character, line ends among them, or
+/// the line or paragraph separator, which are not control characters but break the line all the
+/// same.
+fn breaks_the_line(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')
 }
 
 /// A language of the product by its English name, for the sentences of refusals.
@@ -218,6 +225,19 @@ async fn refused(
         Err(sqlx::Error::Database(e)) => e,
         written => return Ok(written?),
     };
+    // The core cleans the names before they are written; should the database still find one that
+    // is not a name, the agent reads what a name is rather than an internal error.
+    if e.constraint() == Some("topics_names_check") {
+        return rule(format!(
+            "a topic is named in {}, each name on one line, trimmed and at most {MAX_NAME} \
+             characters",
+            UI_LANGUAGES
+                .iter()
+                .map(|l| language_name(l))
+                .collect::<Vec<_>>()
+                .join(" and ")
+        ));
+    }
     if e.constraint() == Some("topics_three_levels") {
         return rule(format!(
             "topics go at most three levels deep, and {} is on the third: add the topic beside it \
@@ -413,6 +433,16 @@ mod tests {
             (None, named("Printing", " "), "a blank name"),
             (None, named(" Printing", "Stampa"), "an untrimmed name"),
             (None, named("Printing\nlaser", "Stampa"), "a line break"),
+            (
+                None,
+                named("Printing\u{2028}laser", "Stampa"),
+                "a line separator",
+            ),
+            (
+                None,
+                named("Printing", "Stampa\u{2029}laser"),
+                "a paragraph separator",
+            ),
             (None, named(&"x".repeat(101), "Stampa"), "a long name"),
             (
                 None,
