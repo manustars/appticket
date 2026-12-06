@@ -158,11 +158,12 @@ function LinkProposals({ proposals, readOnly, busy, onAccept, onDiscard }: {
             && p.hardware_uuid !== p.asset_hardware_uuid
             ? { sent: p.hardware_uuid, current: p.asset_hardware_uuid }
             : null
+          const addon = addonName(p.addon)
           return (
             <li key={p.id} className="proposal">
               <span>
                 {rich('assets.linkProposal', {
-                  addon: addonName(p.addon),
+                  addon,
                   name: p.name,
                   reference: p.reference,
                   asset: p.asset_name,
@@ -176,7 +177,7 @@ function LinkProposals({ proposals, readOnly, busy, onAccept, onDiscard }: {
               {twoMachines && (
                 <p className="warning" role="note">
                   {t('assets.hardwareUuidsDiffer', {
-                    addon: addonName(p.addon),
+                    addon,
                     sent: twoMachines.sent,
                     asset: p.asset_name,
                     current: twoMachines.current,
@@ -285,7 +286,7 @@ export function CustomerAssets({ customer: c, readOnly, onSignedOut }: Props) {
   const kindOptions = kinds.data?.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)
 
   return (
-    <section className="panel customer-assets" aria-labelledby={`${id}-title`}>
+    <section className="panel" aria-labelledby={`${id}-title`}>
       {/* Above the list's numbers: the panel's title, its hint, what the panel could not load, and
           the link proposals. */}
       <CustomerAssetList ref={list} customer={c} onSignedOut={onSignedOut} above={(assets) => (

@@ -432,6 +432,9 @@ function ExternalReferences({ customer: c, readOnly, onChanged, onSignedOut }: P
   const listOf = (typed: string) =>
     (lists.data ?? []).find((l) => l.system.toLowerCase() === typed.trim().toLowerCase())
   const list = listOf(system)
+  // What the hint under the form names: the add-on, as the rest of the UI names it, its system and
+  // when it last sent the list.
+  const listed = list && { addon: addonName(list.addon), system: list.system, time: formatTime(list.updated_at) }
   const nesting = useMemo(() => (list ? depths(list) : new Map<string, number>()), [list])
   // With a list of customers no listed name can be picked: the names read are their customers',
   // and one that no customer has yet is given by an agent with access to all customers.
@@ -578,13 +581,13 @@ function ExternalReferences({ customer: c, readOnly, onChanged, onSignedOut }: P
           <button type="submit" disabled={action.busy || !canPickName || !system.trim() || !name.trim()}>{t('externalReferences.add')}</button>
         </form>
       )}
-      {!readOnly && list && (
+      {!readOnly && list && listed && (
         <p className="hint">
           {!canPickName
-            ? t('externalReferences.listedForAllCustomers', { addon: addonName(list.addon), system: list.system })
+            ? t('externalReferences.listedForAllCustomers', listed)
             : list.names.length === 0
-              ? t('externalReferences.listedNone', { addon: addonName(list.addon), system: list.system, time: formatTime(list.updated_at) })
-              : t('externalReferences.listedBy', { addon: addonName(list.addon), system: list.system, time: formatTime(list.updated_at) })}
+              ? t('externalReferences.listedNone', listed)
+              : t('externalReferences.listedBy', listed)}
         </p>
       )}
       <Problem error={action.error} />

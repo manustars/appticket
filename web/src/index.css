@@ -567,7 +567,7 @@ button.pill[aria-disabled='true'] { cursor: default; }
 }
 
 button.new-ticket { background: var(--accent); border-color: var(--accent); color: var(--on-accent); white-space: nowrap; }
-.new-ticket-form { max-width: 56rem; margin-bottom: 0.8rem; }
+.new-ticket-form { max-width: var(--page-measure); margin-bottom: 0.8rem; }
 .stacked { display: grid; gap: 0.5rem; }
 .stacked > label { display: grid; gap: 0.2rem; color: var(--muted); font-size: 0.8667rem; }
 .stacked > label > input, .stacked > label > textarea { margin-top: 0; color: var(--text); }
@@ -591,7 +591,9 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .stacked > .row > label > input, .stacked > .row > label > select { margin-top: 0; color: var(--text); }
 
 /* Screens about customers and services, and the parts of a ticket that refer to them. */
-.page { max-width: 56rem; display: grid; gap: 0.9rem; }
+/* The measure of a page of panels, and of the forms that keep to it. */
+:root { --page-measure: 56rem; }
+.page { max-width: var(--page-measure); display: grid; gap: 0.9rem; }
 .title-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.4rem 0.75rem; }
 .description { margin: 0; color: var(--muted); }
 .panel {
@@ -1057,12 +1059,11 @@ span.priority:is(.high, .urgent) { padding: 0.05em 0.6em; border: 1px solid tran
   font-weight: 600;
 }
 .page.narrow { max-width: 36rem; }
-/* A customer's page keeps its panels to the page's measure, but its assets, the asset list in a
-   panel, take the whole width as the asset list of the Assets section does: their table scrolls
-   only when the window is narrower than it. */
+/* A customer's page takes the whole width, as the asset list of the Assets section does, so that its
+   assets' table scrolls only when the window is narrower than it; the form of its details keeps
+   its fields as wide as in a panel of the page's measure. */
 .page.customer-page { max-width: none; }
-.customer-page > * { max-width: 56rem; }
-.customer-page > .panel.customer-assets { max-width: none; }
+.customer-page .panel > form.stacked { max-width: calc(var(--page-measure) - 2rem - 2px); }
 /* Administration's forms in a row (adding an agent or an asset kind, an add-on's URL, the record of
    remote sessions' filters): every field one height, since the browser draws a date a few pixels
    taller than a select, and a date only as wide as it needs. */
