@@ -611,13 +611,13 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .panel tr:last-child td { border-bottom: 0; }
 /* A table wider than its panel, as in a narrow window, scrolls inside the panel rather than running
    out of it, while the panel's title, hints and forms keep to its width; the panel's padding keeps
-   the focus ring of what sits at its edges within it. The customer's assets keep their panel as it
-   was, until the asset list replaces them. A requester's tickets, the ticket list's columns in a
-   panel, wrap in every column, the requester after their @, so that the title is not left a word
-   wide. What a table places out of sight (.visually-hidden) stays in its panel too, rather than
-   widening the page in a narrow window. */
-.panel:has(> table) { position: relative; }
-.panel:has(> table:not(.assets)) { grid-template-columns: minmax(0, 1fr); overflow-x: auto; }
+   the focus ring of what sits at its edges within it. A requester's tickets, the ticket list's
+   columns in a panel, wrap in every column, the requester after their @, so that the title is not
+   left a word wide. What a table places out of sight (.visually-hidden) stays in its panel too,
+   rather than widening the page in a narrow window. The customer's assets, the asset list in a
+   panel, keep to its width likewise, their table scrolling on its own. */
+.panel:has(> table) { position: relative; grid-template-columns: minmax(0, 1fr); overflow-x: auto; }
+.panel:has(> .asset-list) { grid-template-columns: minmax(0, 1fr); }
 .panel > table.tickets td { white-space: normal; }
 .hint { margin: 0; color: var(--muted); font-size: 0.8667rem; }
 /* What a page or a panel says of the state of what it shows (offboarded, retired, a preview): quiet,
@@ -840,10 +840,6 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
 
 .data td.wrap { white-space: normal; }
 .data input { margin-top: 0; }
-/* The asset being edited keeps to the panel: its fields share the row's width. */
-.data.assets td { padding-left: 0.4rem; padding-right: 0.4rem; }
-.data.assets select { width: 100%; min-width: 6.5rem; }
-.data.assets input { min-width: 5rem; }
 /* An asset's hardware UUID, under its serial number: read digit by digit against another system's,
    so in a font whose digits line up. */
 .hardware-uuid, .hardware-uuid-heading { display: block; font-size: 0.8em; }
@@ -851,10 +847,6 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
 .hardware-uuid-heading { color: var(--muted); font-weight: normal; }
 /* An asset kind's icon, in lines of the colour around it, as tall as the text beside it. */
 .kind-icon { width: 1.25em; height: 1.25em; flex: none; vertical-align: -0.25em; }
-.data.assets .kind-icon { margin-right: 0.4rem; color: var(--muted); }
-@media (forced-colors: active) {
-  .data.assets .kind-icon { color: CanvasText; }
-}
 .icon-named { display: inline-flex; align-items: center; gap: 0.4rem; }
 :is(.icon-named, .icon-choice) > [aria-hidden] { display: inline-flex; }
 /* The icon a kind would get, beside the select it is chosen in. */

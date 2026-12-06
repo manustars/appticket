@@ -307,6 +307,7 @@
   "assetList.state": "Asset state",
   "assetList.addonsSay": "What the add-ons say",
   "assetList.customerAndSite": "Customer and site",
+  "assetList.site": "Site",
   "assetList.noAddons": "No add-ons",
   "assetList.retiredNotAsked": "Its add-ons are not asked: it is retired.",
   "assetList.offboardedNotAsked": "Its add-ons are not asked: its customer is offboarded.",

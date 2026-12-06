@@ -275,6 +275,7 @@ export interface Messages {
   "assetList.state": { plural: false; placeholders: never; tags: never }
   "assetList.addonsSay": { plural: false; placeholders: never; tags: never }
   "assetList.customerAndSite": { plural: false; placeholders: never; tags: never }
+  "assetList.site": { plural: false; placeholders: never; tags: never }
   "assetList.noAddons": { plural: false; placeholders: never; tags: never }
   "assetList.retiredNotAsked": { plural: false; placeholders: never; tags: never }
   "assetList.offboardedNotAsked": { plural: false; placeholders: never; tags: never }

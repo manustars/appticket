@@ -316,6 +316,7 @@
   "assetList.state": "Stato dell'asset",
   "assetList.addonsSay": "Cosa dicono gli add-on",
   "assetList.customerAndSite": "Cliente e sede",
+  "assetList.site": "Sede",
   "assetList.noAddons": "Nessun add-on",
   "assetList.retiredNotAsked": "Ai suoi add-on non si chiede nulla: è dismesso.",
   "assetList.offboardedNotAsked": "Ai suoi add-on non si chiede nulla: il suo cliente è dismesso.",
