@@ -578,12 +578,12 @@ button.pill[aria-disabled='true'] { cursor: default; }
 button.new-ticket { background: var(--accent); border-color: var(--accent); color: var(--on-accent); white-space: nowrap; }
 .new-ticket-form { max-width: var(--page-measure); margin-bottom: 0.8rem; }
 .stacked { display: grid; gap: 0.5rem; }
-.stacked > label { display: grid; gap: 0.2rem; color: var(--muted); font-size: 0.8667rem; }
+/* A new ticket's topic is a field of its own too: its label above the fields that choose it level
+   by level. */
+.stacked > label, .stacked > .topic-field { display: grid; gap: 0.2rem; color: var(--muted); font-size: 0.8667rem; }
 .stacked > label > input, .stacked > label > textarea { margin-top: 0; color: var(--text); }
 .stacked > label > input[type='email'] { max-width: 28rem; }
-/* A new ticket's topic: its label above the fields that choose it level by level, which are as wide
-   as the requester's and read as the form's other fields. */
-.stacked > .topic-field { display: grid; gap: 0.2rem; color: var(--muted); font-size: 0.8667rem; }
+/* The fields choosing a new ticket's topic, as wide as the requester's. */
 .stacked > .topic-field select { max-width: 28rem; color: var(--text); }
 
 /* A requester's and a customer's details, labels and values as in the ticket's (.label-values):

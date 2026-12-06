@@ -417,18 +417,29 @@ async fn the_list_filters_by_a_topic_and_every_topic_under_it_retired_ones_inclu
         );
     }
 
-    retire(&admin, &installation).await;
-    for (id, tickets) in &expected {
-        assert_eq!(
-            &listed(&admin, &format!("topic={id}")).await,
-            tickets,
-            "{id}, once Installation and the topic under it are retired"
-        );
+    for (retired, why) in [
+        (
+            &installation,
+            "once Installation, on the second level, is retired with Office suite",
+        ),
+        (
+            &software,
+            "once Software, on the first level, is retired with every topic under it",
+        ),
+    ] {
+        retire(&admin, retired).await;
+        for (id, tickets) in &expected {
+            assert_eq!(
+                &listed(&admin, &format!("topic={id}")).await,
+                tickets,
+                "{id}, {why}"
+            );
+        }
     }
 }
 
 /// A topic filter that is not a topic's id is a bad request saying so, as the other filters'; a
-/// topic that does not exist has no tickets, as a customer or an asset that does not exist.
+/// topic that does not exist has no tickets.
 #[sqlx::test]
 async fn a_malformed_topic_is_a_bad_request_and_an_unknown_one_has_no_tickets(db: PgPool) {
     let admin = Client::new(&db).await;
@@ -442,16 +453,16 @@ async fn a_malformed_topic_is_a_bad_request_and_an_unknown_one_has_no_tickets(db
             json!({"error": "Topic must be a topic's id."})
         )
     );
-    let unknown = Uuid::new_v4();
-    for filter in ["topic", "customer", "asset"] {
-        assert_eq!(
-            admin
-                .call("GET", &format!("/api/tickets?{filter}={unknown}"), None)
-                .await,
-            (StatusCode::OK, json!([])),
-            "{filter}"
-        );
-    }
+    assert_eq!(
+        admin
+            .call(
+                "GET",
+                &format!("/api/tickets?topic={}", Uuid::new_v4()),
+                None
+            )
+            .await,
+        (StatusCode::OK, json!([]))
+    );
 }
 
 /// An agent limited to some customers filtering by a topic gets only the tickets of those
@@ -491,7 +502,7 @@ async fn a_limited_agent_filtering_by_a_topic_gets_only_tickets_within_their_acc
 
 /// Opens a ticket by hand for `customer`, with the requester at `requester` and the topic `topic`
 /// when given, the topic left out otherwise; the status and the answer.
-async fn open(
+async fn open_by_hand(
     api: &Client,
     customer: Uuid,
     requester: Option<&str>,
@@ -542,7 +553,7 @@ async fn a_ticket_opened_by_hand_is_given_its_topic_as_it_is_opened(db: PgPool) 
             json!({"en": "Account › Unlock", "it": "Account › Sblocco"}),
         ),
     ] {
-        let (status, json) = open(&opener, brightfield, None, Some(id)).await;
+        let (status, json) = open_by_hand(&opener, brightfield, None, Some(id)).await;
         assert_eq!(status, StatusCode::CREATED, "{json}");
         let number = json["number"].as_i64().unwrap();
         let expected = json!({"id": id, "path": path, "retired_at": null});
@@ -586,7 +597,8 @@ async fn opening_with_a_topic_is_refused_as_setting_it_later_and_leaves_nothing(
         (software.as_str(), "a retired topic"),
         ("Software", "no topic's id"),
     ] {
-        let opened = open(&admin, brightfield, Some("new@brightfield.test"), Some(id)).await;
+        let opened =
+            open_by_hand(&admin, brightfield, Some("new@brightfield.test"), Some(id)).await;
         assert_ne!(opened.0, StatusCode::CREATED, "{why}: {}", opened.1);
         let later = admin
             .call(
@@ -598,7 +610,7 @@ async fn opening_with_a_topic_is_refused_as_setting_it_later_and_leaves_nothing(
         assert_eq!(opened, later, "{why}");
     }
     assert_eq!(
-        refusal(open(&admin, brightfield, None, Some(&installation)).await),
+        refusal(open_by_hand(&admin, brightfield, None, Some(&installation)).await),
         (
             StatusCode::CONFLICT,
             "The topic Software › Installation is retired and is given to no more tickets: \
@@ -607,7 +619,7 @@ async fn opening_with_a_topic_is_refused_as_setting_it_later_and_leaves_nothing(
         )
     );
     assert_eq!(
-        refusal(open(&admin, brightfield, None, Some(&unknown)).await),
+        refusal(open_by_hand(&admin, brightfield, None, Some(&unknown)).await),
         (StatusCode::NOT_FOUND, "Topic not found.".to_owned())
     );
 

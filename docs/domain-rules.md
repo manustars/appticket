@@ -60,10 +60,10 @@ Rules agreed with the maintainer that the ticket schema must respect. Terms are 
 - The product defines the permissions: work tickets (notes, state, priority, topic, links to
   assets and services, parent and child tickets, taking a ticket for oneself), reply to
   requesters, open tickets by hand (linking at once the customer's assets the ticket is about and
-  giving it its topic), assign tickets to others, move tickets to another customer, sort the inbox, manage customers,
-  manage the catalog (assets and services), manage topics, manage agents, manage roles, manage
-  add-ons, view the state of the mail and of signing in, and control assets remotely. The help
-  desk defines the roles.
+  giving it its topic), assign tickets to others, move tickets to another customer, sort the
+  inbox, manage customers, manage the catalog (assets and services), manage topics, manage agents,
+  manage roles, manage add-ons, view the state of the mail and of signing in, and control assets
+  remotely. The help desk defines the roles.
 - Managing customers covers their sites, external references, requesters and key requesters;
   managing the catalog covers asset kinds and every detail of an asset, its holder included.
 - Permissions apply to every customer of the agent's customer access.
@@ -212,7 +212,8 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
   uses, at any time.
 - A ticket has at most one topic, at any level of the list; it is optional, except when a
   requester opens the ticket in the portal. Agents who work tickets set and change it, except on
-  a closed ticket; add-ons do not set it for now.
+  a closed ticket, and agents who open tickets by hand may give it as they open one; add-ons do
+  not set it for now.
 - A ticket's states are open, waiting, resolved (a reply from the requester reopens it) and closed
   (final; a new message opens a new ticket).
 - A ticket that is not closed can be moved to another customer. Linked assets and services that do
