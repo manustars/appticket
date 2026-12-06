@@ -1,0 +1,177 @@
+//! The tickets a requester sees in the portal, and the conversation of each (docs/domain-rules.md,
+//! "Portal"; ADR 0017). Which tickets is decided in one place, [`seen`]: every read of the portal
+//! goes through it, and a ticket it leaves out is not found, as one that does not exist.
+
+use serde::Serialize;
+use sqlx::PgPool;
+use time::OffsetDateTime;
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use crate::error::{Error, Result};
+use crate::portal::SignedInRequester;
+use crate::sentences::PerLanguage;
+use crate::tickets::{Direction, TicketState};
+
+/// The most tickets the list gives, the last changed first, as the agents' list.
+const LIST_LIMIT: i64 = 200;
+
+/// A ticket as the requester's list shows it.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PortalTicket {
+    pub number: i64,
+    pub title: String,
+    pub state: TicketState,
+    /// What the ticket is about: its topic's path from the top of the list, in each language of
+    /// the product, `{"en": "Account › Unlock", "it": "Account › Sblocco"}`; none until an agent
+    /// gives it one. Given also when the topic is hidden from requesters or retired.
+    pub topic: Option<PerLanguage>,
+    /// When the ticket last changed.
+    #[serde(with = "time::serde::rfc3339")]
+    pub updated_at: OffsetDateTime,
+}
+
+/// A ticket the requester sees, with its conversation.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PortalTicketDetail {
+    pub number: i64,
+    pub title: String,
+    pub state: TicketState,
+    /// As in the list.
+    pub topic: Option<PerLanguage>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+    /// When the ticket last changed.
+    #[serde(with = "time::serde::rfc3339")]
+    pub updated_at: OffsetDateTime,
+    /// The messages the help desk received on the ticket and the replies it sent, oldest first:
+    /// never an internal note, a draft, a proposal, a reply still waiting to leave, nor an
+    /// announcement.
+    pub conversation: Vec<PortalMessage>,
+}
+
+/// A message of a ticket's conversation, as the requester reads it.
+#[derive(Debug, Serialize, ToSchema, sqlx::FromRow)]
+pub struct PortalMessage {
+    pub id: Uuid,
+    /// `inbound` for a message the help desk received, `outbound` for a reply it sent.
+    pub direction: Direction,
+    /// Who wrote it, as its e-mail named them: for a message received, its sender's name, else
+    /// their address; for a reply, the help desk's name, if it has one.
+    pub author: Option<String>,
+    /// The requester wrote it, from one of their addresses.
+    pub yours: bool,
+    pub body: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+}
+
+#[derive(sqlx::FromRow)]
+struct Seen {
+    id: Uuid,
+    number: i64,
+    title: String,
+    state: TicketState,
+    topic_id: Option<Uuid>,
+    created_at: OffsetDateTime,
+    updated_at: OffsetDateTime,
+}
+
+/// The tickets `requester` sees, the last changed first: those in `states` when given, only the
+/// one numbered `number` when given. The one place that decides what the portal shows: the
+/// tickets the requester is the requester of, never a parent, whoever's it is. A parent gathers
+/// what every customer the failure affects wrote and was told; the requester sees their
+/// customer's child instead.
+async fn seen(
+    db: &PgPool,
+    requester: &SignedInRequester,
+    states: Option<&[TicketState]>,
+    number: Option<i64>,
+) -> Result<Vec<Seen>> {
+    // A parent as crate::parents::is_parent says: it has children, or sent announcements.
+    Ok(sqlx::query_as(
+        "SELECT t.id, t.number, t.title, t.state, t.topic_id, t.created_at, t.updated_at
+         FROM tickets t
+         WHERE t.requester_id = $1
+           AND NOT EXISTS (SELECT 1 FROM tickets c WHERE c.parent_id = t.id)
+           AND NOT EXISTS (SELECT 1 FROM announcements n WHERE n.ticket_id = t.id)
+           AND ($2::text[] IS NULL OR t.state = ANY($2))
+           AND ($3::bigint IS NULL OR t.number = $3)
+         ORDER BY t.updated_at DESC, t.number DESC
+         LIMIT $4",
+    )
+    .bind(requester.id)
+    .bind(states)
+    .bind(number)
+    .bind(LIST_LIMIT)
+    .fetch_all(db)
+    .await?)
+}
+
+/// The tickets the requester sees, in `states` when given, the last changed first (at most
+/// [`LIST_LIMIT`]).
+pub async fn list(
+    db: &PgPool,
+    requester: &SignedInRequester,
+    states: Option<&[TicketState]>,
+) -> Result<Vec<PortalTicket>> {
+    let tickets = seen(db, requester, states, None).await?;
+    let topics = crate::topics::by_id(db).await?;
+    Ok(tickets
+        .into_iter()
+        .map(|t| PortalTicket {
+            number: t.number,
+            title: t.title,
+            state: t.state,
+            topic: t
+                .topic_id
+                .and_then(|id| topics.get(&id))
+                .map(|topic| topic.path.clone()),
+            updated_at: t.updated_at,
+        })
+        .collect())
+}
+
+/// The ticket numbered `number` with its conversation, when the requester sees it; not found
+/// otherwise, as a ticket that does not exist.
+pub async fn detail(
+    db: &PgPool,
+    requester: &SignedInRequester,
+    number: i64,
+) -> Result<PortalTicketDetail> {
+    let ticket = seen(db, requester, None, Some(number))
+        .await?
+        .pop()
+        .ok_or(Error::NotFound("ticket"))?;
+    let conversation: Vec<PortalMessage> = sqlx::query_as(
+        "SELECT m.id, m.direction,
+                CASE WHEN m.direction = 'inbound'
+                     THEN coalesce(nullif(btrim(m.from_name), ''), m.from_address)
+                     ELSE nullif(btrim(m.from_name), '') END AS author,
+                m.direction = 'inbound'
+                    AND EXISTS (SELECT 1 FROM requester_addresses a
+                                WHERE a.address = m.from_address AND a.requester_id = $2) AS yours,
+                m.body_text AS body, m.created_at
+         FROM messages m
+         WHERE m.ticket_id = $1 AND m.announcement_id IS NULL
+           AND (m.direction = 'inbound' OR m.sent_at IS NOT NULL)
+         ORDER BY m.created_at, m.id",
+    )
+    .bind(ticket.id)
+    .bind(requester.id)
+    .fetch_all(db)
+    .await?;
+    let topic = match ticket.topic_id {
+        Some(id) => crate::topics::by_id(db).await?.remove(&id).map(|t| t.path),
+        None => None,
+    };
+    Ok(PortalTicketDetail {
+        number: ticket.number,
+        title: ticket.title,
+        state: ticket.state,
+        topic,
+        created_at: ticket.created_at,
+        updated_at: ticket.updated_at,
+        conversation,
+    })
+}
