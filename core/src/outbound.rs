@@ -120,7 +120,20 @@ pub async fn deliver(
     status: crate::mail_status::Tracker,
 ) {
     loop {
-        match deliver_due_tracked(&db, &transport, Some(&status)).await {
+        // Sign-in links first: they end within minutes.
+        let due = async {
+            let links = deliver_sign_in_mail(
+                &db,
+                &transport,
+                time::OffsetDateTime::now_utc(),
+                Some(&status),
+            )
+            .await?;
+            Ok::<_, anyhow::Error>(
+                links + deliver_due_tracked(&db, &transport, Some(&status)).await?,
+            )
+        };
+        match due.await {
             Ok(0) => {}
             Ok(n) => {
                 tracing::info!(messages = n, "sent mail");
@@ -216,6 +229,109 @@ async fn deliver_due_tracked(
                 .bind(attempts)
                 .bind(format!("{error:#}"))
                 .bind(retry_delay(attempts).as_secs_f64())
+                .execute(&mut *tx)
+                .await?;
+            }
+        }
+        tx.commit().await?;
+    }
+}
+
+/// Sends every e-mail with a portal sign-in link due at `now` whose link has not ended, one
+/// transaction each, so that several cores can share the queue, with the outbox's retries. A sent
+/// e-mail leaves the queue, and with it the link's token in clear; one whose link ends unsent is
+/// not sent any more, and goes with its link (`portal::forget_ended`). Returns how many were
+/// sent; each that could not be is recorded in `status`.
+pub async fn deliver_sign_in_mail<T>(
+    db: &PgPool,
+    transport: &T,
+    now: time::OffsetDateTime,
+    status: Option<&crate::mail_status::Tracker>,
+) -> anyhow::Result<usize>
+where
+    T: AsyncTransport + Sync,
+    T::Error: std::error::Error + Send + Sync + 'static,
+{
+    #[derive(sqlx::FromRow)]
+    struct Queued {
+        link_token_hash: Vec<u8>,
+        from_address: String,
+        from_name: Option<String>,
+        to_address: String,
+        subject: String,
+        body_text: String,
+        send_attempts: i32,
+    }
+    let mut sent = 0;
+    loop {
+        let mut tx = db.begin().await?;
+        let queued: Option<Queued> = sqlx::query_as(
+            "SELECT m.link_token_hash, m.from_address, m.from_name, m.to_address, m.subject,
+                    m.body_text, m.send_attempts
+             FROM portal_sign_in_mail m
+             JOIN portal_sign_in_links l ON l.token_hash = m.link_token_hash
+             WHERE l.ends_at > $1 AND m.send_attempts < $2
+               AND coalesce(m.next_attempt_at, m.created_at) <= $1
+             ORDER BY m.created_at
+             LIMIT 1
+             FOR UPDATE OF m SKIP LOCKED",
+        )
+        .bind(now)
+        .bind(MAX_ATTEMPTS)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some(queued) = queued else {
+            return Ok(sent);
+        };
+        let message = (|| {
+            let from = Mailbox::new(
+                queued.from_name.clone().filter(|n| !n.is_empty()),
+                queued.from_address.parse().context("the sender address")?,
+            );
+            let to: Mailbox = queued.to_address.parse().context("the recipient address")?;
+            Message::builder()
+                .from(from)
+                .to(to)
+                .subject(&queued.subject)
+                .header(ContentType::TEXT_PLAIN)
+                .body(queued.body_text.clone())
+                .context("building the message")
+        })();
+        let outcome = match message {
+            Ok(message) => transport
+                .send(message)
+                .await
+                .map(|_| ())
+                .map_err(anyhow::Error::from),
+            Err(error) => Err(error),
+        };
+        match outcome {
+            Ok(()) => {
+                sqlx::query("DELETE FROM portal_sign_in_mail WHERE link_token_hash = $1")
+                    .bind(&queued.link_token_hash)
+                    .execute(&mut *tx)
+                    .await?;
+                sent += 1;
+            }
+            Err(error) => {
+                let attempts = queued.send_attempts + 1;
+                tracing::warn!(
+                    attempts,
+                    error = format!("{error:#}"),
+                    "could not send a sign-in link"
+                );
+                if let Some(status) = status {
+                    status.failed(&error);
+                }
+                sqlx::query(
+                    "UPDATE portal_sign_in_mail SET send_attempts = $2, last_error = $3,
+                            next_attempt_at = $4
+                     WHERE link_token_hash = $1",
+                )
+                .bind(&queued.link_token_hash)
+                .bind(attempts)
+                .bind(format!("{error:#}"))
+                .bind(now + retry_delay(attempts))
                 .execute(&mut *tx)
                 .await?;
             }

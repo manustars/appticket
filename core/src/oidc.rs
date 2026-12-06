@@ -545,7 +545,7 @@ async fn send(
 }
 
 /// Refuses a URL that is not https://, but for a server on this machine.
-fn secure_unless_local(url: &str, variable: &str) -> anyhow::Result<()> {
+pub(crate) fn secure_unless_local(url: &str, variable: &str) -> anyhow::Result<()> {
     let parsed = url::Url::parse(url).with_context(|| format!("{variable} is not a URL"))?;
     let local = parsed.host_str().is_some_and(crate::imap::is_local);
     match parsed.scheme() {

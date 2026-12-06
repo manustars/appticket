@@ -65,15 +65,17 @@ On Kubernetes, the namespace comes first: [The namespace](kubernetes.md#the-name
 
 ## Behind a reverse proxy
 
-The core serves the agents' UI and the API over plain HTTP. HTTPS is the job of a reverse proxy
+The core serves the agents' UI, the requesters' [portal](#the-requesters-portal) and the API over
+plain HTTP. HTTPS is the job of a reverse proxy
 in front of it: the ingress controller on Kubernetes ([HTTPS](kubernetes.md#https)), the proxy
 the host has with Compose, or Caddy of the Compose install
 ([deploy/compose/reverse-proxy.md](../deploy/compose/reverse-proxy.md)). Whatever the proxy:
 
 - It serves HTTPS at the address of `HD_PUBLIC_URL`, the `https://` address agents open, with no
-  path, which the identity provider sends agents back to. It passes every request on, the UI and
-  `/api/` alike. The session cookie is marked `Secure`, so browsers keep it only over HTTPS
-  (Chrome and Firefox also for `http://localhost`, which Safari may not).
+  path, which the identity provider sends agents back to and requesters' sign-in links lead to.
+  It passes every request on, the UI, `/portal/` and `/api/` alike. The session cookies are
+  marked `Secure`, so browsers keep them only over HTTPS (Chrome and Firefox also for
+  `http://localhost`, which Safari may not).
 - It adds the browser's address on the right of `X-Forwarded-For`. That is the only header the
   core reads from a proxy: it reads neither `Host` nor `X-Forwarded-Proto`, `X-Forwarded-Host` or
   `Forwarded`, does not check `Origin`, and uses no WebSocket.
@@ -240,6 +242,27 @@ five minutes before the maximum, saying when the session ends; that one cannot b
 the session has ended, the sign-in page says why and brings the agent back to the page they were
 on. Signing out of a session opened through the identity provider also ends the provider's
 session (see below). No setting keeps a session longer, and there is no "remember me".
+
+### The requesters' portal
+
+Requesters have a portal at `/portal/` of the same address, such as
+`https://helpdesk.example.com/portal/`
+([ADR 0017](adr/0017-requesters-sign-in-to-the-portal-with-an-e-mail-link-or-one-identity-provider.md)).
+It needs nothing more from the proxy, which passes every path on. A requester types one of their
+addresses and gets a link by e-mail that signs them in, once and within 15 minutes; the page
+answers the same whatever the address. The link leads to `HD_PUBLIC_URL`, never to the address a
+request came to, and the e-mail is sent from `HD_MAIL_FROM`, named after `HD_MAIL_FROM_NAME`
+("Your link to sign in to the Help desk portal"), through the server of `HD_SMTP_URL` with the
+replies' retries. Without `HD_PUBLIC_URL` or `HD_MAIL_FROM`, or with a public address on
+`http://` away from this machine, the core logs at startup that requesters cannot get links, and
+the portal says so to whoever asks for one. In the chart, `core.publicUrl` is `https://` and
+`ingress.host` when it is empty and the Ingress is on; with the Ingress off, set it.
+
+A requester's session follows the agents' [limits](#sessions), with the same settings and
+warnings, apart from the agents': its cookie, `hd_portal_session`, goes to the portal's API
+(`/api/portal/`) only, and a person who is both an agent and a requester signs in to each
+separately. The portal speaks English or Italian, from the requester's browser at their first
+sign-in, then as they choose; the e-mail with the link is in the same language.
 
 ### Signing in through an identity provider
 

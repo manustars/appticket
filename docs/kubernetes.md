@@ -1341,6 +1341,12 @@ such as `https://helpdesk.example.com/`, as a post-logout redirect URI of the cl
 provider (Keycloak: Valid post logout redirect URIs), or the provider shows an error in place of
 the sign-in page.
 
+Requesters get a portal at the public URL followed by `/portal/`, where they sign in with a link
+sent by e-mail ([The requesters' portal](deploy.md#the-requesters-portal)). The links lead to
+`core.publicUrl`, or `https://` and `ingress.host` when it is empty and the Ingress is on: with
+the Ingress off and no `core.publicUrl`, the portal sends no links until it is set. The upgrade
+adds the portal's tables and keeps everything else as it was.
+
 ### Upgrading from 0.7: a values schema
 
 Up to 0.7 the chart ignored a key it did not know: a misspelt key in the values, such as `ingres`

@@ -37,6 +37,7 @@ mod directory;
 mod identity_provider;
 mod imports;
 mod inbox;
+mod portal;
 mod remote_access;
 mod tickets;
 mod topics;
@@ -54,7 +55,10 @@ pub use web::with_web;
             cookie `hd_session`. A request that also carries the header `hd-refresh`, with any \
             value, is one the UI makes on its own, such as a periodic refresh: it needs a live \
             session, on every route, but is no activity of the agent's and does not keep the \
-            session open (ADR 0013)."
+            session open (ADR 0013).\n\nA requester's requests to the portal's API, under \
+            `/api/portal`, carry the session cookie `hd_portal_session` instead, which the \
+            browser sends there only; each cookie opens its own API and not the other. The \
+            header `hd-refresh` means the same there."
     ),
     components(schemas(
         TicketStateChangedEvent,
@@ -338,6 +342,8 @@ pub struct AppState {
     pub clock: crate::clock::Clock,
     /// The add-ons' bulk reads of asset states, kept in memory and shared by every agent.
     pub asset_states: crate::asset_states::Cache,
+    /// Where requesters' sign-in links lead and who sends them, when the deployment says both.
+    pub portal_links: Option<crate::portal::LinkSender>,
 }
 
 #[cfg(test)]
@@ -355,6 +361,10 @@ impl AppState {
             identity_provider_activity: None,
             clock: crate::clock::Clock::shifted(),
             asset_states: crate::asset_states::Cache::default(),
+            portal_links: Some(crate::portal::LinkSender::new(
+                "https://helpdesk.example.com",
+                crate::testing::sender(),
+            )),
         }
     }
 }
@@ -431,6 +441,7 @@ fn api_router() -> OpenApiRouter<AppState> {
         .merge(remote_access::routes())
         .merge(addon::routes())
         .merge(admin::routes())
+        .merge(portal::routes())
 }
 
 pub fn router(state: AppState) -> Router {
@@ -463,6 +474,9 @@ pub enum ApiError {
     },
     /// A local password while local sign-in is off: the same answer for every account.
     LocalSignInOff,
+    /// A sign-in link asked for while the deployment does not say where links lead or who sends
+    /// them: the same answer for every address.
+    SignInLinksUnavailable,
     Internal(anyhow::Error),
 }
 
@@ -503,6 +517,13 @@ impl IntoResponse for ApiError {
                 (
                     StatusCode::FORBIDDEN,
                     "local sign-in is off: sign in through the identity provider".to_owned(),
+                )
+            }
+            ApiError::SignInLinksUnavailable => {
+                code = Some(ProblemCode::SignInLinksUnavailable);
+                (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "the help desk cannot send sign-in links: write to it by e-mail".to_owned(),
                 )
             }
             ApiError::Internal(error) => {
@@ -579,6 +600,8 @@ pub struct Problem {
 pub enum ProblemCode {
     /// A local password while local sign-in is off.
     LocalSignInOff,
+    /// A sign-in link to the portal asked for while the help desk cannot send them.
+    SignInLinksUnavailable,
 }
 
 /// The header with which the UI says that a request is one it makes on its own, such as a
@@ -602,7 +625,7 @@ impl FromRequestParts<AppState> for SignedIn {
         let activity = if parts.headers.contains_key(REFRESH_HEADER) {
             Activity::OwnRefresh
         } else {
-            Activity::Agent
+            Activity::Person
         };
         auth::agent_for(&state.db, cookie.value(), &state.session_limits, activity)
             .await?

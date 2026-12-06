@@ -4,6 +4,7 @@ import { Admin } from './Admin'
 import {
   countAssetProblems,
   currentAgent,
+  getTimeLeft,
   identityProviderSignIn,
   listInbox,
   listTickets,
@@ -404,7 +405,7 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
             {/* What the page declares with <PageHead> is drawn here. */}
             <div className="page-head" ref={setHeadSlot} />
             <div className="page-body">
-              <SessionWarnings onDeadlines={onDeadlines} onSignedOut={onSignedOut} />
+              <SessionWarnings getTimeLeft={getTimeLeft} onDeadlines={onDeadlines} onSignedOut={onSignedOut} />
               {inboxFailed && <p className="error" role="alert">{t('error.loadFailed')}</p>}
               {route.view === 'ticket' ? (
                 <TicketView key={route.number} number={route.number} backHref={listHref} onChanged={changed}

@@ -1,5 +1,5 @@
 // Which language the UI speaks: the agent's own choice if they made one, else the browser's.
-import type { Catalog } from './catalog'
+import type { Catalog, Key } from './catalog'
 
 /**
  * The languages the UI speaks, each named in itself so that an agent finds their own whatever the
@@ -15,7 +15,17 @@ export type Locale = keyof typeof languages
 export const locales = Object.keys(languages) as Locale[]
 const fallback: Locale = 'en'
 
-const storageKey = 'hd.locale'
+/**
+ * What sets the two parts of the UI apart in their language: where the language chosen in this
+ * browser is kept, so that the agents' UI and the portal on the same address do not take each
+ * other's, and the message that titles the page.
+ */
+export interface Surface {
+  storageKey: string
+  title: Key
+}
+
+export const agentsUi: Surface = { storageKey: 'hd.locale', title: 'app.title' }
 
 const isLocale = (value: unknown): value is Locale =>
   typeof value === 'string' && Object.hasOwn(languages, value)
@@ -27,26 +37,26 @@ function browserTags(): readonly string[] {
 }
 
 /** The stored choice; storage can be missing or refuse access (private windows, blocked data). */
-function storedLocale(): Locale | null {
+function storedLocale(surface: Surface): Locale | null {
   try {
-    const value = localStorage.getItem(storageKey)
+    const value = localStorage.getItem(surface.storageKey)
     return isLocale(value) ? value : null
   } catch {
     return null
   }
 }
 
-function storeLocale(locale: Locale) {
+function storeLocale(surface: Surface, locale: Locale) {
   try {
-    localStorage.setItem(storageKey, locale)
+    localStorage.setItem(surface.storageKey, locale)
   } catch {
     // Not remembered; the choice still holds until the page is reloaded.
   }
 }
 
 /** The stored choice, else the first of the browser's languages the UI speaks, else English. */
-export function initialLocale(): Locale {
-  const stored = storedLocale()
+export function initialLocale(surface: Surface): Locale {
+  const stored = storedLocale(surface)
   if (stored) return stored
   for (const tag of browserTags()) {
     const language = primary(tag)
@@ -74,9 +84,9 @@ export async function load(locale: Locale): Promise<Loaded> {
 let lastChoice = 0
 
 /** Remembers and loads the language the agent chose; null when a later choice overtook it. */
-export async function choose(locale: Locale): Promise<Loaded | null> {
+export async function choose(surface: Surface, locale: Locale): Promise<Loaded | null> {
   const mine = ++lastChoice
-  storeLocale(locale)
+  storeLocale(surface, locale)
   const loaded = await load(locale)
   return mine === lastChoice ? loaded : null
 }
@@ -96,8 +106,9 @@ export function formattingLocale(locale: Locale): string {
  */
 const defaultFormatting: Partial<Record<Locale, string>> = { en: 'en-GB' }
 
-/** Makes the document say which language it is in. */
-export function applyLocale({ locale, catalog }: Loaded) {
+/** Makes the document say which language it is in, and its title in it. */
+export function applyLocale({ locale, catalog }: Loaded, surface: Surface) {
   document.documentElement.lang = locale
-  document.title = catalog['app.title']
+  const title = catalog[surface.title]
+  if (typeof title === 'string') document.title = title
 }

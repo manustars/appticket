@@ -888,3 +888,66 @@ export function getMailState(ownRefresh: OwnRefresh = false): Promise<MailState>
 export function getIdentityProviderState(ownRefresh: OwnRefresh = false): Promise<IdentityProviderState> {
   return json('GET', '/api/admin/identity-provider', undefined, { ownRefresh })
 }
+
+// The portal's API, for requesters (ADR 0017): under /api/portal, with a session cookie of its own
+// that the browser sends there only. An agent's session opens nothing there, nor a requester's
+// anything else.
+
+export type PortalLanguage = Schemas['Language']
+export type PortalSession = Schemas['PortalSession']
+
+/**
+ * Asks for a link to sign in to the portal at `address`, written in `language` until the
+ * requester has chosen one: `sent` whether or not the address leads to a requester, as the core
+ * answers the same; `unavailable` when the help desk cannot send links.
+ */
+export async function askSignInLink(address: string, language: PortalLanguage): Promise<'sent' | 'unavailable'> {
+  const request: Schemas['SignInLinkRequest'] = { address, language }
+  try {
+    await call('POST', '/api/portal/sign-in-link', request)
+    return 'sent'
+  } catch (error) {
+    if (error instanceof Refused && error.code === 'sign_in_links_unavailable') return 'unavailable'
+    throw error
+  }
+}
+
+/**
+ * Follows a sign-in link with its token: the requester, now signed in, or null when the link does
+ * not work any more (used, ended, or never one). `language` becomes theirs at their first sign-in.
+ */
+export async function followSignInLink(token: string, language: PortalLanguage): Promise<PortalSession | null> {
+  const request: Schemas['FollowedLink'] = { token, language }
+  try {
+    return await json<PortalSession>('POST', '/api/portal/session', request)
+  } catch (error) {
+    if (error instanceof Unauthorized) return null
+    throw error
+  }
+}
+
+/** The requester signed in to the portal, or null when nobody is. */
+export async function currentRequester(ownRefresh: OwnRefresh = false): Promise<PortalSession | null> {
+  try {
+    return await json<PortalSession>('GET', '/api/portal/session', undefined, { ownRefresh })
+  } catch (error) {
+    if (error instanceof Unauthorized) return null
+    throw error
+  }
+}
+
+/** How long the requester's session has left; as an own refresh it is no activity. */
+export function getPortalTimeLeft(ownRefresh: OwnRefresh): Promise<TimeLeft> {
+  return json('GET', '/api/portal/session/time-left', undefined, { ownRefresh })
+}
+
+/** Signs the requester out of the portal. */
+export async function portalSignOut(): Promise<void> {
+  await call('DELETE', '/api/portal/session')
+}
+
+/** Keeps the language the requester chose, which the portal then speaks wherever they sign in. */
+export async function choosePortalLanguage(language: PortalLanguage): Promise<void> {
+  const request: Schemas['LanguageChoice'] = { language }
+  await call('PUT', '/api/portal/language', request)
+}

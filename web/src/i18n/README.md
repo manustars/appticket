@@ -1,7 +1,8 @@
 # UI messages
 
-Every word the agents' UI shows lives in `locales/<language>.json`. English (`en.json`) is the
-source. Every other file is a translation of it, with the same keys.
+Every word the agents' UI and the requesters' portal show lives in `locales/<language>.json`, the
+portal's under `portal.`. English (`en.json`) is the source. Every other file is a translation of
+it, with the same keys.
 
 `npm run i18n` (also run by `npm run dev` and `npm run build`) checks every translation against
 English. It fails with the file and key when a rule below is broken. It also writes

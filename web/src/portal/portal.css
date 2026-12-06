@@ -1,0 +1,49 @@
+/* The portal's own layout. Every colour is one of the theme's (index.css), on the backgrounds the
+   agents' UI puts it on, so that scripts/contrast.mjs checks the portal's pairs too: the bar's
+   words are the sidebar's, the page's are the desk's. */
+
+/* The pages before signing in are the agents' sign-in panel (.center, .sign-in in index.css); the
+   panel's second heading and its introduction, here. */
+.sign-in h2 { margin: 0; font-size: 1.2rem; }
+.sign-in p { margin: 0; }
+
+/* Signed in: a bar with the portal's name, who is signed in, the preferences and the way out, and
+   the page under it, in a column a phone's width holds. */
+.portal { min-height: 100vh; display: grid; grid-template-rows: auto 1fr; }
+.portal-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.25rem;
+  padding: 0.6rem 1.5rem;
+  background: var(--shell-bg);
+  color: var(--shell-text);
+  border-bottom: 1px solid var(--shell-line);
+}
+.portal-bar :focus-visible { outline-color: var(--shell-active); }
+.portal-bar .wordmark { margin: 0; font-size: 1.25rem; }
+.portal-bar .who { margin: 0 0 0 auto; display: grid; text-align: right; }
+.portal-bar .who .name { font-weight: 600; overflow-wrap: anywhere; }
+.portal-bar .who .customer { color: var(--shell-muted); font-size: 0.8667rem; }
+.portal-bar .preferences { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.portal-bar select { background: var(--shell-bg); color: var(--shell-muted); }
+/* The glow of the desk's page, which fades out before the middle of a wide one. */
+.portal > main { background: radial-gradient(48rem 28rem at 100% 0, var(--glow), transparent); }
+.portal-page {
+  width: min(48rem, 100%);
+  margin: 0 auto;
+  padding: 1.5rem;
+  display: grid;
+  align-content: start;
+  gap: 1rem;
+}
+/* The page title's size, as .page-head h1. */
+.portal-page h1 { margin: 0; font-size: 1.7333rem; line-height: 1.2; overflow-wrap: anywhere; }
+.portal-page .warning.session-ending { margin-bottom: 0; }
+
+/* On a phone the bar's parts stack from the left, who is signed in under the portal's name. */
+@media (width < 600px) {
+  .portal-bar { padding: 0.6rem 1rem; gap: 0.5rem 1rem; }
+  .portal-bar .who { margin-left: 0; flex-basis: 100%; text-align: left; }
+  .portal-page { padding: 1rem; }
+}

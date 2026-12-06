@@ -1,8 +1,8 @@
-// How long the agent's session has left, as the core says, and the warnings before it ends
-// (ADR 0013): two minutes before the limit without activity, with a way to stay signed in, and five
-// minutes before the maximum from the sign-in, which nothing extends.
+// How long the session has left, an agent's or a requester's in the portal, as the core says, and
+// the warnings before it ends (ADR 0013): two minutes before the limit without activity, with a way
+// to stay signed in, and five minutes before the maximum from the sign-in, which nothing extends.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { getTimeLeft, Unauthorized } from './api/client'
+import { Unauthorized, type OwnRefresh, type TimeLeft } from './api/client'
 import { useI18n } from './i18n/context'
 import { formattingLocale, type Locale } from './i18n/locale'
 import { deadlinesFrom, type Deadlines } from './sessionEnd'
@@ -22,10 +22,12 @@ const countdown = (ms: number) => {
 }
 
 /**
- * Asks the core how long the session has left, as one of the UI's own refreshes, and warns before
- * it ends. `onDeadlines` gets every answer, for the sign-in page to say why the session ended.
+ * Asks the core how long the session has left with `getTimeLeft`, as one of the UI's own refreshes,
+ * and warns before it ends. `onDeadlines` gets every answer, for the sign-in page to say why the
+ * session ended.
  */
-export function SessionWarnings({ onDeadlines, onSignedOut }: {
+export function SessionWarnings({ getTimeLeft, onDeadlines, onSignedOut }: {
+  getTimeLeft: (ownRefresh: OwnRefresh) => Promise<TimeLeft>
   onDeadlines: (deadlines: Deadlines) => void
   onSignedOut: () => void
 }) {
@@ -46,7 +48,7 @@ export function SessionWarnings({ onDeadlines, onSignedOut }: {
       if (error instanceof Unauthorized) onSignedOut()
       // Otherwise the core did not answer: the next poll asks again, and the lists say so.
     }
-  }, [onDeadlines, onSignedOut])
+  }, [getTimeLeft, onDeadlines, onSignedOut])
 
   useEffect(() => {
     // The desk opening asks too, as one of the UI's own requests: its lists already count as the
