@@ -604,6 +604,24 @@ export interface Messages {
   "topics.under": { plural: false; placeholders: never; tags: never }
   "topics.atTheTop": { plural: false; placeholders: never; tags: never }
   "topics.add": { plural: false; placeholders: never; tags: never }
+  "topics.move": { plural: false; placeholders: never; tags: never }
+  "topics.moveNamed": { plural: false; placeholders: "name"; tags: never }
+  "topics.hide": { plural: false; placeholders: never; tags: never }
+  "topics.hideNamed": { plural: false; placeholders: "name"; tags: never }
+  "topics.show": { plural: false; placeholders: never; tags: never }
+  "topics.showNamed": { plural: false; placeholders: "name"; tags: never }
+  "topics.hidden": { plural: false; placeholders: never; tags: never }
+  "topics.hiddenAbove": { plural: false; placeholders: never; tags: never }
+  "topics.retire": { plural: false; placeholders: never; tags: never }
+  "topics.retireNamed": { plural: false; placeholders: "name"; tags: never }
+  "topics.confirmRetire": { plural: false; placeholders: "name"; tags: never }
+  "topics.confirmRetireBranch": { plural: false; placeholders: "name"; tags: never }
+  "topics.retired": { plural: false; placeholders: never; tags: never }
+  "topics.retiredHint": { plural: false; placeholders: never; tags: never }
+  "topics.retiredOn": { plural: false; placeholders: "date"; tags: never }
+  "topics.bringBack": { plural: false; placeholders: never; tags: never }
+  "topics.bringBackNamed": { plural: false; placeholders: "name"; tags: never }
+  "topics.parentRetired": { plural: false; placeholders: "name"; tags: never }
   "kindIcon.workstation": { plural: false; placeholders: never; tags: never }
   "kindIcon.laptop": { plural: false; placeholders: never; tags: never }
   "kindIcon.server": { plural: false; placeholders: never; tags: never }

@@ -7896,6 +7896,66 @@
         }
       }
     },
+    "/api/topics/{id}/bring-back": {
+      "post": {
+        "tags": [
+          "topics"
+        ],
+        "summary": "Brings a retired topic back where it was, only under a topic that is not retired or at the top;\nthe topics under it stay retired.",
+        "operationId": "bring_topic_back",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The topic",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/topics/{id}/names": {
       "put": {
         "tags": [
@@ -7955,6 +8015,197 @@
             }
           },
           "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/topics/{id}/parent": {
+      "put": {
+        "tags": [
+          "topics"
+        ],
+        "summary": "Puts a topic under another or at the top of the list, with the topics under it, keeping its\ntickets: at most three levels deep counting the topics under it, never under itself or a topic\nunder it, never under a retired topic, and with names its new siblings do not have. A retired\ntopic stays where it is until it is brought back.",
+        "operationId": "move_topic",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The topic",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TopicParent"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/topics/{id}/retire": {
+      "post": {
+        "tags": [
+          "topics"
+        ],
+        "summary": "Retires a topic and the topics under it: they stay on the tickets that have them and are given\nto no other. Nothing is deleted.",
+        "operationId": "retire_topic",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The topic",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/topics/{id}/seen-by-requesters": {
+      "put": {
+        "tags": [
+          "topics"
+        ],
+        "summary": "Marks a topic as seen by requesters or not. The topics under it keep their own mark, which\ncounts again once it is seen.",
+        "operationId": "mark_topic_for_requesters",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The topic",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TopicForRequesters"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
             "content": {
               "application/json": {
                 "schema": {
@@ -13271,6 +13522,7 @@
           "names",
           "path",
           "seen_by_requesters",
+          "requesters_see",
           "children"
         ],
         "properties": {
@@ -13301,17 +13553,21 @@
             "$ref": "#/components/schemas/BTreeMap",
             "description": "Its place in the list, from the top, in each language of the product as `names` gives it:\n`{\"en\": \"Account › Unlock\", \"it\": \"Account › Sblocco\"}`."
           },
+          "requesters_see": {
+            "type": "boolean",
+            "description": "Whether requesters see it in the portal: it is seen by requesters and so is every topic\nabove it, as a topic hidden from requesters hides the topics under it whatever their own\nmark. It says nothing of retirement: requesters choose among topics that also have no\n`retired_at`."
+          },
           "retired_at": {
             "type": [
               "string",
               "null"
             ],
             "format": "date-time",
-            "description": "When it was retired; a retired topic stays on the tickets that have it."
+            "description": "When it was retired; a retired topic stays on the tickets that have it, and the topics\nunder it are retired too."
           },
           "seen_by_requesters": {
             "type": "boolean",
-            "description": "Whether requesters may choose it in the portal."
+            "description": "Its own mark: whether requesters may choose it in the portal, unless a topic above it is\nhidden from them. Agents change it; `requesters_see` says what requesters get."
           }
         }
       },
@@ -13328,6 +13584,18 @@
           }
         }
       },
+      "TopicForRequesters": {
+        "type": "object",
+        "required": [
+          "seen_by_requesters"
+        ],
+        "properties": {
+          "seen_by_requesters": {
+            "type": "boolean",
+            "description": "Whether requesters may choose it in the portal; a topic hidden from them hides the topics\nunder it, whatever their own mark."
+          }
+        }
+      },
       "TopicNames": {
         "type": "object",
         "description": "A topic's names to give it: one in each language of the product.",
@@ -13338,6 +13606,22 @@
           "names": {
             "$ref": "#/components/schemas/BTreeMap",
             "description": "`{\"en\": \"...\", \"it\": \"...\"}`, each required."
+          }
+        }
+      },
+      "TopicParent": {
+        "type": "object",
+        "required": [
+          "parent_id"
+        ],
+        "properties": {
+          "parent_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The topic to put it under; null for the top of the list. Required, so that a body that\nforgets it moves nothing."
           }
         }
       },
