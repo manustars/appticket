@@ -34,6 +34,7 @@ mod moves_within_access;
 mod name_lists;
 mod parents_within_access;
 mod portal_sessions;
+mod portal_sessions_end;
 mod portal_sign_in;
 mod portal_tickets;
 mod proposals_within_access;

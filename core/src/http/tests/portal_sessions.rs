@@ -38,7 +38,7 @@ fn later(state: &AppState, minutes: u64) {
 }
 
 /// What the portal answers to a request without a session.
-fn signed_out() -> (StatusCode, Value) {
+pub(super) fn signed_out() -> (StatusCode, Value) {
     (StatusCode::UNAUTHORIZED, json!({"error": "Not signed in."}))
 }
 

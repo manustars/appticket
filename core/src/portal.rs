@@ -406,6 +406,33 @@ pub async fn sign_out(db: &PgPool, token: &str) -> Result<()> {
     Ok(())
 }
 
+/// Ends every portal session of the requester, in the transaction that departs them or moves them
+/// to another customer (docs/domain-rules.md, "Portal"). A merge needs none: it removes the
+/// requester merged away, and their sessions with them.
+pub(crate) async fn end_sessions(db: impl sqlx::PgExecutor<'_>, requester: Uuid) -> Result<()> {
+    sqlx::query("DELETE FROM requester_sessions WHERE requester_id = $1")
+        .bind(requester)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// Ends the portal sessions of every requester of the customer, in the transaction that offboards
+/// it.
+pub(crate) async fn end_customer_sessions(
+    db: impl sqlx::PgExecutor<'_>,
+    customer: Uuid,
+) -> Result<()> {
+    sqlx::query(
+        "DELETE FROM requester_sessions
+         WHERE requester_id IN (SELECT id FROM requesters WHERE customer_id = $1)",
+    )
+    .bind(customer)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
 /// Keeps the language the requester chose for the portal.
 pub async fn choose_language(db: &PgPool, requester: Uuid, language: Language) -> Result<()> {
     sqlx::query("UPDATE requesters SET portal_language = $2 WHERE id = $1")

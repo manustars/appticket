@@ -516,12 +516,13 @@ pub async fn detail(db: &PgPool, id: Uuid) -> Result<RequesterDetail> {
 }
 
 /// Marks a requester departed: they left their customer. Their history stays, they stop being a
-/// key requester, and the assets they hold lose their holder.
+/// key requester, the assets they hold lose their holder, and their portal sessions end.
 pub async fn depart(db: &PgPool, id: Uuid) -> Result<()> {
     let mut tx = db.begin().await?;
     lock_with_customer(&mut tx, id).await?;
     crate::key_requesters::unmark_in(&mut tx, id).await?;
     crate::catalog::pass_held(&mut tx, id, None).await?;
+    crate::portal::end_sessions(&mut *tx, id).await?;
     let left = sqlx::query(
         "UPDATE requesters SET departed_at = now() WHERE id = $1 AND departed_at IS NULL",
     )
@@ -752,10 +753,11 @@ pub(crate) async fn lock_for_move(
 
 /// Moves a requester identified with the wrong customer to `customer`, with all of their tickets,
 /// closed ones included; links that do not fit the new customer are removed. Their site is one of
-/// the old customer's, so they leave it, they stop being a key requester, and the assets they hold
-/// stay with the old customer without a holder. Their tickets that are not closed lose an assignee
-/// who has no access to the new customer. Called with [`lock_for_move`] held. A parent ticket
-/// stays with the help desk's own organization, so a requester of one does not move.
+/// the old customer's, so they leave it, they stop being a key requester, the assets they hold
+/// stay with the old customer without a holder, and their portal sessions end. Their tickets that
+/// are not closed lose an assignee who has no access to the new customer. Called with
+/// [`lock_for_move`] held. A parent ticket stays with the help desk's own organization, so a
+/// requester of one does not move.
 pub(crate) async fn move_requester(
     tx: &mut Transaction<'_, Postgres>,
     requester: Uuid,
@@ -776,6 +778,7 @@ pub(crate) async fn move_requester(
     let unlinked = crate::catalog::unlink_for_move(tx, &tickets, customer).await?;
     crate::key_requesters::unmark_in(tx, requester).await?;
     crate::catalog::pass_held(tx, requester, None).await?;
+    crate::portal::end_sessions(&mut **tx, requester).await?;
     // The foreign key cascades the new customer to every ticket of the requester.
     sqlx::query("UPDATE requesters SET customer_id = $2, site_id = NULL WHERE id = $1")
         .bind(requester)
