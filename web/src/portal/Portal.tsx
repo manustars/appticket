@@ -1,7 +1,7 @@
 // The requesters' portal (ADR 0017): signing in with a link sent by e-mail, then the requester's
 // own page. It routes with `#`, as the agents' UI does: a sign-in link opens `#/sign-in/<token>`,
 // which the browser keeps to itself, so that no server or proxy logs the token; a ticket is
-// `#/tickets/<number>`.
+// `#/tickets/<number>`, and the form of a new one `#/tickets/new`.
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import {
   askSignInLink,
@@ -16,12 +16,13 @@ import {
 import { useI18n } from '../i18n/context'
 import { LanguageSwitcher } from '../i18n/LanguageSwitcher'
 import { browserLocale, type Locale } from '../i18n/locale'
-import { useHash } from '../route'
+import { go, useHash } from '../route'
 import { useSessionEnd, type Deadlines, type EndReason } from '../sessionEnd'
 import { SessionWarnings } from '../SessionWarnings'
 import { ThemeSwitcher } from '../ThemeSwitcher'
+import { NewPortalTicket } from './NewPortalTicket'
 import { TicketList, TicketPage, type ListFilter } from './PortalTickets'
-import { ticketInAddress } from './route'
+import { newTicketInAddress, portalNewTicketHref, ticketInAddress } from './route'
 
 const linkRoute = '#/sign-in/'
 
@@ -115,7 +116,8 @@ export function Portal() {
     return <AskLink ended={ended} />
   }
   return (
-    <Home requester={requester} ticket={ticketInAddress(hash)} onSignedOut={signedOut} onLeft={left}
+    <Home requester={requester} ticket={ticketInAddress(hash)} newTicket={newTicketInAddress(hash)}
+      onSignedOut={signedOut} onLeft={left}
       onDeadlines={noteDeadlines} />
   )
 }
@@ -240,13 +242,15 @@ function FollowLink({ token, onSignedIn, onAskAgain }: {
 }
 
 /**
- * The signed-in requester's page: a bar with who they are and the way out, then their tickets, or
- * the one the address opens.
+ * The signed-in requester's page: a bar with who they are and the way out, then their tickets, the
+ * one the address opens, or the form of a new one.
  */
-function Home({ requester, ticket, onSignedOut, onLeft, onDeadlines }: {
+function Home({ requester, ticket, newTicket, onSignedOut, onLeft, onDeadlines }: {
   requester: PortalSession
   /** The number of the ticket the address opens, as written there; null for the list. */
   ticket: string | null
+  /** The address opens the form of a new ticket. */
+  newTicket: boolean
   /** The core no longer knows the session. */
   onSignedOut: () => void
   /** The requester signed out. */
@@ -284,12 +288,18 @@ function Home({ requester, ticket, onSignedOut, onLeft, onDeadlines }: {
       <main>
         <div className="portal-page">
           <SessionWarnings getTimeLeft={getPortalTimeLeft} onDeadlines={onDeadlines} onSignedOut={onSignedOut} />
-          {ticket === null ? (
-            <>
-              <h1>{t('portal.greeting', { name })}</h1>
-              <TicketList filter={filter} onFilter={setFilter} onSignedOut={onSignedOut} />
-            </>
-          ) : <TicketPage numberInAddress={ticket} onSignedOut={onSignedOut} />}
+          {newTicket ? <NewPortalTicket address={requester.address} onSignedOut={onSignedOut} />
+            : ticket === null ? (
+              <>
+                <div className="portal-head">
+                  <h1>{t('portal.greeting', { name })}</h1>
+                  <button type="button" className="new-ticket" onClick={() => go(portalNewTicketHref)}>
+                    {t('portal.tickets.new')}
+                  </button>
+                </div>
+                <TicketList filter={filter} onFilter={setFilter} onSignedOut={onSignedOut} />
+              </>
+            ) : <TicketPage numberInAddress={ticket} onSignedOut={onSignedOut} />}
         </div>
       </main>
     </div>
