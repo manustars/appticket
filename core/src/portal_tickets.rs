@@ -319,10 +319,6 @@ pub async fn open(
     if message.is_empty() {
         return rule("a ticket needs a message saying what is needed");
     }
-    let offered = crate::topics::offered_to_requesters(db).await?;
-    if !crate::topics::is_offered(&offered, new.topic_id) {
-        return Err(Error::NotFound("topic"));
-    }
     let customer = requester.customer_id;
     let mut tx = db.begin().await?;
     // The customer, then the requester, in the order of every change to them, so that a change
@@ -369,8 +365,14 @@ pub async fn open(
             return Err(Error::NotFound("asset"));
         }
     }
+    // Last the topic and those above it, shared-locked, as every opening takes the topic after the
+    // assets, so that hiding, retiring or moving any of them meanwhile waits for the ticket or is
+    // seen here.
+    if !crate::topics::lock_if_offered_to_requesters(&mut tx, new.topic_id).await? {
+        return Err(Error::NotFound("topic"));
+    }
     let id = Uuid::new_v4();
-    let inserted = crate::tickets::insert_opened(
+    let number = crate::tickets::insert_opened(
         &mut tx,
         id,
         customer,
@@ -378,15 +380,7 @@ pub async fn open(
         title,
         Some(new.topic_id),
     )
-    .await;
-    let number = match inserted {
-        Ok(number) => number,
-        // Retired since the topics were read: no longer offered.
-        Err(sqlx::Error::Database(e)) if e.constraint() == Some("tickets_topic_not_retired") => {
-            return Err(Error::NotFound("topic"));
-        }
-        Err(e) => return Err(e.into()),
-    };
+    .await?;
     let assets: Vec<Uuid> = new.asset_id.into_iter().collect();
     crate::catalog::link_on_opening(&mut tx, id, customer, &assets).await?;
     // A message received without a Message-ID, from the address they signed in with, which
