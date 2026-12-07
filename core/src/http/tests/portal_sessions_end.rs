@@ -156,3 +156,23 @@ async fn offboarding_a_customer_ends_the_portal_sessions_of_all_its_requesters(d
     assert_eq!(session(&d.kim).await, signed_out());
     still_signed_in(&[("Otto, of another customer", &d.otto)]).await;
 }
+
+/// Upgrading ends every portal session opened before, when sessions did not end so: which
+/// requesters were moved since cannot be told, so every requester signs in again.
+#[sqlx::test(migrations = false)]
+async fn the_upgrade_ends_every_portal_session_opened_before(db: PgPool) {
+    let migrator = sqlx::migrate!();
+    let this = migrator
+        .iter()
+        .find(|m| &*m.description == "portal sessions end")
+        .unwrap()
+        .version;
+    migrator.run_to(this - 1, &db).await.unwrap();
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    testing::requester(&db, brightfield, "ada@brightfield.test").await;
+    let ada = Client::requester(&db, "ada@brightfield.test").await;
+    assert_eq!(session(&ada).await.0, StatusCode::OK);
+
+    migrator.run(&db).await.unwrap();
+    assert_eq!(session(&ada).await, signed_out());
+}
