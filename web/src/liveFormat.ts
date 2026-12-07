@@ -73,19 +73,25 @@ export function readMeasure(m: DetailMeasure, locale: Locale): MeasureReading {
 }
 
 /**
- * An instant as how long ago or how far ahead it is, in the agent's language: "now" under a minute,
- * then minutes, hours up to two days, and days (never "yesterday", which a day and a half ago is
- * not) up to two years, then years. Each counts whole units, so 16 days and 20 hours is 16 days.
+ * A year as the calendar averages it. Days turn into years at two of these, so that the first count
+ * of years is 2, never fewer than the days make.
+ */
+const yearSeconds = 365.25 * 86400
+
+/**
+ * An instant as how long ago it is, in the agent's language: "now" under a minute, then minutes,
+ * hours up to two days, and days (never "yesterday", which a day and a half ago is not) up to two
+ * years, then years. Each counts whole units, so 16 days and 20 hours is 16 days. An instant ahead
+ * of now, as an add-on whose clock runs ahead gives, reads as now.
  */
 export function relativeTime(iso: string, now: number, locale: Locale): string {
   const tag = formattingLocale(locale)
-  const seconds = (Date.parse(iso) - now) / 1000
-  const span = Math.abs(seconds)
-  if (span < 60) return new Intl.RelativeTimeFormat(tag, { numeric: 'auto' }).format(0, 'second')
+  const seconds = Math.max(0, (now - Date.parse(iso)) / 1000)
+  if (seconds < 60) return new Intl.RelativeTimeFormat(tag, { numeric: 'auto' }).format(0, 'second')
   const [count, unit]: [number, Intl.RelativeTimeFormatUnit] =
-    span < 3600 ? [span / 60, 'minute']
-    : span < 48 * 3600 ? [span / 3600, 'hour']
-    : span < 730 * 86400 ? [span / 86400, 'day']
-    : [span / (365.25 * 86400), 'year']
-  return new Intl.RelativeTimeFormat(tag).format(Math.sign(seconds) * Math.floor(count), unit)
+    seconds < 3600 ? [seconds / 60, 'minute']
+    : seconds < 48 * 3600 ? [seconds / 3600, 'hour']
+    : seconds < 2 * yearSeconds ? [seconds / 86400, 'day']
+    : [seconds / yearSeconds, 'year']
+  return new Intl.RelativeTimeFormat(tag).format(-Math.floor(count), unit)
 }

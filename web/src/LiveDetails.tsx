@@ -1,28 +1,17 @@
 // The typed values of an add-on's live details (ADR 0018), as the asset's page draws them in the
 // add-on's panel: its open problems, then its measures, times and text fields, each as a label and
 // a value. A state is always a shape beside its colour, and its word for screen readers.
-import { useEffect, useState } from 'react'
 import type { DetailField, DetailMeasure, DetailProblem, DetailState, DetailTime, LiveDetails } from './api/client'
 import { inLanguage } from './addon'
 import { useI18n } from './i18n/context'
 import { isStale, readMeasure, relativeTime } from './liveFormat'
-
-/** Now, again every minute, so that "16 minutes ago" ages while the page is open. */
-function useNow(): number {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 60_000)
-    return () => clearInterval(timer)
-  }, [])
-  return now
-}
 
 /** A state's shape in its colour, as the asset state's: ok a dot, warning a triangle, problem a diamond. */
 export function StateShape({ state }: { state: DetailState }) {
   const { t } = useI18n()
   return (
     <span className={`asset-state state-shape state-${state}`}>
-      <span className="visually-hidden">{t(`assetState.${state}`)}</span>
+      <span className="visually-hidden">{t(`liveDetails.${state}`)}</span>
     </span>
   )
 }
@@ -46,9 +35,12 @@ function Updated({ asOf, now }: { asOf: string | null | undefined; now: number }
  * shape, its name (a link to it when the add-on gives one), its severity in the add-on's words and
  * since when; then how many more are open when the add-on lists only some.
  */
-export function LiveProblems({ problems, total }: { problems: readonly DetailProblem[]; total?: number | null }) {
+export function LiveProblems({ problems, total, now }: {
+  problems: readonly DetailProblem[]
+  total?: number | null
+  now: number
+}) {
   const { t, rich } = useI18n()
-  const now = useNow()
   if (problems.length === 0) return null
   const more = (total ?? 0) - problems.length
   return (
@@ -75,9 +67,8 @@ export function LiveProblems({ problems, total }: { problems: readonly DetailPro
  * `typed` false, as on a ticket, only the text fields as text; an answer with only text fields
  * reads the same either way, unless a field has a state or was read long ago.
  */
-export function LiveValues({ details, typed }: { details: LiveDetails; typed: boolean }) {
+export function LiveValues({ details, typed, now }: { details: LiveDetails; typed: boolean; now: number }) {
   const { locale } = useI18n()
-  const now = useNow()
   const measures = typed ? (details.measures ?? []) : []
   const times = typed ? (details.times ?? []) : []
   if (measures.length + times.length + details.fields.length === 0) return null

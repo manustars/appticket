@@ -6,6 +6,7 @@ import { useI18n } from './i18n/context'
 import { LiveProblems, LiveValues } from './LiveDetails'
 import { RemoteAccess } from './RemoteAccess'
 import { useSession } from './session'
+import { useNow } from './useNow'
 
 /**
  * What one add-on says of the asset now, as its live details: its state, every value and link it
@@ -32,6 +33,7 @@ export function AddonPanel({ asset: a, addon, details, ticketNumber, level = 2, 
   const { t, locale } = useI18n()
   const { can } = useSession()
   const id = useId()
+  const now = useNow(typed)
   const name = addonName(addon)
   const Heading = level === 3 ? 'h3' : 'h2'
   return (
@@ -48,8 +50,8 @@ export function AddonPanel({ asset: a, addon, details, ticketNumber, level = 2, 
         )}
       </div>
       {details === null && <p className="hint">{t('asset.unavailableHint')}</p>}
-      {details && typed && <LiveProblems problems={details.problems ?? []} total={details.problems_total} />}
-      {details && <LiveValues details={details} typed={typed} />}
+      {details && typed && <LiveProblems problems={details.problems ?? []} total={details.problems_total} now={now} />}
+      {details && <LiveValues details={details} typed={typed} now={now} />}
       {details && details.links.length > 0 && (
         <ul className="items">
           {details.links.map((l, i) => (
