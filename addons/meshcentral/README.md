@@ -99,9 +99,9 @@ the account lacks Device Details, is not read again at each round, only at the d
 connection or change, or when the session opens again. At most 4 such reads are under way at
 once; one MeshCentral does not answer within the session's timeout (`meshcentral.timeout_seconds`)
 is made again after the next round, the live details keeping meanwhile what was read before, and
-logged as a warning with the device's id alone, once until it is answered. The right **Device Details** on
-the device's group, which the account already has, is enough: without it MeshCentral answers that
-it has none ([research](../../docs/research/meshcentral.md#2-least-privilege)).
+logged as a warning with the device's id alone, once until it is answered. The right **Device
+Details** on the device's group, which the account already has, is enough: without it MeshCentral
+answers that it has none ([research](../../docs/research/meshcentral.md#2-least-privilege)).
 
 | What | Shows |
 |---|---|
