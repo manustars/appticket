@@ -1292,9 +1292,7 @@ mod tests {
 
     /// The table of items of `toml`, a configuration file or the part of one with the table.
     fn table(toml: &str) -> ItemTable {
-        let file: toml::Value = toml::from_str(toml).unwrap();
-        let rows = file["live_details"]["items"].as_array().unwrap().clone();
-        ItemTable::read(rows).unwrap()
+        ItemTable::from_toml(toml).unwrap()
     }
 
     /// The table of `zabbix.example.toml`, for a NAS with a community template, read as the
@@ -1422,11 +1420,18 @@ mod tests {
                 .count(),
             1
         );
-        assert!(
-            measured["output"]
-                .as_array()
-                .unwrap()
-                .contains(&json!("name"))
+        assert_eq!(
+            measured["output"],
+            json!([
+                "key_",
+                "status",
+                "state",
+                "lastvalue",
+                "lastclock",
+                "name",
+                "name_resolved",
+                "inventory_link"
+            ])
         );
 
         let (_, calls) = recorded_details("10773").await;
@@ -1437,6 +1442,57 @@ mod tests {
         assert_eq!(
             measured["output"],
             json!(["key_", "status", "state", "lastvalue", "lastclock"])
+        );
+    }
+
+    /// An item that fills a field of the inventory that never leaves the add-on, a serial number
+    /// or a MAC address, is not shown by a row that matches it, with `*` or by its whole key, as
+    /// the inventory's fields are not; the other items of the row are.
+    #[tokio::test]
+    async fn a_row_never_shows_an_item_filling_a_serial_number_or_a_mac_address() {
+        let nas = recorded_answer_with(
+            "10773",
+            table(
+                r#"
+                [[live_details.items]]
+                key = "SysInfoEX[*]"
+                as = "text"
+                label = "System $1"
+
+                [[live_details.items]]
+                key = "nas.serial"
+                as = "text"
+
+                [[live_details.items]]
+                key = "nas.firmware"
+                as = "text"
+                "#,
+            ),
+        )
+        .await;
+        let fields: Vec<(&str, &str)> = nas["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| {
+                (
+                    f["label"]["en"].as_str().unwrap(),
+                    f["value"].as_str().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            fields[2..4],
+            [
+                ("System firmware", "5.2.3.3006"),
+                ("Firmware version", "5.2.3.3006 build 20250108"),
+            ]
+        );
+        let answer = nas.to_string();
+        assert!(!answer.contains("Q22B0F8814"), "{answer}");
+        assert!(
+            !answer.to_lowercase().contains("02:00:5e:10:2a:7c"),
+            "{answer}"
         );
     }
 
@@ -1771,6 +1827,32 @@ mod tests {
         let triggers: Vec<Value> = triggers.iter().map(|t| json!({"triggerid": t})).collect();
         json!({"key_": key, "name": name, "status": "0", "state": "0", "lastvalue": value,
                "lastclock": "1796349390", "tags": [], "triggers": triggers})
+    }
+
+    /// Without a label, a row's value is labelled by the item's name as Zabbix 7.0 resolves its
+    /// user macros, else by its name as written.
+    #[test]
+    fn a_row_without_a_label_shows_the_item_s_resolved_name() {
+        let rows = table(
+            r#"
+            [[live_details.items]]
+            key = "fan[*]"
+            as = "measure"
+            unit = "rpm"
+            "#,
+        );
+        let mut resolved = named_item("fan[1]", "{$FAN_NAME} speed", "1200", &[]);
+        resolved["name_resolved"] = json!("Rear fan speed");
+        let mut blank = named_item("fan[2]", "Front fan speed", "1100", &[]);
+        blank["name_resolved"] = json!("");
+        let read = answered_with(json!([resolved, blank]), json!([]), &rows);
+        let labels: Vec<&str> = read["measures"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["label"]["it"].as_str().unwrap())
+            .collect();
+        assert_eq!(labels, ["Rear fan speed", "Front fan speed"]);
     }
 
     /// The rows come before the standard keys: a row's standard measure takes the place of the

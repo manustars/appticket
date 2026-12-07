@@ -40,14 +40,14 @@ const KEYS: [&str; 11] = [
 ];
 
 /// `item.get` of the items of the host with this id whose keys begin as one of [`KEYS`] or as the
-/// name of a key of `table`'s, with their latest values, tags and the triggers that use them, and
-/// their names for the table's labels. Disabled and unsupported items are left out by [`of`],
+/// name of a key of `table`'s, with their latest values, tags and the triggers that use them, and,
+/// for the table's rows, their names and the inventory fields they fill. Disabled and unsupported items are left out by [`of`],
 /// since `searchByAny` would take a filter as one more way to match.
 pub fn item_params(host: &str, table: &ItemTable) -> Value {
     let mut output = vec!["key_", "status", "state", "lastvalue", "lastclock"];
     let mut keys: Vec<&str> = KEYS.to_vec();
     if !table.is_empty() {
-        output.push("name");
+        output.extend(["name", "name_resolved", "inventory_link"]);
         for name in table.key_names() {
             if !keys.contains(&name) {
                 keys.push(name);
@@ -69,9 +69,14 @@ pub fn item_params(host: &str, table: &ItemTable) -> Value {
 #[derive(Debug, Deserialize)]
 pub struct RawMeasureItem {
     pub(crate) key_: String,
-    /// Its name, asked for only with a table of items.
+    /// Its name as written, `name_resolved` with its user macros resolved, and the number of
+    /// the inventory field it fills, `0` for none, asked for only with a table of items.
     #[serde(default)]
     pub(crate) name: String,
+    #[serde(default)]
+    pub(crate) name_resolved: String,
+    #[serde(default)]
+    pub(crate) inventory_link: String,
     /// `0` enabled, `1` disabled.
     #[serde(default)]
     status: String,

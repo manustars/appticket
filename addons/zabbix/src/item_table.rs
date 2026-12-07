@@ -11,11 +11,13 @@ use std::collections::{HashMap, HashSet};
 
 use hd_addon_sdk::Field;
 use hd_addon_sdk::live_details::{
-    Label, MAX_LABEL, MAX_UNIT_TEXT, MAX_VALUE, Measure, StandardMeasure, Time, Unit,
+    Label, MAX_LABEL, MAX_UNIT_TEXT, MAX_VALUE, MAX_VOLUME_NAME, Measure, StandardMeasure, Time,
+    Unit,
 };
 use serde::Deserialize;
 
 use crate::details::{at_most, label, measure_state};
+use crate::inventory;
 use crate::measures::{self, BootItem, RawMeasureItem};
 use crate::rules::Severity;
 
@@ -53,8 +55,16 @@ struct Row {
     /// In English and Italian, with `$1` to `$9` for the item key's parameters; the item's name
     /// when none.
     label: Option<(String, String)>,
-    /// The standard measure as written, such as `cpu` or `volume:$1`.
-    measure: Option<String>,
+    measure: Option<Standard>,
+}
+
+/// The standard measure of a row's values.
+#[derive(Debug, Clone)]
+enum Standard {
+    /// The same for each item, such as `cpu`.
+    Is(StandardMeasure),
+    /// A volume named by the item key's parameters, as `volume:$1` writes it.
+    Volume(String),
 }
 
 /// How a row shows the value of its items.
@@ -166,32 +176,17 @@ impl Pattern {
     }
 }
 
-/// The numbers `n` of the `$n` in `text`, `$1` to `$9`.
-fn referenced(text: &str) -> Vec<usize> {
-    let mut numbers = vec![];
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '$'
-            && let Some(n) = chars.peek().and_then(|d| d.to_digit(10)).filter(|n| *n > 0)
-        {
-            chars.next();
-            numbers.push(n as usize);
-        }
-    }
-    numbers
-}
-
-/// `text` with each `$n` replaced by the `n`th of `params`, from 1.
-fn substituted(text: &str, params: &[String]) -> String {
+/// `text` with each `$n`, `$1` to `$9`, replaced by what `param` gives for `n`, and kept as it is
+/// when it gives nothing.
+fn replaced<'a>(text: &str, mut param: impl FnMut(usize) -> Option<&'a str>) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
-        let param = (c == '$')
+        let n = (c == '$')
             .then(|| chars.peek().and_then(|d| d.to_digit(10)))
             .flatten()
-            .filter(|n| *n > 0)
-            .and_then(|n| params.get(n as usize - 1));
-        match param {
+            .filter(|n| *n > 0);
+        match n.and_then(|n| param(n as usize)) {
             Some(param) => {
                 chars.next();
                 out.push_str(param);
@@ -200,6 +195,21 @@ fn substituted(text: &str, params: &[String]) -> String {
         }
     }
     out
+}
+
+/// The numbers `n` of the `$n` in `text`, `$1` to `$9`.
+fn referenced(text: &str) -> Vec<usize> {
+    let mut numbers = vec![];
+    replaced(text, |n| {
+        numbers.push(n);
+        None
+    });
+    numbers
+}
+
+/// `text` with each `$n` replaced by the `n`th of `params`, from 1.
+fn substituted(text: &str, params: &[String]) -> String {
+    replaced(text, |n| params.get(n - 1).map(String::as_str))
 }
 
 impl ItemTable {
@@ -234,7 +244,15 @@ impl ItemTable {
         Ok(ItemTable { rows })
     }
 
-    pub fn len(&self) -> usize {
+    /// The table of `toml`, a configuration file or the part of one with the table.
+    #[cfg(test)]
+    pub(crate) fn from_toml(toml: &str) -> Result<ItemTable, String> {
+        let file: toml::Value = toml::from_str(toml).unwrap();
+        ItemTable::read(file["live_details"]["items"].as_array().unwrap().clone())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
         self.rows.len()
     }
 
@@ -261,7 +279,8 @@ impl ItemTable {
     /// `items`, the worst open problems of the triggers with these ids being of these severities:
     /// for each row in order, each item it matches that no row before it did, by its parameters,
     /// numbers in their order. A standard measure is given once, by the first value that names
-    /// it; another value naming it is left out.
+    /// it; another value naming it is left out. An item that fills a field of the inventory that
+    /// never leaves the add-on, such as a serial number or a MAC address, is no row's.
     pub(crate) fn read_items(
         &self,
         items: &[RawMeasureItem],
@@ -273,7 +292,10 @@ impl ItemTable {
             let mut matched: Vec<(usize, Vec<String>)> = items
                 .iter()
                 .enumerate()
-                .filter(|(i, _)| !given.taken.contains(i))
+                .filter(|(i, item)| {
+                    !given.taken.contains(i)
+                        && !inventory::fills_a_field_left_out(&item.inventory_link)
+                })
                 .filter_map(|(i, item)| Some((i, row.key.matches(&item.key_)?)))
                 .collect();
             matched.sort_by(|a, b| in_order(&a.1, &b.1));
@@ -292,19 +314,14 @@ impl ItemTable {
                 if let Some(measure) = &measure {
                     standard.insert(measure.as_str().to_owned());
                 }
+                let value = match measure {
+                    Some(measure) => value.standard_measure(measure),
+                    None => value,
+                };
                 match value {
-                    Value::Measure(shown) => given.measures.push(match measure {
-                        Some(measure) => shown.standard_measure(measure),
-                        None => shown,
-                    }),
-                    Value::Time(shown) => given.times.push(match measure {
-                        Some(measure) => shown.standard_measure(measure),
-                        None => shown,
-                    }),
-                    Value::Text(shown) => given.fields.push(match measure {
-                        Some(measure) => shown.standard_measure(measure),
-                        None => shown,
-                    }),
+                    RowValue::Measure(shown) => given.measures.push(shown),
+                    RowValue::Time(shown) => given.times.push(shown),
+                    RowValue::Text(shown) => given.fields.push(shown),
                 }
             }
         }
@@ -313,10 +330,20 @@ impl ItemTable {
 }
 
 /// The value a row gives of an item.
-enum Value {
+enum RowValue {
     Measure(Measure),
     Time(Time),
     Text(Field),
+}
+
+impl RowValue {
+    fn standard_measure(self, measure: StandardMeasure) -> RowValue {
+        match self {
+            RowValue::Measure(shown) => RowValue::Measure(shown.standard_measure(measure)),
+            RowValue::Time(shown) => RowValue::Time(shown.standard_measure(measure)),
+            RowValue::Text(shown) => RowValue::Text(shown.standard_measure(measure)),
+        }
+    }
 }
 
 /// Two items' parameters in the order their values are shown: parameter by parameter, numbers by
@@ -375,7 +402,7 @@ impl Row {
         params: &[String],
         items: &[RawMeasureItem],
         triggers: &HashMap<String, Severity>,
-    ) -> Option<Value> {
+    ) -> Option<RowValue> {
         let shown = self.label(item, params);
         match &self.shown {
             Shown::Measure {
@@ -415,7 +442,7 @@ impl Row {
                 if let Some(max) = max {
                     measure = measure.max(max.value);
                 }
-                Some(Value::Measure(measures::measured(
+                Some(RowValue::Measure(measures::measured(
                     measure,
                     read.at,
                     read.severity,
@@ -424,7 +451,7 @@ impl Row {
             Shown::Time(clock) => {
                 let read = measures::reading(item, triggers)?;
                 let at = measures::started(*clock, &read)?;
-                Some(Value::Time(Time::new(shown, at).as_of(read.at)))
+                Some(RowValue::Time(Time::new(shown, at).as_of(read.at)))
             }
             Shown::Text => {
                 let at = measures::received(item)?;
@@ -433,7 +460,7 @@ impl Row {
                     return None;
                 }
                 let field = Field::new(shown, at_most(value, MAX_VALUE)).as_of(at);
-                Some(Value::Text(match measures::severity(item, triggers) {
+                Some(RowValue::Text(match measures::severity(item, triggers) {
                     Some(severity) => field.state(measure_state(severity)),
                     None => field,
                 }))
@@ -442,15 +469,17 @@ impl Row {
     }
 
     /// The label of the value of `item`, whose key's parameters are `params`: the row's, `$n`
-    /// replaced by the `n`th parameter, else the item's name, else its key, at most as long as
+    /// replaced by the `n`th parameter, else the item's name with its user macros resolved, else
+    /// as written, else its key, at most as long as
     /// the contract allows. A language whose text the parameters leave blank has the item's name.
     /// What comes from Zabbix is without the labels and serial numbers of volumes, which Windows
     /// over SNMP writes into the names of file systems.
     fn label(&self, item: &RawMeasureItem, params: &[String]) -> Label {
-        let name = match item.name.trim() {
-            "" => item.key_.trim(),
-            name => name,
-        };
+        let name = [&item.name_resolved, &item.name, &item.key_]
+            .into_iter()
+            .map(|name| name.trim())
+            .find(|name| !name.is_empty())
+            .unwrap_or_default();
         let name = measures::without_volume_labels(name);
         let name = name.trim();
         let params: Vec<String> = params
@@ -474,36 +503,30 @@ impl Row {
     /// The standard measure of the value of an item whose key's parameters are `params`; for a
     /// volume named by a parameter that is no volume's name, none.
     fn standard_measure(&self, params: &[String]) -> Option<StandardMeasure> {
-        let measure = self.measure.as_deref()?;
-        match measure.strip_prefix("volume:") {
-            Some(name) => {
+        match self.measure.as_ref()? {
+            Standard::Is(measure) => Some(measure.clone()),
+            Standard::Volume(name) => {
                 let (name, _) = measures::volume_name(&substituted(name, params))?;
                 Some(StandardMeasure::volume(&name))
             }
-            None => StandardMeasure::try_from(measure.to_owned()).ok(),
         }
     }
 }
 
+/// The units a measure's row may give.
+const UNITS: &str =
+    "percent, bytes, bits_per_second, celsius, rpm or the text to show after the value";
+
 /// A row's unit for a measure: one the core formats, else the text shown after the value.
 fn unit(written: Option<String>) -> Result<Unit, String> {
-    let written = written.ok_or(
-        "unit is missing: give percent, bytes, bits_per_second, celsius, rpm or the text to show \
-         after the value",
-    )?;
+    let written = written.ok_or_else(|| format!("unit is missing: give {UNITS}"))?;
     Ok(match written.trim() {
         "percent" => Unit::Percent,
         "bytes" => Unit::Bytes,
         "bits_per_second" => Unit::BitsPerSecond,
         "celsius" => Unit::Celsius,
         "rpm" => Unit::Rpm,
-        "" => {
-            return Err(
-                "unit is blank: give percent, bytes, bits_per_second, celsius, rpm or the text \
-                 to show after the value"
-                    .into(),
-            );
-        }
+        "" => return Err(format!("unit is blank: give {UNITS}")),
         text if text.chars().count() > MAX_UNIT_TEXT => {
             return Err(format!(
                 "unit is {text:?}: give a text of {MAX_UNIT_TEXT} characters or fewer"
@@ -654,7 +677,7 @@ impl TryFrom<RawRow> for Row {
 
 /// The standard measure `written` of a row with the key `key` that shows its items as `shown`,
 /// checked: one the row's values can be, and, for a key with `*`, one each item can be.
-fn standard_measure(written: &str, key: &Pattern, shown: &Shown) -> Result<String, String> {
+fn standard_measure(written: &str, key: &Pattern, shown: &Shown) -> Result<Standard, String> {
     let (kind, wanted) = match shown {
         Shown::Measure { .. } => ("measure", "cpu, memory or volume:<name>"),
         Shown::Time(_) => ("time", "boot"),
@@ -696,53 +719,54 @@ fn standard_measure(written: &str, key: &Pattern, shown: &Shown) -> Result<Strin
     let several = key.anys() > 0;
     match written.strip_prefix("volume:") {
         Some(name) => {
-            if several && !referenced(name).into_iter().any(|n| key.is_any(n)) {
+            let numbers = referenced(name);
+            if several && !numbers.iter().any(|n| key.is_any(*n)) {
                 return Err(
                     "a key with * matches several items, each a volume of its own: name \
                             the volume by the parameter, such as measure = \"volume:$1\""
                         .into(),
                 );
             }
-            if referenced(name).into_iter().any(|n| n > key.params.len()) {
+            if numbers.iter().any(|n| *n > key.params.len()) {
                 return Err(format!(
                     "measure {written:?} names a parameter the key does not have"
                 ));
             }
-            if !several && measures::volume_name(name).is_none() {
-                return Err(format!(
-                    "measure {written:?} names no volume: give its name, of 200 characters or \
-                     fewer, such as volume:DataVol1"
-                ));
+            if !numbers.is_empty() {
+                return Ok(Standard::Volume(name.to_owned()));
+            }
+            match measures::volume_name(name) {
+                Some((name, _)) => Ok(Standard::Is(StandardMeasure::volume(&name))),
+                None => Err(format!(
+                    "measure {written:?} names no volume: give its name, of {MAX_VOLUME_NAME} \
+                     characters or fewer, such as volume:DataVol1"
+                )),
             }
         }
-        None if several => {
-            return Err(format!(
-                "a key with * matches several items, which cannot all be the host's {written}: \
-                 give the item's parameters instead of *"
-            ));
-        }
-        None => {}
+        None if several => Err(format!(
+            "a key with * matches several items, which cannot all be the host's {written}: give \
+             the item's parameters instead of *"
+        )),
+        None => Ok(Standard::Is(match written {
+            "cpu" => StandardMeasure::cpu(),
+            "memory" => StandardMeasure::memory(),
+            "boot" => StandardMeasure::boot(),
+            _ => StandardMeasure::os(),
+        })),
     }
-    Ok(written.to_owned())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// The table of these rows, as `[[live_details.items]]` writes them.
-    fn read(rows: &str) -> Result<ItemTable, String> {
-        let file: toml::Value = toml::from_str(rows).unwrap();
-        ItemTable::read(file["live_details"]["items"].as_array().unwrap().clone())
-    }
-
     fn refused(row: &str) -> String {
-        read(&format!("[[live_details.items]]\n{row}")).unwrap_err()
+        ItemTable::from_toml(&format!("[[live_details.items]]\n{row}")).unwrap_err()
     }
 
     #[test]
     fn a_valid_row_of_each_kind_is_read() {
-        let table = read(
+        let table = ItemTable::from_toml(
             r#"
             [[live_details.items]]
             key = "SysVolumeFreeSizeEX[*]"
@@ -950,7 +974,7 @@ mod tests {
             missing.starts_with("live_details.items: row 1: missing field `key`"),
             "{missing}"
         );
-        let twice = read(
+        let twice = ItemTable::from_toml(
             "[[live_details.items]]\nkey = \"k[*]\"\nas = \"text\"\n\n[[live_details.items]]\n\
              key = \" k[*] \"\nas = \"text\"\n",
         )
