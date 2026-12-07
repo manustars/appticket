@@ -14,8 +14,9 @@ CREATE INDEX identity_provider_sign_ins_address
 -- An identity at the identity provider for requesters, linked to the requester it signs in as:
 -- linked by a verified address of theirs the first time, found by the provider's stable
 -- identifier from then on, whatever address the provider gives then. A requester has at most one
--- identity per provider. A merge removes the requester merged away and their identity with them:
--- the person's next sign-in links by address again.
+-- identity per provider. A merge passes the identity of the requester merged away to the one that
+-- remains, unless that one has their own at the provider: then it goes with the requester merged
+-- away.
 CREATE TABLE requester_identities (
     -- The provider: an OpenID Connect issuer URL.
     issuer        text NOT NULL CHECK (btrim(issuer) <> ''),

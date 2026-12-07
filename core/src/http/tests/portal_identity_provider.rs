@@ -451,15 +451,27 @@ async fn a_linked_requester_of_an_offboarded_customer_is_refused(db: PgPool) {
     }
 }
 
-/// A requester merged into another takes their identity with them: the next sign-in links the
-/// identity again by its address, now the remaining requester's.
+/// A requester merged into another passes their identity to the requester that remains, so that
+/// the person still signs in after changing their address at the provider: the merge neither
+/// makes a requester again of a registered domain nor locks them out.
 #[sqlx::test]
 async fn after_a_merge_the_identity_signs_in_as_the_requester_that_remains(db: PgPool) {
     let (brightfield, ada) = brightfield_with_ada(&db).await;
     let kim = testing::requester(&db, brightfield, "kim@brightfield.test").await;
     let agent = Client::new(&db).await;
-    let ada_at_provider = identity("sub-ada", "ada@brightfield.test", true, "Ada");
-    sign_in(&db, &ada_at_provider).await.unwrap();
+    as_agent(
+        &agent,
+        "POST",
+        &format!("/api/customers/{brightfield}/domains"),
+        Some(json!({"domain": "brightfield.test"})),
+    )
+    .await;
+    sign_in(
+        &db,
+        &identity("sub-ada", "ada@brightfield.test", true, "Ada"),
+    )
+    .await
+    .unwrap();
     as_agent(
         &agent,
         "POST",
@@ -467,10 +479,46 @@ async fn after_a_merge_the_identity_signs_in_as_the_requester_that_remains(db: P
         Some(json!({"requester_id": ada})),
     )
     .await;
-    let portal = sign_in(&db, &ada_at_provider).await.unwrap();
+    let changed = identity("sub-ada", "ada.new@brightfield.test", true, "Ada");
+    let portal = sign_in(&db, &changed).await.unwrap();
     let session = portal.get("/api/portal/session").await;
     assert_eq!(session["address"], "ada@brightfield.test");
     assert!(page(&agent, kim).await["portal_signed_in_at"].is_string());
+    assert_eq!(
+        requesters_of(&agent, brightfield).await,
+        vec![(
+            json!("Ada Fenwright"),
+            json!(["kim@brightfield.test", "ada@brightfield.test"])
+        )]
+    );
+}
+
+/// A requester merged into one with an identity of the same provider loses theirs: the requester
+/// that remains keeps their own, and the other identity is linked again only by the first
+/// sign-in's rules, which refuse it as the requester has one.
+#[sqlx::test]
+async fn a_merge_into_a_requester_with_an_identity_keeps_theirs(db: PgPool) {
+    let (brightfield, ada) = brightfield_with_ada(&db).await;
+    let kim = testing::requester(&db, brightfield, "kim@brightfield.test").await;
+    let agent = Client::new(&db).await;
+    let ada_at_provider = identity("sub-ada", "ada@brightfield.test", true, "Ada");
+    let kim_at_provider = identity("sub-kim", "kim@brightfield.test", true, "Kim");
+    sign_in(&db, &ada_at_provider).await.unwrap();
+    sign_in(&db, &kim_at_provider).await.unwrap();
+    as_agent(
+        &agent,
+        "POST",
+        &format!("/api/requesters/{kim}/merge"),
+        Some(json!({"requester_id": ada})),
+    )
+    .await;
+    let changed = identity("sub-kim", "kim.new@brightfield.test", true, "Kim");
+    let portal = sign_in(&db, &changed).await.unwrap();
+    assert_eq!(session(&portal).await.1, json!("kim@brightfield.test"));
+    assert_eq!(
+        sign_in(&db, &ada_at_provider).await.err(),
+        Some(ProviderRefusal::LinkedToAnotherIdentity)
+    );
 }
 
 /// Moved to another customer, a linked requester signs in to the portal of that customer.

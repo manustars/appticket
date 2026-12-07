@@ -565,12 +565,12 @@ pub async fn bring_back(db: &PgPool, id: Uuid) -> Result<()> {
 }
 
 /// Merges `merged` into `kept`: two requesters of the same customer who are one person. The
-/// addresses, tickets and held assets of `merged` pass to `kept`, which remains, and `merged` is
-/// removed; the details `kept` lacks are taken from `merged`, so that nothing about the person is
-/// lost, and `kept` is a key requester when either was, written to where `merged` was if not
-/// already. A merge cannot be undone. Requesters of different customers are never merged, nor
-/// those of an offboarded customer. `merged` may have departed; `kept` may not, since tickets are
-/// not given to a departed requester.
+/// addresses, tickets, held assets and identities at the identity provider for requesters of
+/// `merged` pass to `kept`, which remains, and `merged` is removed; the details `kept` lacks are
+/// taken from `merged`, so that nothing about the person is lost, and `kept` is a key requester
+/// when either was, written to where `merged` was if not already. A merge cannot be undone.
+/// Requesters of different customers are never merged, nor those of an offboarded customer.
+/// `merged` may have departed; `kept` may not, since tickets are not given to a departed requester.
 pub async fn merge(db: &PgPool, kept: Uuid, merged: Uuid) -> Result<()> {
     if kept == merged {
         return rule("a requester cannot be merged with themselves");
@@ -661,6 +661,19 @@ pub async fn merge(db: &PgPool, kept: Uuid, merged: Uuid) -> Result<()> {
         .await?;
     }
     crate::catalog::pass_held(&mut tx, merged, Some(kept)).await?;
+    // The identities of `merged` at the identity provider for requesters pass to `kept`, so that
+    // the person still signs in whatever address the provider gives; one at a provider where
+    // `kept` has their own goes with `merged`.
+    sqlx::query(
+        "UPDATE requester_identities m SET requester_id = $1
+         WHERE m.requester_id = $2
+           AND NOT EXISTS (SELECT 1 FROM requester_identities k
+                           WHERE k.requester_id = $1 AND k.issuer = m.issuer)",
+    )
+    .bind(kept)
+    .bind(merged)
+    .execute(&mut *tx)
+    .await?;
     sqlx::query("UPDATE tickets SET requester_id = $1, updated_at = now() WHERE requester_id = $2")
         .bind(kept)
         .bind(merged)
