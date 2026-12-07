@@ -359,7 +359,12 @@ mod tests {
         cache.round(["node//x@y".to_owned()], []);
         cache.states([("node//x".to_owned(), crate::details::DeviceState::default())].into());
         cache.up();
-        assert!(cache.details("node//x@y").unwrap().is_some());
+        assert!(
+            cache
+                .details("node//x@y", crate::watch::now())
+                .unwrap()
+                .is_some()
+        );
         // Nothing answers there; the shutdown comes at once.
         let meshcentral = MeshCentral::new(
             "https://127.0.0.1:9/",
@@ -372,6 +377,6 @@ mod tests {
         )
         .unwrap();
         run_until(meshcentral, cache.clone(), async {}).await;
-        assert!(cache.details("node//x@y").is_err());
+        assert!(cache.details("node//x@y", crate::watch::now()).is_err());
     }
 }

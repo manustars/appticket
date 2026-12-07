@@ -352,7 +352,9 @@ pub fn router(links: Arc<Links>, verifier: Verifier) -> axum::Router {
     hd_addon_sdk::server::typed_remote_access_router(
         verifier,
         move |reference: String| {
-            let answer = cache.offering(&reference).map_err(Into::into);
+            let answer = cache
+                .offering(&reference, crate::watch::now())
+                .map_err(Into::into);
             async move { answer }
         },
         move |reference: String, request: LinkRequest| {
