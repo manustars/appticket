@@ -750,9 +750,10 @@ fn instant(given: &str) -> std::result::Result<OffsetDateTime, String> {
 }
 
 /// `given` as a standard measure (ADR 0018), a volume's name read as one name for one volume:
-/// without the spaces around it, a drive letter with or without its root as the drive in
-/// upper case (`c:\` is `C:`), any other name in lower case and without its trailing `/` and `\`,
-/// unless that is all of it (`/Var//` is `/var`, `/` and `//` are `/`).
+/// without the spaces around it and its trailing `/` and `\`, unless those are all of it, read
+/// until neither is left (`/Var /` is `/var`, `/` and `//` are `/`); then a drive letter as the
+/// drive in upper case (`c:\` and `C: \` are `C:`), any other name in lower case. Reading a name
+/// read before gives it again, so that two add-ons spelling a volume apart name the same one.
 fn standard_measure(given: &str) -> std::result::Result<String, String> {
     if ["cpu", "memory", "boot", "os"].contains(&given) {
         return Ok(given.to_owned());
@@ -772,25 +773,19 @@ fn standard_measure(given: &str) -> std::result::Result<String, String> {
             "a volume's name is longer than {MAX_VOLUME_NAME} characters"
         ));
     }
-    let bytes = name.as_bytes();
-    let drive = bytes.len() >= 2
-        && bytes[0].is_ascii_alphabetic()
-        && bytes[1] == b':'
-        && bytes[2..].iter().all(|b| matches!(b, b'/' | b'\\'));
-    if drive {
+    let bare = name.trim_end_matches(|c: char| matches!(c, '/' | '\\') || c.is_whitespace());
+    if bare.is_empty() {
+        // Separators alone are the root: the first of them, as `//` is `/`.
+        return Ok(format!("volume:{}", &name[..1]));
+    }
+    let bytes = bare.as_bytes();
+    if bytes.len() == 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
         return Ok(format!(
             "volume:{}:",
             char::from(bytes[0].to_ascii_uppercase())
         ));
     }
-    let name = name.to_lowercase();
-    let without_separators = name.trim_end_matches(['/', '\\']);
-    Ok(if without_separators.is_empty() {
-        // Separators alone are the root: the first of them, as `//` is `/`.
-        format!("volume:{}", &name[..1])
-    } else {
-        format!("volume:{without_separators}")
-    })
+    Ok(format!("volume:{}", bare.to_lowercase()))
 }
 
 /// The most characters of what an add-on gave that a reason in the log repeats.

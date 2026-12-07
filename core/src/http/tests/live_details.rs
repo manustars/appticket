@@ -246,7 +246,8 @@ async fn agents_read_problems_measures_and_times_as_the_addon_gives_them(db: PgP
     answer["graphs"] = json!([{"label": "CPU", "points": [1, 2, 3]}]);
     answer["measures"][0]["trend"] = json!("rising");
     let volumes = [
-        "C:\\", "c:", "C:", " C: ", "C:\\\\", "d:/", "/", "//", "/var/", "/var//", "/Volume1", "\\",
+        "C:\\", "c:", "C:", " C: ", "C:\\\\", "d:/", "/", "//", "/var/", "/var//", "/Volume1",
+        "\\", "C: \\", "/Var /",
     ];
     let (url, _) = fake_addon(move |reference| match reference {
         "volumes" => Answer::Json(json!({
@@ -321,12 +322,14 @@ async fn agents_read_problems_measures_and_times_as_the_addon_gives_them(db: PgP
             ("//", "volume:/"),
             ("/var/", "volume:/var"),
             ("/var//", "volume:/var"),
+            ("/Var /", "volume:/var"),
             ("/Volume1", "volume:/volume1"),
             ("C:\\", "volume:C:"),
             ("c:", "volume:C:"),
             ("C:", "volume:C:"),
             ("C:", "volume:C:"),
             ("C:\\\\", "volume:C:"),
+            ("C: \\", "volume:C:"),
             ("d:/", "volume:D:"),
             ("\\", "volume:\\"),
         ],
@@ -718,7 +721,7 @@ fn watchtower_answer() -> serde_json::Value {
 }
 
 /// What a remote access add-on, Deskreach, says of the same server: the CPU, the volume C: (named
-/// as `c:\`), the boot and the operating system as Watchtower does, and the memory, the volume D:,
+/// as `c: \`), the boot and the operating system as Watchtower does, and the memory, the volume D:,
 /// a time and a field Watchtower does not give.
 fn deskreach_answer() -> serde_json::Value {
     json!({
@@ -727,7 +730,7 @@ fn deskreach_answer() -> serde_json::Value {
         "measures": [
             {"label": "Disk D: by Deskreach", "value": 10, "unit": "percent", "measure": "volume:d:"},
             {"label": "Disk C: by Deskreach", "value": 88, "unit": "percent",
-             "measure": "volume:c:\\"},
+             "measure": "volume:c: \\"},
             {"label": "Memory by Deskreach", "value": 60, "unit": "percent", "measure": "memory"},
             {"label": "CPU by Deskreach", "value": 75, "unit": "percent", "measure": "cpu"}
         ],
