@@ -1,0 +1,91 @@
+// How the typed values of live details read in the agent's language (ADR 0018): a measure's value
+// with its unit and, for a bar, how full it is; an instant as how long ago; and whether a value is
+// old enough to say when it was read. The add-ons send numbers and instants without a language.
+import type { DetailMeasure } from './api/client'
+import { formattingLocale, type Locale } from './i18n/locale'
+
+/** A value read longer ago than this says when it was read. */
+const staleAfterMs = 15 * 60_000
+
+/** Was the value read so long ago that agents should be told when? An instant ahead of now never is. */
+export const isStale = (asOf: string | null | undefined, now: number) =>
+  asOf != null && now - Date.parse(asOf) > staleAfterMs
+
+/** A measure as agents read it: its value with its unit, and its bar when it is one. */
+export interface MeasureReading {
+  value: string
+  /** The largest the value can be, with its unit; null without one, and for a percentage out of 100. */
+  max: string | null
+  /**
+   * How full the bar is, 0 to 1, a value below 0 or above the maximum filling none or all of it;
+   * null without a bar.
+   */
+  fill: number | null
+  /** How full, as a percentage, beside a bar of another unit; null otherwise. */
+  share: string | null
+}
+
+/**
+ * Sizes in base 1024 with the names monitoring tools give them (a 4 TB disk of 4000787030016 bytes
+ * reads 3.64 TB, as in Zabbix), and speeds in base 1000.
+ */
+const byteNames = ['B', 'KB', 'MB', 'GB', 'TB', 'PB', 'EB']
+const bitRateNames = ['bps', 'Kbps', 'Mbps', 'Gbps', 'Tbps']
+
+/**
+ * The value scaled to the largest of `names` that keeps it, once rounded, below `base`: 1023.999 GB
+ * reads 1 TB, not 1,024 GB.
+ */
+function scaled(value: number, base: number, names: readonly string[], numbers: Intl.NumberFormat): string {
+  // Rounded as `numbers` rounds, to two decimals.
+  const rounded = (step: number) => Math.round((Math.abs(value) / base ** step) * 100) / 100
+  let step = 0
+  while (step < names.length - 1 && rounded(step) >= base) step++
+  return `${numbers.format(value / base ** step)} ${names[step]}`
+}
+
+/** A measure's value, maximum and bar in the agent's language. */
+export function readMeasure(m: DetailMeasure, locale: Locale): MeasureReading {
+  const tag = formattingLocale(locale)
+  const numbers = new Intl.NumberFormat(tag, { maximumFractionDigits: 2 })
+  const percent = new Intl.NumberFormat(tag, { style: 'percent', maximumFractionDigits: 1 })
+  const format = (n: number): string => {
+    const unit = m.unit
+    if (typeof unit === 'object') return `${numbers.format(n)} ${unit.text}`
+    switch (unit) {
+      case 'percent': return percent.format(n / 100)
+      case 'bytes': return scaled(n, 1024, byteNames, numbers)
+      case 'bits_per_second': return scaled(n, 1000, bitRateNames, numbers)
+      case 'celsius': return new Intl.NumberFormat(tag, { style: 'unit', unit: 'celsius', maximumFractionDigits: 1 }).format(n)
+      case 'rpm': return `${numbers.format(n)} rpm`
+    }
+  }
+  const isPercent = m.unit === 'percent'
+  const max = m.max ?? (isPercent ? 100 : null)
+  if (max === null) return { value: format(m.value), max: null, fill: null, share: null }
+  const fill = Math.min(1, Math.max(0, m.value / max))
+  return {
+    value: format(m.value),
+    max: isPercent && max === 100 ? null : format(max),
+    fill,
+    share: isPercent ? null : percent.format(m.value / max),
+  }
+}
+
+/**
+ * An instant as how long ago or how far ahead it is, in the agent's language: "now" under a minute,
+ * then minutes, hours up to two days, and days (never "yesterday", which a day and a half ago is
+ * not) up to two years, then years. Each counts whole units, so 16 days and 20 hours is 16 days.
+ */
+export function relativeTime(iso: string, now: number, locale: Locale): string {
+  const tag = formattingLocale(locale)
+  const seconds = (Date.parse(iso) - now) / 1000
+  const span = Math.abs(seconds)
+  if (span < 60) return new Intl.RelativeTimeFormat(tag, { numeric: 'auto' }).format(0, 'second')
+  const [count, unit]: [number, Intl.RelativeTimeFormatUnit] =
+    span < 3600 ? [span / 60, 'minute']
+    : span < 48 * 3600 ? [span / 3600, 'hour']
+    : span < 730 * 86400 ? [span / 86400, 'day']
+    : [span / (365.25 * 86400), 'year']
+  return new Intl.RelativeTimeFormat(tag).format(Math.sign(seconds) * Math.floor(count), unit)
+}

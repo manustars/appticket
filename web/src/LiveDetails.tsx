@@ -1,0 +1,150 @@
+// The typed values of an add-on's live details (ADR 0018), as the asset's page draws them in the
+// add-on's panel: its open problems, then its measures, times and text fields, each as a label and
+// a value. A state is always a shape beside its colour, and its word for screen readers.
+import { useEffect, useState } from 'react'
+import type { DetailField, DetailMeasure, DetailProblem, DetailState, DetailTime, LiveDetails } from './api/client'
+import { inLanguage } from './addon'
+import { useI18n } from './i18n/context'
+import { isStale, readMeasure, relativeTime } from './liveFormat'
+
+/** Now, again every minute, so that "16 minutes ago" ages while the page is open. */
+function useNow(): number {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000)
+    return () => clearInterval(timer)
+  }, [])
+  return now
+}
+
+/** A state's shape in its colour, as the asset state's: ok a dot, warning a triangle, problem a diamond. */
+export function StateShape({ state }: { state: DetailState }) {
+  const { t } = useI18n()
+  return (
+    <span className={`asset-state state-shape state-${state}`}>
+      <span className="visually-hidden">{t(`assetState.${state}`)}</span>
+    </span>
+  )
+}
+
+/** An instant as how long ago it is, the exact date and time on hover. */
+export function When({ at, now }: { at: string; now: number }) {
+  const { locale, formatTime } = useI18n()
+  return <time dateTime={at} title={formatTime(at)}>{relativeTime(at, now, locale)}</time>
+}
+
+/** "updated 3 hours ago" beside a value read more than 15 minutes ago; nothing for one read since. */
+function Updated({ asOf, now }: { asOf: string | null | undefined; now: number }) {
+  const { rich } = useI18n()
+  if (!asOf || !isStale(asOf, now)) return null
+  // The space keeps it a word apart from the value for screen readers and copied text.
+  return <> <span className="muted updated">{rich('liveDetails.updated', { when: <When at={asOf} now={now} /> })}</span></>
+}
+
+/**
+ * The asset's open problems in the add-on's system, worst first as it orders them: each its state's
+ * shape, its name (a link to it when the add-on gives one), its severity in the add-on's words and
+ * since when; then how many more are open when the add-on lists only some.
+ */
+export function LiveProblems({ problems, total }: { problems: readonly DetailProblem[]; total?: number | null }) {
+  const { t, rich } = useI18n()
+  const now = useNow()
+  if (problems.length === 0) return null
+  const more = (total ?? 0) - problems.length
+  return (
+    <div className="live-problems">
+      <ul aria-label={t('liveDetails.problems')}>
+        {problems.map((p, i) => (
+          <li key={i}>
+            <StateShape state={p.state} />
+            <span className="problem-name">
+              {p.url ? <a href={p.url} target="_blank" rel="noopener noreferrer">{p.name}</a> : p.name}
+            </span>
+            {p.severity && <span className="muted">{p.severity}</span>}
+            {p.since && <span className="muted">{rich('liveDetails.started', { when: <When at={p.since} now={now} /> })}</span>}
+          </li>
+        ))}
+      </ul>
+      {more > 0 && <p className="muted">{t('liveDetails.moreProblems', { count: more })}</p>}
+    </div>
+  )
+}
+
+/**
+ * The add-on's measures, times and text fields, in that order, each a label and its value. With
+ * `typed` false, as on a ticket, only the text fields as text; an answer with only text fields
+ * reads the same either way, unless a field has a state or was read long ago.
+ */
+export function LiveValues({ details, typed }: { details: LiveDetails; typed: boolean }) {
+  const { locale } = useI18n()
+  const now = useNow()
+  const measures = typed ? (details.measures ?? []) : []
+  const times = typed ? (details.times ?? []) : []
+  if (measures.length + times.length + details.fields.length === 0) return null
+  return (
+    <dl className="label-values">
+      {measures.map((m, i) => (
+        <div key={`m${i}`}>
+          <dt>{inLanguage(m.label, locale)}</dt>
+          <dd><Measure measure={m} now={now} /></dd>
+        </div>
+      ))}
+      {times.map((time, i) => (
+        <div key={`t${i}`}>
+          <dt>{inLanguage(time.label, locale)}</dt>
+          <dd><TimeValue time={time} now={now} /></dd>
+        </div>
+      ))}
+      {details.fields.map((f, i) => <Field key={i} field={f} typed={typed} now={now} />)}
+    </dl>
+  )
+}
+
+/**
+ * A measure: a bar with its value and maximum when it has one, a plain number with its unit
+ * otherwise; coloured by its state, with the state's shape beside it.
+ */
+function Measure({ measure: m, now }: { measure: DetailMeasure; now: number }) {
+  const { t, locale } = useI18n()
+  const reading = readMeasure(m, locale)
+  return (
+    <span className={`measure${m.state ? ` state-${m.state}` : ''}`}>
+      {/* The bar only draws what its text says. */}
+      {reading.fill !== null && (
+        <span className="measure-bar" aria-hidden="true">
+          <span style={{ inlineSize: `${reading.fill * 100}%` }} />
+        </span>
+      )}
+      {m.state && <StateShape state={m.state} />}
+      <span className="measure-value">
+        {reading.max ? t('liveDetails.ofMax', { value: reading.value, max: reading.max }) : reading.value}
+      </span>
+      {reading.share && <span className="muted">{reading.share}</span>}
+      <Updated asOf={m.as_of} now={now} />
+    </span>
+  )
+}
+
+function TimeValue({ time, now }: { time: DetailTime; now: number }) {
+  return <><When at={time.at} now={now} /><Updated asOf={time.as_of} now={now} /></>
+}
+
+/**
+ * A text field. On the asset's page a field with a state has its label and value in the state's
+ * colour, the shape before the value, without changing the asset state; and one read long ago says
+ * when.
+ */
+function Field({ field: f, typed, now }: { field: DetailField; typed: boolean; now: number }) {
+  const { locale } = useI18n()
+  const state = typed ? f.state : null
+  return (
+    <div>
+      <dt className={state ? `field-state state-${state}` : undefined}>{inLanguage(f.label, locale)}</dt>
+      <dd className={state ? `field-state state-${state}` : undefined}>
+        {state && <StateShape state={state} />}
+        {f.value}
+        {typed && <Updated asOf={f.as_of} now={now} />}
+      </dd>
+    </div>
+  )
+}
