@@ -350,7 +350,8 @@ impl MemorySizes {
             (None, Some(used)) => (used.value, used),
             (None, None) => return None,
         };
-        bytes.is_finite().then(|| {
+        // More available or used than the total is no reading of the memory a bar could show.
+        (0.0..=total.value).contains(&bytes).then(|| {
             measured(
                 Measure::new(label("Memory", "Memoria"), bytes, Unit::Bytes)
                     .max(total.value)
@@ -520,28 +521,32 @@ fn started(source: BootItem, read: &Reading) -> Option<OffsetDateTime> {
 
 /// `text` without the labels and serial numbers Windows over SNMP names its volumes with, as in
 /// `C:\ Label:System  Serial Number 6a3d2f1c`, which Zabbix copies into the names of file systems
-/// and of their problems: `C:\`, and `FS [C:\]: Space is low` for a problem's name. Each label is
-/// cut from ` Label:` to the end of the serial number after it, else to the next `]` or the end,
-/// and a serial number without a label is cut too, so that no serial number is shown.
+/// and of their problems: `C:\`, and `FS [C:\]: Space is low` for a problem's name, so that no
+/// serial number is shown. Windows writes ` Label:` for every volume, an empty label included,
+/// so each is cut from there to the end of the serial number after it, before the next volume's
+/// label, a label with a `]` included; else, without one, to the next `]` or the end. `Serial
+/// Number` without a label before it is no volume's, as in `Chassis Serial Number has changed`,
+/// and is left as it is.
 pub(crate) fn without_volume_labels(text: &str) -> String {
     const LABEL: &str = " Label:";
     const SERIAL: &str = "Serial Number";
     let mut kept = String::with_capacity(text.len());
     let mut rest = text;
-    while let Some(start) = rest.find(LABEL).into_iter().chain(rest.find(SERIAL)).min() {
-        kept.push_str(rest[..start].trim_end());
+    while let Some(start) = rest.find(LABEL) {
+        kept.push_str(&rest[..start]);
         let cut = &rest[start..];
-        let bracket = cut.find(']').unwrap_or(cut.len());
-        let end = match cut[..bracket].find(SERIAL) {
+        let next_label = cut[LABEL.len()..]
+            .find(LABEL)
+            .map_or(cut.len(), |at| LABEL.len() + at);
+        let end = match cut[..next_label].find(SERIAL) {
             Some(at) => {
-                let after = &cut[at + SERIAL.len()..];
-                let number = after.trim_start();
+                let number = cut[at + SERIAL.len()..].trim_start();
                 let length = number
-                    .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+                    .find(|c: char| !c.is_ascii_hexdigit())
                     .unwrap_or(number.len());
                 cut.len() - number.len() + length
             }
-            None => bracket,
+            None => cut.find(']').unwrap_or(cut.len()),
         };
         rest = &cut[end..];
     }
