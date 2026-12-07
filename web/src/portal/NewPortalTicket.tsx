@@ -60,6 +60,9 @@ export function NewPortalTicket({ address, onSignedOut }: {
         go(portalTicketHref(number))
         return
       }
+      // The refusal is said, rather than the fields its choice leaves empty once the lists are
+      // read again.
+      setTried(false)
       setRefusals((n) => n + 1)
       void assets.reload()
     })
