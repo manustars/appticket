@@ -93,10 +93,13 @@ no longer answers.
 The same session keeps each device's **system and network information**, as its agent sent it to
 MeshCentral: it reads them (`getsysinfo`, `getnetworkinfo`) when the device's agent connects, when
 MeshCentral says they changed (its `sysinfohash` and `ifchange` events), and, after each round, of
-the devices with an agent it has none of; never when agents look at an asset. At most 4 such reads
-are under way at once; one MeshCentral does not answer within the session's timeout
-(`meshcentral.timeout_seconds`) is logged with the device's id alone and made again after the next
-round, the live details keeping meanwhile what was read before. The right **Device Details** on
+the devices with an agent it has none of; never when agents look at an asset. What MeshCentral
+answers it has nothing of, as for a device whose agent has not sent it yet, or for any device when
+the account lacks Device Details, is not read again at each round, only at the device's next
+connection or change, or when the session opens again. At most 4 such reads are under way at
+once; one MeshCentral does not answer within the session's timeout (`meshcentral.timeout_seconds`)
+is made again after the next round, the live details keeping meanwhile what was read before, and
+logged as a warning with the device's id alone, once until it is answered. The right **Device Details** on
 the device's group, which the account already has, is enough: without it MeshCentral answers that
 it has none ([research](../../docs/research/meshcentral.md#2-least-privilege)).
 
