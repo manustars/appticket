@@ -229,7 +229,7 @@ least bad, with how many are open.
 |---|---|
 | Availability (*Disponibilità*) | `Available`, `Partly available`, `Not available`, `Unknown`, or `Disabled` for a host Zabbix does not monitor; see below. |
 | Main interface (*Interfaccia principale*) | The IP or DNS name Zabbix connects through, of the default interface of the agent, else SNMP, JMX or IPMI, as Zabbix's host list picks it; none without interfaces. |
-| The table's text fields | Each item a [row](#items-of-other-templates) with `as = "text"` matches, in the rows' order, before the inventory's fields. |
+| The table's text fields | Each item a [row](#items-of-other-templates) with `as = "text"` matches, in the rows' order, the one giving `os` first, before the inventory's fields. |
 | Inventory fields | Each field of the host's inventory that an enabled item fills (the item's *Populates host inventory field*), when the inventory is automatic, by the name Zabbix's frontend gives the field in English and in Italian and in Zabbix's order, such as OS, Hardware, Software or Vendor (*Fornitore*); see below. The OS is the standard measure `os`, and is left out when a row of the table gives `os`. |
 
 Only what came from the device is shown of the inventory: a field typed by hand, or copied from

@@ -433,7 +433,8 @@ pub(crate) fn least_worth_measure(measures: &[Measure]) -> Option<usize> {
 /// volumes, by name, and when it started, then what the rows of `table` give, which come first:
 /// an item a row matches is no standard key's, and a standard measure a row gives takes the
 /// place of the one the keys give. As many as the contract allows, those least worth keeping
-/// left out first ([`least_worth_measure`]).
+/// left out first ([`least_worth_measure`]), and the boot and the OS first of the times and of
+/// the text fields.
 pub fn of(
     items: &[RawMeasureItem],
     triggers: &HashMap<String, Severity>,
@@ -551,8 +552,13 @@ pub fn of(
     {
         measures.remove(least);
     }
+    // The boot and the OS first of their kind, so that, when the values the rows give do not all
+    // fit, the one that took the place of the keys' boot, or of the inventory's OS, is kept.
+    times.sort_by_key(|time| time.standard_measure != Some(StandardMeasure::boot()));
     times.truncate(MAX_TIMES);
-    (measures, times, given.fields)
+    let mut fields = given.fields;
+    fields.sort_by_key(|field| field.standard_measure != Some(StandardMeasure::os()));
+    (measures, times, fields)
 }
 
 /// When the host started by `source` read as `read`: its value for `system.boottime`, a Unix

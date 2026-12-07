@@ -2203,6 +2203,84 @@ mod tests {
         );
     }
 
+    /// A row's OS and boot, which take the place of the inventory's OS and of the keys' boot,
+    /// are kept when rows before theirs match more text fields or times than fit, so that the
+    /// host does not lose both: each comes first of its kind.
+    #[test]
+    fn a_row_s_os_and_boot_stay_however_many_values_rows_before_give() {
+        let rows = table(
+            r#"
+            [[live_details.items]]
+            key = "note[*]"
+            as = "text"
+
+            [[live_details.items]]
+            key = "started[*]"
+            as = "time"
+            unit = "uptime"
+
+            [[live_details.items]]
+            key = "nas.firmware"
+            as = "text"
+            measure = "os"
+            label = "OS"
+
+            [[live_details.items]]
+            key = "nas.boot"
+            as = "time"
+            unit = "unixtime"
+            measure = "boot"
+            label = { en = "Started", it = "Avviato" }
+            "#,
+        );
+        let mut measured: Vec<Value> = (1..=25)
+            .map(|n| named_item(&format!("note[{n}]"), &format!("Note {n}"), "x", &[]))
+            .collect();
+        measured.extend(
+            (1..=15)
+                .map(|n| named_item(&format!("started[{n}]"), &format!("Part {n}"), "3600", &[])),
+        );
+        measured.extend([
+            measure_item("system.uptime", "3600", json!([])),
+            named_item("nas.firmware", "Firmware", "NASOS 5.2.3", &[]),
+            named_item("nas.boot", "Boot time", "1796000000", &[]),
+        ]);
+        let nas = host(json!({
+            "hostid": "7", "status": "0", "active_available": "0", "inventory_mode": "1",
+            "interfaces": [interface("1", "1", "1")],
+            "inventory": {"os": "Linux 5.10.60"}
+        }));
+        let details = super::describe(
+            "https://zabbix.example.com",
+            &nas,
+            &items(json!([{"interfaceid": "1", "type": "0"}])),
+            &[],
+            &[inventory::OS.link],
+            &serde_json::from_value::<Vec<RawMeasureItem>>(Value::Array(measured)).unwrap(),
+            &rows,
+        );
+        assert_eq!(details.fields.len(), MOST_FIELDS);
+        let os: Vec<_> = details
+            .fields
+            .iter()
+            .filter(|f| f.standard_measure == Some(StandardMeasure::os()))
+            .map(|f| f.value.as_str())
+            .collect();
+        assert_eq!(os, ["NASOS 5.2.3"]);
+        assert_eq!(details.times.len(), 10);
+        let boot: Vec<_> = details
+            .times
+            .iter()
+            .filter(|t| t.standard_measure == Some(StandardMeasure::boot()))
+            .map(|t| t.label["en"].as_str())
+            .collect();
+        assert_eq!(boot, ["Started"]);
+        assert_eq!(
+            details.times[0].standard_measure,
+            Some(StandardMeasure::boot())
+        );
+    }
+
     /// A volume's label and serial number are cut wherever Windows puts them, from ` Label:`,
     /// which Windows writes even for a volume without one, to the end of the serial number after
     /// it, a `]` in the label included, else up to the end of the file system's name or of its
