@@ -17,7 +17,8 @@ use super::client_address::ClientAddress;
 use super::{ApiError, AppState, Problem, TimeLeft};
 use crate::auth::Activity;
 use crate::portal::{self, API_PATH, Language, SESSION_COOKIE, SignedInRequester};
-use crate::portal_tickets::{self, PortalTicket, PortalTicketDetail};
+use crate::portal_tickets::{self, NewPortalTicket, PortalAsset, PortalTicket, PortalTicketDetail};
+use crate::topics::OfferedTopic;
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -25,8 +26,10 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(current_session, follow_sign_in_link, sign_out))
         .routes(routes!(time_left))
         .routes(routes!(choose_language))
-        .routes(routes!(list_tickets))
+        .routes(routes!(list_tickets, open_ticket))
         .routes(routes!(get_ticket))
+        .routes(routes!(offered_topics))
+        .routes(routes!(held_assets))
 }
 
 /// Requires a requester signed in to the portal, in a live session; an agent's session opens
@@ -269,5 +272,55 @@ async fn get_ticket(
 ) -> Result<Json<PortalTicketDetail>, ApiError> {
     Ok(Json(
         portal_tickets::detail(&state.db, &requester, number).await?,
+    ))
+}
+
+/// The ticket the requester opened.
+#[derive(Serialize, ToSchema)]
+struct OpenedPortalTicket {
+    number: i64,
+}
+
+/// Opens a ticket of the requester's own, for their customer, with normal priority, a topic the
+/// portal offers and, optionally, an active asset they hold; its first message is the one they
+/// wrote. It skips the inbox, and no e-mail confirms it. Agents' replies go to the address the
+/// requester signed in with, until they write on the ticket by e-mail. A topic or an asset the
+/// portal does not offer is not found, as one that does not exist. A requester who departed, or
+/// whose customer was offboarded, is signed out.
+#[utoipa::path(post, path = "/api/portal/tickets", tag = "portal", request_body = NewPortalTicket,
+    responses((status = CREATED, body = OpenedPortalTicket), (status = NOT_FOUND, body = Problem),
+        (status = CONFLICT, body = Problem), (status = UNAUTHORIZED, body = Problem)))]
+async fn open_ticket(
+    requester: SignedInRequester,
+    State(state): State<AppState>,
+    Json(new): Json<NewPortalTicket>,
+) -> Result<(StatusCode, Json<OpenedPortalTicket>), ApiError> {
+    let number = portal_tickets::open(&state.db, &requester, &new)
+        .await?
+        .ok_or(ApiError::Unauthorized)?;
+    Ok((StatusCode::CREATED, Json(OpenedPortalTicket { number })))
+}
+
+/// The topics the requester may choose for a ticket they open, as a tree, each level by English
+/// name: those seen by requesters, under topics seen by requesters, and not retired.
+#[utoipa::path(get, path = "/api/portal/topics", tag = "portal",
+    responses((status = OK, body = Vec<OfferedTopic>), (status = UNAUTHORIZED, body = Problem)))]
+async fn offered_topics(
+    _requester: SignedInRequester,
+    State(state): State<AppState>,
+) -> Result<Json<Vec<OfferedTopic>>, ApiError> {
+    Ok(Json(crate::topics::offered_to_requesters(&state.db).await?))
+}
+
+/// The active assets the requester holds, by kind then name: those a ticket they open may be
+/// about.
+#[utoipa::path(get, path = "/api/portal/assets", tag = "portal",
+    responses((status = OK, body = Vec<PortalAsset>), (status = UNAUTHORIZED, body = Problem)))]
+async fn held_assets(
+    requester: SignedInRequester,
+    State(state): State<AppState>,
+) -> Result<Json<Vec<PortalAsset>>, ApiError> {
+    Ok(Json(
+        portal_tickets::held_assets(&state.db, &requester).await?,
     ))
 }

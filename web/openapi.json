@@ -4701,6 +4701,38 @@
         }
       }
     },
+    "/api/portal/assets": {
+      "get": {
+        "tags": [
+          "portal"
+        ],
+        "summary": "The active assets the requester holds, by kind then name: those a ticket they open may be\nabout.",
+        "operationId": "held_assets",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PortalAsset"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/portal/language": {
       "put": {
         "tags": [
@@ -4944,6 +4976,61 @@
             }
           }
         }
+      },
+      "post": {
+        "tags": [
+          "portal"
+        ],
+        "summary": "Opens a ticket of the requester's own, for their customer, with normal priority, a topic the\nportal offers and, optionally, an active asset they hold; its first message is the one they\nwrote. It skips the inbox, and no e-mail confirms it. Agents' replies go to the address the\nrequester signed in with, until they write on the ticket by e-mail. A topic or an asset the\nportal does not offer is not found, as one that does not exist. A requester who departed, or\nwhose customer was offboarded, is signed out.",
+        "operationId": "open_ticket",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPortalTicket"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenedPortalTicket"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/portal/tickets/{number}": {
@@ -4985,6 +5072,38 @@
             }
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/portal/topics": {
+      "get": {
+        "tags": [
+          "portal"
+        ],
+        "summary": "The topics the requester may choose for a ticket they open, as a tree, each level by English\nname: those seen by requesters, under topics seen by requesters, and not retired.",
+        "operationId": "offered_topics",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OfferedTopic"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
             "content": {
               "application/json": {
                 "schema": {
@@ -11488,7 +11607,8 @@
           "subject",
           "body_text",
           "created_at",
-          "gave_up"
+          "gave_up",
+          "written_in_portal"
         ],
         "properties": {
           "author_name": {
@@ -11548,6 +11668,10 @@
               "string",
               "null"
             ]
+          },
+          "written_in_portal": {
+            "type": "boolean",
+            "description": "The requester wrote it in the portal, signed in with `from_address`, rather than by e-mail."
           }
         }
       },
@@ -11809,6 +11933,37 @@
           }
         }
       },
+      "NewPortalTicket": {
+        "type": "object",
+        "description": "A ticket a requester opens in the portal: always their own, of their customer.",
+        "required": [
+          "title",
+          "message",
+          "topic_id"
+        ],
+        "properties": {
+          "asset_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "An asset the ticket is about, among those the portal offers: active, and held by the\nrequester. Omit it, or give null, for none."
+          },
+          "message": {
+            "type": "string",
+            "description": "What they need: the ticket's first message."
+          },
+          "title": {
+            "type": "string"
+          },
+          "topic_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "What the ticket is about: a topic the portal offers, at any level."
+          }
+        }
+      },
       "NewProposal": {
         "type": "object",
         "required": [
@@ -11998,6 +12153,32 @@
           }
         }
       },
+      "OfferedTopic": {
+        "type": "object",
+        "description": "A topic a requester may choose in the portal, with the topics under it they may choose too.",
+        "required": [
+          "id",
+          "names",
+          "children"
+        ],
+        "properties": {
+          "children": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OfferedTopic"
+            },
+            "description": "The topics under it requesters may choose, by English name."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "names": {
+            "$ref": "#/components/schemas/BTreeMap",
+            "description": "Its name in each language of the product, `{\"en\": \"...\", \"it\": \"...\"}`: in English where it\nhas none in a language the product speaks since it was named."
+          }
+        }
+      },
       "OpenTicket": {
         "type": "object",
         "required": [
@@ -12008,6 +12189,19 @@
             "type": "string",
             "format": "uuid",
             "description": "The customer the new ticket belongs to."
+          }
+        }
+      },
+      "OpenedPortalTicket": {
+        "type": "object",
+        "description": "The ticket the requester opened.",
+        "required": [
+          "number"
+        ],
+        "properties": {
+          "number": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -12149,6 +12343,28 @@
           "mail.view",
           "assets.remote_control"
         ]
+      },
+      "PortalAsset": {
+        "type": "object",
+        "description": "An asset the requester holds, as the portal offers it for a new ticket.",
+        "required": [
+          "id",
+          "name",
+          "kind"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "The name of its asset kind: laptop, printer, application, licence…"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
       },
       "PortalMessage": {
         "type": "object",

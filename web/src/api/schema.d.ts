@@ -1515,6 +1515,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/portal/assets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The active assets the requester holds, by kind then name: those a ticket they open may be
+         *     about.
+         */
+        get: operations["held_assets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/portal/language": {
         parameters: {
             query?: never;
@@ -1621,7 +1641,15 @@ export interface paths {
          */
         get: operations["list_tickets"];
         put?: never;
-        post?: never;
+        /**
+         * Opens a ticket of the requester's own, for their customer, with normal priority, a topic the
+         *     portal offers and, optionally, an active asset they hold; its first message is the one they
+         *     wrote. It skips the inbox, and no e-mail confirms it. Agents' replies go to the address the
+         *     requester signed in with, until they write on the ticket by e-mail. A topic or an asset the
+         *     portal does not offer is not found, as one that does not exist. A requester who departed, or
+         *     whose customer was offboarded, is signed out.
+         */
+        post: operations["open_ticket"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1640,6 +1668,26 @@ export interface paths {
          *     and the replies it sent. Any other ticket is not found, as one that does not exist.
          */
         get: operations["get_ticket"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/portal/topics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The topics the requester may choose for a ticket they open, as a tree, each level by English
+         *     name: those seen by requesters, under topics seen by requesters, and not retired.
+         */
+        get: operations["offered_topics"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3837,6 +3885,8 @@ export interface components {
             sent_at?: string | null;
             subject: string;
             to_address?: string | null;
+            /** @description The requester wrote it in the portal, signed in with `from_address`, rather than by e-mail. */
+            written_in_portal: boolean;
         };
         /** @description What moving a requester to another customer would do, for the agent to see before confirming. */
         MovePreview: {
@@ -3946,6 +3996,23 @@ export interface components {
         NewNote: {
             body: string;
         };
+        /** @description A ticket a requester opens in the portal: always their own, of their customer. */
+        NewPortalTicket: {
+            /**
+             * Format: uuid
+             * @description An asset the ticket is about, among those the portal offers: active, and held by the
+             *     requester. Omit it, or give null, for none.
+             */
+            asset_id?: string | null;
+            /** @description What they need: the ticket's first message. */
+            message: string;
+            title: string;
+            /**
+             * Format: uuid
+             * @description What the ticket is about: a topic the portal offers, at any level.
+             */
+            topic_id: string;
+        };
         NewProposal: {
             content: components["schemas"]["Content"];
             /**
@@ -4030,12 +4097,29 @@ export interface components {
             /** Format: uuid */
             id: string;
         };
+        /** @description A topic a requester may choose in the portal, with the topics under it they may choose too. */
+        OfferedTopic: {
+            /** @description The topics under it requesters may choose, by English name. */
+            children: components["schemas"]["OfferedTopic"][];
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description Its name in each language of the product, `{"en": "...", "it": "..."}`: in English where it
+             *     has none in a language the product speaks since it was named.
+             */
+            names: components["schemas"]["BTreeMap"];
+        };
         OpenTicket: {
             /**
              * Format: uuid
              * @description The customer the new ticket belongs to.
              */
             customer_id: string;
+        };
+        /** @description The ticket the requester opened. */
+        OpenedPortalTicket: {
+            /** Format: int64 */
+            number: number;
         };
         OpenedTicket: {
             /** Format: int64 */
@@ -4086,6 +4170,14 @@ export interface components {
          * @enum {string}
          */
         Permission: "tickets.work" | "tickets.reply" | "tickets.open" | "tickets.assign" | "tickets.move" | "inbox.triage" | "customers.manage" | "catalog.manage" | "topics.manage" | "agents.manage" | "roles.manage" | "addons.manage" | "mail.view" | "assets.remote_control";
+        /** @description An asset the requester holds, as the portal offers it for a new ticket. */
+        PortalAsset: {
+            /** Format: uuid */
+            id: string;
+            /** @description The name of its asset kind: laptop, printer, application, licence… */
+            kind: string;
+            name: string;
+        };
         /** @description A message of a ticket's conversation, as the requester reads it. */
         PortalMessage: {
             /**
@@ -8742,6 +8834,33 @@ export interface operations {
             };
         };
     };
+    held_assets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalAsset"][];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     choose_language: {
         parameters: {
             query?: never;
@@ -8953,6 +9072,53 @@ export interface operations {
             };
         };
     };
+    open_ticket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewPortalTicket"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenedPortalTicket"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     get_ticket: {
         parameters: {
             query?: never;
@@ -8982,6 +9148,33 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    offered_topics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfferedTopic"][];
+                };
+            };
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

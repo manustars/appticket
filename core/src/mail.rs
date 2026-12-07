@@ -234,21 +234,44 @@ async fn insert_message(
         ),
         None => None,
     };
+    emit_received(
+        tx,
+        id,
+        ticket_number,
+        &incoming.from_address,
+        incoming.from_name.as_deref(),
+        &incoming.subject,
+        &incoming.body_text,
+    )
+    .await
+    .map_err(|e| anyhow::anyhow!("{e}"))?;
+    Ok(id)
+}
+
+/// Records that the message `id` was received, on the ticket numbered `ticket_number` or in the
+/// inbox, for the add-ons registered for `message.received`: by e-mail, or written in the portal.
+pub(crate) async fn emit_received(
+    tx: &mut Transaction<'_, Postgres>,
+    id: Uuid,
+    ticket_number: Option<i64>,
+    from_address: &str,
+    from_name: Option<&str>,
+    subject: &str,
+    body_text: &str,
+) -> crate::error::Result<()> {
     crate::addons::emit(
         tx,
         crate::addons::MESSAGE_RECEIVED,
         serde_json::json!({
             "message_id": id,
             "ticket_number": ticket_number,
-            "from_address": incoming.from_address,
-            "from_name": incoming.from_name,
-            "subject": incoming.subject,
-            "body_text": incoming.body_text,
+            "from_address": from_address,
+            "from_name": from_name,
+            "subject": subject,
+            "body_text": body_text,
         }),
     )
     .await
-    .map_err(|e| anyhow::anyhow!("{e}"))?;
-    Ok(id)
 }
 
 /// Routes one fetched message. A message that cannot be parsed or routed is parked in the inbox

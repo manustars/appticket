@@ -397,6 +397,8 @@ pub struct SignedInRequester {
     pub name: Option<String>,
     /// The address they signed in with.
     pub address: String,
+    /// Their customer, as of the request.
+    pub customer_id: Uuid,
     /// Their customer's name.
     pub customer: String,
     /// The portal's language they chose, or their browser's at their first sign-in.
@@ -417,8 +419,10 @@ pub async fn requester_for(
     else {
         return Ok(None);
     };
-    let row: Option<(Option<String>, String, String, Option<Language>)> = sqlx::query_as(
-        "SELECT r.name, s.address, c.name, r.portal_language
+    // Name, address signed in with, customer's id and name, portal language.
+    type Row = (Option<String>, String, Uuid, String, Option<Language>);
+    let row: Option<Row> = sqlx::query_as(
+        "SELECT r.name, s.address, c.id, c.name, r.portal_language
          FROM requester_sessions s
          JOIN requesters r ON r.id = s.requester_id
          JOIN customers c ON c.id = r.customer_id
@@ -427,16 +431,17 @@ pub async fn requester_for(
     .bind(token_hash(token))
     .fetch_optional(db)
     .await?;
-    Ok(
-        row.map(|(name, address, customer, language)| SignedInRequester {
+    Ok(row.map(
+        |(name, address, customer_id, customer, language)| SignedInRequester {
             id: session.owner,
             name,
             address,
+            customer_id,
             customer,
             language,
             time_left: session.time_left,
-        }),
-    )
+        },
+    ))
 }
 
 /// Ends the session, if there is one with that token: on signing out, or when the browser signs in
