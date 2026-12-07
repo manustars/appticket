@@ -30,6 +30,7 @@ struct Desk {
     kim_id: Uuid,
     sara_id: Uuid,
     northgate: Uuid,
+    brightfield: Uuid,
     ada_open: i64,
     ada_closed: i64,
     ada_child: i64,
@@ -126,6 +127,7 @@ async fn desk(db: &PgPool) -> Desk {
         kim_id: kim,
         sara_id: sara,
         northgate,
+        brightfield,
         agent,
         ada_open,
         ada_closed,
@@ -586,25 +588,39 @@ async fn resolving_the_children_shows_the_requester_only_their_own_copy(db: PgPo
 #[sqlx::test]
 async fn a_reply_sent_only_to_someone_else_is_not_shown(db: PgPool) {
     let desk = desk(&db).await;
-    // As the outbox keeps a reply to Kim, Brightfield's key requester, at her contact address.
-    sqlx::query(
-        "INSERT INTO messages (id, ticket_id, direction, from_address, from_name, to_address,
-                               author_id, subject, body_text, sent_at)
-         SELECT $1, t.id, 'outbound', 'helpdesk@helpdesk.test', 'Help desk',
-                'kim@brightfield.test', $3, t.title, 'Kim, can you check the printer?', now()
-         FROM tickets t WHERE t.number = $2",
+    // To Kim, Brightfield's key requester, at her contact address.
+    reply_sent(
+        &db,
+        &desk,
+        desk.ada_open,
+        "kim@brightfield.test",
+        "Kim, can you check the printer?",
     )
-    .bind(Uuid::new_v4())
-    .bind(desk.ada_open)
-    .bind(desk.agent.agent)
-    .execute(&db)
-    .await
-    .unwrap();
+    .await;
 
     assert_eq!(
         conversation(&desk.ada, desk.ada_open).await,
         [("inbound".to_owned(), "It jams.".to_owned())]
     );
+}
+
+/// A reply on ticket `number`, by `desk`'s agent, to `to`, as the outbox keeps it once sent.
+async fn reply_sent(db: &PgPool, desk: &Desk, number: i64, to: &str, body: &str) {
+    sqlx::query(
+        "INSERT INTO messages (id, ticket_id, direction, from_address, from_name, to_address,
+                               author_id, subject, body_text, sent_at)
+         SELECT $1, t.id, 'outbound', 'helpdesk@helpdesk.test', 'Help desk', $3, $4, t.title, $5,
+                now()
+         FROM tickets t WHERE t.number = $2",
+    )
+    .bind(Uuid::new_v4())
+    .bind(number)
+    .bind(to)
+    .bind(desk.agent.agent)
+    .bind(body)
+    .execute(db)
+    .await
+    .unwrap();
 }
 
 /// What `desk`'s agent answers on `uri`, which must be `expected`.
@@ -755,4 +771,171 @@ async fn stopping_being_a_key_requester_applies_from_the_next_request(db: PgPool
         assert_eq!(read(&desk.kim, number).await, missing, "{number}");
     }
     assert_eq!(read(&desk.kim, desk.kim_ticket).await.0, StatusCode::OK);
+}
+
+/// The conversation of ticket `number` as `client` reads it: each message's direction, whether it
+/// is theirs, and its body.
+async fn read_as(client: &Client, number: i64) -> Vec<(String, bool, String)> {
+    let (status, ticket) = read(client, number).await;
+    assert_eq!(status, StatusCode::OK, "{ticket}");
+    ticket["conversation"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| {
+            (
+                m["direction"].as_str().unwrap().to_owned(),
+                m["yours"].as_bool().unwrap(),
+                m["body"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+/// On a colleague's ticket, a key requester reads the messages received and the replies sent to
+/// anyone of their customer, the colleague's and their own; theirs are only the messages they
+/// wrote, and notes are never shown.
+#[sqlx::test]
+async fn a_key_requester_reads_the_conversation_of_a_colleague_s_ticket(db: PgPool) {
+    let desk = desk(&db).await;
+    let number = desk.ada_open;
+    received(
+        &db,
+        number,
+        "ada@brightfield.test",
+        "Ada",
+        "It jams on every page.",
+    )
+    .await;
+    agent_does(
+        &desk,
+        "POST",
+        &format!("/api/tickets/{number}/replies"),
+        Some(json!({"body": "Please open tray 2."})),
+        StatusCode::ACCEPTED,
+    )
+    .await;
+    agent_does(
+        &desk,
+        "POST",
+        &format!("/api/tickets/{number}/notes"),
+        Some(json!({"body": "Tray 2 has a worn roller."})),
+        StatusCode::CREATED,
+    )
+    .await;
+    outbox_sends_everything(&db).await;
+    received(&db, number, "kim@brightfield.test", "Kim", "Same here.").await;
+    reply_sent(
+        &db,
+        &desk,
+        number,
+        "kim@brightfield.test",
+        "Kim, which floor?",
+    )
+    .await;
+
+    let message =
+        |direction: &str, yours: bool, body: &str| (direction.to_owned(), yours, body.to_owned());
+    assert_eq!(
+        read_as(&desk.kim, number).await,
+        [
+            message("inbound", false, "It jams."),
+            message("inbound", false, "It jams on every page."),
+            message("outbound", false, "Please open tray 2."),
+            message("inbound", true, "Same here."),
+            message("outbound", false, "Kim, which floor?"),
+        ]
+    );
+    // Ada never received the reply to Kim.
+    assert_eq!(
+        read_as(&desk.ada, number).await,
+        [
+            message("inbound", false, "It jams."),
+            message("inbound", true, "It jams on every page."),
+            message("outbound", false, "Please open tray 2."),
+            message("inbound", false, "Same here."),
+        ]
+    );
+}
+
+/// A reply sent to several people is kept once for each of them; a key requester who reads more
+/// than one of the copies reads the reply once: on a child whose children were resolved, and on a
+/// ticket without a requester replied to its customer's key requesters.
+#[sqlx::test]
+async fn a_key_requester_reads_a_reply_sent_to_several_people_once(db: PgPool) {
+    let desk = desk(&db).await;
+    agent_does(
+        &desk,
+        "POST",
+        &format!("/api/tickets/{}/resolve-children", desk.parent),
+        Some(json!({"body": "The mail is back."})),
+        StatusCode::OK,
+    )
+    .await;
+    agent_does(
+        &desk,
+        "PUT",
+        &format!("/api/requesters/{}/key", desk.ada_id),
+        Some(json!({})),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    agent_does(
+        &desk,
+        "POST",
+        &format!("/api/tickets/{}/replies", desk.nobody_s_ticket),
+        Some(json!({"body": "The disk was cleaned."})),
+        StatusCode::ACCEPTED,
+    )
+    .await;
+    outbox_sends_everything(&db).await;
+
+    let message = |direction: &str, body: &str| (direction.to_owned(), body.to_owned());
+    for (who, client) in [("Kim", &desk.kim), ("Ada", &desk.ada)] {
+        assert_eq!(
+            conversation(client, desk.ada_child).await,
+            [
+                message("inbound", "It jams."),
+                message("outbound", "The mail is back.")
+            ],
+            "{who}"
+        );
+        assert_eq!(
+            conversation(client, desk.nobody_s_ticket).await,
+            [
+                message("inbound", "It jams."),
+                message("outbound", "The disk was cleaned.")
+            ],
+            "{who}"
+        );
+    }
+}
+
+/// A ticket moved to the key requester's customer without its requester shows the key requester
+/// the messages it received, but not the replies sent to the requester of the customer it came
+/// from: they reached nobody of the key requester's customer.
+#[sqlx::test]
+async fn a_key_requester_does_not_read_replies_sent_to_another_customer(db: PgPool) {
+    let desk = desk(&db).await;
+    let number = desk.otto_ticket;
+    reply_sent(
+        &db,
+        &desk,
+        number,
+        "otto@oakmont.test",
+        "Otto, is it plugged in?",
+    )
+    .await;
+    agent_does(
+        &desk,
+        "PUT",
+        &format!("/api/tickets/{number}/customer"),
+        Some(json!({"customer_id": desk.brightfield, "requester": "remove"})),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(
+        conversation(&desk.kim, number).await,
+        [("inbound".to_owned(), "It jams.".to_owned())]
+    );
 }
