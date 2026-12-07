@@ -2287,8 +2287,8 @@ mod tests {
         // Not at each round, but for the older device, which was never answered.
         assert_eq!(rounds(), both(OLDER));
         assert_eq!(rounds(), both(OLDER));
-        // Its agent connects again: both are read, and then again at each round while
-        // MeshCentral has nothing of them.
+        // Its agent connects again: both are read once, not again at the rounds after; and a
+        // change of its network information reads that alone.
         let event = |event: Value| cache.event(&event, LATER);
         event(json!({"action": "nodeconnect", "nodeid": WINDOWS, "conn": 0}));
         event(json!({"action": "nodeconnect", "nodeid": WINDOWS, "conn": 1}));
