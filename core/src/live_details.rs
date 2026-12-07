@@ -130,8 +130,8 @@ pub struct DetailMeasure {
     pub state: Option<DetailState>,
     /// The standard measure the value is, which other add-ons of the asset may give too: `cpu`,
     /// `memory`, `volume:<name>`, `boot` or `os`, a volume's name read as one name for one volume:
-    /// a drive letter as the drive in upper case, any other name in lower case without a trailing
-    /// `/` or `\` (`volume:C:`, `volume:/var`).
+    /// a drive letter as the drive in upper case, any other name in lower case without trailing
+    /// `/` and `\` (`volume:C:`, `volume:/var`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub measure: Option<String>,
     /// When the value was read, if not now.
@@ -152,7 +152,7 @@ pub enum MeasureUnit {
 
 /// A unit the core formats in each agent's language: bytes in base 1024, as monitoring tools
 /// show them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum KnownUnit {
     Percent,
@@ -160,26 +160,6 @@ pub enum KnownUnit {
     BitsPerSecond,
     Celsius,
     Rpm,
-}
-
-impl KnownUnit {
-    const ALL: [KnownUnit; 5] = [
-        KnownUnit::Percent,
-        KnownUnit::Bytes,
-        KnownUnit::BitsPerSecond,
-        KnownUnit::Celsius,
-        KnownUnit::Rpm,
-    ];
-
-    fn as_str(self) -> &'static str {
-        match self {
-            KnownUnit::Percent => "percent",
-            KnownUnit::Bytes => "bytes",
-            KnownUnit::BitsPerSecond => "bits_per_second",
-            KnownUnit::Celsius => "celsius",
-            KnownUnit::Rpm => "rpm",
-        }
-    }
 }
 
 /// An instant of the asset, such as when it started, which agents see as how long ago.
@@ -529,8 +509,13 @@ impl RemoteAccessInput {
 /// Live details out of an add-on's answer, or why it is not live details: it breaks the
 /// contract (sdk/README.md) as a whole, never in part.
 pub fn parse(body: &[u8]) -> std::result::Result<LiveDetails, String> {
-    let answer: AnswerInput =
-        serde_json::from_slice(body).map_err(|e| format!("the answer is not live details: {e}"))?;
+    // Serde's reason repeats what the add-on gave, as an unknown state: cut, as [`shown`] is.
+    let answer: AnswerInput = serde_json::from_slice(body).map_err(|e| {
+        format!(
+            "the answer is not live details: {}",
+            cut(&e.to_string(), 200)
+        )
+    })?;
     for (given, most, what) in [
         (answer.problems.len(), MAX_PROBLEMS, "problems"),
         (answer.measures.len(), MAX_MEASURES, "measures"),
@@ -620,6 +605,11 @@ fn problem(problem: ProblemInput) -> std::result::Result<DetailProblem, String> 
 }
 
 fn measure(measure: MeasureInput) -> std::result::Result<DetailMeasure, String> {
+    // No bar is out of nothing; a value may be below zero, as a temperature, or above its
+    // maximum, as a load.
+    if measure.max.is_some_and(|max| max <= 0.0) {
+        return Err("a measure's max is not above 0".into());
+    }
     Ok(DetailMeasure {
         label: clean_label(measure.label, MAX_LABEL)?,
         value: measure.value,
@@ -659,15 +649,12 @@ fn link_url(given: &str) -> std::result::Result<String, String> {
 fn unit(given: &serde_json::Value) -> std::result::Result<MeasureUnit, String> {
     use serde_json::Value;
     match given {
-        Value::String(name) => KnownUnit::ALL
-            .into_iter()
-            .find(|unit| unit.as_str() == name)
+        Value::String(name) => serde_json::from_value(given.clone())
             .map(MeasureUnit::Known)
-            .ok_or_else(|| {
-                let known: Vec<&str> = KnownUnit::ALL.iter().map(|u| u.as_str()).collect();
+            .map_err(|_| {
                 format!(
-                    "{name:?} is not a unit: one of {} or {{\"text\": ...}}",
-                    known.join(", ")
+                    "{} is not a unit: one of those sdk/README.md names, or {{\"text\": ...}}",
+                    shown(name)
                 )
             }),
         Value::Object(unit) => match unit.get("text") {
@@ -687,29 +674,31 @@ fn unit(given: &serde_json::Value) -> std::result::Result<MeasureUnit, String> {
             }
             _ => Err("a unit given as an object has no text".into()),
         },
-        _ => Err(format!("{given} is not a unit")),
+        _ => Err(format!("{} is not a unit", shown(&given.to_string()))),
     }
 }
 
 /// An RFC 3339 instant, with its offset.
 fn instant(given: &str) -> std::result::Result<OffsetDateTime, String> {
     OffsetDateTime::parse(given, &time::format_description::well_known::Rfc3339)
-        .map_err(|_| format!("{given:?} is not an RFC 3339 instant"))
+        .map_err(|_| format!("{} is not an RFC 3339 instant", shown(given)))
 }
 
-/// `given` as a standard measure (ADR 0018), a volume's name read as one name for one volume: a
-/// drive letter with or without its root as the drive in upper case (`c:\` is `C:`), any other
-/// name in lower case and without a trailing `/` or `\`, unless that is all of it (`/Var/` is
-/// `/var`, `/` is `/`).
+/// `given` as a standard measure (ADR 0018), a volume's name read as one name for one volume:
+/// without the spaces around it, a drive letter with or without its root as the drive in
+/// upper case (`c:\` is `C:`), any other name in lower case and without its trailing `/` and `\`,
+/// unless that is all of it (`/Var//` is `/var`, `/` and `//` are `/`).
 fn standard_measure(given: &str) -> std::result::Result<String, String> {
     if ["cpu", "memory", "boot", "os"].contains(&given) {
         return Ok(given.to_owned());
     }
     let Some(name) = given.strip_prefix("volume:") else {
         return Err(format!(
-            "{given:?} is not a standard measure: cpu, memory, volume:<name>, boot or os"
+            "{} is not a standard measure: cpu, memory, volume:<name>, boot or os",
+            shown(given)
         ));
     };
+    let name = name.trim();
     if name.is_empty() {
         return Err("a volume has no name".into());
     }
@@ -722,7 +711,7 @@ fn standard_measure(given: &str) -> std::result::Result<String, String> {
     let drive = bytes.len() >= 2
         && bytes[0].is_ascii_alphabetic()
         && bytes[1] == b':'
-        && matches!(&bytes[2..], [] | [b'/'] | [b'\\']);
+        && bytes[2..].iter().all(|b| matches!(b, b'/' | b'\\'));
     if drive {
         return Ok(format!(
             "volume:{}:",
@@ -730,10 +719,30 @@ fn standard_measure(given: &str) -> std::result::Result<String, String> {
         ));
     }
     let name = name.to_lowercase();
-    Ok(match name.strip_suffix(['/', '\\']) {
-        Some(shorter) if !shorter.is_empty() => format!("volume:{shorter}"),
-        _ => format!("volume:{name}"),
+    let without_separators = name.trim_end_matches(['/', '\\']);
+    Ok(if without_separators.is_empty() {
+        // Separators alone are the root: the first of them, as `//` is `/`.
+        format!("volume:{}", &name[..1])
+    } else {
+        format!("volume:{without_separators}")
     })
+}
+
+/// The most characters of what an add-on gave that a reason in the log repeats.
+const SHOWN: usize = 40;
+
+/// `given` as a reason in the log repeats it: quoted, and cut after [`SHOWN`] characters, since
+/// an answer may carry up to 64 KiB of it.
+fn shown(given: &str) -> String {
+    format!("{:?}", cut(given, SHOWN))
+}
+
+/// `text` cut after `max` characters, with an ellipsis when it is.
+fn cut(text: &str, max: usize) -> String {
+    match text.char_indices().nth(max) {
+        Some((end, _)) => format!("{}…", &text[..end]),
+        None => text.to_owned(),
+    }
 }
 
 /// A label with language tags of 2 to 8 lowercase letters, each text trimmed and not longer
@@ -749,7 +758,7 @@ pub(crate) fn clean_label(label: LabelInput, max: usize) -> std::result::Result<
         let valid_tag =
             (2..=8).contains(&language.len()) && language.chars().all(|c| c.is_ascii_lowercase());
         if !valid_tag {
-            return Err(format!("{language:?} is not a language tag"));
+            return Err(format!("{} is not a language tag", shown(&language)));
         }
         let text = text.trim();
         if text.chars().count() > max {

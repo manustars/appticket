@@ -244,7 +244,9 @@ async fn agents_read_problems_measures_and_times_as_the_addon_gives_them(db: PgP
     let mut answer = contract_example();
     answer["graphs"] = json!([{"label": "CPU", "points": [1, 2, 3]}]);
     answer["measures"][0]["trend"] = json!("rising");
-    let volumes = ["C:\\", "c:", "C:", "d:/", "/", "/var/", "/Volume1", "\\"];
+    let volumes = [
+        "C:\\", "c:", "C:", " C: ", "C:\\\\", "d:/", "/", "//", "/var/", "/var//", "/Volume1", "\\",
+    ];
     let (url, _) = fake_addon(move |reference| match reference {
         "volumes" => Answer::Json(json!({
             "state": "ok",
@@ -311,13 +313,18 @@ async fn agents_read_problems_measures_and_times_as_the_addon_gives_them(db: PgP
             "volume:C:",
             "volume:C:",
             "volume:C:",
+            "volume:C:",
+            "volume:C:",
             "volume:D:",
             "volume:/",
+            "volume:/",
+            "volume:/var",
             "volume:/var",
             "volume:/volume1",
             "volume:\\"
         ],
-        "a drive letter reads as the drive, other names ignore case and a trailing separator"
+        "a drive letter reads as the drive, other names ignore case, spaces around them and \
+         trailing separators, the root staying the root"
     );
 }
 
@@ -343,7 +350,12 @@ async fn an_answer_breaking_a_rule_of_typed_values_is_unavailable_with_the_reaso
         "state": "ok",
         "problems": vec![problem(&"x".repeat(300)); 20],
         "problems_total": 20,
-        "measures": vec![measure(json!({"unit": {"text": "x".repeat(20)}})); 30],
+        // Below zero, and above its maximum, a value is still a value.
+        "measures": (0..30).map(|n| if n % 2 == 0 {
+            measure(json!({"value": 150, "max": 100, "unit": {"text": "x".repeat(20)}}))
+        } else {
+            measure(json!({"value": -12.5, "unit": "celsius"}))
+        }).collect::<Vec<_>>(),
         "times": vec![time.clone(); 10],
         "fields": vec![field.clone(); 40],
     });
@@ -475,6 +487,37 @@ async fn an_answer_breaking_a_rule_of_typed_values_is_unavailable_with_the_reaso
             json!({"state": "ok", "measures": [measure(json!({"value": "12.5"}))]}),
             "the answer is not live details",
         ),
+        (
+            "zero-max",
+            json!({"state": "ok", "measures": [measure(json!({"unit": "bytes", "max": 0}))]}),
+            "a measure's max is not above 0",
+        ),
+        (
+            "negative-max",
+            json!({"state": "ok", "measures": [measure(json!({"unit": "bytes", "max": -1}))]}),
+            "a measure's max is not above 0",
+        ),
+        // What the add-on gave is cut short in the log, whatever its length.
+        (
+            "huge-as-of",
+            json!({"state": "ok", "measures": [measure(json!({"as_of": "9".repeat(60_000)}))]}),
+            "is not an RFC 3339 instant",
+        ),
+        (
+            "huge-unit",
+            json!({"state": "ok", "measures": [measure(json!({"unit": "u".repeat(60_000)}))]}),
+            "is not a unit",
+        ),
+        (
+            "huge-measure",
+            json!({"state": "ok", "measures": [measure(json!({"measure": "m".repeat(60_000)}))]}),
+            "is not a standard measure",
+        ),
+        (
+            "huge-state",
+            json!({"state": "ok", "measures": [measure(json!({"state": "s".repeat(60_000)}))]}),
+            "unknown variant",
+        ),
     ];
     let (url, _) = fake_addon({
         let cases = cases.clone();
@@ -527,6 +570,11 @@ async fn an_answer_breaking_a_rule_of_typed_values_is_unavailable_with_the_reaso
             .unwrap_or_else(|| panic!("nothing logged of {case}: {logs}"));
         assert!(line.contains(why), "{case}: {line}");
         assert!(line.contains("sdk/README.md"), "{case}: {line}");
+        assert!(
+            line.len() < 1000,
+            "{case}: a line of {} bytes: {line:.1000}",
+            line.len()
+        );
     }
     assert!(
         !logs.contains(&format!("asset={limits}")),

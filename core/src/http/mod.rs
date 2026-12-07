@@ -232,8 +232,7 @@ fn live_details() -> utoipa::openapi::path::Operation {
              of one add-on at once. The core waits {} seconds at most; an add-on that does not \
              answer in time, answers another status (404 too) or something that is not live \
              details has its details shown as unavailable. A label may also be a single string, \
-             taken as English, a key the core does not know is left out, and instants are RFC \
-             3339.",
+             taken as English. A key the core does not know is left out. Instants are RFC 3339.",
             crate::live_details::READS_PER_ADDON,
             crate::live_details::TIMEOUT.as_secs(),
         )))
