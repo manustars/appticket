@@ -90,13 +90,13 @@ where
 ///             )
 ///             .measure(
 ///                 Measure::new(in_english("CPU"), 12.5, Unit::Percent)
-///                     .measure(StandardMeasure::cpu()),
+///                     .standard_measure(StandardMeasure::cpu()),
 ///             )
 ///             .measure(
 ///                 Measure::new(disk, 461_708_984_320.0, Unit::Bytes)
 ///                     .max(511_101_108_224.0)
 ///                     .state(DetailState::Warning)
-///                     .measure(StandardMeasure::volume("C:\\")),
+///                     .standard_measure(StandardMeasure::volume("C:\\")),
 ///             ),
 ///     ))
 /// })
@@ -400,7 +400,7 @@ where
                     Err(why) => {
                         tracing::warn!(
                             %reference,
-                            why,
+                            %why,
                             "did not answer live details that break the contract: the core \
                              would refuse them as a whole (sdk/README.md, \"Live details\")"
                         );
@@ -1247,9 +1247,12 @@ mod tests {
                 ))
                 .measure(
                     Measure::new(in_english("Disk C:"), 92.0, Unit::Percent)
-                        .measure(StandardMeasure::volume("c:\\")),
+                        .standard_measure(StandardMeasure::volume("c:\\")),
                 )
-                .time(Time::new(in_english("Started"), started).measure(StandardMeasure::boot()))
+                .time(
+                    Time::new(in_english("Started"), started)
+                        .standard_measure(StandardMeasure::boot()),
+                )
         };
         let typed = json!({
             "state": "warning",
