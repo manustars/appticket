@@ -483,7 +483,8 @@ function AddonLinesWithProblems({ asset: a, addons, offboarded, onSignedOut }: {
   const load = useCallback((ownRefresh: OwnRefresh) => getAssetLiveDetails(a.id, ownRefresh), [a.id])
   const live = useLoad(load, onSignedOut)
   usePoll(live.reload, refreshMs)
-  return <AddonLines asset={a} addons={addons} offboarded={offboarded} live={live.data} />
+  // The last answer is not shown once a read fails: its problems may have closed since.
+  return <AddonLines asset={a} addons={addons} offboarded={offboarded} live={live.error ? null : live.data} />
 }
 
 /**
