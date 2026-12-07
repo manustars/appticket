@@ -894,6 +894,18 @@ export async function setAddonUrl(name: string, url: string): Promise<void> {
   await call('PUT', `/api/admin/addons/${encodeURIComponent(name)}/url`, request)
 }
 
+/** Every add-on's name, the one that speaks first for a standard measure of live details first. */
+export async function liveDetailsOrder(): Promise<string[]> {
+  const order: Schemas['LiveDetailsOrder'] = await json('GET', '/api/admin/addons/live-details-order')
+  return order.addons
+}
+
+/** Sets the order of add-ons for live details, naming every add-on once. */
+export async function setLiveDetailsOrder(addons: string[]): Promise<void> {
+  const request: Schemas['LiveDetailsOrder'] = { addons }
+  await call('PUT', '/api/admin/addons/live-details-order', request)
+}
+
 /** What the record of remote sessions is narrowed to; a field left out or empty does not narrow it. */
 export type RemoteSessionQuery = {
   agent?: string

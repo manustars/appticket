@@ -880,6 +880,10 @@ export interface Messages {
   "addons.conflicts": { plural: true; placeholders: "count" | "time"; tags: never }
   "addons.conflictsHint": { plural: false; placeholders: never; tags: never }
   "addons.noConflicts": { plural: false; placeholders: "time"; tags: never }
+  "addons.order.title": { plural: false; placeholders: never; tags: never }
+  "addons.order.hint": { plural: false; placeholders: never; tags: never }
+  "addons.order.up": { plural: false; placeholders: "name"; tags: never }
+  "addons.order.down": { plural: false; placeholders: "name"; tags: never }
   "addons.register": { plural: false; placeholders: never; tags: "code" }
   "mail.hint": { plural: false; placeholders: never; tags: never }
   "mail.reading": { plural: false; placeholders: never; tags: never }
