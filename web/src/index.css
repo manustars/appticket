@@ -903,6 +903,10 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
 .asset-state.addon-says { display: inline; color: var(--text); font-weight: 400; white-space: normal; }
 .asset-state.addon-says::before { display: inline-block; margin: 0 0.4em 0 0.15em; vertical-align: 0.05em; background: var(--state-colour); }
 .addon-lines .asset-state.state-no_answer { font-weight: 400; white-space: normal; }
+/* The names of an add-on's open problems under its line, as close together as the lines. */
+.addon-lines .live-problems { margin-block: 0.2rem 0.1rem; }
+.addon-lines .live-problems ul { gap: 0.15rem; }
+.addon-lines .live-problems p { margin-block-start: 0.15rem; }
 @media (forced-colors: active) {
   .addon-lines .asset-state.addon-says::before { background: CanvasText; }
 }
