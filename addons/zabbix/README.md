@@ -179,12 +179,15 @@ frontend words them, since the contract has values in one language only.
 | Open problems (*Problemi aperti*) | How many problems of the host are open, leaving out suppressed ones and symptoms, as Zabbix's problem view does by default. |
 | Highest severity (*Gravità massima*) | The highest severity of those problems, by Zabbix's default names (`Not classified`, `Information`, `Warning`, `Average`, `High`, `Disaster`); none without problems. |
 | Main interface (*Interfaccia principale*) | The IP or DNS name Zabbix connects through, of the default interface of the agent, else SNMP, JMX or IPMI, as Zabbix's host list picks it; none without interfaces. |
-| Inventory fields | Each field of the host's inventory that an enabled item fills (the item's *Populates host inventory field*), when the inventory is automatic, by Zabbix's name for the field and in Zabbix's order, such as OS (*Sistema operativo*), Hardware, Software or Vendor (*Produttore*); see below. |
+| Inventory fields | Each field of the host's inventory that an enabled item fills (the item's *Populates host inventory field*), when the inventory is automatic, by the name Zabbix's frontend gives the field in English and in Italian and in Zabbix's order, such as OS, Hardware, Software or Vendor (*Fornitore*); see below. |
 
 Only what came from the device is shown of the inventory: a field typed by hand, or copied from
 another host, may say anything, so no field that no item fills is shown, nor any field of an
 inventory that is manual or off. Nor are the serial numbers, which go to the catalog
-([What it does](#what-it-does)), and the MAC addresses, even when an item fills them. A value
+([What it does](#what-it-does)), the MAC addresses, and the contact person and points of contact,
+which are a person's details rather than the device's, even when an item fills them. A field typed
+by hand before an item first reported keeps the typed value until the item's first value
+overwrites it. A value
 longer than 500 characters is cut, and the inventory's fields stop where the contract's 20 fields
 are reached.
 

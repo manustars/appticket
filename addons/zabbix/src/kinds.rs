@@ -87,7 +87,7 @@ pub enum ReportedOs {
     /// Nothing of the host reports one, or no mapping asks for it: the mappings by operating
     /// system match nothing.
     #[default]
-    None,
+    Unreported,
     /// What it reports.
     Value(String),
     /// What reports it holds no value now, as an item whose latest value is older than Zabbix's
@@ -122,7 +122,7 @@ impl KindMapping {
             Match::Tag { name, value } => has_tag(&host.tags, name, value.as_deref()),
             Match::Os(text) => match &host.os {
                 ReportedOs::Value(os) => os.to_lowercase().contains(&text.to_lowercase()),
-                ReportedOs::None => false,
+                ReportedOs::Unreported => false,
                 ReportedOs::NoValue => return None,
             },
         })
@@ -210,7 +210,7 @@ mod tests {
                 .iter()
                 .map(|(n, v)| ((*n).to_owned(), (*v).to_owned()))
                 .collect(),
-            os: ReportedOs::None,
+            os: ReportedOs::Unreported,
         }
     }
 
@@ -305,8 +305,8 @@ mod tests {
             ),
             // A host that reports no operating system: the mappings by operating system match
             // nothing.
-            (reporting(&windows, ReportedOs::None), "Desktop"),
-            (reporting(&[], ReportedOs::None), "Network device"),
+            (reporting(&windows, ReportedOs::Unreported), "Desktop"),
+            (reporting(&[], ReportedOs::Unreported), "Network device"),
             (reporting(&[], value("FreeBSD 14.2")), "Network device"),
         ];
         for (traits, kind) in cases {

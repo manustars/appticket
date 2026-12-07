@@ -15,7 +15,7 @@ pub struct InventoryField {
     pub link: u8,
     /// Its property in `selectInventory`.
     pub name: &'static str,
-    /// As Zabbix's English frontend names it.
+    /// As Zabbix's frontend names it in English and in its Italian translation.
     pub en: &'static str,
     pub it: &'static str,
 }
@@ -25,101 +25,108 @@ const fn field(link: u8, name: &'static str, en: &'static str, it: &'static str)
 }
 
 /// The OS field, which the asset kind by operating system reads too.
-pub const OS: InventoryField = field(5, "os", "OS", "Sistema operativo");
+pub const OS: InventoryField = field(5, "os", "OS", "OS");
 
 /// The fields of Zabbix 7.0's inventory that the live details show, in its order, which is that of
-/// `inventory_link`. Left out are the serial numbers, which the catalog has, and the MAC
-/// addresses: as with the MeshCentral add-on, the live details carry neither.
-pub const FIELDS: [InventoryField; 66] = [
+/// `inventory_link`, named as Zabbix's frontend names them in English and in Italian. Left out,
+/// even when an item fills them: the serial numbers, which the catalog has, and the MAC addresses,
+/// which the live details of the MeshCentral add-on do not carry either; and the contact person
+/// and the points of contact (`contact`, `poc_1_*`, `poc_2_*`), which are a person's details
+/// rather than the device's.
+pub const FIELDS: [InventoryField; 51] = [
     field(1, "type", "Type", "Tipo"),
-    field(2, "type_full", "Type (Full details)", "Tipo (dettagli)"),
+    field(
+        2,
+        "type_full",
+        "Type (Full details)",
+        "Tipo (dettagli completi)",
+    ),
     field(3, "name", "Name", "Nome"),
     field(4, "alias", "Alias", "Alias"),
     OS,
-    field(
-        6,
-        "os_full",
-        "OS (Full details)",
-        "Sistema operativo (dettagli)",
-    ),
-    field(7, "os_short", "OS (Short)", "Sistema operativo (breve)"),
+    field(6, "os_full", "OS (Full details)", "OS (Dettagli completi)"),
+    field(7, "os_short", "OS (Short)", "OS (Breve)"),
     field(10, "tag", "Tag", "Tag"),
-    field(11, "asset_tag", "Asset tag", "Etichetta di inventario"),
+    field(11, "asset_tag", "Asset tag", "Tag attività"),
     field(14, "hardware", "Hardware", "Hardware"),
     field(
         15,
         "hardware_full",
         "Hardware (Full details)",
-        "Hardware (dettagli)",
+        "Hardware (Dettagli completi)",
     ),
     field(16, "software", "Software", "Software"),
     field(
         17,
         "software_full",
         "Software (Full details)",
-        "Software (dettagli)",
+        "Software (dettagli completi)",
     ),
     field(
         18,
         "software_app_a",
         "Software application A",
-        "Applicazione A",
+        "Applicazione software A",
     ),
     field(
         19,
         "software_app_b",
         "Software application B",
-        "Applicazione B",
+        "Applicazione software B",
     ),
     field(
         20,
         "software_app_c",
         "Software application C",
-        "Applicazione C",
+        "Applicazione software C",
     ),
     field(
         21,
         "software_app_d",
         "Software application D",
-        "Applicazione D",
+        "Applicazione software D",
     ),
     field(
         22,
         "software_app_e",
         "Software application E",
-        "Applicazione E",
+        "Applicazione software E",
     ),
-    field(23, "contact", "Contact", "Contatto"),
     field(24, "location", "Location", "Posizione"),
-    field(25, "location_lat", "Location latitude", "Latitudine"),
-    field(26, "location_lon", "Location longitude", "Longitudine"),
+    field(
+        25,
+        "location_lat",
+        "Location latitude",
+        "Latitudine della posizione",
+    ),
+    field(
+        26,
+        "location_lon",
+        "Location longitude",
+        "Longitudine della posizione",
+    ),
     field(27, "notes", "Notes", "Note"),
     field(28, "chassis", "Chassis", "Chassis"),
     field(29, "model", "Model", "Modello"),
-    field(30, "hw_arch", "HW architecture", "Architettura hardware"),
-    field(31, "vendor", "Vendor", "Produttore"),
-    field(
-        32,
-        "contract_number",
-        "Contract number",
-        "Numero di contratto",
-    ),
-    field(33, "installer_name", "Installer name", "Installatore"),
+    field(30, "hw_arch", "HW architecture", "Architettura HW"),
+    field(31, "vendor", "Vendor", "Fornitore"),
+    field(32, "contract_number", "Contract number", "Numero contratto"),
+    field(33, "installer_name", "Installer name", "Nome installatore"),
     field(
         34,
         "deployment_status",
         "Deployment status",
-        "Stato di installazione",
+        "Stato di deploy",
     ),
     field(35, "url_a", "URL A", "URL A"),
     field(36, "url_b", "URL B", "URL B"),
     field(37, "url_c", "URL C", "URL C"),
-    field(38, "host_networks", "Host networks", "Reti dell'host"),
+    field(38, "host_networks", "Host networks", "Reti di host"),
     field(
         39,
         "host_netmask",
         "Host subnet mask",
-        "Maschera di sottorete dell'host",
+        "Maschera sottorete dell'host",
     ),
     field(40, "host_router", "Host router", "Router dell'host"),
     field(41, "oob_ip", "OOB IP address", "Indirizzo IP OOB"),
@@ -127,146 +134,52 @@ pub const FIELDS: [InventoryField; 66] = [
         42,
         "oob_netmask",
         "OOB subnet mask",
-        "Maschera di sottorete OOB",
+        "Maschera sottorete OOB",
     ),
     field(43, "oob_router", "OOB router", "Router OOB"),
     field(
         44,
         "date_hw_purchase",
         "Date HW purchased",
-        "Data di acquisto dell'hardware",
+        "Data di acquisto HW",
     ),
     field(
         45,
         "date_hw_install",
         "Date HW installed",
-        "Data di installazione dell'hardware",
+        "Data di installazione HW",
     ),
     field(
         46,
         "date_hw_expiry",
         "Date HW maintenance expires",
-        "Scadenza della manutenzione dell'hardware",
+        "Data di scadenza manutenzione HW",
     ),
     field(
         47,
         "date_hw_decomm",
         "Date HW decommissioned",
-        "Data di dismissione dell'hardware",
+        "Data di dismissione HW",
     ),
-    field(
-        48,
-        "site_address_a",
-        "Site address A",
-        "Indirizzo della sede A",
-    ),
-    field(
-        49,
-        "site_address_b",
-        "Site address B",
-        "Indirizzo della sede B",
-    ),
-    field(
-        50,
-        "site_address_c",
-        "Site address C",
-        "Indirizzo della sede C",
-    ),
-    field(51, "site_city", "Site city", "Città della sede"),
+    field(48, "site_address_a", "Site address A", "Indirizzo sito A"),
+    field(49, "site_address_b", "Site address B", "Indirizzo sito B"),
+    field(50, "site_address_c", "Site address C", "Indirizzo sito C"),
+    field(51, "site_city", "Site city", "Città sito"),
     field(
         52,
         "site_state",
         "Site state / province",
-        "Provincia della sede",
+        "Stato / provincia sito",
     ),
-    field(53, "site_country", "Site country", "Paese della sede"),
-    field(54, "site_zip", "Site ZIP / postal", "CAP della sede"),
-    field(55, "site_rack", "Site rack location", "Posizione nel rack"),
-    field(56, "site_notes", "Site notes", "Note sulla sede"),
+    field(53, "site_country", "Site country", "Nazione sito"),
+    field(54, "site_zip", "Site ZIP / postal", "ZIP / Codice postale"),
     field(
-        57,
-        "poc_1_name",
-        "Primary POC name",
-        "Nome del referente principale",
+        55,
+        "site_rack",
+        "Site rack location",
+        "Posizione del rack nel sito",
     ),
-    field(
-        58,
-        "poc_1_email",
-        "Primary POC email",
-        "E-mail del referente principale",
-    ),
-    field(
-        59,
-        "poc_1_phone_a",
-        "Primary POC phone A",
-        "Telefono A del referente principale",
-    ),
-    field(
-        60,
-        "poc_1_phone_b",
-        "Primary POC phone B",
-        "Telefono B del referente principale",
-    ),
-    field(
-        61,
-        "poc_1_cell",
-        "Primary POC cell",
-        "Cellulare del referente principale",
-    ),
-    field(
-        62,
-        "poc_1_screen",
-        "Primary POC screen name",
-        "Nome utente del referente principale",
-    ),
-    field(
-        63,
-        "poc_1_notes",
-        "Primary POC notes",
-        "Note sul referente principale",
-    ),
-    field(
-        64,
-        "poc_2_name",
-        "Secondary POC name",
-        "Nome del referente secondario",
-    ),
-    field(
-        65,
-        "poc_2_email",
-        "Secondary POC email",
-        "E-mail del referente secondario",
-    ),
-    field(
-        66,
-        "poc_2_phone_a",
-        "Secondary POC phone A",
-        "Telefono A del referente secondario",
-    ),
-    field(
-        67,
-        "poc_2_phone_b",
-        "Secondary POC phone B",
-        "Telefono B del referente secondario",
-    ),
-    field(
-        68,
-        "poc_2_cell",
-        "Secondary POC cell",
-        "Cellulare del referente secondario",
-    ),
-    field(
-        69,
-        "poc_2_screen",
-        "Secondary POC screen name",
-        "Nome utente del referente secondario",
-    ),
-    field(
-        70,
-        "poc_2_notes",
-        "Secondary POC notes",
-        "Note sul referente secondario",
-    ),
+    field(56, "site_notes", "Site notes", "Note sito"),
 ];
 
 /// The fields of [`FIELDS`] that items fill, with their values, in Zabbix's order: of a host
@@ -296,28 +209,37 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// Zabbix 7.0 numbers 70 fields: 8 and 9 are the serial numbers, 12 and 13 the MAC
+    /// addresses, 23 the contact person and 57 to 70 the two points of contact.
     #[test]
-    fn the_fields_are_zabbix_s_in_its_order_without_serial_numbers_and_mac_addresses() {
+    fn the_fields_are_zabbix_s_in_its_order_without_serial_numbers_macs_or_people() {
         let links: Vec<u8> = FIELDS.iter().map(|f| f.link).collect();
-        let expected: Vec<u8> = (1..=70).filter(|l| ![8, 9, 12, 13].contains(l)).collect();
+        let expected: Vec<u8> = (1..=56)
+            .filter(|l| ![8, 9, 12, 13, 23].contains(l))
+            .collect();
         assert_eq!(links, expected);
         assert_eq!(FIELDS[4], OS);
         for field in FIELDS {
             assert!(
-                !field.name.contains("serialno") && !field.name.contains("macaddress"),
+                !["serialno", "macaddress", "contact", "poc_"]
+                    .iter()
+                    .any(|left_out| field.name.contains(left_out)),
                 "{field:?}"
             );
         }
     }
 
-    /// An inventory as `host.get` answers it: a name and a contact typed by hand, the OS and the
-    /// vendor filled by items, and a field an item links to that holds nothing yet.
+    /// An inventory as `host.get` answers it: a name typed by hand, the OS and the vendor filled
+    /// by items, a field an item links to that holds nothing yet, and fields left out even when
+    /// an item fills them.
     #[test]
     fn only_what_items_fill_counts_and_only_with_the_inventory_automatic() {
         let inventory = json!({"name": "OAK-PRINT-03", "contact": "Facilities desk",
                                "os": " Linux 5.10.60 ", "vendor": "Corvid Storage",
-                               "model": "", "serialno_a": "Q22B0F8814"});
-        let links = [5, 29, 31, 8];
+                               "model": "", "serialno_a": "Q22B0F8814",
+                               "poc_1_name": "Dana Whitfield",
+                               "poc_1_email": "dana.whitfield@example.com"});
+        let links = [5, 29, 31, 8, 23, 57, 58];
         let filled: Vec<(&str, &str)> = filled_by_items(AUTOMATIC, &inventory, &links)
             .into_iter()
             .map(|(field, value)| (field.name, value))

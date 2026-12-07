@@ -11,6 +11,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use crate::coverage::HostGroup;
+use crate::details::item;
 use crate::inventory;
 use crate::kinds::{HostTraits, ReportedOs};
 use crate::rules::Severity;
@@ -267,16 +268,13 @@ impl Zabbix {
         Ok(hosts.into_iter().map(Host::from).collect())
     }
 
-    /// The operating system each of these hosts reports, by host id ([`reported_os`]): the
-    /// latest value of its enabled item [`OS_ITEM`], else the inventory's OS when an enabled
-    /// item fills it. Read in two calls for all the hosts at once, and in none for no host.
-    pub async fn operating_systems(
-        &self,
-        hosts: &[&Host],
-    ) -> anyhow::Result<HashMap<String, ReportedOs>> {
+    /// Gives each of these hosts the operating system it reports ([`reported_os`]): the latest
+    /// value of its enabled item [`OS_ITEM`], else the inventory's OS when an enabled item fills
+    /// it. Read in two calls for all the hosts at once, and in none for no host.
+    pub async fn read_operating_systems(&self, hosts: &mut [Host]) -> anyhow::Result<()> {
         // Without hostids, item.get answers the items of every host.
         if hosts.is_empty() {
-            return Ok(HashMap::new());
+            return Ok(());
         }
         let host_ids: Vec<&str> = hosts.iter().map(|host| host.id.as_str()).collect();
         let (values, filling): (Vec<RawItemValue>, Vec<RawItemHost>) = tokio::try_join!(
@@ -285,7 +283,7 @@ impl Zabbix {
                 json!({
                     "output": ["hostid", "key_", "lastvalue", "lastclock"],
                     "hostids": host_ids,
-                    "filter": {"key_": [OS_ITEM], "status": ENABLED_ITEM},
+                    "filter": {"key_": [OS_ITEM], "status": item::ENABLED},
                 }),
             ),
             self.call(
@@ -295,26 +293,21 @@ impl Zabbix {
                     "hostids": host_ids,
                     "filter": {
                         "inventory_link": inventory::OS.link.to_string(),
-                        "status": ENABLED_ITEM,
+                        "status": item::ENABLED,
                     },
                 }),
             ),
         )?;
         let mut values = first_values(values, &[OS_ITEM.to_owned()]);
         let filling: HashSet<String> = filling.into_iter().map(|item| item.hostid).collect();
-        Ok(hosts
-            .iter()
-            .map(|host| {
-                let inventory = host
-                    .inventory_os
-                    .as_deref()
-                    .filter(|_| filling.contains(&host.id));
-                (
-                    host.id.clone(),
-                    reported_os(values.remove(&host.id), inventory),
-                )
-            })
-            .collect())
+        for host in hosts {
+            let inventory = host
+                .inventory_os
+                .as_deref()
+                .filter(|_| filling.contains(&host.id));
+            host.traits.os = reported_os(values.remove(&host.id), inventory);
+        }
+        Ok(())
     }
 
     /// What the items with these keys hold of the hardware UUID of each of the hosts with these
@@ -353,9 +346,6 @@ pub const WMI_HARDWARE_UUID_ITEM: &str =
 /// answers on Windows as on Linux, such as `Windows Server 2025 Standard 24H2 build 26100.4061`.
 pub const OS_ITEM: &str = "system.sw.os";
 
-/// `item.status` of an enabled item; `1` is disabled.
-const ENABLED_ITEM: &str = "0";
-
 /// The operating system of a host whose item [`OS_ITEM`] holds `item` (`None` for a host without
 /// it) and whose inventory's OS is `inventory` when an enabled item fills it, the inventory being
 /// automatic (`Some("")` when it holds nothing yet): the item's latest value, else the
@@ -367,7 +357,7 @@ fn reported_os(item: Option<LatestValue>, inventory: Option<&str>) -> ReportedOs
         (Some(LatestValue::Value(os)), _) => ReportedOs::Value(os),
         (_, Some(os)) if !os.is_empty() => ReportedOs::Value(os.to_owned()),
         (Some(LatestValue::NoValue), _) | (None, Some(_)) => ReportedOs::NoValue,
-        (None, None) => ReportedOs::None,
+        (None, None) => ReportedOs::Unreported,
     }
 }
 
@@ -577,7 +567,7 @@ impl From<RawHost> for Host {
             traits: HostTraits {
                 templates: raw.parent_templates.into_iter().map(|t| t.name).collect(),
                 tags: raw.tags.into_iter().map(|t| (t.tag, t.value)).collect(),
-                os: ReportedOs::None,
+                os: ReportedOs::Unreported,
             },
             serial_number: raw
                 .inventory
@@ -1442,7 +1432,7 @@ mod tests {
                     traits: HostTraits {
                         templates: vec!["Linux by Zabbix agent".into()],
                         tags: vec![("device".into(), "server".into())],
-                        os: ReportedOs::None,
+                        os: ReportedOs::Unreported,
                     },
                     serial_number: Some("SN-0042".into()),
                     inventory_os: Some("Linux 6.1.0-31-amd64".into()),
@@ -1499,7 +1489,7 @@ mod tests {
             (Some(LatestValue::NoValue), Some(""), ReportedOs::NoValue),
             (None, Some(" "), ReportedOs::NoValue),
             // Nothing that reports it.
-            (None, None, ReportedOs::None),
+            (None, None, ReportedOs::Unreported),
         ];
         for (item, inventory, os) in cases {
             assert_eq!(
@@ -1538,7 +1528,7 @@ mod tests {
     #[tokio::test]
     async fn the_hosts_operating_systems_take_two_calls_and_no_host_none() {
         let (zabbix, received) = stub(reporting_hosts).await;
-        assert_eq!(zabbix.operating_systems(&[]).await.unwrap(), HashMap::new());
+        zabbix.read_operating_systems(&mut []).await.unwrap();
         assert!(received.lock().unwrap().is_empty());
 
         let host = |id: &str, inventory_os: Option<&str>| Host {
@@ -1549,30 +1539,21 @@ mod tests {
             serial_number: None,
             inventory_os: inventory_os.map(Into::into),
         };
-        let hosts = [
+        let mut hosts = [
             host("10683", Some("")),
             host("10684", Some("Linux 5.10.60")),
             host("10685", Some("Hand-typed Linux")),
             host("10686", None),
         ];
-        let read = zabbix
-            .operating_systems(&hosts.iter().collect::<Vec<_>>())
-            .await
-            .unwrap();
+        zabbix.read_operating_systems(&mut hosts).await.unwrap();
         assert_eq!(
-            read,
-            HashMap::from([
-                (
-                    "10683".to_owned(),
-                    ReportedOs::Value("Windows 11 Pro 23H2 build 22631.5335".into())
-                ),
-                (
-                    "10684".to_owned(),
-                    ReportedOs::Value("Linux 5.10.60".into())
-                ),
-                ("10685".to_owned(), ReportedOs::None),
-                ("10686".to_owned(), ReportedOs::None),
-            ])
+            hosts.iter().map(|h| &h.traits.os).collect::<Vec<_>>(),
+            [
+                &ReportedOs::Value("Windows 11 Pro 23H2 build 22631.5335".into()),
+                &ReportedOs::Value("Linux 5.10.60".into()),
+                &ReportedOs::Unreported,
+                &ReportedOs::Unreported,
+            ]
         );
         assert_eq!(received.lock().unwrap().len(), 2);
     }
@@ -1597,13 +1578,7 @@ mod tests {
             default: "Network device".into(),
         };
         let mut hosts = zabbix.hosts(&["41".into(), "22".into()]).await.unwrap();
-        let mut reported = zabbix
-            .operating_systems(&hosts.iter().collect::<Vec<_>>())
-            .await
-            .unwrap();
-        for host in &mut hosts {
-            host.traits.os = reported.remove(&host.id).unwrap_or_default();
-        }
+        zabbix.read_operating_systems(&mut hosts).await.unwrap();
         let read: Vec<(&str, &ReportedOs, &str)> = hosts
             .iter()
             .map(|h| {

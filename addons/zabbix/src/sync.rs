@@ -131,20 +131,18 @@ impl Syncer {
         if templates_unread(&self.kinds, &hosts) {
             tracing::warn!(
                 hosts = hosts.len(),
-                "assets.kinds has mappings by template, but no host has a template the add-on's \
-                 Zabbix user can read, so they match nothing: give its user group Read on the \
-                 template groups (Template permissions, \"Templates\" with its subgroups)"
+                "assets.kinds has mappings by template, but none of the hosts shows a template, so \
+                 they match nothing: either the add-on's Zabbix user group cannot read the \
+                 template groups, and needs Read on them (Template permissions, \"Templates\" \
+                 with its subgroups), or the hosts have no template, and the mappings by template \
+                 can go"
             );
         }
         if self.kinds.reads_os() {
-            let mut reported = self
-                .zabbix
-                .operating_systems(&hosts.iter().collect::<Vec<_>>())
+            self.zabbix
+                .read_operating_systems(&mut hosts)
                 .await
                 .map_err(operating_systems_unread)?;
-            for host in &mut hosts {
-                host.traits.os = reported.remove(&host.id).unwrap_or_default();
-            }
         }
         let mut wanted: Vec<(Uuid, &Host)> = Vec::new();
         let mut found: Vec<ConflictBetweenCustomers> = Vec::new();
@@ -461,7 +459,10 @@ mod tests {
             serial_number: None,
             inventory_os: None,
         };
-        let refused = refusing.operating_systems(&[&host]).await.unwrap_err();
+        let refused = refusing
+            .read_operating_systems(&mut [host.clone()])
+            .await
+            .unwrap_err();
         assert_eq!(
             format!("{:#}", operating_systems_unread(refused)),
             "reading the operating systems the hosts report with item.get, which the role of the \
@@ -470,7 +471,10 @@ mod tests {
              (-32500)"
         );
         let (unreadable, _) = crate::zabbix::stub(|_, _| Some(json!({"not": "items"}))).await;
-        let failed = unreadable.operating_systems(&[&host]).await.unwrap_err();
+        let failed = unreadable
+            .read_operating_systems(&mut [host])
+            .await
+            .unwrap_err();
         let said = format!("{:#}", operating_systems_unread(failed));
         assert!(
             said.starts_with("reading the operating systems the hosts report: ")
