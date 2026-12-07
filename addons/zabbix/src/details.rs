@@ -11,7 +11,8 @@ use std::time::Duration;
 use anyhow::Context;
 use hd_addon_sdk::asset_states::Entry;
 use hd_addon_sdk::live_details::{
-    Label, MAX_PROBLEM_NAME, MAX_PROBLEMS, Problem, ProblemState, StandardMeasure, TypedDetails,
+    Label, MAX_ANSWER_BYTES, MAX_PROBLEM_NAME, MAX_PROBLEMS, Problem, ProblemState,
+    StandardMeasure, TypedDetails,
 };
 use hd_addon_sdk::{DetailState, Field, Link, Verifier};
 use serde::Deserialize;
@@ -627,7 +628,7 @@ impl Health {
     /// warning when it has other problems open or is anything but available, else ok.
     fn state(self) -> DetailState {
         if self.availability == Availability::NotAvailable
-            || self.highest.is_some_and(|s| s >= Severity::High)
+            || problem_state(self.highest) == ProblemState::Problem
         {
             DetailState::Problem
         } else if self.availability != Availability::Available || self.open > 0 {
@@ -682,15 +683,15 @@ fn entry(reference: String, read: &HostRead) -> Entry {
 }
 
 /// The most fields the live details have, though the contract allows 40: a core older than typed
-/// values takes an answer with more than 20 as no answer, and 20 values of the longest leave room
-/// within the answer's 64 KiB for the problems and measures beside them.
+/// values takes an answer with more than 20 as no answer. Whether they fit in the answer's 64 KiB
+/// beside the problems and measures is [`within_the_answer`]'s to see.
 const MOST_FIELDS: usize = 20;
 /// The longest value of a field, in characters, that the contract allows.
 const LONGEST_VALUE: usize = hd_addon_sdk::live_details::MAX_VALUE;
 
 /// `value`, cut to `most` characters with an ellipsis when it is longer, as an inventory field
-/// written by a software list, or a problem's name, may be.
-fn at_most(value: &str, most: usize) -> String {
+/// written by a software list, a problem's name or a label with a volume's name may be.
+pub(crate) fn at_most(value: &str, most: usize) -> String {
     if value.chars().count() <= most {
         return value.to_owned();
     }
@@ -723,7 +724,8 @@ fn describe(
             address,
         ));
     }
-    let room = MOST_FIELDS.saturating_sub(details.fields.len());
+    let inventory_from = details.fields.len();
+    let room = MOST_FIELDS.saturating_sub(inventory_from);
     for (field, value) in inventory::filled_by_items(&host.inventory_mode, &host.inventory, links)
         .into_iter()
         .take(room)
@@ -737,10 +739,10 @@ fn describe(
     }
 
     (details.problems, details.problems_total) = listed_problems(frontend, problems);
-    (details.measures, details.times) = measures::of(measured, &trigger_states(problems));
+    (details.measures, details.times) = measures::of(measured, &trigger_severities(problems));
 
     let host_id = &host.hostid;
-    details
+    let details = details
         .link(Link::new(
             label("Host in Zabbix", "Host in Zabbix"),
             format!("{frontend}/hostinventories.php?hostid={host_id}"),
@@ -750,7 +752,35 @@ fn describe(
             format!(
                 "{frontend}/zabbix.php?action=problem.view&filter_set=1&hostids%5B%5D={host_id}"
             ),
-        ))
+        ));
+    within_the_answer(details, inventory_from)
+}
+
+/// `details` within the contract's 64 KiB, whose fields from `inventory_from` on are the
+/// inventory's. The contract's other limits count characters, so that texts at their longest
+/// in characters of several bytes, or that JSON escapes, may not fit together: the least useful
+/// are left out until they do, the inventory's fields first, from the last, then the volumes,
+/// as [`measures::of`] leaves them out, then the problems, from the least bad, with how many
+/// are open. The host's availability and main interface, its CPU, memory and boot, and the
+/// links, which are short, stay.
+fn within_the_answer(mut details: TypedDetails, inventory_from: usize) -> TypedDetails {
+    // Live details are always JSON; were they not, the SDK would refuse them whatever is left out.
+    while let Ok(json) = serde_json::to_vec(&details)
+        && json.len() > MAX_ANSWER_BYTES
+    {
+        if details.fields.len() > inventory_from {
+            details.fields.pop();
+        } else if let Some(volume) = measures::least_worth_volume(&details.measures) {
+            details.measures.remove(volume);
+        } else if !details.problems.is_empty() {
+            let listed = u32::try_from(details.problems.len()).unwrap_or(u32::MAX);
+            details.problems_total.get_or_insert(listed);
+            details.problems.pop();
+        } else {
+            break;
+        }
+    }
+    details
 }
 
 /// The severity of `problem`, none for a number Zabbix does not have.
@@ -762,7 +792,8 @@ fn severity_of(problem: &RawProblem) -> Option<Severity> {
         .and_then(Severity::from_number)
 }
 
-/// A problem when High or Disaster, else a warning, as for the host's state.
+/// A problem when High or Disaster, else a warning: of a problem listed, of the host it is open
+/// on and of a measure its trigger uses.
 fn problem_state(severity: Option<Severity>) -> ProblemState {
     if severity.is_some_and(|s| s >= Severity::High) {
         ProblemState::Problem
@@ -796,7 +827,7 @@ fn listed_problems(frontend: &str, problems: &[RawProblem]) -> (Vec<Problem>, Op
             }
             if let Some(since) = number(&p.clock)
                 .and_then(|clock| OffsetDateTime::from_unix_timestamp(clock).ok())
-                .filter(|since| (0..=9999).contains(&since.year()))
+                .and_then(measures::instant)
             {
                 listed = listed.since(since);
             }
@@ -819,21 +850,27 @@ fn listed_problems(frontend: &str, problems: &[RawProblem]) -> (Vec<Problem>, Op
     (listed, total)
 }
 
-/// The state that the open problems of each trigger, by its id, give the items it uses: a
-/// problem when one of them is High or Disaster, else a warning.
-fn trigger_states(problems: &[RawProblem]) -> HashMap<String, DetailState> {
-    let mut states: HashMap<String, DetailState> = HashMap::new();
-    for problem in problems.iter().filter(|p| !p.objectid.is_empty()) {
-        let state = match problem_state(severity_of(problem)) {
-            ProblemState::Problem => DetailState::Problem,
-            _ => DetailState::Warning,
-        };
-        let worst = states.entry(problem.objectid.clone()).or_insert(state);
-        if state == DetailState::Problem {
-            *worst = state;
-        }
+/// The state an open problem of `severity` gives a measure whose item its trigger uses, as it
+/// gives the problem itself.
+pub(crate) fn measure_state(severity: Severity) -> DetailState {
+    match problem_state(Some(severity)) {
+        ProblemState::Problem => DetailState::Problem,
+        _ => DetailState::Warning,
     }
-    states
+}
+
+/// The severity of the worst open problem of each trigger, by its id. A severity Zabbix does not
+/// have counts as the lowest, so that the items the trigger uses still have a warning.
+fn trigger_severities(problems: &[RawProblem]) -> HashMap<String, Severity> {
+    let mut worst: HashMap<String, Severity> = HashMap::new();
+    for problem in problems.iter().filter(|p| !p.objectid.is_empty()) {
+        let severity = severity_of(problem).unwrap_or(Severity::NotClassified);
+        worst
+            .entry(problem.objectid.clone())
+            .and_modify(|w| *w = (*w).max(severity))
+            .or_insert(severity);
+    }
+    worst
 }
 
 #[cfg(test)]
@@ -1268,17 +1305,21 @@ mod tests {
     }
 
     /// A firewall with the template "FreeBSD by Zabbix agent": when it started by
-    /// `system.boottime` rather than its uptime, and its file system without a size as a
-    /// percentage; no CPU, of which it gives only the share of each mode such as idle, and no
-    /// memory, of which it gives no utilization.
+    /// `system.boottime` rather than its uptime, its memory, of which it gives no utilization, as
+    /// a bar of the bytes used, its total less those available, and its file system without a
+    /// size as a percentage; no CPU, of which it gives only the share of each mode such as idle.
     #[tokio::test]
     async fn a_host_answers_when_it_started_by_its_boot_time_before_its_uptime() {
         let firewall = recorded_answer("10776").await;
         let label = |en: &str, it: &str| json!({"en": en, "it": it});
         assert_eq!(
             firewall["measures"],
-            json!([{"label": label("Volume /", "Volume /"), "value": 23.5, "unit": "percent",
-                    "measure": "volume:/", "as_of": "2026-12-04T01:55:00Z"}])
+            json!([
+                {"label": label("Memory", "Memoria"), "value": 2147483648_i64, "unit": "bytes",
+                 "max": 8589934592_i64, "measure": "memory", "as_of": "2026-12-04T01:56:30Z"},
+                {"label": label("Volume /", "Volume /"), "value": 23.5, "unit": "percent",
+                 "measure": "volume:/", "as_of": "2026-12-04T01:55:00Z"},
+            ])
         );
         assert_eq!(
             firewall["times"],
@@ -1443,6 +1484,295 @@ mod tests {
             ])
         );
         assert_eq!(read["times"][0]["at"], "2026-12-04T00:56:30Z");
+    }
+
+    /// Windows over SNMP names each volume with its label and serial number: the drive's root is
+    /// the volume `C:`, a folder it is mounted in is a volume of its own, and no serial number is
+    /// in the answer.
+    #[test]
+    fn a_windows_volume_over_snmp_is_named_without_its_label_and_serial_number() {
+        let storage = |fs: &str| json!([{"tag": "component", "value": "storage"}, {"tag": "filesystem", "value": fs}]);
+        let root = r"C:\ Label:System  Serial Number 1a2b3c4d";
+        let mounted = r"C:\mnt\data\ Label:Data  Serial Number 9e8d7c6b";
+        let read = answered(
+            json!([
+                measure_item("vfs.fs.pused[1]", "40", storage(root)),
+                measure_item("vfs.fs.total[hrStorageSize.1]", "1000", storage(root)),
+                measure_item("vfs.fs.pused[4]", "70", storage(mounted)),
+            ]),
+            json!([]),
+        );
+        let label = |text: &str| json!({"en": text, "it": text});
+        let at = "2026-12-04T01:56:30Z";
+        assert_eq!(
+            read["measures"],
+            json!([
+                {"label": label("Volume C:"), "value": 400, "unit": "bytes", "max": 1000,
+                 "measure": "volume:C:", "as_of": at},
+                {"label": label(r"Volume C:\mnt\data\"), "value": 70, "unit": "percent",
+                 "measure": r"volume:c:\mnt\data", "as_of": at},
+            ])
+        );
+        let answer = read.to_string();
+        for serial in ["Serial", "1a2b3c4d", "9e8d7c6b", "Label:"] {
+            assert!(!answer.contains(serial), "{answer}");
+        }
+    }
+
+    /// Memory from the items of Zabbix's official templates: the percentage used, by its name in
+    /// Zabbix 7.0's templates or in 6.0's, before the bytes used out of the total, which are the
+    /// total less those available, else the bytes used; the percentage available is not taken.
+    #[test]
+    fn memory_is_read_from_its_utilization_else_from_its_sizes() {
+        let memory = |items: Value| answered(items, json!([]))["measures"][0].clone();
+        let label = json!({"en": "Memory", "it": "Memoria"});
+        let at = "2026-12-04T01:56:30Z";
+        let percent = |value: Value| {
+            json!({"label": label, "value": value, "unit": "percent", "measure": "memory",
+                   "as_of": at})
+        };
+        let bytes = |value: i64, max: i64| {
+            json!({"label": label, "value": value, "unit": "bytes", "max": max,
+                   "measure": "memory", "as_of": at})
+        };
+        let item = |key: &str, value: &str| measure_item(key, value, json!([]));
+        for (items, read) in [
+            (
+                json!([
+                    item("vm.memory.size[total]", "1000"),
+                    item("vm.memory.util", "62.5")
+                ]),
+                percent(json!(62.5)),
+            ),
+            (
+                json!([item("vm.memory.utilization", "40")]),
+                percent(json!(40)),
+            ),
+            (
+                json!([
+                    item("vm.memory.size[used]", "300"),
+                    item("vm.memory.size[total]", "1000")
+                ]),
+                bytes(300, 1000),
+            ),
+            (
+                json!([
+                    item("vm.memory.size[used]", "900"),
+                    item("vm.memory.size[available]", "600"),
+                    item("vm.memory.size[total]", "1000"),
+                    item("vm.memory.size[pavailable]", "60"),
+                ]),
+                bytes(400, 1000),
+            ),
+        ] {
+            assert_eq!(memory(items.clone()), read, "{items}");
+        }
+        // Without the total, or with a total of 0, the bytes are no bar, and the percentage
+        // available alone is no utilization.
+        for items in [
+            json!([item("vm.memory.size[used]", "300")]),
+            json!([
+                item("vm.memory.size[available]", "0"),
+                item("vm.memory.size[total]", "0")
+            ]),
+            json!([item("vm.memory.size[pavailable]", "60")]),
+        ] {
+            assert_eq!(
+                answered(items.clone(), json!([])).get("measures"),
+                None,
+                "{items}"
+            );
+        }
+    }
+
+    /// The contract's limits count characters, and the answer's 64 KiB count bytes: with texts of
+    /// characters of four bytes each at their longest, every inventory field, 20 problems and
+    /// 30 measures do not fit. The inventory's fields go first, from the last, then the volumes,
+    /// those without a state from the last by name, then the problems from the least bad, with
+    /// how many are open; the host's availability, main interface, CPU, memory, boot and links
+    /// stay.
+    #[test]
+    fn the_answer_keeps_within_64_kib_leaving_out_the_least_useful_first() {
+        let wide = |n: usize| "🗄".repeat(n);
+        let mut inventory = serde_json::Map::new();
+        for field in inventory::FIELDS {
+            inventory.insert(field.name.into(), json!(wide(LONGEST_VALUE)));
+        }
+        let busy = host(json!({
+            "hostid": "14", "status": "0", "active_available": "0", "inventory_mode": "1",
+            "interfaces": [interface("1", "1", "1")], "inventory": inventory
+        }));
+        let links: Vec<u8> = inventory::FIELDS.iter().map(|f| f.link).collect();
+        let open: Vec<Value> = (0..20)
+            .map(|n| {
+                json!({"eventid": format!("{}", 900 + n), "objectid": format!("{}", 400 + n),
+                       "clock": "1796340000", "severity": "3",
+                       "name": format!("{n:02} {}", wide(MAX_PROBLEM_NAME))})
+            })
+            .collect();
+        let mut measured = vec![
+            measure_item("system.cpu.util", "12", json!([])),
+            measure_item("vm.memory.util", "34", json!([])),
+            measure_item("system.uptime", "3600", json!([])),
+        ];
+        measured.extend((10..40).map(|n| {
+            let mut volume = measure_item(
+                &format!("vfs.fs.size[/{n}{},pused]", wide(190)),
+                "5",
+                json!([]),
+            );
+            // The last by name is used by an open problem's trigger.
+            if n == 39 {
+                volume["triggers"] = json!([{"triggerid": "419"}]);
+            }
+            volume
+        }));
+        let measured: Vec<RawMeasureItem> = serde_json::from_value(Value::Array(measured)).unwrap();
+        let read = |frontend: &str| {
+            let details = super::describe(
+                frontend,
+                &busy,
+                &items(json!([{"interfaceid": "1", "type": "0"}])),
+                &problems(Value::Array(open.clone())),
+                &links,
+                &measured,
+            );
+            let answer = details.answer().expect("within the contract");
+            assert!(answer.len() <= MAX_ANSWER_BYTES);
+            details
+        };
+
+        let details = read("https://zabbix.example.com");
+        let labels: Vec<&str> = details
+            .fields
+            .iter()
+            .map(|f| f.label["en"].as_str())
+            .collect();
+        assert_eq!(labels, ["Availability", "Main interface"]);
+        assert_eq!(details.problems.len(), 20);
+        assert_eq!(details.problems_total, None);
+        let measures: Vec<&str> = details
+            .measures
+            .iter()
+            .filter_map(|m| m.standard_measure.as_ref().map(|s| s.as_str()))
+            .collect();
+        assert!(measures.len() < 30, "{}", measures.len());
+        assert_eq!(
+            measures[..3],
+            ["cpu", "memory", &format!("volume:/10{}", wide(190))]
+        );
+        assert_eq!(
+            measures.last().copied(),
+            Some(format!("volume:/39{}", wide(190)).as_str())
+        );
+        assert_eq!(details.times.len(), 1);
+
+        // With a frontend whose address is as long as a link may be, the links of 20 problems
+        // alone do not fit: the volumes are all gone, and the least bad problems with them.
+        let frontend = format!("https://zabbix.example.com/{}", "a".repeat(1900));
+        let details = read(&frontend);
+        assert!(details.problems.len() < 20, "{}", details.problems.len());
+        assert_eq!(details.problems_total, Some(20));
+        assert_eq!(
+            details.problems[0].name,
+            format!("19 {}", wide(MAX_PROBLEM_NAME - 4) + "…")
+        );
+        assert_eq!(
+            details
+                .measures
+                .iter()
+                .filter_map(|m| m.standard_measure.as_ref().map(|s| s.as_str()))
+                .collect::<Vec<_>>(),
+            ["cpu", "memory"]
+        );
+        assert_eq!(details.links.len(), 2);
+    }
+
+    /// When the volumes are more than the measures left, those an open problem's trigger uses are
+    /// kept, a problem's before a warning's, then the others by name; the kept ones are shown by
+    /// name.
+    #[test]
+    fn volumes_with_open_problems_are_kept_before_the_others() {
+        let mut measured = vec![
+            measure_item("system.cpu.util", "12", json!([])),
+            measure_item("vm.memory.util", "34", json!([])),
+        ];
+        measured.extend((10..50).map(|n| {
+            let mut volume = measure_item(&format!("vfs.fs.size[/data{n},pused]"), "5", json!([]));
+            match n {
+                48 => volume["triggers"] = json!([{"triggerid": "548"}]),
+                49 => volume["triggers"] = json!([{"triggerid": "549"}]),
+                _ => {}
+            }
+            volume
+        }));
+        let read = answered(
+            Value::Array(measured),
+            json!([
+                {"eventid": "948", "objectid": "548", "clock": "1796340000", "severity": "3",
+                 "name": "FS [/data48]: Space is low"},
+                {"eventid": "949", "objectid": "549", "clock": "1796340000", "severity": "4",
+                 "name": "FS [/data49]: Space is critically low"}
+            ]),
+        );
+        let measures = read["measures"].as_array().unwrap();
+        let shown: Vec<(&str, Option<&str>)> = measures
+            .iter()
+            .map(|m| (m["measure"].as_str().unwrap(), m["state"].as_str()))
+            .collect();
+        let mut expected = vec![("cpu", None), ("memory", None)];
+        let unstated: Vec<String> = (10..36).map(|n| format!("volume:/data{n}")).collect();
+        expected.extend(unstated.iter().map(|m| (m.as_str(), None)));
+        expected.push(("volume:/data48", Some("warning")));
+        expected.push(("volume:/data49", Some("problem")));
+        assert_eq!(shown, expected);
+    }
+
+    /// A boot time of 0, or of less than a second, is none rather than a host started in 1970:
+    /// the host's uptime says when it started instead.
+    #[test]
+    fn a_boot_time_of_zero_falls_back_to_the_uptime() {
+        for boot_time in ["0", "0.5"] {
+            let read = answered(
+                json!([
+                    measure_item("system.boottime", boot_time, json!([])),
+                    measure_item("system.uptime", "3600", json!([])),
+                ]),
+                json!([]),
+            );
+            assert_eq!(
+                read["times"][0]["at"], "2026-12-04T00:56:30Z",
+                "{boot_time}"
+            );
+        }
+    }
+
+    /// A volume's name is as long as the contract allows once read as the contract compares
+    /// names, in lower case, which may lengthen it: `İ` is two characters in lower case. Such a
+    /// volume is left out, rather than the whole answer refused.
+    #[test]
+    fn a_volume_whose_name_is_too_long_in_lower_case_is_left_out() {
+        let lengthening = format!("/{}", "İ".repeat(199));
+        let read = answered(
+            json!([
+                measure_item(
+                    &format!("vfs.fs.size[{lengthening},pused]"),
+                    "50",
+                    json!([])
+                ),
+                measure_item("vfs.fs.size[/home,pused]", "60", json!([])),
+            ]),
+            json!([]),
+        );
+        assert_eq!(
+            read["measures"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|m| m["measure"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["volume:/home"]
+        );
     }
 
     /// A host with more problems and file systems than the contract lists: 20 problems, the
