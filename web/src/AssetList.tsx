@@ -2,14 +2,17 @@
 // asset state, worst first, so that what needs the agent is on top (ADR 0015). The core gives the
 // whole list the filters pick, with each asset's state and what each of its add-ons says of it in
 // their reads of all their assets at once; the list groups, counts and pages it here. A customer's
-// page shows the same list, of its assets alone.
+// page shows the same list, of its assets alone, naming the open problems of those with a problem
+// or a warning.
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
 import {
+  getAssetLiveDetails,
   getCustomer,
   listAllCustomers,
   listAssetKinds,
   listAssets,
   type AssetKind,
+  type AssetLiveDetails,
   type AssetQuery,
   type AssetWithState,
   type CustomerDetail,
@@ -21,6 +24,7 @@ import { WhereItIs } from './Assets'
 import { AssetStateWord } from './AssetStateWord'
 import { useI18n } from './i18n/context'
 import { KindIcon } from './KindIcon'
+import { LiveProblems } from './LiveDetails'
 import { RemoteAccessProblem } from './RemoteAccess'
 import { PageHead } from './PageHead'
 import { requesterLabel } from './people'
@@ -224,8 +228,9 @@ function AssetStates({ filters, onFilters, onSignedOut, above, pageCustomer = nu
       )}
       {groups && listed && listed.length > 0 && !pickedEmpty && (
         <AssetTable groups={groups} only={filters.group} shown={paging.shown} busy={loading} offboarded={offboarded}
-          namesCustomer={!pageCustomer} remote={can('assets.remote_control') ? opener : null}
-          onMore={() => setPaging({ query, shown: paging.shown + page })} />
+          namesCustomer={!pageCustomer} namesProblems={pageCustomer !== null}
+          remote={can('assets.remote_control') ? opener : null}
+          onMore={() => setPaging({ query, shown: paging.shown + page })} onSignedOut={onSignedOut} />
       )}
     </div>
   )
@@ -278,7 +283,9 @@ function Tally({ groups, picked, onPick }: {
  * The assets as rows, in their groups worst first, each group under its heading with its count; a
  * group without assets is left out. The last group shows 50 rows, then 50 more at each click.
  */
-function AssetTable({ groups, only, shown, busy, offboarded, namesCustomer, remote, onMore }: {
+function AssetTable({
+  groups, only, shown, busy, offboarded, namesCustomer, namesProblems, remote, onMore, onSignedOut,
+}: {
   groups: Record<AssetGroup, AssetWithState[]>
   only: AssetGroup | ''
   shown: number
@@ -288,9 +295,12 @@ function AssetTable({ groups, only, shown, busy, offboarded, namesCustomer, remo
   offboarded: ReadonlyMap<string, boolean> | null
   /** Each row names its customer beside its site: not on the customer's own page. */
   namesCustomer: boolean
+  /** The rows with a problem or a warning name their open problems: on the customer's own page. */
+  namesProblems: boolean
   /** Opens remote access, for agents whose role controls assets remotely; null for the others. */
   remote: RemoteAccessOpener | null
   onMore: () => void
+  onSignedOut: () => void
 }) {
   const { t } = useI18n()
   const columns = remote ? 7 : 6
@@ -321,7 +331,8 @@ function AssetTable({ groups, only, shown, busy, offboarded, namesCustomer, remo
               </tr>
               {rows.map((a) => (
                 <AssetRow key={a.id} asset={a} offboarded={offboarded?.get(a.customer_id) ?? null}
-                  namesCustomer={namesCustomer} remote={remote} />
+                  namesCustomer={namesCustomer} namesProblems={namesProblems} remote={remote}
+                  onSignedOut={onSignedOut} />
               ))}
               {left > 0 && (
                 <tr className="more-row">
@@ -345,16 +356,20 @@ function AssetTable({ groups, only, shown, busy, offboarded, namesCustomer, remo
  * One asset: its name and kind, its state, what each add-on says, where it is, who holds it and
  * how many of its tickets are not closed.
  */
-function AssetRow({ asset: a, offboarded, namesCustomer, remote }: {
+function AssetRow({ asset: a, offboarded, namesCustomer, namesProblems, remote, onSignedOut }: {
   asset: AssetWithState
   /** Its customer is offboarded; null while that is not known. */
   offboarded: boolean | null
   /** It names its customer beside its site. */
   namesCustomer: boolean
+  /** It names its open problems when it has a problem or a warning. */
+  namesProblems: boolean
   remote: RemoteAccessOpener | null
+  onSignedOut: () => void
 }) {
   const { t, formatNumber } = useI18n()
   const addons = addonsOf(a)
+  const needsAttention = a.state === 'problem' || a.state === 'warning'
   return (
     // The row of an asset with a problem or a warning has a bar in its colour on its left (index.css).
     <tr className={a.state ? `state-${a.state}` : undefined}>
@@ -369,7 +384,11 @@ function AssetRow({ asset: a, offboarded, namesCustomer, remote }: {
         </div>
       </td>
       <td><AssetStateWord asset={a} /></td>
-      <td><AddonLines asset={a} addons={addons} offboarded={offboarded} /></td>
+      <td>
+        {namesProblems && needsAttention
+          ? <AddonLinesWithProblems asset={a} addons={addons} offboarded={offboarded} onSignedOut={onSignedOut} />
+          : <AddonLines asset={a} addons={addons} offboarded={offboarded} />}
+      </td>
       <td>
         {namesCustomer ? (
           <>
@@ -404,12 +423,15 @@ function AssetRow({ asset: a, offboarded, namesCustomer, remote }: {
  * read of all its assets does. The add-ons of a retired asset, and of an offboarded customer's, are
  * not asked; an asset no add-on supplies or is linked to says where it comes from. An entry from
  * any add-on means they were asked; without one, while the customers are not known (`offboarded`
- * null), the line says only that no add-on gives a state, which is true either way.
+ * null), the line says only that no add-on gives a state, which is true either way. Under an
+ * add-on's line, the names of the open problems its live details give, when they were read.
  */
-function AddonLines({ asset: a, addons, offboarded }: {
+function AddonLines({ asset: a, addons, offboarded, live = null }: {
   asset: AssetWithState
   addons: string[]
   offboarded: boolean | null
+  /** The asset's live details, by add-on; null when they are not read, or not yet. */
+  live?: AssetLiveDetails[] | null
 }) {
   const { t, locale } = useI18n()
   if (addons.length === 0) return <span className="muted">{t('asset.enteredHere')}</span>
@@ -422,6 +444,7 @@ function AddonLines({ asset: a, addons, offboarded }: {
       {addons.map((addon) => {
         const entry = a.state_by_addon.find((e) => e.addon === addon)
         const summary = entry?.summary ? inLanguage(entry.summary, locale) : null
+        const details = live?.find((d) => d.addon === addon)?.details
         return (
           <li key={addon}>
             <strong>{addonName(addon)}</strong>{' '}
@@ -435,11 +458,32 @@ function AddonLines({ asset: a, addons, offboarded }: {
                 {summary ?? t(`assetState.${entry.state}`)}
               </span>
             )}
+            {details && <LiveProblems problems={details.problems ?? []} total={details.problems_total} brief />}
           </li>
         )
       })}
     </ul>
   )
+}
+
+/**
+ * The add-ons' lines of an asset with a problem or a warning on its customer's page, with the names
+ * of the open problems each gives in its live details. These are asked of the add-ons when the
+ * asset is shown and again every minute, as on its page, but only for the assets that need the
+ * agent: asking them for every asset listed is what the read of all their states at once spares
+ * the add-ons (ADR 0015). Until they come, or when they cannot be read, the lines read as without
+ * them.
+ */
+function AddonLinesWithProblems({ asset: a, addons, offboarded, onSignedOut }: {
+  asset: AssetWithState
+  addons: string[]
+  offboarded: boolean | null
+  onSignedOut: () => void
+}) {
+  const load = useCallback((ownRefresh: OwnRefresh) => getAssetLiveDetails(a.id, ownRefresh), [a.id])
+  const live = useLoad(load, onSignedOut)
+  usePoll(live.reload, refreshMs)
+  return <AddonLines asset={a} addons={addons} offboarded={offboarded} live={live.data} />
 }
 
 /**

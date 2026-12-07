@@ -30,30 +30,38 @@ function Updated({ asOf, now }: { asOf: string | null | undefined; now: number }
   return <> <span className="muted updated">{rich('liveDetails.updated', { when: <When at={asOf} now={now} /> })}</span></>
 }
 
+/** How many problems are named where live details show outside the asset's page. */
+const namedElsewhere = 3
+
 /**
  * The asset's open problems in the add-on's system, worst first as it orders them: each its state's
- * shape, its name (a link to it when the add-on gives one), its severity in the add-on's words and
- * since when; then how many more are open when the add-on lists only some.
+ * shape and its name (a link to it when the add-on gives one); then how many more are open when
+ * not all are listed. On the asset's page, with `now`, every problem the add-on lists, with its
+ * severity in the add-on's words and since when; elsewhere, `brief`, the first three by name alone,
+ * as their times would not be kept current there.
  */
 export function LiveProblems({ problems, total, now }: {
   problems: readonly DetailProblem[]
   total?: number | null
-  now: number
-}) {
+} & ({ now: number; brief?: never } | { brief: true; now?: never })) {
   const { t, rich } = useI18n()
   if (problems.length === 0) return null
-  const more = (total ?? 0) - problems.length
+  const shown = now === undefined ? problems.slice(0, namedElsewhere) : problems
+  // The add-on gives a total only when it lists fewer than are open.
+  const more = Math.max(total ?? 0, problems.length) - shown.length
   return (
     <div className="live-problems">
       <ul aria-label={t('liveDetails.problems')}>
-        {problems.map((p, i) => (
+        {shown.map((p, i) => (
           <li key={i}>
             <StateShape state={p.state} />
             <span className="problem-name">
               {p.url ? <a href={p.url} target="_blank" rel="noopener noreferrer">{p.name}</a> : p.name}
             </span>
-            {p.severity && <span className="muted">{p.severity}</span>}
-            {p.since && <span className="muted">{rich('liveDetails.started', { when: <When at={p.since} now={now} /> })}</span>}
+            {now !== undefined && p.severity && <span className="muted">{p.severity}</span>}
+            {now !== undefined && p.since && (
+              <span className="muted">{rich('liveDetails.started', { when: <When at={p.since} now={now} /> })}</span>
+            )}
           </li>
         ))}
       </ul>

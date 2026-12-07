@@ -24,8 +24,9 @@ export function AddonPanel({
   /** Its title's heading level: 3 under the asset's own heading on a ticket. */
   level?: 2 | 3
   /**
-   * Draws its problems, measures and times before its text fields, and the fields' states and
-   * when they were read: on the asset's page. Elsewhere only the text fields and links show.
+   * Draws its problems in full, its measures and times before its text fields, and the fields'
+   * states and when they were read: on the asset's page. Elsewhere the names of its first problems
+   * show, then the text fields and links.
    */
   typed?: boolean
   /** When the answer that brought `details` reached the page: its times are counted from then. */
@@ -54,7 +55,9 @@ export function AddonPanel({
         )}
       </div>
       {details === null && <p className="hint">{t('asset.unavailableHint')}</p>}
-      {details && typed && <LiveProblems problems={details.problems ?? []} total={details.problems_total} now={now} />}
+      {details && (typed
+        ? <LiveProblems problems={details.problems ?? []} total={details.problems_total} now={now} />
+        : <LiveProblems problems={details.problems ?? []} total={details.problems_total} brief />)}
       {details && <LiveValues details={details} typed={typed} now={now} />}
       {details && details.links.length > 0 && (
         <ul className="items">
