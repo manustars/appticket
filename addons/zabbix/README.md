@@ -197,16 +197,17 @@ An item's `component` tag confirms its key: one tagged as another component (`cp
 `storage` are those of these measures) is not taken for it, while one without the tag is taken by
 its key. The bar of a volume is filled as Zabbix's percentage used, which its triggers judge, so the
 bytes used it shows are that share of the size. Windows over SNMP names a volume with its label and
-serial number, as `C:\ Label:System  Serial Number 6a3d2f1c`: the name is cut before them, so that
-no serial number is shown, and a drive's root is the volume `C:`, while a folder a volume is mounted
-in, as `C:\mnt\data\`, is a volume of its own. A measure is a **problem** when the trigger of an
-open High or Disaster problem uses one of its items, a **warning** when the trigger of another open
-problem does, and has no state of its own otherwise; its time is that of its item's latest value, of
-the oldest for the average of the CPUs and for a volume with its size, which agents see once it is
-older than 15 minutes. Disabled items, items Zabbix does not support, and items without a value or
-whose value is no number are left out. Up to 30 measures are sent, CPU, memory, then the volumes by
-name; when the volumes do not all fit, those of open problems are kept first, a problem's before a
-warning's, then the others by name.
+serial number, as `C:\ Label:System  Serial Number 6a3d2f1c`, and Zabbix writes that name into the
+names of its problems too: the labels and serial numbers of volumes never leave the add-on, the
+volume being `C:` and its problem's name reading `FS [C:\]: Space is low`. A drive's root is the
+volume `C:`, while a folder a volume is mounted in, as `C:\mnt\data\`, is a volume of its own. A
+measure is a **problem** when the trigger of an open High or Disaster problem uses one of its items,
+a **warning** when the trigger of another open problem does, and has no state of its own otherwise;
+its time is that of its item's latest value, of the oldest for the average of the CPUs and for a
+volume with its size, which agents see once it is older than 15 minutes. Disabled items, items
+Zabbix does not support, and items without a value or whose value is no number are left out. Up to
+30 measures are sent, CPU, memory, then the volumes by name; when the volumes do not all fit, those
+of open problems are kept first, a problem's before a warning's, then the others by name.
 
 Other templates, such as a NAS's with keys of its own, give none of these; FreeBSD's, for one,
 gives the share of each CPU mode but no utilization, so it shows no CPU, and Windows over SNMP the
@@ -912,14 +913,14 @@ populates the OS, pushes its value and waits until the server fills the inventor
 item under the key `system.cpu.util` with a High trigger, whose problem makes the CPU a problem. The
 test of the [asset kind by operating system](#asset-kind-by-operating-system) pushes `system.sw.os`
 the same way. What items fill of the inventory of a Windows server, a Windows PC, a NAS and a host
-typed by hand, and the problems and measures of the Windows PC, a Linux server read over SNMP and a
-FreeBSD firewall, are tested without Zabbix too, against answers about them in `tests/fixtures`, in
-the shape Zabbix 7.0 answers real hosts with, their names, addresses and values invented. One waits
-for Zabbix to mark an interface nobody answers at as not available, which takes a minute or two. The
-tests of asset states read the asset list through the real core, for a host the add-on supplies and
-one linked to an asset the customer had, with a problem of a trigger on both, and compare it with
-their live details; that each bulk read asks Zabbix four times at most, however many hosts there
-are, is tested without Zabbix, as are the summaries.
+typed by hand, and the problems and measures of the Windows PC, a Windows PC and a Linux server read
+over SNMP and a FreeBSD firewall, are tested without Zabbix too, against answers about them in
+`tests/fixtures`, in the shape Zabbix 7.0 answers real hosts with, their names, addresses and values
+invented. One waits for Zabbix to mark an interface nobody answers at as not available, which takes
+a minute or two. The tests of asset states read the asset list through the real core, for a host the
+add-on supplies and one linked to an asset the customer had, with a problem of a trigger on both,
+and compare it with their live details; that each bulk read asks Zabbix four times at most, however
+many hosts there are, is tested without Zabbix, as are the summaries.
 
 The tests of alerts raise problems the same way and serve the add-on's webhook on a port of their
 own, bound on `HD_TEST_ZABBIX_WEBHOOK_LISTEN` (default `0.0.0.0:0`, every address, so that Zabbix's

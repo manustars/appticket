@@ -518,19 +518,45 @@ fn started(source: BootItem, read: &Reading) -> Option<OffsetDateTime> {
     instant(at)
 }
 
+/// `text` without the labels and serial numbers Windows over SNMP names its volumes with, as in
+/// `C:\ Label:System  Serial Number 6a3d2f1c`, which Zabbix copies into the names of file systems
+/// and of their problems: `C:\`, and `FS [C:\]: Space is low` for a problem's name. Each label is
+/// cut from ` Label:` to the end of the serial number after it, else to the next `]` or the end,
+/// and a serial number without a label is cut too, so that no serial number is shown.
+pub(crate) fn without_volume_labels(text: &str) -> String {
+    const LABEL: &str = " Label:";
+    const SERIAL: &str = "Serial Number";
+    let mut kept = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find(LABEL).into_iter().chain(rest.find(SERIAL)).min() {
+        kept.push_str(rest[..start].trim_end());
+        let cut = &rest[start..];
+        let bracket = cut.find(']').unwrap_or(cut.len());
+        let end = match cut[..bracket].find(SERIAL) {
+            Some(at) => {
+                let after = &cut[at + SERIAL.len()..];
+                let number = after.trim_start();
+                let length = number
+                    .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+                    .unwrap_or(number.len());
+                cut.len() - number.len() + length
+            }
+            None => bracket,
+        };
+        rest = &cut[end..];
+    }
+    kept.push_str(rest);
+    kept
+}
+
 /// The name of a volume as the label shows it and its standard measure, by the name of its file
-/// system. Windows over SNMP follows the name with the volume's label and serial number, as
-/// `C:\ Label:System  Serial Number 6a3d2f1c` or `C:\mnt\data\ Label:Data  Serial Number …` for
-/// a folder a volume is mounted in: the name is cut there, so that no serial number is shown, and
-/// a drive's root alone is the drive by its letter, `C:`, as the contract reads it. None for a
-/// name empty or longer than the contract allows.
+/// system, without what [`without_volume_labels`] cuts: a drive's root alone is the drive by its
+/// letter, `C:`, as the contract reads it, while a folder a volume is mounted in, as
+/// `C:\mnt\data\`, is a volume of its own. None for a name empty or longer than the contract
+/// allows.
 fn volume_name(file_system: &str) -> Option<(String, String)> {
-    let name = [" Label:", " Serial Number"]
-        .iter()
-        .fold(file_system, |name, cut| {
-            name.split(cut).next().unwrap_or(name)
-        })
-        .trim();
+    let name = without_volume_labels(file_system);
+    let name = name.trim();
     let bytes = name.as_bytes();
     let root = bytes.len() >= 3
         && bytes[0].is_ascii_alphabetic()

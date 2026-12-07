@@ -805,8 +805,9 @@ fn problem_state(severity: Option<Severity>) -> ProblemState {
 /// The open problems as the live details list them, worst first and, of one severity, the latest
 /// first, as many as the contract allows, with how many are open when that is more: each by its
 /// name, cut to the contract's length, with its severity by Zabbix's default English name, when
-/// it started and a link to its event in the frontend at `frontend`. A problem without a name,
-/// which agents could not tell from another, is counted but not listed.
+/// it started and a link to its event in the frontend at `frontend`, without the labels and
+/// serial numbers of Windows's volumes. A problem without a name, which agents could not tell
+/// from another, is counted but not listed.
 fn listed_problems(frontend: &str, problems: &[RawProblem]) -> (Vec<Problem>, Option<u32>) {
     let number = |text: &str| text.trim().parse::<i64>().ok();
     let mut sorted: Vec<&RawProblem> = problems.iter().collect();
@@ -814,14 +815,17 @@ fn listed_problems(frontend: &str, problems: &[RawProblem]) -> (Vec<Problem>, Op
         .sort_by_key(|p| std::cmp::Reverse((severity_of(p), number(&p.clock), number(&p.eventid))));
     let listed: Vec<Problem> = sorted
         .into_iter()
-        .filter(|p| !p.name.trim().is_empty())
+        // Zabbix writes a file system's name into its problems' names, with Windows's volume
+        // label and serial number.
+        .filter_map(|p| {
+            let name = measures::without_volume_labels(&p.name);
+            let name = name.trim();
+            (!name.is_empty()).then(|| (p, at_most(name, MAX_PROBLEM_NAME)))
+        })
         .take(MAX_PROBLEMS)
-        .map(|p| {
+        .map(|(p, name)| {
             let severity = severity_of(p);
-            let mut listed = Problem::new(
-                at_most(p.name.trim(), MAX_PROBLEM_NAME),
-                problem_state(severity),
-            );
+            let mut listed = Problem::new(name, problem_state(severity));
             if let Some(severity) = severity {
                 listed = listed.severity(severity_name(severity));
             }
@@ -1328,6 +1332,38 @@ mod tests {
         );
     }
 
+    /// A Windows PC read over SNMP, which names each file system, and so the problems of its
+    /// triggers, with the volume's label and serial number: neither is anywhere in the answer,
+    /// the problem's name reading the volume as `C:\`, and the drive's root is the volume `C:`
+    /// while a folder a volume is mounted in is one of its own.
+    #[tokio::test]
+    async fn a_windows_host_over_snmp_answers_no_volume_label_or_serial_number() {
+        let pc = recorded_answer("10777").await;
+        let label = |text: &str| json!({"en": text, "it": text});
+        assert_eq!(
+            pc["problems"],
+            json!([{
+                "name": r"Windows: FS [C:\]: Space is critically low (used > 90%, total 465.1GB)",
+                "state": "problem", "severity": "High", "since": "2026-12-03T23:53:20Z",
+                "url": "https://zabbix.example.com/tr_events.php?triggerid=34001&eventid=88201"
+            }])
+        );
+        assert_eq!(
+            pc["measures"],
+            json!([
+                {"label": label("Volume C:"), "value": 465445731697_i64, "unit": "bytes",
+                 "max": 499405291520_i64, "state": "problem", "measure": "volume:C:",
+                 "as_of": "2026-12-04T01:55:00Z"},
+                {"label": label(r"Volume C:\mnt\data\"), "value": 41, "unit": "percent",
+                 "measure": r"volume:c:\mnt\data", "as_of": "2026-12-04T01:55:00Z"},
+            ])
+        );
+        let answer = pc.to_string();
+        for hidden in ["Label", "System", "Serial", "1a2b3c4d", "9e8d7c6b"] {
+            assert!(!answer.contains(hidden), "{hidden} in {answer}");
+        }
+    }
+
     /// The Windows PC's open problems, worst first and, of one severity, the latest first, each
     /// with its severity in Zabbix's words, when it started and a link to its event; a problem
     /// when High, else a warning. The fields that counted them are gone.
@@ -1486,37 +1522,39 @@ mod tests {
         assert_eq!(read["times"][0]["at"], "2026-12-04T00:56:30Z");
     }
 
-    /// Windows over SNMP names each volume with its label and serial number: the drive's root is
-    /// the volume `C:`, a folder it is mounted in is a volume of its own, and no serial number is
-    /// in the answer.
+    /// A volume's label and serial number are cut wherever Windows puts them: a label without a
+    /// serial number up to the end of the file system's name, or of its brackets in a problem's
+    /// name, the volumes of one problem's name each, and a serial number alone.
     #[test]
-    fn a_windows_volume_over_snmp_is_named_without_its_label_and_serial_number() {
+    fn volume_labels_and_serial_numbers_are_cut_wherever_they_are() {
         let storage = |fs: &str| json!([{"tag": "component", "value": "storage"}, {"tag": "filesystem", "value": fs}]);
-        let root = r"C:\ Label:System  Serial Number 1a2b3c4d";
-        let mounted = r"C:\mnt\data\ Label:Data  Serial Number 9e8d7c6b";
         let read = answered(
+            json!([measure_item(
+                "vfs.fs.pused[2]",
+                "40",
+                storage(r"E:\ Label:Backup")
+            )]),
             json!([
-                measure_item("vfs.fs.pused[1]", "40", storage(root)),
-                measure_item("vfs.fs.total[hrStorageSize.1]", "1000", storage(root)),
-                measure_item("vfs.fs.pused[4]", "70", storage(mounted)),
+                {"eventid": "961", "objectid": "461", "clock": "1796340000", "severity": "2",
+                 "name": r"FS [E:\ Label:Backup]: Space is low"},
+                {"eventid": "962", "objectid": "462", "clock": "1796340000", "severity": "2",
+                 "name": r"FS [C:\ Label:System  Serial Number 1a2b3c4d] is fuller than [D:\ Label:  Serial Number 5c8a1f2e]"},
+                {"eventid": "963", "objectid": "463", "clock": "1796340000", "severity": "2",
+                 "name": "Serial Number 7d6e5f4a"}
             ]),
-            json!([]),
         );
-        let label = |text: &str| json!({"en": text, "it": text});
-        let at = "2026-12-04T01:56:30Z";
+        assert_eq!(read["measures"][0]["measure"], "volume:E:");
         assert_eq!(
-            read["measures"],
-            json!([
-                {"label": label("Volume C:"), "value": 400, "unit": "bytes", "max": 1000,
-                 "measure": "volume:C:", "as_of": at},
-                {"label": label(r"Volume C:\mnt\data\"), "value": 70, "unit": "percent",
-                 "measure": r"volume:c:\mnt\data", "as_of": at},
-            ])
+            read["problems"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|p| p["name"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            [r"FS [C:\] is fuller than [D:\]", r"FS [E:\]: Space is low"]
         );
-        let answer = read.to_string();
-        for serial in ["Serial", "1a2b3c4d", "9e8d7c6b", "Label:"] {
-            assert!(!answer.contains(serial), "{answer}");
-        }
+        // A name that was nothing else is none: the problem is counted, not listed.
+        assert_eq!(read["problems_total"], 3);
     }
 
     /// Memory from the items of Zabbix's official templates: the percentage used, by its name in

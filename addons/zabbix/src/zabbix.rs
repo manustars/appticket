@@ -479,10 +479,12 @@ pub(crate) async fn stub(
 /// - `linux-snmp.json`: a Linux server read over SNMP with the template "Linux by SNMP", with four
 ///   CPUs, one of them not supported, and file systems named by their items' `filesystem` tags;
 /// - `firewall.json`: a firewall with the template "FreeBSD by Zabbix agent", which reports when
-///   it started and its uptime, and no CPU or memory utilization.
+///   it started and its uptime, and no CPU or memory utilization;
+/// - `windows-snmp.json`: a Windows PC read over SNMP with the template "Windows by SNMP", whose
+///   file systems, and the problem of one, Windows names with their labels and serial numbers.
 ///
 /// The items carry their tags and the triggers they are used in, as `selectTags` and
-/// `selectTriggers` answer them; the Windows PC and the firewall have open problems, as
+/// `selectTriggers` answer them; the Windows PCs and the firewall have open problems, as
 /// `problem.get` answers them.
 #[cfg(test)]
 pub(crate) mod recorded {
@@ -492,13 +494,15 @@ pub(crate) mod recorded {
     pub const HAND_TYPED: &str = include_str!("../tests/fixtures/hand-typed.json");
     pub const LINUX_SNMP: &str = include_str!("../tests/fixtures/linux-snmp.json");
     pub const FIREWALL: &str = include_str!("../tests/fixtures/firewall.json");
-    pub const ALL: [&str; 6] = [
+    pub const WINDOWS_SNMP: &str = include_str!("../tests/fixtures/windows-snmp.json");
+    pub const ALL: [&str; 7] = [
         WINDOWS_SERVER,
         WINDOWS_PC,
         NAS,
         HAND_TYPED,
         LINUX_SNMP,
         FIREWALL,
+        WINDOWS_SNMP,
     ];
 
     use serde_json::{Value, json};

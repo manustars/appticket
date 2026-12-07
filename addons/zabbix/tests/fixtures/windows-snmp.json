@@ -1,0 +1,116 @@
+{
+  "host.get": [
+    {
+      "hostid": "10777",
+      "host": "oak-ws-07",
+      "name": "OAK-WS-07",
+      "status": "0",
+      "inventory_mode": "-1",
+      "active_available": "0",
+      "hostgroups": [{ "groupid": "23" }],
+      "parentTemplates": [{ "templateid": "10300", "name": "Windows by SNMP" }],
+      "tags": [],
+      "interfaces": [
+        {
+          "interfaceid": "97",
+          "type": "2",
+          "main": "1",
+          "useip": "1",
+          "ip": "192.0.2.77",
+          "dns": "",
+          "available": "1"
+        }
+      ],
+      "inventory": []
+    }
+  ],
+  "item.get": [
+    {
+      "itemid": "70701",
+      "hostid": "10777",
+      "name": "Windows: SNMP walk mounted filesystems",
+      "key_": "vfs.fs.walk",
+      "type": "20",
+      "status": "0",
+      "state": "0",
+      "value_type": "4",
+      "interfaceid": "97",
+      "inventory_link": "0",
+      "lastvalue": "",
+      "lastclock": "0",
+      "tags": [{ "tag": "component", "value": "storage" }],
+      "triggers": []
+    },
+    {
+      "itemid": "70702",
+      "hostid": "10777",
+      "name": "FS [C:\\ Label:System  Serial Number 1a2b3c4d]: Space: Used, in %",
+      "key_": "vfs.fs.pused[1]",
+      "type": "18",
+      "status": "0",
+      "state": "0",
+      "value_type": "0",
+      "interfaceid": "0",
+      "inventory_link": "0",
+      "lastvalue": "93.2",
+      "lastclock": "1796349300",
+      "tags": [
+        { "tag": "component", "value": "storage" },
+        { "tag": "filesystem", "value": "C:\\ Label:System  Serial Number 1a2b3c4d" },
+        { "tag": "fstype", "value": "hrStorageFixedDisk" }
+      ],
+      "triggers": [{ "triggerid": "34001" }, { "triggerid": "34002" }]
+    },
+    {
+      "itemid": "70703",
+      "hostid": "10777",
+      "name": "FS [C:\\ Label:System  Serial Number 1a2b3c4d]: Space: Total",
+      "key_": "vfs.fs.total[hrStorageSize.1]",
+      "type": "18",
+      "status": "0",
+      "state": "0",
+      "value_type": "3",
+      "interfaceid": "0",
+      "inventory_link": "0",
+      "lastvalue": "499405291520",
+      "lastclock": "1796349300",
+      "tags": [
+        { "tag": "component", "value": "storage" },
+        { "tag": "filesystem", "value": "C:\\ Label:System  Serial Number 1a2b3c4d" },
+        { "tag": "fstype", "value": "hrStorageFixedDisk" }
+      ],
+      "triggers": [{ "triggerid": "34001" }, { "triggerid": "34002" }]
+    },
+    {
+      "itemid": "70704",
+      "hostid": "10777",
+      "name": "FS [C:\\mnt\\data\\ Label:Data  Serial Number 9e8d7c6b]: Space: Used, in %",
+      "key_": "vfs.fs.pused[4]",
+      "type": "18",
+      "status": "0",
+      "state": "0",
+      "value_type": "0",
+      "interfaceid": "0",
+      "inventory_link": "0",
+      "lastvalue": "41",
+      "lastclock": "1796349300",
+      "tags": [
+        { "tag": "component", "value": "storage" },
+        { "tag": "filesystem", "value": "C:\\mnt\\data\\ Label:Data  Serial Number 9e8d7c6b" },
+        { "tag": "fstype", "value": "hrStorageFixedDisk" }
+      ],
+      "triggers": []
+    }
+  ],
+  "problem.get": [
+    {
+      "eventid": "88201",
+      "source": "0",
+      "object": "0",
+      "objectid": "34001",
+      "clock": "1796342000",
+      "name": "Windows: FS [C:\\ Label:System  Serial Number 1a2b3c4d]: Space is critically low (used > 90%, total 465.1GB)",
+      "severity": "4"
+    }
+  ]
+}
