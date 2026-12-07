@@ -1,0 +1,140 @@
+{
+  "host.get": [
+    {
+      "hostid": "10776",
+      "host": "oak-fw-01",
+      "name": "OAK-FW-01",
+      "status": "0",
+      "inventory_mode": "-1",
+      "active_available": "0",
+      "hostgroups": [{ "groupid": "23" }],
+      "parentTemplates": [{ "templateid": "10075", "name": "FreeBSD by Zabbix agent" }],
+      "tags": [],
+      "interfaces": [
+        {
+          "interfaceid": "94",
+          "type": "1",
+          "main": "1",
+          "useip": "1",
+          "ip": "198.51.100.1",
+          "dns": "",
+          "available": "1"
+        }
+      ],
+      "inventory": []
+    }
+  ],
+  "item.get": [
+    {
+      "itemid": "70601",
+      "hostid": "10776",
+      "name": "System boot time",
+      "key_": "system.boottime",
+      "type": "0",
+      "status": "0",
+      "state": "0",
+      "value_type": "3",
+      "interfaceid": "94",
+      "inventory_link": "0",
+      "lastvalue": "1796349328",
+      "lastclock": "1796349360",
+      "tags": [{ "tag": "component", "value": "system" }],
+      "triggers": []
+    },
+    {
+      "itemid": "70602",
+      "hostid": "10776",
+      "name": "System uptime",
+      "key_": "system.uptime",
+      "type": "0",
+      "status": "0",
+      "state": "0",
+      "value_type": "3",
+      "interfaceid": "94",
+      "inventory_link": "0",
+      "lastvalue": "60",
+      "lastclock": "1796349390",
+      "tags": [{ "tag": "component", "value": "system" }],
+      "triggers": [{ "triggerid": "33001" }]
+    },
+    {
+      "itemid": "70603",
+      "hostid": "10776",
+      "name": "CPU idle time",
+      "key_": "system.cpu.util[,idle]",
+      "type": "0",
+      "status": "0",
+      "state": "0",
+      "value_type": "0",
+      "interfaceid": "94",
+      "inventory_link": "0",
+      "lastvalue": "97.1",
+      "lastclock": "1796349390",
+      "tags": [{ "tag": "component", "value": "cpu" }],
+      "triggers": []
+    },
+    {
+      "itemid": "70604",
+      "hostid": "10776",
+      "name": "Available memory",
+      "key_": "vm.memory.size[available]",
+      "type": "0",
+      "status": "0",
+      "state": "0",
+      "value_type": "3",
+      "interfaceid": "94",
+      "inventory_link": "0",
+      "lastvalue": "6442450944",
+      "lastclock": "1796349390",
+      "tags": [{ "tag": "component", "value": "memory" }],
+      "triggers": []
+    },
+    {
+      "itemid": "70605",
+      "hostid": "10776",
+      "name": "Total memory",
+      "key_": "vm.memory.size[total]",
+      "type": "0",
+      "status": "0",
+      "state": "0",
+      "value_type": "3",
+      "interfaceid": "94",
+      "inventory_link": "0",
+      "lastvalue": "8589934592",
+      "lastclock": "1796349390",
+      "tags": [{ "tag": "component", "value": "memory" }],
+      "triggers": []
+    },
+    {
+      "itemid": "70606",
+      "hostid": "10776",
+      "name": "FS [/]: Space: Used, in %",
+      "key_": "vfs.fs.dependent.size[/,pused]",
+      "type": "18",
+      "status": "0",
+      "state": "0",
+      "value_type": "0",
+      "interfaceid": "0",
+      "inventory_link": "0",
+      "lastvalue": "23.5",
+      "lastclock": "1796349300",
+      "tags": [
+        { "tag": "component", "value": "storage" },
+        { "tag": "filesystem", "value": "/" },
+        { "tag": "fstype", "value": "ufs" }
+      ],
+      "triggers": [{ "triggerid": "33010" }]
+    }
+  ],
+  "problem.get": [
+    {
+      "eventid": "88101",
+      "source": "0",
+      "object": "0",
+      "objectid": "33001",
+      "clock": "1796349000",
+      "name": "FreeBSD: has been restarted (uptime < 10m)",
+      "severity": "2"
+    }
+  ]
+}
