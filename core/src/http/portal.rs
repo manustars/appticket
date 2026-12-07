@@ -239,8 +239,9 @@ struct PortalTicketFilter {
     state: Option<String>,
 }
 
-/// The tickets the requester sees: those they are the requester of, never a parent ticket; the
-/// last changed first (at most 200).
+/// The tickets the requester sees: those they are the requester of and, for a key requester, every
+/// ticket of their customer, those without a requester included; never a parent ticket; the last
+/// changed first (at most 200).
 #[utoipa::path(get, path = "/api/portal/tickets", tag = "portal", params(PortalTicketFilter),
     responses((status = OK, body = Vec<PortalTicket>), (status = BAD_REQUEST, body = Problem),
         (status = UNAUTHORIZED, body = Problem)))]

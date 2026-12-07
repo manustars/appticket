@@ -1,6 +1,7 @@
 //! The tickets a requester sees in the portal, and the conversation of each (docs/domain-rules.md,
-//! "Portal"; ADR 0017). Which tickets is decided in one place, [`seen`]: every read of the portal
-//! goes through it, and a ticket it leaves out is not found, as one that does not exist.
+//! "Portal"; ADR 0017): their own and, for a key requester, every ticket of their customer. Which
+//! tickets is decided in one place, [`seen`]: every read of the portal goes through it, and a
+//! ticket it leaves out is not found, as one that does not exist.
 
 use std::collections::HashMap;
 
@@ -80,33 +81,60 @@ struct Seen {
     updated_at: OffsetDateTime,
 }
 
-/// The tickets `requester` sees, the last changed first: those in `states` when given, only the
-/// one numbered `number` when given. The one place that decides what the portal shows: the
-/// tickets the requester is the requester of, never a parent, even one the requester is the
-/// requester of. A parent gathers what every customer the failure affects wrote and was told; the
-/// requester sees their customer's child instead.
-async fn seen(
-    db: &PgPool,
-    requester: &SignedInRequester,
-    states: Option<&[TicketState]>,
-    number: Option<i64>,
-) -> Result<Vec<Seen>> {
-    Ok(sqlx::query_as(concat!(
-        "SELECT t.id, t.number, t.title, t.state, t.topic_id, t.created_at, t.updated_at
-         FROM tickets t
-         WHERE t.requester_id = $1 AND NOT ",
-        crate::parents::ticket_is_parent!(),
-        " AND ($2::text[] IS NULL OR t.state = ANY($2))
-          AND ($3::bigint IS NULL OR t.number = $3)
-         ORDER BY t.updated_at DESC, t.number DESC
-         LIMIT $4"
-    ))
-    .bind(requester.id)
-    .bind(states)
-    .bind(number)
-    .bind(LIST_LIMIT)
-    .fetch_all(db)
-    .await?)
+/// Which of the tickets the requester sees to read.
+enum Which<'a> {
+    /// Those in these states, or in any state; the last changed first, at most [`LIST_LIMIT`].
+    InStates(Option<&'a [TicketState]>),
+    /// The one with this number.
+    Numbered(i64),
+}
+
+/// The condition on ticket `t` that the requester `$1` sees it. The one place that decides what
+/// the portal shows: the tickets the requester is the requester of and, for a key requester, every
+/// ticket of their customer, those without a requester included; never a parent, even one the
+/// requester is the requester of. A parent gathers what every customer the failure affects wrote
+/// and was told; the requester sees their customer's child instead. Whether the requester is a key
+/// requester is read with the tickets on every request, never kept in the session, so that becoming
+/// one or stopping applies from the next request. Each side of the OR is looked up by its own index.
+macro_rules! seen_by_requester {
+    () => {
+        concat!(
+            "(t.requester_id = $1
+              OR t.customer_id = (SELECT k.customer_id FROM key_requesters k
+                                  WHERE k.requester_id = $1))
+             AND NOT ",
+            crate::parents::ticket_is_parent!()
+        )
+    };
+}
+
+/// The tickets `requester` sees, `which` of them (see `seen_by_requester!`).
+async fn seen(db: &PgPool, requester: &SignedInRequester, which: Which<'_>) -> Result<Vec<Seen>> {
+    // Apart, so that the ticket the portal reads again on a timer is looked up by its number,
+    // which a filter left out by a null parameter would not be in a prepared query's plan.
+    let query = match which {
+        Which::InStates(states) => sqlx::query_as(concat!(
+            "SELECT t.id, t.number, t.title, t.state, t.topic_id, t.created_at, t.updated_at
+             FROM tickets t
+             WHERE ",
+            seen_by_requester!(),
+            " AND ($2::text[] IS NULL OR t.state = ANY($2))
+             ORDER BY t.updated_at DESC, t.number DESC
+             LIMIT $3"
+        ))
+        .bind(requester.id)
+        .bind(states)
+        .bind(LIST_LIMIT),
+        Which::Numbered(number) => sqlx::query_as(concat!(
+            "SELECT t.id, t.number, t.title, t.state, t.topic_id, t.created_at, t.updated_at
+             FROM tickets t
+             WHERE t.number = $2 AND ",
+            seen_by_requester!()
+        ))
+        .bind(requester.id)
+        .bind(number),
+    };
+    Ok(query.fetch_all(db).await?)
 }
 
 /// The path of a ticket's topic, `topic_id`, among all `topics`, as the portal gives it.
@@ -123,7 +151,7 @@ pub async fn list(
     requester: &SignedInRequester,
     states: Option<&[TicketState]>,
 ) -> Result<Vec<PortalTicket>> {
-    let tickets = seen(db, requester, states, None).await?;
+    let tickets = seen(db, requester, Which::InStates(states)).await?;
     let topics = crate::topics::by_id(db).await?;
     Ok(tickets
         .into_iter()
@@ -144,7 +172,7 @@ pub async fn detail(
     requester: &SignedInRequester,
     number: i64,
 ) -> Result<PortalTicketDetail> {
-    let ticket = seen(db, requester, None, Some(number))
+    let ticket = seen(db, requester, Which::Numbered(number))
         .await?
         .pop()
         .ok_or(Error::NotFound("ticket"))?;
