@@ -9,6 +9,7 @@ use std::time::Duration;
 use anyhow::{Context, bail};
 use serde::Deserialize;
 
+use crate::item_table::ItemTable;
 use crate::kinds::{KindMapping, Kinds};
 use crate::rules::Rules;
 use crate::safety::Limit;
@@ -60,6 +61,8 @@ pub struct Config {
     /// The name of the media type that sends Zabbix's events to the webhook, whose alerts tell
     /// the reconciliation which recoveries the webhook received.
     pub webhook_media_type: String,
+    /// What the items of templates other than Zabbix's official ones mean in live details.
+    pub live_details_items: ItemTable,
 }
 
 /// Everything but the two tokens and the event secret.
@@ -78,6 +81,7 @@ impl std::fmt::Debug for Config {
             .field("safety_limit", &self.safety_limit)
             .field("frontend_url", &self.frontend_url)
             .field("listen", &self.listen)
+            .field("live_details_items", &self.live_details_items)
             .finish_non_exhaustive()
     }
 }
@@ -97,6 +101,16 @@ struct File {
     addon: AddonSection,
     #[serde(default)]
     webhook: Option<WebhookSection>,
+    #[serde(default)]
+    live_details: LiveDetailsSection,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct LiveDetailsSection {
+    /// The rows as written, each read with its position, so that a sentence names it.
+    #[serde(default)]
+    items: Vec<toml::Value>,
 }
 
 #[derive(Deserialize)]
@@ -277,6 +291,9 @@ impl Config {
         let rules = Rules::read(file.alerts.rules)
             .map_err(anyhow::Error::msg)
             .with_context(|| format!("the configuration file {} is not valid", path.display()))?;
+        let live_details_items = ItemTable::read(file.live_details.items)
+            .map_err(anyhow::Error::msg)
+            .with_context(|| format!("the configuration file {} is not valid", path.display()))?;
         let default = file.assets.default_kind.trim().to_owned();
         if default.is_empty() {
             bail!("assets.default_kind is blank: give an asset kind of the help desk's list");
@@ -341,6 +358,7 @@ impl Config {
             )?,
             webhook_secret,
             webhook_media_type,
+            live_details_items,
         })
     }
 
@@ -558,6 +576,21 @@ default_kind = "Server"
         );
         assert_eq!(config.rules.rules().len(), 4);
         assert_eq!(config.safety_limit, Limit::default());
+        assert_eq!(config.live_details_items.len(), 7);
+    }
+
+    /// The README's example of the table of items, the first TOML block of its section, is a
+    /// valid table.
+    #[test]
+    fn the_readme_s_table_of_items_is_a_valid_configuration() {
+        let readme = include_str!("../README.md");
+        let section = &readme[readme
+            .find("\n## Items of other templates\n")
+            .expect("the README has the section")..];
+        let block = &section[section.find("```toml\n").expect("with an example") + 8..];
+        let block = &block[..block.find("```").expect("closed")];
+        let config = parse(&format!("{SMALLEST}\n{block}")).unwrap();
+        assert_eq!(config.live_details_items.len(), 5);
     }
 
     #[test]
@@ -843,6 +876,32 @@ default_kind = "Server"
                 "{refused}"
             );
         }
+    }
+
+    #[test]
+    fn the_table_of_items_is_read_in_order_and_an_invalid_row_stops_the_add_on() {
+        assert!(parse(SMALLEST).unwrap().live_details_items.is_empty());
+        let table = format!(
+            "{SMALLEST}\n[[live_details.items]]\nkey = \"CPU-TemperatureEX\"\nas = \"measure\"\n\
+             unit = \"celsius\"\n\n[[live_details.items]]\nkey = \"HdSmartInfoEX[*]\"\n\
+             as = \"text\"\n"
+        );
+        assert_eq!(parse(&table).unwrap().live_details_items.len(), 2);
+
+        let invalid = table.replace("\"celsius\"", "\"celsius\"\ncomplement = true");
+        assert_eq!(
+            error(&invalid),
+            "the configuration file zabbix.toml is not valid: live_details.items: row 1 (key \
+             \"CPU-TemperatureEX\"): complement shows 100 or the maximum less the value: give \
+             unit = \"percent\" or a max_key, or leave complement out"
+        );
+        let unknown = table.replace("as = \"text\"", "as = \"text\"\nunits = \"C\"");
+        assert!(
+            error(&unknown).contains("live_details.items: row 2 (key \"HdSmartInfoEX[*]\"): ")
+                && error(&unknown).contains("unknown field `units`"),
+            "{}",
+            error(&unknown)
+        );
     }
 
     #[test]

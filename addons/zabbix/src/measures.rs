@@ -3,21 +3,23 @@
 //! each file system as a volume, and when it started. The items' `component` tag confirms a key:
 //! an item tagged as another component is not taken for one, while an item without the tag is
 //! taken by its key. Only the latest value of an enabled, supported item counts, and each measure
-//! is as of when Zabbix received it.
+//! is as of when Zabbix received it. The items of other templates are read by the rows of the
+//! configuration's [`ItemTable`], which come before these keys.
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap};
 
-use hd_addon_sdk::DetailState;
 use hd_addon_sdk::live_details::{
-    MAX_LABEL, MAX_MEASURES, MAX_VOLUME_NAME, Measure, StandardMeasure, Time, Unit,
+    MAX_LABEL, MAX_MEASURES, MAX_TIMES, MAX_VOLUME_NAME, Measure, StandardMeasure, Time, Unit,
 };
+use hd_addon_sdk::{DetailState, Field};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 use crate::details::{at_most, label, measure_state};
+use crate::item_table::ItemTable;
 use crate::rules::Severity;
 
 /// The beginnings of the keys of the items that may give a standard measure, which `item.get`
@@ -37,14 +39,25 @@ const KEYS: [&str; 11] = [
     "system.net.uptime[",
 ];
 
-/// `item.get` of the items of the host with this id whose keys begin as one of [`KEYS`], with
-/// their latest values, tags and the triggers that use them. Disabled and unsupported items are
-/// left out by [`of`], since `searchByAny` would take a filter as one more way to match.
-pub fn item_params(host: &str) -> Value {
+/// `item.get` of the items of the host with this id whose keys begin as one of [`KEYS`] or as the
+/// name of a key of `table`'s, with their latest values, tags and the triggers that use them, and
+/// their names for the table's labels. Disabled and unsupported items are left out by [`of`],
+/// since `searchByAny` would take a filter as one more way to match.
+pub fn item_params(host: &str, table: &ItemTable) -> Value {
+    let mut output = vec!["key_", "status", "state", "lastvalue", "lastclock"];
+    let mut keys: Vec<&str> = KEYS.to_vec();
+    if !table.is_empty() {
+        output.push("name");
+        for name in table.key_names() {
+            if !keys.contains(&name) {
+                keys.push(name);
+            }
+        }
+    }
     json!({
-        "output": ["key_", "status", "state", "lastvalue", "lastclock"],
+        "output": output,
         "hostids": [host],
-        "search": {"key_": KEYS},
+        "search": {"key_": keys},
         "startSearch": true,
         "searchByAny": true,
         "selectTags": ["tag", "value"],
@@ -55,7 +68,10 @@ pub fn item_params(host: &str) -> Value {
 /// An item of the host as [`item_params`] asks for it.
 #[derive(Debug, Deserialize)]
 pub struct RawMeasureItem {
-    key_: String,
+    pub(crate) key_: String,
+    /// Its name, asked for only with a table of items.
+    #[serde(default)]
+    pub(crate) name: String,
     /// `0` enabled, `1` disabled.
     #[serde(default)]
     status: String,
@@ -64,7 +80,7 @@ pub struct RawMeasureItem {
     state: String,
     /// Empty when it has no value within Zabbix's *Max history display period*.
     #[serde(default)]
-    lastvalue: String,
+    pub(crate) lastvalue: String,
     /// `0` when it has none.
     #[serde(default)]
     lastclock: String,
@@ -126,7 +142,7 @@ enum MemorySize {
 
 /// The items that say when the host started, the one taken first first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum BootItem {
+pub(crate) enum BootItem {
     /// `system.boottime`, when it started as a Unix time.
     BootTime,
     /// `system.uptime`, the seconds since it started, as the others below.
@@ -202,7 +218,7 @@ fn role(item: &RawMeasureItem) -> Option<Role> {
 /// `vfs.fs.dependent.size[C:,pused]` or `vfs.fs.size["/mnt/a,b",pused]`: parameters split at
 /// commas, quoted ones with `\"` for a quote, unquoted ones without their leading spaces. `None`
 /// for a key with arrays of parameters, which no key read here has, or that is not one.
-fn parse_key(key: &str) -> Option<(&str, Vec<String>)> {
+pub(crate) fn parse_key(key: &str) -> Option<(&str, Vec<String>)> {
     let key = key.trim();
     let Some(open) = key.find('[') else {
         return Some((key, vec![]));
@@ -250,33 +266,47 @@ fn parse_key(key: &str) -> Option<(&str, Vec<String>)> {
 /// The latest value of an item and when Zabbix received it, with the severity of the worst open
 /// problem of a trigger that uses it.
 #[derive(Debug, Clone, Copy)]
-struct Reading {
-    value: f64,
-    at: OffsetDateTime,
-    severity: Option<Severity>,
+pub(crate) struct Reading {
+    pub value: f64,
+    pub at: OffsetDateTime,
+    pub severity: Option<Severity>,
 }
 
 /// The latest value of `item` when it is enabled, supported and has one that is a finite number.
-fn reading(item: &RawMeasureItem, triggers: &HashMap<String, Severity>) -> Option<Reading> {
+pub(crate) fn reading(
+    item: &RawMeasureItem,
+    triggers: &HashMap<String, Severity>,
+) -> Option<Reading> {
+    let at = received(item)?;
+    let value: f64 = item.lastvalue.trim().parse().ok()?;
+    value.is_finite().then(|| Reading {
+        value,
+        at,
+        severity: severity(item, triggers),
+    })
+}
+
+/// When Zabbix received the latest value of `item`, when it is enabled, supported and has one.
+pub(crate) fn received(item: &RawMeasureItem) -> Option<OffsetDateTime> {
     if item.status != "0" || item.state != "0" {
         return None;
     }
-    let value: f64 = item.lastvalue.trim().parse().ok()?;
     let clock: i64 = item.lastclock.trim().parse().ok()?;
-    if !value.is_finite() || clock <= 0 {
+    if clock <= 0 {
         return None;
     }
-    let at = instant(OffsetDateTime::from_unix_timestamp(clock).ok()?)?;
-    let severity = item
-        .triggers
+    instant(OffsetDateTime::from_unix_timestamp(clock).ok()?)
+}
+
+/// The severity of the worst open problem of a trigger that uses `item`, if any.
+pub(crate) fn severity(
+    item: &RawMeasureItem,
+    triggers: &HashMap<String, Severity>,
+) -> Option<Severity> {
+    item.triggers
         .iter()
         .filter_map(|t| triggers.get(&t.triggerid).copied())
-        .max();
-    Some(Reading {
-        value,
-        at,
-        severity,
-    })
+        .max()
 }
 
 /// `at`, when the contract can write it: years 0 to 9999.
@@ -285,7 +315,11 @@ pub(crate) fn instant(at: OffsetDateTime) -> Option<OffsetDateTime> {
 }
 
 /// `measure` read at `as_of`, with the state an open problem of `severity` gives it, if any.
-fn measured(measure: Measure, as_of: OffsetDateTime, severity: Option<Severity>) -> Measure {
+pub(crate) fn measured(
+    measure: Measure,
+    as_of: OffsetDateTime,
+    severity: Option<Severity>,
+) -> Measure {
     let measure = measure.as_of(as_of);
     match severity {
         Some(severity) => measure.state(measure_state(severity)),
@@ -373,30 +407,39 @@ fn worth(measure: &Measure) -> u8 {
     }
 }
 
-/// Where in `measures` the volume least worth keeping is: of those of the least [`worth`], the
-/// last by name, so that a full disk is not left out for being late in the alphabet. None
-/// without volumes.
-pub(crate) fn least_worth_volume(measures: &[Measure]) -> Option<usize> {
+/// Where in `measures` the measure least worth keeping is, other than the CPU and the memory:
+/// of those of the least [`worth`], a value of a row of the table that is no standard measure
+/// before a volume, and the last first, so that a full disk is not left out for being late in
+/// the alphabet, nor a hot one for being late among the table's. None with nothing else.
+pub(crate) fn least_worth_measure(measures: &[Measure]) -> Option<usize> {
     measures
         .iter()
         .enumerate()
-        .filter(|(_, measure)| {
-            measure
-                .standard_measure
-                .as_ref()
-                .is_some_and(|standard| standard.as_str().starts_with("volume:"))
+        .filter_map(|(at, measure)| {
+            let volume = match &measure.standard_measure {
+                None => false,
+                Some(standard) if standard.as_str().starts_with("volume:") => true,
+                Some(_) => return None,
+            };
+            Some((at, (worth(measure), volume, Reverse(at))))
         })
-        .min_by_key(|(at, measure)| (worth(measure), Reverse(*at)))
+        .min_by_key(|(_, order)| *order)
         .map(|(at, _)| at)
 }
 
-/// The standard measures of a host whose items, as [`item_params`] asks for them, are `items`,
-/// the worst open problems of the triggers with these ids being of these severities: its CPU,
-/// memory and volumes, by name, as many as the contract allows, and when it started.
+/// The measures, times and text fields of a host whose items, as [`item_params`] asks for them,
+/// are `items`, the worst open problems of the triggers with these ids being of these
+/// severities: its standard measures by the keys of Zabbix's templates, its CPU, memory and
+/// volumes, by name, and when it started, then what the rows of `table` give, which come first:
+/// an item a row matches is no standard key's, and a standard measure a row gives takes the
+/// place of the one the keys give. As many as the contract allows, those least worth keeping
+/// left out first ([`least_worth_measure`]).
 pub fn of(
     items: &[RawMeasureItem],
     triggers: &HashMap<String, Severity>,
-) -> (Vec<Measure>, Vec<Time>) {
+    table: &ItemTable,
+) -> (Vec<Measure>, Vec<Time>, Vec<Field>) {
+    let given = table.read_items(items, triggers);
     let mut cpu: Option<Reading> = None;
     let mut cpus: Vec<Reading> = vec![];
     let mut memory: Option<(MemoryItem, Reading)> = None;
@@ -404,7 +447,10 @@ pub fn of(
     // By the volume's standard measure.
     let mut volumes: BTreeMap<String, Volume> = BTreeMap::new();
     let mut boot: Option<(BootItem, Reading)> = None;
-    for item in items {
+    for (i, item) in items.iter().enumerate() {
+        if given.taken.contains(&i) {
+            continue;
+        }
         let (Some(role), Some(read)) = (role(item), reading(item, triggers)) else {
             continue;
         };
@@ -478,15 +524,8 @@ pub fn of(
         None => memory_sizes.measure(),
     };
     measures.extend(memory);
-    // By name, those least worth keeping left out when they do not all fit.
     measures.extend(volumes.into_values().filter_map(Volume::measure));
-    while measures.len() > MAX_MEASURES
-        && let Some(volume) = least_worth_volume(&measures)
-    {
-        measures.remove(volume);
-    }
-
-    let times = boot
+    let mut times: Vec<Time> = boot
         .and_then(|(source, read)| {
             Some(
                 Time::new(label("Started", "Avviato"), started(source, &read)?)
@@ -496,12 +535,29 @@ pub fn of(
         })
         .into_iter()
         .collect();
-    (measures, times)
+
+    let replaced = given.standard_measures();
+    let kept = |standard: &Option<StandardMeasure>| {
+        standard
+            .as_ref()
+            .is_none_or(|standard| !replaced.contains(standard.as_str()))
+    };
+    measures.retain(|measure| kept(&measure.standard_measure));
+    times.retain(|time| kept(&time.standard_measure));
+    measures.extend(given.measures);
+    times.extend(given.times);
+    while measures.len() > MAX_MEASURES
+        && let Some(least) = least_worth_measure(&measures)
+    {
+        measures.remove(least);
+    }
+    times.truncate(MAX_TIMES);
+    (measures, times, given.fields)
 }
 
 /// When the host started by `source` read as `read`: its value for `system.boottime`, a Unix
 /// time; else the time of its value less the uptime it gives in seconds.
-fn started(source: BootItem, read: &Reading) -> Option<OffsetDateTime> {
+pub(crate) fn started(source: BootItem, read: &Reading) -> Option<OffsetDateTime> {
     // Beyond about 3000 years either way, the value is nothing the contract can write.
     if !(0.0..1e11).contains(&read.value) {
         return None;
@@ -559,7 +615,7 @@ pub(crate) fn without_volume_labels(text: &str) -> String {
 /// letter, `C:`, as the contract reads it, while a folder a volume is mounted in, as
 /// `C:\mnt\data\`, is a volume of its own. None for a name empty or longer than the contract
 /// allows.
-fn volume_name(file_system: &str) -> Option<(String, String)> {
+pub(crate) fn volume_name(file_system: &str) -> Option<(String, String)> {
     let name = without_volume_labels(file_system);
     let name = name.trim();
     let bytes = name.as_bytes();

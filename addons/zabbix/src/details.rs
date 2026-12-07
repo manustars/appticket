@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 use time::OffsetDateTime;
 
 use crate::inventory;
+use crate::item_table::ItemTable;
 use crate::measures::{self, RawMeasureItem};
 use crate::rules::Severity;
 use crate::sync::host_of;
@@ -54,6 +55,8 @@ pub struct Details {
     /// The references of the assets the latest round supplied, linked ones included; none before
     /// the first round that read Zabbix's hosts.
     supplied: Mutex<Option<Vec<String>>>,
+    /// What the items of other templates than Zabbix's official ones mean.
+    table: ItemTable,
 }
 
 impl Details {
@@ -65,7 +68,14 @@ impl Details {
             zabbix,
             frontend: frontend_url.to_owned(),
             supplied: Mutex::default(),
+            table: ItemTable::default(),
         }
+    }
+
+    /// Reads the items of other templates as the rows of `table` say, before the standard keys.
+    pub fn with_items(mut self, table: ItemTable) -> Self {
+        self.table = table;
+        self
     }
 
     /// Replaces the references whose states the bulk read gives with those a round read of
@@ -217,15 +227,23 @@ impl Details {
             self.zabbix
                 .call::<Vec<RawInventoryItem>>("item.get", inventory_item_params(host)),
             self.zabbix
-                .call::<Vec<RawMeasureItem>>("item.get", measures::item_params(host)),
+                .call::<Vec<RawMeasureItem>>("item.get", measures::item_params(host, &self.table)),
         )?;
         let links: Vec<u8> = filling
             .iter()
             .filter_map(|item| item.inventory_link.parse().ok())
             .collect();
-        Ok(hosts
-            .first()
-            .map(|h| describe(&self.frontend, h, &items, &problems, &links, &measured)))
+        Ok(hosts.first().map(|h| {
+            describe(
+                &self.frontend,
+                h,
+                &items,
+                &problems,
+                &links,
+                &measured,
+                &self.table,
+            )
+        }))
     }
 }
 
@@ -702,9 +720,10 @@ pub(crate) fn at_most(value: &str, most: usize) -> String {
 
 /// The live details of `host`, whose enabled items are `items`, open problems `problems`,
 /// enabled items filling its inventory those with the `inventory_link` numbers `links` and items
-/// of standard measures `measured`, with links into the frontend at `frontend`. The inventory's
-/// fields that items fill come after the others, in Zabbix's order, as many as [`MOST_FIELDS`]
-/// leaves room for, its OS as the standard measure `os`.
+/// of standard measures and of `table`'s rows `measured`, with links into the frontend at
+/// `frontend`. The text fields of the rows come after the host's availability and main
+/// interface, then the inventory's fields that items fill, in Zabbix's order, as many as
+/// [`MOST_FIELDS`] leaves room for, its OS as the standard measure `os` unless a row gives it.
 fn describe(
     frontend: &str,
     host: &RawHost,
@@ -712,6 +731,7 @@ fn describe(
     problems: &[RawProblem],
     links: &[u8],
     measured: &[RawMeasureItem],
+    table: &ItemTable,
 ) -> TypedDetails {
     let health = Health::of(host, items, problems);
     let mut details = TypedDetails::new(health.state()).field(Field::new(
@@ -724,10 +744,20 @@ fn describe(
             address,
         ));
     }
-    let inventory_from = details.fields.len();
-    let room = MOST_FIELDS.saturating_sub(inventory_from);
+    let rows_from = details.fields.len();
+    let (measures, times, fields) = measures::of(measured, &trigger_severities(problems), table);
+    let os_given = fields
+        .iter()
+        .any(|field| field.standard_measure == Some(StandardMeasure::os()));
+    details.fields.extend(
+        fields
+            .into_iter()
+            .take(MOST_FIELDS.saturating_sub(rows_from)),
+    );
+    let room = MOST_FIELDS.saturating_sub(details.fields.len());
     for (field, value) in inventory::filled_by_items(&host.inventory_mode, &host.inventory, links)
         .into_iter()
+        .filter(|(field, _)| !(os_given && *field == inventory::OS))
         .take(room)
     {
         let shown = Field::new(label(field.en, field.it), at_most(value, LONGEST_VALUE));
@@ -739,7 +769,7 @@ fn describe(
     }
 
     (details.problems, details.problems_total) = listed_problems(frontend, problems);
-    (details.measures, details.times) = measures::of(measured, &trigger_severities(problems));
+    (details.measures, details.times) = (measures, times);
 
     let host_id = &host.hostid;
     let details = details
@@ -753,25 +783,25 @@ fn describe(
                 "{frontend}/zabbix.php?action=problem.view&filter_set=1&hostids%5B%5D={host_id}"
             ),
         ));
-    within_the_answer(details, inventory_from)
+    within_the_answer(details, rows_from)
 }
 
-/// `details` within the contract's 64 KiB, whose fields from `inventory_from` on are the
-/// inventory's. The contract's other limits count characters, so that texts at their longest
-/// in characters of several bytes, or that JSON escapes, may not fit together: the least useful
-/// are left out until they do, the inventory's fields first, from the last, then the volumes,
-/// as [`measures::of`] leaves them out, then the problems, from the least bad, with how many
-/// are open. The host's availability and main interface, its CPU, memory and boot, and the
-/// links, which are short, stay.
-fn within_the_answer(mut details: TypedDetails, inventory_from: usize) -> TypedDetails {
+/// `details` within the contract's 64 KiB, whose fields from `rows_from` on are the table's rows'
+/// then the inventory's. The contract's other limits count characters, so that texts at their
+/// longest in characters of several bytes, or that JSON escapes, may not fit together: the least
+/// useful are left out until they do, those fields first, from the last, then the measures
+/// other than the CPU and the memory, as [`measures::of`] leaves them out, then the problems,
+/// from the least bad, with how many are open. The host's availability and main interface, its
+/// CPU and memory, the times, at most 10 of 100 characters, and the links stay.
+fn within_the_answer(mut details: TypedDetails, rows_from: usize) -> TypedDetails {
     // Live details are always JSON; were they not, the SDK would refuse them whatever is left out.
     while let Ok(json) = serde_json::to_vec(&details)
         && json.len() > MAX_ANSWER_BYTES
     {
-        if details.fields.len() > inventory_from {
+        if details.fields.len() > rows_from {
             details.fields.pop();
-        } else if let Some(volume) = measures::least_worth_volume(&details.measures) {
-            details.measures.remove(volume);
+        } else if let Some(least) = measures::least_worth_measure(&details.measures) {
+            details.measures.remove(least);
         } else if !details.problems.is_empty() {
             let listed = u32::try_from(details.problems.len()).unwrap_or(u32::MAX);
             details.problems_total.get_or_insert(listed);
@@ -894,7 +924,15 @@ mod tests {
         problems: &[RawProblem],
         links: &[u8],
     ) -> TypedDetails {
-        super::describe(frontend, host, items, problems, links, &[])
+        super::describe(
+            frontend,
+            host,
+            items,
+            problems,
+            links,
+            &[],
+            &ItemTable::default(),
+        )
     }
 
     fn items(value: Value) -> Vec<RawItem> {
@@ -1234,16 +1272,214 @@ mod tests {
     /// The live details of the recorded host with this id as the add-on answers them to the core,
     /// once the SDK has checked them against the contract.
     async fn recorded_answer(id: &str) -> Value {
+        recorded_answer_with(id, ItemTable::default()).await
+    }
+
+    /// The same, read with the rows of `table`.
+    async fn recorded_answer_with(id: &str, table: ItemTable) -> Value {
         use crate::zabbix::recorded;
         let (zabbix, _) =
             crate::zabbix::stub(|method, params| recorded::answer(&recorded::ALL, method, params))
                 .await;
         let read = details(zabbix)
+            .with_items(table)
             .of(&format!("{id}@oakmont"))
             .await
             .unwrap()
             .expect("a recorded host");
         serde_json::from_slice(&read.answer().expect("within the contract")).unwrap()
+    }
+
+    /// The table of items of `toml`, a configuration file or the part of one with the table.
+    fn table(toml: &str) -> ItemTable {
+        let file: toml::Value = toml::from_str(toml).unwrap();
+        let rows = file["live_details"]["items"].as_array().unwrap().clone();
+        ItemTable::read(rows).unwrap()
+    }
+
+    /// The table of `zabbix.example.toml`, for a NAS with a community template, read as the
+    /// add-on reads its configuration at start.
+    fn example_table() -> ItemTable {
+        let secret = |name: &str| (!name.ends_with("_FILE")).then(|| "secret".to_owned());
+        crate::config::Config::parse(
+            std::path::Path::new("zabbix.example.toml"),
+            include_str!("../zabbix.example.toml"),
+            secret,
+        )
+        .expect("the example is a valid configuration")
+        .live_details_items
+    }
+
+    /// A NAS with a community template, whose keys are its own and have no `component` tag,
+    /// read with the table of the example configuration: its CPU usage as the standard measure
+    /// `cpu`, in the place of the average of its CPUs that Zabbix's SNMP keys give; each volume's
+    /// free share as the share used; its temperatures and fan speed, the disks in their order,
+    /// the hot one a warning, as an open Average problem's trigger uses its item; its disks'
+    /// health as text fields, before the inventory's; and when it started, from its uptime. The
+    /// fourth disk, whose temperature is not supported and whose health has no value, shows
+    /// neither.
+    #[tokio::test]
+    async fn a_nas_with_a_community_template_shows_its_items_as_the_table_says() {
+        let nas = recorded_answer_with("10773", example_table()).await;
+        let label = |en: &str, it: &str| json!({"en": en, "it": it});
+        let same = |text: &str| label(text, text);
+        let at = "2026-12-04T01:56:30Z";
+        assert_eq!(
+            nas["measures"],
+            json!([
+                {"label": same("CPU"), "value": 7.5, "unit": "percent", "measure": "cpu",
+                 "as_of": "2026-12-04T01:56:00Z"},
+                {"label": label("Volume 1 used", "Volume 1 usato"), "value": 57,
+                 "unit": "percent", "as_of": "2026-12-04T01:55:00Z"},
+                {"label": label("Volume 2 used", "Volume 2 usato"), "value": 11.5,
+                 "unit": "percent", "as_of": "2026-12-04T01:55:00Z"},
+                {"label": label("CPU temperature", "Temperatura CPU"), "value": 48,
+                 "unit": "celsius", "as_of": at},
+                {"label": label("Disk 1 temperature", "Temperatura disco 1"), "value": 36,
+                 "unit": "celsius", "as_of": at},
+                {"label": label("Disk 2 temperature", "Temperatura disco 2"), "value": 37,
+                 "unit": "celsius", "as_of": at},
+                {"label": label("Disk 3 temperature", "Temperatura disco 3"), "value": 52,
+                 "unit": "celsius", "state": "warning", "as_of": at},
+                {"label": same("System fan 1: speed"), "value": 1205, "unit": "rpm",
+                 "as_of": at},
+            ])
+        );
+        assert_eq!(
+            nas["times"],
+            json!([{"label": label("Started", "Avviato"), "at": "2026-11-18T01:56:30Z",
+                    "measure": "boot", "as_of": at}])
+        );
+        let disk = |n: u8| {
+            json!({"label": label(&format!("Disk {n} health"), &format!("Salute disco {n}")),
+                   "value": "GOOD", "as_of": "2026-12-04T01:50:00Z"})
+        };
+        let fields = nas["fields"].as_array().unwrap();
+        assert_eq!(fields[2..5], [disk(1), disk(2), disk(3)]);
+        let labels: Vec<&str> = fields
+            .iter()
+            .map(|f| f["label"]["en"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            labels,
+            [
+                "Availability",
+                "Main interface",
+                "Disk 1 health",
+                "Disk 2 health",
+                "Disk 3 health",
+                "OS",
+                "Hardware",
+                "Software",
+                "Vendor"
+            ]
+        );
+    }
+
+    /// The items of the table's rows, and of their maximums, are asked in the same call as those
+    /// of the standard measures, with their names: the live details still ask Zabbix five times.
+    #[tokio::test]
+    async fn the_rows_items_are_asked_with_those_of_the_standard_measures() {
+        use crate::zabbix::recorded;
+        let (zabbix, calls) =
+            crate::zabbix::stub(|method, params| recorded::answer(&recorded::ALL, method, params))
+                .await;
+        let rows = table(
+            r#"
+            [[live_details.items]]
+            key = "SysVolumeFreeSizeEX[*]"
+            as = "measure"
+            unit = "bytes"
+            max_key = "SysVolumeTotalSizeEX[*]"
+            label = "Volume $1"
+
+            [[live_details.items]]
+            key = "system.cpu.util"
+            as = "measure"
+            unit = "percent"
+            "#,
+        );
+        details(zabbix)
+            .with_items(rows)
+            .of("10773@brightfield")
+            .await
+            .unwrap()
+            .expect("a recorded host");
+        let calls = calls.lock().unwrap().clone();
+        assert_eq!(calls.len(), 5);
+        let (_, measured) = calls
+            .iter()
+            .find(|(method, params)| method == "item.get" && params["search"].is_object())
+            .expect("the items of standard measures and rows");
+        let keys = measured["search"]["key_"].as_array().unwrap();
+        assert_eq!(
+            keys[keys.len() - 2..],
+            [json!("SysVolumeFreeSizeEX"), json!("SysVolumeTotalSizeEX")]
+        );
+        assert_eq!(
+            keys.iter()
+                .filter(|k| **k == json!("system.cpu.util"))
+                .count(),
+            1
+        );
+        assert!(
+            measured["output"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("name"))
+        );
+
+        let (_, calls) = recorded_details("10773").await;
+        let (_, measured) = calls
+            .iter()
+            .find(|(method, params)| method == "item.get" && params["search"].is_object())
+            .unwrap();
+        assert_eq!(
+            measured["output"],
+            json!(["key_", "status", "state", "lastvalue", "lastclock"])
+        );
+    }
+
+    /// Without a table, the NAS shows only what Zabbix's official keys give: the average of its
+    /// CPUs over SNMP, and nothing of its template's own keys.
+    #[tokio::test]
+    async fn without_a_table_a_nas_shows_only_the_standard_keys() {
+        let nas = recorded_answer("10773").await;
+        assert_eq!(
+            nas["measures"],
+            json!([{"label": {"en": "CPU", "it": "CPU"}, "value": 50, "unit": "percent",
+                    "measure": "cpu", "as_of": "2026-12-04T01:56:30Z"}])
+        );
+        assert_eq!(nas.get("times"), None);
+    }
+
+    /// A volume shown as a bar of the bytes used out of its size, from its free bytes and the
+    /// item `max_key` names with the parameter the key's `*` matched, as of the older of the
+    /// two; and a time read as a Unix time.
+    #[tokio::test]
+    async fn a_row_with_a_max_key_shows_a_bar_of_the_maximum_less_the_value() {
+        let nas = recorded_answer_with(
+            "10773",
+            table(
+                r#"
+                [[live_details.items]]
+                key = "SysVolumeFreeSizeEX[*]"
+                as = "measure"
+                unit = "bytes"
+                complement = true
+                max_key = "SysVolumeTotalSizeEX[*]"
+                label = "Volume $1"
+                measure = "volume:DataVol$1"
+                "#,
+            ),
+        )
+        .await;
+        assert_eq!(
+            nas["measures"][1],
+            json!({"label": {"en": "Volume 1", "it": "Volume 1"}, "value": 6821141654078_i64,
+                   "unit": "bytes", "max": 11966915182592_i64, "measure": "volume:datavol1",
+                   "as_of": "2026-12-04T01:50:00Z"})
+        );
     }
 
     /// A Windows PC with the template "Windows by Zabbix agent": its CPU and memory utilization,
@@ -1444,6 +1680,11 @@ mod tests {
     /// The answer the add-on gives for a host available through its agent with these items of
     /// standard measures and open problems, once the SDK has checked it against the contract.
     fn answered(measured: Value, open: Value) -> Value {
+        answered_with(measured, open, &ItemTable::default())
+    }
+
+    /// The same, with these rows of the table of items.
+    fn answered_with(measured: Value, open: Value, table: &ItemTable) -> Value {
         let answering = host(
             json!({"hostid": "7", "status": "0", "active_available": "0",
                                     "interfaces": [interface("1", "1", "1")], "inventory": []}),
@@ -1455,6 +1696,7 @@ mod tests {
             &problems(open),
             &[],
             &serde_json::from_value::<Vec<RawMeasureItem>>(measured).unwrap(),
+            table,
         );
         serde_json::from_slice(&details.answer().expect("within the contract")).unwrap()
     }
@@ -1520,6 +1762,445 @@ mod tests {
             ])
         );
         assert_eq!(read["times"][0]["at"], "2026-12-04T00:56:30Z");
+    }
+
+    /// An item of another template as `item.get` answers it with its name, enabled and
+    /// supported, with the value `value` received at 2026-12-04T01:56:30Z and used by these
+    /// triggers.
+    fn named_item(key: &str, name: &str, value: &str, triggers: &[&str]) -> Value {
+        let triggers: Vec<Value> = triggers.iter().map(|t| json!({"triggerid": t})).collect();
+        json!({"key_": key, "name": name, "status": "0", "state": "0", "lastvalue": value,
+               "lastclock": "1796349390", "tags": [], "triggers": triggers})
+    }
+
+    /// The rows come before the standard keys: a row's standard measure takes the place of the
+    /// one the keys give, CPU and boot here, and an item a row matches is the row's alone, as
+    /// the memory's, shown as the row says and as no standard measure. Of two rows giving the
+    /// CPU, the first's value is shown.
+    #[test]
+    fn the_rows_come_before_the_standard_keys_and_give_a_standard_measure_once() {
+        let rows = table(
+            r#"
+            [[live_details.items]]
+            key = "nas.cpu"
+            as = "measure"
+            unit = "percent"
+            measure = "cpu"
+            label = "CPU"
+
+            [[live_details.items]]
+            key = "nas.cpu.other"
+            as = "measure"
+            unit = "percent"
+            measure = "cpu"
+
+            [[live_details.items]]
+            key = "vm.memory.util"
+            as = "measure"
+            unit = "percent"
+            label = { en = "RAM", it = "RAM" }
+
+            [[live_details.items]]
+            key = "nas.boot"
+            as = "time"
+            unit = "unixtime"
+            measure = "boot"
+            label = { en = "Started", it = "Avviato" }
+            "#,
+        );
+        let read = answered_with(
+            json!([
+                measure_item("system.cpu.util", "50", json!([])),
+                named_item("nas.cpu.other", "Other CPU", "9", &[]),
+                named_item("nas.cpu", "CPU usage", "7", &[]),
+                measure_item("vm.memory.util", "30", json!([])),
+                measure_item("system.uptime", "3600", json!([])),
+                named_item("nas.boot", "Boot time", "1796000000", &[]),
+            ]),
+            json!([]),
+            &rows,
+        );
+        let at = "2026-12-04T01:56:30Z";
+        assert_eq!(
+            read["measures"],
+            json!([
+                {"label": {"en": "CPU", "it": "CPU"}, "value": 7, "unit": "percent",
+                 "measure": "cpu", "as_of": at},
+                {"label": {"en": "RAM", "it": "RAM"}, "value": 30, "unit": "percent",
+                 "as_of": at},
+            ])
+        );
+        assert_eq!(
+            read["times"],
+            json!([{"label": {"en": "Started", "it": "Avviato"}, "at": "2026-11-30T00:53:20Z",
+                    "measure": "boot", "as_of": at}])
+        );
+    }
+
+    /// What a row cannot show is left out: a free share outside 0 to 100, free bytes of a size
+    /// that has no value or is 0; a value without its maximum is shown without a bar, a value
+    /// however large as it is, a text cut to the contract's length and coloured by the problem
+    /// of a trigger that uses it. A label the parameters leave blank, or none, is the item's
+    /// name, else its key. The items of a `*` are in the order of their parameters, numbers by
+    /// their value.
+    #[test]
+    fn what_a_row_cannot_show_is_left_out_and_its_items_are_in_order() {
+        let rows = table(
+            r#"
+            [[live_details.items]]
+            key = "free[*]"
+            as = "measure"
+            unit = "percent"
+            complement = true
+            label = "Used $1"
+
+            [[live_details.items]]
+            key = "bytes.free[*]"
+            as = "measure"
+            unit = "bytes"
+            complement = true
+            max_key = "bytes.total[*]"
+
+            [[live_details.items]]
+            key = "bytes.used[*]"
+            as = "measure"
+            unit = "bytes"
+            max_key = "bytes.size[*]"
+
+            [[live_details.items]]
+            key = "probe[*]"
+            as = "measure"
+            unit = "celsius"
+            label = "$1"
+
+            [[live_details.items]]
+            key = "load"
+            as = "measure"
+            unit = "IOPS"
+
+            [[live_details.items]]
+            key = "status"
+            as = "text"
+            "#,
+        );
+        let long = "é".repeat(600);
+        let read = answered_with(
+            json!([
+                named_item("free[10]", "", "0", &[]),
+                named_item("free[3]", "", "10", &[]),
+                named_item("free[2]", "", "-5", &[]),
+                named_item("free[1]", "", "40", &[]),
+                named_item("free[4]", "", "120", &[]),
+                named_item("bytes.free[a]", "", "10", &[]),
+                named_item("bytes.free[b]", "", "5", &[]),
+                named_item("bytes.total[b]", "", "0", &[]),
+                named_item("bytes.used[c]", "", "5", &[]),
+                named_item("probe[]", "Inlet probe", "21", &[]),
+                named_item("load", "Load", "1e308", &[]),
+                named_item("status", "Status", &long, &["471"]),
+            ]),
+            json!([{"eventid": "971", "objectid": "471", "clock": "1796340000",
+                    "severity": "4", "name": "Status is degraded"}]),
+            &rows,
+        );
+        let at = "2026-12-04T01:56:30Z";
+        let same = |text: &str| json!({"en": text, "it": text});
+        assert_eq!(
+            read["measures"],
+            json!([
+                {"label": same("Used 1"), "value": 60, "unit": "percent", "as_of": at},
+                {"label": same("Used 3"), "value": 90, "unit": "percent", "as_of": at},
+                {"label": same("Used 10"), "value": 100, "unit": "percent", "as_of": at},
+                {"label": same("bytes.used[c]"), "value": 5, "unit": "bytes", "as_of": at},
+                {"label": same("Inlet probe"), "value": 21, "unit": "celsius", "as_of": at},
+                {"label": same("Load"), "value": 1e308, "unit": {"text": "IOPS"}, "as_of": at},
+            ])
+        );
+        let status = &read["fields"][2];
+        assert_eq!(
+            (&status["label"], &status["state"], &status["as_of"]),
+            (&same("Status"), &json!("problem"), &json!(at))
+        );
+        assert_eq!(
+            status["value"].as_str().unwrap(),
+            format!("{}…", "é".repeat(499))
+        );
+    }
+
+    /// A row whose `*` matches many items with long names and values in characters of several
+    /// bytes gives as many measures and fields as the contract allows, within its 64 KiB.
+    #[test]
+    fn a_row_matching_many_items_keeps_the_answer_to_the_contract() {
+        let rows = table(
+            r#"
+            [[live_details.items]]
+            key = "sensor[*]"
+            as = "measure"
+            unit = "celsius"
+
+            [[live_details.items]]
+            key = "note[*]"
+            as = "text"
+
+            [[live_details.items]]
+            key = "started[*]"
+            as = "time"
+            unit = "uptime"
+            "#,
+        );
+        let name = "温".repeat(150);
+        let value = "度".repeat(600);
+        let mut items: Vec<Value> = (1..=50)
+            .map(|n| named_item(&format!("sensor[{n}]"), &format!("{n} {name}"), "40", &[]))
+            .collect();
+        items.extend(
+            (1..=50)
+                .map(|n| named_item(&format!("note[{n}]"), &format!("{n} {name}"), &value, &[])),
+        );
+        items.extend((1..=15).map(|n| {
+            named_item(
+                &format!("started[{n}]"),
+                &format!("{n} {name}"),
+                "3600",
+                &[],
+            )
+        }));
+        let read = answered_with(Value::Array(items), json!([]), &rows);
+        assert_eq!(read["times"].as_array().unwrap().len(), 10);
+        assert_eq!(read["measures"].as_array().unwrap().len(), 30);
+        assert_eq!(
+            read["measures"][29]["label"]["en"]
+                .as_str()
+                .unwrap()
+                .chars()
+                .next(),
+            Some('3')
+        );
+        let fields = read["fields"].as_array().unwrap();
+        assert!(fields.len() <= 20 && fields.len() > 2, "{}", fields.len());
+        assert!(read.to_string().len() <= MAX_ANSWER_BYTES);
+    }
+
+    /// Beyond 30 measures, a row's values that are no standard measure and that no open problem
+    /// colours are left out first, from the last, then the volumes least worth keeping, so that
+    /// a NAS with many disks keeps its volumes and its hot disk.
+    #[test]
+    fn beyond_30_measures_the_rows_plain_values_are_left_out_before_the_volumes() {
+        let rows = table(
+            r#"
+            [[live_details.items]]
+            key = "sensor[*]"
+            as = "measure"
+            unit = "celsius"
+            label = "Disk $1"
+            "#,
+        );
+        let mut items = vec![measure_item("system.cpu.util", "12", json!([]))];
+        items.extend(["C:", "D:", "E:"].map(|fs| {
+            measure_item(
+                &format!("vfs.fs.dependent.size[{fs},pused]"),
+                "50",
+                json!([{"tag": "filesystem", "value": fs}]),
+            )
+        }));
+        items.extend((1..=40).map(|n| {
+            let triggers: &[&str] = if n == 35 { &["471"] } else { &[] };
+            named_item(&format!("sensor[{n}]"), "", "40", triggers)
+        }));
+        let read = answered_with(
+            Value::Array(items),
+            json!([{"eventid": "971", "objectid": "471", "clock": "1796340000",
+                    "severity": "3", "name": "Disk 35 is hot"}]),
+            &rows,
+        );
+        let labels: Vec<&str> = read["measures"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["label"]["en"].as_str().unwrap())
+            .collect();
+        let mut expected = vec!["CPU", "Volume C:", "Volume D:", "Volume E:"];
+        let disks: Vec<String> = (1..=25).chain([35]).map(|n| format!("Disk {n}")).collect();
+        expected.extend(disks.iter().map(String::as_str));
+        assert_eq!(labels, expected);
+        assert_eq!(read["measures"][29]["state"], "warning");
+    }
+
+    /// Within the contract's 64 KiB, a row's values that are no standard measure are left out
+    /// before the problems are: the problems an agent acts on stay, as the CPU and the boot do.
+    /// Labels of characters of several bytes, or that JSON escapes, are counted as written.
+    #[test]
+    fn within_64_kib_the_rows_values_are_left_out_before_the_problems() {
+        let rows = table(
+            r#"
+            [[live_details.items]]
+            key = "sensor[*]"
+            as = "measure"
+            unit = "celsius"
+
+            [[live_details.items]]
+            key = "started[*]"
+            as = "time"
+            unit = "uptime"
+            "#,
+        );
+        // Of `length` characters, of 4.5 bytes each in JSON on average, numbered `n`.
+        let wide = |n: usize, length: usize| {
+            let n = n.to_string();
+            let text: String = "\u{1}\u{1}\"𝄞"
+                .chars()
+                .cycle()
+                .take(length - n.len())
+                .collect();
+            format!("{n}{text}")
+        };
+        let mut items = vec![measure_item("system.cpu.util", "12", json!([]))];
+        items.extend(
+            (1..=30).map(|n| named_item(&format!("sensor[{n}]"), &wide(n, 100), "40", &[])),
+        );
+        items.extend(
+            (1..=10).map(|n| named_item(&format!("started[{n}]"), &wide(n, 100), "3600", &[])),
+        );
+        let open: Vec<Value> = (1..=20)
+            .map(|n| {
+                json!({"eventid": format!("{n}"), "objectid": "1", "clock": "1796340000",
+                       "severity": "4", "name": wide(n, 300)})
+            })
+            .collect();
+        let read = answered_with(Value::Array(items), Value::Array(open), &rows);
+        assert!(read.to_string().len() <= MAX_ANSWER_BYTES);
+        assert_eq!(read["problems"].as_array().unwrap().len(), 20);
+        assert_eq!(read.get("problems_total"), None);
+        assert_eq!(read["times"].as_array().unwrap().len(), 10);
+        let measures = read["measures"].as_array().unwrap();
+        assert!(measures.len() < 30, "{}", measures.len());
+        assert_eq!(measures[0]["measure"], "cpu");
+    }
+
+    /// An item a measure's row matches whose value is no finite number, such as a disk's health
+    /// read as `GOOD`, or that has no value, and an item a text's row matches without a value,
+    /// are left out of the answer rather than shown or refused.
+    #[test]
+    fn values_a_row_cannot_read_are_left_out() {
+        let rows = table(
+            r#"
+            [[live_details.items]]
+            key = "HdSmartInfoEX[*]"
+            as = "measure"
+            unit = "celsius"
+
+            [[live_details.items]]
+            key = "note[*]"
+            as = "text"
+            "#,
+        );
+        let read = answered_with(
+            json!([
+                named_item("HdSmartInfoEX[1]", "Disk 1", "GOOD", &[]),
+                named_item("HdSmartInfoEX[2]", "Disk 2", "NaN", &[]),
+                named_item("HdSmartInfoEX[3]", "Disk 3", "inf", &[]),
+                named_item("HdSmartInfoEX[4]", "Disk 4", "", &[]),
+                named_item("HdSmartInfoEX[5]", "Disk 5", "41", &[]),
+                named_item("note[1]", "Note", " ", &[]),
+            ]),
+            json!([]),
+            &rows,
+        );
+        let measures = read["measures"].as_array().unwrap();
+        assert_eq!(measures.len(), 1);
+        assert_eq!(measures[0]["label"]["en"], "Disk 5");
+        assert_eq!(read["fields"].as_array().unwrap().len(), 2);
+    }
+
+    /// A row's label, the item's name or its parameters, never shows the label and serial number
+    /// Windows over SNMP names its volumes with, as the standard volumes do not.
+    #[test]
+    fn a_row_s_label_shows_no_volume_label_nor_serial_number() {
+        let rows = table(
+            r#"
+            [[live_details.items]]
+            key = "storage.used[*]"
+            as = "measure"
+            unit = "percent"
+            label = "Used $1"
+            measure = "volume:$1"
+
+            [[live_details.items]]
+            key = "storage.free[*]"
+            as = "measure"
+            unit = "percent"
+            "#,
+        );
+        let volume = r"C:\ Label:System  Serial Number 6a3d2f1c";
+        let read = answered_with(
+            json!([
+                named_item(&format!("storage.used[\"{volume}\"]"), "", "30", &[]),
+                named_item(
+                    &format!("storage.free[\"{volume}\"]"),
+                    &format!("{volume}: free"),
+                    "70",
+                    &[]
+                ),
+            ]),
+            json!([]),
+            &rows,
+        );
+        assert_eq!(read["measures"][0]["label"]["en"], r"Used C:\");
+        assert_eq!(read["measures"][0]["measure"], "volume:C:");
+        assert_eq!(read["measures"][1]["label"]["it"], r"C:\: free");
+        assert!(!read.to_string().contains("6a3d2f1c"));
+    }
+
+    /// A row's text field that is the standard measure `os` takes the place of the inventory's
+    /// OS, which is then not shown, and comes before the inventory's other fields.
+    #[test]
+    fn a_row_giving_the_os_takes_the_place_of_the_inventory_s() {
+        let rows = table(
+            r#"
+            [[live_details.items]]
+            key = "nas.firmware"
+            as = "text"
+            measure = "os"
+            label = "OS"
+            "#,
+        );
+        let nas = host(json!({
+            "hostid": "7", "status": "0", "active_available": "0", "inventory_mode": "1",
+            "interfaces": [interface("1", "1", "1")],
+            "inventory": {"os": "Linux 5.10.60", "vendor": "Corvid Storage"}
+        }));
+        let details = super::describe(
+            "https://zabbix.example.com",
+            &nas,
+            &items(json!([{"interfaceid": "1", "type": "0"}])),
+            &[],
+            // The vendor's field is number 31.
+            &[inventory::OS.link, 31],
+            &serde_json::from_value::<Vec<RawMeasureItem>>(json!([named_item(
+                "nas.firmware",
+                "Firmware",
+                "NASOS 5.2.3",
+                &[]
+            )]))
+            .unwrap(),
+            &rows,
+        );
+        assert_eq!(
+            fields(&details)
+                .into_iter()
+                .map(|(en, _, value)| (en, value))
+                .collect::<Vec<_>>(),
+            [
+                ("Availability".into(), "Available".into()),
+                ("Main interface".into(), "198.51.100.1".into()),
+                ("OS".into(), "NASOS 5.2.3".into()),
+                ("Vendor".into(), "Corvid Storage".into()),
+            ]
+        );
+        assert_eq!(
+            details.fields[2].standard_measure,
+            Some(StandardMeasure::os())
+        );
     }
 
     /// A volume's label and serial number are cut wherever Windows puts them, from ` Label:`,
@@ -1718,6 +2399,7 @@ mod tests {
                 &problems(Value::Array(open.clone())),
                 &links,
                 &measured,
+                &ItemTable::default(),
             );
             let answer = details.answer().expect("within the contract");
             assert!(answer.len() <= MAX_ANSWER_BYTES);

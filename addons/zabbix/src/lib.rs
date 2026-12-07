@@ -10,6 +10,7 @@ pub mod coverage;
 pub mod details;
 pub mod hold;
 pub mod inventory;
+pub mod item_table;
 pub mod kinds;
 pub mod measures;
 pub mod reconcile;

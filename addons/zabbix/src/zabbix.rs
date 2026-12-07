@@ -473,7 +473,11 @@ pub(crate) async fn stub(
 /// - `windows-pc.json`: a Windows PC with the same template;
 /// - `nas.json`: a NAS read over SNMP, whose firmware, model, vendor, system description and
 ///   serial number items fill the inventory, with a disabled item linked to the architecture,
-///   and a name (copied from another host), contact and location typed by hand;
+///   and a name (copied from another host), contact and location typed by hand; and the items
+///   of a community template in the shape of QNAP's, with keys of its own and no tags (CPU usage,
+///   volumes' free share and sizes, temperatures, a fan, disks' health, uptime), one disk's
+///   temperature not supported and its health without a value, beside two CPUs of Zabbix's SNMP
+///   keys;
 /// - `hand-typed.json`: a Linux server whose inventory is manual, typed by hand, though an item
 ///   is linked to its OS;
 /// - `linux-snmp.json`: a Linux server read over SNMP with the template "Linux by SNMP", with four
@@ -484,7 +488,7 @@ pub(crate) async fn stub(
 ///   file systems, and the problem of one, Windows names with their labels and serial numbers.
 ///
 /// The items carry their tags and the triggers they are used in, as `selectTags` and
-/// `selectTriggers` answer them; the Windows PCs and the firewall have open problems, as
+/// `selectTriggers` answer them; the Windows PCs, the NAS and the firewall have open problems, as
 /// `problem.get` answers them.
 #[cfg(test)]
 pub(crate) mod recorded {
