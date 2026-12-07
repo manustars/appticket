@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use super::portal_sessions::signed_out;
 use super::{Client, Logs};
 use crate::http::AppState;
 use crate::testing;
@@ -412,10 +413,10 @@ async fn follow_a_link_while_the_customer_is_offboarded(db: PgPool) {
                 signed_in(&state, &cookie)
                     .call("GET", "/api/portal/session", None)
                     .await,
-                super::portal_sessions::signed_out()
+                signed_out()
             );
         }
-        None => assert_eq!((status, body), super::portal_sessions::signed_out()),
+        None => assert_eq!((status, body), signed_out()),
     }
 }
 
@@ -474,7 +475,7 @@ async fn follow_a_link_while_the_requester_is_merged(db: PgPool) {
     let (merged, why) = merging.await.unwrap();
     assert_eq!(merged, StatusCode::NO_CONTENT, "{why}");
     let (status, cookie, body) = following.await.unwrap();
-    assert_eq!((status, body), super::portal_sessions::signed_out());
+    assert_eq!((status, body), signed_out());
     assert_eq!(cookie, None);
 }
 
