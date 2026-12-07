@@ -1031,6 +1031,24 @@ async fn those_who_manage_addons_read_and_set_the_order_of_addons(db: PgPool) {
             "{given}"
         );
     }
+    // A name that is no add-on comes back cut, as long as the request lets it be.
+    let long = "n".repeat(5000);
+    let given = order(&["alarms", "watchtower", "deskreach", "printers", &long]);
+    let (status, body) = manager.call("PUT", path, Some(given)).await;
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (
+            StatusCode::CONFLICT,
+            Some(
+                format!(
+                    "The order names \"{}…\", which is no add-on: reload the add-ons and list \
+                     each of them once.",
+                    "n".repeat(40)
+                )
+                .as_str()
+            )
+        )
+    );
     assert_eq!(manager.get(path).await, now, "nothing changed");
 
     let reader = agent_with(&db, "rita@northgate.test", &[], &CustomerAccess::All).await;

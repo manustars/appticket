@@ -788,12 +788,13 @@ fn standard_measure(given: &str) -> std::result::Result<String, String> {
     Ok(format!("volume:{}", bare.to_lowercase()))
 }
 
-/// The most characters of what an add-on gave that a reason in the log repeats.
+/// The most characters of what an add-on or a request gave that a reason in the log or a refusal
+/// repeats.
 const SHOWN: usize = 40;
 
-/// `given` as a reason in the log repeats it: quoted, and cut after [`SHOWN`] characters, since
-/// an answer may carry up to 64 KiB of it.
-fn shown(given: &str) -> String {
+/// `given` as a reason in the log or a refusal repeats it: quoted, and cut after [`SHOWN`]
+/// characters, since an add-on's answer or a request may carry a lot of it.
+pub(crate) fn shown(given: &str) -> String {
     format!("{:?}", cut(given, SHOWN))
 }
 

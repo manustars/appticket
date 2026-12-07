@@ -1179,9 +1179,10 @@ tr.addon-state td { padding-top: 0; white-space: normal; }
 .uncovered-names { list-style: none; overflow-wrap: anywhere; }
 .conflicts li { overflow-wrap: anywhere; }
 /* The order of add-ons for live details: numbered, each with its two moves beside its name, drawn
-   as buttons in the text's colour with a target of 32 px; a move that cannot be made loses its
-   frame and its arrow fades, the button itself not, so that its focus ring stays whole when a
-   move brings it to an end of the list. */
+   as buttons in the text's colour with a target of 32 px. While a move is saved every arrow
+   fades; the first move up and the last move down, which can never be made, also lose their
+   frame. Only the arrow fades, not the button, so that its focus ring stays whole when a move
+   brings it to an end of the list. */
 .addon-order { margin: 0; padding-left: 1.6rem; display: grid; gap: 0.3rem; }
 .addon-order-name { display: inline-block; min-width: 14rem; font-weight: 600; }
 .addon-order-name .muted { font-weight: 400; }
@@ -1194,7 +1195,8 @@ tr.addon-state td { padding-top: 0; white-space: normal; }
   padding: 0.35rem;
   vertical-align: middle;
 }
-.addon-order button[aria-disabled='true'] { border-color: transparent; background: transparent; cursor: default; }
+.addon-order button[aria-disabled='true'] { cursor: default; }
+.addon-order button.end { border-color: transparent; background: transparent; }
 .addon-order button[aria-disabled='true'] svg { opacity: 0.4; }
 
 /* Mail: reading and sending side by side, the outbox below. Each fact's label sits above its value,

@@ -1017,7 +1017,7 @@
   "addons.noConflicts": "Nessun conflitto segnalato (inviato {time}).",
   "addons.order.title": "Ordine per i dettagli in tempo reale",
   "addons.order.hint": "Quando due add-on di un asset danno la stessa misura standard (CPU, memoria, un volume, quando è stato avviato, il sistema operativo), gli operatori vedono il valore dell'add-on più in alto in questo elenco, e quello del successivo solo quando il primo non risponde o non la fornisce. Gli add-on registrati dopo vanno in fondo.",
-  "addons.order.off": "disattivato",
+  "addons.order.off": "non attivo",
   "addons.order.up": "Sposta {name} in su",
   "addons.order.down": "Sposta {name} in giù",
   "addons.register": "Gli add-on si registrano dalla riga di comando del server, con <code>hd addon add …</code>, che ne crea anche il token e il segreto degli eventi; <code>hd addon new-token …</code> ne rilascia di nuovi (vedere docs/deploy.md).",
