@@ -1,25 +1,17 @@
 // A ticket's topic, chosen level by level from the list of topics (ADR 0016): the first field holds
 // the top of the list, and each topic chosen offers the topics under it in a field of its own, where
 // the agent may also stop. Agents choose among every active topic, those hidden from requesters
-// included; a retired topic shows only while it is the ticket's own.
+// included; a retired topic shows only while it is the ticket's own. The portal offers requesters
+// the topics they may choose, from a list of its own.
 import { useEffect, useRef } from 'react'
-import { listTopics, type TicketTopic, type Topic } from './api/client'
+import { listTopics, type TicketTopic } from './api/client'
 import { useI18n } from './i18n/context'
 import { inLocale } from './i18n/locale'
 import { Problem } from './Problem'
+import { chainTo, type PickableTopic } from './topicTree'
 import { useLoad } from './useAction'
 
 const loadTopics = () => listTopics()
-
-/** The topics from the top of the list down to the topic `id`, or null when the list has no such topic. */
-function chainTo(topics: readonly Topic[], id: string): Topic[] | null {
-  for (const topic of topics) {
-    if (topic.id === id) return [topic]
-    const below = chainTo(topic.children, id)
-    if (below) return [topic, ...below]
-  }
-  return null
-}
 
 /** A ticket's topic by its full path in the agent's language, a retired one marked so in words. */
 export function TopicPath({ topic }: { topic: TicketTopic }) {
@@ -41,12 +33,21 @@ interface Props {
   /** Called with the topic chosen, or null for none; resolves to whether the core took it. */
   onChoose: (topicId: string | null) => Promise<boolean>
   onSignedOut: () => void
+  /** Where the topics come from (keep it stable): the agents' list of every topic by default. */
+  load?: () => Promise<PickableTopic[]>
+  /** A topic must be chosen: the first field asks for one rather than offering none. */
+  required?: boolean
+  /** Told of the topics each time they are read (keep it stable). */
+  onTopics?: (topics: PickableTopic[]) => void
 }
 
-export function TopicPicker({ id, topic, busy, onChoose, onSignedOut }: Props) {
+export function TopicPicker({ id, topic, busy, onChoose, onSignedOut, load = loadTopics, required = false, onTopics }: Props) {
   const { t, locale } = useI18n()
-  const topics = useLoad(loadTopics, onSignedOut)
-  const nameOf = (x: Topic) => inLocale(x.names, locale)
+  const topics = useLoad(load, onSignedOut)
+  useEffect(() => {
+    if (topics.data) onTopics?.(topics.data)
+  }, [topics.data, onTopics])
+  const nameOf = (x: PickableTopic) => inLocale(x.names, locale)
   const found = topic && topics.data ? chainTo(topics.data, topic.id) : null
   // A topic added after the list was read, which another agent gave the ticket: read it again,
   // once for that topic.
@@ -70,8 +71,8 @@ export function TopicPicker({ id, topic, busy, onChoose, onSignedOut }: Props) {
   const chain = found ?? []
   // The fields, one per level: the top of the list, then the topics under each one chosen, as long
   // as there are any to offer.
-  const levels: { options: Topic[]; above: Topic | null }[] = []
-  let offered: readonly Topic[] = topics.data ?? []
+  const levels: { options: PickableTopic[]; above: PickableTopic | null }[] = []
+  let offered: readonly PickableTopic[] = topics.data ?? []
   for (let level = 0; level === 0 || chain[level - 1]; level++) {
     const chosen = chain[level]
     const options = offered
@@ -88,12 +89,15 @@ export function TopicPicker({ id, topic, busy, onChoose, onSignedOut }: Props) {
       {levels.map(({ options, above }, level) => (
         <select key={above?.id ?? 'top'} id={level === 0 ? id : undefined}
           aria-label={above ? t('ticket.topicUnder', { name: nameOf(above) }) : undefined}
+          required={required && level === 0}
           value={chain[level]?.id ?? (level === 0 && topic ? topic.id : '')} disabled={busy || !topics.data}
           onChange={(e) => choose(e.target.value || (above ? above.id : null))}>
           {/* Stopping at a level gives the ticket the topic above, which the core refuses once
               retired unless it is the ticket's own. */}
           {(!above?.retired_at || above.id === topic?.id) && (
-            <option value="">{above ? t('ticket.topicNoMore') : t('ticket.noTopic')}</option>
+            <option value="">
+              {above ? t('ticket.topicNoMore') : required ? t('ticket.topicChoose') : t('ticket.noTopic')}
+            </option>
           )}
           {options.map((x) => (
             <option key={x.id} value={x.id}>

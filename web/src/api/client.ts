@@ -1014,3 +1014,25 @@ export function listPortalTickets(states: TicketState[], ownRefresh: OwnRefresh 
 export function getPortalTicket(number: number, ownRefresh: OwnRefresh = false): Promise<PortalTicketDetail> {
   return json('GET', `/api/portal/tickets/${number}`, undefined, { ownRefresh })
 }
+
+export type OfferedTopic = Schemas['OfferedTopic']
+export type PortalAsset = Schemas['PortalAsset']
+export type NewPortalTicket = Schemas['NewPortalTicket']
+
+/** The topics the requester may choose for a ticket they open, as a tree. */
+export function listOfferedTopics(): Promise<OfferedTopic[]> {
+  return json('GET', '/api/portal/topics')
+}
+
+/** The active assets the requester holds, which a ticket they open may be about. */
+export function listHeldAssets(): Promise<PortalAsset[]> {
+  return json('GET', '/api/portal/assets')
+}
+
+/**
+ * Opens a ticket of the requester's own; its number. A topic or an asset no longer offered is not
+ * found (404).
+ */
+export async function openPortalTicket(request: NewPortalTicket): Promise<number> {
+  return (await json<Schemas['OpenedPortalTicket']>('POST', '/api/portal/tickets', request)).number
+}

@@ -81,6 +81,20 @@ export interface Messages {
   "portal.message.reply": { plural: false; placeholders: never; tags: never }
   "portal.message.you": { plural: false; placeholders: never; tags: never }
   "portal.message.helpDesk": { plural: false; placeholders: never; tags: never }
+  "portal.tickets.new": { plural: false; placeholders: never; tags: never }
+  "portal.new.heading": { plural: false; placeholders: never; tags: never }
+  "portal.new.intro": { plural: false; placeholders: "address"; tags: never }
+  "portal.new.title": { plural: false; placeholders: never; tags: never }
+  "portal.new.topic": { plural: false; placeholders: never; tags: never }
+  "portal.new.noTopics": { plural: false; placeholders: never; tags: never }
+  "portal.new.asset": { plural: false; placeholders: never; tags: never }
+  "portal.new.noAsset": { plural: false; placeholders: never; tags: never }
+  "portal.new.assetOption": { plural: false; placeholders: "kind" | "name"; tags: never }
+  "portal.new.message": { plural: false; placeholders: never; tags: never }
+  "portal.new.messagePlaceholder": { plural: false; placeholders: never; tags: never }
+  "portal.new.submit": { plural: false; placeholders: never; tags: never }
+  "portal.new.incomplete": { plural: false; placeholders: never; tags: never }
+  "portal.new.gone": { plural: false; placeholders: never; tags: never }
   "action.save": { plural: false; placeholders: never; tags: never }
   "action.cancel": { plural: false; placeholders: never; tags: never }
   "action.edit": { plural: false; placeholders: never; tags: never }
@@ -193,6 +207,7 @@ export interface Messages {
   "ticket.priority": { plural: false; placeholders: never; tags: never }
   "ticket.topic": { plural: false; placeholders: never; tags: never }
   "ticket.noTopic": { plural: false; placeholders: never; tags: never }
+  "ticket.topicChoose": { plural: false; placeholders: never; tags: never }
   "ticket.topicUnder": { plural: false; placeholders: "name"; tags: never }
   "ticket.topicNoMore": { plural: false; placeholders: never; tags: never }
   "ticket.topicRetired": { plural: false; placeholders: "name"; tags: never }
