@@ -95,10 +95,10 @@ MeshCentral: it reads them (`getsysinfo`, `getnetworkinfo`) when the device's ag
 MeshCentral says they changed (its `sysinfohash` and `ifchange` events), and, after each round, of
 the devices with an agent it has none of; never when agents look at an asset. At most 4 such reads
 are under way at once; one MeshCentral does not answer within the session's timeout
-(`meshcentral.timeout_seconds`) is logged with the device's id alone and made again at the next
-connection, change or round. The right **Device Details** on the device's group, which the account
-already has, is enough: without it MeshCentral answers that it has none
-([research](../../docs/research/meshcentral.md#2-least-privilege)).
+(`meshcentral.timeout_seconds`) is logged with the device's id alone and made again after the next
+round, the live details keeping meanwhile what was read before. The right **Device Details** on
+the device's group, which the account already has, is enough: without it MeshCentral answers that
+it has none ([research](../../docs/research/meshcentral.md#2-least-privilege)).
 
 | What | Shows |
 |---|---|
@@ -113,7 +113,7 @@ already has, is enough: without it MeshCentral answers that it has none
 | Firewall | What Windows Security Center (`wsc.firewall`) or, on Linux, the agent (`lsc.firewall`) says of its firewall. |
 | Automatic updates (*Aggiornamenti automatici*) | What Windows Security Center says of its automatic updates (`wsc.autoUpdate`). |
 | Processor (*Processore*) | The model of its CPU, as `Kestrel K5-1145 @ 2.60GHz`. |
-| Installed memory (*Memoria installata*) | The memory installed, in the largest unit that holds it whole, as `16 GB` or `1536 MB`: on Windows the sum of its modules; on Linux and macOS of what DMI gives each slot, empty slots left out. |
+| Installed memory (*Memoria installata*) | The memory installed, in the largest unit that holds it whole, as `16 GB` or `1536 MB`: on Windows the sum of its modules; on Linux of what DMI gives each slot, and on macOS of what `system_profiler` does, empty slots left out. |
 | Local IPv4 addresses (*Indirizzi IPv4 locali*) | The IPv4 addresses of its network interfaces that are up, as `192.0.2.114, 192.0.2.129`, without loopback (`127.0.0.0/8`) and link-local (`169.254.0.0/16`) ones. |
 | Pending reboot (*Riavvio in sospeso*) | Why Windows waits for a reboot, as `File Rename`, a *warning*; only when it does. |
 | Volume `C:`, Volume `/srv` | Each local volume a bar of the bytes used out of its size, the standard measure `volume:<name>`: on Windows its drives of a local disk, by drive letter, not CD drives, removable or network drives; on Linux the file systems `df` lists, by mount point, but snap images (`squashfs`), container layers (`overlay`), memory (`tmpfs`, `devtmpfs`, `ramfs`), CDs and network shares (NFS, SMB, FUSE). None on macOS, whose agent gives sizes rounded for people. |

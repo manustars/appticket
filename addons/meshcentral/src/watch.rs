@@ -11,8 +11,8 @@
 //! It also reads the system and network information of the devices the cache asks for
 //! ([`Cache::next_read`]): when their agents connect, when MeshCentral says it changed, and, after
 //! each read of the states, of those the cache has none of. At most [`READS_AT_ONCE`] are under
-//! way, each given up after the session's timeout; one given up is read again at the next
-//! connection, change or round, as one MeshCentral answers it has none of.
+//! way, each given up after the session's timeout and made again after the next round, as one
+//! MeshCentral answers it has none of.
 //!
 //! When the session ends, the cache is down at once, so the live details are unavailable rather
 //! than stale, and the session opens again:
@@ -221,10 +221,10 @@ impl Watcher<'_> {
                             read = info.action(),
                             timeout_seconds = timeout.as_secs(),
                             "MeshCentral did not answer a read of a device's system or network \
-                             information in time: its live details keep what was read before, \
-                             and it is read again when its agent connects, when MeshCentral says \
-                             it changed or, while there is none, after the next round"
+                             information in time: its live details keep what was read before \
+                             until it is read again, after the next round"
                         );
+                        self.cache.unanswered(&node, info);
                     }
                 }
             }

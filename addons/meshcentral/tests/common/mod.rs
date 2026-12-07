@@ -594,7 +594,8 @@ pub const SEEDED_GROUP_ID: &str =
 /// O.E.M." in its chassis serial, a BIOS serial and a hardware UUID in upper case; mac-03, macOS, a
 /// board serial and no hardware UUID; nas-04, Linux, zeros in its BIOS serial, a DMI chassis serial
 /// and a placeholder hardware UUID, which the core stores as none. Each has a board serial too, but
-/// the Mac. new-05, Linux, has no system info yet.
+/// the Mac. web-01 and ws-02 also have a CPU, memory and volumes, and ws-02 a pending reboot and
+/// BitLocker data. new-05, Linux, has no system info yet.
 pub const SEEDED: [(&str, &str, Option<&str>, Option<&str>); 5] = [
     (
         "web-01",

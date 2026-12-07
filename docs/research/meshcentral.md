@@ -356,6 +356,14 @@ All commands are JSON objects with an `action`. Most handlers echo `responseid` 
     command's `tag`, not its `responseid`, and gives BitLocker data (`hardware.windows.bitlocker`,
     the volumes' `recoveryPassword`) only to an account whose rights are exactly Full Rights
     ([meshuser.js#L7013-L7097][mu-getsysinfo]).
+  - **CPU, memory and volumes** ([computer-identifiers.js][ci]). `identifiers.cpu_name` is the
+    CPU's model on every OS. Linux's volumes are what `df -T -x tmpfs -x devtmpfs -x efivarfs`
+    lists, `{size, used, available, mount_point, type}` as strings of KiB
+    ([#L204-L209][ci-linux-df]); its memory is DMI's slots, `linux.memory.Memory_Device[].Size`
+    as `16 GB` or `No Module Installed`, on a Raspberry Pi its ARM and GPU shares as `948M`
+    ([#L88-L98][ci-linux]). macOS's memory is `darwin.memory[].Size` from `system_profiler`, and
+    its volumes come from `df -aHY`, sizes rounded in powers of 1000 as `500G`
+    ([#L768-L798][ci-mac-memory], [#L839-L862][ci-mac-df]).
 - **Network info.** `{"action":"getnetworkinfo","nodeid":…}` returns the stored record
   `if<nodeid>` as `{nodeid, updateTime, netif, netif2}`, where `netif2` lists each interface's
   addresses by its name (`address`, `family`, `mac`, `status`, `type`…), or `netif: null, netif2:
@@ -1557,6 +1565,9 @@ These are the designs the source allows. Choosing among them is the project's de
 [ci-win]: https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/agents/modules_meshcore/computer-identifiers.js#L522-L559
 [ci-linux]: https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/agents/modules_meshcore/computer-identifiers.js#L69-L213
 [ci-mac]: https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/agents/modules_meshcore/computer-identifiers.js#L726-L745
+[ci-linux-df]: https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/agents/modules_meshcore/computer-identifiers.js#L204-L209
+[ci-mac-memory]: https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/agents/modules_meshcore/computer-identifiers.js#L768-L798
+[ci-mac-df]: https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/agents/modules_meshcore/computer-identifiers.js#L839-L862
 [ci-exports]: https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/agents/modules_meshcore/computer-identifiers.js#L953-L965
 [ci-trim]: https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/agents/modules_meshcore/computer-identifiers.js#L17-L24
 [mu-subscribe]: https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/meshuser.js#L496-L497
