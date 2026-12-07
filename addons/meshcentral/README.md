@@ -94,11 +94,11 @@ no longer answers.
 |---|---|
 | State | *ok* when the device is online, *warning* when it is offline; never *problem*: MeshCentral is not monitoring. A local device, which MeshCentral never connects to, is always a warning. A security center that is not OK colours its own line, never the state. |
 | Online since / Offline since | When its agent (or Intel AMT) connected, or since when it is offline, as `2026-11-27 17:45:16 UTC`. When MeshCentral gives no time, as for a local device, *Connection* says *Online* or *Offline* alone. |
-| Started (*Avviato*) | When the device last started, as its agent says (`lastbootuptime`), which agents see as how long ago; the standard measure `boot`. |
+| Started (*Avviato*) | When the device last started, as its agent says (`lastbootuptime`), which agents see as how long ago, while its agent is connected; the standard measure `boot`. |
 | Address of the last connection | The address its agent last connected from, as MeshCentral saw it (`ip`), without the port. |
 | OS | What its agent says of its OS (`osdesc`), such as *Debian GNU/Linux 12 (bookworm)*; the standard measure `os`. |
 | Agent version | Its agent's version, when the agent gives one other than 0 (MeshCentral shows none then either). |
-| Logged-in users (*Utenti collegati*) | Who is signed in to it, as its agent says (`users`), such as `OAK-PC-014\ada`, while it is online. |
+| Logged-in users (*Utenti collegati*) | Who is signed in to it, as its agent says (`users`), such as `OAK-PC-014\ada`, while its agent is connected. |
 | Antivirus | What Windows Security Center says of its antivirus (`wsc.antiVirus`), after the products Windows lists for it (`av`) but those it says are disabled, as `Larchwood Antivirus (OK)`. |
 | Firewall | What Windows Security Center (`wsc.firewall`) or, on Linux, the agent (`lsc.firewall`) says of its firewall. |
 | Automatic updates (*Aggiornamenti automatici*) | What Windows Security Center says of its automatic updates (`wsc.autoUpdate`). |
@@ -106,11 +106,17 @@ no longer answers.
 The security center's lines are in MeshCentral's words, `OK`, `WARNING`, `PROBLEM` or `UNKNOWN`
 (Linux's firewall may say `BAD`): *ok* when `OK`, a *warning* otherwise. Each line, as each value,
 is shown only when the device's agent reports it, so a device whose agent reports none of them, as
-an older agent or a local device, shows what it showed before. Of a device that is offline, the
-users are left out, since nobody is signed in to it now, while when it started and its security
-center are what its agent said last, dated when it went offline, as agents see once that is more
-than 15 minutes ago. A value longer than 500 characters, as the users of a terminal server may
-be, is cut. Nothing else of the device is sent: no serial number, MAC address or BitLocker data.
+an older agent or a local device, shows what it showed before.
+
+When it started, the users and the security center are current only while the device's agent is
+connected to MeshCentral. Of a device that is offline, when it started and the users are left
+out, so that another add-on's boot time, if any, is shown rather than one no longer current, and
+the security center is what its agent said last, dated when the device went offline, as agents see
+once that is more than 15 minutes ago; when MeshCentral does not say since when the device is
+offline, the security center is left out too. A device online through Intel AMT alone, without
+its agent, shows none of them. A value longer than 500 characters, as the users of a terminal
+server may be, is cut, and a list of antivirus products before what the security center says of
+them. Nothing else of the device is sent: no serial number, MAC address or BitLocker data.
 
 Boot and OS are standard measures
 ([ADR 0018](../../docs/adr/0018-live-details-carry-typed-values-and-one-add-on-speaks-for-each-standard-measure.md)):

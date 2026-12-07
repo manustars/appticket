@@ -30,6 +30,10 @@ pub struct DeviceState {
     pub with_agent: bool,
     /// MeshCentral has a connection to it, of its agent or of Intel AMT.
     pub online: bool,
+    /// MeshCentral has a connection to its agent, which alone reports when it started, who is
+    /// signed in and what its security center says: a device online through Intel AMT only is
+    /// not.
+    pub agent_connected: bool,
     /// Since when it is online or offline, in milliseconds since the Unix epoch, when known.
     pub since: Option<i64>,
     /// The address its agent last connected from (`ip`), without the port.
@@ -66,7 +70,7 @@ impl DeviceState {
     pub fn of_node(node: &Value) -> DeviceState {
         let mut state = DeviceState::default();
         state.record(node);
-        state.online = node["conn"].as_u64().is_some_and(|conn| conn != 0);
+        (state.online, state.agent_connected) = connections(&node["conn"]);
         if state.online {
             state.since = millis(&node["agct"]).or_else(|| millis(&node["cict"]));
         }
@@ -82,13 +86,6 @@ impl DeviceState {
         if let Some(group) = node["meshid"].as_str() {
             self.group = Some(group.to_owned());
         }
-        let text = |value: &Value| {
-            value
-                .as_str()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned)
-        };
         let version = &node["agent"]["ver"];
         self.with_agent = match node["mtype"].as_u64() {
             // A local device has an agent of its own too, with the type of its OS but no
@@ -107,21 +104,35 @@ impl DeviceState {
         .filter(|_| self.with_agent);
         self.booted = millis(&node["lastbootuptime"]);
         let listed = |key: &str| node[key].as_array().into_iter().flatten();
-        self.users = texts(listed("users"), text);
+        self.users = texts(listed("users"));
         let wsc = &node["wsc"];
         self.antivirus = text(&wsc["antiVirus"]);
         self.automatic_updates = text(&wsc["autoUpdate"]);
         self.firewall = text(&wsc["firewall"]).or_else(|| text(&node["lsc"]["firewall"]));
         let enabled = listed("av").filter(|product| product["enabled"] != false);
-        self.antivirus_products = texts(enabled.map(|product| &product["product"]), text);
+        self.antivirus_products = texts(enabled.map(|product| &product["product"]));
     }
 }
 
-/// The texts of `values` as `text` reads them, once each, in their order.
-fn texts<'a>(
-    values: impl IntoIterator<Item = &'a Value>,
-    text: impl Fn(&Value) -> Option<String>,
-) -> Vec<String> {
+/// Whether a device whose connections MeshCentral gives as `conn`, a bitmask, none when it has
+/// none, is online, and whether its agent is connected (bit 1), as against Intel AMT
+/// (`docs/research/meshcentral.md`, section 3).
+fn connections(conn: &Value) -> (bool, bool) {
+    let conn = conn.as_u64().unwrap_or(0);
+    (conn != 0, conn & 1 != 0)
+}
+
+/// `value` as a text, trimmed; none when it is not a string or is blank.
+fn text(value: &Value) -> Option<String> {
+    value
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+}
+
+/// The [`text`]s of `values`, once each, in their order.
+fn texts<'a>(values: impl IntoIterator<Item = &'a Value>) -> Vec<String> {
     let mut texts: Vec<String> = vec![];
     for each in values.into_iter().filter_map(text) {
         if !texts.contains(&each) {
@@ -175,12 +186,16 @@ pub fn utc(ms: i64) -> String {
 /// ok when the device is online and warning when it is offline, never problem: MeshCentral is not
 /// monitoring. The values are since when it is online or offline, or only whether it is when
 /// MeshCentral gives no time, as for a local device; when it started; then the address of its
-/// agent's last connection, its OS, its agent's version, who is signed in to it while it is
-/// online, and what its security center says of its antivirus, firewall and automatic updates,
-/// each when known. Of a device offline, when it started and what its security center says are
-/// what its agent said last, as of when it went offline, when MeshCentral says.
-pub fn describe(public_url: &str, node: &str, state: &DeviceState) -> TypedDetails {
-    let as_of = state.since.filter(|_| !state.online).and_then(instant);
+/// agent's last connection, its OS, its agent's version, who is signed in to it and what its
+/// security center says of its antivirus, firewall and automatic updates, each when known.
+///
+/// When it started, who is signed in and its security center are what its agent reports, current
+/// only while the agent is connected. Of a device offline, its security center is what its agent
+/// said last, as of when it went offline and no later than `now` (milliseconds since the Unix
+/// epoch), and left out when MeshCentral does not say when; when it started and who is signed in
+/// are left out, so that another add-on's boot is shown in place of one no longer current. A
+/// device online through Intel AMT alone shows none of them.
+pub fn describe(public_url: &str, node: &str, state: &DeviceState, now: i64) -> TypedDetails {
     let mut fields = vec![match (state.since, state.online) {
         (Some(since), true) => Field::new(label("Online since", "Online da"), utc(since)),
         (Some(since), false) => Field::new(label("Offline since", "Offline da"), utc(since)),
@@ -194,40 +209,43 @@ pub fn describe(public_url: &str, node: &str, state: &DeviceState) -> TypedDetai
                 "Address of the last connection",
                 "Indirizzo dell'ultima connessione",
             ),
-            within_a_value(address),
+            at_most(address, MAX_VALUE),
         ));
     }
     if let Some(os) = &state.os {
         fields.push(
-            Field::new(label("OS", "Sistema operativo"), within_a_value(os))
+            Field::new(label("OS", "Sistema operativo"), at_most(os, MAX_VALUE))
                 .standard_measure(StandardMeasure::os()),
         );
     }
     if let Some(version) = &state.agent_version {
         fields.push(Field::new(
             label("Agent version", "Versione dell'agente"),
-            within_a_value(version),
+            at_most(version, MAX_VALUE),
         ));
     }
-    // Who was signed in to a device that is offline is no one now.
-    if state.online && !state.users.is_empty() {
-        fields.push(Field::new(
-            label("Logged-in users", "Utenti collegati"),
-            within_a_value(&state.users.join(", ")),
-        ));
-    }
-    fields.extend(security_center(state, as_of));
     let mut details = TypedDetails::new(detail_state(state));
+    if state.agent_connected {
+        if !state.users.is_empty() {
+            fields.push(Field::new(
+                label("Logged-in users", "Utenti collegati"),
+                at_most(&state.users.join(", "), MAX_VALUE),
+            ));
+        }
+        fields.extend(security_center(state, None));
+        if let Some(booted) = state.booted.and_then(instant) {
+            details = details.time(
+                Time::new(label("Started", "Avviato"), booted)
+                    .standard_measure(StandardMeasure::boot()),
+            );
+        }
+    } else if !state.online
+        && let Some(as_of) = state.since.map(|since| since.min(now)).and_then(instant)
+    {
+        fields.extend(security_center(state, Some(as_of)));
+    }
     details.fields = fields;
     details.links = links(public_url, node, state.with_agent);
-    if let Some(booted) = state.booted.and_then(instant) {
-        let started = Time::new(label("Started", "Avviato"), booted)
-            .standard_measure(StandardMeasure::boot());
-        details = details.time(match as_of {
-            Some(as_of) => started.as_of(as_of),
-            None => started,
-        });
-    }
     details
 }
 
@@ -236,12 +254,7 @@ pub fn describe(public_url: &str, node: &str, state: &DeviceState) -> TypedDetai
 /// MeshCentral says `OK` and a warning otherwise, `UNKNOWN` included. Products Windows lists
 /// without a word of its security center are shown without a state.
 fn security_center(state: &DeviceState, as_of: Option<OffsetDateTime>) -> Vec<Field> {
-    let products = state.antivirus_products.join(", ");
-    let antivirus = match &state.antivirus {
-        Some(said) if !products.is_empty() => Some(format!("{products} ({said})")),
-        Some(said) => Some(said.clone()),
-        None => Some(products).filter(|products| !products.is_empty()),
-    };
+    let antivirus = antivirus(&state.antivirus_products, state.antivirus.as_deref());
     [
         (label("Antivirus", "Antivirus"), antivirus, &state.antivirus),
         (
@@ -257,7 +270,7 @@ fn security_center(state: &DeviceState, as_of: Option<OffsetDateTime>) -> Vec<Fi
     ]
     .into_iter()
     .filter_map(|(label, value, said)| {
-        let mut field = Field::new(label, within_a_value(&value?));
+        let mut field = Field::new(label, at_most(&value?, MAX_VALUE));
         if let Some(said) = said {
             field = field.state(if said == "OK" {
                 DetailState::Ok
@@ -265,12 +278,31 @@ fn security_center(state: &DeviceState, as_of: Option<OffsetDateTime>) -> Vec<Fi
                 DetailState::Warning
             });
         }
-        Some(match as_of {
-            Some(as_of) => field.as_of(as_of),
-            None => field,
-        })
+        if let Some(as_of) = as_of {
+            field = field.as_of(as_of);
+        }
+        Some(field)
     })
     .collect()
+}
+
+/// The antivirus line of `products` and of what the security center `said` of them, as
+/// `Larchwood Antivirus (OK)`, within the contract's 500 characters: a list too long is cut before
+/// what the security center said, which is never lost. None without either.
+fn antivirus(products: &[String], said: Option<&str>) -> Option<String> {
+    let products = products.join(", ");
+    match said {
+        None => Some(at_most(&products, MAX_VALUE)).filter(|products| !products.is_empty()),
+        Some(said) if products.is_empty() => Some(at_most(said, MAX_VALUE)),
+        Some(said) => {
+            let said = format!(" ({said})");
+            Some(match MAX_VALUE.checked_sub(said.chars().count()) {
+                Some(room) if room > 0 => format!("{}{said}", at_most(&products, room)),
+                // What it said is too long to leave room for any product.
+                _ => at_most(&format!("{products}{said}"), MAX_VALUE),
+            })
+        }
+    }
 }
 
 /// The instant `ms` milliseconds after the Unix epoch, none when RFC 3339 cannot write it, as
@@ -280,13 +312,13 @@ fn instant(ms: i64) -> Option<OffsetDateTime> {
     at.format(&Rfc3339).is_ok().then_some(at)
 }
 
-/// `value` within the contract's 500 characters, cut with an ellipsis when it is longer, as the
-/// users of a terminal server may be.
-fn within_a_value(value: &str) -> String {
-    if value.chars().count() <= MAX_VALUE {
+/// `value`, cut to `most` characters, at least 1, with an ellipsis when it is longer, as the users
+/// of a terminal server may be beyond the contract's 500 characters of a value.
+fn at_most(value: &str, most: usize) -> String {
+    if value.chars().count() <= most {
         return value.to_owned();
     }
-    let mut cut: String = value.chars().take(MAX_VALUE - 1).collect();
+    let mut cut: String = value.chars().take(most.saturating_sub(1)).collect();
     cut.push('…');
     cut
 }
@@ -540,7 +572,7 @@ impl Cache {
     ///
     /// - `nodeconnect` (`nodeid`, `conn`, and `ct` when a connection opens) tells that a device
     ///   is online, since `ct` or now when it was offline, or offline since now when its last
-    ///   connection closed;
+    ///   connection closed, and whether its agent is connected;
     /// - `changenode` (`nodeid`, `node`) carries the device's whole record, without its live
     ///   state: its address, OS and agent's version, when it started, who is signed in to it and
     ///   what its security center says, which its agent sends MeshCentral when they change.
@@ -556,26 +588,28 @@ impl Cache {
         };
         match event["action"].as_str() {
             Some("nodeconnect") => {
-                let online = event["conn"].as_u64().is_some_and(|conn| conn != 0);
+                let (online, agent_connected) = connections(&event["conn"]);
                 if online && !state.online {
                     state.since = millis(&event["ct"]).or(Some(now));
                 } else if !online && state.online {
                     state.since = Some(now);
                 }
                 state.online = online;
+                state.agent_connected = agent_connected;
             }
             Some("changenode") if event["node"].is_object() => state.record(&event["node"]),
             _ => {}
         }
     }
 
-    /// The live details of the asset of the add-on's `reference`: `None` for a reference the
-    /// latest round does not know, an error while they cannot be given, before the first round
-    /// or the first read of the states, or while the persistent session is down.
-    pub fn details(&self, reference: &str) -> Result<Option<TypedDetails>, String> {
+    /// The live details of the asset of the add-on's `reference` at `now` (milliseconds since
+    /// the Unix epoch): `None` for a reference the latest round does not know, an error while they
+    /// cannot be given, before the first round or the first read of the states, or while the
+    /// persistent session is down.
+    pub fn details(&self, reference: &str, now: i64) -> Result<Option<TypedDetails>, String> {
         let inner = self.inner();
         Ok(state_of(&inner, reference)?
-            .map(|(node, state)| describe(&self.public_url, node, state)))
+            .map(|(node, state)| describe(&self.public_url, node, state, now)))
     }
 
     /// The live details of the asset of `reference` as [`Cache::details`] gives them, with the
@@ -584,10 +618,10 @@ impl Cache {
     /// without an agent, or on a group the round read no view on. Where it offers remote access,
     /// the details have no links: MeshCentral's own Desktop, Terminal and Files would open the
     /// device around the help desk's permission and its record of remote sessions (ADR 0014).
-    pub fn offering(&self, reference: &str) -> Result<Option<TypedDetails>, String> {
+    pub fn offering(&self, reference: &str, now: i64) -> Result<Option<TypedDetails>, String> {
         let inner = self.inner();
         Ok(state_of(&inner, reference)?.map(|(node, state)| {
-            let details = describe(&self.public_url, node, state);
+            let details = describe(&self.public_url, node, state, now);
             match self.remote_access_on(&inner, state) {
                 Some(remote_access) => {
                     let mut offered = details.remote_access(remote_access);
@@ -699,7 +733,9 @@ pub fn router(cache: Arc<Cache>, verifier: Verifier) -> axum::Router {
     hd_addon_sdk::server::typed_live_details_router(verifier.clone(), {
         let cache = cache.clone();
         move |reference: String| {
-            let answer = cache.details(&reference).map_err(Into::into);
+            let answer = cache
+                .details(&reference, crate::watch::now())
+                .map_err(Into::into);
             async move { answer }
         }
     })
@@ -845,7 +881,7 @@ mod tests {
     fn an_online_device_is_ok_with_its_connection_address_os_and_agent_version() {
         let states = states_of(&nodes()).unwrap();
         assert_eq!(
-            seen(&describe(PUBLIC, NODE, &states[NODE])),
+            seen(&describe(PUBLIC, NODE, &states[NODE], LATER)),
             (
                 DetailState::Ok,
                 vec![
@@ -869,7 +905,7 @@ mod tests {
         assert!(!state.online && state.with_agent);
         // Since when only its last connection says; its agent of version 0 shows none.
         assert_eq!(
-            seen(&describe(PUBLIC, NODE, &state)),
+            seen(&describe(PUBLIC, NODE, &state, LATER)),
             (
                 DetailState::Warning,
                 vec![
@@ -886,7 +922,7 @@ mod tests {
         );
         state.since = Some(LATER);
         assert_eq!(
-            seen(&describe(PUBLIC, NODE, &state)).1[0],
+            seen(&describe(PUBLIC, NODE, &state, LATER)).1[0],
             field("Offline since", "Offline da", "2026-11-27 18:45:16 UTC")
         );
     }
@@ -895,7 +931,7 @@ mod tests {
     fn a_local_device_is_a_warning_offline_with_only_a_link_to_open_it() {
         let state = states_of(&nodes()).unwrap()["node//local"].clone();
         assert_eq!(
-            seen(&describe(PUBLIC, NODE, &state)),
+            seen(&describe(PUBLIC, NODE, &state, LATER)),
             (
                 DetailState::Warning,
                 vec![field("Connection", "Connessione", "Offline")],
@@ -912,7 +948,7 @@ mod tests {
         let mut state = states_of(&nodes()).unwrap()[NODE].clone();
         state.since = None;
         assert_eq!(
-            seen(&describe(PUBLIC, NODE, &state)).1[0],
+            seen(&describe(PUBLIC, NODE, &state, LATER)).1[0],
             field("Connection", "Connessione", "Online")
         );
     }
@@ -947,7 +983,7 @@ mod tests {
     }
 
     fn details(cache: &Cache, node: &str) -> Shown {
-        seen(&cache.details(&reference(node)).unwrap().unwrap())
+        seen(&cache.details(&reference(node), LATER).unwrap().unwrap())
     }
 
     #[test]
@@ -957,7 +993,7 @@ mod tests {
         for node in [NODE, "node//offline", "node//local"] {
             assert_eq!(
                 details(&cache, node),
-                seen(&describe(PUBLIC, node, &states[node])),
+                seen(&describe(PUBLIC, node, &states[node], LATER)),
                 "{node}"
             );
         }
@@ -968,11 +1004,11 @@ mod tests {
         let cache = cache();
         let other_customer = crate::sync::reference(NODE, OTHER.parse().unwrap());
         for unknown in [other_customer.as_str(), "node//gone@x", NODE, "", "host-7"] {
-            assert_eq!(cache.details(unknown), Ok(None), "{unknown}");
+            assert_eq!(cache.details(unknown, LATER), Ok(None), "{unknown}");
         }
         // Also while the session is down.
         cache.down();
-        assert_eq!(cache.details("node//gone@x"), Ok(None));
+        assert_eq!(cache.details("node//gone@x", LATER), Ok(None));
     }
 
     #[test]
@@ -983,21 +1019,24 @@ mod tests {
         cache.up();
         for customer in [CUSTOMER, OTHER] {
             let reference = crate::sync::reference(NODE, customer.parse().unwrap());
-            assert!(cache.details(&reference).unwrap().is_some(), "{reference}");
+            assert!(
+                cache.details(&reference, LATER).unwrap().is_some(),
+                "{reference}"
+            );
         }
-        assert_eq!(cache.details(&reference("node//local")), Ok(None));
+        assert_eq!(cache.details(&reference("node//local"), LATER), Ok(None));
     }
 
     #[test]
     fn while_the_session_is_down_the_details_are_unavailable_not_stale() {
         let cache = cache();
         cache.down();
-        let down = cache.details(&reference(NODE)).unwrap_err();
+        let down = cache.details(&reference(NODE), LATER).unwrap_err();
         assert!(down.contains("MeshCentral"), "{down}");
         // Up again, they are back once the states are read again.
         cache.states(states_of(&nodes()).unwrap());
         cache.up();
-        assert!(cache.details(&reference(NODE)).unwrap().is_some());
+        assert!(cache.details(&reference(NODE), LATER).unwrap().is_some());
     }
 
     #[test]
@@ -1005,11 +1044,11 @@ mod tests {
         let cache = Cache::new(PUBLIC);
         cache.states(states_of(&nodes()).unwrap());
         cache.up();
-        assert!(cache.details(&reference(NODE)).is_err());
+        assert!(cache.details(&reference(NODE), LATER).is_err());
         let cache = Cache::new(PUBLIC);
         cache.round([reference(NODE)], []);
         cache.up();
-        assert!(cache.details(&reference(NODE)).is_err());
+        assert!(cache.details(&reference(NODE), LATER).is_err());
     }
 
     #[test]
@@ -1113,11 +1152,11 @@ mod tests {
         );
     }
 
-    /// An answer to `nodes` in `tests/fixtures/nodes.json`, shaped as MeshCentral 1.3.2 gives
-    /// it, its names, addresses and products invented: a Windows PC whose agent reports when it started, who is
-    /// signed in and what Windows Security Center says, its automatic updates not OK; a Linux
-    /// server whose firewall is not OK; and a Windows PC of an older agent, which reports none of
-    /// them. All three are online.
+    /// An answer to `nodes` in `tests/fixtures/nodes.json`, invented, never read from a real
+    /// server: its values are made up, in the shape of MeshCentral 1.3.2's answers. A Windows PC
+    /// whose agent reports when it started, who is signed in and what Windows Security Center
+    /// says, its automatic updates not OK; a Linux server whose firewall is not OK; and a Windows
+    /// PC of an older agent, which reports none of them. All three are online.
     const RECORDED: &str = include_str!("../tests/fixtures/nodes.json");
     const WINDOWS: &str = "node//dESliZxD6cLYDn1okMq7JwIraQ7v5$VwmeG2KDm9$l$OoWl7ChtwV2awsZiXJIaJ";
     const LINUX: &str = "node//1g3zx9mVSMzM@fWDx2KfQIeFAMFbgXaWpMdXU8UEvHgjq1VxY0L2AAO6p5mZ@59J";
@@ -1130,7 +1169,7 @@ mod tests {
     /// The live details of `node` in `state` as the core reads them, after the SDK checked them
     /// against the contract.
     fn answered(node: &str, state: &DeviceState) -> Value {
-        let details = describe(PUBLIC, node, state);
+        let details = describe(PUBLIC, node, state, LATER);
         serde_json::from_slice(&details.answer().unwrap()).unwrap()
     }
 
@@ -1241,12 +1280,12 @@ mod tests {
 
     /// The live details of `node`'s asset in `cache` as the core reads them.
     fn read_details(cache: &Cache, node: &str) -> Value {
-        let details = cache.details(&reference(node)).unwrap().unwrap();
+        let details = cache.details(&reference(node), LATER).unwrap().unwrap();
         serde_json::from_slice(&details.answer().unwrap()).unwrap()
     }
 
     #[test]
-    fn of_a_device_offline_who_was_signed_in_is_gone_and_the_rest_is_as_of_when_it_went_offline() {
+    fn of_a_device_offline_only_its_security_center_shows_as_of_when_it_went_offline() {
         let cache = recorded_cache();
         cache.event(
             &json!({"action": "nodeconnect", "nodeid": WINDOWS, "conn": 0, "pwr": 0}),
@@ -1254,12 +1293,9 @@ mod tests {
         );
         let read = read_details(&cache, WINDOWS);
         assert_eq!(read["state"], "warning");
+        // When it last started is no longer current: another add-on's boot, if any, is shown.
+        assert_eq!(read.get("times"), None, "{read}");
         let offline = "2026-11-27T18:45:16Z";
-        assert_eq!(
-            read["times"],
-            json!([{"label": json_label("Started", "Avviato"), "at": "2026-11-27T17:43:02Z",
-                    "measure": "boot", "as_of": offline}])
-        );
         let fields = read["fields"].as_array().unwrap();
         let labels: Vec<&str> = fields
             .iter()
@@ -1288,6 +1324,93 @@ mod tests {
         let read = read_details(&cache, WINDOWS);
         assert_eq!(read["fields"][3]["label"]["en"], "Logged-in users");
         assert!(!read.to_string().contains("as_of"), "{read}");
+    }
+
+    /// The English labels of the fields of `read`, and whether it has times.
+    fn labels_and_times(read: &Value) -> (Vec<String>, bool) {
+        let labels = read["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f["label"]["en"].as_str().unwrap().to_owned())
+            .collect();
+        (labels, read.get("times").is_some())
+    }
+
+    #[test]
+    fn a_device_online_through_intel_amt_alone_shows_nothing_its_agent_said() {
+        // Its agent is not connected: what it said of users, boot and security is not current.
+        let mut node: Value = serde_json::from_str::<Value>(RECORDED).unwrap()["nodes"]
+            ["mesh//Q2VkYXJGcm9udE9mZmljZQ"][0]
+            .clone();
+        node["conn"] = json!(2);
+        node.as_object_mut().unwrap().remove("agct");
+        node["cict"] = json!(CONNECTED);
+        let read = answered(WINDOWS, &DeviceState::of_node(&node));
+        assert_eq!(read["state"], "ok");
+        assert_eq!(
+            labels_and_times(&read),
+            (
+                vec![
+                    "Online since".to_owned(),
+                    "Address of the last connection".to_owned(),
+                    "OS".to_owned()
+                ],
+                false
+            )
+        );
+        // Told by nodeconnect, as when its agent disconnects while Intel AMT stays connected.
+        let cache = recorded_cache();
+        cache.event(
+            &json!({"action": "nodeconnect", "nodeid": WINDOWS, "conn": 2, "pwr": 1}),
+            LATER,
+        );
+        assert_eq!(
+            labels_and_times(&read_details(&cache, WINDOWS)),
+            labels_and_times(&read)
+        );
+    }
+
+    #[test]
+    fn of_a_device_offline_since_when_unknown_its_security_center_is_left_out() {
+        let mut state = recorded()[WINDOWS].clone();
+        (state.online, state.agent_connected, state.since) = (false, false, None);
+        assert_eq!(
+            labels_and_times(&answered(WINDOWS, &state)),
+            (
+                vec![
+                    "Connection".to_owned(),
+                    "Address of the last connection".to_owned(),
+                    "OS".to_owned()
+                ],
+                false
+            )
+        );
+        // Offline since after now, as when MeshCentral's clock is ahead: as of now.
+        state.since = Some(LATER + DAY);
+        let read = answered(WINDOWS, &state);
+        assert_eq!(read["fields"][3]["label"]["en"], "Antivirus");
+        assert_eq!(read["fields"][3]["as_of"], "2026-11-27T18:45:16Z");
+    }
+
+    #[test]
+    fn a_long_list_of_antivirus_products_is_cut_before_what_the_security_center_says() {
+        let products: Vec<Value> = (1..=60)
+            .map(|n| json!({"product": format!("Larchwood Antivirus {n:02}"), "enabled": true}))
+            .collect();
+        let (fields, _) = extra_fields(json!({"av": products,
+                                             "wsc": {"antiVirus": "WARNING"}}));
+        let (label, value, state) = &fields[0];
+        assert_eq!(
+            (label.as_str(), state.as_deref()),
+            ("Antivirus", Some("warning"))
+        );
+        assert_eq!(value.chars().count(), 500);
+        assert!(
+            value.starts_with("Larchwood Antivirus 01, Larchwood Antivirus 02")
+                && value.ends_with("… (WARNING)"),
+            "{value}"
+        );
     }
 
     #[test]
@@ -1489,7 +1612,7 @@ mod tests {
                           "lastbootuptime": CONNECTED, "users": [long],
                           "av": [{"product": long, "enabled": true}],
                           "wsc": {"antiVirus": long, "autoUpdate": long, "firewall": long}});
-        let details = describe(PUBLIC, NODE, &DeviceState::of_node(&node));
+        let details = describe(PUBLIC, NODE, &DeviceState::of_node(&node), LATER);
         assert_eq!(details.fields.len(), 8);
         let answer = details.answer().unwrap();
         assert!(answer.len() <= hd_addon_sdk::live_details::MAX_ANSWER_BYTES);
@@ -1511,7 +1634,7 @@ mod tests {
                                          "product_uuid": "LEAKED-UUID-2"}},
             "macs": ["LEAKED-MAC-2"]});
         let answer = String::from_utf8(
-            describe(PUBLIC, NODE, &DeviceState::of_node(&node))
+            describe(PUBLIC, NODE, &DeviceState::of_node(&node), LATER)
                 .answer()
                 .unwrap(),
         )
@@ -1540,7 +1663,7 @@ mod tests {
 
     fn offered(cache: &Cache, node: &str) -> Option<RemoteAccess> {
         cache
-            .offering(&reference(node))
+            .offering(&reference(node), LATER)
             .unwrap()
             .unwrap()
             .remote_access
@@ -1550,13 +1673,14 @@ mod tests {
     fn remote_access_is_offered_on_the_devices_with_an_agent_of_a_group_it_opens_views_on() {
         let cache = offering_cache();
         let states = states_of(&nodes()).unwrap();
-        let online = cache.offering(&reference(NODE)).unwrap().unwrap();
+        let online = cache.offering(&reference(NODE), LATER).unwrap().unwrap();
         // The views take the place of the links to MeshCentral's own Desktop, Terminal and
         // Files, which would go around the help desk's permission and its record.
-        let mut without_links = describe(PUBLIC, NODE, &states[NODE]).remote_access(RemoteAccess {
-            views: EVERY_VIEW.to_vec(),
-            online: true,
-        });
+        let mut without_links =
+            describe(PUBLIC, NODE, &states[NODE], LATER).remote_access(RemoteAccess {
+                views: EVERY_VIEW.to_vec(),
+                online: true,
+            });
         without_links.links.clear();
         assert_eq!(online, without_links);
         // Offline, shown but not open.
@@ -1568,16 +1692,19 @@ mod tests {
             })
         );
         let offline = cache
-            .offering(&reference("node//offline"))
+            .offering(&reference("node//offline"), LATER)
             .unwrap()
             .unwrap();
         assert_eq!(offline.links, []);
         // A local device has no agent, and keeps its details as they were.
         assert_eq!(offered(&cache, "node//local"), None);
-        let local = cache.offering(&reference("node//local")).unwrap().unwrap();
+        let local = cache
+            .offering(&reference("node//local"), LATER)
+            .unwrap()
+            .unwrap();
         assert_eq!(
             local,
-            describe(PUBLIC, "node//local", &states["node//local"])
+            describe(PUBLIC, "node//local", &states["node//local"], LATER)
         );
         // On a group the round opened no view on, none.
         let other_group = Cache::new(PUBLIC).with_remote_access();
@@ -1591,8 +1718,11 @@ mod tests {
         assert_eq!(offered(&other_group, NODE), None);
         // Where none is offered, the device keeps its links, as before remote access came.
         assert_eq!(
-            other_group.offering(&reference(NODE)).unwrap().unwrap(),
-            describe(PUBLIC, NODE, &states[NODE])
+            other_group
+                .offering(&reference(NODE), LATER)
+                .unwrap()
+                .unwrap(),
+            describe(PUBLIC, NODE, &states[NODE], LATER)
         );
     }
 
@@ -1606,10 +1736,10 @@ mod tests {
         assert_eq!(offered(&cache, NODE), None);
         let states = states_of(&nodes()).unwrap();
         assert_eq!(
-            cache.offering(&reference(NODE)).unwrap().unwrap(),
-            describe(PUBLIC, NODE, &states[NODE])
+            cache.offering(&reference(NODE), LATER).unwrap().unwrap(),
+            describe(PUBLIC, NODE, &states[NODE], LATER)
         );
-        assert_eq!(cache.offering("node//gone@x"), Ok(None));
+        assert_eq!(cache.offering("node//gone@x", LATER), Ok(None));
     }
 
     #[test]
@@ -1816,7 +1946,7 @@ mod tests {
         );
         // Each as its live details say.
         for (reference, entry) in &read {
-            let details = offering.offering(reference).unwrap().unwrap();
+            let details = offering.offering(reference, LATER).unwrap().unwrap();
             assert_eq!(entry.state, details.state, "{reference}");
             assert_eq!(entry.remote_access, details.remote_access, "{reference}");
         }
