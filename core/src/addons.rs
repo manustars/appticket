@@ -302,8 +302,9 @@ pub async fn set_live_details_order(db: &PgPool, order: &[String]) -> Result<()>
     for name in order {
         if !addons.contains(name) {
             return rule(format!(
-                "the order names {name:?}, which is no add-on: reload the add-ons and list each \
-                 of them once"
+                "the order names {}, which is no add-on: reload the add-ons and list each of them \
+                 once",
+                crate::live_details::shown(name)
             ));
         }
         if !named.insert(name) {

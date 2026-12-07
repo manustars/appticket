@@ -104,7 +104,15 @@ function LiveDetailsOrder({ order, action, switchedOff }: {
     if (!names || action.busy || to < 0 || to >= names.length) return
     const moved = [...names]
     ;[moved[from], moved[to]] = [moved[to], moved[from]]
-    void action.run(() => setLiveDetailsOrder(moved)).then(() => order.reload())
+    // Busy until the order is read again, after a refusal too: a move made before would swap from
+    // the list as it was and undo this one.
+    void action.run(async () => {
+      try {
+        await setLiveDetailsOrder(moved)
+      } finally {
+        await order.reload()
+      }
+    })
   }
 
   return (
@@ -124,12 +132,14 @@ function LiveDetailsOrder({ order, action, switchedOff }: {
                     {addonName(name)}
                     {switchedOff.has(name) && <span className="muted"> ({t('addons.order.off')})</span>}
                   </span>
-                  <button type="button" aria-disabled={action.busy || i === 0} aria-label={up} title={up}
+                  <button type="button" className={i === 0 ? 'end' : undefined}
+                    aria-disabled={action.busy || i === 0} aria-label={up} title={up}
                     onClick={() => move(i, i - 1)}>
                     <Arrow pointing="up" />
                   </button>
-                  <button type="button" aria-disabled={action.busy || i === names.length - 1} aria-label={down}
-                    title={down} onClick={() => move(i, i + 1)}>
+                  <button type="button" className={i === names.length - 1 ? 'end' : undefined}
+                    aria-disabled={action.busy || i === names.length - 1} aria-label={down} title={down}
+                    onClick={() => move(i, i + 1)}>
                     <Arrow pointing="down" />
                   </button>
                 </li>
