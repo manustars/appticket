@@ -182,6 +182,18 @@ pub const FIELDS: [InventoryField; 51] = [
     field(56, "site_notes", "Site notes", "Note sito"),
 ];
 
+/// Whether an item whose `inventory_link` is `link` fills a field that never leaves the add-on, of
+/// those [`FIELDS`] leaves out (a serial number, a MAC address, a person's details) or one it does
+/// not know; `0`, or none, fills no field.
+pub fn fills_a_field_left_out(link: &str) -> bool {
+    match link.trim() {
+        "" | "0" => false,
+        link => !link
+            .parse::<u8>()
+            .is_ok_and(|link| FIELDS.iter().any(|field| field.link == link)),
+    }
+}
+
 /// The fields of [`FIELDS`] that items fill, with their values, in Zabbix's order: of a host
 /// whose `inventory_mode` is `mode` and inventory `inventory` (an object, or an empty array when it
 /// is off), whose enabled items link to the fields numbered `links`. None unless the inventory is
@@ -218,6 +230,12 @@ mod tests {
             .filter(|l| ![8, 9, 12, 13, 23].contains(l))
             .collect();
         assert_eq!(links, expected);
+        for link in ["", "0", "5", "16", "56"] {
+            assert!(!fills_a_field_left_out(link), "{link}");
+        }
+        for link in ["8", "9", "12", "13", "23", "57", "70", "71", "x"] {
+            assert!(fills_a_field_left_out(link), "{link}");
+        }
         assert_eq!(FIELDS[4], OS);
         for field in FIELDS {
             assert!(

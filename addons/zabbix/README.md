@@ -341,10 +341,10 @@ used 57 %*, each disk's temperature, each disk's health as text, and when it sta
 |---|---|
 | `key` | The item's key as Zabbix has it, case included, with `*` for any value of a whole parameter: `HdTemperatureEX[*]` matches `HdTemperatureEX[1]` and `HdTemperatureEX[2]`, not `HdTemperatureEX[1,2]`. Required, one row per key. |
 | `as` | `measure`, a number; `time`, when the host started; or `text`, the value as it is. Required. |
-| `unit` | For a measure, required: `percent`, `bytes` (shown in base 1024, as Zabbix does), `bits_per_second`, `celsius`, `rpm`, which the help desk formats in each agent's language, or a text of 20 characters at most shown after the value, such as `IOPS`. For a time, required: `uptime`, the seconds since the host started, or `unixtime`, when it started as a Unix time. A text has none. |
+| `unit` | For a measure, required: `percent`, `bytes` (shown in base 1024, as Zabbix does), `bits_per_second`, `celsius`, `rpm`, which the help desk formats in each agent's language, or a text of 20 characters at most shown after the value, such as `IOPS`. For a time, required: `uptime`, the seconds since the host started (an SNMP uptime in hundredths of a second needs Zabbix's preprocessing to make it seconds), or `unixtime`, when it started as a Unix time. A text has none. |
 | `complement` | For a measure in `percent`, or with a `max_key`: shows 100, or the maximum, less the value, so that a free share or free bytes read as used. `false` by default. |
 | `max_key` | For a measure not in `percent`: the item that gives its maximum, such as a volume's size, which makes the measure a bar; each `*` stands for the value the key's `*` at its place matched, so `SysVolumeTotalSizeEX[*]` is the size of the volume of `SysVolumeFreeSizeEX[*]`. |
-| `label` | A text, the same in English and Italian, or `{ en = "…", it = "…" }`, 100 characters at most; `$1` to `$9` stand for the item key's parameters, and with a `*` in the key the label must name it, so that the items are told apart. Without one, the item's name in Zabbix. |
+| `label` | A text, the same in English and Italian, or `{ en = "…", it = "…" }`, 100 characters at most; `$1` to `$9` stand for the item key's parameters, and with a `*` in the key the label must name it, so that the items are told apart. Without one, the item's name in Zabbix, its user macros resolved. |
 | `measure` | The [standard measure](#live-details) the value is: `cpu` (in `percent`), `memory` or `volume:<name>` (in `percent` or `bytes`) for a measure, `boot` for a time, `os` for a text; with a `*` in the key, only `volume:` naming the parameter, as `volume:$1`. It takes the place of the one Zabbix's own keys give the host, and only another add-on that comes first in the order of add-ons speaks for it instead. |
 
 The rows come before Zabbix's own keys: an item a row matches is shown as the row says and as
@@ -356,10 +356,12 @@ number, such as `GOOD`, and an item without a value are left out; a text longer 
 is cut. A value is as of when Zabbix received it, a bar as of the older of its two items, and is a
 problem or a warning when an open problem's trigger uses its item, or its maximum's, as the
 standard measures are. A row's items are asked of Zabbix with the others, by the beginnings of their
-keys, and so are the items of `max_key`. Labels and parameters are shown without the labels and
-serial numbers Windows over SNMP names its volumes with; a text's value is shown as Zabbix has it,
-so a row should not show an item whose value is a serial number or other data that should stay in
-Zabbix.
+keys, and so are the items of `max_key`. An item that fills one of the inventory's fields the
+live details leave out, a serial number, a MAC address or a person's details (its *Populates host
+inventory field*), is never shown by a row, as those fields are not. Labels and parameters are
+shown without the labels and serial numbers Windows over SNMP names its volumes with; any other
+text's value is shown as Zabbix has it, so a row should not show an item whose value is a serial
+number or other data that should stay in Zabbix and that fills no such field.
 
 A row that does not fit, such as an unknown setting, a missing unit or a `complement` on a
 temperature, stops the add-on at start with a sentence naming the row by its number and its key.
