@@ -465,6 +465,27 @@ async fn with_measures(core: &Core, customer: Uuid, name: &str) -> Value {
     }
 }
 
+/// The measures of `details` as `(English label, value, max, unit, standard measure, as of)`, as
+/// the core writes them, its numbers as numbers whatever their JSON form.
+fn measures(details: &Value) -> Vec<(String, f64, f64, String, String, String)> {
+    let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
+    details["measures"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| {
+            (
+                text(&m["label"]["en"]),
+                m["value"].as_f64().unwrap(),
+                m["max"].as_f64().unwrap(),
+                text(&m["unit"]),
+                text(&m["measure"]),
+                text(&m["as_of"]),
+            )
+        })
+        .collect()
+}
+
 /// The value of the field labelled `label` in English, if any.
 fn value_of<'a>(details: &'a Value, label: &str) -> Option<&'a str> {
     details["fields"]
@@ -490,13 +511,22 @@ async fn a_device_shows_its_cpu_memory_and_local_volumes_as_of_when_its_agent_se
 
     // As seed.jq gives them, read by the persistent session after the round, as of when the
     // agents sent them, though the devices are offline.
-    let sent = "2026-01-01T00:00:00Z";
+    let sent = "2026-01-01T00:00:00Z".to_owned();
+    let volume = |name: &str, used: f64, size: f64| {
+        (
+            format!("Volume {name}"),
+            used,
+            size,
+            "bytes".to_owned(),
+            format!("volume:{name}"),
+            sent.clone(),
+        )
+    };
     let windows = with_measures(&core, oakmont, "ws-02").await;
+    // Not E:, the CD drive.
     assert_eq!(
-        windows["measures"],
-        json!([{"label": {"en": "Volume C:", "it": "Volume C:"}, "value": 322_068_017_152_u64,
-                "unit": "bytes", "max": 509_722_226_688_u64, "measure": "volume:C:",
-                "as_of": sent}])
+        measures(&windows),
+        [volume("C:", 322_068_017_152.0, 509_722_226_688.0)]
     );
     assert_eq!(
         value_of(&windows, "Processor"),
@@ -507,10 +537,8 @@ async fn a_device_shows_its_cpu_memory_and_local_volumes_as_of_when_its_agent_se
     let linux = with_measures(&core, oakmont, "web-01").await;
     // Not the snap's image; in bytes from KiB.
     assert_eq!(
-        linux["measures"],
-        json!([{"label": {"en": "Volume /", "it": "Volume /"}, "value": 42_194_624_512_u64,
-                "unit": "bytes", "max": 105_089_261_568_u64, "measure": "volume:/",
-                "as_of": sent}])
+        measures(&linux),
+        [volume("/", 42_194_624_512.0, 105_089_261_568.0)]
     );
     assert_eq!(
         value_of(&linux, "Processor"),

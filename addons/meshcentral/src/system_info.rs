@@ -61,8 +61,9 @@ impl SystemInfo {
 }
 
 /// The memory installed of `hardware`: on Windows the sum of the modules' capacities, in bytes;
-/// on Linux and macOS the sum of the sizes DMI gives each slot, as `16 GB` or `8192 MB`, those
-/// without a module left out. None when no module gives one.
+/// on Linux the sum of the sizes DMI gives each slot, and on macOS of those `system_profiler`
+/// does, as `16 GB` or `8192 MB`, those without a module left out
+/// (`docs/research/meshcentral.md`, section 3). None when no module gives one.
 fn memory(hardware: &Value) -> Option<u64> {
     let sizes: Vec<u64> = if let Some(modules) = hardware["windows"]["memory"].as_array() {
         modules

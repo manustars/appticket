@@ -623,6 +623,8 @@ struct Inner {
     to_read: VecDeque<(String, Info)>,
     /// The same, to tell at once whether one is there already.
     to_read_once: HashSet<(String, Info)>,
+    /// The reads MeshCentral did not answer in time, to make again at the next round.
+    unanswered: HashSet<(String, Info)>,
 }
 
 /// The assets whose live details the add-on gives, as the latest round read them.
@@ -725,21 +727,29 @@ impl Cache {
         let mut nodes: Vec<String> = states.keys().cloned().collect();
         nodes.sort();
         inner.states = states;
+        let unanswered = std::mem::take(&mut inner.unanswered);
         for node in nodes {
             let reported = inner.reported.get(&node).cloned().unwrap_or_default();
-            if reported.system.is_none() {
+            let again = |info| unanswered.contains(&(node.clone(), info));
+            if reported.system.is_none() || again(Info::System) {
                 inner.read(&node, Info::System);
             }
-            if reported.network.is_none() {
+            if reported.network.is_none() || again(Info::Network) {
                 inner.read(&node, Info::Network);
             }
         }
     }
 
+    /// MeshCentral did not answer in time the read of `info` of the device `node`: what the cache
+    /// has of it stays, and the next round reads it again.
+    pub fn unanswered(&self, node: &str, info: Info) {
+        self.inner().unanswered.insert((node.to_owned(), info));
+    }
+
     /// Takes MeshCentral's `reply` to the command of `info` ([`Info::command`]) for the device it
-    /// names (`nodeid`), in place of what the cache had of it: none when MeshCentral has none, as
-    /// [`SystemInfo::of`] and [`NetworkInfo::of`] say. Only what the live details show is kept. A
-    /// reply about a device the cache does not have changes nothing.
+    /// names (`nodeid`), in place of what the cache had of it, also when it comes late: none when
+    /// MeshCentral has none, as [`SystemInfo::of`] and [`NetworkInfo::of`] say. Only what the live
+    /// details show is kept. A reply about a device the cache does not have changes nothing.
     pub fn reported(&self, info: Info, reply: &Value) {
         let Some(node) = reply["nodeid"].as_str() else {
             return;
@@ -748,6 +758,7 @@ impl Cache {
         if !inner.states.contains_key(node) {
             return;
         }
+        inner.unanswered.remove(&(node.to_owned(), info));
         let reported = inner.reported.entry(node.to_owned()).or_default();
         match info {
             Info::System => reported.system = SystemInfo::of(reply),
@@ -808,6 +819,7 @@ impl Cache {
         inner.reported.clear();
         inner.to_read.clear();
         inner.to_read_once.clear();
+        inner.unanswered.clear();
     }
 
     /// Takes a MeshCentral event, the `event` of `{"action": "event", "event": {…}}`, received at
@@ -2253,6 +2265,26 @@ mod tests {
         // New network information alone.
         event(json!({"action": "ifchange", "nodeid": LINUX}));
         assert_eq!(reads(&cache), [(LINUX.to_owned(), Info::Network)]);
+    }
+
+    #[test]
+    fn a_read_meshcentral_did_not_answer_is_made_again_at_the_next_round() {
+        let cache = reported_cache();
+        cache.event(&json!({"action": "sysinfohash", "nodeid": WINDOWS}), LATER);
+        assert_eq!(reads(&cache), both(WINDOWS));
+        cache.unanswered(WINDOWS, Info::System);
+        // What was read before stays meanwhile.
+        let (labels, _) = labels_and_times(&read_details(&cache, WINDOWS));
+        assert!(labels.contains(&"Processor".to_owned()), "{labels:?}");
+        cache.states(recorded());
+        let mut expected = vec![(WINDOWS.to_owned(), Info::System)];
+        expected.extend(both(OLDER));
+        expected.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(reads(&cache), expected);
+        // Answered, it is not read again at the round after.
+        cache.reported(Info::System, &fixture(WINDOWS_SYSTEM));
+        cache.states(recorded());
+        assert_eq!(reads(&cache), both(OLDER));
     }
 
     #[test]
