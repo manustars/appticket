@@ -261,14 +261,16 @@ pub async fn create(
     Ok(id)
 }
 
-/// Adds a requester of `customer`, which the caller has locked, with `addresses`: clean, belonging
-/// to nobody yet, and registered in their order. An import takes no address from anyone.
+/// Adds a requester of `customer`, which the caller has locked, called `name`, with `addresses`:
+/// clean, belonging to nobody yet, and registered in their order. An import takes no address from
+/// anyone.
 pub(crate) async fn create_with_new_addresses(
     tx: &mut Transaction<'_, Postgres>,
     customer: Uuid,
+    name: Option<&str>,
     addresses: &[String],
 ) -> Result<Uuid> {
-    let id = insert(tx, customer, None).await?;
+    let id = insert(tx, customer, name).await?;
     for address in addresses {
         give_address(tx, id, address, Source::Free).await?;
     }

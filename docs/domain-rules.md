@@ -273,12 +273,16 @@ Decided in [ADR 0017](adr/0017-requesters-sign-in-to-the-portal-with-an-e-mail-l
 - The person is recognised as an incoming message's sender is: an address of a requester leads to
   that requester, a domain registered on a customer creates a requester of that customer, anything
   else is refused. The page answers the same whether or not the address leads anywhere. From the
-  identity provider only a verified address counts; after the first sign-in the provider's stable
-  identifier links the requester. The provider never says which customer a person belongs to and
-  never changes a requester's name or addresses; an authorized group, when configured, limits who
-  enters, checked at every sign-in. Accounts in that provider are the help desk's to make there:
-  the product neither creates nor syncs them. A departed requester, or one of an offboarded customer, does
-  not sign in, and is never created or brought back by signing in.
+  identity provider only a verified address counts, at the first sign-in; after it the provider's
+  stable identifier leads to the requester whatever address the provider gives then, so that
+  changing it there locks nobody out; the identity is never linked to anyone else. The address they
+  sign in with is always one of theirs: the provider's when it is verified and theirs, else the one
+  the identity was linked by while it is theirs, else their first. The provider never says which
+  customer a person belongs to and never changes a requester's name or addresses; an authorized
+  group, when configured, limits who enters, checked at every sign-in. Accounts in that provider are
+  the help desk's to make there: the product neither creates nor syncs them. A departed requester,
+  or one of an offboarded customer, does not sign in, and is never created or brought back by
+  signing in.
 - Requests for e-mail links are slowed and refused like failed sign-ins, per address and per
   network address, with the same settings, counted with agents' failed sign-ins for the same
   address; the page answers a refused request as any other, and a slowed one only later, before

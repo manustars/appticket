@@ -293,22 +293,24 @@ proposals and announcements are never shown, nor where a reply went.
 
 #### Requesters signing in through an identity provider
 
-Requesters can also sign in through an OpenID Connect identity provider for requesters, apart
-from the [agents' one](#signing-in-through-an-identity-provider), such as a realm the help desk
-keeps for its customers' people. The portal's sign-in page then shows a "Sign in with …" button
-beside the e-mail link. The provider says who the person is, and the help desk recognises them by
-the rule a link's address follows. The first time, only an address the provider says is verified
-counts: a requester's address signs that requester in, and an address of nobody whose domain is
-registered on a customer makes a requester of that customer, named as the provider names them.
-From then on the provider's stable identifier (`sub`) finds the requester, as long as the
-provider's address is still one of theirs and verified: it is the address they sign in with, as
-a link's is. The provider never says which customer someone belongs to and never changes a
-requester's name or addresses; the accounts there are the help desk's to make, and the help desk
-neither creates nor syncs them. A requester linked to one account of the provider is not linked
-to another by their address. A departed requester, one of an offboarded customer, an address the
-provider has not verified and anyone else are refused, all with the same message on the
-portal's page; the core's log line "sign-in to the portal through the identity provider
-refused" names the rule (`reason`) and the provider's identifier, never the address.
+Requesters can also sign in through an OpenID Connect identity provider for requesters, apart from
+the [agents' one](#signing-in-through-an-identity-provider), such as a realm the help desk keeps for
+its customers' people. The portal's sign-in page then shows a "Sign in with …" button beside the
+e-mail link. The provider says who the person is, and the help desk recognises them by the rule a
+link's address follows. The first time, only an address the provider says is verified counts: a
+requester's address signs that requester in, and an address of nobody whose domain is registered on
+a customer makes a requester of that customer, named as the provider names them. From then on the
+provider's stable identifier (`sub`) finds the requester, even after the address changed there or is
+someone else's, verified or not. The address they sign in with, which replies to the tickets they
+open in the portal go to, is always one of theirs: the provider's when it is verified and theirs,
+else the one they were first linked by while it is theirs, else the first of their addresses. The
+provider never says which customer someone belongs to and never changes a requester's name or
+addresses; the accounts there are the help desk's to make, and the help desk neither creates nor
+syncs them. A requester linked to one account of the provider is not linked to another by their
+address. A departed requester, one of an offboarded customer, an address the provider has not
+verified at the first sign-in and anyone else are refused, all with the same message on the portal's
+page; the core's log line "sign-in to the portal through the identity provider refused" names the
+rule (`reason`) and the provider's identifier, never the address.
 
 1. At the provider, register a confidential client for the portal (authorization code flow; the
    core uses PKCE with S256) with the redirect URI
