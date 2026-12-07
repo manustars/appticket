@@ -11384,7 +11384,7 @@
       },
       "LiveDetailsOrder": {
         "type": "object",
-        "description": "The order of add-ons for live details: when two add-ons of an asset give the same standard\nmeasure, agents read the value of the one that comes first, and the next one's only when it\ndoes not answer.",
+        "description": "The order of add-ons for live details: when two add-ons of an asset give the same standard\nmeasure, agents read the value of the one that comes first, and the next one's only when the\nfirst does not answer or does not give that measure.",
         "required": [
           "addons"
         ],

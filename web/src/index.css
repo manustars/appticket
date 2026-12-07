@@ -1178,11 +1178,24 @@ tr.addon-state td { padding-top: 0; white-space: normal; }
 .addon-state-list ul { margin: 0.2rem 0 0.4rem; padding-left: 1.2rem; max-height: 16rem; overflow-y: auto; }
 .uncovered-names { list-style: none; overflow-wrap: anywhere; }
 .conflicts li { overflow-wrap: anywhere; }
-/* The order of add-ons for live details: numbered, each with its two moves beside its name. */
-.addon-order { margin: 0; padding-left: 1.6rem; display: grid; gap: 0.2rem; }
-.addon-order-name { display: inline-block; min-width: 12rem; font-weight: 600; }
-.addon-order button { padding: 0.1rem 0.55rem; }
-.addon-order button[aria-disabled='true'] { opacity: 0.6; cursor: default; }
+/* The order of add-ons for live details: numbered, each with its two moves beside its name, drawn
+   as buttons in the text's colour with a target of 32 px; a move that cannot be made loses its
+   frame and its arrow fades, the button itself not, so that its focus ring stays whole when a
+   move brings it to an end of the list. */
+.addon-order { margin: 0; padding-left: 1.6rem; display: grid; gap: 0.3rem; }
+.addon-order-name { display: inline-block; min-width: 14rem; font-weight: 600; }
+.addon-order-name .muted { font-weight: 400; }
+.addon-order button {
+  display: inline-grid;
+  place-items: center;
+  min-width: 2rem;
+  min-height: 2rem;
+  margin-right: 0.3rem;
+  padding: 0.35rem;
+  vertical-align: middle;
+}
+.addon-order button[aria-disabled='true'] { border-color: transparent; background: transparent; cursor: default; }
+.addon-order button[aria-disabled='true'] svg { opacity: 0.4; }
 
 /* Mail: reading and sending side by side, the outbox below. Each fact's label sits above its value,
    which leaves a long server name or error the panel's whole width. */
