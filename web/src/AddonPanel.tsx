@@ -12,7 +12,9 @@ import { useNow } from './useNow'
  * What one add-on says of the asset now, as its live details: its state, every value and link it
  * gives, and the views of remote access it offers to the agents whose role allows it.
  */
-export function AddonPanel({ asset: a, addon, details, ticketNumber, level = 2, typed = false, onAttempted, onSignedOut }: {
+export function AddonPanel({
+  asset: a, addon, details, ticketNumber, level = 2, typed = false, answeredAt, onAttempted, onSignedOut,
+}: {
   asset: AssetWithState
   addon: string
   /** Undefined while it is asked; null when it did not answer in time, or could not. */
@@ -26,6 +28,8 @@ export function AddonPanel({ asset: a, addon, details, ticketNumber, level = 2, 
    * when they were read: on the asset's page. Elsewhere only the text fields and links show.
    */
   typed?: boolean
+  /** When the answer that brought `details` reached the page: its times are counted from then. */
+  answeredAt?: number
   /** A view was asked of the add-on, whether it opened or was refused: both are recorded. */
   onAttempted: () => void
   onSignedOut: () => void
@@ -33,7 +37,7 @@ export function AddonPanel({ asset: a, addon, details, ticketNumber, level = 2, 
   const { t, locale } = useI18n()
   const { can } = useSession()
   const id = useId()
-  const now = useNow(typed)
+  const now = useNow(typed, answeredAt)
   const name = addonName(addon)
   const Heading = level === 3 ? 'h3' : 'h2'
   return (
