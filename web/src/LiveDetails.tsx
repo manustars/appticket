@@ -1,7 +1,7 @@
 // The typed values of an add-on's live details (ADR 0018), as the asset's page draws them in the
 // add-on's panel: its open problems, then its measures, times and text fields, each as a label and
 // a value. A state is always a shape beside its colour, and its word for screen readers.
-import type { DetailField, DetailMeasure, DetailProblem, DetailState, DetailTime, LiveDetails } from './api/client'
+import type { DetailField, DetailMeasure, DetailState, DetailTime, LiveDetails } from './api/client'
 import { inLanguage } from './addon'
 import { useI18n } from './i18n/context'
 import { isStale, readMeasure, relativeTime } from './liveFormat'
@@ -36,19 +36,17 @@ const namedElsewhere = 3
 /**
  * The asset's open problems in the add-on's system, worst first as it orders them: each its state's
  * shape and its name (a link to it when the add-on gives one); then how many more are open when
- * not all are listed. On the asset's page, with `now`, every problem the add-on lists, with its
- * severity in the add-on's words and since when; elsewhere, `brief`, the first three by name alone,
- * as their times would not be kept current there.
+ * not all are listed. On the asset's page every problem the add-on lists, with its severity in the
+ * add-on's words and since when, counted from `now`; elsewhere, `brief`, the first three by name
+ * alone, as their times would not be kept current there.
  */
-export function LiveProblems({ problems, total, now }: {
-  problems: readonly DetailProblem[]
-  total?: number | null
-} & ({ now: number; brief?: never } | { brief: true; now?: never })) {
+export function LiveProblems(props: { details: LiveDetails } & ({ brief?: false; now: number } | { brief: true })) {
   const { t, rich } = useI18n()
+  const problems = props.details.problems ?? []
   if (problems.length === 0) return null
-  const shown = now === undefined ? problems.slice(0, namedElsewhere) : problems
+  const shown = props.brief ? problems.slice(0, namedElsewhere) : problems
   // The add-on gives a total only when it lists fewer than are open.
-  const more = Math.max(total ?? 0, problems.length) - shown.length
+  const more = Math.max(props.details.problems_total ?? 0, problems.length) - shown.length
   return (
     <div className="live-problems">
       <ul aria-label={t('liveDetails.problems')}>
@@ -58,9 +56,9 @@ export function LiveProblems({ problems, total, now }: {
             <span className="problem-name">
               {p.url ? <a href={p.url} target="_blank" rel="noopener noreferrer">{p.name}</a> : p.name}
             </span>
-            {now !== undefined && p.severity && <span className="muted">{p.severity}</span>}
-            {now !== undefined && p.since && (
-              <span className="muted">{rich('liveDetails.started', { when: <When at={p.since} now={now} /> })}</span>
+            {!props.brief && p.severity && <span className="muted">{p.severity}</span>}
+            {!props.brief && p.since && (
+              <span className="muted">{rich('liveDetails.started', { when: <When at={p.since} now={props.now} /> })}</span>
             )}
           </li>
         ))}

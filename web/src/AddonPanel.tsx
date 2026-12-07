@@ -55,9 +55,7 @@ export function AddonPanel({
         )}
       </div>
       {details === null && <p className="hint">{t('asset.unavailableHint')}</p>}
-      {details && (typed
-        ? <LiveProblems problems={details.problems ?? []} total={details.problems_total} now={now} />
-        : <LiveProblems problems={details.problems ?? []} total={details.problems_total} brief />)}
+      {details && (typed ? <LiveProblems details={details} now={now} /> : <LiveProblems details={details} brief />)}
       {details && <LiveValues details={details} typed={typed} now={now} />}
       {details && details.links.length > 0 && (
         <ul className="items">
