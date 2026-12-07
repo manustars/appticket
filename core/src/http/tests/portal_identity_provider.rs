@@ -292,8 +292,9 @@ async fn later_sign_ins_find_the_requester_by_the_identifier(db: PgPool) {
         // An address of nobody on a registered domain: nobody is made, no address is added.
         identity("sub-ada", "ada@oakmont.test", true, "Ada"),
         identity("sub-ada", "ada@elsewhere.test", true, "Ada"),
-        // Hers, but not verified.
+        // Hers, but not verified; or neither.
         identity("sub-ada", "ada@brightfield.test", false, "Ada"),
+        identity("sub-ada", "ada.f@brightfield.test", false, "Ada"),
         Identity {
             email: None,
             ..identity("sub-ada", "", true, "Ada")
