@@ -36,8 +36,9 @@ Rules agreed with the maintainer that the ticket schema must respect. Terms are 
   their history, and a new requester of the second. An address they keep passes from the departed
   requester to the new one, even when it is the last they had.
 - Two requesters of the same customer who are one person are merged: the addresses, tickets and
-  held assets of one pass to the other, which remains. A merge cannot be undone, and requesters of
-  different customers are never merged.
+  held assets of one pass to the other, which remains, and so does their identity at the identity
+  provider for requesters, unless the one that remains has their own there: then it goes. A merge
+  cannot be undone, and requesters of different customers are never merged.
 - A requester identified with the wrong customer is moved, from their own page or by moving one of
   their tickets, under the rule for moving tickets below: all their tickets move with them. The
   assets they hold stay with their customer and lose their holder, they leave their site, and they

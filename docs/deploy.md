@@ -307,10 +307,11 @@ else the one they were first linked by while it is theirs, else the first of the
 provider never says which customer someone belongs to and never changes a requester's name or
 addresses; the accounts there are the help desk's to make, and the help desk neither creates nor
 syncs them. A requester linked to one account of the provider is not linked to another by their
-address. A departed requester, one of an offboarded customer, an address the provider has not
-verified at the first sign-in and anyone else are refused, all with the same message on the portal's
-page; the core's log line "sign-in to the portal through the identity provider refused" names the
-rule (`reason`) and the provider's identifier, never the address.
+address. Merging requesters passes the account of the one merged away to the one that remains,
+unless that one has their own. A departed requester, one of an offboarded customer, an address the
+provider has not verified at the first sign-in and anyone else are refused, all with the same
+message on the portal's page; the core's log line "sign-in to the portal through the identity
+provider refused" names the rule (`reason`) and the provider's identifier, never the address.
 
 1. At the provider, register a confidential client for the portal (authorization code flow; the
    core uses PKCE with S256) with the redirect URI

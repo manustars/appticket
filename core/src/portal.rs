@@ -498,8 +498,8 @@ pub async fn sign_in_through_provider(
 
 /// The requester the identity is linked to, and the address it was linked by; none before its
 /// first sign-in. Read without a lock: the requester's customer and the requester are locked
-/// next, in the order of every change to them, a merge included, which removes the requester's
-/// identity with them.
+/// next, in the order of every change to them, a merge included, which passes the requester's
+/// identity to the one that remains or removes it.
 async fn linked_requester(
     tx: &mut Transaction<'_, Postgres>,
     identity: &crate::identities::Identity,
