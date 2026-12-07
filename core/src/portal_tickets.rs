@@ -1,7 +1,7 @@
 //! The tickets a requester sees in the portal, and the conversation of each (docs/domain-rules.md,
 //! "Portal"; ADR 0017): their own and, for a key requester, every ticket of their customer. Which
-//! tickets is decided in one place, [`seen`]: every read of the portal goes through it, and a
-//! ticket it leaves out is not found, as one that does not exist.
+//! tickets is decided in one place, [`seen`] with [`Whose`]: every read of the portal goes through
+//! it, and a ticket it leaves out is not found, as one that does not exist.
 
 use std::collections::HashMap;
 
@@ -90,50 +90,92 @@ enum Which<'a> {
     Numbered(i64),
 }
 
-/// The condition on ticket `t` that the requester `$1` sees it. The one place that decides what
-/// the portal shows: the tickets the requester is the requester of and, for a key requester, every
-/// ticket of their customer, those without a requester included; never a parent, even one the
+/// Whose tickets a requester sees: the tickets they are the requester of or, for a key requester,
+/// every ticket of their customer, those without a requester included. A requester's tickets are
+/// always of their customer, so a key requester's own are among them.
+#[derive(Clone, Copy)]
+enum Whose {
+    Own(Uuid),
+    OfCustomer(Uuid),
+}
+
+impl Whose {
+    /// Whose tickets `requester` sees. Whether they are a key requester is read on every request,
+    /// never kept in the session, so that becoming one or stopping applies from the next request.
+    async fn of(db: &PgPool, requester: &SignedInRequester) -> Result<Whose> {
+        let customer: Option<Uuid> =
+            sqlx::query_scalar("SELECT customer_id FROM key_requesters WHERE requester_id = $1")
+                .bind(requester.id)
+                .fetch_optional(db)
+                .await?;
+        Ok(customer.map_or(Whose::Own(requester.id), Whose::OfCustomer))
+    }
+
+    /// The customer of a key requester.
+    fn key_customer(self) -> Option<Uuid> {
+        match self {
+            Whose::Own(_) => None,
+            Whose::OfCustomer(customer) => Some(customer),
+        }
+    }
+}
+
+/// A query of the tickets `t` whose `$by` is `$1` that are not parents, followed by `$rest`. The
+/// one place that decides what the portal shows, with [`Whose`]: never a parent, even one the
 /// requester is the requester of. A parent gathers what every customer the failure affects wrote
-/// and was told; the requester sees their customer's child instead. Whether the requester is a key
-/// requester is read with the tickets on every request, never kept in the session, so that becoming
-/// one or stopping applies from the next request. Each side of the OR is looked up by its own index.
-macro_rules! seen_by_requester {
-    () => {
+/// and was told; the requester sees their customer's child instead.
+macro_rules! seen_query {
+    ($by:literal, $rest:literal) => {
         concat!(
-            "(t.requester_id = $1
-              OR t.customer_id = (SELECT k.customer_id FROM key_requesters k
-                                  WHERE k.requester_id = $1))
-             AND NOT ",
-            crate::parents::ticket_is_parent!()
+            "SELECT t.id, t.number, t.title, t.state, t.topic_id, t.created_at, t.updated_at
+             FROM tickets t
+             WHERE ",
+            $by,
+            " = $1 AND NOT ",
+            crate::parents::ticket_is_parent!(),
+            $rest
         )
     };
 }
 
-/// The tickets `requester` sees, `which` of them (see `seen_by_requester!`).
-async fn seen(db: &PgPool, requester: &SignedInRequester, which: Which<'_>) -> Result<Vec<Seen>> {
-    // Apart, so that the ticket the portal reads again on a timer is looked up by its number,
-    // which a filter left out by a null parameter would not be in a prepared query's plan.
+/// The tickets `whose` sees, `which` of them.
+async fn seen(db: &PgPool, whose: Whose, which: Which<'_>) -> Result<Vec<Seen>> {
+    // A query for each, rather than one condition for all, which a prepared query plans for every
+    // requester alike: with a key requester's customer as an alternative beside the requester, the
+    // planner read every ticket of the help desk to find the parents, for each list. A requester's
+    // list is looked up by the index on requesters, a key requester's by the one on customers, and
+    // the ticket the portal reads again on a timer by its number.
+    let (sql, by) = match (&which, whose) {
+        (Which::InStates(_), Whose::Own(requester)) => (
+            seen_query!(
+                "t.requester_id",
+                " AND ($2::text[] IS NULL OR t.state = ANY($2))
+                 ORDER BY t.updated_at DESC, t.number DESC
+                 LIMIT $3"
+            ),
+            requester,
+        ),
+        (Which::InStates(_), Whose::OfCustomer(customer)) => (
+            seen_query!(
+                "t.customer_id",
+                " AND ($2::text[] IS NULL OR t.state = ANY($2))
+                 ORDER BY t.updated_at DESC, t.number DESC
+                 LIMIT $3"
+            ),
+            customer,
+        ),
+        (Which::Numbered(_), Whose::Own(requester)) => (
+            seen_query!("t.requester_id", " AND t.number = $2"),
+            requester,
+        ),
+        (Which::Numbered(_), Whose::OfCustomer(customer)) => {
+            (seen_query!("t.customer_id", " AND t.number = $2"), customer)
+        }
+    };
+    let query = sqlx::query_as(sql).bind(by);
     let query = match which {
-        Which::InStates(states) => sqlx::query_as(concat!(
-            "SELECT t.id, t.number, t.title, t.state, t.topic_id, t.created_at, t.updated_at
-             FROM tickets t
-             WHERE ",
-            seen_by_requester!(),
-            " AND ($2::text[] IS NULL OR t.state = ANY($2))
-             ORDER BY t.updated_at DESC, t.number DESC
-             LIMIT $3"
-        ))
-        .bind(requester.id)
-        .bind(states)
-        .bind(LIST_LIMIT),
-        Which::Numbered(number) => sqlx::query_as(concat!(
-            "SELECT t.id, t.number, t.title, t.state, t.topic_id, t.created_at, t.updated_at
-             FROM tickets t
-             WHERE t.number = $2 AND ",
-            seen_by_requester!()
-        ))
-        .bind(requester.id)
-        .bind(number),
+        Which::InStates(states) => query.bind(states).bind(LIST_LIMIT),
+        Which::Numbered(number) => query.bind(number),
     };
     Ok(query.fetch_all(db).await?)
 }
@@ -152,7 +194,8 @@ pub async fn list(
     requester: &SignedInRequester,
     states: Option<&[TicketState]>,
 ) -> Result<Vec<PortalTicket>> {
-    let tickets = seen(db, requester, Which::InStates(states)).await?;
+    let whose = Whose::of(db, requester).await?;
+    let tickets = seen(db, whose, Which::InStates(states)).await?;
     let topics = crate::topics::by_id(db).await?;
     Ok(tickets
         .into_iter()
@@ -173,17 +216,21 @@ pub async fn detail(
     requester: &SignedInRequester,
     number: i64,
 ) -> Result<PortalTicketDetail> {
-    let ticket = seen(db, requester, Which::Numbered(number))
+    let whose = Whose::of(db, requester).await?;
+    let ticket = seen(db, whose, Which::Numbered(number))
         .await?
         .pop()
         .ok_or(Error::NotFound("ticket"))?;
-    // A reply is stored once for each person it went to, as an agent replying to the key
-    // requesters, or resolving a parent's children, sends it. A requester reads the copies sent to
-    // one of their addresses, as their mailbox received them; a key requester, who speaks for their
-    // customer, the copies sent to anyone of their customer at an address that is still theirs, so
-    // never a reply sent to another customer's people before the ticket was moved. Each reply is
-    // read once: its copies, written together by one agent, share their time, author and body,
-    // and the requester's own copy is the one shown.
+    // Every message received on the ticket is shown, whoever it came from, those received before
+    // the ticket was moved from another customer included. A reply is stored once for each person
+    // it went to, as an agent replying to the key requesters, or resolving a parent's children,
+    // sends it. A requester reads the copies sent to one of their addresses, as their mailbox
+    // received them; a key requester, who speaks for their customer, the copies sent to anyone of
+    // their customer at an address that is still theirs, so never a reply sent to another
+    // customer's people before the ticket was moved. Each reply is read once, the requester's own
+    // copy when there is one: its copies are queued by one agent in one transaction, so they share
+    // their author, body and time, created_at taking the transaction's now() by default, which
+    // two replies written apart never do.
     let conversation: Vec<PortalMessage> = sqlx::query_as(
         "SELECT id, direction, author, yours, body, created_at FROM (
              SELECT DISTINCT ON (m.created_at,
@@ -206,8 +253,7 @@ pub async fn detail(
                AND (m.direction = 'inbound'
                     OR (m.sent_at IS NOT NULL
                         AND (a.requester_id = $2
-                             OR r.customer_id = (SELECT k.customer_id FROM key_requesters k
-                                                 WHERE k.requester_id = $2))))
+                             OR r.customer_id = $3)))
              ORDER BY m.created_at, CASE WHEN m.direction = 'inbound' THEN m.id END,
                       m.author_id, m.body_text, a.requester_id = $2 DESC, m.id
          ) conversation
@@ -215,6 +261,7 @@ pub async fn detail(
     )
     .bind(ticket.id)
     .bind(requester.id)
+    .bind(whose.key_customer())
     .fetch_all(db)
     .await?;
     // The portal reads the ticket again on a timer: the topics only for a ticket that has one.
