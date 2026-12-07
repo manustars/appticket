@@ -21,7 +21,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
-use crate::live_details::LiveDetails;
+use crate::live_details::{LiveDetails, TypedDetails};
 
 /// How long the core waits for a link, from connecting to the answer's last byte: making one
 /// asks the add-on's own system.
@@ -56,6 +56,15 @@ pub struct Offering {
     pub details: LiveDetails,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remote_access: Option<RemoteAccess>,
+}
+
+impl From<Offering> for TypedDetails {
+    fn from(offering: Offering) -> Self {
+        TypedDetails {
+            remote_access: offering.remote_access,
+            ..offering.details.into()
+        }
+    }
 }
 
 /// The core's request for a link to one view of an asset, as the router of remote access parses

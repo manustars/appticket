@@ -1,17 +1,20 @@
 //! Endpoints for axum (feature `axum`) that check the core's signature before the add-on's
-//! handler runs, in four routers:
+//! handler runs, in six routers:
 //!
 //! - [`events_router`], `POST /events`, which parses each delivery's envelope;
 //! - [`live_details_router`], `GET /assets/{reference}`, which answers the live details of an
-//!   asset;
+//!   asset, and [`typed_live_details_router`], the same with typed values (ADR 0018);
 //! - [`remote_access_router`], for an add-on that offers remote access in place of the one before:
 //!   the same `GET /assets/{reference}`, with the remote access offered, and `POST
-//!   /assets/{reference}/remote-access`, which answers the core's requests for a link;
+//!   /assets/{reference}/remote-access`, which answers the core's requests for a link; and
+//!   [`typed_remote_access_router`], the same with typed values;
 //! - [`asset_states_router`], `GET /assets`, for an add-on that offers the bulk read of its asset
 //!   states, which answers the state of every asset it supplies or is linked to.
 //!
-//! Merge the events router with one of the two that answer live details to serve both, and with
-//! the router of asset states to offer the bulk read.
+//! Merge the events router with one of the four that answer live details to serve both, and with
+//! the router of asset states to offer the bulk read. The routers of live details answer 500, with
+//! why in the log, rather than send live details that the core would refuse as a whole
+//! ([`TypedDetails::answer`]).
 //!
 //! The core waits at most 10 seconds for an event's answer and delivers one event at a time, so a
 //! handler that has slow work to do should start it in the background and return at once. It
@@ -32,7 +35,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::asset_states::{self, Entry};
 use crate::events::{Envelope, HEADER_SIGNATURE, HEADER_TIMESTAMP};
-use crate::live_details::LiveDetails;
+use crate::live_details::{LiveDetails, TypedDetails};
 use crate::remote_access::{LinkAnswer, LinkRequest, Offering, Refusal, View};
 use crate::signature::{SIGNED_BULK_READ, Verifier, VerifyError, signed_link_request, signed_read};
 
@@ -50,11 +53,59 @@ pub type HandlerError = Box<dyn std::error::Error + Send + Sync>;
 /// - 404 when it gives none, for a reference the add-on does not know: agents see the details
 ///   as unavailable;
 /// - 401 when the signature or the timestamp is wrong;
-/// - 503 when the handler failed: agents see the details as unavailable.
+/// - 503 when the handler failed: agents see the details as unavailable;
+/// - 500 when the live details break the contract, as more than 40 fields, which the core would
+///   refuse as a whole: agents see them as unavailable, and the log says why.
 pub fn live_details_router<H, F>(verifier: Verifier, handler: H) -> Router
 where
     H: Fn(String) -> F + Clone + Send + Sync + 'static,
     F: Future<Output = Result<Option<LiveDetails>, HandlerError>> + Send + 'static,
+{
+    Router::new().route("/assets/{reference}", details_route(verifier, handler))
+}
+
+/// [`live_details_router`] for an add-on that gives typed values (ADR 0018): the handler gives
+/// [`TypedDetails`], answered as [`live_details_router`] answers live details.
+///
+/// ```no_run
+/// # fn example(event_secret: String) -> axum::Router {
+/// use hd_addon_sdk::Verifier;
+/// use hd_addon_sdk::live_details::{
+///     DetailState, Label, Measure, Problem, ProblemState, StandardMeasure, TypedDetails, Unit,
+///     in_english,
+/// };
+/// use hd_addon_sdk::server::typed_live_details_router;
+///
+/// typed_live_details_router(Verifier::new(event_secret), |reference: String| async move {
+///     // Answer within 2 seconds, from what the add-on already knows.
+///     let disk = Label::from([
+///         ("en".to_owned(), "Disk C:".to_owned()),
+///         ("it".to_owned(), "Disco C:".to_owned()),
+///     ]);
+///     Ok(Some(
+///         TypedDetails::new(DetailState::Warning)
+///             .problem(
+///                 Problem::new("Less than 10% free on C:", ProblemState::Warning)
+///                     .severity("Warning"),
+///             )
+///             .measure(
+///                 Measure::new(in_english("CPU"), 12.5, Unit::Percent)
+///                     .measure(StandardMeasure::cpu()),
+///             )
+///             .measure(
+///                 Measure::new(disk, 461_708_984_320.0, Unit::Bytes)
+///                     .max(511_101_108_224.0)
+///                     .state(DetailState::Warning)
+///                     .measure(StandardMeasure::volume("C:\\")),
+///             ),
+///     ))
+/// })
+/// # }
+/// ```
+pub fn typed_live_details_router<H, F>(verifier: Verifier, handler: H) -> Router
+where
+    H: Fn(String) -> F + Clone + Send + Sync + 'static,
+    F: Future<Output = Result<Option<TypedDetails>, HandlerError>> + Send + 'static,
 {
     Router::new().route("/assets/{reference}", details_route(verifier, handler))
 }
@@ -117,6 +168,32 @@ pub fn remote_access_router<D, DF, L, LF>(verifier: Verifier, details: D, link: 
 where
     D: Fn(String) -> DF + Clone + Send + Sync + 'static,
     DF: Future<Output = Result<Option<Offering>, HandlerError>> + Send + 'static,
+    L: Fn(String, LinkRequest) -> LF + Clone + Send + Sync + 'static,
+    LF: Future<Output = Result<LinkAnswer, HandlerError>> + Send + 'static,
+{
+    remote_access_routes(verifier, details, link)
+}
+
+/// [`remote_access_router`] for an add-on that gives typed values (ADR 0018): `details` gives
+/// [`TypedDetails`], with the remote access offered on the asset
+/// ([`TypedDetails::remote_access`]), answered as [`remote_access_router`] answers an offering.
+pub fn typed_remote_access_router<D, DF, L, LF>(verifier: Verifier, details: D, link: L) -> Router
+where
+    D: Fn(String) -> DF + Clone + Send + Sync + 'static,
+    DF: Future<Output = Result<Option<TypedDetails>, HandlerError>> + Send + 'static,
+    L: Fn(String, LinkRequest) -> LF + Clone + Send + Sync + 'static,
+    LF: Future<Output = Result<LinkAnswer, HandlerError>> + Send + 'static,
+{
+    remote_access_routes(verifier, details, link)
+}
+
+/// The routes of both routers of remote access, whose handler of reads gives what converts into
+/// [`TypedDetails`].
+fn remote_access_routes<D, DF, A, L, LF>(verifier: Verifier, details: D, link: L) -> Router
+where
+    D: Fn(String) -> DF + Clone + Send + Sync + 'static,
+    DF: Future<Output = Result<Option<A>, HandlerError>> + Send + 'static,
+    A: Into<TypedDetails>,
     L: Fn(String, LinkRequest) -> LF + Clone + Send + Sync + 'static,
     LF: Future<Output = Result<LinkAnswer, HandlerError>> + Send + 'static,
 {
@@ -301,12 +378,13 @@ where
 }
 
 /// `GET /assets/{reference}`: each read reaches `handler`, with the reference decoded, only after
-/// its signature and timestamp check out, and what it gives is answered as JSON.
+/// its signature and timestamp check out, and what it gives is answered as JSON, unless the core
+/// would refuse it as a whole ([`TypedDetails::answer`]): then 500, with why in the log.
 fn details_route<H, F, D>(verifier: Verifier, handler: H) -> MethodRouter
 where
     H: Fn(String) -> F + Clone + Send + Sync + 'static,
     F: Future<Output = Result<Option<D>, HandlerError>> + Send + 'static,
-    D: Serialize,
+    D: Into<TypedDetails>,
 {
     get(move |Path(reference): Path<String>, headers: HeaderMap| {
         let verifier = verifier.clone();
@@ -317,7 +395,18 @@ where
                 return StatusCode::UNAUTHORIZED.into_response();
             }
             let answer: Response = match handler(reference.clone()).await {
-                Ok(Some(details)) => Json(details).into_response(),
+                Ok(Some(details)) => match details.into().answer() {
+                    Ok(body) => ([(CONTENT_TYPE, "application/json")], body).into_response(),
+                    Err(why) => {
+                        tracing::warn!(
+                            %reference,
+                            why,
+                            "did not answer live details that break the contract: the core \
+                             would refuse them as a whole (sdk/README.md, \"Live details\")"
+                        );
+                        StatusCode::INTERNAL_SERVER_ERROR.into_response()
+                    }
+                },
                 Ok(None) => StatusCode::NOT_FOUND.into_response(),
                 Err(error) => {
                     tracing::warn!(%reference, error, "could not give live details");
@@ -1136,5 +1225,149 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(asked.status(), StatusCode::NOT_FOUND);
+    }
+
+    /// The typed routers answer the typed values the handler gives, the one of remote access with
+    /// the remote access offered beside them and the core's requests for a link.
+    #[tokio::test]
+    async fn the_typed_routers_answer_problems_measures_and_times() {
+        use crate::live_details::{
+            DetailState, Measure, Problem, ProblemState, StandardMeasure, Time, TypedDetails, Unit,
+            in_english,
+        };
+        use crate::remote_access::{RemoteAccess, View};
+        use serde_json::json;
+        let verifier = Verifier::new(SECRET).with_clock(|| UNIX_EPOCH + Duration::from_secs(NOW));
+        let started = time::OffsetDateTime::from_unix_timestamp(NOW as i64 - 86_400).unwrap();
+        let details = move || {
+            TypedDetails::new(DetailState::Warning)
+                .problem(Problem::new(
+                    "Less than 10% free on C:",
+                    ProblemState::Warning,
+                ))
+                .measure(
+                    Measure::new(in_english("Disk C:"), 92.0, Unit::Percent)
+                        .measure(StandardMeasure::volume("c:\\")),
+                )
+                .time(Time::new(in_english("Started"), started).measure(StandardMeasure::boot()))
+        };
+        let typed = json!({
+            "state": "warning",
+            "problems": [{"name": "Less than 10% free on C:", "state": "warning"}],
+            "measures": [{"label": {"en": "Disk C:"}, "value": 92, "unit": "percent",
+                          "measure": "volume:C:"}],
+            "times": [{"label": {"en": "Started"}, "at": "2026-11-17T11:06:40Z",
+                       "measure": "boot"}],
+            "fields": [],
+            "links": []
+        });
+        let signed = |reference: &str| sign(SECRET, NOW, signed_read(reference).as_bytes());
+
+        let app = typed_live_details_router(verifier.clone(), move |reference: String| {
+            let details = details();
+            async move { Ok((reference == "host-7").then_some(details)) }
+        });
+        assert_eq!(
+            answered(&app, read("host-7", NOW, &signed("host-7"))).await,
+            (StatusCode::OK, typed.clone())
+        );
+        assert_eq!(
+            answered(&app, read("host-8", NOW, &signed("host-8")))
+                .await
+                .0,
+            StatusCode::NOT_FOUND
+        );
+
+        let app = typed_remote_access_router(
+            verifier,
+            move |_reference: String| {
+                let details = details().remote_access(RemoteAccess {
+                    views: vec![View::Desktop],
+                    online: true,
+                });
+                async move { Ok(Some(details)) }
+            },
+            |_reference: String, _request: LinkRequest| async {
+                Ok(LinkAnswer::Refused(crate::remote_access::Refusal::Offline))
+            },
+        );
+        let mut offered = typed;
+        offered["remote_access"] = json!({"views": ["desktop"], "online": true});
+        assert_eq!(
+            answered(&app, read("pc-42", NOW, &signed("pc-42"))).await,
+            (StatusCode::OK, offered)
+        );
+        let request = r#"{"view":"desktop","agent_name":"Marco Bellini"}"#;
+        assert_eq!(
+            answered(
+                &app,
+                link_request("pc-9", NOW, &signed_link("pc-9", request), request)
+            )
+            .await,
+            (StatusCode::CONFLICT, json!({"refused": "offline"}))
+        );
+    }
+
+    /// What the core would refuse as a whole is not answered but 500, from every router of live
+    /// details: typed values over a limit, and live details or an offering of remote access over
+    /// one too, which the core would show as unavailable all the same.
+    #[tokio::test]
+    async fn live_details_that_break_the_contract_are_answered_500() {
+        use crate::live_details::{DetailState, Field, LiveDetails, Measure, TypedDetails, Unit};
+        use crate::live_details::{Label, in_english};
+        use crate::remote_access::Offering;
+        let verifier = Verifier::new(SECRET).with_clock(|| UNIX_EPOCH + Duration::from_secs(NOW));
+        let signed = sign(SECRET, NOW, signed_read("host-7").as_bytes());
+        let fields = |n: usize| vec![Field::new(in_english("Disk"), "57%"); n];
+
+        let typed = |details: TypedDetails| {
+            typed_live_details_router(verifier.clone(), move |_reference: String| {
+                let details = details.clone();
+                async move { Ok(Some(details)) }
+            })
+        };
+        let bar_of_nothing = TypedDetails::new(DetailState::Ok)
+            .measure(Measure::new(in_english("Disk"), 0.0, Unit::Bytes).max(0.0));
+        let unlabelled =
+            TypedDetails::new(DetailState::Ok).measure(Measure::new(Label::new(), 1.0, Unit::Rpm));
+        for (why, app) in [
+            ("a maximum of 0", typed(bar_of_nothing)),
+            ("a measure without a label", typed(unlabelled)),
+            (
+                "41 fields",
+                live_details_router(verifier.clone(), move |_reference: String| async move {
+                    Ok(Some(LiveDetails {
+                        state: DetailState::Ok,
+                        fields: fields(41),
+                        links: vec![],
+                    }))
+                }),
+            ),
+            (
+                "an offering with 41 fields",
+                remote_access_router(
+                    verifier.clone(),
+                    move |_reference: String| async move {
+                        Ok(Some(Offering {
+                            details: LiveDetails {
+                                state: DetailState::Ok,
+                                fields: fields(41),
+                                links: vec![],
+                            },
+                            remote_access: None,
+                        }))
+                    },
+                    |_reference: String, _request: LinkRequest| async {
+                        Ok(LinkAnswer::Refused(crate::remote_access::Refusal::Offline))
+                    },
+                ),
+            ),
+        ] {
+            assert_eq!(
+                answered(&app, read("host-7", NOW, &signed)).await,
+                (StatusCode::INTERNAL_SERVER_ERROR, serde_json::Value::Null),
+                "{why}"
+            );
+        }
     }
 }

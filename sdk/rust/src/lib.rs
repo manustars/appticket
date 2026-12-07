@@ -11,13 +11,16 @@
 //! - [`conflicts`]: the conflicts the add-on reports, which those who manage add-ons read in its
 //!   state, and the sentences of those between customers;
 //! - [`catalog`]: the round with which an add-on brings the catalog in line with its system;
-//! - [`live_details`]: what the add-on answers when the core asks for an asset's live details;
+//! - [`live_details`]: what the add-on answers when the core asks for an asset's live details,
+//!   with typed values (problems, measures, times and standard measures) and the contract's
+//!   limits checked before answering;
 //! - [`remote_access`]: the views of an asset an add-on offers, the link it answers the core's
 //!   request with or its refusal, and [`Client::end_remote_session`] to say a session ended;
 //! - [`asset_states`]: what an add-on that offers the bulk read answers when the core asks for the
 //!   state of all its assets at once, and the limits the core takes it within;
 //! - `server` (feature `axum`): a ready `/events` endpoint that verifies events for a handler,
-//!   a ready `/assets/{reference}` endpoint that verifies the core's reads of live details, for
+//!   a ready `/assets/{reference}` endpoint that verifies the core's reads of live details, with
+//!   or without typed values, and does not send what the core would refuse, for
 //!   an add-on that offers remote access, one that also answers the core's verified requests for a
 //!   link, and for one that offers the bulk read, a ready `/assets` endpoint that verifies the
 //!   core's reads and keeps the answer within the contract.

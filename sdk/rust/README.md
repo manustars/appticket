@@ -106,6 +106,22 @@ Apache-2.0, like the rest of `sdk/`.
 - `live_details`: `LiveDetails`, what the add-on answers when the core asks for the live details
   of an asset it is the source of or is linked to: a `DetailState` (`Ok`, `Warning`, `Problem`), `Field`s and
   `Link`s, each with a `Label` per language (`in_english` makes one with only English).
+  `TypedDetails` add typed values beside them
+  ([ADR 0018](../../docs/adr/0018-live-details-carry-typed-values-and-one-add-on-speaks-for-each-standard-measure.md)),
+  built from `TypedDetails::new` with `problem`, `problems_total`, `measure`, `time`, `field`,
+  `link` and `remote_access`: each `Problem` with its name, `ProblemState` (`Warning`,
+  `Problem`) and optional `severity`, `since` and `url`; each `Measure` with its label, value and
+  `Unit` (`Percent`, `Bytes`, `BitsPerSecond`, `Celsius`, `Rpm` or `Text`), and optional `max`,
+  `state`, `measure` and `as_of`; each `Time` with its label, instant and optional `measure` and
+  `as_of`. A `Field` takes an optional `state`, `measure` and `as_of` too. A `StandardMeasure`
+  is `cpu`, `memory`, `volume(name)`, `boot` or `os`; a volume's name is read as the core reads
+  it, so `volume("C:\\")`, `volume("c:")` and `volume("C:")` are `volume:C:` and `volume("/Var/")`
+  is `volume:/var`. `TypedDetails::answer` gives the JSON, or why the core would refuse it as a
+  whole, naming the limit it breaks and where (`measures[2].max: not above 0`): the counts
+  (`MAX_FIELDS`, `MAX_PROBLEMS`, `MAX_MEASURES`, `MAX_TIMES`, `MAX_LINKS`), the lengths of
+  texts once trimmed, labels, links, a `max` above 0, finite numbers, instants that RFC 3339
+  can write, a `problems_total` not below the problems listed and `MAX_ANSWER_BYTES` for the
+  whole. `LiveDetails` and an `Offering` convert into `TypedDetails`, and are checked the same.
 - `remote_access`: what an add-on that offers remote access
   ([Remote access](../README.md#remote-access-core-to-add-on)) answers. An `Offering` is the
   asset's `LiveDetails` with the `RemoteAccess` offered on it, if any: the `View`s (`Desktop`,
@@ -129,7 +145,11 @@ Apache-2.0, like the rest of `sdk/`.
   only passes verified envelopes on, and `live_details_router` turns one into a
   `GET /assets/{reference}` endpoint that only passes on reads the core signed for that
   reference, answering 200 with the handler's `LiveDetails`, 404 when it gives none and 503 when
-  it fails. `signature::signed_read` is what the core signs for a read, for testing an add-on.
+  it fails, and 500, logging why, when they break the contract, rather than send what the core
+  would refuse as a whole and show as unavailable. `typed_live_details_router` does the same with
+  a handler that gives `TypedDetails`, and `typed_remote_access_router` is `remote_access_router`
+  with one, the remote access offered set in the `TypedDetails`.
+  `signature::signed_read` is what the core signs for a read, for testing an add-on.
   An add-on that offers remote access uses `remote_access_router` in its place, with a handler of
   reads that gives an `Offering` and one of requests for a link: it also serves
   `POST /assets/{reference}/remote-access`, passing on only the requests the core signed for
