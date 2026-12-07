@@ -13,6 +13,11 @@ use crate::testing;
 
 /// Ada Fenwright, a requester of Brightfield with the address `ada@brightfield.test`.
 async fn ada(db: &PgPool) -> Uuid {
+    brightfield_with_ada(db).await.1
+}
+
+/// Brightfield, and Ada Fenwright, its requester with the address `ada@brightfield.test`.
+async fn brightfield_with_ada(db: &PgPool) -> (Uuid, Uuid) {
     let brightfield = testing::customer(db, "Brightfield").await;
     let ada = testing::requester(db, brightfield, "ada@brightfield.test").await;
     sqlx::query("UPDATE requesters SET name = 'Ada Fenwright' WHERE id = $1")
@@ -20,7 +25,7 @@ async fn ada(db: &PgPool) -> Uuid {
         .execute(db)
         .await
         .unwrap();
-    ada
+    (brightfield, ada)
 }
 
 /// Asks for a link to `address` from a portal page in `language`, and waits for the link to be
@@ -54,6 +59,12 @@ async fn queued_link(db: &PgPool, address: &str) -> String {
     let mail = queued_mail(db, address).await;
     assert_eq!(mail.len(), 1, "{mail:?}");
     link_in(&mail[0].1)
+}
+
+/// A link to sign in, asked for `address` from a portal page in English.
+async fn link_for(state: &AppState, address: &str) -> String {
+    ask_link(&Client::anonymous(state.clone()), address, "en").await;
+    queued_link(&state.db, address).await
 }
 
 /// The portal's link in an e-mail's text.
@@ -341,7 +352,7 @@ async fn who_may_not_enter_gets_no_link_and_cannot_follow_one(db: PgPool) {
 }
 
 /// A link followed while the requester's customer is being offboarded leaves no live session: the
-/// offboarding waits for the session and ends it, or the link is refused.
+/// offboarding waits for the session and ends it.
 #[sqlx::test]
 async fn a_link_followed_while_the_customer_is_offboarded_leaves_no_session(db: PgPool) {
     // Waits on locks: it fails rather than hang when they do not go as planned.
@@ -354,23 +365,12 @@ async fn a_link_followed_while_the_customer_is_offboarded_leaves_no_session(db: 
 }
 
 async fn follow_a_link_while_the_customer_is_offboarded(db: PgPool) {
-    let ada = ada(&db).await;
-    let brightfield: Uuid = sqlx::query_scalar("SELECT customer_id FROM requesters WHERE id = $1")
-        .bind(ada)
-        .fetch_one(&db)
-        .await
-        .unwrap();
+    let (brightfield, ada) = brightfield_with_ada(&db).await;
     let agent = Client::new(&db).await;
     let state = AppState::for_tests(&db);
-    ask_link(
-        &Client::anonymous(state.clone()),
-        "ada@brightfield.test",
-        "en",
-    )
-    .await;
-    let link = queued_link(&db, "ada@brightfield.test").await;
+    let link = link_for(&state, "ada@brightfield.test").await;
 
-    // Another change holds Ada, so that the sign-in waits for her once it has seen her customer.
+    // Another change holds Ada, so that the sign-in waits for her once it has her customer.
     let mut holding = db.begin().await.unwrap();
     sqlx::query("SELECT 1 FROM requesters WHERE id = $1 FOR UPDATE")
         .bind(ada)
@@ -394,37 +394,81 @@ async fn follow_a_link_while_the_customer_is_offboarded(db: PgPool) {
             )
             .await
     });
-    // The offboarding ends, or waits for the sign-in.
-    for _ in 0..100 {
-        let waiting: i64 = sqlx::query_scalar(
-            "SELECT count(DISTINCT l.pid) FROM pg_locks l
-             JOIN pg_stat_activity a ON a.pid = l.pid
-             WHERE NOT l.granted AND a.datname = current_database()",
-        )
-        .fetch_one(&db)
-        .await
-        .unwrap();
-        if offboarding.is_finished() || waiting >= 2 {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    }
+    assert!(
+        testing::statements_wait_for_locks(&db, 2).await,
+        "the offboarding did not wait for the sign-in"
+    );
     holding.commit().await.unwrap();
 
     let (status, cookie, body) = following.await.unwrap();
+    assert_eq!(status, StatusCode::OK, "{body}");
     let (offboarded, why) = offboarding.await.unwrap();
     assert_eq!(offboarded, StatusCode::NO_CONTENT, "{why}");
-    if let Some(cookie) = cookie {
-        assert_eq!(status, StatusCode::OK, "{body}");
-        assert_eq!(
-            signed_in(&state, &cookie)
-                .call("GET", "/api/portal/session", None)
-                .await,
-            super::portal_sessions::signed_out()
-        );
-    } else {
-        assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
-    }
+    assert_eq!(
+        signed_in(&state, &cookie.expect("a session cookie"))
+            .call("GET", "/api/portal/session", None)
+            .await,
+        super::portal_sessions::signed_out()
+    );
+}
+
+/// A link followed while its requester is merged into another one leaves no session, and is
+/// refused as a link already used: the sign-in waits for the merge, which ends the requester's
+/// links with them.
+#[sqlx::test]
+async fn a_link_followed_while_the_requester_is_merged_is_refused(db: PgPool) {
+    // Waits on locks: it fails rather than hang when they do not go as planned.
+    tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        follow_a_link_while_the_requester_is_merged(db),
+    )
+    .await
+    .expect("the sign-in and the merge did not end in time");
+}
+
+async fn follow_a_link_while_the_requester_is_merged(db: PgPool) {
+    let (brightfield, ada) = brightfield_with_ada(&db).await;
+    let kim = testing::requester(&db, brightfield, "kim@brightfield.test").await;
+    let agent = Client::new(&db).await;
+    let state = AppState::for_tests(&db);
+    let link = link_for(&state, "ada@brightfield.test").await;
+
+    // Another change holds Kim, so that the merge of Ada into her waits once it has their
+    // customer.
+    let mut holding = db.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM requesters WHERE id = $1 FOR UPDATE")
+        .bind(kim)
+        .execute(&mut *holding)
+        .await
+        .unwrap();
+    let merging = tokio::spawn(async move {
+        agent
+            .call(
+                "POST",
+                &format!("/api/requesters/{kim}/merge"),
+                Some(json!({"requester_id": ada})),
+            )
+            .await
+    });
+    assert!(
+        testing::some_statement_waits_for_a_lock(&db).await,
+        "the merge did not wait for Kim"
+    );
+    let following = tokio::spawn({
+        let state = state.clone();
+        async move { follow(&Client::anonymous(state), &link, "en").await }
+    });
+    assert!(
+        testing::statements_wait_for_locks(&db, 2).await,
+        "the sign-in did not wait for the merge"
+    );
+    holding.commit().await.unwrap();
+
+    let (merged, why) = merging.await.unwrap();
+    assert_eq!(merged, StatusCode::NO_CONTENT, "{why}");
+    let (status, cookie, body) = following.await.unwrap();
+    assert_eq!((status, body), super::portal_sessions::signed_out());
+    assert_eq!(cookie, None);
 }
 
 /// The e-mail goes out through the loop that delivers the outbox. Once sent, the queue keeps

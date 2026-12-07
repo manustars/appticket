@@ -94,8 +94,8 @@ pub async fn send_link(
     let (requester, name, portal_language) = match requesters::recognise(&mut tx, address).await? {
         Recognised::Requester { id, .. } => {
             // And so do requests for any of the requester's addresses. Their row is not locked:
-            // following a link locks the link, then the requester's customer and the requester,
-            // and locking them here in the other order could deadlock with it.
+            // following a link locks the requester's customer and the requester, then the link,
+            // and locking them here after the links could deadlock with it.
             take_turn(&mut tx, &id.to_string()).await?;
             let (name, portal_language): (Option<String>, Option<Language>) =
                 sqlx::query_as("SELECT name, portal_language FROM requesters WHERE id = $1")
@@ -227,22 +227,51 @@ pub async fn follow_link(
     now: OffsetDateTime,
 ) -> Result<Option<String>> {
     let mut tx = db.begin().await?;
+    let hash = token_hash(token);
+    // Read without a lock: the link is used up last, after the requester's customer and the
+    // requester are locked, in the order of every change to them, a merge included, which removes
+    // the requester's links with them.
     let link: Option<(Option<Uuid>, String, OffsetDateTime)> = sqlx::query_as(
-        "DELETE FROM portal_sign_in_links WHERE token_hash = $1
-         RETURNING requester_id, address, ends_at",
+        "SELECT requester_id, address, ends_at FROM portal_sign_in_links WHERE token_hash = $1",
     )
-    .bind(token_hash(token))
+    .bind(&hash)
     .fetch_optional(&mut *tx)
     .await?;
-    let Some((sent_to, address)) = link
-        .filter(|(_, _, ends_at)| *ends_at > now)
-        .map(|(requester, address, _)| (requester, address))
-    else {
+    let Some((sent_to, address, ends_at)) = link else {
         tx.commit().await?;
         return Ok(None);
     };
-    let Some(requester) = who_follows(&mut tx, sent_to, &address).await? else {
-        tx.commit().await?;
+    let session = if ends_at > now {
+        enter(&mut tx, sent_to, &address, language, now).await?
+    } else {
+        None
+    };
+    // A link used meanwhile, followed in another browser, voided by a new one or removed by a
+    // merge, opens nothing, and this attempt leaves nothing behind.
+    let used = sqlx::query("DELETE FROM portal_sign_in_links WHERE token_hash = $1")
+        .bind(&hash)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected()
+        == 1;
+    if !used {
+        tx.rollback().await?;
+        return Ok(None);
+    }
+    tx.commit().await?;
+    Ok(session)
+}
+
+/// Opens a session at `now` for whoever follows a link sent to `address`, `sent_to` when it was a
+/// requester's, if they may enter; see [`follow_link`].
+async fn enter(
+    tx: &mut Transaction<'_, Postgres>,
+    sent_to: Option<Uuid>,
+    address: &str,
+    language: Language,
+    now: OffsetDateTime,
+) -> Result<Option<String>> {
+    let Some(requester) = who_follows(tx, sent_to, address).await? else {
         return Ok(None);
     };
     // Locks the requester's customer, then the requester, in the order of every change to them, so
@@ -255,10 +284,9 @@ pub async fn follow_link(
          FOR SHARE OF c",
     )
     .bind(requester)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut **tx)
     .await?;
     let Some(customer) = customer else {
-        tx.commit().await?;
         return Ok(None);
     };
     let may_enter = sqlx::query(
@@ -269,21 +297,20 @@ pub async fn follow_link(
                        WHERE a.address = $2 AND a.requester_id = r.id)",
     )
     .bind(requester)
-    .bind(&address)
+    .bind(address)
     .bind(language)
     .bind(now)
     .bind(customer)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?
     .rows_affected()
         == 1;
     if !may_enter {
-        tx.commit().await?;
         return Ok(None);
     }
-    let session = open_session(&mut *tx, requester, &address, now).await?;
-    tx.commit().await?;
-    Ok(Some(session))
+    Ok(Some(
+        open_session(&mut **tx, requester, address, now).await?,
+    ))
 }
 
 /// The requester who follows a link sent to `address`, `sent_to` when it was a requester's: that
