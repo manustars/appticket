@@ -1,10 +1,11 @@
 //! The standard measures of a host's live details (ADR 0018), read from the items of Zabbix's
-//! official templates by their keys: its CPU and memory utilization, each file system as a
-//! volume, and when it started. The items' `component` tag confirms a key: an item tagged as
-//! another component is not taken for one, while an item without the tag is taken by its key.
-//! Only the latest value of an enabled, supported item counts, and each measure is as of when
-//! Zabbix received it.
+//! official templates by their keys: its CPU and memory utilization, else the memory's sizes,
+//! each file system as a volume, and when it started. The items' `component` tag confirms a key:
+//! an item tagged as another component is not taken for one, while an item without the tag is
+//! taken by its key. Only the latest value of an enabled, supported item counts, and each measure
+//! is as of when Zabbix received it.
 
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap};
 
 use hd_addon_sdk::DetailState;
@@ -16,14 +17,16 @@ use serde_json::{Value, json};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-use crate::details::label;
+use crate::details::{at_most, label, measure_state};
+use crate::rules::Severity;
 
 /// The beginnings of the keys of the items that may give a standard measure, which `item.get`
 /// looks for: a few items more than those taken, such as `system.cpu.util[,idle]`, rather than
 /// every item of the host.
-const KEYS: [&str; 10] = [
+const KEYS: [&str; 11] = [
     "system.cpu.util",
     "vm.memory.util",
+    "vm.memory.size[",
     "vfs.fs.dependent.size[",
     "vfs.fs.size[",
     "vfs.fs.pused[",
@@ -90,15 +93,48 @@ enum Role {
     Cpu,
     /// `system.cpu.util[snmp,<cpu>]`: the utilization of one CPU of several.
     OneCpu,
-    /// `vm.memory.util`, before `vm.memory.util[snmp]` (rank 1).
-    Memory(u8),
+    /// The percentage of memory used.
+    Memory(MemoryItem),
+    /// A size of the memory in bytes, of which a host whose template gives no percentage used
+    /// shows the share used.
+    MemorySize(MemorySize),
     /// The percentage of a file system's space used, by the file system's name.
     Used(String),
     /// A file system's size in bytes.
     Total(String),
-    /// When the host started: `system.boottime` (rank 0), else its uptime, `system.uptime`, the
-    /// SNMP `system.hw.uptime[…]`, then `system.net.uptime[…]`, the SNMP agent's own.
-    Boot(u8),
+    /// When the host started.
+    Boot(BootItem),
+}
+
+/// The items that give the percentage of memory used, the one taken first first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum MemoryItem {
+    /// `vm.memory.util` of the agent's templates of Zabbix 7.0, `vm.memory.utilization` of
+    /// Linux's of Zabbix 6.0, which an upgrade keeps until the template is imported again.
+    Agent,
+    /// `vm.memory.util[snmp]`.
+    Snmp,
+}
+
+/// The sizes of the memory, in bytes, that `vm.memory.size[<mode>]` gives.
+#[derive(Debug, Clone, Copy)]
+enum MemorySize {
+    Total,
+    Available,
+    Used,
+}
+
+/// The items that say when the host started, the one taken first first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum BootItem {
+    /// `system.boottime`, when it started as a Unix time.
+    BootTime,
+    /// `system.uptime`, the seconds since it started, as the others below.
+    Uptime,
+    /// `system.hw.uptime[…]`, SNMP's of the hardware.
+    HardwareUptime,
+    /// `system.net.uptime[…]`, the SNMP agent's own, which restarts with the agent alone.
+    AgentUptime,
 }
 
 impl Role {
@@ -107,7 +143,7 @@ impl Role {
     fn component(&self) -> Option<&'static str> {
         match self {
             Role::Cpu | Role::OneCpu => Some("cpu"),
-            Role::Memory(_) => Some("memory"),
+            Role::Memory(_) | Role::MemorySize(_) => Some("memory"),
             Role::Used(_) | Role::Total(_) => Some("storage"),
             Role::Boot(_) => None,
         }
@@ -133,8 +169,13 @@ fn role(item: &RawMeasureItem) -> Option<Role> {
     let role = match (name, params.as_slice()) {
         ("system.cpu.util", []) => Role::Cpu,
         ("system.cpu.util", [snmp, _]) if snmp.eq_ignore_ascii_case("snmp") => Role::OneCpu,
-        ("vm.memory.util", []) => Role::Memory(0),
-        ("vm.memory.util", [snmp]) if snmp.eq_ignore_ascii_case("snmp") => Role::Memory(1),
+        ("vm.memory.util" | "vm.memory.utilization", []) => Role::Memory(MemoryItem::Agent),
+        ("vm.memory.util", [snmp]) if snmp.eq_ignore_ascii_case("snmp") => {
+            Role::Memory(MemoryItem::Snmp)
+        }
+        ("vm.memory.size", ["total"]) => Role::MemorySize(MemorySize::Total),
+        ("vm.memory.size", ["available"]) => Role::MemorySize(MemorySize::Available),
+        ("vm.memory.size", ["used"]) => Role::MemorySize(MemorySize::Used),
         ("vfs.fs.dependent.size" | "vfs.fs.size", [fs, "pused"]) => Role::Used((*fs).to_owned()),
         // The size's mode is `total` when it is not given.
         ("vfs.fs.dependent.size" | "vfs.fs.size", [fs] | [fs, "" | "total"]) => {
@@ -142,10 +183,10 @@ fn role(item: &RawMeasureItem) -> Option<Role> {
         }
         ("vfs.fs.pused", [_]) => Role::Used(file_system()?),
         ("vfs.fs.total", [_]) => Role::Total(file_system()?),
-        ("system.boottime", []) => Role::Boot(0),
-        ("system.uptime", []) => Role::Boot(1),
-        ("system.hw.uptime", _) => Role::Boot(2),
-        ("system.net.uptime", _) => Role::Boot(3),
+        ("system.boottime", []) => Role::Boot(BootItem::BootTime),
+        ("system.uptime", []) => Role::Boot(BootItem::Uptime),
+        ("system.hw.uptime", _) => Role::Boot(BootItem::HardwareUptime),
+        ("system.net.uptime", _) => Role::Boot(BootItem::AgentUptime),
         _ => return None,
     };
     if let Some(expected) = role.component() {
@@ -206,17 +247,17 @@ fn parse_key(key: &str) -> Option<(&str, Vec<String>)> {
     }
 }
 
-/// The latest value of an item and when Zabbix received it, with the state of the worst open
+/// The latest value of an item and when Zabbix received it, with the severity of the worst open
 /// problem of a trigger that uses it.
 #[derive(Debug, Clone, Copy)]
 struct Reading {
     value: f64,
     at: OffsetDateTime,
-    state: Option<DetailState>,
+    severity: Option<Severity>,
 }
 
 /// The latest value of `item` when it is enabled, supported and has one that is a finite number.
-fn reading(item: &RawMeasureItem, triggers: &HashMap<String, DetailState>) -> Option<Reading> {
+fn reading(item: &RawMeasureItem, triggers: &HashMap<String, Severity>) -> Option<Reading> {
     if item.status != "0" || item.state != "0" {
         return None;
     }
@@ -226,57 +267,142 @@ fn reading(item: &RawMeasureItem, triggers: &HashMap<String, DetailState>) -> Op
         return None;
     }
     let at = instant(OffsetDateTime::from_unix_timestamp(clock).ok()?)?;
-    let state = item
+    let severity = item
         .triggers
         .iter()
         .filter_map(|t| triggers.get(&t.triggerid).copied())
-        .max_by_key(|state| how_bad(*state));
-    Some(Reading { value, at, state })
+        .max();
+    Some(Reading {
+        value,
+        at,
+        severity,
+    })
 }
 
 /// `at`, when the contract can write it: years 0 to 9999.
-fn instant(at: OffsetDateTime) -> Option<OffsetDateTime> {
+pub(crate) fn instant(at: OffsetDateTime) -> Option<OffsetDateTime> {
     at.format(&Rfc3339).is_ok().then_some(at)
 }
 
-fn how_bad(state: DetailState) -> u8 {
-    match state {
-        DetailState::Ok => 0,
-        DetailState::Warning => 1,
-        DetailState::Problem => 2,
-    }
-}
-
-/// The worse of two states, either of which may be none.
-fn worse(a: Option<DetailState>, b: Option<DetailState>) -> Option<DetailState> {
-    match (a, b) {
-        (Some(a), Some(b)) => Some(if how_bad(a) >= how_bad(b) { a } else { b }),
-        (a, b) => a.or(b),
-    }
-}
-
-/// `measure` read at `as_of`, with `state` when it has one.
-fn measured(measure: Measure, as_of: OffsetDateTime, state: Option<DetailState>) -> Measure {
+/// `measure` read at `as_of`, with the state an open problem of `severity` gives it, if any.
+fn measured(measure: Measure, as_of: OffsetDateTime, severity: Option<Severity>) -> Measure {
     let measure = measure.as_of(as_of);
-    match state {
-        Some(state) => measure.state(state),
+    match severity {
+        Some(severity) => measure.state(measure_state(severity)),
         None => measure,
     }
 }
 
+/// The items of one file system: its name as first given, the percentage used and the size.
+#[derive(Debug)]
+struct Volume {
+    name: String,
+    used: Option<Reading>,
+    total: Option<Reading>,
+}
+
+impl Volume {
+    /// Its measure, none without the percentage used: a bar of the bytes used out of its size
+    /// when it has one, else the percentage.
+    fn measure(self) -> Option<Measure> {
+        let used = self.used?;
+        let named = at_most(&format!("Volume {}", self.name), MAX_LABEL);
+        let label = label(&named, &named);
+        let standard = StandardMeasure::volume(&self.name);
+        // The bar is filled as Zabbix's percentage, which its triggers judge.
+        let bytes = self
+            .total
+            .map(|total| (total, (total.value * used.value / 100.0).round()))
+            .filter(|(total, bytes)| total.value > 0.0 && bytes.is_finite());
+        Some(match bytes {
+            Some((total, bytes)) => measured(
+                Measure::new(label, bytes, Unit::Bytes)
+                    .max(total.value)
+                    .standard_measure(standard),
+                used.at.min(total.at),
+                used.severity.max(total.severity),
+            ),
+            None => measured(
+                Measure::new(label, used.value, Unit::Percent).standard_measure(standard),
+                used.at,
+                used.severity,
+            ),
+        })
+    }
+}
+
+/// The sizes of the memory, each from its first item.
+#[derive(Debug, Default)]
+struct MemorySizes {
+    total: Option<Reading>,
+    available: Option<Reading>,
+    used: Option<Reading>,
+}
+
+impl MemorySizes {
+    /// The memory as a bar of the bytes used out of the total, for a template that gives no
+    /// percentage used: the total less those available, as Linux's `vm.memory.util` is
+    /// `100 - pavailable`, else those used, as Windows's is `used / total`. None without a total.
+    fn measure(self) -> Option<Measure> {
+        let total = self.total.filter(|total| total.value > 0.0)?;
+        let (bytes, read) = match (self.available, self.used) {
+            (Some(available), _) => (total.value - available.value, available),
+            (None, Some(used)) => (used.value, used),
+            (None, None) => return None,
+        };
+        bytes.is_finite().then(|| {
+            measured(
+                Measure::new(label("Memory", "Memoria"), bytes, Unit::Bytes)
+                    .max(total.value)
+                    .standard_measure(StandardMeasure::memory()),
+                total.at.min(read.at),
+                total.severity.max(read.severity),
+            )
+        })
+    }
+}
+
+/// How much a measure is worth keeping when not all of them fit: one with a problem more than
+/// one with a warning, more than one without a state, which an open problem would give it.
+fn worth(measure: &Measure) -> u8 {
+    match measure.state {
+        Some(DetailState::Problem) => 2,
+        Some(DetailState::Warning) => 1,
+        _ => 0,
+    }
+}
+
+/// Where in `measures` the volume least worth keeping is: of those of the least [`worth`], the
+/// last by name, so that a full disk is not left out for being late in the alphabet. None
+/// without volumes.
+pub(crate) fn least_worth_volume(measures: &[Measure]) -> Option<usize> {
+    measures
+        .iter()
+        .enumerate()
+        .filter(|(_, measure)| {
+            measure
+                .standard_measure
+                .as_ref()
+                .is_some_and(|standard| standard.as_str().starts_with("volume:"))
+        })
+        .min_by_key(|(at, measure)| (worth(measure), Reverse(*at)))
+        .map(|(at, _)| at)
+}
+
 /// The standard measures of a host whose items, as [`item_params`] asks for them, are `items`,
-/// the open problems of the triggers with these ids being of these states: its CPU, memory and
-/// volumes, by name, as many as the contract allows, and when it started.
+/// the worst open problems of the triggers with these ids being of these severities: its CPU,
+/// memory and volumes, by name, as many as the contract allows, and when it started.
 pub fn of(
     items: &[RawMeasureItem],
-    triggers: &HashMap<String, DetailState>,
+    triggers: &HashMap<String, Severity>,
 ) -> (Vec<Measure>, Vec<Time>) {
     let mut cpu: Option<Reading> = None;
     let mut cpus: Vec<Reading> = vec![];
-    let mut memory: Option<(u8, Reading)> = None;
-    // By the volume's standard measure: its name as given first, the percentage used, the size.
-    let mut volumes: BTreeMap<String, (String, Option<Reading>, Option<Reading>)> = BTreeMap::new();
-    let mut boot: Option<(u8, Reading)> = None;
+    let mut memory: Option<(MemoryItem, Reading)> = None;
+    let mut memory_sizes = MemorySizes::default();
+    // By the volume's standard measure.
+    let mut volumes: BTreeMap<String, Volume> = BTreeMap::new();
+    let mut boot: Option<(BootItem, Reading)> = None;
     for item in items {
         let (Some(role), Some(read)) = (role(item), reading(item, triggers)) else {
             continue;
@@ -284,27 +410,41 @@ pub fn of(
         match &role {
             Role::Cpu => cpu = cpu.or(Some(read)),
             Role::OneCpu => cpus.push(read),
-            Role::Memory(rank) => {
-                if memory.is_none_or(|(first, _)| *rank < first) {
-                    memory = Some((*rank, read));
+            Role::Memory(source) => {
+                if memory.is_none_or(|(first, _)| *source < first) {
+                    memory = Some((*source, read));
                 }
+            }
+            Role::MemorySize(size) => {
+                let slot = match size {
+                    MemorySize::Total => &mut memory_sizes.total,
+                    MemorySize::Available => &mut memory_sizes.available,
+                    MemorySize::Used => &mut memory_sizes.used,
+                };
+                *slot = slot.or(Some(read));
             }
             Role::Used(file_system) | Role::Total(file_system) => {
                 let Some((name, measure)) = volume_name(file_system) else {
                     continue;
                 };
                 // Two items of one volume, its name spelled apart, give it once: the first.
-                let volume = volumes.entry(measure).or_insert((name, None, None));
+                let volume = volumes.entry(measure).or_insert(Volume {
+                    name,
+                    used: None,
+                    total: None,
+                });
                 let slot = if matches!(role, Role::Used(_)) {
-                    &mut volume.1
+                    &mut volume.used
                 } else {
-                    &mut volume.2
+                    &mut volume.total
                 };
                 *slot = slot.or(Some(read));
             }
-            Role::Boot(rank) => {
-                if boot.is_none_or(|(first, _)| *rank < first) && started(*rank, &read).is_some() {
-                    boot = Some((*rank, read));
+            Role::Boot(source) => {
+                if boot.is_none_or(|(first, _)| *source < first)
+                    && started(*source, &read).is_some()
+                {
+                    boot = Some((*source, read));
                 }
             }
         }
@@ -316,7 +456,7 @@ pub fn of(
         Some(Reading {
             at: cpus.iter().map(|c| c.at).min()?,
             value: cpus.iter().map(|c| c.value).sum::<f64>() / cpus.len() as f64,
-            state: cpus.iter().fold(None, |worst, c| worse(worst, c.state)),
+            severity: cpus.iter().filter_map(|c| c.severity).max(),
         })
     });
     if let Some(cpu) = cpu {
@@ -324,52 +464,31 @@ pub fn of(
             Measure::new(label("CPU", "CPU"), cpu.value, Unit::Percent)
                 .standard_measure(StandardMeasure::cpu()),
             cpu.at,
-            cpu.state,
+            cpu.severity,
         ));
     }
-    if let Some((_, memory)) = memory {
-        measures.push(measured(
+    let memory = match memory {
+        Some((_, memory)) => Some(measured(
             Measure::new(label("Memory", "Memoria"), memory.value, Unit::Percent)
                 .standard_measure(StandardMeasure::memory()),
             memory.at,
-            memory.state,
-        ));
+            memory.severity,
+        )),
+        None => memory_sizes.measure(),
+    };
+    measures.extend(memory);
+    // By name, those least worth keeping left out when they do not all fit.
+    measures.extend(volumes.into_values().filter_map(Volume::measure));
+    while measures.len() > MAX_MEASURES
+        && let Some(volume) = least_worth_volume(&measures)
+    {
+        measures.remove(volume);
     }
-    let room = MAX_MEASURES.saturating_sub(measures.len());
-    measures.extend(
-        volumes
-            .into_iter()
-            .filter_map(|(_, (name, used, total))| {
-                let used = used?;
-                let named = at_most_label(&format!("Volume {name}"));
-                let label = label(&named, &named);
-                let standard = StandardMeasure::volume(&name);
-                // The bar is filled as Zabbix's percentage, which its triggers judge.
-                let bytes = total
-                    .map(|total| (total, (total.value * used.value / 100.0).round()))
-                    .filter(|(total, bytes)| total.value > 0.0 && bytes.is_finite());
-                Some(match bytes {
-                    Some((total, bytes)) => measured(
-                        Measure::new(label, bytes, Unit::Bytes)
-                            .max(total.value)
-                            .standard_measure(standard),
-                        used.at.min(total.at),
-                        worse(used.state, total.state),
-                    ),
-                    None => measured(
-                        Measure::new(label, used.value, Unit::Percent).standard_measure(standard),
-                        used.at,
-                        used.state,
-                    ),
-                })
-            })
-            .take(room),
-    );
 
     let times = boot
-        .and_then(|(rank, read)| {
+        .and_then(|(source, read)| {
             Some(
-                Time::new(label("Started", "Avviato"), started(rank, &read)?)
+                Time::new(label("Started", "Avviato"), started(source, &read)?)
                     .standard_measure(StandardMeasure::boot())
                     .as_of(read.at),
             )
@@ -379,16 +498,19 @@ pub fn of(
     (measures, times)
 }
 
-/// When the host started by an item of rank `rank` of [`Role::Boot`] read as `read`: its value
-/// for `system.boottime`, a Unix time; else the time of its value less the uptime it gives in
-/// seconds.
-fn started(rank: u8, read: &Reading) -> Option<OffsetDateTime> {
+/// When the host started by `source` read as `read`: its value for `system.boottime`, a Unix
+/// time; else the time of its value less the uptime it gives in seconds.
+fn started(source: BootItem, read: &Reading) -> Option<OffsetDateTime> {
     // Beyond about 3000 years either way, the value is nothing the contract can write.
     if !(0.0..1e11).contains(&read.value) {
         return None;
     }
     let seconds = read.value.trunc() as i64;
-    let at = if rank == 0 {
+    let at = if source == BootItem::BootTime {
+        // A boot time of 0 is no time the host started, which was not in 1970, but none known.
+        if seconds <= 0 {
+            return None;
+        }
         OffsetDateTime::from_unix_timestamp(seconds).ok()?
     } else {
         read.at.checked_sub(time::Duration::seconds(seconds))?
@@ -397,33 +519,29 @@ fn started(rank: u8, read: &Reading) -> Option<OffsetDateTime> {
 }
 
 /// The name of a volume as the label shows it and its standard measure, by the name of its file
-/// system: a Windows drive as SNMP names it, such as `C:\ Label:System  Serial Number 6a3d2f1c`,
-/// by its letter alone. None for a name empty or longer than the contract allows.
+/// system. Windows over SNMP follows the name with the volume's label and serial number, as
+/// `C:\ Label:System  Serial Number 6a3d2f1c` or `C:\mnt\data\ Label:Data  Serial Number …` for
+/// a folder a volume is mounted in: the name is cut there, so that no serial number is shown, and
+/// a drive's root alone is the drive by its letter, `C:`, as the contract reads it. None for a
+/// name empty or longer than the contract allows.
 fn volume_name(file_system: &str) -> Option<(String, String)> {
-    let name = file_system.trim();
+    let name = [" Label:", " Serial Number"]
+        .iter()
+        .fold(file_system, |name, cut| {
+            name.split(cut).next().unwrap_or(name)
+        })
+        .trim();
     let bytes = name.as_bytes();
-    let drive = bytes.len() >= 3
+    let root = bytes.len() >= 3
         && bytes[0].is_ascii_alphabetic()
         && bytes[1] == b':'
-        && matches!(bytes[2], b'\\' | b'/');
-    let name = if drive { &name[..2] } else { name };
-    if name.is_empty() || name.chars().count() > MAX_VOLUME_NAME {
-        return None;
-    }
+        && bytes[2..].iter().all(|b| matches!(b, b'\\' | b'/'));
+    let name = if root { &name[..2] } else { name };
+    // The contract counts the name as it compares it, in lower case, which may be longer.
     let measure = StandardMeasure::volume(name);
     measure
         .as_str()
         .strip_prefix("volume:")
-        .filter(|n| !n.is_empty())?;
+        .filter(|n| !n.is_empty() && n.chars().count() <= MAX_VOLUME_NAME)?;
     Some((name.to_owned(), measure.as_str().to_owned()))
-}
-
-/// `text`, cut to [`MAX_LABEL`] characters with an ellipsis when it is longer.
-fn at_most_label(text: &str) -> String {
-    if text.chars().count() <= MAX_LABEL {
-        return text.to_owned();
-    }
-    let mut cut: String = text.chars().take(MAX_LABEL - 1).collect();
-    cut.push('…');
-    cut
 }

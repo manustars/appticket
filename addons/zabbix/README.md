@@ -189,25 +189,33 @@ agent and for SNMP, with no tag to add in Zabbix:
 | Shown as | Items | Standard measure |
 |---|---|---|
 | CPU (*CPU*), a percentage | `system.cpu.util`, else the average of the CPUs' `system.cpu.util[snmp,<cpu>]` | `cpu` |
-| Memory (*Memoria*), a percentage | `vm.memory.util`, else `vm.memory.util[snmp]` | `memory` |
+| Memory (*Memoria*), a percentage, else a bar of the bytes used out of the total | `vm.memory.util` (Linux's template of Zabbix 6.0 names it `vm.memory.utilization`, which an upgrade keeps until the template is imported again), else `vm.memory.util[snmp]`; else, as FreeBSD's template gives no percentage, `vm.memory.size[total]` less `vm.memory.size[available]`, or `vm.memory.size[used]`, out of `vm.memory.size[total]` | `memory` |
 | Volume `<file system>` (*Volume*), one per file system | `vfs.fs.dependent.size[<fs>,pused]` or `vfs.fs.size[<fs>,pused]` (the agent's), and `vfs.fs.pused[<index>]` (SNMP's), named by the item's `filesystem` tag; with the size, from the item with `total` in place of `pused` or `vfs.fs.total[…]` of the same file system, as a bar of the bytes used out of the size, else as a percentage | `volume:<fs>` |
-| Started (*Avviato*), how long ago | `system.boottime`, else the time of the latest value of `system.uptime` less the uptime, else of `system.hw.uptime[…]`, then `system.net.uptime[…]` (SNMP's) | `boot` |
+| Started (*Avviato*), how long ago | `system.boottime` when above 0, else the time of the latest value of `system.uptime` less the uptime, else of `system.hw.uptime[…]`, then `system.net.uptime[…]` (SNMP's) | `boot` |
 
 An item's `component` tag confirms its key: one tagged as another component (`cpu`, `memory`,
 `storage` are those of these measures) is not taken for it, while one without the tag is taken by
-its key. The bar of a volume is filled as Zabbix's percentage used, which its triggers judge, so
-the bytes used it shows are that share of the size. A Windows drive that SNMP names as
-`C:\ Label:System  Serial Number 6a3d2f1c` is the volume `C:`. A measure is a **problem** when the
-trigger of an open High or Disaster problem uses one of its items, a **warning** when the trigger of
-another open problem does, and has no state of its own otherwise; its time is that of its item's
-latest value, of the oldest for the average of the CPUs and for a volume with its size, which
-agents see once it is older than 15 minutes. Disabled items, items Zabbix does not support, and
-items without a value or whose value is no number are left out. Up to 30 measures are sent, CPU,
-memory, then the volumes by name.
+its key. The bar of a volume is filled as Zabbix's percentage used, which its triggers judge, so the
+bytes used it shows are that share of the size. Windows over SNMP names a volume with its label and
+serial number, as `C:\ Label:System  Serial Number 6a3d2f1c`: the name is cut before them, so that
+no serial number is shown, and a drive's root is the volume `C:`, while a folder a volume is mounted
+in, as `C:\mnt\data\`, is a volume of its own. A measure is a **problem** when the trigger of an
+open High or Disaster problem uses one of its items, a **warning** when the trigger of another open
+problem does, and has no state of its own otherwise; its time is that of its item's latest value, of
+the oldest for the average of the CPUs and for a volume with its size, which agents see once it is
+older than 15 minutes. Disabled items, items Zabbix does not support, and items without a value or
+whose value is no number are left out. Up to 30 measures are sent, CPU, memory, then the volumes by
+name; when the volumes do not all fit, those of open problems are kept first, a problem's before a
+warning's, then the others by name.
 
 Other templates, such as a NAS's with keys of its own, give none of these; FreeBSD's, for one,
-gives the share of each CPU mode but no utilization, and Windows over SNMP the use of each memory
-pool rather than one: they show no CPU or memory.
+gives the share of each CPU mode but no utilization, so it shows no CPU, and Windows over SNMP the
+use of each memory pool rather than one, so it shows no memory.
+
+The contract's limits count characters, while the whole answer must stay within 64 KiB: texts at
+their longest, written in characters of several bytes, may not fit together. Then the least useful
+are left out until they do: the inventory's fields first, from the last, then the volumes, as
+when they are more than 30, then the problems, from the least bad, with how many are open.
 
 **Text fields.**
 
@@ -901,17 +909,15 @@ it as the item's latest value before the round that reads it.
 The tests of live details register the add-on at a port of their own, where they serve its reads,
 and raise problems the same way; one gives its host an automatic inventory and a trapper item that
 populates the OS, pushes its value and waits until the server fills the inventory, and a trapper
-item under the key `system.cpu.util` with a High trigger, whose problem makes the CPU a problem.
-The test of the [asset kind by operating system](#asset-kind-by-operating-system) pushes
-`system.sw.os` the same way. What items fill of the inventory of a Windows server, a Windows PC, a
-NAS and a host typed by hand, and the problems and measures of the Windows PC, a Linux server read
-over SNMP and a FreeBSD firewall, are tested without Zabbix too, against answers about them in
-`tests/fixtures`, in the shape Zabbix 7.0 answers real hosts with, their names, addresses and
-values invented. One waits for
-Zabbix to
-mark an interface nobody answers at as not available, which takes a minute or two. The tests of
-asset states read the asset list through the real core, for a host the add-on supplies and one
-linked to an asset the customer had, with a problem of a trigger on both, and compare it with
+item under the key `system.cpu.util` with a High trigger, whose problem makes the CPU a problem. The
+test of the [asset kind by operating system](#asset-kind-by-operating-system) pushes `system.sw.os`
+the same way. What items fill of the inventory of a Windows server, a Windows PC, a NAS and a host
+typed by hand, and the problems and measures of the Windows PC, a Linux server read over SNMP and a
+FreeBSD firewall, are tested without Zabbix too, against answers about them in `tests/fixtures`, in
+the shape Zabbix 7.0 answers real hosts with, their names, addresses and values invented. One waits
+for Zabbix to mark an interface nobody answers at as not available, which takes a minute or two. The
+tests of asset states read the asset list through the real core, for a host the add-on supplies and
+one linked to an asset the customer had, with a problem of a trigger on both, and compare it with
 their live details; that each bulk read asks Zabbix four times at most, however many hosts there
 are, is tested without Zabbix, as are the summaries.
 
