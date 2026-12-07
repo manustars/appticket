@@ -117,7 +117,7 @@ Apache-2.0, like the rest of `sdk/`.
   `as_of` too. A `StandardMeasure` is `cpu`, `memory`, `volume(name)`, `boot` or `os`; a
   volume's name is read as the core reads it, so `volume("C:\\")`, `volume("c:")` and
   `volume("C:")` are `volume:C:` and `volume("/Var/")` is `volume:/var`. `TypedDetails::answer`
-  gives the JSON, or why the core would refuse it as a whole: a `BreaksContract` naming the limit
+  gives the JSON, or why the core would refuse it as a whole: a `ContractBreach` naming the limit
   it breaks and where (`measures[2].max: not above 0`). It checks the counts
   (`MAX_FIELDS`, `MAX_PROBLEMS`, `MAX_MEASURES`, `MAX_TIMES`, `MAX_LINKS`), the lengths of
   texts once trimmed, labels, links, a `max` above 0, finite numbers, instants that RFC 3339

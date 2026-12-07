@@ -94,8 +94,8 @@ pub struct Field {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<DetailState>,
     /// The standard measure the value is, as the operating system.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub measure: Option<StandardMeasure>,
+    #[serde(default, rename = "measure", skip_serializing_if = "Option::is_none")]
+    pub standard_measure: Option<StandardMeasure>,
     /// When the value was read, if not now.
     #[serde(
         default,
@@ -119,7 +119,7 @@ impl Field {
             label,
             value: value.into(),
             state: None,
-            measure: None,
+            standard_measure: None,
             as_of: None,
         }
     }
@@ -132,7 +132,7 @@ impl Field {
 
     /// The field as the standard measure `measure`.
     pub fn standard_measure(mut self, measure: StandardMeasure) -> Self {
-        self.measure = Some(measure);
+        self.standard_measure = Some(measure);
         self
     }
 
@@ -235,8 +235,8 @@ impl TypedDetails {
     /// The JSON to answer the core with, or why the core would refuse it as a whole, naming the
     /// limit it breaks and where, as `measures[2].max: not above 0`. The rules are the core's
     /// (sdk/README.md, "Live details"): texts are counted once trimmed, as the core trims them.
-    pub fn answer(&self) -> Result<Vec<u8>, BreaksContract> {
-        self.checked_json().map_err(BreaksContract)
+    pub fn answer(&self) -> Result<Vec<u8>, ContractBreach> {
+        self.checked_json().map_err(ContractBreach)
     }
 
     fn checked_json(&self) -> Result<Vec<u8>, String> {
@@ -264,12 +264,12 @@ impl TypedDetails {
         each("times", &self.times, |time| {
             within("label", check_label(&time.label, MAX_LABEL))?;
             within("at", check_instant(&time.at))?;
-            check_measure_and_as_of(&time.measure, &time.as_of)
+            check_measure_and_as_of(&time.standard_measure, &time.as_of)
         })?;
         each("fields", &self.fields, |field| {
             within("label", check_label(&field.label, MAX_LABEL))?;
             within("value", check_text(&field.value, MAX_VALUE))?;
-            check_measure_and_as_of(&field.measure, &field.as_of)
+            check_measure_and_as_of(&field.standard_measure, &field.as_of)
         })?;
         each("links", &self.links, |link| {
             within("label", check_label(&link.label, MAX_LABEL))?;
@@ -291,15 +291,15 @@ impl TypedDetails {
 /// `Display` names the limit of the contract they break and where, such as
 /// `measures[2].max: not above 0` or `41 fields, more than 40`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BreaksContract(String);
+pub struct ContractBreach(String);
 
-impl fmt::Display for BreaksContract {
+impl fmt::Display for ContractBreach {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
     }
 }
 
-impl std::error::Error for BreaksContract {}
+impl std::error::Error for ContractBreach {}
 
 /// Each of `items` through `check`, or why the first that breaks the contract breaks it, after
 /// where it is in the list `what`.
@@ -365,7 +365,7 @@ fn check_measure(measure: &Measure) -> Result<(), String> {
             ));
         }
     }
-    check_measure_and_as_of(&measure.measure, &measure.as_of)
+    check_measure_and_as_of(&measure.standard_measure, &measure.as_of)
 }
 
 fn check_measure_and_as_of(
@@ -480,6 +480,7 @@ pub struct Problem {
 /// How bad an open problem is: never ok, since it is open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum ProblemState {
     Warning,
     Problem,
@@ -531,8 +532,8 @@ pub struct Measure {
     /// How the add-on's system judges the value, which colours it; the core sets no thresholds.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub state: Option<DetailState>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub measure: Option<StandardMeasure>,
+    #[serde(rename = "measure", skip_serializing_if = "Option::is_none")]
+    pub standard_measure: Option<StandardMeasure>,
     /// When the value was read, if not now.
     #[serde(
         skip_serializing_if = "Option::is_none",
@@ -549,7 +550,7 @@ impl Measure {
             unit,
             max: None,
             state: None,
-            measure: None,
+            standard_measure: None,
             as_of: None,
         }
     }
@@ -566,7 +567,7 @@ impl Measure {
     }
 
     pub fn standard_measure(mut self, measure: StandardMeasure) -> Self {
-        self.measure = Some(measure);
+        self.standard_measure = Some(measure);
         self
     }
 
@@ -616,8 +617,8 @@ pub struct Time {
     pub label: Label,
     #[serde(with = "time::serde::rfc3339")]
     pub at: OffsetDateTime,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub measure: Option<StandardMeasure>,
+    #[serde(rename = "measure", skip_serializing_if = "Option::is_none")]
+    pub standard_measure: Option<StandardMeasure>,
     /// When the instant was read, if not now.
     #[serde(
         skip_serializing_if = "Option::is_none",
@@ -631,13 +632,13 @@ impl Time {
         Time {
             label,
             at,
-            measure: None,
+            standard_measure: None,
             as_of: None,
         }
     }
 
     pub fn standard_measure(mut self, measure: StandardMeasure) -> Self {
-        self.measure = Some(measure);
+        self.standard_measure = Some(measure);
         self
     }
 
@@ -1287,7 +1288,7 @@ mod tests {
             serde_json::from_value::<Field>(
                 json!({"label": {"en": "Disk"}, "value": "57%", "measure": given}),
             )
-            .map(|field| field.measure)
+            .map(|field| field.standard_measure)
         };
         assert_eq!(
             read("volume:c:\\").unwrap(),
