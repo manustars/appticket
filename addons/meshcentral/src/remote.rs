@@ -349,7 +349,7 @@ fn after_the_deadline(shares: &Shares, reference: &str, made: Result<LinkAnswer,
 pub fn router(links: Arc<Links>, verifier: Verifier) -> axum::Router {
     let cache = links.cache.clone();
     let states = crate::details::asset_states_router(cache.clone(), verifier.clone());
-    hd_addon_sdk::server::remote_access_router(
+    hd_addon_sdk::server::typed_remote_access_router(
         verifier,
         move |reference: String| {
             let answer = cache.offering(&reference).map_err(Into::into);
