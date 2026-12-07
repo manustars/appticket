@@ -81,14 +81,7 @@ async fn desk(db: &PgPool) -> Desk {
     let hardware = topic(&agent, None, "Hardware", "Hardware").await;
     let printer = topic(&agent, Some(&hardware), "Printer", "Stampante").await;
     let telephony = topic(&agent, None, "Telephony", "Telefonia").await;
-    agent_does(
-        &agent,
-        "PUT",
-        &format!("/api/topics/{hardware}/seen-by-requesters"),
-        json!({"seen_by_requesters": false}),
-        StatusCode::NO_CONTENT,
-    )
-    .await;
+    hide(&agent, &hardware).await;
     agent_does(
         &agent,
         "POST",
@@ -487,6 +480,125 @@ async fn offboard_while_a_ticket_is_opened(db: PgPool) {
     assert_eq!(
         open(&ada, new_ticket("Still locked", &unlock, None)).await,
         signed_out()
+    );
+}
+
+/// Hides `topic` from requesters through the agents' API, which must succeed.
+async fn hide(agent: &Client, topic: &str) {
+    let (status, answer) = agent
+        .call(
+            "PUT",
+            &format!("/api/topics/{topic}/seen-by-requesters"),
+            Some(json!({"seen_by_requesters": false})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
+}
+
+/// A ticket being opened when the topic above its own is hidden from requesters sees it, and is
+/// refused as with a topic that does not exist: the topics are read once the requester is taken.
+#[sqlx::test]
+async fn a_ticket_opened_while_its_topic_is_hidden_is_refused(db: PgPool) {
+    // Waits on locks: it fails rather than hang when they do not go as planned.
+    tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        open_while_the_topic_is_hidden(db),
+    )
+    .await
+    .expect("the opening did not end in time");
+}
+
+async fn open_while_the_topic_is_hidden(db: PgPool) {
+    let Desk {
+        agent,
+        ada,
+        ada_id,
+        brightfield,
+        account,
+        locked_out,
+        ..
+    } = desk(&db).await;
+    // Another change holds Ada, so that the opening waits once it has her customer.
+    let mut holding = db.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM requesters WHERE id = $1 FOR UPDATE")
+        .bind(ada_id)
+        .execute(&mut *holding)
+        .await
+        .unwrap();
+    let opening =
+        tokio::spawn(
+            async move { open(&ada, new_ticket("Cannot sign in", &locked_out, None)).await },
+        );
+    assert!(
+        testing::some_statement_waits_for_a_lock(&db).await,
+        "the opening did not wait for Ada"
+    );
+    hide(&agent, &account).await;
+    holding.commit().await.unwrap();
+
+    assert_eq!(
+        opening.await.unwrap(),
+        (StatusCode::NOT_FOUND, json!({"error": "Topic not found."}))
+    );
+    assert_eq!(tickets_of(&agent, brightfield).await, [0i64; 0]);
+}
+
+/// Hiding the topic above a ticket's own while the ticket is being opened waits for the ticket,
+/// which is opened with it: opening takes the topics from the top of the list down, after the
+/// requester's assets.
+#[sqlx::test]
+async fn hiding_a_topic_waits_for_a_ticket_being_opened_under_it(db: PgPool) {
+    // Waits on locks: it fails rather than hang when they do not go as planned.
+    tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        hide_while_a_ticket_is_opened(db),
+    )
+    .await
+    .expect("the opening and the hiding did not end in time");
+}
+
+async fn hide_while_a_ticket_is_opened(db: PgPool) {
+    let Desk {
+        agent,
+        ada,
+        brightfield,
+        account,
+        unlock,
+        locked_out,
+        ..
+    } = desk(&db).await;
+    let agent = std::sync::Arc::new(agent);
+    // Another change holds Unlock, so that the opening waits once it has Account above it.
+    let mut holding = db.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM topics WHERE id = $1::uuid FOR UPDATE")
+        .bind(&unlock)
+        .execute(&mut *holding)
+        .await
+        .unwrap();
+    let opening =
+        tokio::spawn(
+            async move { open(&ada, new_ticket("Cannot sign in", &locked_out, None)).await },
+        );
+    assert!(
+        testing::some_statement_waits_for_a_lock(&db).await,
+        "the opening did not wait for Unlock"
+    );
+    let hiding = tokio::spawn({
+        let agent = agent.clone();
+        async move { hide(&agent, &account).await }
+    });
+    assert!(
+        testing::statements_wait_for_locks(&db, 2).await,
+        "the hiding did not wait for the opening"
+    );
+    holding.commit().await.unwrap();
+
+    let (status, answer) = opening.await.unwrap();
+    assert_eq!(status, StatusCode::CREATED, "{answer}");
+    hiding.await.unwrap();
+    assert_eq!(
+        tickets_of(&agent, brightfield).await,
+        [answer["number"].as_i64().unwrap()]
     );
 }
 

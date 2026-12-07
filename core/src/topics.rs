@@ -5,10 +5,10 @@
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
 use sqlx::error::DatabaseError;
 use sqlx::postgres::PgQueryResult;
 use sqlx::types::Json;
+use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -114,11 +114,42 @@ pub async fn offered_to_requesters(db: &PgPool) -> Result<Vec<OfferedTopic>> {
     Ok(offered(list(db).await?))
 }
 
-/// Whether `id` is among the topics `offered` to requesters, at any level.
-pub fn is_offered(offered: &[OfferedTopic], id: Uuid) -> bool {
-    offered
-        .iter()
-        .any(|topic| topic.id == id || is_offered(&topic.children, id))
+/// Whether requesters may choose the topic `id` in the portal, as `offered_to_requesters` offers
+/// it: it and every topic above it seen by requesters and not retired. Each is shared-locked until
+/// the transaction ends, one at a time from the top of the list down, the order in which retiring
+/// takes the topics under it, so that hiding, retiring or moving any of them meanwhile waits for
+/// the transaction or is seen here; a topic moved since its place was read is not offered.
+pub(crate) async fn lock_if_offered_to_requesters(
+    conn: &mut PgConnection,
+    id: Uuid,
+) -> Result<bool> {
+    let from_the_top: Vec<Uuid> = sqlx::query_scalar(
+        "WITH RECURSIVE up (id, parent_id, depth) AS (
+             SELECT id, parent_id, 0 FROM topics WHERE id = $1
+             UNION ALL
+             SELECT t.id, t.parent_id, u.depth + 1
+             FROM topics t JOIN up u ON t.id = u.parent_id WHERE u.depth < 3
+         )
+         SELECT id FROM up ORDER BY depth DESC",
+    )
+    .bind(id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut above = None;
+    for topic in from_the_top {
+        let locked: Option<(Option<Uuid>, bool)> = sqlx::query_as(
+            "SELECT parent_id, seen_by_requesters AND retired_at IS NULL FROM topics
+             WHERE id = $1 FOR SHARE",
+        )
+        .bind(topic)
+        .fetch_optional(&mut *conn)
+        .await?;
+        match locked {
+            Some((parent, true)) if parent == above => above = Some(topic),
+            _ => return Ok(false),
+        }
+    }
+    Ok(above == Some(id))
 }
 
 /// A topic's names to give it: one in each language of the product.

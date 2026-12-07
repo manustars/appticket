@@ -79,7 +79,7 @@ export function NewPortalTicket({ address, onSignedOut }: {
       <a className="back" href={portalHomeHref}>{t('portal.ticket.back')}</a>
       <h1 id={`${id}-heading`}>{t('portal.new.heading')}</h1>
       <section className="panel" aria-labelledby={`${id}-heading`}>
-        <form className="stacked portal-new-ticket" onSubmit={submit}>
+        <form className="stacked" onSubmit={submit}>
           <p className="hint">{t('portal.new.intro', { address })}</p>
           <label>
             {t('portal.new.title')}
@@ -114,7 +114,7 @@ export function NewPortalTicket({ address, onSignedOut }: {
               onChange={(e) => setMessage(e.target.value)} />
           </label>
           {refusal !== null && <p className="error" role="alert">{refusal}</p>}
-          <div className="move-foot">
+          <div className="portal-new-ticket-foot">
             <button type="button" onClick={() => go(portalHomeHref)}>{t('action.cancel')}</button>
             <button type="submit" className="primary" disabled={action.busy}>{t('portal.new.submit')}</button>
           </div>
