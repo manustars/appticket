@@ -15,4 +15,5 @@ pub mod rights;
 pub mod schedule;
 pub mod serials;
 pub mod sync;
+pub mod system_info;
 pub mod watch;

@@ -351,6 +351,19 @@ All commands are JSON objects with an `action`. Most handlers echo `responseid` 
     `hardware.linux.chassis_serial`; macOS `board_serial`.
   - On Linux, `/sys/class/dmi/id/product_serial` is readable only by root **(unconfirmed for the
     agent's packaging, though the installed agent runs as root)**.
+  - **Its time and its id.** `time` is when the server stored the record, `Date.now()` as the
+    agent's `sysinfo` came ([meshagent.js#L1510-L1527][ma-sysinfo-save]). The reply echoes the
+    command's `tag`, not its `responseid`, and gives BitLocker data (`hardware.windows.bitlocker`,
+    the volumes' `recoveryPassword`) only to an account whose rights are exactly Full Rights
+    ([meshuser.js#L7013-L7097][mu-getsysinfo]).
+- **Network info.** `{"action":"getnetworkinfo","nodeid":…}` returns the stored record
+  `if<nodeid>` as `{nodeid, updateTime, netif, netif2}`, where `netif2` lists each interface's
+  addresses by its name (`address`, `family`, `mac`, `status`, `type`…), or `netif: null, netif2:
+  null` when there is none; without Device Details it answers `noinfo: true`
+  ([meshuser.js#L6988-L7009][mu-getnetinfo-whole]). **Neither the reply nor `noinfo`'s echoes the
+  command's `responseid`, and the reply does not echo its `tag` either**: replies to several reads
+  under way are told apart by their `nodeid`. The agent sends it as `netinfo`; the server stores
+  it with `updateTime` and raises `ifchange` ([meshagent.js#L1364-L1390][ma-netinfo]).
 
 ## 4. Events
 
@@ -375,6 +388,7 @@ key of its `links` (group ids, device ids, user groups), plus `*` for full admin
 | `nodemeshchange` | A device is moved to another group | `nodeid`, `node`, `oldMeshId`, `newMeshId` | [meshuser.js#L2977-L2982][mu-movenode] |
 | `nodeconnect` | Connectivity or power changes | `meshid`, `nodeid`, `conn`, `pwr`, `ct` (connect time); `conn: 0` means fully offline | [meshcentral.js#L2887][mc-nodeconnect], [#L2991][mc-nodedisconnect] |
 | `sysinfohash` | The agent sent new system info | `nodeid`, `hash`; call `getsysinfo` again | [meshagent.js#L1525][ma-sysinfo-save] |
+| `ifchange` | The agent sent new network info | `nodeid`; call `getnetworkinfo` again | [meshagent.js#L1388][ma-netinfo] |
 | `createmesh`, `meshchange`, `deletemesh` | Group created, changed, deleted | `meshid`, `name`, `mtype`, `links`… | [meshuser.js#L2320][mu-createmesh-ev], [#L2384][mu-deletemesh] |
 
 - **Deleting a group sends no per-device `removenode`.**
@@ -1512,6 +1526,7 @@ These are the designs the source allows. Choosing among them is the project's de
 [mu-lastconnects]: https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/meshuser.js#L7153-L7186
 [mu-getsysinfo]: https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/meshuser.js#L7013-L7097
 [mu-getnetinfo]: https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/meshuser.js#L6993
+[mu-getnetinfo-whole]: https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/meshuser.js#L6988-L7009
 [mu-devdetails]: https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/meshuser.js#L5487-L5836
 [ui-p20details]: https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/views/default.handlebars#L16055
 [ui-p20details-set]: https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/views/default.handlebars#L16302
@@ -1537,6 +1552,7 @@ These are the designs the source allows. Choosing among them is the project's de
 [core-sysinfo]: https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/agents/meshcore.js#L2173-L2178
 [core-getsysinfo]: https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/agents/meshcore.js#L2394-L2467
 [ma-sysinfo-save]: https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/meshagent.js#L1510-L1527
+[ma-netinfo]: https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/meshagent.js#L1364-L1390
 [ci]: https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/agents/modules_meshcore/computer-identifiers.js
 [ci-win]: https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/agents/modules_meshcore/computer-identifiers.js#L522-L559
 [ci-linux]: https://github.com/Ylianst/MeshCentral/blob/f606944569b0a49ac09978e0ddc31375608d9dc2/agents/modules_meshcore/computer-identifiers.js#L69-L213

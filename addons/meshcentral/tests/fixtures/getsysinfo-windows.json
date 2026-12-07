@@ -1,0 +1,131 @@
+{
+  "hash": "8c1f4e2a9b7d3065f1e8a2c4b6d0e9f7a3c5b1d8e2f4a6c0b9d7e5f3a1c8b6d4e2f0a9c7b5d3e1f8a6c4b2d0e9f7a5",
+  "time": 1795801516000,
+  "pendingReboot": ["File Rename"],
+  "hardware": {
+    "identifiers": {
+      "bios_date": "20250314000000.000000+000",
+      "bios_vendor": "Oakmont Systems",
+      "bios_version": "1.18.2",
+      "bios_serial": "OKM-7Q2K9X4",
+      "bios_mode": "UEFI",
+      "board_name": "0R9F3T",
+      "board_serial": "/OKM7Q2K9X4/CNWS20050A1/",
+      "board_vendor": "Oakmont Systems",
+      "board_version": "A02",
+      "product_uuid": "4C4C4544-0051-3210-8039-B7C04F4B3958",
+      "product_name": "Oakmont Ridge 7420",
+      "chassis_serial": "OKM-CH-7Q2K9X4",
+      "chassis_assettag": "BRF-ASSET-0142",
+      "chassis_manufacturer": "Oakmont Systems",
+      "gpu_name": ["Kestrel Graphics 96EU"],
+      "storage_devices": [
+        { "Caption": "Fernvale NVMe 512GB", "Model": "Fernvale NVMe 512GB", "Size": "512105932800" },
+        { "Caption": "Fernvale SATA 1TB", "Model": "Fernvale SATA 1TB", "Size": "1000202273280" }
+      ],
+      "cpu_name": "Kestrel K5-1145 @ 2.60GHz"
+    },
+    "windows": {
+      "memory": [
+        {
+          "BankLabel": "BANK 0",
+          "Capacity": "8589934592",
+          "ConfiguredClockSpeed": 3200,
+          "DeviceLocator": "DIMM A",
+          "FormFactor": 12,
+          "Manufacturer": "Fernvale",
+          "PartNumber": "FV4S8G3200",
+          "SerialNumber": "FV-MEM-3A1F22C4",
+          "Speed": 3200
+        },
+        {
+          "BankLabel": "BANK 2",
+          "Capacity": "8589934592",
+          "ConfiguredClockSpeed": 3200,
+          "DeviceLocator": "DIMM B",
+          "FormFactor": 12,
+          "Manufacturer": "Fernvale",
+          "PartNumber": "FV4S8G3200",
+          "SerialNumber": "FV-MEM-3A1F22C5",
+          "Speed": 3200
+        }
+      ],
+      "osinfo": {
+        "BuildNumber": "22631",
+        "Caption": "Microsoft Windows 11 Pro",
+        "Manufacturer": "Microsoft Corporation",
+        "OSArchitecture": "64-bit",
+        "SerialNumber": "00330-80000-00000-AA412",
+        "Version": "10.0.22631",
+        "BuildRevision": "10.0.22631.4602"
+      },
+      "partitions": [
+        { "BlockSize": "512", "BootPartition": true, "DeviceID": "Disk #0, Partition #0", "Size": "272629760", "Type": "GPT: System" },
+        { "BlockSize": "512", "BootPartition": false, "DeviceID": "Disk #0, Partition #2", "Size": "509722230784", "Type": "GPT: Basic Data" }
+      ],
+      "cpu": [
+        {
+          "Caption": "Kestrel64 Family 6 Model 140 Stepping 1",
+          "DeviceID": "CPU0",
+          "Manufacturer": "GenuineKestrel",
+          "MaxClockSpeed": 2611,
+          "Name": "Kestrel K5-1145 @ 2.60GHz",
+          "SocketDesignation": "U3E1"
+        }
+      ],
+      "gpu": [
+        { "Name": "Kestrel Graphics 96EU", "CurrentHorizontalResolution": 1920, "CurrentVerticalResolution": 1080 }
+      ],
+      "drives": [
+        { "Caption": "Fernvale NVMe 512GB", "DeviceID": "\\\\.\\PHYSICALDRIVE0", "Model": "Fernvale NVMe 512GB", "Partitions": 4, "Size": "512105932800", "Status": "OK" },
+        { "Caption": "Fernvale SATA 1TB", "DeviceID": "\\\\.\\PHYSICALDRIVE1", "Model": "Fernvale SATA 1TB", "Partitions": 1, "Size": "1000202273280", "Status": "OK" }
+      ],
+      "volumes": {
+        "C": {
+          "name": "OS",
+          "type": "NTFS",
+          "size": 509722226688,
+          "sizeremaining": 187654209536,
+          "dType": 3,
+          "volumeStatus": 1,
+          "protectionStatus": 1,
+          "encryptionMethod": 6,
+          "identifier": "{2D3F7A41-9C6B-4E85-A1D0-5B7E3C9F8A12}",
+          "recoveryPassword": "604560-151283-412357-028930-487123-650221-372845-190823"
+        },
+        "D": {
+          "name": "Data",
+          "type": "NTFS",
+          "size": 1000202039296,
+          "sizeremaining": 812345678848,
+          "dType": 3
+        },
+        "E": {
+          "type": "",
+          "size": 0,
+          "sizeremaining": 0,
+          "dType": 5
+        }
+      },
+      "bitlocker": {
+        "{2D3F7A41-9C6B-4E85-A1D0-5B7E3C9F8A12}": {
+          "rp": "604560-151283-412357-028930-487123-650221-372845-190823",
+          "t": 1795801516000
+        }
+      }
+    },
+    "tpm": {
+      "SpecVersion": "2.0",
+      "ManufacturerId": "OKMT",
+      "ManufacturerVersion": "7.2",
+      "IsActivated": true,
+      "IsEnabled": true,
+      "IsOwned": true
+    },
+    "agentvers": { "openssl": "3.0.15", "duktape": "v2.6.0", "commitDate": "2026-11-03T00:00:00.000Z", "commitHash": "c0ffee1", "compileTime": "11:24:07, Nov 3 2026" },
+    "network": { "dns": ["192.0.2.53"] }
+  },
+  "action": "getsysinfo",
+  "nodeid": "node//dESliZxD6cLYDn1okMq7JwIraQ7v5$VwmeG2KDm9$l$OoWl7ChtwV2awsZiXJIaJ",
+  "tag": "hd-4"
+}
