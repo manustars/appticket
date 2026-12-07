@@ -225,12 +225,13 @@ pub async fn detail(
     // the ticket was moved from another customer included. A reply is stored once for each person
     // it went to, as an agent replying to the key requesters, or resolving a parent's children,
     // sends it. A requester reads the copies sent to one of their addresses, as their mailbox
-    // received them; a key requester, who speaks for their customer, the copies sent to anyone of
-    // their customer at an address that is still theirs, so never a reply sent to another
-    // customer's people before the ticket was moved. Each reply is read once, the requester's own
-    // copy when there is one: its copies are queued by one agent in one transaction, so they share
-    // their author, body and time, created_at taking the transaction's now() by default, which
-    // two replies written apart never do.
+    // received them; a key requester, who speaks for their customer, the copies sent to an address
+    // that still belongs to one of their customer's people, so not a reply sent to another
+    // customer's people when the ticket was moved to the key requester's customer without those
+    // people. Each reply is read once, the requester's own copy when there is one: its copies are
+    // queued by one agent in one transaction, so they share their author, body and time,
+    // created_at taking the transaction's now() by default, which two replies written apart never
+    // do.
     let conversation: Vec<PortalMessage> = sqlx::query_as(
         "SELECT id, direction, author, yours, body, created_at FROM (
              SELECT DISTINCT ON (m.created_at,
