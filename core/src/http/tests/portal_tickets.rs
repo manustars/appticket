@@ -31,6 +31,7 @@ struct Desk {
     sara_id: Uuid,
     northgate: Uuid,
     brightfield: Uuid,
+    oakmont: Uuid,
     ada_open: i64,
     ada_closed: i64,
     ada_child: i64,
@@ -128,6 +129,7 @@ async fn desk(db: &PgPool) -> Desk {
         sara_id: sara,
         northgate,
         brightfield,
+        oakmont,
         agent,
         ada_open,
         ada_closed,
@@ -912,20 +914,22 @@ async fn a_key_requester_reads_a_reply_sent_to_several_people_once(db: PgPool) {
 }
 
 /// A ticket moved to the key requester's customer without its requester shows the key requester
-/// the messages it received, but not the replies sent to the requester of the customer it came
-/// from: they reached nobody of the key requester's customer.
+/// the messages it received, as every requester who sees a ticket reads them, but not the replies
+/// sent to the requester of the customer it came from: those reached nobody of the key requester's
+/// customer.
 #[sqlx::test]
 async fn a_key_requester_does_not_read_replies_sent_to_another_customer(db: PgPool) {
     let desk = desk(&db).await;
     let number = desk.otto_ticket;
-    reply_sent(
-        &db,
+    agent_does(
         &desk,
-        number,
-        "otto@oakmont.test",
-        "Otto, is it plugged in?",
+        "POST",
+        &format!("/api/tickets/{number}/replies"),
+        Some(json!({"body": "Otto, is it plugged in?"})),
+        StatusCode::ACCEPTED,
     )
     .await;
+    outbox_sends_everything(&db).await;
     agent_does(
         &desk,
         "PUT",
@@ -937,5 +941,46 @@ async fn a_key_requester_does_not_read_replies_sent_to_another_customer(db: PgPo
     assert_eq!(
         conversation(&desk.kim, number).await,
         [("inbound".to_owned(), "It jams.".to_owned())]
+    );
+}
+
+/// A ticket moved from the key requester's customer to another, without its requester or with
+/// them, is no longer theirs to see: it answers as a ticket that does not exist, and the list
+/// leaves it out.
+#[sqlx::test]
+async fn a_ticket_moved_to_another_customer_is_no_longer_seen_by_the_key_requester(db: PgPool) {
+    let desk = desk(&db).await;
+    let ivo = testing::requester(&db, desk.brightfield, "ivo@brightfield.test").await;
+    let ivo_s = ticket(&db, desk.brightfield, Some(ivo), "Badge reader").await;
+    let mut before = listed(&desk.kim, "/api/portal/tickets").await;
+    before.sort_unstable();
+    let mut expected = brightfield_s(&desk);
+    expected.push(ivo_s);
+    expected.sort_unstable();
+    assert_eq!(before, expected);
+
+    for (number, requester) in [(desk.ada_open, "remove"), (ivo_s, "move")] {
+        agent_does(
+            &desk,
+            "PUT",
+            &format!("/api/tickets/{number}/customer"),
+            Some(json!({"customer_id": desk.oakmont, "requester": requester})),
+            StatusCode::OK,
+        )
+        .await;
+    }
+
+    let missing = read(&desk.kim, MISSING).await;
+    for number in [desk.ada_open, ivo_s] {
+        assert_eq!(read(&desk.kim, number).await, missing, "{number}");
+    }
+    assert_eq!(
+        listed(&desk.kim, "/api/portal/tickets").await,
+        [
+            desk.ada_child,
+            desk.ada_closed,
+            desk.nobody_s_ticket,
+            desk.kim_ticket
+        ]
     );
 }
