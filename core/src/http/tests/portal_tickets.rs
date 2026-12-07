@@ -913,6 +913,46 @@ async fn a_key_requester_reads_a_reply_sent_to_several_people_once(db: PgPool) {
     }
 }
 
+/// Two replies the same agent sends with the same body, in two requests, are two replies: each is
+/// read, though each was sent to several people, as on a ticket without a requester replied to
+/// its customer's key requesters. Only the copies of one reply are read once.
+#[sqlx::test]
+async fn two_replies_with_the_same_body_are_both_read(db: PgPool) {
+    let desk = desk(&db).await;
+    agent_does(
+        &desk,
+        "PUT",
+        &format!("/api/requesters/{}/key", desk.ada_id),
+        Some(json!({})),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    for _ in 0..2 {
+        agent_does(
+            &desk,
+            "POST",
+            &format!("/api/tickets/{}/replies", desk.nobody_s_ticket),
+            Some(json!({"body": "Is the disk still full?"})),
+            StatusCode::ACCEPTED,
+        )
+        .await;
+    }
+    outbox_sends_everything(&db).await;
+
+    let message = |direction: &str, body: &str| (direction.to_owned(), body.to_owned());
+    for (who, client) in [("Kim", &desk.kim), ("Ada", &desk.ada)] {
+        assert_eq!(
+            conversation(client, desk.nobody_s_ticket).await,
+            [
+                message("inbound", "It jams."),
+                message("outbound", "Is the disk still full?"),
+                message("outbound", "Is the disk still full?"),
+            ],
+            "{who}"
+        );
+    }
+}
+
 /// A ticket moved to the key requester's customer without its requester shows the key requester
 /// the messages it received, as every requester who sees a ticket reads them, but not the replies
 /// sent to the requester of the customer it came from: those reached nobody of the key requester's
