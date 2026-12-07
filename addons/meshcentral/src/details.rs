@@ -5,14 +5,20 @@
 //! Both are answered from a cache of each device's live state, never by asking MeshCentral within
 //! the core's 2 or 5 seconds: the add-on's persistent session ([`crate::watch`]) fills it when it
 //! connects and after each round, and keeps it up to date between rounds with MeshCentral's
-//! `nodeconnect` and `changenode` events. While that session is down the details are unavailable
-//! and the bulk read gives no state, rather than a state that may be stale.
+//! `nodeconnect` and `changenode` events. It also keeps what each device's agent reported of its
+//! system and network, which that session reads when the agent connects, when MeshCentral says
+//! it changed and, for the devices it has none of, after each round: never when agents look at an
+//! asset. While that session is down the details are unavailable and the bulk read gives no
+//! state, rather than a state that may be stale.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
 
 use hd_addon_sdk::asset_states::Entry;
-use hd_addon_sdk::live_details::{Label, MAX_VALUE, StandardMeasure, Time, TypedDetails};
+use hd_addon_sdk::live_details::{
+    Label, MAX_ANSWER_BYTES, MAX_LABEL, MAX_MEASURES, MAX_VALUE, MAX_VOLUME_NAME, Measure,
+    StandardMeasure, Time, TypedDetails, Unit,
+};
 use hd_addon_sdk::remote_access::{Refusal, RemoteAccess, View};
 use hd_addon_sdk::{DetailState, Field, Link, Verifier};
 use serde_json::Value;
@@ -22,6 +28,7 @@ use tokio::sync::Notify;
 
 use crate::meshcentral::group_type;
 use crate::rights::GroupViews;
+use crate::system_info::{NetworkInfo, SystemInfo, Volume};
 
 /// What the add-on knows of a device now, as the cache keeps it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -114,6 +121,45 @@ impl DeviceState {
     }
 }
 
+/// What a device's agent reported of its system and network, as the add-on keeps it: none of
+/// either until the persistent session has read it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Reported {
+    pub system: Option<SystemInfo>,
+    pub network: Option<NetworkInfo>,
+}
+
+/// What the persistent session reads of a device, on its own: never on a page view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Info {
+    /// Its system information, `getsysinfo`.
+    System,
+    /// Its network information, `getnetworkinfo`.
+    Network,
+}
+
+impl Info {
+    /// The action of the command that reads it, and of MeshCentral's reply.
+    pub fn action(self) -> &'static str {
+        match self {
+            Info::System => "getsysinfo",
+            Info::Network => "getnetworkinfo",
+        }
+    }
+
+    /// Which it is that a reply with `action` carries; none for any other action.
+    pub fn of_action(action: &str) -> Option<Info> {
+        [Info::System, Info::Network]
+            .into_iter()
+            .find(|info| info.action() == action)
+    }
+
+    /// The command that reads it of the device `node`.
+    pub fn command(self, node: &str) -> Value {
+        serde_json::json!({"action": self.action(), "nodeid": node})
+    }
+}
+
 /// Whether a device whose connections MeshCentral gives as `conn`, a bitmask, none when it has
 /// none, is online, and whether its agent is connected (bit 1), as against Intel AMT
 /// (`docs/research/meshcentral.md`, section 3).
@@ -123,7 +169,7 @@ fn connections(conn: &Value) -> (bool, bool) {
 }
 
 /// `value` as a text, trimmed; none when it is not a string or is blank.
-fn text(value: &Value) -> Option<String> {
+pub(crate) fn text(value: &Value) -> Option<String> {
     value
         .as_str()
         .map(str::trim)
@@ -132,7 +178,7 @@ fn text(value: &Value) -> Option<String> {
 }
 
 /// The [`text`]s of `values`, once each, in their order.
-fn texts<'a>(values: impl IntoIterator<Item = &'a Value>) -> Vec<String> {
+pub(crate) fn texts<'a>(values: impl IntoIterator<Item = &'a Value>) -> Vec<String> {
     let mut texts: Vec<String> = vec![];
     for each in values.into_iter().filter_map(text) {
         if !texts.contains(&each) {
@@ -143,7 +189,7 @@ fn texts<'a>(values: impl IntoIterator<Item = &'a Value>) -> Vec<String> {
 }
 
 /// A time in milliseconds since the Unix epoch, as MeshCentral writes them.
-fn millis(value: &Value) -> Option<i64> {
+pub(crate) fn millis(value: &Value) -> Option<i64> {
     value
         .as_i64()
         .or_else(|| value.as_f64().map(|f| f as i64))
@@ -182,20 +228,31 @@ pub fn utc(ms: i64) -> String {
         .unwrap_or_else(|| format!("{ms} milliseconds after 1970-01-01 00:00:00 UTC"))
 }
 
-/// The live details of the device `node` in `state`, with the links on `public_url`. The state is
-/// ok when the device is online and warning when it is offline, never problem: MeshCentral is not
-/// monitoring. The values are since when it is online or offline, or only whether it is when
-/// MeshCentral gives no time, as for a local device; when it started; then the address of its
-/// agent's last connection, its OS, its agent's version, who is signed in to it and what its
-/// security center says of its antivirus, firewall and automatic updates, each when known.
+/// The live details of the device `node` in `state`, with what its agent `reported` of its system
+/// and network, and the links on `public_url`. The state is ok when the device is online and
+/// warning when it is offline, never problem: MeshCentral is not monitoring. The values are since
+/// when it is online or offline, or only whether it is when MeshCentral gives no time, as for a
+/// local device; when it started; then the address of its agent's last connection, its OS, its
+/// agent's version, its CPU and the memory installed, its local IPv4 addresses, who is signed in
+/// to it, what its security center says of its antivirus, firewall and automatic updates, and why
+/// it waits for a reboot, each when known; and its local volumes as bars of the bytes used.
 ///
-/// When it started, who is signed in and its security center are what its agent reports, current
-/// only while the agent is connected. Of a device offline, its security center is what its agent
-/// said last, as of when it went offline and no later than `now` (milliseconds since the Unix
-/// epoch), and left out when MeshCentral does not say when; when it started and who is signed in
-/// are left out, so that another add-on's boot is shown in place of one no longer current. A
-/// device online through Intel AMT alone shows none of them.
-pub fn describe(public_url: &str, node: &str, state: &DeviceState, now: i64) -> TypedDetails {
+/// When it started, its addresses, who is signed in and its security center are what its agent
+/// reports, current only while the agent is connected. Of a device offline, its addresses and
+/// security center are what its agent said last, as of when it went offline and no later than
+/// `now` (milliseconds since the Unix epoch), and left out when MeshCentral does not say when;
+/// when it started and who is signed in are left out, so that another add-on's boot is shown in
+/// place of one no longer current. A device online through Intel AMT alone shows none of them.
+/// Its pending reboot and volumes are as of when MeshCentral stored its system information, no
+/// later than `now`, whether it is online or not, and left out when that is not known; its CPU
+/// and memory, which do not change with it, are shown as they are.
+pub fn describe(
+    public_url: &str,
+    node: &str,
+    state: &DeviceState,
+    reported: &Reported,
+    now: i64,
+) -> TypedDetails {
     let mut fields = vec![match (state.since, state.online) {
         (Some(since), true) => Field::new(label("Online since", "Online da"), utc(since)),
         (Some(since), false) => Field::new(label("Offline since", "Offline da"), utc(since)),
@@ -224,8 +281,35 @@ pub fn describe(public_url: &str, node: &str, state: &DeviceState, now: i64) -> 
             at_most(version, MAX_VALUE),
         ));
     }
+    let system = reported.system.as_ref();
+    // Neither is a standard measure: other add-ons give the CPU's and the memory's use, which
+    // these would hide, or be hidden by.
+    if let Some(cpu) = system.and_then(|s| s.cpu.as_ref()) {
+        fields.push(Field::new(
+            label("Processor", "Processore"),
+            at_most(cpu, MAX_VALUE),
+        ));
+    }
+    if let Some(memory) = system.and_then(|s| s.memory) {
+        fields.push(Field::new(
+            label("Installed memory", "Memoria installata"),
+            whole_size(memory),
+        ));
+    }
+    let addresses = reported
+        .network
+        .as_ref()
+        .filter(|network| !network.addresses.is_empty())
+        .map(|network| {
+            let listed: Vec<String> = network.addresses.iter().map(ToString::to_string).collect();
+            Field::new(
+                label("Local IPv4 addresses", "Indirizzi IPv4 locali"),
+                at_most(&listed.join(", "), MAX_VALUE),
+            )
+        });
     let mut details = TypedDetails::new(detail_state(state));
     if state.agent_connected {
+        fields.extend(addresses);
         if !state.users.is_empty() {
             fields.push(Field::new(
                 label("Logged-in users", "Utenti collegati"),
@@ -242,11 +326,85 @@ pub fn describe(public_url: &str, node: &str, state: &DeviceState, now: i64) -> 
     } else if !state.online
         && let Some(as_of) = state.since.map(|since| since.min(now)).and_then(instant)
     {
+        fields.extend(addresses.map(|field| field.as_of(as_of)));
         fields.extend(security_center(state, Some(as_of)));
+    }
+    if let Some(system) = system
+        && let Some(as_of) = system.time.map(|time| time.min(now)).and_then(instant)
+    {
+        if !system.pending_reboot.is_empty() {
+            fields.push(
+                Field::new(
+                    label("Pending reboot", "Riavvio in sospeso"),
+                    at_most(&system.pending_reboot.join(", "), MAX_VALUE),
+                )
+                .state(DetailState::Warning)
+                .as_of(as_of),
+            );
+        }
+        details.measures = volumes(system, as_of);
     }
     details.fields = fields;
     details.links = links(public_url, node, state.with_agent);
+    within_the_answer(details)
+}
+
+/// The local volumes of `system`, as of `as_of`: each a bar of the bytes used out of its size,
+/// the standard measure of its name, in the order of those names, once each. A name the contract
+/// does not take, longer than 200 characters, is left out, and so are the volumes beyond the 30
+/// measures an answer may have.
+fn volumes(system: &SystemInfo, as_of: OffsetDateTime) -> Vec<Measure> {
+    let mut named: Vec<(StandardMeasure, &Volume)> = system
+        .volumes
+        .iter()
+        .map(|volume| (StandardMeasure::volume(&volume.name), volume))
+        .filter(|(measure, _)| {
+            let name = measure.as_str().trim_start_matches("volume:");
+            !name.is_empty() && name.chars().count() <= MAX_VOLUME_NAME
+        })
+        .collect();
+    named.sort_by(|(a, _), (b, _)| a.as_str().cmp(b.as_str()));
+    named.dedup_by(|(a, _), (b, _)| a == b);
+    named
+        .into_iter()
+        .take(MAX_MEASURES)
+        .map(|(measure, volume)| {
+            let named = at_most(&format!("Volume {}", volume.name.trim()), MAX_LABEL);
+            // Sizes up to 8 PiB are exact as the contract's numbers.
+            Measure::new(label(&named, &named), volume.used as f64, Unit::Bytes)
+                .max(volume.size as f64)
+                .standard_measure(measure)
+                .as_of(as_of)
+        })
+        .collect()
+}
+
+/// `details` within the contract's 64 KiB. Its other limits count characters, so that the names
+/// of 30 volumes at their longest, in characters JSON escapes, may not fit together with the
+/// rest: volumes are left out, from the last, until they do.
+fn within_the_answer(mut details: TypedDetails) -> TypedDetails {
+    // Live details are always JSON; were they not, the SDK would refuse them whatever is left out.
+    while let Ok(json) = serde_json::to_vec(&details)
+        && json.len() > MAX_ANSWER_BYTES
+        && details.measures.pop().is_some()
+    {}
     details
+}
+
+/// `bytes` in the largest unit of base 1024 that holds them whole, as memory is sold: `16 GB`,
+/// `1536 MB`; never with a fraction, which each language writes differently.
+fn whole_size(bytes: u64) -> String {
+    for (unit, size) in [
+        ("TB", 1u64 << 40),
+        ("GB", 1 << 30),
+        ("MB", 1 << 20),
+        ("KB", 1 << 10),
+    ] {
+        if bytes >= size && bytes.is_multiple_of(size) {
+            return format!("{} {unit}", bytes / size);
+        }
+    }
+    format!("{bytes} B")
 }
 
 /// What the security center of a device in `state` says, as of `as_of` when given: its
@@ -458,6 +616,13 @@ struct Inner {
     /// With remote access, the views it opens on the devices of each group, by the group's id,
     /// as the latest round read them; none before the first.
     views: GroupViews,
+    /// What the agents of the devices reported of their system and network, by node id, as the
+    /// persistent session read it.
+    reported: HashMap<String, Reported>,
+    /// What the persistent session is to read of which device, in turn, each once.
+    to_read: VecDeque<(String, Info)>,
+    /// The same, to tell at once whether one is there already.
+    to_read_once: HashSet<(String, Info)>,
 }
 
 /// The assets whose live details the add-on gives, as the latest round read them.
@@ -468,6 +633,22 @@ struct Known {
     /// The devices of groups that share a name, whose assets of whichever customer it leaves as
     /// they are.
     left_alone: HashSet<String>,
+    /// The devices of both, whose live details the add-on gives.
+    nodes: HashSet<String>,
+}
+
+impl Inner {
+    /// Asks the persistent session to read `info` of the device `node`, unless it is already
+    /// to: only of a device with an agent, which alone reports it, whose live details the add-on
+    /// gives.
+    fn read(&mut self, node: &str, info: Info) {
+        let gives_details = self.known.as_ref().is_some_and(|k| k.nodes.contains(node));
+        let with_agent = self.states.get(node).is_some_and(|s| s.with_agent);
+        let entry = (node.to_owned(), info);
+        if gives_details && with_agent && self.to_read_once.insert(entry.clone()) {
+            self.to_read.push_back(entry);
+        }
+    }
 }
 
 impl Cache {
@@ -504,16 +685,27 @@ impl Cache {
         supplied: impl IntoIterator<Item = String>,
         left_alone: impl IntoIterator<Item = String>,
     ) {
+        let supplied: HashSet<String> = supplied.into_iter().collect();
+        let left_alone: HashSet<String> = left_alone.into_iter().collect();
+        let nodes = supplied
+            .iter()
+            .map(|reference| crate::sync::node_of(reference).to_owned())
+            .chain(left_alone.iter().cloned())
+            .collect();
         self.inner().known = Some(Known {
-            supplied: supplied.into_iter().collect(),
-            left_alone: left_alone.into_iter().collect(),
+            supplied,
+            left_alone,
+            nodes,
         });
         self.round_done.notify_one();
     }
 
     /// The states of every device the persistent session read with `nodes`, in place of those
     /// the cache had. A device offline before and still offline keeps since when it is, which
-    /// `nodes` does not say, until the last connections are read.
+    /// `nodes` does not say, until the last connections are read. What the agents reported of
+    /// the devices no longer listed is forgotten, and the persistent session is asked to read the
+    /// system and network information of those whose live details the add-on gives and that it
+    /// has none of, in the order of their ids: this is the round of reads for them.
     pub fn states(&self, mut states: HashMap<String, DeviceState>) {
         let mut inner = self.inner();
         for (node, state) in &mut states {
@@ -525,7 +717,54 @@ impl Cache {
                 state.since = before.since;
             }
         }
+        inner.reported.retain(|node, _| states.contains_key(node));
+        inner.to_read.retain(|(node, _)| states.contains_key(node));
+        inner
+            .to_read_once
+            .retain(|(node, _)| states.contains_key(node));
+        let mut nodes: Vec<String> = states.keys().cloned().collect();
+        nodes.sort();
         inner.states = states;
+        for node in nodes {
+            let reported = inner.reported.get(&node).cloned().unwrap_or_default();
+            if reported.system.is_none() {
+                inner.read(&node, Info::System);
+            }
+            if reported.network.is_none() {
+                inner.read(&node, Info::Network);
+            }
+        }
+    }
+
+    /// Takes MeshCentral's `reply` to the command of `info` ([`Info::command`]) for the device it
+    /// names (`nodeid`), in place of what the cache had of it: none when MeshCentral has none, as
+    /// [`SystemInfo::of`] and [`NetworkInfo::of`] say. Only what the live details show is kept. A
+    /// reply about a device the cache does not have changes nothing.
+    pub fn reported(&self, info: Info, reply: &Value) {
+        let Some(node) = reply["nodeid"].as_str() else {
+            return;
+        };
+        let mut inner = self.inner();
+        if !inner.states.contains_key(node) {
+            return;
+        }
+        let reported = inner.reported.entry(node.to_owned()).or_default();
+        match info {
+            Info::System => reported.system = SystemInfo::of(reply),
+            Info::Network => reported.network = NetworkInfo::of(reply),
+        }
+    }
+
+    /// The next device whose system or network information the persistent session is to read,
+    /// and which, but those `held_back`, which stay to be read after it; none when there is none.
+    /// A read under way is held back, so that one asked for meanwhile is made once it has ended,
+    /// as its reply may be of what the device sent before.
+    pub fn next_read(&self, held_back: impl Fn(&(String, Info)) -> bool) -> Option<(String, Info)> {
+        let mut inner = self.inner();
+        let at = inner.to_read.iter().position(|read| !held_back(read))?;
+        let next = inner.to_read.remove(at)?;
+        inner.to_read_once.remove(&next);
+        Some(next)
     }
 
     /// MeshCentral's answer to `lastconnects`, `{"lastconnects": {<node id>: <time>}}`: the time
@@ -560,11 +799,15 @@ impl Cache {
     }
 
     /// The persistent session is down: the details are unavailable until it is up again, and
-    /// the states, which events no longer keep, are gone.
+    /// the states and what the agents reported, which events no longer keep, are gone, with what
+    /// was left to read of them.
     pub fn down(&self) {
         let mut inner = self.inner();
         inner.up = false;
         inner.states.clear();
+        inner.reported.clear();
+        inner.to_read.clear();
+        inner.to_read_once.clear();
     }
 
     /// Takes a MeshCentral event, the `event` of `{"action": "event", "event": {…}}`, received at
@@ -575,7 +818,11 @@ impl Cache {
     ///   connection closed, and whether its agent is connected;
     /// - `changenode` (`nodeid`, `node`) carries the device's whole record, without its live
     ///   state: its address, OS and agent's version, when it started, who is signed in to it and
-    ///   what its security center says, which its agent sends MeshCentral when they change.
+    ///   what its security center says, which its agent sends MeshCentral when they change;
+    /// - `sysinfohash` (`nodeid`, `hash`) tells that its agent sent new system information, and
+    ///   `ifchange` (`nodeid`) new network information (`docs/research/meshcentral.md`, section
+    ///   4): the persistent session is then asked to read both, or the network information, as it
+    ///   is both when the device's agent connects.
     ///
     /// Other events, and those of devices the cache does not have, change nothing.
     pub fn event(&self, event: &Value, now: i64) {
@@ -595,9 +842,19 @@ impl Cache {
                     state.since = Some(now);
                 }
                 state.online = online;
+                let connects = agent_connected && !state.agent_connected;
                 state.agent_connected = agent_connected;
+                if connects {
+                    inner.read(node, Info::System);
+                    inner.read(node, Info::Network);
+                }
             }
             Some("changenode") if event["node"].is_object() => state.record(&event["node"]),
+            Some("sysinfohash") => {
+                inner.read(node, Info::System);
+                inner.read(node, Info::Network);
+            }
+            Some("ifchange") => inner.read(node, Info::Network),
             _ => {}
         }
     }
@@ -609,7 +866,13 @@ impl Cache {
     pub fn details(&self, reference: &str, now: i64) -> Result<Option<TypedDetails>, String> {
         let inner = self.inner();
         Ok(state_of(&inner, reference)?
-            .map(|(node, state)| describe(&self.public_url, node, state, now)))
+            .map(|(node, state)| self.describe(&inner, node, state, now)))
+    }
+
+    /// The live details of the device `node` in `state`, with what its agent reported.
+    fn describe(&self, inner: &Inner, node: &str, state: &DeviceState, now: i64) -> TypedDetails {
+        let reported = inner.reported.get(node).cloned().unwrap_or_default();
+        describe(&self.public_url, node, state, &reported, now)
     }
 
     /// The live details of the asset of `reference` as [`Cache::details`] gives them, with the
@@ -621,7 +884,7 @@ impl Cache {
     pub fn offering(&self, reference: &str, now: i64) -> Result<Option<TypedDetails>, String> {
         let inner = self.inner();
         Ok(state_of(&inner, reference)?.map(|(node, state)| {
-            let details = describe(&self.public_url, node, state, now);
+            let details = self.describe(&inner, node, state, now);
             match self.remote_access_on(&inner, state) {
                 Some(remote_access) => {
                     let mut offered = details.remote_access(remote_access);
@@ -814,6 +1077,12 @@ mod tests {
     const CONNECTED: i64 = 1_795_801_516_000;
     const LATER: i64 = CONNECTED + 3_600_000;
 
+    /// Of a device whose agent has reported nothing of its system and network, or not yet.
+    const NOTHING_REPORTED: Reported = Reported {
+        system: None,
+        network: None,
+    };
+
     /// A `nodes` answer shaped as MeshCentral 1.3.2 gives it: an agent online, an agent offline
     /// of version 0, and a local device, which has an agent of its OS's type without a version.
     fn nodes() -> Value {
@@ -881,7 +1150,13 @@ mod tests {
     fn an_online_device_is_ok_with_its_connection_address_os_and_agent_version() {
         let states = states_of(&nodes()).unwrap();
         assert_eq!(
-            seen(&describe(PUBLIC, NODE, &states[NODE], LATER)),
+            seen(&describe(
+                PUBLIC,
+                NODE,
+                &states[NODE],
+                &NOTHING_REPORTED,
+                LATER
+            )),
             (
                 DetailState::Ok,
                 vec![
@@ -905,7 +1180,7 @@ mod tests {
         assert!(!state.online && state.with_agent);
         // Since when only its last connection says; its agent of version 0 shows none.
         assert_eq!(
-            seen(&describe(PUBLIC, NODE, &state, LATER)),
+            seen(&describe(PUBLIC, NODE, &state, &NOTHING_REPORTED, LATER)),
             (
                 DetailState::Warning,
                 vec![
@@ -922,7 +1197,7 @@ mod tests {
         );
         state.since = Some(LATER);
         assert_eq!(
-            seen(&describe(PUBLIC, NODE, &state, LATER)).1[0],
+            seen(&describe(PUBLIC, NODE, &state, &NOTHING_REPORTED, LATER)).1[0],
             field("Offline since", "Offline da", "2026-11-27 18:45:16 UTC")
         );
     }
@@ -931,7 +1206,7 @@ mod tests {
     fn a_local_device_is_a_warning_offline_with_only_a_link_to_open_it() {
         let state = states_of(&nodes()).unwrap()["node//local"].clone();
         assert_eq!(
-            seen(&describe(PUBLIC, NODE, &state, LATER)),
+            seen(&describe(PUBLIC, NODE, &state, &NOTHING_REPORTED, LATER)),
             (
                 DetailState::Warning,
                 vec![field("Connection", "Connessione", "Offline")],
@@ -948,7 +1223,7 @@ mod tests {
         let mut state = states_of(&nodes()).unwrap()[NODE].clone();
         state.since = None;
         assert_eq!(
-            seen(&describe(PUBLIC, NODE, &state, LATER)).1[0],
+            seen(&describe(PUBLIC, NODE, &state, &NOTHING_REPORTED, LATER)).1[0],
             field("Connection", "Connessione", "Online")
         );
     }
@@ -993,7 +1268,13 @@ mod tests {
         for node in [NODE, "node//offline", "node//local"] {
             assert_eq!(
                 details(&cache, node),
-                seen(&describe(PUBLIC, node, &states[node], LATER)),
+                seen(&describe(
+                    PUBLIC,
+                    node,
+                    &states[node],
+                    &NOTHING_REPORTED,
+                    LATER
+                )),
                 "{node}"
             );
         }
@@ -1169,7 +1450,7 @@ mod tests {
     /// The live details of `node` in `state` as the core reads them, after the SDK checked them
     /// against the contract.
     fn answered(node: &str, state: &DeviceState) -> Value {
-        let details = describe(PUBLIC, node, state, LATER);
+        let details = describe(PUBLIC, node, state, &NOTHING_REPORTED, LATER);
         serde_json::from_slice(&details.answer().unwrap()).unwrap()
     }
 
@@ -1612,7 +1893,13 @@ mod tests {
                           "lastbootuptime": CONNECTED, "users": [long],
                           "av": [{"product": long, "enabled": true}],
                           "wsc": {"antiVirus": long, "autoUpdate": long, "firewall": long}});
-        let details = describe(PUBLIC, NODE, &DeviceState::of_node(&node), LATER);
+        let details = describe(
+            PUBLIC,
+            NODE,
+            &DeviceState::of_node(&node),
+            &NOTHING_REPORTED,
+            LATER,
+        );
         assert_eq!(details.fields.len(), 8);
         let answer = details.answer().unwrap();
         assert!(answer.len() <= hd_addon_sdk::live_details::MAX_ANSWER_BYTES);
@@ -1634,13 +1921,502 @@ mod tests {
                                          "product_uuid": "LEAKED-UUID-2"}},
             "macs": ["LEAKED-MAC-2"]});
         let answer = String::from_utf8(
-            describe(PUBLIC, NODE, &DeviceState::of_node(&node), LATER)
-                .answer()
-                .unwrap(),
+            describe(
+                PUBLIC,
+                NODE,
+                &DeviceState::of_node(&node),
+                &NOTHING_REPORTED,
+                LATER,
+            )
+            .answer()
+            .unwrap(),
         )
         .unwrap();
         assert!(answer.contains("Larchwood Antivirus (OK)"), "{answer}");
         assert!(!answer.contains("LEAKED"), "{answer}");
+    }
+
+    /// MeshCentral's answers to `getsysinfo` and `getnetworkinfo` for the Windows and Linux
+    /// devices of [`RECORDED`]: invented, in the shape of MeshCentral 1.3.2's, with what an
+    /// account with Full Rights would also get, as BitLocker's recovery passwords.
+    const WINDOWS_SYSTEM: &str = include_str!("../tests/fixtures/getsysinfo-windows.json");
+    const WINDOWS_NETWORK: &str = include_str!("../tests/fixtures/getnetworkinfo-windows.json");
+    const LINUX_SYSTEM: &str = include_str!("../tests/fixtures/getsysinfo-linux.json");
+    const LINUX_NETWORK: &str = include_str!("../tests/fixtures/getnetworkinfo-linux.json");
+
+    fn fixture(text: &str) -> Value {
+        serde_json::from_str(text).unwrap()
+    }
+
+    /// Everything [`Cache::next_read`] gives, in turn.
+    fn reads(cache: &Cache) -> Vec<(String, Info)> {
+        std::iter::from_fn(|| cache.next_read(|_| false)).collect()
+    }
+
+    fn both(node: &str) -> [(String, Info); 2] {
+        [(node.into(), Info::System), (node.into(), Info::Network)]
+    }
+
+    /// The cache of [`recorded_cache`] once the persistent session has read the system and
+    /// network information of the Windows and Linux devices, which their agents sent when they
+    /// connected.
+    fn reported_cache() -> Cache {
+        let cache = recorded_cache();
+        reads(&cache);
+        cache.reported(Info::System, &fixture(WINDOWS_SYSTEM));
+        cache.reported(Info::Network, &fixture(WINDOWS_NETWORK));
+        cache.reported(Info::System, &fixture(LINUX_SYSTEM));
+        cache.reported(Info::Network, &fixture(LINUX_NETWORK));
+        cache
+    }
+
+    /// When the agents sent their system information, as `as_of`.
+    const SENT: &str = "2026-11-27T17:45:16Z";
+
+    fn volume(name: &str, used: u64, size: u64, as_of: &str) -> Value {
+        let label = format!("Volume {name}");
+        json!({"label": json_label(&label, &label), "value": used, "unit": "bytes",
+               "max": size, "measure": format!("volume:{name}"), "as_of": as_of})
+    }
+
+    #[test]
+    fn a_windows_device_answers_its_local_volumes_cpu_memory_and_ipv4_addresses() {
+        let read = read_details(&reported_cache(), WINDOWS);
+        assert_eq!(
+            read,
+            json!({
+                "state": "ok",
+                // E:, the CD drive, is not a volume.
+                "measures": [
+                    volume("C:", 322_068_017_152, 509_722_226_688, SENT),
+                    volume("D:", 187_856_360_448, 1_000_202_039_296, SENT),
+                ],
+                "times": [{"label": json_label("Started", "Avviato"),
+                           "at": "2026-11-27T17:43:02Z", "measure": "boot"}],
+                "fields": [
+                    {"label": json_label("Online since", "Online da"),
+                     "value": "2026-11-27 17:45:16 UTC"},
+                    {"label": json_label("Address of the last connection",
+                                         "Indirizzo dell'ultima connessione"),
+                     "value": "198.51.100.84"},
+                    {"label": json_label("OS", "Sistema operativo"),
+                     "value": "Microsoft Windows 11 Pro - 23H2/22631", "measure": "os"},
+                    {"label": json_label("Processor", "Processore"),
+                     "value": "Kestrel K5-1145 @ 2.60GHz"},
+                    {"label": json_label("Installed memory", "Memoria installata"),
+                     "value": "16 GB"},
+                    // Of the interfaces up, without the loopback's.
+                    {"label": json_label("Local IPv4 addresses", "Indirizzi IPv4 locali"),
+                     "value": "192.0.2.114, 192.0.2.129"},
+                    {"label": json_label("Logged-in users", "Utenti collegati"),
+                     "value": "OAK-PC-014\\ada.lindqvist"},
+                    {"label": json_label("Antivirus", "Antivirus"),
+                     "value": "Larchwood Antivirus (OK)", "state": "ok"},
+                    {"label": json_label("Firewall", "Firewall"), "value": "OK", "state": "ok"},
+                    {"label": json_label("Automatic updates", "Aggiornamenti automatici"),
+                     "value": "WARNING", "state": "warning"},
+                    {"label": json_label("Pending reboot", "Riavvio in sospeso"),
+                     "value": "File Rename", "state": "warning", "as_of": SENT},
+                ],
+                "links": agent_links_of(WINDOWS),
+            })
+        );
+        // A core older than typed live details reads at most 20 fields.
+        assert!(read["fields"].as_array().unwrap().len() <= 20);
+    }
+
+    #[test]
+    fn a_linux_device_answers_its_volumes_by_mount_point_with_sizes_in_bytes() {
+        let read = read_details(&reported_cache(), LINUX);
+        // Not the snap's image, the container's layers nor the share over NFS; from KiB.
+        assert_eq!(
+            read["measures"],
+            json!([
+                volume("/", 42_194_624_512, 105_089_261_568, SENT),
+                volume("/boot/efi", 6_369_280, 1_071_628_288, SENT),
+                volume("/srv/data", 308_463_796_224, 502_921_428_992, SENT),
+            ])
+        );
+        let (labels, _) = labels_and_times(&read);
+        assert_eq!(
+            labels,
+            [
+                "Online since",
+                "Address of the last connection",
+                "OS",
+                "Processor",
+                "Installed memory",
+                "Local IPv4 addresses",
+                "Logged-in users",
+                "Firewall",
+            ]
+        );
+        // 16 GB and 16384 MB in two slots, the other two empty; eth1 has IPv6 alone.
+        assert_eq!(read["fields"][4]["value"], "32 GB");
+        assert_eq!(read["fields"][5]["value"], "203.0.113.40");
+    }
+
+    #[test]
+    fn as_of_is_the_system_information_s_time_and_a_change_event_refreshes_it() {
+        let cache = reported_cache();
+        cache.event(
+            &json!({"action": "sysinfohash", "nodeid": WINDOWS, "hash": "0ac9"}),
+            LATER,
+        );
+        let (node, info) = cache.next_read(|_| false).unwrap();
+        assert_eq!((node.as_str(), info), (WINDOWS, Info::System));
+        // Half an hour after it connected, its agent sent C: fuller, and no reboot pending.
+        let mut newer = fixture(WINDOWS_SYSTEM);
+        newer["time"] = json!(CONNECTED + 1_800_000);
+        newer["hardware"]["windows"]["volumes"]["C"]["sizeremaining"] = json!(87_654_209_536_u64);
+        newer.as_object_mut().unwrap().remove("pendingReboot");
+        cache.reported(info, &newer);
+        let read = read_details(&cache, WINDOWS);
+        let half_an_hour_later = "2026-11-27T18:15:16Z";
+        assert_eq!(
+            read["measures"][0],
+            volume(
+                "C:",
+                509_722_226_688 - 87_654_209_536,
+                509_722_226_688,
+                half_an_hour_later
+            )
+        );
+        assert_eq!(read["measures"][1]["as_of"], half_an_hour_later);
+        let (labels, _) = labels_and_times(&read);
+        assert!(!labels.contains(&"Pending reboot".to_owned()), "{labels:?}");
+        // A time after now, as of a server whose clock is ahead of the add-on's, is now.
+        newer["time"] = json!(LATER + 3_600_000);
+        cache.reported(Info::System, &newer);
+        assert_eq!(
+            read_details(&cache, WINDOWS)["measures"][0]["as_of"],
+            "2026-11-27T18:45:16Z"
+        );
+    }
+
+    #[test]
+    fn without_the_time_of_its_system_information_a_device_shows_no_volume_nor_pending_reboot() {
+        let cache = reported_cache();
+        let mut undated = fixture(WINDOWS_SYSTEM);
+        undated.as_object_mut().unwrap().remove("time");
+        cache.reported(Info::System, &undated);
+        let read = read_details(&cache, WINDOWS);
+        assert_eq!(read.get("measures"), None, "{read}");
+        let (labels, _) = labels_and_times(&read);
+        assert!(labels.contains(&"Processor".to_owned()), "{labels:?}");
+        assert!(!labels.contains(&"Pending reboot".to_owned()), "{labels:?}");
+    }
+
+    /// Every text of `value` under a key that names a hardware identifier, a serial number, a MAC
+    /// address or BitLocker data, at any depth.
+    fn sensitive(value: &Value, under_sensitive_key: bool, found: &mut Vec<String>) {
+        match value {
+            Value::String(text) if under_sensitive_key && !text.trim().is_empty() => {
+                found.push(text.clone());
+            }
+            Value::Array(items) => {
+                for item in items {
+                    sensitive(item, under_sensitive_key, found);
+                }
+            }
+            Value::Object(map) => {
+                for (key, item) in map {
+                    let key = key.to_lowercase();
+                    // `identifiers` holds the CPU's model too, which the live details show.
+                    let named = ["serial", "uuid", "mac", "recovery", "bitlocker"]
+                        .iter()
+                        .any(|word| key.contains(word))
+                        || ["identifier", "rp", "chassis_assettag"].contains(&key.as_str());
+                    sensitive(item, under_sensitive_key || named, found);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn no_bitlocker_data_serial_or_mac_appears_in_any_answer() {
+        let mut found = vec![];
+        for text in [WINDOWS_SYSTEM, WINDOWS_NETWORK, LINUX_SYSTEM, LINUX_NETWORK] {
+            sensitive(&fixture(text), false, &mut found);
+        }
+        // The fixtures hold them, so that the test proves they are left out.
+        for held in [
+            "OKM-7Q2K9X4",
+            "/OKM7Q2K9X4/CNWS20050A1/",
+            "BRF-ASSET-0142",
+            "4C4C4544-0051-3210-8039-B7C04F4B3958",
+            "9b2e4c71-3f8a-4d56-b0e1-7c2a5d8f3e94",
+            "FV-MEM-3A1F22C4",
+            "00330-80000-00000-AA412",
+            "604560-151283-412357-028930-487123-650221-372845-190823",
+            "{2D3F7A41-9C6B-4E85-A1D0-5B7E3C9F8A12}",
+            "00:00:5e:00:53:14",
+            "OKM-CH-5H8L2M7",
+            "FV-MEM-7D2E91B0",
+            "00:00:5e:00:53:40",
+        ] {
+            assert!(found.iter().any(|f| f == held), "{held} in {found:?}");
+        }
+        let cache = reported_cache();
+        let mut answers: Vec<String> = [WINDOWS, LINUX]
+            .iter()
+            .map(|node| read_details(&cache, node).to_string())
+            .collect();
+        answers.push(serde_json::to_string(&cache.asset_states(LATER)).unwrap());
+        // Nor what the add-on keeps of them.
+        answers.push(format!("{cache:?}"));
+        for answer in &answers {
+            for held in &found {
+                // The MAC of a loopback, all zeros, says nothing of the device.
+                if held != "00:00:00:00:00:00" {
+                    assert!(!answer.contains(held.as_str()), "{held} in {answer}");
+                }
+            }
+        }
+        assert!(answers[0].contains("Volume C:"), "{}", answers[0]);
+    }
+
+    #[test]
+    fn a_round_reads_the_devices_with_an_agent_it_has_none_of_never_a_page_view() {
+        let cache = recorded_cache();
+        // Each device's system then network information, in the order of their ids.
+        let mut expected = vec![];
+        for node in [LINUX, OLDER, WINDOWS] {
+            expected.extend(both(node));
+        }
+        assert_eq!(reads(&cache), expected);
+        cache.reported(Info::System, &fixture(WINDOWS_SYSTEM));
+        cache.reported(Info::Network, &fixture(WINDOWS_NETWORK));
+        // MeshCentral has none of the older device's network information.
+        cache.reported(
+            Info::Network,
+            &json!({"action": "getnetworkinfo", "nodeid": OLDER, "netif": null, "netif2": null}),
+        );
+        // Agents look at the assets: nothing is read for them.
+        for node in [WINDOWS, LINUX, OLDER] {
+            read_details(&cache, node);
+        }
+        cache.asset_states(LATER);
+        assert_eq!(reads(&cache), []);
+        // The next round reads again only what the add-on has none of.
+        cache.round([WINDOWS, LINUX, OLDER].map(reference), []);
+        cache.states(recorded());
+        let mut expected = vec![];
+        expected.extend(both(LINUX));
+        expected.extend(both(OLDER));
+        assert_eq!(reads(&cache), expected);
+    }
+
+    #[test]
+    fn only_the_devices_with_an_agent_whose_details_the_add_on_gives_are_read() {
+        // Of the devices of `nodes`: web-01, online, and web-02, offline, whose system
+        // information MeshCentral keeps; not the local device, which has no agent.
+        let cache = cache();
+        let mut expected = vec![];
+        for node in ["node//offline", NODE] {
+            expected.extend(both(node));
+        }
+        assert_eq!(reads(&cache), expected);
+        // A device the round does not supply is never read.
+        let cache = Cache::new(PUBLIC);
+        cache.round([reference(WINDOWS)], []);
+        cache.states(recorded());
+        cache.up();
+        assert_eq!(reads(&cache), both(WINDOWS));
+        cache.event(&json!({"action": "sysinfohash", "nodeid": LINUX}), LATER);
+        assert_eq!(reads(&cache), []);
+        // The devices of a group that shares its name keep their live details, so are read.
+        let cache = Cache::new(PUBLIC);
+        cache.round([], [LINUX.to_owned()]);
+        cache.states(recorded());
+        assert_eq!(reads(&cache), both(LINUX));
+    }
+
+    #[test]
+    fn an_agent_connecting_or_meshcentral_saying_it_changed_is_read_again_once() {
+        let cache = reported_cache();
+        let event = |event: Value| cache.event(&event, LATER);
+        event(json!({"action": "sysinfohash", "nodeid": WINDOWS, "hash": "0ac9"}));
+        event(json!({"action": "sysinfohash", "nodeid": WINDOWS, "hash": "0ac9"}));
+        event(json!({"action": "ifchange", "nodeid": WINDOWS}));
+        assert_eq!(reads(&cache), both(WINDOWS));
+        // Still connected, or gone: nothing to read.
+        event(json!({"action": "nodeconnect", "nodeid": WINDOWS, "conn": 1, "pwr": 1}));
+        event(json!({"action": "nodeconnect", "nodeid": WINDOWS, "conn": 0, "pwr": 0}));
+        // Through Intel AMT alone, its agent does not report.
+        event(json!({"action": "nodeconnect", "nodeid": WINDOWS, "conn": 2, "pwr": 1}));
+        assert_eq!(reads(&cache), []);
+        // Its agent connects again.
+        event(json!({"action": "nodeconnect", "nodeid": WINDOWS, "conn": 3, "pwr": 1}));
+        assert_eq!(reads(&cache), both(WINDOWS));
+        // New network information alone.
+        event(json!({"action": "ifchange", "nodeid": LINUX}));
+        assert_eq!(reads(&cache), [(LINUX.to_owned(), Info::Network)]);
+    }
+
+    #[test]
+    fn a_read_under_way_holds_the_same_back_and_a_device_gone_is_not_read() {
+        let cache = reported_cache();
+        cache.event(&json!({"action": "sysinfohash", "nodeid": WINDOWS}), LATER);
+        cache.event(&json!({"action": "ifchange", "nodeid": LINUX}), LATER);
+        let under_way = (WINDOWS.to_owned(), Info::System);
+        // The system information of WINDOWS is being read: the others come first, and it stays.
+        let held_back = |read: &(String, Info)| *read == under_way;
+        assert_eq!(
+            cache.next_read(held_back),
+            Some((WINDOWS.to_owned(), Info::Network))
+        );
+        assert_eq!(
+            cache.next_read(held_back),
+            Some((LINUX.to_owned(), Info::Network))
+        );
+        assert_eq!(cache.next_read(held_back), None);
+        assert_eq!(reads(&cache), std::slice::from_ref(&under_way));
+        // A device no longer listed is not read, nor kept.
+        cache.event(&json!({"action": "sysinfohash", "nodeid": LINUX}), LATER);
+        let mut without_linux = recorded();
+        without_linux.remove(LINUX);
+        cache.states(without_linux);
+        // The round reads only the older device, which the add-on has nothing of.
+        assert_eq!(reads(&cache), both(OLDER));
+        cache.reported(Info::System, &fixture(LINUX_SYSTEM));
+        assert!(!format!("{cache:?}").contains("K9-7300"));
+    }
+
+    #[test]
+    fn a_read_that_finds_nothing_leaves_the_device_without_it() {
+        let cache = reported_cache();
+        // The account lost Device Details on the device's group.
+        cache.reported(
+            Info::System,
+            &json!({"action": "getsysinfo", "nodeid": WINDOWS, "noinfo": true,
+                    "result": "Invalid device id"}),
+        );
+        let read = read_details(&cache, WINDOWS);
+        assert_eq!(read.get("measures"), None, "{read}");
+        let (labels, _) = labels_and_times(&read);
+        assert!(!labels.contains(&"Processor".to_owned()), "{labels:?}");
+        assert!(
+            labels.contains(&"Local IPv4 addresses".to_owned()),
+            "{labels:?}"
+        );
+        // Replies about a device the cache does not have, or about none, change nothing.
+        let mut other = fixture(LINUX_SYSTEM);
+        other["nodeid"] = json!("node//unknown");
+        cache.reported(Info::System, &other);
+        other.as_object_mut().unwrap().remove("nodeid");
+        cache.reported(Info::System, &other);
+        assert_eq!(read_details(&cache, WINDOWS), read);
+    }
+
+    #[test]
+    fn of_a_device_offline_its_addresses_are_as_of_when_it_went_offline() {
+        let cache = reported_cache();
+        cache.event(
+            &json!({"action": "nodeconnect", "nodeid": WINDOWS, "conn": 0, "pwr": 0}),
+            LATER,
+        );
+        let read = read_details(&cache, WINDOWS);
+        let offline = "2026-11-27T18:45:16Z";
+        let fields = read["fields"].as_array().unwrap();
+        let addresses = fields
+            .iter()
+            .find(|f| f["label"]["en"] == "Local IPv4 addresses")
+            .unwrap();
+        assert_eq!(addresses["as_of"], offline);
+        // What it sent of its system stays as of when it did.
+        assert_eq!(read["measures"][0]["as_of"], SENT);
+        assert_eq!(fields.last().unwrap()["as_of"], SENT);
+        // Online through Intel AMT alone, its agent said nothing current of its addresses.
+        cache.event(
+            &json!({"action": "nodeconnect", "nodeid": WINDOWS, "conn": 2, "pwr": 1}),
+            LATER,
+        );
+        let (labels, _) = labels_and_times(&read_details(&cache, WINDOWS));
+        assert!(
+            !labels.contains(&"Local IPv4 addresses".to_owned()),
+            "{labels:?}"
+        );
+        assert!(labels.contains(&"Processor".to_owned()), "{labels:?}");
+    }
+
+    #[test]
+    fn while_the_session_is_down_what_the_agents_reported_is_forgotten() {
+        let cache = reported_cache();
+        cache.event(&json!({"action": "ifchange", "nodeid": WINDOWS}), LATER);
+        cache.down();
+        assert_eq!(reads(&cache), []);
+        cache.states(recorded());
+        cache.up();
+        let (labels, _) = labels_and_times(&read_details(&cache, WINDOWS));
+        assert!(!labels.contains(&"Processor".to_owned()), "{labels:?}");
+        // Read again, as events it missed may have changed them.
+        assert_eq!(reads(&cache).len(), 6);
+    }
+
+    /// The live details of a Linux device of [`NODE`] whose agent reported `volumes`, as `df`
+    /// lists them, in KiB.
+    fn with_volumes(volumes: Value) -> TypedDetails {
+        let node = json!({"_id": NODE, "mtype": 2, "agent": {"ver": 0, "id": 6}, "conn": 1});
+        let reply = json!({"nodeid": NODE, "time": CONNECTED,
+                           "hardware": {"linux": {"volumes": volumes}}});
+        let reported = Reported {
+            system: SystemInfo::of(&reply),
+            network: None,
+        };
+        describe(PUBLIC, NODE, &DeviceState::of_node(&node), &reported, LATER)
+    }
+
+    fn mounted(mount_point: &str) -> Value {
+        json!({"size": "1024", "used": "512", "available": "512", "mount_point": mount_point,
+               "type": "ext4"})
+    }
+
+    #[test]
+    fn many_volumes_keep_to_the_contract() {
+        // 40 volumes, two of them one, ignoring case and a trailing `/`, and one whose name is
+        // longer than the contract's 200 characters.
+        let mut listed: Vec<Value> = (0..38).map(|n| mounted(&format!("/srv/{n:02}"))).collect();
+        listed.push(mounted("/SRV/00/"));
+        listed.push(mounted(&format!("/{}", "a".repeat(200))));
+        let details = with_volumes(json!(listed));
+        assert_eq!(details.measures.len(), 30);
+        let names: Vec<&str> = details
+            .measures
+            .iter()
+            .map(|m| m.standard_measure.as_ref().unwrap().as_str())
+            .collect();
+        assert_eq!(names[..2], ["volume:/srv/00", "volume:/srv/01"]);
+        assert_eq!(names[29], "volume:/srv/29");
+        assert!(details.answer().is_ok());
+        // 30 names at their longest, in characters JSON writes in 6 bytes each, do not fit in
+        // 64 KiB: the last are left out.
+        let long = "\u{1}".repeat(195);
+        let listed: Vec<Value> = (0..30)
+            .map(|n| mounted(&format!("/{long}{n:02}")))
+            .collect();
+        let details = with_volumes(json!(listed));
+        assert!(
+            (1..30).contains(&details.measures.len()),
+            "{}",
+            details.measures.len()
+        );
+        let answer = details.answer().unwrap();
+        assert!(answer.len() <= MAX_ANSWER_BYTES);
+    }
+
+    #[test]
+    fn memory_is_in_the_largest_unit_that_holds_it_whole() {
+        for (bytes, shown) in [
+            (16u64 << 30, "16 GB"),
+            (1536 << 20, "1536 MB"),
+            (2 << 40, "2 TB"),
+            (640 << 10, "640 KB"),
+            (1000, "1000 B"),
+        ] {
+            assert_eq!(whole_size(bytes), shown, "{bytes}");
+        }
     }
 
     use hd_addon_sdk::remote_access::{Refusal, RemoteAccess, View};
@@ -1676,8 +2452,8 @@ mod tests {
         let online = cache.offering(&reference(NODE), LATER).unwrap().unwrap();
         // The views take the place of the links to MeshCentral's own Desktop, Terminal and
         // Files, which would go around the help desk's permission and its record.
-        let mut without_links =
-            describe(PUBLIC, NODE, &states[NODE], LATER).remote_access(RemoteAccess {
+        let mut without_links = describe(PUBLIC, NODE, &states[NODE], &NOTHING_REPORTED, LATER)
+            .remote_access(RemoteAccess {
                 views: EVERY_VIEW.to_vec(),
                 online: true,
             });
@@ -1704,7 +2480,13 @@ mod tests {
             .unwrap();
         assert_eq!(
             local,
-            describe(PUBLIC, "node//local", &states["node//local"], LATER)
+            describe(
+                PUBLIC,
+                "node//local",
+                &states["node//local"],
+                &NOTHING_REPORTED,
+                LATER
+            )
         );
         // On a group the round opened no view on, none.
         let other_group = Cache::new(PUBLIC).with_remote_access();
@@ -1722,7 +2504,7 @@ mod tests {
                 .offering(&reference(NODE), LATER)
                 .unwrap()
                 .unwrap(),
-            describe(PUBLIC, NODE, &states[NODE], LATER)
+            describe(PUBLIC, NODE, &states[NODE], &NOTHING_REPORTED, LATER)
         );
     }
 
@@ -1737,7 +2519,7 @@ mod tests {
         let states = states_of(&nodes()).unwrap();
         assert_eq!(
             cache.offering(&reference(NODE), LATER).unwrap().unwrap(),
-            describe(PUBLIC, NODE, &states[NODE], LATER)
+            describe(PUBLIC, NODE, &states[NODE], &NOTHING_REPORTED, LATER)
         );
         assert_eq!(cache.offering("node//gone@x", LATER), Ok(None));
     }

@@ -1,0 +1,24 @@
+{
+  "action": "getnetworkinfo",
+  "nodeid": "node//dESliZxD6cLYDn1okMq7JwIraQ7v5$VwmeG2KDm9$l$OoWl7ChtwV2awsZiXJIaJ",
+  "updateTime": 1795801521000,
+  "netif2": {
+    "Ethernet": [
+      { "address": "fe80::5efe:c000:272", "fqdn": "", "family": "IPv6", "mac": "00:00:5e:00:53:14", "netmask": "ffff:ffff:ffff:ffff::", "status": "up", "type": "ethernet", "index": 7 },
+      { "address": "192.0.2.114", "fqdn": "oak.example.test", "family": "IPv4", "mac": "00:00:5e:00:53:14", "netmask": "255.255.255.0", "status": "up", "type": "ethernet", "index": 7 }
+    ],
+    "Ethernet 2": [
+      { "address": "198.51.100.23", "fqdn": "", "family": "IPv4", "mac": "00:00:5e:00:53:15", "netmask": "255.255.255.0", "status": "down", "type": "ethernet", "index": 11 }
+    ],
+    "Loopback Pseudo-Interface 1": [
+      { "address": "::1", "fqdn": "", "family": "IPv6", "mac": "00:00:00:00:00:00", "netmask": "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff", "status": "up", "type": "loopback", "index": 1 },
+      { "address": "127.0.0.1", "fqdn": "", "family": "IPv4", "mac": "00:00:00:00:00:00", "netmask": "255.0.0.0", "status": "up", "type": "loopback", "index": 1 }
+    ],
+    "Wi-Fi": [
+      { "address": "203.0.113.77", "fqdn": "", "family": "IPv4", "mac": "00:00:5e:00:53:16", "netmask": "255.255.255.0", "status": "down", "type": "wireless", "index": 14 }
+    ],
+    "vEthernet (Default Switch)": [
+      { "address": "192.0.2.129", "fqdn": "", "family": "IPv4", "mac": "00:00:5e:00:53:17", "netmask": "255.255.255.240", "status": "up", "type": "ethernet", "index": 23 }
+    ]
+  }
+}

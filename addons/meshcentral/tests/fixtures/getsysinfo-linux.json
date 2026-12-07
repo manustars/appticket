@@ -1,0 +1,60 @@
+{
+  "hash": "3e9a1c7f5b2d8e0a4c6f1b3d5e7a9c2f4b6d8e0a1c3f5b7d9e2a4c6f8b0d1e3a5c7f9b2d4e6a8c0f1b3d5e7a9c2f4",
+  "time": 1795801516000,
+  "hardware": {
+    "identifiers": {
+      "bios_date": "03/14/2025",
+      "bios_vendor": "Oakmont Systems",
+      "bios_version": "2.4.1",
+      "bios_serial": "OKM-SRV-5H8L2M7",
+      "board_name": "Oakmont R-Board 2U",
+      "board_serial": "OKM-BRD-5H8L2M7",
+      "board_vendor": "Oakmont Systems",
+      "board_version": "1.0",
+      "product_uuid": "9b2e4c71-3f8a-4d56-b0e1-7c2a5d8f3e94",
+      "product_name": "Oakmont Ridge Server 2U",
+      "cpu_name": "Kestrel K9-7300 16-Core Processor",
+      "storage_devices": [
+        { "Caption": "Fernvale NVMe 1TB", "Model": "Fernvale NVMe 1TB", "Size": "1TB" }
+      ]
+    },
+    "linux": {
+      "bios_date": "03/14/2025",
+      "bios_vendor": "Oakmont Systems",
+      "bios_version": "2.4.1",
+      "board_name": "Oakmont R-Board 2U",
+      "board_serial": "OKM-BRD-5H8L2M7",
+      "board_vendor": "Oakmont Systems",
+      "chassis_serial": "OKM-CH-5H8L2M7",
+      "chassis_vendor": "Oakmont Systems",
+      "product_name": "Oakmont Ridge Server 2U",
+      "product_serial": "OKM-SRV-5H8L2M7",
+      "product_uuid": "9b2e4c71-3f8a-4d56-b0e1-7c2a5d8f3e94",
+      "sys_vendor": "Oakmont Systems",
+      "volumes": [
+        { "size": "102626232", "used": "41205688", "available": "56161912", "mount_point": "/", "type": "ext4" },
+        { "size": "1046512", "used": "6220", "available": "1040292", "mount_point": "/boot/efi", "type": "vfat" },
+        { "size": "491134208", "used": "301234176", "available": "164925440", "mount_point": "/srv/data", "type": "xfs" },
+        { "size": "65024", "used": "65024", "available": "0", "mount_point": "/snap/core22/2045", "type": "squashfs" },
+        { "size": "102626232", "used": "41205688", "available": "56161912", "mount_point": "/var/lib/docker/overlay2/9c1e5a7b3d/merged", "type": "overlay" },
+        { "size": "2113646592", "used": "1200000000", "available": "913646592", "mount_point": "/mnt/backup", "type": "nfs4" }
+      ],
+      "memory": {
+        "Physical_Memory_Array": [
+          { "Location": "System Board Or Motherboard", "Use": "System Memory", "Error_Correction_Type": "Multi-bit ECC", "Maximum_Capacity": "256 GB", "Number_Of_Devices": "4" }
+        ],
+        "Memory_Device": [
+          { "Total_Width": "72 bits", "Data_Width": "64 bits", "Size": "16 GB", "Form_Factor": "DIMM", "Locator": "DIMM_A1", "Bank_Locator": "P0 CHANNEL A", "Type": "DDR4", "Speed": "3200 MT/s", "Manufacturer": "Fernvale", "Serial_Number": "FV-MEM-7D2E91B0", "Part_Number": "FV4R16G3200" },
+          { "Size": "No Module Installed", "Form_Factor": "DIMM", "Locator": "DIMM_A2", "Bank_Locator": "P0 CHANNEL A" },
+          { "Total_Width": "72 bits", "Data_Width": "64 bits", "Size": "16384 MB", "Form_Factor": "DIMM", "Locator": "DIMM_B1", "Bank_Locator": "P0 CHANNEL B", "Type": "DDR4", "Speed": "3200 MT/s", "Manufacturer": "Fernvale", "Serial_Number": "FV-MEM-7D2E91B1", "Part_Number": "FV4R16G3200" },
+          { "Size": "No Module Installed", "Form_Factor": "DIMM", "Locator": "DIMM_B2", "Bank_Locator": "P0 CHANNEL B" }
+        ]
+      }
+    },
+    "agentvers": { "openssl": "3.0.15", "duktape": "v2.6.0", "commitDate": "2026-11-03T00:00:00.000Z", "commitHash": "c0ffee1", "compileTime": "11:24:07, Nov 3 2026" },
+    "network": { "dns": ["192.0.2.53", "198.51.100.53"] }
+  },
+  "action": "getsysinfo",
+  "nodeid": "node//1g3zx9mVSMzM@fWDx2KfQIeFAMFbgXaWpMdXU8UEvHgjq1VxY0L2AAO6p5mZ@59J",
+  "tag": "hd-5"
+}

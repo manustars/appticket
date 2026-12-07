@@ -1,0 +1,21 @@
+{
+  "action": "getnetworkinfo",
+  "nodeid": "node//1g3zx9mVSMzM@fWDx2KfQIeFAMFbgXaWpMdXU8UEvHgjq1VxY0L2AAO6p5mZ@59J",
+  "updateTime": 1795801519000,
+  "netif2": {
+    "eth0": [
+      { "address": "203.0.113.40", "family": "IPv4", "mac": "00:00:5e:00:53:40", "netmask": "255.255.255.0", "status": "up", "type": "ethernet" },
+      { "address": "fe80::200:5eff:fe00:5340", "family": "IPv6", "mac": "00:00:5e:00:53:40", "netmask": "ffff:ffff:ffff:ffff::", "status": "up", "type": "ethernet" }
+    ],
+    "eth1": [
+      { "address": "2001:db8::40", "family": "IPv6", "mac": "00:00:5e:00:53:41", "netmask": "ffff:ffff:ffff:ffff::", "status": "up", "type": "ethernet" }
+    ],
+    "lo": [
+      { "address": "127.0.0.1", "family": "IPv4", "mac": "00:00:00:00:00:00", "netmask": "255.0.0.0", "status": "up", "type": "loopback" },
+      { "address": "::1", "family": "IPv6", "mac": "00:00:00:00:00:00", "netmask": "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff", "status": "up", "type": "loopback" }
+    ],
+    "docker0": [
+      { "address": "198.51.100.1", "family": "IPv4", "mac": "00:00:5e:00:53:42", "netmask": "255.255.255.0", "status": "down", "type": "ethernet" }
+    ]
+  }
+}
