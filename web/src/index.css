@@ -1178,6 +1178,11 @@ tr.addon-state td { padding-top: 0; white-space: normal; }
 .addon-state-list ul { margin: 0.2rem 0 0.4rem; padding-left: 1.2rem; max-height: 16rem; overflow-y: auto; }
 .uncovered-names { list-style: none; overflow-wrap: anywhere; }
 .conflicts li { overflow-wrap: anywhere; }
+/* The order of add-ons for live details: numbered, each with its two moves beside its name. */
+.addon-order { margin: 0; padding-left: 1.6rem; display: grid; gap: 0.2rem; }
+.addon-order-name { display: inline-block; min-width: 12rem; font-weight: 600; }
+.addon-order button { padding: 0.1rem 0.55rem; }
+.addon-order button[aria-disabled='true'] { opacity: 0.6; cursor: default; }
 
 /* Mail: reading and sending side by side, the outbox below. Each fact's label sits above its value,
    which leaves a long server name or error the panel's whole width. */
