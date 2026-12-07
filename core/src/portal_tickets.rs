@@ -49,8 +49,9 @@ pub struct PortalTicketDetail {
     #[serde(with = "time::serde::rfc3339")]
     pub updated_at: OffsetDateTime,
     /// The messages the help desk received on the ticket and the replies it sent to the requester,
-    /// at one of their addresses, oldest first: never an internal note, a draft, a proposal, a
-    /// reply still waiting to leave or sent to someone else, nor an announcement.
+    /// at one of their addresses, oldest first; to a key requester, the replies sent to anyone of
+    /// their customer, each once. Never an internal note, a draft, a proposal, a reply still
+    /// waiting to leave or sent to someone else, nor an announcement.
     pub conversation: Vec<PortalMessage>,
 }
 
@@ -177,24 +178,40 @@ pub async fn detail(
         .pop()
         .ok_or(Error::NotFound("ticket"))?;
     // A reply is stored once for each person it went to, as an agent replying to the key
-    // requesters, or resolving a parent's children, sends it: the requester reads the copies sent
-    // to one of their addresses, as their mailbox received them.
+    // requesters, or resolving a parent's children, sends it. A requester reads the copies sent to
+    // one of their addresses, as their mailbox received them; a key requester, who speaks for their
+    // customer, the copies sent to anyone of their customer at an address that is still theirs, so
+    // never a reply sent to another customer's people before the ticket was moved. Each reply is
+    // read once: its copies, written together by one agent, share their time, author and body,
+    // and the requester's own copy is the one shown.
     let conversation: Vec<PortalMessage> = sqlx::query_as(
-        "SELECT m.id, m.direction,
-                CASE WHEN m.direction = 'inbound'
-                     THEN coalesce(nullif(btrim(m.from_name), ''), m.from_address)
-                     ELSE nullif(btrim(m.from_name), '') END AS author,
-                m.direction = 'inbound'
-                    AND EXISTS (SELECT 1 FROM requester_addresses a
-                                WHERE a.address = m.from_address AND a.requester_id = $2) AS yours,
-                m.body_text AS body, m.created_at
-         FROM messages m
-         WHERE m.ticket_id = $1 AND m.announcement_id IS NULL
-           AND (m.direction = 'inbound'
-                OR (m.sent_at IS NOT NULL
-                    AND EXISTS (SELECT 1 FROM requester_addresses a
-                                WHERE a.address = m.to_address AND a.requester_id = $2)))
-         ORDER BY m.created_at, m.id",
+        "SELECT id, direction, author, yours, body, created_at FROM (
+             SELECT DISTINCT ON (m.created_at,
+                                 CASE WHEN m.direction = 'inbound' THEN m.id END,
+                                 m.author_id, m.body_text)
+                    m.id, m.direction,
+                    CASE WHEN m.direction = 'inbound'
+                         THEN coalesce(nullif(btrim(m.from_name), ''), m.from_address)
+                         ELSE nullif(btrim(m.from_name), '') END AS author,
+                    m.direction = 'inbound'
+                        AND EXISTS (SELECT 1 FROM requester_addresses a
+                                    WHERE a.address = m.from_address
+                                      AND a.requester_id = $2) AS yours,
+                    m.body_text AS body, m.created_at
+             FROM messages m
+             LEFT JOIN requester_addresses a
+                    ON m.direction = 'outbound' AND a.address = m.to_address
+             LEFT JOIN requesters r ON r.id = a.requester_id
+             WHERE m.ticket_id = $1 AND m.announcement_id IS NULL
+               AND (m.direction = 'inbound'
+                    OR (m.sent_at IS NOT NULL
+                        AND (a.requester_id = $2
+                             OR r.customer_id = (SELECT k.customer_id FROM key_requesters k
+                                                 WHERE k.requester_id = $2))))
+             ORDER BY m.created_at, CASE WHEN m.direction = 'inbound' THEN m.id END,
+                      m.author_id, m.body_text, a.requester_id = $2 DESC, m.id
+         ) conversation
+         ORDER BY created_at, id",
     )
     .bind(ticket.id)
     .bind(requester.id)
