@@ -604,6 +604,11 @@ export interface Messages {
   "liveDetails.ok": { plural: false; placeholders: never; tags: never }
   "liveDetails.warning": { plural: false; placeholders: never; tags: never }
   "liveDetails.problem": { plural: false; placeholders: never; tags: never }
+  "liveDetails.problems": { plural: false; placeholders: never; tags: never }
+  "liveDetails.started": { plural: false; placeholders: "when"; tags: never }
+  "liveDetails.moreProblems": { plural: true; placeholders: "count"; tags: never }
+  "liveDetails.ofMax": { plural: false; placeholders: "max" | "value"; tags: never }
+  "liveDetails.updated": { plural: false; placeholders: "when"; tags: never }
   "remoteAccess.label": { plural: false; placeholders: never; tags: never }
   "remoteAccess.desktop": { plural: false; placeholders: never; tags: never }
   "remoteAccess.terminal": { plural: false; placeholders: never; tags: never }

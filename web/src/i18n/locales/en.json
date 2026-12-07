@@ -699,6 +699,14 @@
   "liveDetails.ok": "OK",
   "liveDetails.warning": "Warning",
   "liveDetails.problem": "Problem",
+  "liveDetails.problems": "Open problems",
+  "liveDetails.started": "started {when}",
+  "liveDetails.moreProblems": {
+    "one": "and {count} more open problem",
+    "other": "and {count} more open problems"
+  },
+  "liveDetails.ofMax": "{value} of {max}",
+  "liveDetails.updated": "updated {when}",
   "remoteAccess.label": "Remote access:",
   "remoteAccess.desktop": "Desktop",
   "remoteAccess.terminal": "Terminal",

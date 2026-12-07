@@ -58,6 +58,12 @@ const pairs = [
   ['field-line', ['line'], GRAPHIC],
   ['surface', ['accent'], GRAPHIC],
   ['shell-active', ['shell-bg', 'shell-active-bg'], GRAPHIC],
+  // A measure's bar on the asset's page: its fill, in each state's colour or muted without one, on
+  // its track.
+  ['accent', ['line'], GRAPHIC],
+  ['warn', ['line'], GRAPHIC],
+  ['danger', ['line'], GRAPHIC],
+  ['muted', ['line'], GRAPHIC],
 ]
 
 const themes = ['light', 'dark']
