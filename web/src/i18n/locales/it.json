@@ -722,7 +722,7 @@
   "liveDetails.started": "iniziato {when}",
   "liveDetails.moreProblems": {
     "one": "e un altro problema aperto",
-    "many": "e altri {count} problemi aperti",
+    "many": "e altri {count} di problemi aperti",
     "other": "e altri {count} problemi aperti"
   },
   "liveDetails.ofMax": "{value} su {max}",

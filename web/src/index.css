@@ -756,9 +756,10 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
 .live-problems .problem-name { font-weight: 600; overflow-wrap: anywhere; }
 .live-problems p { margin: 0.35rem 0 0; font-size: 0.8667rem; }
 /* A measure: its bar, filled in its state's colour (muted when the add-on gives none), then its
-   value, in its state's colour beside its shape when it has one, as a field with a state. The bar only draws what the value
-   says, so its empty part needs no border. The bars are as wide as each other, so that they compare;
-   the line's baseline is its value's, which its label lines up with. */
+   value, in its state's colour beside its shape when it has one, as a field with a state. The bar
+   only draws what the value says, so its empty part needs no border. The bars are as wide as
+   each other, so that they compare; the line's baseline is its value's, which its label lines
+   up with. */
 .measure { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.6rem; }
 .measure-bar { flex: 0 1 12rem; align-self: center; block-size: 0.6rem; border-radius: 999px; background: var(--line); overflow: hidden; }
 .measure-bar > span { display: block; block-size: 100%; background: var(--muted); }
