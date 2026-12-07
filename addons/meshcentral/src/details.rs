@@ -1113,8 +1113,8 @@ mod tests {
         );
     }
 
-    /// MeshCentral 1.3.2's answer to `nodes` in `tests/fixtures/nodes.json`, its names,
-    /// addresses and products invented: a Windows PC whose agent reports when it started, who is
+    /// An answer to `nodes` in `tests/fixtures/nodes.json`, shaped as MeshCentral 1.3.2 gives
+    /// it, its names, addresses and products invented: a Windows PC whose agent reports when it started, who is
     /// signed in and what Windows Security Center says, its automatic updates not OK; a Linux
     /// server whose firewall is not OK; and a Windows PC of an older agent, which reports none of
     /// them. All three are online.
@@ -1493,6 +1493,31 @@ mod tests {
         assert_eq!(details.fields.len(), 8);
         let answer = details.answer().unwrap();
         assert!(answer.len() <= hd_addon_sdk::live_details::MAX_ANSWER_BYTES);
+    }
+
+    #[test]
+    fn no_hardware_identifier_or_bitlocker_data_leaves_the_add_on() {
+        // A record with what MeshCentral may keep of a device's hardware and volumes beside
+        // what the live details show.
+        let node = json!({"_id": NODE, "mtype": 2, "osdesc": "Microsoft Windows 11 Pro",
+            "agent": {"ver": 0, "id": 4}, "conn": 1, "lastbootuptime": CONNECTED,
+            "users": ["OAK-PC-014\\ada"], "wsc": {"antiVirus": "OK", "firewall": "OK"},
+            "av": [{"product": "Larchwood Antivirus", "enabled": true,
+                    "serial": "LEAKED-SERIAL-1"}],
+            "intelamt": {"uuid": "LEAKED-UUID-1", "mac": "LEAKED-MAC-1"},
+            "volumes": {"C:": {"protectionStatus": "On",
+                               "recoveryPassword": "LEAKED-BITLOCKER-1"}},
+            "hardware": {"identifiers": {"bios_serial": "LEAKED-SERIAL-2",
+                                         "product_uuid": "LEAKED-UUID-2"}},
+            "macs": ["LEAKED-MAC-2"]});
+        let answer = String::from_utf8(
+            describe(PUBLIC, NODE, &DeviceState::of_node(&node))
+                .answer()
+                .unwrap(),
+        )
+        .unwrap();
+        assert!(answer.contains("Larchwood Antivirus (OK)"), "{answer}");
+        assert!(!answer.contains("LEAKED"), "{answer}");
     }
 
     use hd_addon_sdk::remote_access::{Refusal, RemoteAccess, View};
