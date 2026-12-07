@@ -1522,28 +1522,54 @@ mod tests {
         assert_eq!(read["times"][0]["at"], "2026-12-04T00:56:30Z");
     }
 
-    /// A volume's label and serial number are cut wherever Windows puts them: a label without a
-    /// serial number up to the end of the file system's name, or of its brackets in a problem's
-    /// name, the volumes of one problem's name each, and a serial number alone.
+    /// A volume's label and serial number are cut wherever Windows puts them, from ` Label:`,
+    /// which Windows writes even for a volume without one, to the end of the serial number after
+    /// it, a `]` in the label included, else up to the end of the file system's name or of its
+    /// brackets in a problem's name; the volumes of one problem's name each. A serial number
+    /// without a label is no volume's, and is left as it is.
     #[test]
     fn volume_labels_and_serial_numbers_are_cut_wherever_they_are() {
         let storage = |fs: &str| json!([{"tag": "component", "value": "storage"}, {"tag": "filesystem", "value": fs}]);
+        let problem = |event: u32, name: &str| {
+            json!({"eventid": event.to_string(), "objectid": "461", "clock": "1796340000",
+                   "severity": "2", "name": name})
+        };
         let read = answered(
-            json!([measure_item(
-                "vfs.fs.pused[2]",
-                "40",
-                storage(r"E:\ Label:Backup")
-            )]),
             json!([
-                {"eventid": "961", "objectid": "461", "clock": "1796340000", "severity": "2",
-                 "name": r"FS [E:\ Label:Backup]: Space is low"},
-                {"eventid": "962", "objectid": "462", "clock": "1796340000", "severity": "2",
-                 "name": r"FS [C:\ Label:System  Serial Number 1a2b3c4d] is fuller than [D:\ Label:  Serial Number 5c8a1f2e]"},
-                {"eventid": "963", "objectid": "463", "clock": "1796340000", "severity": "2",
-                 "name": "Serial Number 7d6e5f4a"}
+                measure_item("vfs.fs.pused[2]", "40", storage(r"E:\ Label:Backup")),
+                measure_item(
+                    "vfs.fs.pused[3]",
+                    "50",
+                    storage(r"C:\ Label:Data]Old  Serial Number 1a2b3c4d")
+                ),
+            ]),
+            json!([
+                problem(961, r"FS [E:\ Label:Backup]: Space is low"),
+                problem(
+                    962,
+                    r"FS [C:\ Label:System  Serial Number 1a2b3c4d] is fuller than [D:\ Label:  Serial Number 5c8a1f2e]"
+                ),
+                problem(
+                    963,
+                    r"FS [C:\ Label:Data]Old  Serial Number 1a2b3c4d]: Space is low"
+                ),
+                problem(964, "Chassis Serial Number has changed"),
+                problem(965, "Serial Number mismatch"),
+                problem(966, " Label:Backup"),
             ]),
         );
-        assert_eq!(read["measures"][0]["measure"], "volume:E:");
+        assert_eq!(
+            read["measures"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|m| (
+                    m["label"]["en"].as_str().unwrap(),
+                    m["measure"].as_str().unwrap()
+                ))
+                .collect::<Vec<_>>(),
+            [("Volume C:", "volume:C:"), ("Volume E:", "volume:E:")]
+        );
         assert_eq!(
             read["problems"]
                 .as_array()
@@ -1551,10 +1577,16 @@ mod tests {
                 .iter()
                 .map(|p| p["name"].as_str().unwrap())
                 .collect::<Vec<_>>(),
-            [r"FS [C:\] is fuller than [D:\]", r"FS [E:\]: Space is low"]
+            [
+                "Serial Number mismatch",
+                "Chassis Serial Number has changed",
+                r"FS [C:\]: Space is low",
+                r"FS [C:\] is fuller than [D:\]",
+                r"FS [E:\]: Space is low",
+            ]
         );
         // A name that was nothing else is none: the problem is counted, not listed.
-        assert_eq!(read["problems_total"], 3);
+        assert_eq!(read["problems_total"], 6);
     }
 
     /// Memory from the items of Zabbix's official templates: the percentage used, by its name in
@@ -1605,10 +1637,22 @@ mod tests {
         ] {
             assert_eq!(memory(items.clone()), read, "{items}");
         }
-        // Without the total, or with a total of 0, the bytes are no bar, and the percentage
-        // available alone is no utilization.
+        // Without the total, with a total of 0 or below what is available or used, the bytes are
+        // no bar, and the percentage available alone is no utilization.
         for items in [
             json!([item("vm.memory.size[used]", "300")]),
+            json!([
+                item("vm.memory.size[available]", "1200"),
+                item("vm.memory.size[total]", "1000")
+            ]),
+            json!([
+                item("vm.memory.size[used]", "1200"),
+                item("vm.memory.size[total]", "1000")
+            ]),
+            json!([
+                item("vm.memory.size[used]", "-5"),
+                item("vm.memory.size[total]", "1000")
+            ]),
             json!([
                 item("vm.memory.size[available]", "0"),
                 item("vm.memory.size[total]", "0")
