@@ -86,16 +86,39 @@ keeps a session of its own open on MeshCentral's control channel, which serves o
 each device's live state. When the session opens, and after each round, it reads the state of
 every device its account sees (`nodes`, and `lastconnects` for since when the offline ones are);
 in between, MeshCentral's `nodeconnect` events tell it when a device goes online or offline, and
-its `changenode` events when a device's address, OS or agent changes. A `ping` every 30 seconds
-tells a connection that no longer answers.
+its `changenode` events, which carry the device's whole record, when its address, OS, agent, boot
+time, signed-in users or security center change. A `ping` every 30 seconds tells a connection that
+no longer answers.
 
 | What | Shows |
 |---|---|
-| State | *ok* when the device is online, *warning* when it is offline; never *problem*: MeshCentral is not monitoring. A local device, which MeshCentral never connects to, is always a warning. |
+| State | *ok* when the device is online, *warning* when it is offline; never *problem*: MeshCentral is not monitoring. A local device, which MeshCentral never connects to, is always a warning. A security center that is not OK colours its own line, never the state. |
 | Online since / Offline since | When its agent (or Intel AMT) connected, or since when it is offline, as `2026-11-27 17:45:16 UTC`. When MeshCentral gives no time, as for a local device, *Connection* says *Online* or *Offline* alone. |
+| Started (*Avviato*) | When the device last started, as its agent says (`lastbootuptime`), which agents see as how long ago; the standard measure `boot`. |
 | Address of the last connection | The address its agent last connected from, as MeshCentral saw it (`ip`), without the port. |
-| OS | What its agent says of its OS (`osdesc`), such as *Debian GNU/Linux 12 (bookworm)*. |
+| OS | What its agent says of its OS (`osdesc`), such as *Debian GNU/Linux 12 (bookworm)*; the standard measure `os`. |
 | Agent version | Its agent's version, when the agent gives one other than 0 (MeshCentral shows none then either). |
+| Logged-in users (*Utenti collegati*) | Who is signed in to it, as its agent says (`users`), such as `OAK-PC-014\ada`, while it is online. |
+| Antivirus | What Windows Security Center says of its antivirus (`wsc.antiVirus`), after the products Windows lists for it (`av`) but those it says are disabled, as `Larchwood Antivirus (OK)`. |
+| Firewall | What Windows Security Center (`wsc.firewall`) or, on Linux, the agent (`lsc.firewall`) says of its firewall. |
+| Automatic updates (*Aggiornamenti automatici*) | What Windows Security Center says of its automatic updates (`wsc.autoUpdate`). |
+
+The security center's lines are in MeshCentral's words, `OK`, `WARNING`, `PROBLEM` or `UNKNOWN`
+(Linux's firewall may say `BAD`): *ok* when `OK`, a *warning* otherwise. Each line, as each value,
+is shown only when the device's agent reports it, so a device whose agent reports none of them, as
+an older agent or a local device, shows what it showed before. Of a device that is offline, the
+users are left out, since nobody is signed in to it now, while when it started and its security
+center are what its agent said last, dated when it went offline, as agents see once that is more
+than 15 minutes ago. A value longer than 500 characters, as the users of a terminal server may
+be, is cut. Nothing else of the device is sent: no serial number, MAC address or BitLocker data.
+
+Boot and OS are standard measures
+([ADR 0018](../../docs/adr/0018-live-details-carry-typed-values-and-one-add-on-speaks-for-each-standard-measure.md)):
+when another add-on of the asset gives one of them too, such as Zabbix, agents see the value of the
+add-on that comes first in the order of add-ons for live details (*Administration → Add-ons*), and
+the other's only when the first does not answer or does not give it. A core older than typed live
+details does not show when the device started, and shows the other lines without their colour:
+upgrade the core and the add-on together, as the chart and Compose do.
 
 Each label is in English and Italian. The **links** open the device in MeshCentral at
 `meshcentral.public_url`, the address of the domain as agents' browsers reach it, given apart from

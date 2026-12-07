@@ -1,0 +1,71 @@
+{
+  "action": "nodes",
+  "responseid": "hd",
+  "nodes": {
+    "mesh//Q2VkYXJGcm9udE9mZmljZQ": [
+      {
+        "_id": "node//dESliZxD6cLYDn1okMq7JwIraQ7v5$VwmeG2KDm9$l$OoWl7ChtwV2awsZiXJIaJ",
+        "type": "node",
+        "mtype": 2,
+        "icon": 1,
+        "name": "OAK-PC-014",
+        "rname": "OAK-PC-014",
+        "domain": "",
+        "host": null,
+        "agent": { "ver": 0, "id": 4, "caps": 15, "core": "Nov 3 2026, 3270215831", "root": true },
+        "firstconnect": 1788253207000,
+        "ip": "198.51.100.84",
+        "osdesc": "Microsoft Windows 11 Pro - 23H2/22631",
+        "lastbootuptime": 1795801382000,
+        "users": ["OAK-PC-014\\ada.lindqvist"],
+        "wsc": { "antiVirus": "OK", "autoUpdate": "WARNING", "firewall": "OK" },
+        "av": [
+          { "product": "Larchwood Antivirus", "updated": true, "enabled": true },
+          { "product": "Built-in Guard", "updated": true, "enabled": false }
+        ],
+        "conn": 1,
+        "pwr": 1,
+        "agct": 1795801516000
+      },
+      {
+        "_id": "node//W14UBTJ0eptRuNqwpzJEgHKQ$cO8vjaBVHngRxj7gYSOIBEocdZSSyWQl4znC72z",
+        "type": "node",
+        "mtype": 2,
+        "icon": 1,
+        "name": "OAK-PC-009",
+        "rname": "OAK-PC-009",
+        "domain": "",
+        "host": null,
+        "agent": { "ver": 0, "id": 4, "caps": 15, "core": "Jan 9 2025, 1201873264", "root": true },
+        "firstconnect": 1736410321000,
+        "ip": "198.51.100.85",
+        "osdesc": "Microsoft Windows 10 Pro - 22H2/19045",
+        "conn": 1,
+        "pwr": 1,
+        "agct": 1795801516000
+      }
+    ],
+    "mesh//Q2VkYXJGcm9udFNlcnZlcnM": [
+      {
+        "_id": "node//1g3zx9mVSMzM@fWDx2KfQIeFAMFbgXaWpMdXU8UEvHgjq1VxY0L2AAO6p5mZ@59J",
+        "type": "node",
+        "mtype": 2,
+        "icon": 1,
+        "name": "oak-web-02",
+        "rname": "oak-web-02",
+        "domain": "",
+        "host": null,
+        "agent": { "ver": 0, "id": 6, "caps": 15, "core": "Nov 3 2026, 3270215831", "root": true },
+        "firstconnect": 1790930113000,
+        "ip": "203.0.113.40",
+        "osdesc": "Ubuntu 24.04.3 LTS",
+        "lastbootuptime": 1794379200000,
+        "users": ["ada", "root"],
+        "lsc": { "firewall": "BAD" },
+        "conn": 1,
+        "pwr": 1,
+        "agct": 1795801516000
+      }
+    ]
+  }
+}
