@@ -1,7 +1,8 @@
 //! The tickets a requester sees in the portal, and their conversation (docs/domain-rules.md,
-//! "Portal"; ADR 0017): those they are the requester of, never a parent ticket, not even to the
-//! help desk's own organization's requesters; a child of their customer they are the requester of
-//! is theirs to see. Any other ticket answers as one that does not exist.
+//! "Portal"; ADR 0017): those they are the requester of, and for a key requester every ticket of
+//! their customer; never a parent ticket, not even to the help desk's own organization's
+//! requesters; a child of their customer they see is theirs to see. Any other ticket answers as
+//! one that does not exist.
 
 use axum::http::StatusCode;
 use serde_json::{Value, json};
@@ -23,7 +24,12 @@ const MISSING: i64 = 999_999;
 struct Desk {
     agent: Client,
     ada: Client,
+    kim: Client,
     sara: Client,
+    ada_id: Uuid,
+    kim_id: Uuid,
+    sara_id: Uuid,
+    northgate: Uuid,
     ada_open: i64,
     ada_closed: i64,
     ada_child: i64,
@@ -114,7 +120,12 @@ async fn desk(db: &PgPool) -> Desk {
 
     Desk {
         ada: Client::requester(db, "ada@brightfield.test").await,
+        kim: Client::requester(db, "kim@brightfield.test").await,
         sara: Client::requester(db, "sara@northgate.test").await,
+        ada_id: ada,
+        kim_id: kim,
+        sara_id: sara,
+        northgate,
         agent,
         ada_open,
         ada_closed,
@@ -594,4 +605,154 @@ async fn a_reply_sent_only_to_someone_else_is_not_shown(db: PgPool) {
         conversation(&desk.ada, desk.ada_open).await,
         [("inbound".to_owned(), "It jams.".to_owned())]
     );
+}
+
+/// What `desk`'s agent answers on `uri`, which must be `expected`.
+async fn agent_does(
+    desk: &Desk,
+    method: &str,
+    uri: &str,
+    body: Option<Value>,
+    expected: StatusCode,
+) {
+    let (status, answer) = desk.agent.call(method, uri, body).await;
+    assert_eq!(status, expected, "{method} {uri}: {answer}");
+}
+
+/// Brightfield's tickets but the parents, the last changed first, as its key requester lists them:
+/// Ada's, her colleague Kim's, and the one opened without a requester.
+fn brightfield_s(desk: &Desk) -> Vec<i64> {
+    vec![
+        desk.ada_child,
+        desk.ada_open,
+        desk.ada_closed,
+        desk.nobody_s_ticket,
+        desk.kim_ticket,
+    ]
+}
+
+/// A key requester lists every ticket of their customer: their own, their colleagues', and those
+/// without a requester; none of another customer, nor a parent their customer's child is under.
+#[sqlx::test]
+async fn a_key_requester_lists_every_ticket_of_their_customer(db: PgPool) {
+    let desk = desk(&db).await;
+    assert_eq!(
+        listed(&desk.kim, "/api/portal/tickets").await,
+        brightfield_s(&desk)
+    );
+    assert_eq!(
+        listed(&desk.kim, "/api/portal/tickets?state=closed").await,
+        [desk.ada_closed]
+    );
+}
+
+/// A key requester reads every ticket of their customer; another customer's tickets and the
+/// parents answer exactly as a ticket that does not exist.
+#[sqlx::test]
+async fn a_key_requester_reads_every_ticket_of_their_customer_and_nothing_of_another(db: PgPool) {
+    let desk = desk(&db).await;
+    for number in brightfield_s(&desk) {
+        let (status, ticket) = read(&desk.kim, number).await;
+        assert_eq!(status, StatusCode::OK, "{number}: {ticket}");
+        assert_eq!(ticket["number"], number);
+    }
+    let missing = read(&desk.kim, MISSING).await;
+    for (whose, number) in [
+        ("another customer's", desk.otto_ticket),
+        ("the help desk's own organization's", desk.sara_s_own),
+        ("her colleague's child's parent", desk.parent),
+        ("a parent that announced to her customer", desk.announcing),
+    ] {
+        assert_eq!(read(&desk.kim, number).await, missing, "{whose}");
+    }
+}
+
+/// A parent ticket, which belongs to the help desk's own organization, is never shown to its key
+/// requesters either, with a requester or without; its other tickets are, those without a
+/// requester included.
+#[sqlx::test]
+async fn a_key_requester_never_sees_a_parent(db: PgPool) {
+    let desk = desk(&db).await;
+    let outage = ticket(&db, desk.northgate, None, "Network outage").await;
+    let office_move = ticket(&db, desk.northgate, None, "Office move").await;
+    agent_does(
+        &desk,
+        "PUT",
+        &format!("/api/tickets/{}/parent", desk.kim_ticket),
+        Some(json!({"parent_number": outage})),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    agent_does(
+        &desk,
+        "PUT",
+        &format!("/api/requesters/{}/key", desk.sara_id),
+        Some(json!({})),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    let mut seen = listed(&desk.sara, "/api/portal/tickets").await;
+    seen.sort_unstable();
+    assert_eq!(seen, [desk.sara_s_own, office_move]);
+    let missing = read(&desk.sara, MISSING).await;
+    for parent in [desk.parent, desk.announcing, outage] {
+        assert_eq!(read(&desk.sara, parent).await, missing, "{parent}");
+    }
+    // The child stays its customer's key requester's to see.
+    assert_eq!(read(&desk.kim, desk.kim_ticket).await.0, StatusCode::OK);
+}
+
+/// A requester who becomes a key requester sees every ticket of their customer from their next
+/// request, in the session they already have.
+#[sqlx::test]
+async fn becoming_a_key_requester_applies_from_the_next_request(db: PgPool) {
+    let desk = desk(&db).await;
+    assert_eq!(
+        listed(&desk.ada, "/api/portal/tickets").await,
+        [desk.ada_child, desk.ada_open, desk.ada_closed]
+    );
+    agent_does(
+        &desk,
+        "PUT",
+        &format!("/api/requesters/{}/key", desk.ada_id),
+        Some(json!({})),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    assert_eq!(
+        listed(&desk.ada, "/api/portal/tickets").await,
+        brightfield_s(&desk)
+    );
+    for number in [desk.kim_ticket, desk.nobody_s_ticket] {
+        assert_eq!(read(&desk.ada, number).await.0, StatusCode::OK, "{number}");
+    }
+}
+
+/// A key requester who stops being one sees only their own tickets again from their next request,
+/// in the session they already have: their colleagues' and those without a requester are not
+/// found.
+#[sqlx::test]
+async fn stopping_being_a_key_requester_applies_from_the_next_request(db: PgPool) {
+    let desk = desk(&db).await;
+    assert_eq!(
+        listed(&desk.kim, "/api/portal/tickets").await,
+        brightfield_s(&desk)
+    );
+    agent_does(
+        &desk,
+        "DELETE",
+        &format!("/api/requesters/{}/key", desk.kim_id),
+        None,
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    assert_eq!(
+        listed(&desk.kim, "/api/portal/tickets").await,
+        [desk.kim_ticket]
+    );
+    let missing = read(&desk.kim, MISSING).await;
+    for number in [desk.ada_open, desk.ada_child, desk.nobody_s_ticket] {
+        assert_eq!(read(&desk.kim, number).await, missing, "{number}");
+    }
+    assert_eq!(read(&desk.kim, desk.kim_ticket).await.0, StatusCode::OK);
 }

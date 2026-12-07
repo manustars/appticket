@@ -1591,8 +1591,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The tickets the requester sees: those they are the requester of, never a parent ticket; the
-         *     last changed first (at most 200).
+         * The tickets the requester sees: those they are the requester of and, for a key requester, every
+         *     ticket of their customer, those without a requester included; never a parent ticket; the last
+         *     changed first (at most 200).
          */
         get: operations["list_tickets"];
         put?: never;
