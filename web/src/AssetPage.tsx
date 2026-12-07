@@ -69,9 +69,15 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
     asking.current = asks
   })
   // Asked apart, so that the asset shows at once and what its add-ons say when they have answered;
-  // null when they are not asked.
+  // null when they are not asked. When their answer came is kept, for its times to be counted from.
+  const [answeredAt, setAnsweredAt] = useState(0)
   const loadLive = useCallback(
-    (ownRefresh: OwnRefresh) => (asking.current ? getAssetLiveDetails(id, ownRefresh) : Promise.resolve(null)),
+    (ownRefresh: OwnRefresh) => (asking.current
+      ? getAssetLiveDetails(id, ownRefresh).then((details) => {
+        setAnsweredAt(Date.now())
+        return details
+      })
+      : Promise.resolve(null)),
     [id])
   const live = useLoad(loadLive, onSignedOut)
   const opener = useRemoteAccess(onSignedOut)
@@ -207,7 +213,7 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
         )}
         <div className="asset-main">
           {asks && !notAsked && addons.map((addon) => (
-            <AddonPanel key={addon} asset={a} addon={addon} details={detailsOf(addon)} typed
+            <AddonPanel key={addon} asset={a} addon={addon} details={detailsOf(addon)} typed answeredAt={answeredAt}
               onAttempted={() => void reloadSessions()} onSignedOut={onSignedOut} />
           ))}
           <AssetTickets assetId={a.id} tickets={tickets} title={t('asset.tickets')} empty={t('asset.noTickets')} />
