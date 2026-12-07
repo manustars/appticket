@@ -34,9 +34,12 @@ services:
       - "127.0.0.1:55143:3143"
 
   # Test identity provider (OpenID Connect) on host port 55080, for development and CI only. The
-  # realm in dev/keycloak is imported at start: issuer http://127.0.0.1:55080/realms/helpdesk,
-  # client hd-core with secret dev-only-client-secret, and test users such as lena (password
-  # lena-dev-password). Nothing is kept: a new container starts from the realm file again.
+  # realms in dev/keycloak are imported at start: the agents' at issuer
+  # http://127.0.0.1:55080/realms/helpdesk, client hd-core with secret dev-only-client-secret, and
+  # test users such as lena (password lena-dev-password); the requesters' at
+  # http://127.0.0.1:55080/realms/requesters, client hd-portal with secret
+  # dev-only-portal-client-secret, and test users such as ada (password ada-dev-password). Nothing
+  # is kept: a new container starts from the realm files again.
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.2
     command: ["start-dev", "--import-realm"]

@@ -80,8 +80,12 @@ services:
       - HD_OIDC_SESSION_HOURS
       - HD_OIDC_AUTHORIZED_GROUP
       - HD_OIDC_GROUP_CLAIM
+      - HD_PORTAL_OIDC_ISSUER
+      - HD_PORTAL_OIDC_CLIENT_ID
+      - HD_PORTAL_OIDC_CLIENT_SECRET_${HD_SECRET_PORTAL_OIDC_CLIENT_SECRET:+FILE=/run/secrets/portal_oidc_client_secret}
+      - HD_PORTAL_OIDC_LABEL
       - HD_LOG
-    secrets: [db_password, imap_url, smtp_url, oidc_client_secret, database_ca, mail_ca]
+    secrets: [db_password, imap_url, smtp_url, oidc_client_secret, portal_oidc_client_secret, database_ca, mail_ca]
     # Published on the host for the reverse proxy in front of it, which does HTTPS: on the
     # host's loopback address unless HD_HTTP_ADDRESS says otherwise (reverse-proxy.md).
     ports:
@@ -527,6 +531,8 @@ secrets:
     file: ${HD_SECRET_SMTP_URL:-/dev/null}
   oidc_client_secret:
     file: ${HD_SECRET_OIDC_CLIENT_SECRET:-/dev/null}
+  portal_oidc_client_secret:
+    file: ${HD_SECRET_PORTAL_OIDC_CLIENT_SECRET:-/dev/null}
   assistant_token:
     file: ./secrets/assistant_token
   assistant_event_secret:

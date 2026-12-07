@@ -117,6 +117,12 @@ secret!(OidcClientSecret {
     value_name: "SECRET",
     help: "The client's secret",
 });
+secret!(PortalOidcClientSecret {
+    long: "portal-oidc-client-secret",
+    env: "HD_PORTAL_OIDC_CLIENT_SECRET",
+    value_name: "SECRET",
+    help: "The secret of the portal's client at the identity provider for requesters",
+});
 
 /// The secret `variable` gives, either as its `value` or read from its `_FILE` variant's `file`.
 /// Either is trimmed of surrounding whitespace. A blank value counts as not given, as an unset

@@ -1535,6 +1535,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/portal/identity-provider": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sends the browser to the identity provider for requesters to sign in to the portal; it comes
+         *     back to the callback.
+         */
+        get: operations["begin"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/portal/identity-provider/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Where the identity provider for requesters sends the browser back: opens the requester's
+         *     portal session, ending the one the browser had, and goes to the portal; or back to the portal's
+         *     sign-in page with `sign_in_error`: `refused` when the help desk does not let the person in,
+         *     whatever the reason, and `failed` when the sign-in itself did not work. The first sign-in
+         *     links the provider's identity by its verified address, to that address's requester or to one
+         *     made of the customer its domain is registered on; later ones find the requester by the
+         *     identity.
+         */
+        get: operations["callback"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/portal/language": {
         parameters: {
             query?: never;
@@ -1574,6 +1619,23 @@ export interface paths {
         post: operations["follow_sign_in_link"];
         /** Signs the requester out of the portal. */
         delete: operations["sign_out"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/portal/session/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How requesters can sign in to the portal; asked before anyone is signed in. */
+        get: operations["sign_in_options"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -4205,6 +4267,10 @@ export interface components {
             language: components["schemas"]["Language"];
             /** @description Their name, when the help desk knows it. */
             name?: string | null;
+        };
+        /** @description How requesters can sign in to the portal, for its sign-in page. */
+        PortalSignInOptions: {
+            identity_provider?: components["schemas"]["IdentityProviderButton"] | null;
         };
         /** @description A ticket as the requester's list shows it. */
         PortalTicket: {
@@ -8861,6 +8927,80 @@ export interface operations {
             };
         };
     };
+    begin: {
+        parameters: {
+            query?: {
+                /**
+                 * @description The language a requester signing in for the first time takes, as with a link: the one the
+                 *     page speaks if the person chose it there, else their browser's. English when not given.
+                 */
+                language?: components["schemas"]["Language"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description To the identity provider, or back to the portal's sign-in page with `sign_in_error=failed` when it cannot be reached */
+            303: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No identity provider for requesters is configured */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many sign-ins to the portal under way from the client's address; `Retry-After` says when one ends */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    callback: {
+        parameters: {
+            query?: {
+                code?: string;
+                state?: string;
+                /** @description The provider's refusal, such as `access_denied`. */
+                error?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description To the portal, signed in, or to its sign-in page with the reason */
+            303: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No identity provider for requesters is configured */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     choose_language: {
         parameters: {
             query?: never;
@@ -8962,6 +9102,25 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    sign_in_options: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalSignInOptions"];
+                };
             };
         };
     };

@@ -265,6 +265,10 @@ core:
     clientId: 123456
     existingSecret: hd-oidc
     authorizedGroup: 42
+  portalOidc:
+    issuer: https://login.example.com/realms/customers
+    clientId: 654321
+    existingSecret: hd-portal-oidc
 postgresql:
   mode: external
   external:
@@ -275,12 +279,12 @@ postgresql:
       existingSecret: hd-database-password
 YAML
 render -f "$work/numbers.yaml"
-for pair in HD_OIDC_CLIENT_ID:123456 HD_OIDC_AUTHORIZED_GROUP:42 HD_DATABASE_NAME:1234 \
-  HD_DATABASE_USER:5678; do
+for pair in HD_OIDC_CLIENT_ID:123456 HD_OIDC_AUTHORIZED_GROUP:42 HD_PORTAL_OIDC_CLIENT_ID:654321 \
+  HD_DATABASE_NAME:1234 HD_DATABASE_USER:5678; do
   expect_lines core.yaml Deployment hd-core "            - name: ${pair%%:*}
               value: \"${pair##*:}\""
 done
-finish "names given as bare numbers (core.oidc.clientId, authorizedGroup, postgresql.external.name, user): accepted, as text"
+finish "names given as bare numbers (core.oidc.clientId, authorizedGroup, core.portalOidc.clientId, postgresql.external.name, user): accepted, as text"
 
 # A NetworkPolicy's port may be a name as well as a number.
 printf '%s\n' '[zabbix]' 'url = "https://zabbix.example.com"' > "$work/zabbix.toml"

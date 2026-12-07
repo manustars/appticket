@@ -236,7 +236,7 @@ async fn new_agent(
 }
 
 /// The name the provider gives, trimmed; none when missing or blank.
-fn provider_name(identity: &Identity) -> Option<&str> {
+pub(crate) fn provider_name(identity: &Identity) -> Option<&str> {
     identity
         .name
         .as_deref()

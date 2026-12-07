@@ -125,12 +125,14 @@ enum Command {
         #[arg(long, env = "HD_SESSION_MAX_HOURS", default_value_t = 10)]
         session_max_hours: u32,
         /// The address agents open the help desk at, such as https://helpdesk.example.com:
-        /// https:// unless on this machine. The identity provider sends agents back to it after
-        /// they sign in; needed with an identity provider.
+        /// https:// unless on this machine. The identity providers send agents and requesters
+        /// back to it after they sign in; needed with an identity provider.
         #[arg(long, env = "HD_PUBLIC_URL")]
         public_url: Option<String>,
         #[command(flatten)]
         identity_provider: Box<oidc::Settings>,
+        #[command(flatten)]
+        portal_identity_provider: Box<oidc::PortalSettings>,
     },
     /// Apply pending database migrations and exit; a new database gets the asset kinds and the
     /// topics a help desk starts with.
@@ -224,6 +226,7 @@ async fn main() -> anyhow::Result<()> {
             session_max_hours,
             public_url,
             identity_provider,
+            portal_identity_provider,
         } => {
             let session_limits = auth::SessionLimits::new(session_idle_minutes, session_max_hours)?;
             // A provider configured in part stops the core; one that is down at startup does not,
@@ -238,6 +241,17 @@ async fn main() -> anyhow::Result<()> {
                     (Some(provider), Some(activity))
                 }
                 None => (None, None),
+            };
+            // The same for the identity provider for requesters, which only the portal uses.
+            let portal_identity_provider = match oidc::Config::from_portal_settings(
+                *portal_identity_provider,
+                public_url.as_deref(),
+            )? {
+                Some(config) => {
+                    tracing::info!(issuer = %config.issuer.as_str(), "requesters can sign in to the portal through the OpenID Connect identity provider for requesters");
+                    Some(oidc::Provider::new(config)?)
+                }
+                None => None,
             };
             local_sign_in::at_startup(&db, identity_provider.is_some())
                 .await
@@ -319,6 +333,7 @@ async fn main() -> anyhow::Result<()> {
                 trusted_proxies,
                 identity_provider,
                 identity_provider_activity,
+                portal_identity_provider,
                 addon_client: live_details::http_client()?,
                 clock: clock::Clock::system(),
                 asset_states: asset_states::Cache::default(),
@@ -709,6 +724,13 @@ mod tests {
         }
     }
 
+    /// Clap's own checks of the command line, such as every argument of a command having a name
+    /// of its own, which it makes only once a command is used.
+    #[test]
+    fn the_command_line_is_well_formed() {
+        Cli::command().debug_assert();
+    }
+
     #[test]
     fn every_secret_can_be_read_from_a_file() {
         let mut found = Vec::new();
@@ -721,6 +743,7 @@ mod tests {
             "HD_SMTP_URL",
             "HD_AGENT_PASSWORD",
             "HD_OIDC_CLIENT_SECRET",
+            "HD_PORTAL_OIDC_CLIENT_SECRET",
         ] {
             assert!(
                 found.iter().any(|f| f == secret),

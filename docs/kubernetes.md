@@ -136,6 +136,7 @@ one Secret it makes itself is the generated password of its own PostgreSQL
 | mail CA | `ca.crt` | mail servers with a private certificate authority: `core.mail.ca.existingSecret` |
 | database CA | `ca.crt` | an external database whose certificate comes from a private authority: `core.database.ca.existingSecret` (see [TLS to the database](#tls-to-the-database)) |
 | identity provider | `client-secret` | signing in through OpenID Connect: `core.oidc.existingSecret` (see [Signing in through an identity provider](deploy.md#signing-in-through-an-identity-provider)) |
+| identity provider for requesters | `client-secret` | requesters signing in to the portal through OpenID Connect: `core.portalOidc.existingSecret` (see [Requesters signing in through an identity provider](deploy.md#requesters-signing-in-through-an-identity-provider)) |
 | Assistant | `token`, `event-secret`, and `api-key` for a hosted model | `assistant.secret.existingSecret`, after registering the add-on |
 | Zabbix add-on | `token`, `event-secret`, `api-token` (its Zabbix user's) and `webhook-secret` | `zabbix.secret.existingSecret`, after registering the add-on |
 | MeshCentral add-on | `token`, `event-secret`, `login-token-user` and `login-token-password` (its MeshCentral account's login token) | `meshcentral.secret.existingSecret`, after registering the add-on |
@@ -296,6 +297,7 @@ The most common settings:
 | `core.image.tag` | The version to run (default: the chart's `appVersion`). |
 | `core.mail.from`, `core.mail.fromName` | The help desk's own address and display name, for replies. |
 | `core.publicUrl`, `core.oidc.*` | Signing in through an OpenID Connect identity provider (see [Signing in through an identity provider](deploy.md#signing-in-through-an-identity-provider)). |
+| `core.portalOidc.*` | Requesters signing in to the portal through an OpenID Connect identity provider for requesters (see [Requesters signing in through an identity provider](deploy.md#requesters-signing-in-through-an-identity-provider)). |
 | `core.mail.imap/smtp.existingSecret` | The mail Secrets above. |
 | `ingress.*` | Host, class, annotations and TLS (see [HTTPS](#https)). |
 | `core.signIn.*` | Failed sign-in limits and trusted proxies (see [Failed sign-ins](#failed-sign-ins)). |

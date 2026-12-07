@@ -161,6 +161,7 @@ gives the database as the separate parameters, its password in `secrets/db_passw
 | `HD_IMAP_URL` | `HD_IMAP_URL_FILE` | `hd serve`. |
 | `HD_SMTP_URL` | `HD_SMTP_URL_FILE` | `hd serve`. |
 | `HD_OIDC_CLIENT_SECRET` | `HD_OIDC_CLIENT_SECRET_FILE` | `hd serve`, `hd sign-in local off`, `hd sign-in check`. |
+| `HD_PORTAL_OIDC_CLIENT_SECRET` | `HD_PORTAL_OIDC_CLIENT_SECRET_FILE` | `hd serve`. |
 | `HD_AGENT_PASSWORD` | `HD_AGENT_PASSWORD_FILE` | `hd agent add`, `hd agent set-password`. |
 | `HD_ASSISTANT_TOKEN` | `HD_ASSISTANT_TOKEN_FILE` | The Assistant. |
 | `HD_ASSISTANT_EVENT_SECRET` | `HD_ASSISTANT_EVENT_SECRET_FILE` | The Assistant. |

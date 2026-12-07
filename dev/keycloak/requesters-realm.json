@@ -1,0 +1,81 @@
+{
+  "realm": "requesters",
+  "displayName": "Help desk test identity provider for requesters",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "rememberMe": false,
+  "verifyEmail": false,
+  "loginWithEmailAllowed": true,
+  "bruteForceProtected": false,
+  "clients": [
+    {
+      "clientId": "hd-portal",
+      "name": "Help desk portal (development and CI only)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "dev-only-portal-client-secret",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "consentRequired": false,
+      "redirectUris": [
+        "http://127.0.0.1:8080/api/portal/identity-provider/callback",
+        "http://localhost:8080/api/portal/identity-provider/callback",
+        "http://127.0.0.1:5173/api/portal/identity-provider/callback",
+        "http://localhost:5173/api/portal/identity-provider/callback"
+      ],
+      "webOrigins": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://127.0.0.1:8080/portal/##http://localhost:8080/portal/##http://127.0.0.1:5173/portal/##http://localhost:5173/portal/"
+      }
+    }
+  ],
+  "users": [
+    {
+      "id": "3b9e7d40-51c2-4f8a-b6d3-2a7c0e9f1b01",
+      "username": "ada",
+      "enabled": true,
+      "email": "ada@brightfield.test",
+      "emailVerified": true,
+      "firstName": "Ada",
+      "lastName": "Fenwright",
+      "credentials": [{ "type": "password", "value": "ada-dev-password", "temporary": false }]
+    },
+    {
+      "id": "3b9e7d40-51c2-4f8a-b6d3-2a7c0e9f1b02",
+      "username": "eli",
+      "enabled": true,
+      "email": "eli.brook@oakmont.test",
+      "emailVerified": true,
+      "firstName": "Eli",
+      "lastName": "Brook",
+      "credentials": [{ "type": "password", "value": "eli-dev-password", "temporary": false }]
+    },
+    {
+      "id": "3b9e7d40-51c2-4f8a-b6d3-2a7c0e9f1b03",
+      "username": "una",
+      "enabled": true,
+      "email": "una.voss@brightfield.test",
+      "emailVerified": false,
+      "firstName": "Una",
+      "lastName": "Voss",
+      "credentials": [{ "type": "password", "value": "una-dev-password", "temporary": false }]
+    },
+    {
+      "id": "3b9e7d40-51c2-4f8a-b6d3-2a7c0e9f1b04",
+      "username": "rafe",
+      "enabled": true,
+      "email": "rafe.holt@example.com",
+      "emailVerified": true,
+      "firstName": "Rafe",
+      "lastName": "Holt",
+      "credentials": [{ "type": "password", "value": "rafe-dev-password", "temporary": false }]
+    }
+  ]
+}

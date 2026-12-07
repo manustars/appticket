@@ -14,6 +14,7 @@ secret.
 | `imap_url` | `HD_IMAP_URL`, the mailbox the core reads. | To read messages, with `HD_SECRET_IMAP_URL` in `.env`. |
 | `smtp_url` | `HD_SMTP_URL`, the server the core sends through. | To send replies, with `HD_SECRET_SMTP_URL` in `.env`. |
 | `oidc_client_secret` | `HD_OIDC_CLIENT_SECRET`. | To sign in through OpenID Connect, with `HD_SECRET_OIDC_CLIENT_SECRET` in `.env`. |
+| `portal_oidc_client_secret` | `HD_PORTAL_OIDC_CLIENT_SECRET`. | For requesters to sign in to the portal through the identity provider for requesters, with `HD_SECRET_PORTAL_OIDC_CLIENT_SECRET` in `.env`. |
 | `assistant_token` | The token `hd addon add` printed. | With the profile `assistant`. |
 | `assistant_event_secret` | The event secret `hd addon add` printed. | With the profile `assistant`. |
 | `assistant_api_key` | `HD_ASSISTANT_API_KEY`, the model service's key. | For a provider that takes one, with `HD_SECRET_ASSISTANT_API_KEY` in `.env`. |

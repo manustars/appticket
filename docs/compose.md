@@ -353,7 +353,8 @@ does [importing customers](importing.md): where they have
 `docker compose exec -T core hd …` where they have `exec -i` to give a file on standard input. Where
 it sets values of the chart, set the environment variables it names in `.env`; `.env.example`
 lists those the install passes on. The identity provider's client secret is the file
-`secrets/oidc_client_secret`. Its sections on the add-ons are not to be translated so: this
+`secrets/oidc_client_secret`, and that of the identity provider for requesters
+`secrets/portal_oidc_client_secret`. Its sections on the add-ons are not to be translated so: this
 install reaches the add-ons at other URLs, and [The add-ons](#the-add-ons) gives their commands in
 full.
 
@@ -729,6 +730,8 @@ comes along: it is all in the database. In this order:
      --from-file=imap-url=secrets/imap_url --from-file=smtp-url=secrets/smtp_url
    kubectl -n helpdesk create secret generic hd-oidc \
      --from-file=client-secret=secrets/oidc_client_secret
+   kubectl -n helpdesk create secret generic hd-portal-oidc \
+     --from-file=client-secret=secrets/portal_oidc_client_secret
    kubectl -n helpdesk create secret tls hd-tls \
      --cert=secrets/tls_certificate --key=secrets/tls_key
    kubectl -n helpdesk create secret generic hd-mail-ca --from-file=ca.crt=secrets/mail_ca
@@ -750,6 +753,8 @@ comes along: it is all in the database. In this order:
          existingSecret: hd-mail
      oidc:
        existingSecret: hd-oidc
+     portalOidc:
+       existingSecret: hd-portal-oidc
    ingress:
      enabled: true
      host: helpdesk.example.com
@@ -773,6 +778,7 @@ comes along: it is all in the database. In this order:
    | `HD_SESSION_IDLE_MINUTES`, `HD_SESSION_MAX_HOURS` | `core.session.idleMinutes`, `core.session.maxHours` |
    | `HD_TRUSTED_PROXIES` | `core.signIn.trustedProxies`, with the addresses of the ingress controller's pods rather than `HD_SUBNET` ([Failed sign-ins](kubernetes.md#failed-sign-ins)) |
    | `HD_OIDC_ISSUER`, `HD_OIDC_CLIENT_ID`, `HD_OIDC_LABEL`, `HD_OIDC_AUTHORIZED_GROUP`, `HD_OIDC_GROUP_CLAIM` | `core.oidc.issuer`, `clientId`, `label`, `authorizedGroup`, `groupClaim` |
+   | `HD_PORTAL_OIDC_ISSUER`, `HD_PORTAL_OIDC_CLIENT_ID`, `HD_PORTAL_OIDC_LABEL` | `core.portalOidc.issuer`, `clientId`, `label` |
    | `HD_LOG` | `core.log` |
    | `HD_DUMPS_TIME`, `HD_DUMPS_KEEP`, `HD_DUMPS_IMAGE_TAG` | `dumps.schedule`, a cron expression in the cluster's time zone (`"30 2 * * *"` for 02:30), `dumps.keep`, `dumps.image.tag` |
    | `HD_DATABASE_HOST`, `HD_DATABASE_PORT`, `HD_DATABASE_NAME`, `HD_DATABASE_USER`, `HD_DATABASE_SSLMODE` | with `external` only: `postgresql.external.host`, `port`, `name`, `user`, and `core.database.sslMode` |

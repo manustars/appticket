@@ -978,6 +978,20 @@ export async function followSignInLink(token: string, language: PortalLanguage):
   }
 }
 
+/** How requesters can sign in to the portal: asked before anyone is signed in. */
+export function portalSignInOptions(): Promise<Schemas['PortalSignInOptions']> {
+  return json('GET', '/api/portal/session/options')
+}
+
+/**
+ * Where the browser goes to sign in to the portal through the identity provider for requesters,
+ * from a page whose requester takes `language` at their first sign-in. It comes back to the portal
+ * signed in, or to its sign-in page with `?sign_in_error=` and `refused` or `failed`.
+ */
+export function portalIdentityProviderSignIn(language: PortalLanguage): string {
+  return `/api/portal/identity-provider?${new URLSearchParams({ language })}`
+}
+
 /** The requester signed in to the portal, or null when nobody is. */
 export async function currentRequester(ownRefresh: OwnRefresh = false): Promise<PortalSession | null> {
   try {

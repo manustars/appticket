@@ -4733,6 +4733,102 @@
         }
       }
     },
+    "/api/portal/identity-provider": {
+      "get": {
+        "tags": [
+          "portal"
+        ],
+        "summary": "Sends the browser to the identity provider for requesters to sign in to the portal; it comes\nback to the callback.",
+        "operationId": "begin",
+        "parameters": [
+          {
+            "name": "language",
+            "in": "query",
+            "description": "The language a requester signing in for the first time takes, as with a link: the one the\npage speaks if the person chose it there, else their browser's. English when not given.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Language"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "To the identity provider, or back to the portal's sign-in page with `sign_in_error=failed` when it cannot be reached"
+          },
+          "404": {
+            "description": "No identity provider for requesters is configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many sign-ins to the portal under way from the client's address; `Retry-After` says when one ends",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/portal/identity-provider/callback": {
+      "get": {
+        "tags": [
+          "portal"
+        ],
+        "summary": "Where the identity provider for requesters sends the browser back: opens the requester's\nportal session, ending the one the browser had, and goes to the portal; or back to the portal's\nsign-in page with `sign_in_error`: `refused` when the help desk does not let the person in,\nwhatever the reason, and `failed` when the sign-in itself did not work. The first sign-in\nlinks the provider's identity by its verified address, to that address's requester or to one\nmade of the customer its domain is registered on; later ones find the requester by the\nidentity.",
+        "operationId": "callback",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "description": "The provider's refusal, such as `access_denied`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "To the portal, signed in, or to its sign-in page with the reason"
+          },
+          "404": {
+            "description": "No identity provider for requesters is configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/portal/language": {
       "put": {
         "tags": [
@@ -4837,6 +4933,26 @@
         "operationId": "sign_out",
         "responses": {
           "204": {}
+        }
+      }
+    },
+    "/api/portal/session/options": {
+      "get": {
+        "tags": [
+          "portal"
+        ],
+        "summary": "How requesters can sign in to the portal; asked before anyone is signed in.",
+        "operationId": "sign_in_options",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortalSignInOptions"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -12432,6 +12548,23 @@
               "null"
             ],
             "description": "Their name, when the help desk knows it."
+          }
+        }
+      },
+      "PortalSignInOptions": {
+        "type": "object",
+        "description": "How requesters can sign in to the portal, for its sign-in page.",
+        "properties": {
+          "identity_provider": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/IdentityProviderButton",
+                "description": "The identity provider for requesters' button, when one is configured."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },

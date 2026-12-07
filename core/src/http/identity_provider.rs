@@ -18,7 +18,7 @@ use super::client_address::ClientAddress;
 use super::{ApiError, AppState};
 use crate::identities::{self, Identity, Refusal};
 use crate::mail_status::Tracker;
-use crate::oidc::{Begin, BrowserError, CallbackQuery, Config, Provider, Side};
+use crate::oidc::{AGENTS, Begin, BrowserError, CallbackQuery, Config, Provider, Side};
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -66,7 +66,7 @@ pub(super) async fn set_out(
     let side = provider.side();
     match provider.begin(db, address).await {
         Ok(Begin::TooMany { retry_after }) => {
-            tracing::warn!(%address, "too many sign-ins through the identity provider under way");
+            tracing::warn!(side = side.name, %address, "too many sign-ins through the identity provider under way");
             Err(ApiError::TooManySignInsUnderWay { retry_after })
         }
         Ok(Begin::Redirect(redirect)) => {
@@ -81,6 +81,7 @@ pub(super) async fn set_out(
         }
         Err(error) => {
             tracing::warn!(
+                side = side.name,
                 error = format!("{error:#}"),
                 "the identity provider cannot be reached"
             );
@@ -112,6 +113,7 @@ pub(super) async fn come_back(
         }
         Err(error) => {
             tracing::warn!(
+                side = side.name,
                 error = format!("{error:#}"),
                 "signing in through the identity provider failed"
             );
@@ -133,6 +135,7 @@ pub(super) async fn end_provider_session(
         Ok(url) => url.map(String::from),
         Err(error) => {
             tracing::warn!(
+                side = provider.side().name,
                 error = format!("{error:#}"),
                 "the identity provider cannot be reached to end its session"
             );
@@ -191,12 +194,12 @@ async fn callback(
     let now = state.session_limits.now();
     match identities::sign_in(&state.db, &identity, now).await? {
         Ok(signed_in) => {
-            tracing::info!(agent = %signed_in.agent, "signed in through the identity provider");
+            tracing::info!(side = AGENTS.name, agent = %signed_in.agent, "signed in through the identity provider");
             let cookie = super::session_cookie(crate::auth::SESSION_COOKIE, "/", signed_in.token);
             Ok((jar.add(cookie), Redirect::to("/")))
         }
         Err(refusal) => {
-            tracing::info!(subject = %identity.subject, reason = refusal.code(), "sign-in through the identity provider refused");
+            tracing::info!(side = AGENTS.name, subject = %identity.subject, reason = refusal.code(), "sign-in through the identity provider refused");
             Ok((jar, sign_in_error(provider.side(), refusal.code())))
         }
     }
@@ -225,7 +228,7 @@ impl Refusal {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     //! Mostly against the development Keycloak (`dev/keycloak`, started by compose.yaml and in
     //! CI).
 
@@ -386,7 +389,7 @@ mod tests {
     }
 
     /// A browser at Keycloak, which keeps its own cookies and follows no redirect.
-    fn browser() -> reqwest::Client {
+    pub(in crate::http) fn browser() -> reqwest::Client {
         let tls = tokio_rustls::rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(
             tokio_rustls::rustls::crypto::ring::default_provider(),
         ))
@@ -462,7 +465,11 @@ mod tests {
 
     /// Opens the provider's page in `browser`, signs in there when it asks, and returns where
     /// the provider sends the browser back to.
-    async fn log_in_at_keycloak(browser: &reqwest::Client, url: &str, user: &str) -> String {
+    pub(in crate::http) async fn log_in_at_keycloak(
+        browser: &reqwest::Client,
+        url: &str,
+        user: &str,
+    ) -> String {
         let page = browser.get(url).send().await.unwrap();
         if page.status().is_redirection() {
             // Still signed in at the provider: straight back.
@@ -1139,8 +1146,8 @@ mod tests {
     async fn pending(db: &PgPool, address: &str, count: i64, minutes: i32) {
         sqlx::query(
             "INSERT INTO identity_provider_sign_ins
-                 (state_hash, nonce, pkce_verifier, address, expires_at)
-             SELECT sha256(gen_random_uuid()::text::bytea), 'n', 'v', $1,
+                 (state_hash, nonce, pkce_verifier, side, address, expires_at)
+             SELECT sha256(gen_random_uuid()::text::bytea), 'n', 'v', 'agents', $1,
                     now() + make_interval(mins => $3)
              FROM generate_series(1, $2)",
         )
