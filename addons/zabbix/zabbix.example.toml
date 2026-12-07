@@ -56,6 +56,61 @@ kind = "Server"
 template = "Windows by Zabbix agent"
 kind = "Desktop"
 
+# What the items of templates other than Zabbix's official ones mean in live details (README,
+# "Items of other templates"); those rows below are for a NAS with a community template and keys of
+# its own, and match nothing on other hosts. Each row is an item key, with * for any parameter, and
+# as: measure, time or text. A measure's unit is percent, bytes, bits_per_second, celsius, rpm, or
+# a text of 20 characters at most shown after the value; complement shows 100, or the maximum, less
+# the value, so a free share reads as the share used; max_key names the item that gives the
+# maximum, which makes it a bar, each of its * the parameter the key's * matched. A time's unit is
+# uptime (the seconds since it started) or unixtime. A text has none. The label is a text, or one in
+# en and it, with $1 for the item key's first parameter; without one, the item's name. measure
+# names a standard measure: cpu, memory or volume:<name> for a measure, boot for a time, os for a
+# text; it takes the place of the one Zabbix's own templates give. Rows come before those keys.
+[[live_details.items]]
+key = "SystemCPU-UsageEX"
+as = "measure"
+unit = "percent"
+measure = "cpu"
+label = { en = "CPU", it = "CPU" }
+
+[[live_details.items]]
+key = "SysVolumePFreeSizeEX[*]"
+as = "measure"
+unit = "percent"
+complement = true
+label = { en = "Volume $1 used", it = "Volume $1 usato" }
+
+[[live_details.items]]
+key = "CPU-TemperatureEX"
+as = "measure"
+unit = "celsius"
+label = { en = "CPU temperature", it = "Temperatura CPU" }
+
+[[live_details.items]]
+key = "HdTemperatureEX[*]"
+as = "measure"
+unit = "celsius"
+label = { en = "Disk $1 temperature", it = "Temperatura disco $1" }
+
+# Without a label: the item's name, such as "System fan 1: speed".
+[[live_details.items]]
+key = "SysFanSpeedEX[*]"
+as = "measure"
+unit = "rpm"
+
+[[live_details.items]]
+key = "HdSmartInfoEX[*]"
+as = "text"
+label = { en = "Disk $1 health", it = "Salute disco $1" }
+
+[[live_details.items]]
+key = "sysUptime"
+as = "time"
+unit = "uptime"
+measure = "boot"
+label = { en = "Started", it = "Avviato" }
+
 [alerts]
 # What an alert does: the first rule whose conditions all hold decides, and an alert no rule
 # matches is ignored. A condition left out matches anything. Without rules, the default list opens

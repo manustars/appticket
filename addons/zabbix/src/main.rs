@@ -57,10 +57,13 @@ async fn main() -> anyhow::Result<()> {
         "set HD_ZABBIX_EVENT_SECRET or HD_ZABBIX_EVENT_SECRET_FILE: the core signs its reads of \
          live details and asset states with the event secret `hd addon add` printed",
     )?;
-    let details = Arc::new(Details::new(
-        Zabbix::new(&config.zabbix_url, &config.zabbix_token, details::DEADLINE)?,
-        &config.frontend_url,
-    ));
+    let details = Arc::new(
+        Details::new(
+            Zabbix::new(&config.zabbix_url, &config.zabbix_token, details::DEADLINE)?,
+            &config.frontend_url,
+        )
+        .with_items(config.live_details_items.clone()),
+    );
     let sync = Syncer::new(
         Client::new(&config.core_url, &config.core_token)?,
         zabbix,

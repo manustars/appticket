@@ -206,17 +206,22 @@ a **warning** when the trigger of another open problem does, and has no state of
 its time is that of its item's latest value, of the oldest for the average of the CPUs and for a
 volume with its size, which agents see once it is older than 15 minutes. Disabled items, items
 Zabbix does not support, and items without a value or whose value is no number are left out. Up to
-30 measures are sent, CPU, memory, then the volumes by name; when the volumes do not all fit, those
-of open problems are kept first, a problem's before a warning's, then the others by name.
+30 measures are sent, CPU, memory, the volumes by name, then those of the
+[table of items](#items-of-other-templates); when they do not all fit, those of open problems are
+kept first, a problem's before a warning's; of the others, the table's that are no standard measure
+are left out first, from the last, then the volumes, from the last by name. Up to 10 times are
+sent, the boot first.
 
-Other templates, such as a NAS's with keys of its own, give none of these; FreeBSD's, for one,
-gives the share of each CPU mode but no utilization, so it shows no CPU, and Windows over SNMP the
-use of each memory pool rather than one, so it shows no memory.
+Other templates, such as a NAS's with keys of its own, give none of these, unless the
+[table of items](#items-of-other-templates) says what their items are; FreeBSD's, for one, gives the
+share of each CPU mode but no utilization, so it shows no CPU, and Windows over SNMP the use of
+each memory pool rather than one, so it shows no memory.
 
 The contract's limits count characters, while the whole answer must stay within 64 KiB: texts at
 their longest, written in characters of several bytes, may not fit together. Then the least useful
-are left out until they do: the inventory's fields first, from the last, then the volumes, as
-when they are more than 30, then the problems, from the least bad, with how many are open.
+are left out until they do: the table's text fields and the inventory's first, from the last, then
+the measures other than CPU and memory, as when they are more than 30, then the problems, from the
+least bad, with how many are open.
 
 **Text fields.**
 
@@ -224,7 +229,8 @@ when they are more than 30, then the problems, from the least bad, with how many
 |---|---|
 | Availability (*Disponibilità*) | `Available`, `Partly available`, `Not available`, `Unknown`, or `Disabled` for a host Zabbix does not monitor; see below. |
 | Main interface (*Interfaccia principale*) | The IP or DNS name Zabbix connects through, of the default interface of the agent, else SNMP, JMX or IPMI, as Zabbix's host list picks it; none without interfaces. |
-| Inventory fields | Each field of the host's inventory that an enabled item fills (the item's *Populates host inventory field*), when the inventory is automatic, by the name Zabbix's frontend gives the field in English and in Italian and in Zabbix's order, such as OS, Hardware, Software or Vendor (*Fornitore*); see below. The OS is the standard measure `os`. |
+| The table's text fields | Each item a [row](#items-of-other-templates) with `as = "text"` matches, in the rows' order, before the inventory's fields. |
+| Inventory fields | Each field of the host's inventory that an enabled item fills (the item's *Populates host inventory field*), when the inventory is automatic, by the name Zabbix's frontend gives the field in English and in Italian and in Zabbix's order, such as OS, Hardware, Software or Vendor (*Fornitore*); see below. The OS is the standard measure `os`, and is left out when a row of the table gives `os`. |
 
 Only what came from the device is shown of the inventory: a field typed by hand, or copied from
 another host, may say anything, so no field that no item fills is shown, nor any field of an
@@ -232,9 +238,9 @@ inventory that is manual or off. Nor are the serial numbers, which go to the cat
 ([What it does](#what-it-does)), the MAC addresses, and the contact person and points of contact,
 which are a person's details rather than the device's, even when an item fills them. A field typed
 by hand before an item first reported keeps the typed value until the item's first value
-overwrites it. A value longer than 500 characters is cut, and the inventory's fields stop where 20
-fields are reached: the contract allows 40, but a core older than problems and measures reads at
-most 20.
+overwrites it. A value longer than 500 characters is cut, and the table's and the inventory's
+fields stop where 20 fields are reached: the contract allows 40, but a core older than problems and
+measures reads at most 20.
 
 CPU, memory, volumes, boot and OS are standard measures
 ([ADR 0018](../../docs/adr/0018-live-details-carry-typed-values-and-one-add-on-speaks-for-each-standard-measure.md)):
@@ -270,8 +276,9 @@ access, which is why the host link is not it.
 
 The core waits 2 seconds: the add-on asks Zabbix its five questions at once (`host.get`,
 `problem.get`, and `item.get` for the items that count for availability, for those that fill the
-inventory, and for those of the measures, looked for by the beginnings of their keys with their
-tags and the triggers that use them) and gives up after 1.5 seconds, answering with an error, so
+inventory, and for those of the measures and of the table's rows, looked for by the beginnings of
+their keys with their tags and the triggers that use them, and with their names when the table has
+rows) and gives up after 1.5 seconds, answering with an error, so
 that the agents see the details as unavailable in time; so it does when Zabbix refuses any of them.
 Each read is answered on its own, beside the rounds of the catalog: one waiting for Zabbix holds up
 nothing else. A host Zabbix does not have, or that the add-on's user cannot read, has no live
@@ -283,6 +290,79 @@ issue #117 asks, with a deadline short enough for the core. Each asset an agent'
 five calls to Zabbix, and the core reads 8 assets of an add-on at a time within its 2 seconds: on
 a page with many assets, or with a slow Zabbix, the last ones may show their details as
 unavailable.
+
+## Items of other templates
+
+Templates other than Zabbix's official ones, such as a NAS's community template, have keys of
+their own, which the add-on does not know. The table `[[live_details.items]]` of the configuration
+says what their items are: each row an item key and how its value is shown, as a measure, a time or
+a text field. For a NAS with the QNAP community template, whose items give the CPU usage, the free
+share of each volume, temperatures, fan speeds, the disks' health and the uptime:
+
+```toml
+[[live_details.items]]
+key = "SystemCPU-UsageEX"
+as = "measure"
+unit = "percent"
+measure = "cpu"
+label = { en = "CPU", it = "CPU" }
+
+[[live_details.items]]
+key = "SysVolumePFreeSizeEX[*]"
+as = "measure"
+unit = "percent"
+complement = true
+label = { en = "Volume $1 used", it = "Volume $1 usato" }
+
+[[live_details.items]]
+key = "HdTemperatureEX[*]"
+as = "measure"
+unit = "celsius"
+label = { en = "Disk $1 temperature", it = "Temperatura disco $1" }
+
+[[live_details.items]]
+key = "HdSmartInfoEX[*]"
+as = "text"
+label = { en = "Disk $1 health", it = "Salute disco $1" }
+
+[[live_details.items]]
+key = "sysUptime"
+as = "time"
+unit = "uptime"
+measure = "boot"
+label = { en = "Started", it = "Avviato" }
+```
+
+The host then shows its CPU usage as its CPU, each volume's free share as the share used, *Volume 1
+used 57 %*, each disk's temperature, each disk's health as text, and when it started.
+[`zabbix.example.toml`](zabbix.example.toml) has these rows and a few more.
+
+| Setting | Meaning |
+|---|---|
+| `key` | The item's key as Zabbix has it, case included, with `*` for any value of a whole parameter: `HdTemperatureEX[*]` matches `HdTemperatureEX[1]` and `HdTemperatureEX[2]`, not `HdTemperatureEX[1,2]`. Required, one row per key. |
+| `as` | `measure`, a number; `time`, when the host started; or `text`, the value as it is. Required. |
+| `unit` | For a measure, required: `percent`, `bytes` (shown in base 1024, as Zabbix does), `bits_per_second`, `celsius`, `rpm`, which the help desk formats in each agent's language, or a text of 20 characters at most shown after the value, such as `IOPS`. For a time, required: `uptime`, the seconds since the host started, or `unixtime`, when it started as a Unix time. A text has none. |
+| `complement` | For a measure in `percent`, or with a `max_key`: shows 100, or the maximum, less the value, so that a free share or free bytes read as used. `false` by default. |
+| `max_key` | For a measure not in `percent`: the item that gives its maximum, such as a volume's size, which makes the measure a bar; each `*` stands for the value the key's `*` at its place matched, so `SysVolumeTotalSizeEX[*]` is the size of the volume of `SysVolumeFreeSizeEX[*]`. |
+| `label` | A text, the same in English and Italian, or `{ en = "…", it = "…" }`, 100 characters at most; `$1` to `$9` stand for the item key's parameters, and with a `*` in the key the label must name it, so that the items are told apart. Without one, the item's name in Zabbix. |
+| `measure` | The [standard measure](#live-details) the value is: `cpu` (in `percent`), `memory` or `volume:<name>` (in `percent` or `bytes`) for a measure, `boot` for a time, `os` for a text; with a `*` in the key, only `volume:` naming the parameter, as `volume:$1`. It takes the place of the one Zabbix's own keys give the host, and only another add-on that comes first in the order of add-ons speaks for it instead. |
+
+The rows come before Zabbix's own keys: an item a row matches is shown as the row says and as
+nothing else, and a standard measure a row gives takes the place of the one the keys would give,
+when the row's item has a value; without one, the keys' is shown. The rows are read in their order,
+and the items of a row with `*` by their parameters, numbers by their value: of two rows giving one
+standard measure, the first's value is shown. A measure's or a time's item whose value is no finite
+number, such as `GOOD`, and an item without a value are left out; a text longer than 500 characters
+is cut. A value is as of when Zabbix received it, a bar as of the older of its two items, and is a
+problem or a warning when an open problem's trigger uses its item, or its maximum's, as the
+standard measures are. A row's items are asked of Zabbix with the others, by the beginnings of their
+keys, and so are the items of `max_key`. Labels and parameters are shown without the labels and
+serial numbers Windows over SNMP names its volumes with; a text's value is shown as Zabbix has it,
+so a row should not show an item whose value is a serial number or other data that should stay in
+Zabbix.
+
+A row that does not fit, such as an unknown setting, a missing unit or a `complement` on a
+temperature, stops the add-on at start with a sentence naming the row by its number and its key.
 
 ## Asset states
 
@@ -575,13 +655,15 @@ Administration, Asset kinds. A host of a kind not on the list is refused.
 | `alerts.rules` | the default list | The [rules for alerts](#alert-rules), in order. |
 | `alerts.safety_limit_tickets` | 20 | The most tickets the alerts open in `alerts.safety_limit_minutes`, before the [safety limit](#safety-limit) stops them. |
 | `alerts.safety_limit_minutes` | 5 | The minutes of the safety limit's window. |
+| `live_details.items` | none | The [rows that say what the items of other templates are](#items-of-other-templates), in order. |
 | `zabbix.frontend_url` | `zabbix.url` | The base URL of Zabbix's frontend as agents' browsers reach it, for the links of the live details, when the add-on reaches Zabbix at another one. |
 | `addon.listen` | `127.0.0.1:8091` | Where the add-on answers the core's reads of live details and asset states, receives its events (`/events`) and receives Zabbix's alerts on its [webhook](#alerts) (`/webhook`). |
 | `webhook.secret_file` | none | The file holding the webhook's secret, of 16 characters or more, which Zabbix's media type sends; without a `[webhook]` section, the add-on receives no alerts and says so at startup. |
 | `webhook.media_type` | `Help desk` | The name of the media type that sends Zabbix's events to the webhook, whose alerts the [reconciliation](#reconciliation) reads. |
 
 A file that does not fit, such as an unknown setting, a mapping with more than one of a template,
-a tag and `os_contains`, a blank item key or an invalid rule, stops the add-on with a sentence
+a tag and `os_contains`, a blank item key, an invalid rule or an invalid row of
+`live_details.items`, stops the add-on with a sentence
 naming it. A kind the help
 desk does not have is refused by the core for each host it would be given to, and logged.
 
