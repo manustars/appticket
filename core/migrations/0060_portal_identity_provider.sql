@@ -3,9 +3,10 @@
 
 -- A sign-in under way is set out from one side, the agents' or the requesters', and comes back to
 -- that side only; each side counts the sign-ins under way from an address on its own, so that
--- requesters setting sign-ins out never hold the agents back. Those under way now are all agents'.
+-- requesters setting sign-ins out never hold the agents back. Those under way now are all agents',
+-- and the default stays so that a core of an earlier version, still serving while a new one
+-- starts or after going back to it, keeps setting out the agents' sign-ins it alone knows.
 ALTER TABLE identity_provider_sign_ins ADD COLUMN side text NOT NULL DEFAULT 'agents';
-ALTER TABLE identity_provider_sign_ins ALTER COLUMN side DROP DEFAULT;
 DROP INDEX identity_provider_sign_ins_address;
 CREATE INDEX identity_provider_sign_ins_address
     ON identity_provider_sign_ins (side, address, expires_at);

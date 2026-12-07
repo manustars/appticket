@@ -250,7 +250,7 @@ async fn whoever_the_rules_do_not_recognise_is_refused(db: PgPool) {
 async fn later_sign_ins_find_the_requester_by_the_identifier(db: PgPool) {
     let (brightfield, ada) = brightfield_with_ada(&db).await;
     testing::requester(&db, brightfield, "kim@brightfield.test").await;
-    let (_, agent) = oakmont_with_domain(&db).await;
+    let (oakmont, agent) = oakmont_with_domain(&db).await;
     sign_in(
         &db,
         &identity("sub-ada", "ada@brightfield.test", true, "Ada"),
@@ -301,6 +301,8 @@ async fn later_sign_ins_find_the_requester_by_the_identifier(db: PgPool) {
     ] {
         assert_eq!(sign_in(&db, &refused).await.err(), Some(why), "{refused:?}");
     }
+    // Nobody was made of Oakmont for its domain.
+    assert!(requesters_of(&agent, oakmont).await.is_empty());
     let seen = page(&agent, ada).await;
     assert_eq!(seen["name"], "Ada Fenwright");
     assert_eq!(
