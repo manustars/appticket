@@ -1,17 +1,18 @@
 //! The tickets a requester sees in the portal, and the conversation of each (docs/domain-rules.md,
 //! "Portal"; ADR 0017): their own and, for a key requester, every ticket of their customer. Which
 //! tickets is decided in one place, [`seen`] with [`Whose`]: every read of the portal goes through
-//! it, and a ticket it leaves out is not found, as one that does not exist.
+//! it, and a ticket it leaves out is not found, as one that does not exist. A requester also opens
+//! tickets of their own here ([`open`]).
 
 use std::collections::HashMap;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::error::{Error, Result};
+use crate::error::{Error, Result, rule};
 use crate::portal::SignedInRequester;
 use crate::sentences::PerLanguage;
 use crate::tickets::{Direction, TicketState};
@@ -279,4 +280,165 @@ pub async fn detail(
         updated_at: ticket.updated_at,
         conversation,
     })
+}
+
+/// A ticket a requester opens in the portal: always their own, of their customer.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct NewPortalTicket {
+    pub title: String,
+    /// What they need: the ticket's first message.
+    pub message: String,
+    /// What the ticket is about: a topic the portal offers, at any level.
+    pub topic_id: Uuid,
+    /// An asset the ticket is about, among those the portal offers: active, and held by the
+    /// requester. Omit it, or give null, for none.
+    #[serde(default)]
+    pub asset_id: Option<Uuid>,
+}
+
+/// Opens a ticket for the requester, as they wrote it in the portal (docs/domain-rules.md,
+/// "Portal"): of their customer, with them as requester and normal priority, the topic and the
+/// asset they chose, and its first message, written in the portal from the address they signed in
+/// with. Agents' replies go to that address, as to the address a requester last wrote from on a
+/// ticket, until they write on the ticket by e-mail. It skips the inbox, and no e-mail confirms
+/// it; add-ons hear of it as of a ticket an e-mail opened, by its message received. A topic the
+/// portal does not offer, and an asset it does not, are not found, as ones that do not exist.
+/// None, as signed out, for a requester who departed, moved to another customer or lost the
+/// address they signed in with, or whose customer was offboarded, since the request found them
+/// signed in. Returns the ticket's number.
+pub async fn open(
+    db: &PgPool,
+    requester: &SignedInRequester,
+    new: &NewPortalTicket,
+) -> Result<Option<i64>> {
+    let title = new.title.trim();
+    if title.is_empty() {
+        return rule("a ticket needs a title");
+    }
+    let message = new.message.trim();
+    if message.is_empty() {
+        return rule("a ticket needs a message saying what is needed");
+    }
+    let offered = crate::topics::offered_to_requesters(db).await?;
+    if !crate::topics::is_offered(&offered, new.topic_id) {
+        return Err(Error::NotFound("topic"));
+    }
+    let customer = requester.customer_id;
+    let mut tx = db.begin().await?;
+    // The customer, then the requester, in the order of every change to them, so that a change
+    // made at the same time, which ends the requester's sessions, is either seen here or waits for
+    // the ticket: the customer offboarded, the requester departing, moving or merged away.
+    let active: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM customers WHERE id = $1 AND offboarded_at IS NULL FOR SHARE",
+    )
+    .bind(customer)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if active.is_none() {
+        return Ok(None);
+    }
+    let name: Option<Option<String>> = sqlx::query_scalar(
+        "SELECT r.name FROM requesters r
+         WHERE r.id = $1 AND r.customer_id = $2 AND r.departed_at IS NULL
+           AND EXISTS (SELECT 1 FROM requester_addresses a
+                       WHERE a.address = $3 AND a.requester_id = r.id)
+         FOR SHARE OF r",
+    )
+    .bind(requester.id)
+    .bind(customer)
+    .bind(&requester.address)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(name) = name else {
+        return Ok(None);
+    };
+    // Shared-locked after the requester, as every opening takes assets, so that retiring the asset
+    // or giving it to someone else waits for the ticket.
+    if let Some(asset) = new.asset_id {
+        let held: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM assets
+             WHERE id = $1 AND customer_id = $2 AND holder_id = $3 AND retired_at IS NULL
+             FOR SHARE",
+        )
+        .bind(asset)
+        .bind(customer)
+        .bind(requester.id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if held.is_none() {
+            return Err(Error::NotFound("asset"));
+        }
+    }
+    let id = Uuid::new_v4();
+    let inserted = crate::tickets::insert_opened(
+        &mut tx,
+        id,
+        customer,
+        Some(requester.id),
+        title,
+        Some(new.topic_id),
+    )
+    .await;
+    let number = match inserted {
+        Ok(number) => number,
+        // Retired since the topics were read: no longer offered.
+        Err(sqlx::Error::Database(e)) if e.constraint() == Some("tickets_topic_not_retired") => {
+            return Err(Error::NotFound("topic"));
+        }
+        Err(e) => return Err(e.into()),
+    };
+    let assets: Vec<Uuid> = new.asset_id.into_iter().collect();
+    crate::catalog::link_on_opening(&mut tx, id, customer, &assets).await?;
+    // A message received without a Message-ID, from the address they signed in with, which
+    // replies then go to as to the address a requester last wrote from on a ticket.
+    let message_id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO messages (id, ticket_id, direction, from_address, from_name, subject,
+                               body_text, written_in_portal)
+         VALUES ($1, $2, 'inbound', $3, $4, $5, $6, true)",
+    )
+    .bind(message_id)
+    .bind(id)
+    .bind(&requester.address)
+    .bind(&name)
+    .bind(title)
+    .bind(message)
+    .execute(&mut *tx)
+    .await?;
+    crate::mail::emit_received(
+        &mut tx,
+        message_id,
+        Some(number),
+        &requester.address,
+        name.as_deref(),
+        title,
+        message,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Some(number))
+}
+
+/// An asset the requester holds, as the portal offers it for a new ticket.
+#[derive(Debug, Serialize, ToSchema, sqlx::FromRow)]
+pub struct PortalAsset {
+    pub id: Uuid,
+    pub name: String,
+    /// The name of its asset kind: laptop, printer, application, licence…
+    pub kind: String,
+}
+
+/// The active assets the requester holds, by kind then name: those a ticket they open may be
+/// about.
+pub async fn held_assets(db: &PgPool, requester: &SignedInRequester) -> Result<Vec<PortalAsset>> {
+    Ok(sqlx::query_as(
+        "SELECT a.id, a.name, k.name AS kind
+         FROM assets a JOIN asset_kinds k ON k.id = a.kind_id
+         WHERE a.holder_id = $1 AND a.customer_id = $2 AND a.retired_at IS NULL
+         ORDER BY lower(k.name), lower(a.name), a.id",
+    )
+    .bind(requester.id)
+    .bind(requester.customer_id)
+    .fetch_all(db)
+    .await?)
 }

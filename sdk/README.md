@@ -90,7 +90,9 @@ of order.
 
 ### `message.received`
 
-A message arrived and the core routed it to a ticket or to the inbox.
+A message arrived and the core routed it to a ticket or to the inbox, or a requester opened a
+ticket in the portal with it (then on the ticket, without a Message-ID, from the address they
+signed in with, and its subject is the ticket's title).
 
 | Field | Meaning |
 |---|---|
@@ -102,8 +104,8 @@ A message arrived and the core routed it to a ticket or to the inbox.
 ### `ticket.opened`
 
 An agent opened a ticket, by hand or from an inbox message, or an add-on opened one with
-`POST /api/addon/tickets`. (A ticket opened by an incoming message is announced by that message's
-`message.received`, with its `ticket_number`.)
+`POST /api/addon/tickets`. (A ticket opened by an incoming message, or by a requester in the
+portal, is announced by its first message's `message.received`, with its `ticket_number`.)
 
 | Field | Meaning |
 |---|---|

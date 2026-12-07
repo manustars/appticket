@@ -676,21 +676,7 @@ pub async fn open(
     // After the requester, as locks are taken customers first, then requesters, then assets.
     crate::catalog::ensure_assets_fit(&mut tx, &new.asset_ids, customer).await?;
     let id = Uuid::new_v4();
-    // The database refuses the topic as it does when the topic is set afterwards; it locks the
-    // topic last, after the assets, keeping the order of locks above.
-    let inserted = sqlx::query_scalar(
-        "INSERT INTO tickets (id, customer_id, requester_id, title, topic_id)
-         VALUES ($1, $2, $3, $4, $5)
-         RETURNING number",
-    )
-    .bind(id)
-    .bind(customer)
-    .bind(requester)
-    .bind(title)
-    .bind(new.topic_id)
-    .fetch_one(&mut *tx)
-    .await;
-    let number: i64 = match inserted {
+    let number = match insert_opened(&mut tx, id, customer, requester, title, new.topic_id).await {
         Ok(number) => number,
         Err(e) => return topic_refused(db, tx, e, new.topic_id).await,
     };
@@ -701,6 +687,33 @@ pub async fn open(
     }
     tx.commit().await?;
     Ok(number)
+}
+
+/// Writes the ticket `id` being opened by hand or in the portal, of `customer` and `requester`,
+/// titled `title`, with the topic `topic`, once its customer, requester and assets are locked;
+/// returns its number. The database refuses the topic as it does when the topic is set afterwards,
+/// with the error given back for the caller to put into words; it locks the topic last, after the
+/// assets, keeping the order of locks.
+pub(crate) async fn insert_opened(
+    tx: &mut Transaction<'_, Postgres>,
+    id: Uuid,
+    customer: Uuid,
+    requester: Option<Uuid>,
+    title: &str,
+    topic: Option<Uuid>,
+) -> sqlx::Result<i64> {
+    sqlx::query_scalar(
+        "INSERT INTO tickets (id, customer_id, requester_id, title, topic_id)
+         VALUES ($1, $2, $3, $4, $5)
+         RETURNING number",
+    )
+    .bind(id)
+    .bind(customer)
+    .bind(requester)
+    .bind(title)
+    .bind(topic)
+    .fetch_one(&mut **tx)
+    .await
 }
 
 /// What happens to the ticket's requester when the ticket moves to another customer.
@@ -1060,6 +1073,8 @@ pub struct MessageEntry {
     pub last_error: Option<String>,
     /// The outbox stopped trying: the message will not be sent.
     pub gave_up: bool,
+    /// The requester wrote it in the portal, signed in with `from_address`, rather than by e-mail.
+    pub written_in_portal: bool,
 }
 
 #[derive(Serialize, ToSchema, sqlx::FromRow)]
@@ -1151,7 +1166,7 @@ async fn detail_of(
     let messages: Vec<MessageEntry> = sqlx::query_as(
         "SELECT m.id, m.direction, m.from_address, m.from_name, m.to_address,
                 a.name AS author_name, m.subject, m.body_text, m.created_at, m.sent_at, m.last_error,
-                message_gave_up(m, $2) AS gave_up
+                message_gave_up(m, $2) AS gave_up, m.written_in_portal
          FROM messages m LEFT JOIN agents a ON a.id = m.author_id
          WHERE m.ticket_id = $1 AND m.announcement_id IS NULL
            AND ($3::uuid[] IS NULL OR m.direction = 'outbound' OR NOT $4

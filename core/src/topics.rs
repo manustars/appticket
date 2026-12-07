@@ -84,6 +84,43 @@ pub async fn by_id(db: &PgPool) -> Result<HashMap<Uuid, TicketTopic>> {
     Ok(topics)
 }
 
+/// A topic a requester may choose in the portal, with the topics under it they may choose too.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct OfferedTopic {
+    pub id: Uuid,
+    /// Its name in each language of the product, `{"en": "...", "it": "..."}`: in English where it
+    /// has none in a language the product speaks since it was named.
+    pub names: PerLanguage,
+    /// The topics under it requesters may choose, by English name.
+    #[schema(no_recursion)]
+    pub children: Vec<OfferedTopic>,
+}
+
+/// The topics requesters may choose in the portal, as a tree, each level by English name: those
+/// requesters see that are not retired. A topic hidden from requesters, or retired, takes the
+/// topics under it away with it.
+pub async fn offered_to_requesters(db: &PgPool) -> Result<Vec<OfferedTopic>> {
+    fn offered(topics: Vec<Topic>) -> Vec<OfferedTopic> {
+        topics
+            .into_iter()
+            .filter(|topic| topic.requesters_see && topic.retired_at.is_none())
+            .map(|topic| OfferedTopic {
+                id: topic.id,
+                names: topic.names,
+                children: offered(topic.children),
+            })
+            .collect()
+    }
+    Ok(offered(list(db).await?))
+}
+
+/// Whether `id` is among the topics `offered` to requesters, at any level.
+pub fn is_offered(offered: &[OfferedTopic], id: Uuid) -> bool {
+    offered
+        .iter()
+        .any(|topic| topic.id == id || is_offered(&topic.children, id))
+}
+
 /// A topic's names to give it: one in each language of the product.
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct TopicNames {
