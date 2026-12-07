@@ -43,6 +43,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(list_addons))
         .routes(routes!(set_addon_enabled))
         .routes(routes!(set_addon_url))
+        .routes(routes!(live_details_order, set_live_details_order))
         .routes(routes!(mail_state))
         .routes(routes!(identity_provider_state))
 }
@@ -477,6 +478,48 @@ async fn set_addon_url(
     agent.customer_access.require_all("manage add-ons")?;
     agent.grant.require(Permission::ManageAddons)?;
     crate::addons::set_url(&state.db, &name, &body.url).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The order of add-ons for live details: when two add-ons of an asset give the same standard
+/// measure, agents read the value of the one that comes first, and the next one's only when it
+/// does not answer.
+#[derive(Serialize, Deserialize, ToSchema)]
+pub struct LiveDetailsOrder {
+    /// Every add-on's name, each once, the first to speak first.
+    addons: Vec<String>,
+}
+
+/// The order of add-ons for live details: by default the order of registration, an add-on
+/// registered later going last.
+#[utoipa::path(get, path = "/api/admin/addons/live-details-order", tag = "admin",
+    responses((status = OK, body = LiveDetailsOrder), (status = FORBIDDEN, body = Problem),
+        (status = UNAUTHORIZED, body = Problem)))]
+async fn live_details_order(
+    State(state): State<AppState>,
+    agent: SignedIn,
+) -> Result<Json<LiveDetailsOrder>, ApiError> {
+    agent.customer_access.require_all("manage add-ons")?;
+    agent.grant.require(Permission::ManageAddons)?;
+    Ok(Json(LiveDetailsOrder {
+        addons: crate::addons::live_details_order(&state.db).await?,
+    }))
+}
+
+/// Sets the order of add-ons for live details, naming every add-on once; an order that names one
+/// that does not exist, names one twice or leaves one out is refused.
+#[utoipa::path(put, path = "/api/admin/addons/live-details-order", tag = "admin",
+    request_body = LiveDetailsOrder,
+    responses((status = NO_CONTENT), (status = CONFLICT, body = Problem),
+        (status = FORBIDDEN, body = Problem), (status = UNAUTHORIZED, body = Problem)))]
+async fn set_live_details_order(
+    State(state): State<AppState>,
+    agent: SignedIn,
+    Json(order): Json<LiveDetailsOrder>,
+) -> Result<StatusCode, ApiError> {
+    agent.customer_access.require_all("manage add-ons")?;
+    agent.grant.require(Permission::ManageAddons)?;
+    crate::addons::set_live_details_order(&state.db, &order.addons).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

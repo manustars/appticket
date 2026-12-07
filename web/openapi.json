@@ -1120,6 +1120,91 @@
         }
       }
     },
+    "/api/admin/addons/live-details-order": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "The order of add-ons for live details: by default the order of registration, an add-on\nregistered later going last.",
+        "operationId": "live_details_order",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveDetailsOrder"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Sets the order of add-ons for live details, naming every add-on once; an order that names one\nthat does not exist, names one twice or leaves one out is refused.",
+        "operationId": "set_live_details_order",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiveDetailsOrder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/addons/{name}/enabled": {
       "put": {
         "tags": [
@@ -11294,6 +11379,22 @@
             "items": {
               "$ref": "#/components/schemas/DetailTime"
             }
+          }
+        }
+      },
+      "LiveDetailsOrder": {
+        "type": "object",
+        "description": "The order of add-ons for live details: when two add-ons of an asset give the same standard\nmeasure, agents read the value of the one that comes first, and the next one's only when it\ndoes not answer.",
+        "required": [
+          "addons"
+        ],
+        "properties": {
+          "addons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Every add-on's name, each once, the first to speak first."
           }
         }
       },
