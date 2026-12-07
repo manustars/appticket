@@ -1,5 +1,5 @@
-// The requesters' portal (ADR 0017): signing in with a link sent by e-mail, then the requester's
-// own page. It routes with `#`, as the agents' UI does: a sign-in link opens `#/sign-in/<token>`,
+// The requesters' portal (ADR 0017): signing in with a link sent by e-mail, or through the identity
+// provider for requesters when there is one, then the requester's own page. It routes with `#`, as the agents' UI does: a sign-in link opens `#/sign-in/<token>`,
 // which the browser keeps to itself, so that no server or proxy logs the token; a ticket is
 // `#/tickets/<number>`, and the form of a new one `#/tickets/new`.
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
@@ -9,6 +9,8 @@ import {
   currentRequester,
   followSignInLink,
   getPortalTimeLeft,
+  portalIdentityProviderSignIn,
+  portalSignInOptions,
   portalSignOut,
   Refused,
   type PortalSession,
@@ -55,6 +57,32 @@ function dropLinkFromAddress() {
   }
 }
 
+/**
+ * Why a sign-in through the identity provider did not open a session, as the core says it: the
+ * help desk refused the person, whichever rule refused them, or the sign-in itself did not work.
+ */
+const providerErrors = {
+  refused: 'portal.provider.refused',
+  failed: 'portal.provider.failed',
+} as const
+type ProviderError = keyof typeof providerErrors
+
+/** The reason the core sent the browser back to the sign-in page with, if any. Only reads. */
+function providerErrorInAddress(): ProviderError | null {
+  const reason = new URLSearchParams(window.location.search).get('sign_in_error')
+  if (reason === null) return null
+  return reason in providerErrors ? (reason as ProviderError) : 'failed'
+}
+
+/** Takes the reason out of the address, so that a reload or a later sign-in page drops it. */
+function dropProviderErrorFromAddress() {
+  const params = new URLSearchParams(window.location.search)
+  if (!params.has('sign_in_error')) return
+  params.delete('sign_in_error')
+  const query = params.toString()
+  window.history.replaceState(null, '', window.location.pathname + (query ? `?${query}` : '') + window.location.hash)
+}
+
 export function Portal() {
   const { t, locale, setLocale } = useI18n()
   // Read while the address still has it: React may call this twice, which reads the same.
@@ -64,6 +92,9 @@ export function Portal() {
   const [requester, setRequester] = useState<PortalSession | null | undefined>(
     () => (linkTokenInAddress() === null ? undefined : null))
   const [unreachable, setUnreachable] = useState(false)
+  // Read while the address still has it: React may call this twice, which reads the same.
+  const [providerError] = useState(providerErrorInAddress)
+  useEffect(() => { dropProviderErrorFromAddress() }, [])
   // The core refused the session: it ended on its own, or was ended; the deadlines say which.
   const { ended, signedOut, left, began, noteDeadlines } = useSessionEnd(setRequester)
 
@@ -113,7 +144,7 @@ export function Portal() {
     if (token !== null) {
       return <FollowLink key={token} token={token} onSignedIn={signedIn} onAskAgain={() => setToken(null)} />
     }
-    return <AskLink ended={ended} />
+    return <AskLink ended={ended} providerError={providerError} />
   }
   return (
     <Home requester={requester} ticket={ticketInAddress(hash)} newTicket={newTicketInAddress(hash)}
@@ -149,18 +180,31 @@ const endedMessages = {
   maximum: 'portal.ended.maximum',
 } as const
 
-/** Asks for a sign-in link, then says it is on its way. */
-function AskLink({ ended }: { ended: EndReason | null }) {
+/**
+ * Asks for a sign-in link, then says it is on its way; beside it, the identity provider for
+ * requesters, when the help desk has one.
+ */
+function AskLink({ ended, providerError }: { ended: EndReason | null; providerError: ProviderError | null }) {
   const { t, locale, errorText } = useI18n()
   const [address, setAddress] = useState('')
   const [sentTo, setSentTo] = useState<string | null>(null)
   const [failed, setFailed] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // Shown until the person tries again.
+  const [shownProviderError, setShownProviderError] = useState(providerError)
+  // The provider's label; null while the core has not said, or has none, or cannot be reached:
+  // the e-mail link is offered all the same.
+  const [provider, setProvider] = useState<string | null>(null)
+
+  useEffect(() => {
+    portalSignInOptions().then((options) => setProvider(options.identity_provider?.label ?? null), () => {})
+  }, [])
 
   async function submit(event: FormEvent) {
     event.preventDefault()
     setBusy(true)
     setFailed(null)
+    setShownProviderError(null)
     try {
       const outcome = await askSignInLink(address, requestersLanguage(locale))
       if (outcome === 'sent') setSentTo(address.trim())
@@ -183,7 +227,16 @@ function AskLink({ ended }: { ended: EndReason | null }) {
   }
   return (
     <SignInPanel onSubmit={submit}>
-      {ended && <p className="notice" role="status">{t(endedMessages[ended])}</p>}
+      {ended && !shownProviderError && <p className="notice" role="status">{t(endedMessages[ended])}</p>}
+      {shownProviderError && <p className="error" role="alert">{t(providerErrors[shownProviderError])}</p>}
+      {provider !== null && (
+        <>
+          <a className="button provider" href={portalIdentityProviderSignIn(requestersLanguage(locale))}>
+            {t('signIn.with', { provider })}
+          </a>
+          <p className="hint">{t('portal.ask.orLink')}</p>
+        </>
+      )}
       <p className="intro">{t('portal.ask.intro')}</p>
       <label>
         {t('portal.ask.address')}

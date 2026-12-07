@@ -363,7 +363,8 @@ holds() {
 # The secrets an install may go without, as the core and the Assistant name them. Each is a file
 # of secrets/ named after it (secrets/imap_url) only when .env names that file, in
 # HD_SECRET_IMAP_URL and so on.
-optional_secrets="HD_IMAP_URL HD_SMTP_URL HD_OIDC_CLIENT_SECRET HD_ASSISTANT_API_KEY"
+optional_secrets="HD_IMAP_URL HD_SMTP_URL HD_OIDC_CLIENT_SECRET HD_PORTAL_OIDC_CLIENT_SECRET"
+optional_secrets="$optional_secrets HD_ASSISTANT_API_KEY"
 
 # Names in the test's settings the file of the optional secret VARIABLE, as .env.example shows.
 name_secret() {
@@ -883,6 +884,7 @@ given core.yaml HD_DATABASE_PASSWORD_FILE /run/secrets/db_password
 given core.yaml HD_IMAP_URL_FILE /run/secrets/imap_url
 given core.yaml HD_SMTP_URL_FILE /run/secrets/smtp_url
 given core.yaml HD_OIDC_CLIENT_SECRET_FILE /run/secrets/oidc_client_secret
+given core.yaml HD_PORTAL_OIDC_CLIENT_SECRET_FILE /run/secrets/portal_oidc_client_secret
 given db.yaml POSTGRES_PASSWORD_FILE /run/secrets/db_password
 given assistant.yaml HD_ASSISTANT_TOKEN_FILE /run/secrets/assistant_token
 given assistant.yaml HD_ASSISTANT_EVENT_SECRET_FILE /run/secrets/assistant_event_secret

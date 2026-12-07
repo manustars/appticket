@@ -38,6 +38,7 @@ mod identity_provider;
 mod imports;
 mod inbox;
 mod portal;
+mod portal_identity_provider;
 mod remote_access;
 mod tickets;
 mod topics;
@@ -335,6 +336,9 @@ pub struct AppState {
     pub identity_provider: Option<Arc<crate::oidc::Provider>>,
     /// What signing in through the identity provider last did, when one is configured.
     pub identity_provider_activity: Option<crate::mail_status::Tracker>,
+    /// The identity provider for requesters, which they may sign in to the portal through, when
+    /// configured.
+    pub portal_identity_provider: Option<Arc<crate::oidc::Provider>>,
     /// The client the core asks add-ons for the live details of assets with.
     pub addon_client: reqwest::Client,
     /// The time remote sessions are recorded and read by, and the add-ons' bulk reads of asset
@@ -362,6 +366,7 @@ impl AppState {
             trusted_proxies: TrustedProxies::default(),
             identity_provider: None,
             identity_provider_activity: None,
+            portal_identity_provider: None,
             clock: crate::clock::Clock::shifted(),
             asset_states: crate::asset_states::Cache::default(),
             portal_links: Some(crate::portal::LinkSender::new(
@@ -477,6 +482,7 @@ fn api_router() -> OpenApiRouter<AppState> {
         .merge(addon::routes())
         .merge(admin::routes())
         .merge(portal::routes())
+        .merge(portal_identity_provider::routes())
 }
 
 pub fn router(state: AppState) -> Router {

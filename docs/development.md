@@ -135,6 +135,22 @@ explains how the sign-in finds the agent. With these settings, `cargo run -p hd-
 check` says whether Keycloak answers and accepts the client, `sign-in local off` leaves only the Keycloak button on the sign-in page, and `sign-in local on` brings the
 password back.
 
+The test Keycloak has a second realm, for requesters, which the portal can sign in through
+(redirect registered for the core on 8080 and for Vite on 5173 as well):
+
+```sh
+HD_PORTAL_OIDC_ISSUER=http://127.0.0.1:55080/realms/requesters
+HD_PORTAL_OIDC_CLIENT_ID=hd-portal
+HD_PORTAL_OIDC_CLIENT_SECRET=dev-only-portal-client-secret
+HD_PORTAL_OIDC_LABEL=Keycloak
+```
+
+Its users, each with the password `<user>-dev-password`, are `ada` (`ada@brightfield.test`), `eli`
+(`eli.brook@oakmont.test`), `una` (`una.voss@brightfield.test`, not verified) and `rafe`
+(`rafe.holt@example.com`). Give a customer the requester `ada@brightfield.test`, or register
+`oakmont.test` on one, and they sign in at `/portal/`; Una and Rafe are refused, as anyone the
+help desk does not recognise.
+
 The first time the core reads a mailbox it leaves the mail already there alone and reads only what
 arrives afterwards; set `HD_IMAP_IMPORT_EXISTING=true` to turn the existing mail into tickets too.
 

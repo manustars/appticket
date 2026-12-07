@@ -163,6 +163,24 @@ spec:
               value: {{ .groupClaim | default "groups" | quote }}
             {{- end }}
             {{- end }}
+            {{- with $core.portalOidc }}
+            {{- if .issuer }}
+            {{- $_ := required "core.publicUrl is required with core.portalOidc.issuer when ingress.enabled is false" $publicUrl }}
+            - name: HD_PORTAL_OIDC_ISSUER
+              value: {{ .issuer | quote }}
+            - name: HD_PORTAL_OIDC_CLIENT_ID
+              value: {{ required "core.portalOidc.clientId is required with core.portalOidc.issuer" .clientId | quote }}
+            - name: HD_PORTAL_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "core.portalOidc.existingSecret is required with core.portalOidc.issuer" .existingSecret }}
+                  key: {{ .secretKey }}
+            {{- with .label }}
+            - name: HD_PORTAL_OIDC_LABEL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
             - name: HD_LOG
               value: {{ $core.log | quote }}
             {{- with $core.extraEnv }}

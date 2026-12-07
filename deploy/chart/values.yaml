@@ -120,6 +120,21 @@ core:
     # roles for an Entra ID app role.
     groupClaim: groups
 
+  # Requesters signing in to the portal through the identity provider for requesters, apart from
+  # the agents' (docs/deploy.md). Off while the issuer is empty; requesters then sign in with a
+  # link sent by e-mail only.
+  portalOidc:
+    # HD_PORTAL_OIDC_ISSUER, such as https://login.example.com/realms/customers.
+    issuer: ""
+    # HD_PORTAL_OIDC_CLIENT_ID: the client registered at the provider for the portal.
+    clientId: ""
+    # A Secret with the client's secret (HD_PORTAL_OIDC_CLIENT_SECRET); required with an issuer.
+    existingSecret: ""
+    secretKey: client-secret
+    # HD_PORTAL_OIDC_LABEL: the portal's button reads "Sign in with <label>". Empty: "OpenID
+    # Connect".
+    label: ""
+
   # HD_LOG: a tracing filter.
   log: "info,sqlx=warn"
 

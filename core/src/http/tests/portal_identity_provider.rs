@@ -1,0 +1,863 @@
+//! Requesters sign in to the portal through the identity provider for requesters, recognised by
+//! the same rules as a link's address: by verified address the first time, by the provider's
+//! stable identifier afterwards (docs/domain-rules.md, "Portal"; ADR 0017). The linking is tested
+//! with the claims fed to it; the whole round trip against the development Keycloak.
+
+use axum::http::{StatusCode, header};
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use super::portal_sessions::signed_out;
+use super::{Client, Logs};
+use crate::http::AppState;
+use crate::identities::{AuthorizedGroup, Identity};
+use crate::portal::{Language, ProviderRefusal};
+use crate::testing;
+
+const ISSUER: &str = "https://login.example.com/realms/customers";
+
+/// What the provider says of the person `subject`.
+fn identity(subject: &str, email: &str, verified: bool, name: &str) -> Identity {
+    Identity {
+        issuer: ISSUER.to_owned(),
+        subject: subject.to_owned(),
+        email: Some(email.to_owned()),
+        email_verified: verified,
+        name: Some(name.to_owned()),
+        authorized_group: AuthorizedGroup::NotConfigured,
+        id_token: None,
+    }
+}
+
+/// Signs in to the portal as the provider says, from a browser in `language`: a browser signed in
+/// to the portal, or why not.
+async fn through(
+    db: &PgPool,
+    identity: &Identity,
+    language: Language,
+) -> Result<Client, ProviderRefusal> {
+    let signed_in =
+        crate::portal::sign_in_through_provider(db, identity, language, crate::auth::tests::now())
+            .await
+            .unwrap()?;
+    Ok(Client::with_cookie(
+        AppState::for_tests(db),
+        &format!("{}={signed_in}", crate::portal::SESSION_COOKIE),
+    ))
+}
+
+/// As [`through`], from a browser in English.
+async fn sign_in(db: &PgPool, identity: &Identity) -> Result<Client, ProviderRefusal> {
+    through(db, identity, Language::En).await
+}
+
+/// The requester signed in, as the portal shows them: name, address, customer, language.
+async fn session(portal: &Client) -> (Value, Value, Value, Value) {
+    let session = portal.get("/api/portal/session").await;
+    (
+        session["name"].clone(),
+        session["address"].clone(),
+        session["customer"].clone(),
+        session["language"].clone(),
+    )
+}
+
+/// Brightfield, and Ada Fenwright, its requester with the address `ada@brightfield.test`.
+async fn brightfield_with_ada(db: &PgPool) -> (Uuid, Uuid) {
+    let brightfield = testing::customer(db, "Brightfield").await;
+    let ada = testing::requester(db, brightfield, "ada@brightfield.test").await;
+    sqlx::query("UPDATE requesters SET name = 'Ada Fenwright' WHERE id = $1")
+        .bind(ada)
+        .execute(db)
+        .await
+        .unwrap();
+    (brightfield, ada)
+}
+
+/// Oakmont, with the mail domain `oakmont.test` registered by an agent; returns its id and the
+/// agent, an Administrator.
+async fn oakmont_with_domain(db: &PgPool) -> (Uuid, Client) {
+    let oakmont = testing::customer(db, "Oakmont").await;
+    let agent = Client::new(db).await;
+    let (status, body) = agent
+        .call(
+            "POST",
+            &format!("/api/customers/{oakmont}/domains"),
+            Some(json!({"domain": "oakmont.test"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    (oakmont, agent)
+}
+
+/// The requesters of `customer` as agents see them: their name and addresses.
+async fn requesters_of(agent: &Client, customer: Uuid) -> Vec<(Value, Value)> {
+    let detail = agent.get(&format!("/api/customers/{customer}")).await;
+    let mut requesters: Vec<(Value, Value)> = detail["requester_list"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| (r["name"].clone(), r["addresses"].clone()))
+        .collect();
+    requesters.sort_by_key(|(_, addresses)| addresses.to_string());
+    requesters
+}
+
+/// The requester's page, as an agent reads it.
+async fn page(agent: &Client, requester: Uuid) -> Value {
+    agent.get(&format!("/api/requesters/{requester}")).await
+}
+
+/// Does as an agent who manages customers, expecting it done.
+async fn as_agent(agent: &Client, method: &str, uri: &str, body: Option<Value>) {
+    let (status, answer) = agent.call(method, uri, body).await;
+    assert!(status.is_success(), "{method} {uri}: {status} {answer}");
+}
+
+#[sqlx::test]
+async fn a_verified_address_of_a_requester_signs_them_in_without_changing_them(db: PgPool) {
+    let (_, ada) = brightfield_with_ada(&db).await;
+    let agent = Client::new(&db).await;
+    assert_eq!(page(&agent, ada).await["portal_signed_in_at"], Value::Null);
+
+    // The provider knows her by another name, and writes her address otherwise.
+    let at_provider = identity("sub-ada", " Ada@Brightfield.test ", true, "Ada F. Other");
+    let portal = through(&db, &at_provider, Language::It).await.unwrap();
+    assert_eq!(
+        session(&portal).await,
+        (
+            json!("Ada Fenwright"),
+            json!("ada@brightfield.test"),
+            json!("Brightfield"),
+            json!("it")
+        )
+    );
+    let seen = page(&agent, ada).await;
+    assert_eq!(seen["name"], "Ada Fenwright");
+    assert_eq!(seen["addresses"], json!(["ada@brightfield.test"]));
+    assert!(seen["portal_signed_in_at"].is_string(), "{seen}");
+
+    // Her language, once she has one, stays hers whatever the browser speaks.
+    let again = through(&db, &at_provider, Language::En).await.unwrap();
+    assert_eq!(session(&again).await.3, json!("it"));
+}
+
+#[sqlx::test]
+async fn a_registered_domain_makes_a_requester_with_the_provider_s_name(db: PgPool) {
+    let (oakmont, agent) = oakmont_with_domain(&db).await;
+    let eli = identity("sub-eli", "Eli.Brook@Oakmont.test", true, " Eli Brook ");
+    let portal = sign_in(&db, &eli).await.unwrap();
+    assert_eq!(
+        session(&portal).await,
+        (
+            json!("Eli Brook"),
+            json!("eli.brook@oakmont.test"),
+            json!("Oakmont"),
+            json!("en")
+        )
+    );
+    let made = vec![(json!("Eli Brook"), json!(["eli.brook@oakmont.test"]))];
+    assert_eq!(requesters_of(&agent, oakmont).await, made);
+
+    // Later sign-ins find the same requester.
+    sign_in(&db, &eli).await.unwrap();
+    assert_eq!(requesters_of(&agent, oakmont).await, made);
+
+    // Without a name from the provider, the requester is made without one.
+    let nameless = Identity {
+        name: None,
+        ..identity("sub-ivo", "ivo@oakmont.test", true, "")
+    };
+    let portal = sign_in(&db, &nameless).await.unwrap();
+    assert_eq!(session(&portal).await.0, Value::Null);
+}
+
+/// Anything else is refused, and nobody is made or changed: an address of nobody on no registered
+/// domain, one the provider has not verified, none at all, a departed requester's, and an
+/// offboarded customer's requester's or domain's.
+#[sqlx::test]
+async fn whoever_the_rules_do_not_recognise_is_refused(db: PgPool) {
+    let (brightfield, ada) = brightfield_with_ada(&db).await;
+    let kim = testing::requester(&db, brightfield, "kim@brightfield.test").await;
+    let (oakmont, agent) = oakmont_with_domain(&db).await;
+    testing::requester(&db, oakmont, "eli@oakmont.test").await;
+    as_agent(
+        &agent,
+        "POST",
+        &format!("/api/requesters/{ada}/depart"),
+        None,
+    )
+    .await;
+    as_agent(
+        &agent,
+        "POST",
+        &format!("/api/customers/{oakmont}/offboard"),
+        None,
+    )
+    .await;
+
+    for (refused, why) in [
+        (
+            identity("sub-rafe", "rafe@elsewhere.test", true, "Rafe Holt"),
+            ProviderRefusal::UnknownAddress,
+        ),
+        (
+            identity("sub-kim", "kim@brightfield.test", false, "Kim"),
+            ProviderRefusal::AddressNotVerified,
+        ),
+        (
+            Identity {
+                email: None,
+                ..identity("sub-kim", "", true, "Kim")
+            },
+            ProviderRefusal::NoAddress,
+        ),
+        (
+            identity("sub-kim", "not an address", true, "Kim"),
+            ProviderRefusal::NoAddress,
+        ),
+        (
+            identity("sub-ada", "ada@brightfield.test", true, "Ada"),
+            ProviderRefusal::DepartedOrOffboarded,
+        ),
+        (
+            identity("sub-eli", "eli@oakmont.test", true, "Eli"),
+            ProviderRefusal::DepartedOrOffboarded,
+        ),
+        (
+            identity("sub-ivo", "ivo@oakmont.test", true, "Ivo"),
+            ProviderRefusal::UnknownAddress,
+        ),
+    ] {
+        assert_eq!(sign_in(&db, &refused).await.err(), Some(why), "{refused:?}");
+    }
+    assert!(page(&agent, ada).await["departed_at"].is_string());
+    assert_eq!(page(&agent, kim).await["portal_signed_in_at"], Value::Null);
+    assert_eq!(
+        requesters_of(&agent, oakmont).await,
+        vec![(Value::Null, json!(["eli@oakmont.test"]))]
+    );
+    // Kim, whose address was not verified, is not linked either: verified, it links her now.
+    let kim_verified = identity("sub-kim", "kim@brightfield.test", true, "Kim");
+    sign_in(&db, &kim_verified).await.unwrap();
+}
+
+/// After the first sign-in the requester is found by the provider's identifier, whatever the
+/// provider then says of the name; the address the provider says must still be one of theirs,
+/// verified, as it is the address they sign in with. The provider changes none of their details.
+#[sqlx::test]
+async fn later_sign_ins_find_the_requester_by_the_identifier(db: PgPool) {
+    let (brightfield, ada) = brightfield_with_ada(&db).await;
+    testing::requester(&db, brightfield, "kim@brightfield.test").await;
+    let (_, agent) = oakmont_with_domain(&db).await;
+    sign_in(
+        &db,
+        &identity("sub-ada", "ada@brightfield.test", true, "Ada"),
+    )
+    .await
+    .unwrap();
+    as_agent(
+        &agent,
+        "POST",
+        &format!("/api/requesters/{ada}/addresses"),
+        Some(json!({"address": "ada.desk@brightfield.test"})),
+    )
+    .await;
+
+    // Another of her addresses, with another name.
+    let renamed = identity("sub-ada", "ada.desk@brightfield.test", true, "Ada Desk");
+    let portal = sign_in(&db, &renamed).await.unwrap();
+    assert_eq!(
+        session(&portal).await,
+        (
+            json!("Ada Fenwright"),
+            json!("ada.desk@brightfield.test"),
+            json!("Brightfield"),
+            json!("en")
+        )
+    );
+
+    for (refused, why) in [
+        // Another requester's address: never theirs.
+        (
+            identity("sub-ada", "kim@brightfield.test", true, "Ada"),
+            ProviderRefusal::NotTheLinkedRequestersAddress,
+        ),
+        // An address of nobody, even on a registered domain: no address is added.
+        (
+            identity("sub-ada", "ada@oakmont.test", true, "Ada"),
+            ProviderRefusal::NotTheLinkedRequestersAddress,
+        ),
+        (
+            identity("sub-ada", "ada@elsewhere.test", true, "Ada"),
+            ProviderRefusal::NotTheLinkedRequestersAddress,
+        ),
+        // Hers, but not verified.
+        (
+            identity("sub-ada", "ada@brightfield.test", false, "Ada"),
+            ProviderRefusal::AddressNotVerified,
+        ),
+    ] {
+        assert_eq!(sign_in(&db, &refused).await.err(), Some(why), "{refused:?}");
+    }
+    let seen = page(&agent, ada).await;
+    assert_eq!(seen["name"], "Ada Fenwright");
+    assert_eq!(
+        seen["addresses"],
+        json!(["ada@brightfield.test", "ada.desk@brightfield.test"])
+    );
+
+    // An address taken from her no longer signs her in.
+    as_agent(
+        &agent,
+        "DELETE",
+        &format!("/api/requesters/{ada}/addresses/ada.desk@brightfield.test"),
+        None,
+    )
+    .await;
+    assert_eq!(
+        sign_in(&db, &renamed).await.err(),
+        Some(ProviderRefusal::NotTheLinkedRequestersAddress)
+    );
+}
+
+/// A requester linked to one identity of the provider is not linked to another by their address,
+/// as for agents.
+#[sqlx::test]
+async fn a_linked_requester_is_not_linked_again(db: PgPool) {
+    brightfield_with_ada(&db).await;
+    sign_in(
+        &db,
+        &identity("sub-ada", "ada@brightfield.test", true, "Ada"),
+    )
+    .await
+    .unwrap();
+    let other = identity("sub-impostor", "ada@brightfield.test", true, "Ada");
+    assert_eq!(
+        sign_in(&db, &other).await.err(),
+        Some(ProviderRefusal::LinkedToAnotherIdentity)
+    );
+    // The first identity still signs her in.
+    sign_in(
+        &db,
+        &identity("sub-ada", "ada@brightfield.test", true, "Ada"),
+    )
+    .await
+    .unwrap();
+}
+
+/// A linked requester who departs is refused, and stays departed; their identity is not linked to
+/// whoever their address passes to.
+#[sqlx::test]
+async fn a_linked_requester_who_departs_is_refused(db: PgPool) {
+    let (_, ada) = brightfield_with_ada(&db).await;
+    let agent = Client::new(&db).await;
+    let ada_at_provider = identity("sub-ada", "ada@brightfield.test", true, "Ada");
+    let portal = sign_in(&db, &ada_at_provider).await.unwrap();
+    as_agent(
+        &agent,
+        "POST",
+        &format!("/api/requesters/{ada}/depart"),
+        None,
+    )
+    .await;
+    assert_eq!(
+        portal.call("GET", "/api/portal/session", None).await,
+        signed_out()
+    );
+    assert_eq!(
+        sign_in(&db, &ada_at_provider).await.err(),
+        Some(ProviderRefusal::DepartedOrOffboarded)
+    );
+    assert!(page(&agent, ada).await["departed_at"].is_string());
+
+    // She joined Oakmont, keeping her address: the identity still leads to the departed requester,
+    // whose address it no longer is.
+    let oakmont = testing::customer(&db, "Oakmont").await;
+    as_agent(
+        &agent,
+        "POST",
+        &format!("/api/customers/{oakmont}/requesters"),
+        Some(json!({"email": "ada@brightfield.test", "name": "Ada Fenwright"})),
+    )
+    .await;
+    assert_eq!(
+        sign_in(&db, &ada_at_provider).await.err(),
+        Some(ProviderRefusal::NotTheLinkedRequestersAddress)
+    );
+}
+
+/// A requester merged into another takes their identity with them: the next sign-in links the
+/// identity again by its address, now the remaining requester's.
+#[sqlx::test]
+async fn after_a_merge_the_identity_signs_in_as_the_requester_that_remains(db: PgPool) {
+    let (brightfield, ada) = brightfield_with_ada(&db).await;
+    let kim = testing::requester(&db, brightfield, "kim@brightfield.test").await;
+    let agent = Client::new(&db).await;
+    let ada_at_provider = identity("sub-ada", "ada@brightfield.test", true, "Ada");
+    sign_in(&db, &ada_at_provider).await.unwrap();
+    as_agent(
+        &agent,
+        "POST",
+        &format!("/api/requesters/{kim}/merge"),
+        Some(json!({"requester_id": ada})),
+    )
+    .await;
+    let portal = sign_in(&db, &ada_at_provider).await.unwrap();
+    let session = portal.get("/api/portal/session").await;
+    assert_eq!(session["address"], "ada@brightfield.test");
+    assert!(page(&agent, kim).await["portal_signed_in_at"].is_string());
+}
+
+/// Moved to another customer, a linked requester signs in to the portal of that customer.
+#[sqlx::test]
+async fn a_moved_requester_signs_in_with_their_new_customer(db: PgPool) {
+    let (_, ada) = brightfield_with_ada(&db).await;
+    let oakmont = testing::customer(&db, "Oakmont").await;
+    let agent = Client::new(&db).await;
+    let ada_at_provider = identity("sub-ada", "ada@brightfield.test", true, "Ada");
+    sign_in(&db, &ada_at_provider).await.unwrap();
+    as_agent(
+        &agent,
+        "POST",
+        &format!("/api/requesters/{ada}/move"),
+        Some(json!({"customer_id": oakmont})),
+    )
+    .await;
+    let portal = sign_in(&db, &ada_at_provider).await.unwrap();
+    assert_eq!(session(&portal).await.2, json!("Oakmont"));
+}
+
+/// First sign-ins of one identity at the same moment, for an address of a registered domain, make
+/// one requester, whom each signs in as.
+#[sqlx::test]
+async fn first_sign_ins_at_once_make_one_requester(db: PgPool) {
+    let (oakmont, agent) = oakmont_with_domain(&db).await;
+    let eli = identity("sub-eli", "eli@oakmont.test", true, "Eli Brook");
+    // Connections open beforehand, so that the sign-ins run side by side.
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(8)
+        .connect_with((*db.connect_options()).clone())
+        .await
+        .unwrap();
+    let open = futures_util::future::try_join_all((0..8).map(|_| pool.acquire()))
+        .await
+        .unwrap();
+    drop(open);
+    let attempts = (0..8).map(|_| {
+        let (db, eli) = (pool.clone(), eli.clone());
+        async move {
+            crate::portal::sign_in_through_provider(
+                &db,
+                &eli,
+                Language::En,
+                crate::auth::tests::now(),
+            )
+            .await
+            .unwrap()
+        }
+    });
+    let answers = futures_util::future::join_all(attempts).await;
+    pool.close().await;
+    for answer in answers {
+        assert!(answer.is_ok(), "{answer:?}");
+    }
+    assert_eq!(
+        requesters_of(&agent, oakmont).await,
+        vec![(json!("Eli Brook"), json!(["eli@oakmont.test"]))]
+    );
+}
+
+/// A sign-in while the requester's customer is being offboarded leaves no live session: the
+/// offboarding waits for the session and ends it, as for a link.
+#[sqlx::test]
+async fn a_sign_in_while_the_customer_is_offboarded_leaves_no_session(db: PgPool) {
+    // Waits on locks: it fails rather than hang when they do not go as planned.
+    tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        sign_in_while_the_customer_is_offboarded(db),
+    )
+    .await
+    .expect("the sign-in and the offboarding did not end in time");
+}
+
+async fn sign_in_while_the_customer_is_offboarded(db: PgPool) {
+    let (brightfield, ada) = brightfield_with_ada(&db).await;
+    let agent = Client::new(&db).await;
+
+    // Another change holds Ada, so that the sign-in waits for her once it has her customer.
+    let mut holding = db.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM requesters WHERE id = $1 FOR UPDATE")
+        .bind(ada)
+        .execute(&mut *holding)
+        .await
+        .unwrap();
+    let signing_in = tokio::spawn({
+        let db = db.clone();
+        async move {
+            let ada = identity("sub-ada", "ada@brightfield.test", true, "Ada");
+            sign_in(&db, &ada).await
+        }
+    });
+    assert!(
+        testing::some_statement_waits_for_a_lock(&db).await,
+        "the sign-in did not wait for Ada"
+    );
+    let offboarding = tokio::spawn(async move {
+        agent
+            .call(
+                "POST",
+                &format!("/api/customers/{brightfield}/offboard"),
+                None,
+            )
+            .await
+    });
+    assert!(
+        testing::statements_wait_for_locks(&db, 2).await,
+        "the offboarding did not wait for the sign-in"
+    );
+    holding.commit().await.unwrap();
+
+    let signed_in = signing_in.await.unwrap();
+    let (offboarded, why) = offboarding.await.unwrap();
+    assert_eq!(offboarded, StatusCode::NO_CONTENT, "{why}");
+    let portal = signed_in.expect("signed in before the offboarding");
+    assert_eq!(
+        portal.call("GET", "/api/portal/session", None).await,
+        signed_out()
+    );
+}
+
+/// The core of `state` with an identity provider for requesters at `issuer`, labelled Brightfield
+/// Accounts.
+fn with_provider(state: AppState, issuer: &str) -> AppState {
+    let config = crate::oidc::Config::new(
+        crate::oidc::REQUESTERS,
+        crate::oidc::Given {
+            label: Some("Brightfield Accounts".to_owned()),
+            ..crate::oidc::other_side::given(issuer)
+        },
+        Some("http://127.0.0.1:8080"),
+    )
+    .unwrap()
+    .unwrap();
+    AppState {
+        portal_identity_provider: Some(crate::oidc::Provider::new(config).unwrap()),
+        ..state
+    }
+}
+
+/// An issuer on this machine where nothing listens any more.
+fn unreachable_issuer() -> String {
+    let closed = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    format!("http://127.0.0.1:{closed}/realms/customers")
+}
+
+/// The sign-in page offers the identity provider, by its label, only when one is configured; its
+/// places are not found without one.
+#[sqlx::test]
+async fn the_sign_in_page_offers_the_provider_when_configured(db: PgPool) {
+    let without = Client::anonymous(AppState::for_tests(&db));
+    assert_eq!(
+        without.get("/api/portal/session/options").await,
+        json!({"identity_provider": null})
+    );
+    for uri in [
+        "/api/portal/identity-provider",
+        "/api/portal/identity-provider/callback?code=c&state=s",
+    ] {
+        assert_eq!(
+            without.call("GET", uri, None).await.0,
+            StatusCode::NOT_FOUND,
+            "{uri}"
+        );
+    }
+
+    let with = Client::anonymous(with_provider(
+        AppState::for_tests(&db),
+        &unreachable_issuer(),
+    ));
+    assert_eq!(
+        with.get("/api/portal/session/options").await,
+        json!({"identity_provider": {"label": "Brightfield Accounts"}})
+    );
+}
+
+/// A provider that cannot be reached sends the browser back to the portal's sign-in page; what a
+/// browser brings back to the callback that the core did not set out with fails the same way.
+/// Sign-ins under way are counted apart from the agents': theirs at the limit hold no requester
+/// back.
+#[sqlx::test]
+async fn a_failed_sign_in_comes_back_to_the_portal_s_sign_in_page(db: PgPool) {
+    let state = with_provider(AppState::for_tests(&db), &unreachable_issuer());
+    sqlx::query(
+        "INSERT INTO identity_provider_sign_ins
+             (state_hash, nonce, pkce_verifier, side, address, expires_at)
+         SELECT sha256(gen_random_uuid()::text::bytea), 'n', 'v', 'agents', '192.0.2.1',
+                now() + interval '5 minutes'
+         FROM generate_series(1, 20)",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let browser = Client::with_cookie(state.clone(), "hd_portal_sign_in_state=s");
+    for uri in [
+        "/api/portal/identity-provider?language=it",
+        "/api/portal/identity-provider/callback?code=c&state=s",
+        "/api/portal/identity-provider/callback?error=access_denied&state=s",
+    ] {
+        let (status, headers, _) = browser.call_with_headers("GET", uri, None).await;
+        assert_eq!(status, StatusCode::SEE_OTHER, "{uri}");
+        assert_eq!(
+            headers[header::LOCATION],
+            "/portal/?sign_in_error=failed",
+            "{uri}"
+        );
+        assert!(
+            !headers
+                .get_all(header::SET_COOKIE)
+                .iter()
+                .any(|c| c.to_str().unwrap().starts_with("hd_portal_session=")),
+            "{uri}"
+        );
+    }
+}
+
+/// The core with the development Keycloak's realm for requesters as its identity provider for
+/// requesters, and its realm for agents as the agents'.
+fn at_keycloak(db: &PgPool) -> AppState {
+    use crate::oidc::keycloak;
+    let given = crate::oidc::Given {
+        issuer: Some(keycloak::REQUESTERS_ISSUER.to_owned()),
+        client_id: Some("hd-portal".to_owned()),
+        client_secret: Some(keycloak::PORTAL_SECRET.to_owned()),
+        label: Some("Brightfield Accounts".to_owned()),
+        authorized_group: None,
+        group_claim: "groups".to_owned(),
+    };
+    let public_url = Some("http://127.0.0.1:8080");
+    let config = crate::oidc::Config::new(crate::oidc::REQUESTERS, given, public_url)
+        .unwrap()
+        .unwrap();
+    let agents = keycloak::settings(keycloak::ISSUER, "hd-core", keycloak::SECRET);
+    let agents = crate::oidc::Config::from_settings(agents, public_url)
+        .unwrap()
+        .unwrap();
+    AppState {
+        portal_identity_provider: Some(crate::oidc::Provider::new(config).unwrap()),
+        identity_provider: Some(crate::oidc::Provider::new(agents).unwrap()),
+        ..AppState::for_tests(db)
+    }
+}
+
+/// The lines an answer set cookies with.
+fn set_cookies(headers: &axum::http::HeaderMap) -> Vec<String> {
+    headers
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .map(|line| line.to_str().unwrap().to_owned())
+        .collect()
+}
+
+/// The cookie `name` an answer set with a value, as `name=value`.
+fn cookie(headers: &axum::http::HeaderMap, name: &str) -> Option<String> {
+    set_cookies(headers)
+        .into_iter()
+        .map(|line| line.split(';').next().unwrap().to_owned())
+        .find(|c| c.starts_with(&format!("{name}=")) && c.len() > name.len() + 1)
+}
+
+/// Opens the provider's page `to` in a browser of its own, signs in there as `user`, and returns
+/// where the provider sends the browser back to.
+async fn at_keycloak_as(to: &str, user: &str) -> url::Url {
+    use crate::http::identity_provider::tests::{browser, log_in_at_keycloak};
+    url::Url::parse(&log_in_at_keycloak(&browser(), to, user).await).unwrap()
+}
+
+/// Sets out from a portal page in `language`, in a browser that has the portal's cookie
+/// `portal_cookie`, if any; signs in at Keycloak as `user`; and comes back to the core: where the
+/// core sends the browser, and the headers of its answer.
+async fn sign_in_through_keycloak(
+    state: &AppState,
+    user: &str,
+    language: &str,
+    portal_cookie: Option<&str>,
+) -> (String, axum::http::HeaderMap) {
+    let page = Client::with_cookie(state.clone(), portal_cookie.unwrap_or_default());
+    let (status, begun, body) = page
+        .call_with_headers(
+            "GET",
+            &format!("/api/portal/identity-provider?language={language}"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::SEE_OTHER, "{body}");
+    let state_cookie = cookie(&begun, "hd_portal_sign_in_state").expect("the state cookie");
+    let language_cookie = cookie(&begun, "hd_portal_sign_in_language").expect("the language");
+    let back = at_keycloak_as(begun[header::LOCATION].to_str().unwrap(), user).await;
+    assert_eq!(
+        &back[..url::Position::AfterPath],
+        format!(
+            "http://127.0.0.1:8080{}",
+            crate::oidc::REQUESTERS.callback_path
+        )
+    );
+    let mut cookies = vec![state_cookie, language_cookie];
+    cookies.extend(portal_cookie.map(str::to_owned));
+    let callback = format!("{}?{}", back.path(), back.query().unwrap_or_default());
+    let (status, answer, body) = Client::with_cookie(state.clone(), &cookies.join("; "))
+        .call_with_headers("GET", &callback, None)
+        .await;
+    assert_eq!(status, StatusCode::SEE_OTHER, "{body}");
+    let location = answer[header::LOCATION].to_str().unwrap().to_owned();
+    (location, answer)
+}
+
+/// Ada signs in to the portal through Keycloak from an Italian page, in a browser where Kim was
+/// signed in: her session opens, sent to the portal's API only, Kim's ends, and the portal speaks
+/// Italian to her. Eli, whose domain Oakmont registered, becomes its requester with Keycloak's
+/// name.
+#[sqlx::test]
+#[ignore = "needs the development Keycloak (podman compose up -d keycloak)"]
+async fn requesters_sign_in_to_the_portal_through_keycloak(db: PgPool) {
+    let (brightfield, _) = brightfield_with_ada(&db).await;
+    let kim = testing::requester(&db, brightfield, "kim@brightfield.test").await;
+    let (oakmont, agent) = oakmont_with_domain(&db).await;
+    let state = at_keycloak(&db);
+    let kim_token =
+        crate::portal::open_session(&db, kim, "kim@brightfield.test", crate::auth::tests::now())
+            .await
+            .unwrap();
+    let kim_cookie = format!("{}={kim_token}", crate::portal::SESSION_COOKIE);
+
+    let (location, answer) = sign_in_through_keycloak(&state, "ada", "it", Some(&kim_cookie)).await;
+    assert_eq!(location, "/portal/");
+    let set_session = set_cookies(&answer)
+        .into_iter()
+        .find(|line| {
+            line.starts_with("hd_portal_session=") && !line.starts_with("hd_portal_session=;")
+        })
+        .expect("a portal session");
+    assert!(
+        set_session
+            .split("; ")
+            .any(|part| part == "Path=/api/portal"),
+        "{set_session}"
+    );
+    let ada = Client::with_cookie(state.clone(), set_session.split(';').next().unwrap());
+    assert_eq!(
+        session(&ada).await,
+        (
+            json!("Ada Fenwright"),
+            json!("ada@brightfield.test"),
+            json!("Brightfield"),
+            json!("it")
+        )
+    );
+    let kim = Client::with_cookie(state.clone(), &kim_cookie);
+    assert_eq!(
+        kim.call("GET", "/api/portal/session", None).await,
+        signed_out()
+    );
+    // The sign-in's own cookies are removed.
+    for name in ["hd_portal_sign_in_state", "hd_portal_sign_in_language"] {
+        assert!(
+            set_cookies(&answer)
+                .iter()
+                .any(|line| line.starts_with(&format!("{name}=;"))
+                    && line.contains("Path=/api/portal/identity-provider")),
+            "{name}: {:?}",
+            set_cookies(&answer)
+        );
+    }
+
+    let (location, answer) = sign_in_through_keycloak(&state, "eli", "en", None).await;
+    assert_eq!(location, "/portal/");
+    assert!(cookie(&answer, "hd_portal_session").is_some());
+    assert_eq!(
+        requesters_of(&agent, oakmont).await,
+        vec![(json!("Eli Brook"), json!(["eli.brook@oakmont.test"]))]
+    );
+}
+
+/// Una's address is not verified at Keycloak, and Rafe's is nobody's: both are sent back to the
+/// portal's sign-in page with the same answer, without a session; the log says why, without their
+/// addresses.
+#[sqlx::test]
+#[ignore = "needs the development Keycloak (podman compose up -d keycloak)"]
+async fn keycloak_sign_ins_the_rules_refuse_get_the_same_answer(db: PgPool) {
+    let (brightfield, _) = brightfield_with_ada(&db).await;
+    testing::requester(&db, brightfield, "una.voss@brightfield.test").await;
+    let state = at_keycloak(&db);
+    let logs = Logs::default();
+    let mut answers = Vec::new();
+    {
+        let _capture = logs.capture();
+        for user in ["una", "rafe"] {
+            answers.push(sign_in_through_keycloak(&state, user, "en", None).await);
+        }
+    }
+    for (location, answer) in answers {
+        assert_eq!(location, "/portal/?sign_in_error=refused");
+        assert_eq!(cookie(&answer, "hd_portal_session"), None);
+    }
+    let logs = logs.text();
+    assert!(logs.contains("reason=\"address_not_verified\""), "{logs}");
+    assert!(logs.contains("reason=\"unknown_address\""), "{logs}");
+    assert!(logs.contains("side=\"requesters\""), "{logs}");
+    for address in ["una.voss@brightfield.test", "rafe.holt@example.com"] {
+        assert!(!logs.contains(address), "{logs}");
+    }
+}
+
+/// A sign-in set out for agents does not come back through the portal's callback, even with its
+/// state in the portal's cookie; it still comes back where it set out from.
+#[sqlx::test]
+#[ignore = "needs the development Keycloak (podman compose up -d keycloak)"]
+async fn an_agents_sign_in_does_not_come_back_to_the_portal(db: PgPool) {
+    crate::agents::add(
+        &db,
+        &crate::roles::Grant::command_line(),
+        "lena.marsh@example.com",
+        "Lena",
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    let state = at_keycloak(&db);
+    let (status, begun, body) = Client::anonymous(state.clone())
+        .call_with_headers("GET", "/api/session/identity-provider", None)
+        .await;
+    assert_eq!(status, StatusCode::SEE_OTHER, "{body}");
+    let agents_state = cookie(&begun, "hd_sign_in_state").expect("the state cookie");
+    let back = at_keycloak_as(begun[header::LOCATION].to_str().unwrap(), "lena").await;
+    let query = back.query().unwrap_or_default();
+
+    let state_value = agents_state.trim_start_matches("hd_sign_in_state=");
+    let portal = Client::with_cookie(
+        state.clone(),
+        &format!("hd_portal_sign_in_state={state_value}"),
+    );
+    let (_, answer, _) = portal
+        .call_with_headers(
+            "GET",
+            &format!("{}?{query}", crate::oidc::REQUESTERS.callback_path),
+            None,
+        )
+        .await;
+    assert_eq!(answer[header::LOCATION], "/portal/?sign_in_error=failed");
+    assert_eq!(cookie(&answer, "hd_portal_session"), None);
+
+    let agents = Client::with_cookie(state, &agents_state);
+    let (_, answer, _) = agents
+        .call_with_headers("GET", &format!("{}?{query}", back.path()), None)
+        .await;
+    assert_eq!(answer[header::LOCATION], "/");
+    assert!(cookie(&answer, "hd_session").is_some());
+}

@@ -38,6 +38,10 @@ pub mod keycloak {
     pub const ISSUER: &str = "http://127.0.0.1:55080/realms/helpdesk";
     /// The secret of the client `hd-core`.
     pub const SECRET: &str = "dev-only-client-secret";
+    /// The issuer of the realm for requesters.
+    pub const REQUESTERS_ISSUER: &str = "http://127.0.0.1:55080/realms/requesters";
+    /// The secret of its client `hd-portal`.
+    pub const PORTAL_SECRET: &str = "dev-only-portal-client-secret";
 
     /// The settings of an identity provider at `issuer`, with the client `client_id` and its
     /// `secret`.
@@ -54,11 +58,12 @@ pub mod keycloak {
 }
 
 /// A side beside the agents', with invented variables and places, as the identity provider for
-/// requesters (ADR 0017) will be one; for tests that each step follows the side it is given.
+/// requesters (ADR 0017) is one; for tests that each step follows the side it is given.
 #[cfg(test)]
 pub mod other_side {
     /// The side.
     pub const SIDE: super::Side = super::Side {
+        name: "other",
         variable_prefix: "HD_OTHER_OIDC",
         begin_path: "/api/other/identity-provider",
         callback_path: "/api/other/identity-provider/callback",
@@ -94,6 +99,8 @@ pub const CALLBACK_PATH: &str = "/api/session/identity-provider/callback";
 /// identity provider for requesters (ADR 0017) is a second side beside the agents'.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Side {
+    /// Its name, which the sign-ins under way and the log tell the sides apart by.
+    pub name: &'static str,
     /// The prefix of the variables, such as HD_OIDC for HD_OIDC_ISSUER and the others.
     pub variable_prefix: &'static str,
     /// Where the browser sets out from. The cookie that keeps a sign-in's state is sent under it
@@ -117,11 +124,23 @@ impl Side {
 
 /// The agents' identity provider (ADR 0008).
 pub const AGENTS: Side = Side {
+    name: "agents",
     variable_prefix: "HD_OIDC",
     begin_path: "/api/session/identity-provider",
     callback_path: CALLBACK_PATH,
     state_cookie: "hd_sign_in_state",
     sign_in_page: "/",
+};
+
+/// The identity provider for requesters, who sign in to the portal through it (ADR 0017). Its
+/// places are under the portal's API, where the portal's session cookie is sent.
+pub const REQUESTERS: Side = Side {
+    name: "requesters",
+    variable_prefix: "HD_PORTAL_OIDC",
+    begin_path: "/api/portal/identity-provider",
+    callback_path: "/api/portal/identity-provider/callback",
+    state_cookie: "hd_portal_sign_in_state",
+    sign_in_page: "/portal/",
 };
 
 /// The agents' identity provider's settings, from the deployment. Without an issuer, a client id
@@ -154,6 +173,41 @@ pub struct Settings {
         default_value = "groups"
     )]
     pub group_claim: String,
+}
+
+/// The identity provider for requesters' settings, from the deployment, named as the agents' are
+/// with HD_PORTAL_ before them. Without an issuer, a client id and a client secret there is no
+/// identity provider for requesters, and requesters sign in with e-mail links only.
+#[derive(clap::Args, Debug, Clone)]
+pub struct PortalSettings {
+    /// The OpenID Connect issuer of the identity provider for requesters, such as
+    /// https://login.example.com/realms/customers. https:// unless the provider is on this machine.
+    // Named apart from the agents' settings, which share the command and these fields' names.
+    #[arg(
+        id = "portal_oidc_issuer",
+        long = "portal-oidc-issuer",
+        env = "HD_PORTAL_OIDC_ISSUER",
+        value_name = "ISSUER"
+    )]
+    pub issuer: Option<String>,
+    /// The client id the identity provider for requesters knows the portal by.
+    #[arg(
+        id = "portal_oidc_client_id",
+        long = "portal-oidc-client-id",
+        env = "HD_PORTAL_OIDC_CLIENT_ID",
+        value_name = "CLIENT_ID"
+    )]
+    pub client_id: Option<String>,
+    #[command(flatten)]
+    pub client_secret: crate::secret::PortalOidcClientSecret,
+    /// What the portal's sign-in button names: "Sign in with <label>".
+    #[arg(
+        id = "portal_oidc_label",
+        long = "portal-oidc-label",
+        env = "HD_PORTAL_OIDC_LABEL",
+        value_name = "LABEL"
+    )]
+    pub label: Option<String>,
 }
 
 /// Where the authorized group is looked for: a claim of the ID token, and the value it must hold.
@@ -236,6 +290,23 @@ impl Config {
             group_claim: settings.group_claim,
         };
         Config::new(AGENTS, given, public_url)
+    }
+
+    /// The identity provider for requesters the settings configure, if any. `public_url` is the
+    /// core's (HD_PUBLIC_URL), which the provider sends requesters back to.
+    pub fn from_portal_settings(
+        settings: PortalSettings,
+        public_url: Option<&str>,
+    ) -> anyhow::Result<Option<Config>> {
+        let given = Given {
+            issuer: settings.issuer,
+            client_id: settings.client_id,
+            client_secret: settings.client_secret.read()?,
+            label: settings.label,
+            authorized_group: None,
+            group_claim: "groups".to_owned(),
+        };
+        Config::new(REQUESTERS, given, public_url)
     }
 
     /// The provider of `side` the settings configure, if any: what is missing or wrong is said
@@ -385,26 +456,31 @@ impl Provider {
     }
 
     /// Sets a sign-in out from `address`: where to send the browser, and the state it must
-    /// bring back; or, with too many sign-ins under way from that address, how long until one
-    /// ends. The provider is asked only for a sign-in allowed to set out.
+    /// bring back; or, with too many sign-ins under way from that address on the provider's side,
+    /// how long until one ends. The provider is asked only for a sign-in allowed to set out.
     pub async fn begin(&self, db: &PgPool, address: IpAddr) -> anyhow::Result<Begin> {
         forget_ended_sign_ins(db).await;
+        let side = self.config.side.name;
         let address = AddressKey::new(address).0;
         let state = CsrfToken::new_random();
         let nonce = Nonce::new_random();
         let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
         let state_hash = auth::token_hash(state.secret());
         let mut tx = db.begin().await?;
-        // One address at a time, so that sign-ins set out at once are all counted.
-        sqlx::query("SELECT pg_advisory_xact_lock($1, hashtext($2))")
+        // One address of a side at a time, so that sign-ins set out at once are all counted. Each
+        // side counts its own, so that requesters never hold agents back.
+        sqlx::query("SELECT pg_advisory_xact_lock($1, hashtext($2 || ' ' || $3))")
             .bind(ADDRESS_LOCK_CLASS)
+            .bind(side)
             .bind(&address)
             .execute(&mut *tx)
             .await?;
         let (under_way, first_ends_in): (i64, Option<f64>) = sqlx::query_as(
             "SELECT count(*), extract(epoch FROM min(expires_at) - now())::float8
-             FROM identity_provider_sign_ins WHERE address = $1 AND expires_at > now()",
+             FROM identity_provider_sign_ins
+             WHERE side = $1 AND address = $2 AND expires_at > now()",
         )
+        .bind(side)
         .bind(&address)
         .fetch_one(&mut *tx)
         .await?;
@@ -416,12 +492,13 @@ impl Provider {
         }
         sqlx::query(
             "INSERT INTO identity_provider_sign_ins
-                 (state_hash, nonce, pkce_verifier, address, expires_at)
-             VALUES ($1, $2, $3, $4, now() + make_interval(secs => $5))",
+                 (state_hash, nonce, pkce_verifier, side, address, expires_at)
+             VALUES ($1, $2, $3, $4, $5, now() + make_interval(secs => $6))",
         )
         .bind(&state_hash)
         .bind(nonce.secret())
         .bind(verifier.secret())
+        .bind(side)
         .bind(&address)
         .bind(SIGN_IN_TIME.as_secs_f64())
         .execute(&mut *tx)
@@ -476,12 +553,14 @@ impl Provider {
                 BrowserError("the state is not the one this browser set out with".into()).into(),
             );
         }
+        // A sign-in set out from the other side does not come back here.
         let pending: Option<(String, String)> = sqlx::query_as(
             "DELETE FROM identity_provider_sign_ins
-             WHERE state_hash = $1 AND expires_at > now()
+             WHERE state_hash = $1 AND side = $2 AND expires_at > now()
              RETURNING nonce, pkce_verifier",
         )
         .bind(auth::token_hash(state))
+        .bind(self.config.side.name)
         .fetch_optional(db)
         .await?;
         let Some((nonce, verifier)) = pending else {
@@ -528,6 +607,7 @@ impl Provider {
                     let answer = group.check(claims.additional_claims());
                     if answer == AuthorizedGroup::NotMember {
                         tracing::info!(
+                            side = self.config.side.name,
                             subject = claims.subject().as_str(),
                             claim = group.claim,
                             held = group.held(claims.additional_claims()),
@@ -800,7 +880,7 @@ mod tests {
 
     /// Every side the core has, and the one the tests add. A new side, such as the identity
     /// provider for requesters, is added here so that the test below checks it too.
-    const SIDES: [Side; 2] = [AGENTS, other_side::SIDE];
+    const SIDES: [Side; 3] = [AGENTS, REQUESTERS, other_side::SIDE];
 
     #[test]
     fn every_side_s_callback_is_under_where_its_browser_sets_out() {
@@ -813,6 +893,65 @@ mod tests {
                 .is_some_and(|rest| rest.starts_with('/'));
             assert!(under, "{side:?}");
         }
+    }
+
+    #[test]
+    fn every_side_has_a_name_of_its_own() {
+        // Sign-ins under way are told apart by it.
+        for (n, side) in SIDES.iter().enumerate() {
+            assert!(SIDES[n + 1..].iter().all(|other| other.name != side.name));
+        }
+    }
+
+    fn portal_settings() -> PortalSettings {
+        PortalSettings {
+            issuer: Some("https://login.example.com/realms/customers".to_owned()),
+            client_id: Some("portal".to_owned()),
+            client_secret: crate::secret::PortalOidcClientSecret::given("invented-secret"),
+            label: Some(" Brightfield Accounts ".to_owned()),
+        }
+    }
+
+    #[test]
+    fn the_identity_provider_for_requesters_comes_back_to_the_portal() {
+        let config = Config::from_portal_settings(portal_settings(), PUBLIC_URL)
+            .unwrap()
+            .unwrap();
+        assert_eq!(config.side, REQUESTERS);
+        assert_eq!(
+            config.redirect.as_str(),
+            "https://helpdesk.example.com/api/portal/identity-provider/callback"
+        );
+        assert_eq!(
+            config.sign_in_page.as_str(),
+            "https://helpdesk.example.com/portal/"
+        );
+        assert_eq!(config.label, "Brightfield Accounts");
+        assert_eq!(config.authorized_group, None);
+
+        let none = PortalSettings {
+            issuer: None,
+            client_id: None,
+            client_secret: Default::default(),
+            label: None,
+        };
+        assert!(
+            Config::from_portal_settings(none, PUBLIC_URL)
+                .unwrap()
+                .is_none()
+        );
+        let partial = PortalSettings {
+            client_id: None,
+            ..portal_settings()
+        };
+        let error = Config::from_portal_settings(partial, PUBLIC_URL)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("HD_PORTAL_OIDC_CLIENT_ID"), "{error}");
+        let error = Config::from_portal_settings(portal_settings(), None)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("HD_PUBLIC_URL"), "{error}");
     }
 
     const PUBLIC_URL: Option<&str> = Some("https://helpdesk.example.com/");

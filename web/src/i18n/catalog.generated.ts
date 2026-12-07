@@ -49,6 +49,9 @@ export interface Messages {
   "portal.ask.address": { plural: false; placeholders: never; tags: never }
   "portal.ask.submit": { plural: false; placeholders: never; tags: never }
   "portal.ask.unavailable": { plural: false; placeholders: never; tags: never }
+  "portal.ask.orLink": { plural: false; placeholders: never; tags: never }
+  "portal.provider.refused": { plural: false; placeholders: never; tags: never }
+  "portal.provider.failed": { plural: false; placeholders: never; tags: never }
   "portal.sent.heading": { plural: false; placeholders: never; tags: never }
   "portal.sent.text": { plural: false; placeholders: "address"; tags: never }
   "portal.sent.another": { plural: false; placeholders: never; tags: never }

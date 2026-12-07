@@ -99,11 +99,15 @@ async fn the_session_cookie_goes_to_the_portal_s_api_only_and_ends_with_the_brow
     assert_eq!(got, expected, "no expiry, and nothing else: {set_cookie}");
 }
 
-/// The portal's calls open to anyone: asking for a link, following one and signing out.
-const OPEN_PORTAL_CALLS: [(&str, &str); 3] = [
+/// The portal's calls open to anyone: asking for a link, following one, signing out, the ways to
+/// sign in, and signing in through the identity provider for requesters and coming back from it.
+const OPEN_PORTAL_CALLS: [(&str, &str); 6] = [
     ("POST", "/api/portal/sign-in-link"),
     ("POST", "/api/portal/session"),
     ("DELETE", "/api/portal/session"),
+    ("GET", "/api/portal/session/options"),
+    ("GET", "/api/portal/identity-provider"),
+    ("GET", "/api/portal/identity-provider/callback"),
 ];
 
 /// Every call the API's specification lists: its method, its path as listed, the URI to call, with

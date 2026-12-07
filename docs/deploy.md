@@ -291,6 +291,57 @@ each one's conversation: the messages the help desk received on it and the repli
 the requester's addresses, once they have left the outbox. Internal notes, drafts, the Assistant's
 proposals and announcements are never shown, nor where a reply went.
 
+#### Requesters signing in through an identity provider
+
+Requesters can also sign in through an OpenID Connect identity provider for requesters, apart
+from the [agents' one](#signing-in-through-an-identity-provider), such as a realm the help desk
+keeps for its customers' people. The portal's sign-in page then shows a "Sign in with …" button
+beside the e-mail link. The provider says who the person is, and the help desk recognises them by
+the rule a link's address follows. The first time, only an address the provider says is verified
+counts: a requester's address signs that requester in, and an address of nobody whose domain is
+registered on a customer makes a requester of that customer, named as the provider names them.
+From then on the provider's stable identifier (`sub`) finds the requester, as long as the
+provider's address is still one of theirs and verified: it is the address they sign in with, as
+a link's is. The provider never says which customer someone belongs to and never changes a
+requester's name or addresses; the accounts there are the help desk's to make, and the help desk
+neither creates nor syncs them. A requester linked to one account of the provider is not linked
+to another by their address. A departed requester, one of an offboarded customer, an address the
+provider has not verified and anyone else are refused, all with the same message on the
+portal's page; the core's log line "sign-in to the portal through the identity provider
+refused" names the rule (`reason`) and the provider's identifier, never the address.
+
+1. At the provider, register a confidential client for the portal (authorization code flow; the
+   core uses PKCE with S256) with the redirect URI
+   `<public URL>/api/portal/identity-provider/callback`, such as
+   `https://helpdesk.example.com/api/portal/identity-provider/callback`.
+2. Put its secret in a Secret:
+
+   ```sh
+   kubectl -n helpdesk create secret generic hd-portal-oidc --from-literal=client-secret='…'
+   ```
+
+3. Set the values, and upgrade:
+
+   ```yaml
+   core:
+     publicUrl: https://helpdesk.example.com   # empty: https:// and ingress.host
+     portalOidc:
+       issuer: https://login.example.com/realms/customers
+       clientId: helpdesk-portal
+       existingSecret: hd-portal-oidc
+       label: Northgate Accounts               # the button reads "Sign in with Northgate Accounts"
+   ```
+
+Outside the chart the same settings are environment variables: `HD_PORTAL_OIDC_ISSUER`,
+`HD_PORTAL_OIDC_CLIENT_ID`, `HD_PORTAL_OIDC_CLIENT_SECRET` or `HD_PORTAL_OIDC_CLIENT_SECRET_FILE`,
+`HD_PUBLIC_URL` and `HD_PORTAL_OIDC_LABEL` (default `OpenID Connect`). They follow the agents'
+rules: `https://` addresses, `http://` only on the core's own machine; nothing changes without an
+issuer, client id and secret, and with only some of them the core does not start, saying which
+are missing; the provider is read when a requester signs in, not at startup. Sign-ins under way
+are limited per network address as for agents, counted apart from theirs. The e-mail link stays
+on the page and still needs `HD_PUBLIC_URL`, `HD_MAIL_FROM` and `HD_SMTP_URL`: without them it
+says that the help desk cannot send links.
+
 ### Signing in through an identity provider
 
 Agents can sign in through the organization's OpenID Connect identity provider (such as
