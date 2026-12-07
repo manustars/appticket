@@ -160,6 +160,10 @@ async fn a_requester_opens_a_ticket_of_their_own(db: PgPool) {
             "message": "  The screen says the account is locked.  ",
             "topic_id": desk.unlock,
             "asset_id": desk.ada_s_laptop,
+            // Nobody chooses these in the portal: they are ignored.
+            "priority": "urgent",
+            "customer_id": desk.oakmont,
+            "requester_email": "kim@brightfield.test",
         }),
     )
     .await;
@@ -414,6 +418,76 @@ async fn open_while_the_requester_departs(db: PgPool) {
     assert_eq!(departed, StatusCode::NO_CONTENT, "{why}");
     assert_eq!(opening.await.unwrap(), signed_out());
     assert_eq!(tickets_of(&agent, brightfield).await, [0i64; 0]);
+}
+
+/// Offboarding the customer while a ticket is being opened waits for the ticket, which is opened,
+/// and then ends the requester's session: the next ticket is refused, as signed out.
+#[sqlx::test]
+async fn offboarding_the_customer_waits_for_a_ticket_being_opened(db: PgPool) {
+    // Waits on locks: it fails rather than hang when they do not go as planned.
+    tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        offboard_while_a_ticket_is_opened(db),
+    )
+    .await
+    .expect("the opening and the offboarding did not end in time");
+}
+
+async fn offboard_while_a_ticket_is_opened(db: PgPool) {
+    let Desk {
+        agent,
+        ada,
+        ada_id,
+        brightfield,
+        unlock,
+        ..
+    } = desk(&db).await;
+    let (agent, ada) = (std::sync::Arc::new(agent), std::sync::Arc::new(ada));
+    // Another change holds Ada, so that the opening waits once it has her customer.
+    let mut holding = db.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM requesters WHERE id = $1 FOR UPDATE")
+        .bind(ada_id)
+        .execute(&mut *holding)
+        .await
+        .unwrap();
+    let opening = tokio::spawn({
+        let (ada, unlock) = (ada.clone(), unlock.clone());
+        async move { open(&ada, new_ticket("Cannot sign in", &unlock, None)).await }
+    });
+    assert!(
+        testing::some_statement_waits_for_a_lock(&db).await,
+        "the opening did not wait for Ada"
+    );
+    let offboarding = tokio::spawn({
+        let agent = agent.clone();
+        async move {
+            agent
+                .call(
+                    "POST",
+                    &format!("/api/customers/{brightfield}/offboard"),
+                    None,
+                )
+                .await
+        }
+    });
+    assert!(
+        testing::statements_wait_for_locks(&db, 2).await,
+        "the offboarding did not wait for the opening"
+    );
+    holding.commit().await.unwrap();
+
+    let (status, answer) = opening.await.unwrap();
+    assert_eq!(status, StatusCode::CREATED, "{answer}");
+    let (offboarded, why) = offboarding.await.unwrap();
+    assert_eq!(offboarded, StatusCode::NO_CONTENT, "{why}");
+    assert_eq!(
+        tickets_of(&agent, brightfield).await,
+        [answer["number"].as_i64().unwrap()]
+    );
+    assert_eq!(
+        open(&ada, new_ticket("Still locked", &unlock, None)).await,
+        signed_out()
+    );
 }
 
 /// The e-mail each message the outbox delivers is addressed to, with its Message-ID.
