@@ -139,9 +139,11 @@ announced by `ticket.opened` or `message.received`.
 
 ## Live details: core to add-on
 
-Whenever agents look at an asset, on its page, beside a customer's assets or on a ticket, the core
-asks the add-on the asset comes from (its source) and each add-on linked to it for the asset's live
-details, each with its own reference for it:
+Whenever agents look at an asset, the core asks the add-on the asset comes from (its source) and
+each add-on linked to it for the asset's live details, each with its own reference for it: on the
+asset's page; on a ticket, for each of its assets shown in full; and on a customer's page, to name
+the open problems of the first 20 of its assets with a problem or a warning, those with a problem
+first, at most 4 assets at a time. Each of these pages asks again every minute while it is open:
 
 ```
 GET <url>/assets/{reference}
@@ -311,8 +313,10 @@ What agents see of each of the add-on's assets in the list:
   than 10,000 assets or 4 MiB); the core's log says why.
 
 The asset's state is the worst its add-ons give: problem, then warning, then no answer, then ok.
-The list never falls back to asking for live details one asset at a time; beside a customer's
-assets and on a ticket, live details are asked as before. Answer from what the add-on already
+The list never falls back to asking for live details one asset at a time for the states. On a
+customer's page it asks the live details of the first 20 of its assets with a problem or a warning,
+those with a problem first, at most 4 assets at a time, only to name their open problems, as
+[Live details](#live-details-core-to-add-on) says. Answer from what the add-on already
 knows, as for live details, rather than asking its own system on every read. Being asked needs
 no scope.
 

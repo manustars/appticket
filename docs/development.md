@@ -272,7 +272,8 @@ changes its URL and `addon new-token` issues a new token and event secret, as
 
 Its device groups then appear on a customer's page among the names to pick an external reference
 in `MeshCentral` from, and once a customer has one, the devices of that group appear among the
-customer's assets, each with its live details and links. Link the account to *Seeded MeshAgent
+customer's assets with the state and summary MeshCentral gives each, and on each one's page with
+its live details and links. Link the account to *Seeded MeshAgent
 devices* too to see devices with serial numbers, and with Desktop, Terminal and Files links. The
 test MeshCentral's page refuses a browser that reaches it by another address than its
 certificate's name, *meshcentral.test* ("Invalid origin in HTTP request"): that is why
