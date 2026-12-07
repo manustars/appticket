@@ -219,7 +219,7 @@ there. An answer with all of them:
 | `measures[].label` | As a field's label. |
 | `measures[].value` | A number. |
 | `measures[].unit` | `percent`, `bytes`, `bits_per_second`, `celsius` or `rpm`; or `{ "text": "IOPS" }`, at most 20 characters shown as given, for any other unit. |
-| `measures[].max` | The largest the value can be, as a disk's size, which makes the measure a bar; a `percent` is a bar out of 100 without it. Without it, other units show the value as a number. Optional. |
+| `measures[].max` | The largest the value can be, as a disk's size, which makes the measure a bar; above 0. A `percent` is a bar out of 100 without it. Without it, other units show the value as a number. The value may be below 0 or above `max`. Optional. |
 | `measures[].state` | `ok`, `warning` or `problem`: how the add-on's system judges the value, which colours it. The core sets no thresholds of its own. Optional. |
 | `measures[].measure` | The standard measure the value is, below. Optional. |
 | `measures[].as_of` | When the value was read, if not now: agents see when once it is older than 15 minutes. Optional. |
@@ -232,15 +232,16 @@ there. An answer with all of them:
 
 Instants (`since`, `at`, `as_of`) are RFC 3339, with their offset: `2026-12-07T07:12:00Z`. A
 state of a problem, measure or field does not change the asset's state, which is the answer's
-`state` alone.
+`state` alone. The whole answer stays within 64 KiB, even where each list keeps its own limits:
+an add-on that fills every list to its most, with the longest texts, must leave some out.
 
 A **standard measure** says that a value is one that other add-ons may give of the same asset:
 `cpu`, `memory`, `volume:<name>` (a volume by its name, as `volume:C:` or `volume:/var`), `boot`
 (when the asset started) or `os` (its operating system). When two add-ons of an asset give the
 same one, agents see the value of the add-on that comes first in the order the help desk sets.
-Volume names compare ignoring case and a trailing `/` or `\`, and a drive letter reads as the
-drive: `C:\`, `c:` and `C:` are the volume `C:`, `/var/` is `/var`, and `/` stays `/`. A volume
-name has at most 200 characters. Values that are not one of these, such as a temperature or an
+Volume names compare ignoring case, the spaces around them and trailing `/` and `\`, and a drive
+letter reads as the drive: `C:\`, `c:` and `C:` are the volume `C:`, `/var/` is `/var`, and `/`
+stays `/`. A volume name has at most 200 characters. Values that are not one of these, such as a temperature or an
 antivirus, name no standard measure and are always shown.
 
 An add-on answers for every asset it supplies or is linked to. The core
