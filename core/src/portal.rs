@@ -94,8 +94,8 @@ pub async fn send_link(
     let (requester, name, portal_language) = match requesters::recognise(&mut tx, address).await? {
         Recognised::Requester { id, .. } => {
             // And so do requests for any of the requester's addresses. Their row is not locked:
-            // following a link locks the link, then the requester, and locking them here in the
-            // other order could deadlock with it.
+            // following a link locks the link, then the requester's customer and the requester,
+            // and locking them here in the other order could deadlock with it.
             take_turn(&mut tx, &id.to_string()).await?;
             let (name, portal_language): (Option<String>, Option<Language>) =
                 sqlx::query_as("SELECT name, portal_language FROM requesters WHERE id = $1")
@@ -245,13 +245,26 @@ pub async fn follow_link(
         tx.commit().await?;
         return Ok(None);
     };
-    // Locks the requester, so that one departing at the same time is seen.
+    // Locks the requester's customer, then the requester, in the order of every change to them, so
+    // that a change made at the same time either is seen here, and the link refused, or waits for
+    // the session and ends it: the customer offboarded, or the requester departing, moving to
+    // another customer or merged away.
+    let customer: Option<Uuid> = sqlx::query_scalar(
+        "SELECT c.id FROM requesters r JOIN customers c ON c.id = r.customer_id
+         WHERE r.id = $1 AND c.offboarded_at IS NULL
+         FOR SHARE OF c",
+    )
+    .bind(requester)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(customer) = customer else {
+        tx.commit().await?;
+        return Ok(None);
+    };
     let may_enter = sqlx::query(
         "UPDATE requesters r SET portal_language = coalesce(r.portal_language, $3),
                                  portal_signed_in_at = $4
-         FROM customers c
-         WHERE r.id = $1 AND c.id = r.customer_id
-           AND r.departed_at IS NULL AND c.offboarded_at IS NULL
+         WHERE r.id = $1 AND r.customer_id = $5 AND r.departed_at IS NULL
            AND EXISTS (SELECT 1 FROM requester_addresses a
                        WHERE a.address = $2 AND a.requester_id = r.id)",
     )
@@ -259,6 +272,7 @@ pub async fn follow_link(
     .bind(&address)
     .bind(language)
     .bind(now)
+    .bind(customer)
     .execute(&mut *tx)
     .await?
     .rows_affected()

@@ -340,6 +340,93 @@ async fn who_may_not_enter_gets_no_link_and_cannot_follow_one(db: PgPool) {
     }
 }
 
+/// A link followed while the requester's customer is being offboarded leaves no live session: the
+/// offboarding waits for the session and ends it, or the link is refused.
+#[sqlx::test]
+async fn a_link_followed_while_the_customer_is_offboarded_leaves_no_session(db: PgPool) {
+    // Waits on locks: it fails rather than hang when they do not go as planned.
+    tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        follow_a_link_while_the_customer_is_offboarded(db),
+    )
+    .await
+    .expect("the sign-in and the offboarding did not end in time");
+}
+
+async fn follow_a_link_while_the_customer_is_offboarded(db: PgPool) {
+    let ada = ada(&db).await;
+    let brightfield: Uuid = sqlx::query_scalar("SELECT customer_id FROM requesters WHERE id = $1")
+        .bind(ada)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    let agent = Client::new(&db).await;
+    let state = AppState::for_tests(&db);
+    ask_link(
+        &Client::anonymous(state.clone()),
+        "ada@brightfield.test",
+        "en",
+    )
+    .await;
+    let link = queued_link(&db, "ada@brightfield.test").await;
+
+    // Another change holds Ada, so that the sign-in waits for her once it has seen her customer.
+    let mut holding = db.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM requesters WHERE id = $1 FOR UPDATE")
+        .bind(ada)
+        .execute(&mut *holding)
+        .await
+        .unwrap();
+    let following = tokio::spawn({
+        let state = state.clone();
+        async move { follow(&Client::anonymous(state), &link, "en").await }
+    });
+    assert!(
+        testing::some_statement_waits_for_a_lock(&db).await,
+        "the sign-in did not wait for Ada"
+    );
+    let offboarding = tokio::spawn(async move {
+        agent
+            .call(
+                "POST",
+                &format!("/api/customers/{brightfield}/offboard"),
+                None,
+            )
+            .await
+    });
+    // The offboarding ends, or waits for the sign-in.
+    for _ in 0..100 {
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT count(DISTINCT l.pid) FROM pg_locks l
+             JOIN pg_stat_activity a ON a.pid = l.pid
+             WHERE NOT l.granted AND a.datname = current_database()",
+        )
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        if offboarding.is_finished() || waiting >= 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    holding.commit().await.unwrap();
+
+    let (status, cookie, body) = following.await.unwrap();
+    let (offboarded, why) = offboarding.await.unwrap();
+    assert_eq!(offboarded, StatusCode::NO_CONTENT, "{why}");
+    if let Some(cookie) = cookie {
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(
+            signed_in(&state, &cookie)
+                .call("GET", "/api/portal/session", None)
+                .await,
+            super::portal_sessions::signed_out()
+        );
+    } else {
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+    }
+}
+
 /// The e-mail goes out through the loop that delivers the outbox. Once sent, the queue keeps
 /// nothing of it, its link's token in clear included; the link still works.
 #[sqlx::test]

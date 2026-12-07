@@ -61,7 +61,11 @@ async fn departing_a_requester_ends_their_portal_sessions(db: PgPool) {
     let elsewhere = Client::requester(&db, "ada@brightfield.test").await;
     let (status, body) = d
         .marco
-        .call("POST", &format!("/api/requesters/{}/depart", d.ada_id), None)
+        .call(
+            "POST",
+            &format!("/api/requesters/{}/depart", d.ada_id),
+            None,
+        )
         .await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
     assert_eq!(session(&d.ada).await, signed_out());
