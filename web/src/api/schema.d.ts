@@ -2614,7 +2614,7 @@ export interface webhooks {
         };
         /**
          * The live details of an asset
-         * @description Asked as `GET <url>/assets/{reference}` of the source of an asset and of each add-on linked to it, each with its own reference for the asset, whenever agents look at the asset; at most 8 reads of one add-on at once. The core waits 2 seconds at most; an add-on that does not answer in time, answers another status (404 too) or something that is not live details has its details shown as unavailable. A label may also be a single string, taken as English, a key the core does not know is left out, and instants are RFC 3339.
+         * @description Asked as `GET <url>/assets/{reference}` of the source of an asset and of each add-on linked to it, each with its own reference for the asset, whenever agents look at the asset; at most 8 reads of one add-on at once. The core waits 2 seconds at most; an add-on that does not answer in time, answers another status (404 too) or something that is not live details has its details shown as unavailable. A label may also be a single string, taken as English. A key the core does not know is left out. Instants are RFC 3339.
          */
         get: {
             parameters: {
@@ -3485,8 +3485,8 @@ export interface components {
             /**
              * @description The standard measure the value is, which other add-ons of the asset may give too: `cpu`,
              *     `memory`, `volume:<name>`, `boot` or `os`, a volume's name read as one name for one volume:
-             *     a drive letter as the drive in upper case, any other name in lower case without a trailing
-             *     `/` or `\` (`volume:C:`, `volume:/var`).
+             *     a drive letter as the drive in upper case, any other name in lower case without trailing
+             *     `/` and `\` (`volume:C:`, `volume:/var`).
              */
             measure?: string | null;
             state?: components["schemas"]["DetailState"] | null;
