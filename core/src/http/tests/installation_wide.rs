@@ -184,6 +184,7 @@ async fn a_limited_agent_is_refused_on_every_installation_wide_function(db: PgPo
         refused,
         [
             "GET /api/admin/addons",
+            "GET /api/admin/addons/live-details-order",
             "GET /api/admin/identity-provider",
             "GET /api/admin/mail",
             "GET /api/admin/remote-sessions",
@@ -200,6 +201,7 @@ async fn a_limited_agent_is_refused_on_every_installation_wide_function(db: PgPo
             "POST /api/topics",
             "POST /api/topics/{id}/bring-back",
             "POST /api/topics/{id}/retire",
+            "PUT /api/admin/addons/live-details-order",
             "PUT /api/admin/addons/{name}/enabled",
             "PUT /api/admin/addons/{name}/url",
             "PUT /api/asset-kinds/{id}",

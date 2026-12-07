@@ -283,6 +283,7 @@ pub async fn of_assets(
     use futures_util::StreamExt;
     // Read first: no connection is held while the add-ons are asked.
     let to_ask = addons_to_ask(db, assets).await?;
+    let order = crate::addons::live_details_order(db).await?;
     let deadline = tokio::time::Instant::now() + TIMEOUT;
     let mut by_addon: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
     for (i, one) in to_ask.iter().enumerate() {
@@ -305,7 +306,7 @@ pub async fn of_assets(
     {
         details[i] = answer;
     }
-    Ok(to_ask
+    let mut gathered: Vec<AssetLiveDetails> = to_ask
         .into_iter()
         .zip(details)
         .map(|(one, details)| AssetLiveDetails {
@@ -313,7 +314,71 @@ pub async fn of_assets(
             addon: one.addon,
             details,
         })
-        .collect())
+        .collect();
+    one_addon_per_standard_measure(&mut gathered, &order);
+    Ok(gathered)
+}
+
+/// Leaves each standard measure of an asset to one add-on (ADR 0018): a measure, time or field
+/// naming one is kept only from the first add-on in `order` whose live details give it, and
+/// dropped from the others'; an add-on whose details are unavailable gives none, so the next one
+/// speaks. An add-on keeps every value it gives of a standard measure it speaks for, and every
+/// value naming none. Then each add-on's measures read CPU, memory, volumes by name, then the
+/// rest, each group in the add-on's order.
+fn one_addon_per_standard_measure(gathered: &mut [AssetLiveDetails], order: &[String]) {
+    use std::collections::{BTreeSet, HashMap};
+    // An add-on missing from the order, registered while the details were asked, goes last.
+    let rank = |addon: &str| {
+        order
+            .iter()
+            .position(|name| name == addon)
+            .unwrap_or(usize::MAX)
+    };
+    let mut by_asset: HashMap<Uuid, Vec<usize>> = HashMap::new();
+    for (i, one) in gathered.iter().enumerate() {
+        by_asset.entry(one.asset_id).or_default().push(i);
+    }
+    for mut of_asset in by_asset.into_values() {
+        of_asset.sort_by_key(|&i| rank(&gathered[i].addon));
+        let mut spoken_for: BTreeSet<String> = BTreeSet::new();
+        for i in of_asset {
+            let Some(details) = gathered[i].details.as_mut() else {
+                continue;
+            };
+            let given: Vec<String> = details
+                .measures
+                .iter()
+                .map(|m| &m.measure)
+                .chain(details.times.iter().map(|t| &t.measure))
+                .chain(details.fields.iter().map(|f| &f.measure))
+                .flatten()
+                .cloned()
+                .collect();
+            let free =
+                |measure: &Option<String>| measure.as_ref().is_none_or(|m| !spoken_for.contains(m));
+            details.measures.retain(|m| free(&m.measure));
+            details.times.retain(|t| free(&t.measure));
+            details.fields.retain(|f| free(&f.measure));
+            details
+                .measures
+                .sort_by(|a, b| reading_order(a).cmp(&reading_order(b)));
+            spoken_for.extend(given);
+        }
+    }
+}
+
+/// Where a measure comes among an add-on's measures: CPU, memory, volumes by name, then the rest;
+/// a stable sort keeps the add-on's order within each.
+fn reading_order(measure: &DetailMeasure) -> (u8, &str) {
+    match measure.measure.as_deref() {
+        Some("cpu") => (0, ""),
+        Some("memory") => (1, ""),
+        Some(other) => match other.strip_prefix("volume:") {
+            Some(volume) => (2, volume),
+            None => (3, ""),
+        },
+        None => (3, ""),
+    }
 }
 
 /// The live details of a customer's active assets.

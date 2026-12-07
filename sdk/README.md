@@ -238,7 +238,8 @@ an add-on that fills every list to its most, with the longest texts, must leave 
 A **standard measure** says that a value is one that other add-ons may give of the same asset:
 `cpu`, `memory`, `volume:<name>` (a volume by its name, as `volume:C:` or `volume:/var`), `boot`
 (when the asset started) or `os` (its operating system). When two add-ons of an asset give the
-same one, agents see the value of the add-on that comes first in the order the help desk sets.
+same one, agents see the value of the add-on that comes first in the order the help desk sets,
+and the next one's only when the first does not answer or does not give it.
 Volume names compare ignoring case, the spaces around them and trailing `/` and `\`, and a drive
 letter reads as the drive: `C:\`, `c:` and `C:` are the volume `C:`, `/var/` is `/var`, and `/`
 stays `/`. A volume name has at most 200 characters. Values that are not one of these, such as a

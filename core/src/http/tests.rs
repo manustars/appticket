@@ -1475,6 +1475,7 @@ async fn an_agent_without_permissions_changes_nothing(db: PgPool) {
         "/api/admin/agents",
         "/api/admin/roles",
         "/api/admin/addons",
+        "/api/admin/addons/live-details-order",
         "/api/admin/mail",
         "/api/admin/identity-provider",
     ] {

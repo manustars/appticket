@@ -435,6 +435,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/addons/live-details-order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The order of add-ons for live details: by default the order of registration, an add-on
+         *     registered later going last.
+         */
+        get: operations["live_details_order"];
+        /**
+         * Sets the order of add-ons for live details, naming every add-on once; an order that names one
+         *     that does not exist, names one twice or leaves one out is refused.
+         */
+        put: operations["set_live_details_order"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/addons/{name}/enabled": {
         parameters: {
             query?: never;
@@ -3758,6 +3782,15 @@ export interface components {
             state: components["schemas"]["DetailState"];
             times?: components["schemas"]["DetailTime"][];
         };
+        /**
+         * @description The order of add-ons for live details: when two add-ons of an asset give the same standard
+         *     measure, agents read the value of the one that comes first, and the next one's only when it
+         *     does not answer.
+         */
+        LiveDetailsOrder: {
+            /** @description Every add-on's name, each once, the first to speak first. */
+            addons: string[];
+        };
         MailState: {
             /** @description The address replies come from; null when agents cannot reply. */
             from_address?: string | null;
@@ -5834,6 +5867,86 @@ export interface operations {
                 };
             };
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    live_details_order: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveDetailsOrder"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    set_live_details_order: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LiveDetailsOrder"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

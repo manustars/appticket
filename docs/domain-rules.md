@@ -442,6 +442,16 @@ Decided in [ADR 0017](adr/0017-requesters-sign-in-to-the-portal-with-an-e-mail-l
   that add-on's reference when the asset is shown, and only for an active asset of a customer
   that is not offboarded; when an add-on does not answer within 2 seconds, answers with an error
   or is switched off, they are unavailable, and nothing else changes or waits for it.
+- A measure, time or text field of live details that names a standard measure (CPU, memory, a
+  volume by its name, boot, operating system) is shown only from the first of the asset's add-ons
+  that gives it in the order of add-ons for live details; the others' values of that measure are
+  dropped, and the next add-on's is shown only when the ones before it do not answer or do not give
+  it. Values that name no standard measure, problems and links of every add-on are all shown; an
+  add-on's measures read CPU, memory, volumes by name, then the rest in the add-on's order
+  ([ADR 0018](adr/0018-live-details-carry-typed-values-and-one-add-on-speaks-for-each-standard-measure.md)).
+  The order is one for the whole installation, by default the order the add-ons were registered
+  in, an add-on registered later going last; those who manage add-ons read and change it, naming
+  every add-on once. It is a setting of the installation: nothing of live details is stored.
 - Agents see the assets of all their customers in one list, grouped by asset state, and beside the
   list's entry the number of assets with a problem. The states come from a read of all the assets
   of each add-on at once, which an add-on may offer, with a line saying why in the agents'

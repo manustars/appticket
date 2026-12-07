@@ -236,8 +236,8 @@ fn contract_example() -> serde_json::Value {
 /// Agents read the problems, measures and times an add-on gives, and its fields' state, standard
 /// measure and when they were read, as the add-on gave them, in the order it gave them: the
 /// example of the add-on contract, read through the agents' API. Volume names read as one name
-/// for one volume, and a key the core does not know, at the top or inside a value, is left out
-/// rather than making the answer unavailable.
+/// for one volume, volumes reading by name, and a key the core does not know, at the top or inside
+/// a value, is left out rather than making the answer unavailable.
 #[sqlx::test]
 async fn agents_read_problems_measures_and_times_as_the_addon_gives_them(db: PgPool) {
     let api = Client::new(&db).await;
@@ -301,27 +301,33 @@ async fn agents_read_problems_measures_and_times_as_the_addon_gives_them(db: PgP
     );
 
     let details = api.get(&format!("/api/assets/{nas}/live-details")).await;
-    let read: Vec<&str> = details[0]["details"]["measures"]
+    // Each as the name it was given, read by volume name, those of one volume in the order given.
+    let read: Vec<(&str, &str)> = details[0]["details"]["measures"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|m| m["measure"].as_str().unwrap())
+        .map(|m| {
+            (
+                m["label"]["en"].as_str().unwrap(),
+                m["measure"].as_str().unwrap(),
+            )
+        })
         .collect();
     assert_eq!(
         read,
         [
-            "volume:C:",
-            "volume:C:",
-            "volume:C:",
-            "volume:C:",
-            "volume:C:",
-            "volume:D:",
-            "volume:/",
-            "volume:/",
-            "volume:/var",
-            "volume:/var",
-            "volume:/volume1",
-            "volume:\\"
+            ("/", "volume:/"),
+            ("//", "volume:/"),
+            ("/var/", "volume:/var"),
+            ("/var//", "volume:/var"),
+            ("/Volume1", "volume:/volume1"),
+            ("C:\\", "volume:C:"),
+            ("c:", "volume:C:"),
+            ("C:", "volume:C:"),
+            ("C:", "volume:C:"),
+            ("C:\\\\", "volume:C:"),
+            ("d:/", "volume:D:"),
+            ("\\", "volume:\\"),
         ],
         "a drive letter reads as the drive, other names ignore case, spaces around them and \
          trailing separators, the root staying the root"
@@ -684,4 +690,351 @@ fn the_addon_contract_gives_the_limits_of_typed_live_details() {
             "sdk/README.md does not say {said:?}"
         );
     }
+}
+
+/// What a monitoring add-on, Watchtower, says of a server: a measure, a time and a field naming a
+/// standard measure each, and besides them a temperature and an antivirus naming none, out of the
+/// order agents read measures in.
+fn watchtower_answer() -> serde_json::Value {
+    json!({
+        "state": "warning",
+        "problems": [{"name": "Less than 10% free on C:", "state": "warning"}],
+        "measures": [
+            {"label": "CPU temperature", "value": 71, "unit": "celsius"},
+            {"label": "Disk C: by Watchtower", "value": 91, "unit": "percent",
+             "measure": "volume:C:"},
+            {"label": "CPU by Watchtower", "value": 40, "unit": "percent", "measure": "cpu"}
+        ],
+        "times": [{"label": "Started by Watchtower", "at": "2026-11-21T06:40:00Z",
+                   "measure": "boot"}],
+        "fields": [
+            {"label": "OS by Watchtower", "value": "Windows Server 2022", "measure": "os"},
+            {"label": "Antivirus", "value": "On"}
+        ],
+        "links": [{"label": "Open in Watchtower",
+                   "url": "https://watchtower.example.com/hosts/1042"}]
+    })
+}
+
+/// What a remote access add-on, Deskreach, says of the same server: the CPU, the volume C: (named
+/// as `c:\`), the boot and the operating system as Watchtower does, and the memory, the volume D:,
+/// a time and a field Watchtower does not give.
+fn deskreach_answer() -> serde_json::Value {
+    json!({
+        "state": "ok",
+        "problems": [{"name": "A reboot is pending", "state": "warning"}],
+        "measures": [
+            {"label": "Disk D: by Deskreach", "value": 10, "unit": "percent", "measure": "volume:d:"},
+            {"label": "Disk C: by Deskreach", "value": 88, "unit": "percent",
+             "measure": "volume:c:\\"},
+            {"label": "Memory by Deskreach", "value": 60, "unit": "percent", "measure": "memory"},
+            {"label": "CPU by Deskreach", "value": 75, "unit": "percent", "measure": "cpu"}
+        ],
+        "times": [
+            {"label": "Started by Deskreach", "at": "2026-11-21T06:41:00Z", "measure": "boot"},
+            {"label": "Last seen", "at": "2026-12-07T09:00:00Z"}
+        ],
+        "fields": [
+            {"label": "OS by Deskreach", "value": "Windows", "measure": "os"},
+            {"label": "Logged-in user", "value": "ada"}
+        ],
+        "links": [{"label": "Open in Deskreach",
+                   "url": "https://deskreach.example.com/devices/7"}]
+    })
+}
+
+/// The English labels of what `addon` gave of `asset` in a read of live details, in the order
+/// agents read them: its problems' names, then its measures, times, fields and links; `None`
+/// when its details are unavailable.
+fn shown_by(read: &serde_json::Value, asset: uuid::Uuid, addon: &str) -> Option<[Vec<String>; 5]> {
+    let entry = read
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["asset_id"] == json!(asset) && d["addon"] == addon)
+        .unwrap_or_else(|| panic!("{addon} gave nothing of {asset}: {read}"));
+    let details = &entry["details"];
+    if details.is_null() {
+        return None;
+    }
+    let texts = |list: &str, key: &str| -> Vec<String> {
+        details[list]
+            .as_array()
+            .map(|items| {
+                items
+                    .iter()
+                    .map(|item| {
+                        let text = &item[key];
+                        text.get("en").unwrap_or(text).as_str().unwrap().to_owned()
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    Some([
+        texts("problems", "name"),
+        texts("measures", "label"),
+        texts("times", "label"),
+        texts("fields", "label"),
+        texts("links", "label"),
+    ])
+}
+
+/// Owned strings out of `texts`, to compare with what [`shown_by`] gives.
+fn texts(texts: &[&str]) -> Vec<String> {
+    texts.iter().map(|t| (*t).to_owned()).collect()
+}
+
+/// When two add-ons of an asset give the same standard measure, agents read only the value of the
+/// add-on that comes first in the order of add-ons, by default the order they were registered in:
+/// a measure, time or field, each standard measure on its own, so that the volume C: is the first
+/// add-on's and the volume D: and the memory, which only the second gives, are the second's.
+/// Values naming no standard measure, problems and links of both are all read, and measures read
+/// CPU, memory, volumes by name, then the rest in the add-on's order. Swapping the order swaps who
+/// speaks, on the asset's page, beside the customer's assets and on a ticket alike, for an agent
+/// limited to the customer, while another customer's assets stay out of reach before any add-on is
+/// asked.
+#[sqlx::test]
+async fn one_addon_speaks_for_each_standard_measure_by_the_order_of_addons(db: PgPool) {
+    let admin = Client::new(&db).await;
+    let (watchtower, watchtower_asked) = fake_addon(|_| Answer::Json(watchtower_answer())).await;
+    addon_at(&db, "watchtower", &watchtower).await;
+    let (deskreach, deskreach_asked) = fake_addon(|_| Answer::Json(deskreach_answer())).await;
+    addon_at(&db, "deskreach", &deskreach).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    let oakmont = testing::customer(&db, "Oakmont").await;
+    // Deskreach is the source, and comes first in what agents read; Watchtower, registered first,
+    // is linked.
+    let srv = supplied_asset(&db, brightfield, "SRV-01", "deskreach", "device-7").await;
+    link_addon(&db, srv, "watchtower", "host-1042").await;
+    let depot = supplied_asset(&db, oakmont, "SRV-OM", "deskreach", "device-9").await;
+    link_addon(&db, depot, "watchtower", "host-om").await;
+    let number = testing::ticket(&db, brightfield, None, "<cpu@brightfield.test>").await;
+    let (status, body) = admin
+        .call("PUT", &format!("/api/tickets/{number}/assets/{srv}"), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let lena = agent_with(
+        &db,
+        "lena@northgate.test",
+        &[],
+        &CustomerAccess::Only(vec![brightfield]),
+    )
+    .await;
+    let reads = [
+        format!("/api/assets/{srv}/live-details"),
+        format!("/api/customers/{brightfield}/assets/live-details"),
+        format!("/api/tickets/{number}/assets/live-details"),
+    ];
+
+    for read in &reads {
+        let details = lena.get(read).await;
+        assert_eq!(
+            shown_by(&details, srv, "watchtower"),
+            Some([
+                texts(&["Less than 10% free on C:"]),
+                texts(&[
+                    "CPU by Watchtower",
+                    "Disk C: by Watchtower",
+                    "CPU temperature"
+                ]),
+                texts(&["Started by Watchtower"]),
+                texts(&["OS by Watchtower", "Antivirus"]),
+                texts(&["Open in Watchtower"]),
+            ]),
+            "{read}: Watchtower, registered first, speaks"
+        );
+        assert_eq!(
+            shown_by(&details, srv, "deskreach"),
+            Some([
+                texts(&["A reboot is pending"]),
+                texts(&["Memory by Deskreach", "Disk D: by Deskreach"]),
+                texts(&["Last seen"]),
+                texts(&["Logged-in user"]),
+                texts(&["Open in Deskreach"]),
+            ]),
+            "{read}: Deskreach keeps what Watchtower does not give"
+        );
+    }
+
+    let (status, body) = admin
+        .call(
+            "PUT",
+            "/api/admin/addons/live-details-order",
+            Some(json!({"addons": ["deskreach", "watchtower"]})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    for read in &reads {
+        let details = lena.get(read).await;
+        assert_eq!(
+            shown_by(&details, srv, "deskreach"),
+            Some([
+                texts(&["A reboot is pending"]),
+                texts(&[
+                    "CPU by Deskreach",
+                    "Memory by Deskreach",
+                    "Disk C: by Deskreach",
+                    "Disk D: by Deskreach"
+                ]),
+                texts(&["Started by Deskreach", "Last seen"]),
+                texts(&["OS by Deskreach", "Logged-in user"]),
+                texts(&["Open in Deskreach"]),
+            ]),
+            "{read}: Deskreach, now first, speaks"
+        );
+        assert_eq!(
+            shown_by(&details, srv, "watchtower"),
+            Some([
+                texts(&["Less than 10% free on C:"]),
+                texts(&["CPU temperature"]),
+                vec![],
+                texts(&["Antivirus"]),
+                texts(&["Open in Watchtower"]),
+            ]),
+            "{read}: Watchtower keeps what names no standard measure"
+        );
+    }
+
+    watchtower_asked.lock().unwrap().clear();
+    deskreach_asked.lock().unwrap().clear();
+    for read in [
+        format!("/api/assets/{depot}/live-details"),
+        format!("/api/customers/{oakmont}/assets/live-details"),
+    ] {
+        let (status, _) = lena.call("GET", &read, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{read}");
+    }
+    assert!(watchtower_asked.lock().unwrap().is_empty());
+    assert!(deskreach_asked.lock().unwrap().is_empty());
+}
+
+/// The next add-on in the order speaks for a standard measure when the one before does not
+/// answer: when it answers late, with an error or with something that is not live details, or is
+/// switched off, agents read the next one's CPU.
+#[sqlx::test]
+async fn the_next_addon_speaks_when_the_preferred_one_does_not_answer(db: PgPool) {
+    let api = Client::new(&db).await;
+    let (watchtower, _) = fake_addon(|reference| match reference {
+        "late" => Answer::Late(Duration::from_secs(5), watchtower_answer()),
+        "failing" => Answer::Status(StatusCode::INTERNAL_SERVER_ERROR),
+        "broken" => Answer::Json(json!({"state": "fine"})),
+        _ => Answer::Json(watchtower_answer()),
+    })
+    .await;
+    addon_at(&db, "watchtower", &watchtower).await;
+    let (deskreach, _) = fake_addon(|_| Answer::Json(deskreach_answer())).await;
+    addon_at(&db, "deskreach", &deskreach).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    let mut assets = Vec::new();
+    for reference in ["late", "failing", "broken", "answering"] {
+        let asset = supplied_asset(&db, brightfield, reference, "deskreach", reference).await;
+        link_addon(&db, asset, "watchtower", reference).await;
+        assets.push(asset);
+    }
+    let answering = assets[3];
+    let deskreach_cpu = |details: &serde_json::Value, asset| {
+        shown_by(details, asset, "deskreach").unwrap()[1].contains(&"CPU by Deskreach".to_owned())
+    };
+
+    let details = api
+        .get(&format!("/api/customers/{brightfield}/assets/live-details"))
+        .await;
+    for (asset, why) in assets[..3].iter().zip(["late", "failing", "broken"]) {
+        assert_eq!(shown_by(&details, *asset, "watchtower"), None, "{why}");
+        assert!(deskreach_cpu(&details, *asset), "{why}");
+    }
+    assert!(!deskreach_cpu(&details, answering), "Watchtower answers");
+
+    crate::addons::set_enabled(&db, "watchtower", false)
+        .await
+        .unwrap();
+    let details = api
+        .get(&format!("/api/assets/{answering}/live-details"))
+        .await;
+    assert_eq!(shown_by(&details, answering, "watchtower"), None);
+    assert!(deskreach_cpu(&details, answering), "switched off");
+}
+
+/// Those who manage add-ons read and set the order of add-ons for live details, by default the
+/// order of registration, an add-on registered later going last. An order is the whole list, each
+/// add-on once: one naming an add-on that does not exist, naming one twice or leaving one out is
+/// refused with what to do, and changes nothing. Agents whose role does not manage add-ons neither
+/// read nor set it.
+#[sqlx::test]
+async fn those_who_manage_addons_read_and_set_the_order_of_addons(db: PgPool) {
+    use crate::roles::Permission;
+    let path = "/api/admin/addons/live-details-order";
+    let admin = Client::new(&db).await;
+    let order = |names: &[&str]| json!({"addons": names});
+    assert_eq!(admin.get(path).await, order(&[]));
+    for name in ["watchtower", "deskreach", "alarms"] {
+        addon_at(&db, name, "http://192.0.2.10:8080").await;
+    }
+    assert_eq!(
+        admin.get(path).await,
+        order(&["watchtower", "deskreach", "alarms"])
+    );
+
+    let manager = agent_with(
+        &db,
+        "ines@northgate.test",
+        &[Permission::ManageAddons],
+        &CustomerAccess::All,
+    )
+    .await;
+    let (status, body) = manager
+        .call(
+            "PUT",
+            path,
+            Some(order(&["alarms", "watchtower", "deskreach"])),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(
+        manager.get(path).await,
+        order(&["alarms", "watchtower", "deskreach"])
+    );
+    addon_at(&db, "printers", "http://192.0.2.11:8080").await;
+    let now = order(&["alarms", "watchtower", "deskreach", "printers"]);
+    assert_eq!(manager.get(path).await, now, "a new add-on goes last");
+
+    for (given, why) in [
+        (
+            order(&["alarms", "watchtower", "deskreach", "printers", "nobody"]),
+            "The order names \"nobody\", which is no add-on: reload the add-ons and list each \
+             of them once.",
+        ),
+        (
+            order(&["alarms", "watchtower", "alarms", "deskreach", "printers"]),
+            "The order names the add-on alarms twice: list each add-on once.",
+        ),
+        (
+            order(&["alarms", "watchtower", "deskreach"]),
+            "The order leaves out the add-on printers: reload the add-ons, as one may have been \
+             registered since, and list each of them once.",
+        ),
+    ] {
+        let (status, body) = manager.call("PUT", path, Some(given.clone())).await;
+        assert_eq!(
+            (status, body["error"].as_str()),
+            (StatusCode::CONFLICT, Some(why)),
+            "{given}"
+        );
+    }
+    assert_eq!(manager.get(path).await, now, "nothing changed");
+
+    let reader = agent_with(&db, "rita@northgate.test", &[], &CustomerAccess::All).await;
+    for (method, body) in [("GET", None), ("PUT", Some(order(&["printers"])))] {
+        let (status, body) = reader.call(method, path, body).await;
+        assert_eq!(
+            (status, body["error"].as_str()),
+            (
+                StatusCode::FORBIDDEN,
+                Some("Your role does not allow managing add-ons.")
+            ),
+            "{method}"
+        );
+    }
+    assert_eq!(admin.get(path).await, now);
 }

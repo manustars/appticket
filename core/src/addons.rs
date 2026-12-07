@@ -273,6 +273,59 @@ pub async fn states(db: &PgPool) -> Result<Vec<AddonState>> {
         .collect())
 }
 
+/// The order of add-ons for live details: when two add-ons of an asset give the same standard
+/// measure, agents read the value of the one that comes first (ADR 0018). The add-ons in the order
+/// set last, then those it does not name, registered since, in the order of registration; every
+/// add-on once.
+pub async fn live_details_order(db: &PgPool) -> Result<Vec<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT a.name FROM addons a, installation_settings s
+         ORDER BY array_position(s.live_details_order, a.name) NULLS LAST, a.created_at, a.name",
+    )
+    .fetch_all(db)
+    .await?)
+}
+
+/// Sets the order of add-ons for live details: every add-on, each once. An order that names an
+/// add-on that does not exist, names one twice or leaves one out, as when one was registered
+/// after the list it was made from was read, is refused. Of two orders set at once, the one set
+/// last stays: the setting is locked while it is checked and changed.
+pub async fn set_live_details_order(db: &PgPool, order: &[String]) -> Result<()> {
+    let mut tx = db.begin().await?;
+    sqlx::query("SELECT 1 FROM installation_settings FOR UPDATE")
+        .execute(&mut *tx)
+        .await?;
+    let addons: Vec<String> = sqlx::query_scalar("SELECT name FROM addons ORDER BY created_at")
+        .fetch_all(&mut *tx)
+        .await?;
+    let mut named = std::collections::HashSet::new();
+    for name in order {
+        if !addons.contains(name) {
+            return rule(format!(
+                "the order names {name:?}, which is no add-on: reload the add-ons and list each \
+                 of them once"
+            ));
+        }
+        if !named.insert(name) {
+            return rule(format!(
+                "the order names the add-on {name} twice: list each add-on once"
+            ));
+        }
+    }
+    if let Some(left_out) = addons.iter().find(|name| !named.contains(name)) {
+        return rule(format!(
+            "the order leaves out the add-on {left_out}: reload the add-ons, as one may have been \
+             registered since, and list each of them once"
+        ));
+    }
+    sqlx::query("UPDATE installation_settings SET live_details_order = $1")
+        .bind(order)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
 /// Records an event in the caller's transaction, for every add-on that receives its kind.
 pub async fn emit(tx: &mut Transaction<'_, Postgres>, kind: &str, data: Value) -> Result<()> {
     debug_assert!(EVENT_KINDS.contains(&kind), "unknown event kind {kind}");
