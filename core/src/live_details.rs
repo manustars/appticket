@@ -354,11 +354,11 @@ fn one_addon_per_standard_measure(gathered: &mut [AssetLiveDetails], order: &[St
                 .flatten()
                 .cloned()
                 .collect();
-            let free =
+            let not_spoken_for =
                 |measure: &Option<String>| measure.as_ref().is_none_or(|m| !spoken_for.contains(m));
-            details.measures.retain(|m| free(&m.measure));
-            details.times.retain(|t| free(&t.measure));
-            details.fields.retain(|f| free(&f.measure));
+            details.measures.retain(|m| not_spoken_for(&m.measure));
+            details.times.retain(|t| not_spoken_for(&t.measure));
+            details.fields.retain(|f| not_spoken_for(&f.measure));
             details
                 .measures
                 .sort_by(|a, b| reading_order(a).cmp(&reading_order(b)));

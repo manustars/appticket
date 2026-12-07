@@ -482,8 +482,8 @@ async fn set_addon_url(
 }
 
 /// The order of add-ons for live details: when two add-ons of an asset give the same standard
-/// measure, agents read the value of the one that comes first, and the next one's only when it
-/// does not answer.
+/// measure, agents read the value of the one that comes first, and the next one's only when the
+/// first does not answer or does not give that measure.
 #[derive(Serialize, Deserialize, ToSchema)]
 pub struct LiveDetailsOrder {
     /// Every add-on's name, each once, the first to speak first.

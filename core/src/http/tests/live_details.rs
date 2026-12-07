@@ -234,10 +234,11 @@ fn contract_example() -> serde_json::Value {
 }
 
 /// Agents read the problems, measures and times an add-on gives, and its fields' state, standard
-/// measure and when they were read, as the add-on gave them, in the order it gave them: the
-/// example of the add-on contract, read through the agents' API. Volume names read as one name
-/// for one volume, volumes reading by name, and a key the core does not know, at the top or inside
-/// a value, is left out rather than making the answer unavailable.
+/// measure and when they were read, as the add-on gave them: the example of the add-on contract,
+/// read through the agents' API. Problems, times, fields and links come in the order the add-on
+/// gave them, and measures as CPU, memory, volumes by name, then the rest in the add-on's order.
+/// Volume names read as one name for one volume, and a key the core does not know, at the top or
+/// inside a value, is left out rather than making the answer unavailable.
 #[sqlx::test]
 async fn agents_read_problems_measures_and_times_as_the_addon_gives_them(db: PgPool) {
     let api = Client::new(&db).await;
@@ -757,7 +758,7 @@ fn shown_by(read: &serde_json::Value, asset: uuid::Uuid, addon: &str) -> Option<
     if details.is_null() {
         return None;
     }
-    let texts = |list: &str, key: &str| -> Vec<String> {
+    let english_of = |list: &str, key: &str| -> Vec<String> {
         details[list]
             .as_array()
             .map(|items| {
@@ -772,11 +773,11 @@ fn shown_by(read: &serde_json::Value, asset: uuid::Uuid, addon: &str) -> Option<
             .unwrap_or_default()
     };
     Some([
-        texts("problems", "name"),
-        texts("measures", "label"),
-        texts("times", "label"),
-        texts("fields", "label"),
-        texts("links", "label"),
+        english_of("problems", "name"),
+        english_of("measures", "label"),
+        english_of("times", "label"),
+        english_of("fields", "label"),
+        english_of("links", "label"),
     ])
 }
 
@@ -946,9 +947,14 @@ async fn the_next_addon_speaks_when_the_preferred_one_does_not_answer(db: PgPool
     }
     assert!(!deskreach_cpu(&details, answering), "Watchtower answers");
 
-    crate::addons::set_enabled(&db, "watchtower", false)
-        .await
-        .unwrap();
+    let (status, body) = api
+        .call(
+            "PUT",
+            "/api/admin/addons/watchtower/enabled",
+            Some(json!({"enabled": false})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
     let details = api
         .get(&format!("/api/assets/{answering}/live-details"))
         .await;
