@@ -243,6 +243,58 @@ async fn whoever_the_rules_do_not_recognise_is_refused(db: PgPool) {
     sign_in(&db, &kim_verified).await.unwrap();
 }
 
+/// With an authorized group configured, someone the provider does not put in it is refused at
+/// every sign-in, the first and the later ones, and nobody is linked or made; being in it lets in
+/// only whom the rules let in, and makes no requester the rules would not make.
+#[sqlx::test]
+async fn the_authorized_group_is_checked_at_every_sign_in(db: PgPool) {
+    let (_, ada) = brightfield_with_ada(&db).await;
+    let (oakmont, agent) = oakmont_with_domain(&db).await;
+    let in_group = |identity: Identity, group| Identity {
+        authorized_group: group,
+        ..identity
+    };
+    let ada_at_provider = identity("sub-ada", "ada@brightfield.test", true, "Ada");
+    let eli_at_provider = identity("sub-eli", "eli@oakmont.test", true, "Eli Brook");
+
+    // Not in the group: refused before the first sign-in links or makes anyone.
+    for refused in [&ada_at_provider, &eli_at_provider] {
+        assert_eq!(
+            sign_in(&db, &in_group(refused.clone(), AuthorizedGroup::NotMember))
+                .await
+                .err(),
+            Some(ProviderRefusal::NotInAuthorizedGroup),
+            "{refused:?}"
+        );
+    }
+    assert_eq!(page(&agent, ada).await["portal_signed_in_at"], Value::Null);
+    assert_eq!(requesters_of(&agent, oakmont).await, vec![]);
+
+    // In the group: the rules decide, as without one.
+    let portal = sign_in(
+        &db,
+        &in_group(ada_at_provider.clone(), AuthorizedGroup::Member),
+    )
+    .await
+    .unwrap();
+    assert_eq!(session(&portal).await.1, json!("ada@brightfield.test"));
+    let rafe = identity("sub-rafe", "rafe@elsewhere.test", true, "Rafe Holt");
+    assert_eq!(
+        sign_in(&db, &in_group(rafe, AuthorizedGroup::Member))
+            .await
+            .err(),
+        Some(ProviderRefusal::UnknownAddress)
+    );
+
+    // Linked, and taken out of the group since: refused all the same.
+    assert_eq!(
+        sign_in(&db, &in_group(ada_at_provider, AuthorizedGroup::NotMember))
+            .await
+            .err(),
+        Some(ProviderRefusal::NotInAuthorizedGroup)
+    );
+}
+
 /// After the first sign-in the requester is found by the provider's identifier, whatever address
 /// and name the provider then gives, so that changing their address there does not lock them out;
 /// the provider changes none of their details and makes nobody. The address they sign in with,
