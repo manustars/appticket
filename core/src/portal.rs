@@ -289,6 +289,8 @@ async fn enter(
     let Some(customer) = customer else {
         return Ok(None);
     };
+    // The lock above is on the customer, not the requester: a requester moved to another customer
+    // while this waited is still read with the customer they had, so the update checks it again.
     let may_enter = sqlx::query(
         "UPDATE requesters r SET portal_language = coalesce(r.portal_language, $3),
                                  portal_signed_in_at = $4
