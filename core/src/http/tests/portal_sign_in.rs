@@ -401,15 +401,22 @@ async fn follow_a_link_while_the_customer_is_offboarded(db: PgPool) {
     holding.commit().await.unwrap();
 
     let (status, cookie, body) = following.await.unwrap();
-    assert_eq!(status, StatusCode::OK, "{body}");
     let (offboarded, why) = offboarding.await.unwrap();
     assert_eq!(offboarded, StatusCode::NO_CONTENT, "{why}");
-    assert_eq!(
-        signed_in(&state, &cookie.expect("a session cookie"))
-            .call("GET", "/api/portal/session", None)
-            .await,
-        super::portal_sessions::signed_out()
-    );
+    // The offboarding ends the session once the sign-in has opened it, before or after the sign-in
+    // reads it back for its answer: either the cookie it set is signed out, or it set none.
+    match cookie {
+        Some(cookie) => {
+            assert_eq!(status, StatusCode::OK, "{body}");
+            assert_eq!(
+                signed_in(&state, &cookie)
+                    .call("GET", "/api/portal/session", None)
+                    .await,
+                super::portal_sessions::signed_out()
+            );
+        }
+        None => assert_eq!((status, body), super::portal_sessions::signed_out()),
+    }
 }
 
 /// A link followed while its requester is merged into another one leaves no session, and is
