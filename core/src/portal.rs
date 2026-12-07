@@ -271,7 +271,7 @@ async fn enter(
     language: Language,
     now: OffsetDateTime,
 ) -> Result<Option<String>> {
-    let Some(requester) = admit(tx, sent_to, address, None, language, now).await? else {
+    let Ok(requester) = admit(tx, sent_to, address, None, language, now).await? else {
         return Ok(None);
     };
     Ok(Some(
@@ -279,10 +279,9 @@ async fn enter(
     ))
 }
 
-/// The requester who signs in at `now` with `address`, `sent_to` when it must be theirs, if they
-/// may enter ([`who_follows`]; a requester made now is called `name`), with their customer and
-/// then them locked; marked as signed in, with `language` unless they have one. The session is
-/// the caller's to open.
+/// The requester who signs in at `now` with `address`, `sent_to` when it must be theirs
+/// ([`who_signs_in`]; a requester made now is called `name`), let in ([`let_in`]) while the
+/// address is still theirs; or why not.
 async fn admit(
     tx: &mut Transaction<'_, Postgres>,
     sent_to: Option<Uuid>,
@@ -290,33 +289,53 @@ async fn admit(
     name: Option<&str>,
     language: Language,
     now: OffsetDateTime,
-) -> Result<Option<Uuid>> {
-    let Some(requester) = who_follows(tx, sent_to, address, name).await? else {
-        return Ok(None);
+) -> Result<std::result::Result<Uuid, ProviderRefusal>> {
+    let requester = match who_signs_in(tx, sent_to, address, name).await? {
+        Ok(requester) => requester,
+        Err(refusal) => return Ok(Err(refusal)),
     };
+    Ok(let_in(tx, requester, Some(address), language, now)
+        .await?
+        .map(|()| requester))
+}
+
+/// Lets `requester` in at `now`, with `address` when it must still be theirs, unless they have
+/// departed or their customer is offboarded; marks them as signed in, with `language` unless they
+/// have one. The session is the caller's to open.
+async fn let_in(
+    tx: &mut Transaction<'_, Postgres>,
+    requester: Uuid,
+    address: Option<&str>,
+    language: Language,
+    now: OffsetDateTime,
+) -> Result<std::result::Result<(), ProviderRefusal>> {
     // Locks the requester's customer, then the requester, in the order of every change to them, so
-    // that a change made at the same time either is seen here, and the link refused, or waits for
-    // the session and ends it: the customer offboarded, or the requester departing, moving to
+    // that a change made at the same time either is seen here, and the sign-in refused, or waits
+    // for the session and ends it: the customer offboarded, or the requester departing, moving to
     // another customer or merged away.
-    let customer: Option<Uuid> = sqlx::query_scalar(
-        "SELECT c.id FROM requesters r JOIN customers c ON c.id = r.customer_id
-         WHERE r.id = $1 AND c.offboarded_at IS NULL
+    let customer: Option<(Uuid, bool)> = sqlx::query_as(
+        "SELECT c.id, r.departed_at IS NOT NULL OR c.offboarded_at IS NOT NULL
+         FROM requesters r JOIN customers c ON c.id = r.customer_id
+         WHERE r.id = $1
          FOR SHARE OF c",
     )
     .bind(requester)
     .fetch_optional(&mut **tx)
     .await?;
-    let Some(customer) = customer else {
-        return Ok(None);
+    let customer = match customer {
+        Some((customer, false)) => customer,
+        Some((_, true)) => return Ok(Err(ProviderRefusal::DepartedOrOffboarded)),
+        // Merged into another requester meanwhile.
+        None => return Ok(Err(ProviderRefusal::ChangedMeanwhile)),
     };
     // The lock above is on the customer, not the requester: a requester moved to another customer
-    // while this waited is still read with the customer they had, so the update checks it again.
+    // or departed while this waited is still read as they were, so the update checks it again.
     let may_enter = sqlx::query(
         "UPDATE requesters r SET portal_language = coalesce(r.portal_language, $3),
                                  portal_signed_in_at = $4
          WHERE r.id = $1 AND r.customer_id = $5 AND r.departed_at IS NULL
-           AND EXISTS (SELECT 1 FROM requester_addresses a
-                       WHERE a.address = $2 AND a.requester_id = r.id)",
+           AND ($2::text IS NULL OR EXISTS (SELECT 1 FROM requester_addresses a
+                                             WHERE a.address = $2 AND a.requester_id = r.id))",
     )
     .bind(requester)
     .bind(address)
@@ -327,23 +346,27 @@ async fn admit(
     .await?
     .rows_affected()
         == 1;
-    Ok(may_enter.then_some(requester))
+    Ok(if may_enter {
+        Ok(())
+    } else {
+        Err(ProviderRefusal::ChangedMeanwhile)
+    })
 }
 
-/// The requester who follows a link sent to `address`, `sent_to` when it was a requester's: that
-/// requester while the address is still theirs. A link sent to an address of nobody leads to
-/// whoever the address is now: a requester it has become meanwhile, or one made now of the
-/// customer its domain is registered on, called `name`. None for anyone else: nobody is made for
-/// an address of a departed requester, nor is a departed requester brought back.
-async fn who_follows(
+/// The requester who signs in with `address`, `sent_to` when a link was sent to a requester: that
+/// requester while the address is still theirs. An address of nobody leads to whoever the address
+/// is now: a requester it has become meanwhile, or one made now of the customer its domain is
+/// registered on, called `name`. Anyone else is refused: nobody is made for an address of a
+/// departed requester, nor is a departed requester brought back.
+async fn who_signs_in(
     tx: &mut Transaction<'_, Postgres>,
     sent_to: Option<Uuid>,
     address: &str,
     name: Option<&str>,
-) -> Result<Option<Uuid>> {
+) -> Result<std::result::Result<Uuid, ProviderRefusal>> {
     match (requesters::recognise(tx, address).await?, sent_to) {
-        (Recognised::Requester { id, .. }, None) => Ok(Some(id)),
-        (Recognised::Requester { id, .. }, Some(sent_to)) if id == sent_to => Ok(Some(id)),
+        (Recognised::Requester { id, .. }, None) => Ok(Ok(id)),
+        (Recognised::Requester { id, .. }, Some(sent_to)) if id == sent_to => Ok(Ok(id)),
         (Recognised::Domain { customer }, None) => {
             // Locked, so that the customer is not offboarded until the requester is made.
             let active: Option<Uuid> = sqlx::query_scalar(
@@ -353,42 +376,41 @@ async fn who_follows(
             .fetch_optional(&mut **tx)
             .await?;
             if active.is_none() {
-                return Ok(None);
+                return Ok(Err(ProviderRefusal::ChangedMeanwhile));
             }
             let mut attempt = tx.begin().await?;
             match requesters::create_with_new_addresses(
                 &mut attempt,
                 customer,
+                name,
                 &[address.to_owned()],
             )
             .await
             {
                 Ok(id) => {
-                    // Named only as they are made: a requester who exists keeps their name.
-                    if let Some(name) = name {
-                        sqlx::query("UPDATE requesters SET name = $2 WHERE id = $1")
-                            .bind(id)
-                            .bind(name)
-                            .execute(&mut *attempt)
-                            .await?;
-                    }
                     attempt.commit().await?;
-                    Ok(Some(id))
+                    Ok(Ok(id))
                 }
                 // The only rule it can break, with the customer locked and the address clean, is
                 // that an address belongs to one requester: a first e-mail or an agent made it a
-                // requester's at the same time. The link leads to them, as long as they may enter.
+                // requester's at the same time. The address leads to them, as long as they may
+                // enter.
                 Err(Error::Rule(_)) => {
                     attempt.rollback().await?;
                     match requesters::recognise(tx, address).await? {
-                        Recognised::Requester { id, .. } => Ok(Some(id)),
-                        _ => Ok(None),
+                        Recognised::Requester { id, .. } => Ok(Ok(id)),
+                        _ => Ok(Err(ProviderRefusal::ChangedMeanwhile)),
                     }
                 }
                 Err(error) => Err(error),
             }
         }
-        _ => Ok(None),
+        (Recognised::Excluded, _) => Ok(Err(ProviderRefusal::DepartedOrOffboarded)),
+        (Recognised::Unknown, _) => Ok(Err(ProviderRefusal::UnknownAddress)),
+        // A link sent to a requester, whose address it no longer is.
+        (Recognised::Requester { .. } | Recognised::Domain { .. }, Some(_)) => {
+            Ok(Err(ProviderRefusal::ChangedMeanwhile))
+        }
     }
 }
 
@@ -397,21 +419,20 @@ async fn who_follows(
 /// is registered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProviderRefusal {
-    /// The provider sent no e-mail address, or one that is not an address.
+    /// At the first sign-in, the provider sent no e-mail address, or one that is not an address.
     NoAddress,
-    /// The provider did not say the address is verified.
+    /// At the first sign-in, the provider did not say the address is verified.
     AddressNotVerified,
     /// The address is nobody's, and its domain is registered on no customer that is not
     /// offboarded.
     UnknownAddress,
-    /// The address is a departed requester's, or one of an offboarded customer's.
+    /// The requester the address or the identity leads to has departed, or their customer is
+    /// offboarded.
     DepartedOrOffboarded,
-    /// The identity is linked to a requester whose address it is not, or no longer.
-    NotTheLinkedRequestersAddress,
     /// The address's requester is linked to another identity of the provider.
     LinkedToAnotherIdentity,
-    /// The requester changed at the same moment, such as moved or merged: a sign-in again goes by
-    /// what they are now.
+    /// The requester or their customer changed at the same moment, such as moved, merged or
+    /// offboarded: a sign-in again goes by what they are now.
     ChangedMeanwhile,
 }
 
@@ -423,7 +444,6 @@ impl ProviderRefusal {
             ProviderRefusal::AddressNotVerified => "address_not_verified",
             ProviderRefusal::UnknownAddress => "unknown_address",
             ProviderRefusal::DepartedOrOffboarded => "departed_or_offboarded",
-            ProviderRefusal::NotTheLinkedRequestersAddress => "not_the_linked_requesters_address",
             ProviderRefusal::LinkedToAnotherIdentity => "linked_to_another_identity",
             ProviderRefusal::ChangedMeanwhile => "changed_meanwhile",
         }
@@ -434,108 +454,140 @@ impl ProviderRefusal {
 const ONE_IDENTITY_PER_PROVIDER: &str = "requester_identities_requester_id_issuer_key";
 
 /// Signs in at `now` the requester the identity provider for requesters says signed in, by the
-/// rules of the portal (docs/domain-rules.md, "Portal"): an identity linked to a requester signs
-/// in as them; one not linked yet is linked by its address as a link sent there would lead, to its
+/// rules of the portal (docs/domain-rules.md, "Portal"). The first time, the identity is linked
+/// by its address, which the provider must have verified, as a link sent there would lead: to its
 /// requester, or to a requester made then, with the provider's name, of the customer its domain is
-/// registered on. Either way only an address the provider verified counts, and it must be the
-/// requester's: it is the address they sign in with, which replies to the tickets they open in
-/// the portal go to. Nothing of the requester changes but the link, and `language` becomes theirs
-/// unless they have one. Returns the session's token.
+/// registered on. From then on it signs in as the requester it is linked to, whatever address the
+/// provider gives ([`sign_in_again`]). Nothing of the requester changes but the link, and
+/// `language` becomes theirs unless they have one. Returns the session's token.
 pub async fn sign_in_through_provider(
     db: &PgPool,
     identity: &crate::identities::Identity,
     language: Language,
     now: OffsetDateTime,
 ) -> Result<std::result::Result<String, ProviderRefusal>> {
-    let Some(address) = identity
+    let address = identity
         .email
         .as_deref()
-        .and_then(|address| requesters::clean_address(address).ok())
-    else {
-        return Ok(Err(ProviderRefusal::NoAddress));
-    };
-    if !identity.email_verified {
-        return Ok(Err(ProviderRefusal::AddressNotVerified));
-    }
+        .and_then(|address| requesters::clean_address(address).ok());
+    let verified = address.as_deref().filter(|_| identity.email_verified);
     let mut tx = db.begin().await?;
-    // Read without a lock: the requester's customer and the requester are locked first, in the
-    // order of every change to them, a merge included, which removes the requester's identity
-    // with them.
-    let linked: Option<Uuid> = sqlx::query_scalar(
-        "SELECT requester_id FROM requester_identities WHERE issuer = $1 AND subject = $2",
-    )
-    .bind(&identity.issuer)
-    .bind(&identity.subject)
-    .fetch_optional(&mut *tx)
-    .await?;
-    let name = crate::identities::provider_name(identity);
-    // Only a requester made now takes the provider's name.
-    let name = if linked.is_none() { name } else { None };
-    let Some(requester) = admit(&mut tx, linked, &address, name, language, now).await? else {
-        let why = why_not_admitted(&mut tx, linked, &address).await?;
-        tx.rollback().await?;
-        return Ok(Err(why));
+    let signed_in = match (linked_requester(&mut tx, identity).await?, verified) {
+        (Some((requester, linked_by)), _) => {
+            sign_in_again(&mut tx, requester, verified, &linked_by, language, now)
+                .await?
+                .map(|address| (requester, address))
+        }
+        (None, Some(verified)) => link(&mut tx, identity, verified, language, now)
+            .await?
+            .map(|requester| (requester, verified.to_owned())),
+        (None, None) if address.is_none() => Err(ProviderRefusal::NoAddress),
+        (None, None) => Err(ProviderRefusal::AddressNotVerified),
     };
-    if linked.is_none() {
-        let mut attempt = tx.begin().await?;
-        let linking = sqlx::query(
-            "INSERT INTO requester_identities (issuer, subject, requester_id) VALUES ($1, $2, $3)
-             ON CONFLICT (issuer, subject) DO NOTHING",
-        )
-        .bind(&identity.issuer)
-        .bind(&identity.subject)
-        .bind(requester)
-        .execute(&mut *attempt)
-        .await;
-        match linking {
-            Ok(_) => attempt.commit().await?,
-            Err(error) if violates(&error, ONE_IDENTITY_PER_PROVIDER) => {
-                attempt.rollback().await?;
-                tx.rollback().await?;
-                return Ok(Err(ProviderRefusal::LinkedToAnotherIdentity));
-            }
-            Err(error) => return Err(error.into()),
-        }
-        // A first sign-in of the same identity at the same moment may have linked it first.
-        let linked_to: Uuid = sqlx::query_scalar(
-            "SELECT requester_id FROM requester_identities WHERE issuer = $1 AND subject = $2",
-        )
-        .bind(&identity.issuer)
-        .bind(&identity.subject)
-        .fetch_one(&mut *tx)
-        .await?;
-        if linked_to != requester {
+    let (requester, address) = match signed_in {
+        Ok(signed_in) => signed_in,
+        Err(refusal) => {
             tx.rollback().await?;
-            return Ok(Err(ProviderRefusal::ChangedMeanwhile));
+            return Ok(Err(refusal));
         }
-    }
+    };
     let token = open_session(&mut *tx, requester, &address, now).await?;
     tx.commit().await?;
     Ok(Ok(token))
 }
 
-/// Why [`admit`] let nobody in with `address`, for an identity `linked` to a requester or not.
-async fn why_not_admitted(
+/// The requester the identity is linked to, and the address it was linked by; none before its
+/// first sign-in. Read without a lock: the requester's customer and the requester are locked
+/// next, in the order of every change to them, a merge included, which removes the requester's
+/// identity with them.
+async fn linked_requester(
     tx: &mut Transaction<'_, Postgres>,
-    linked: Option<Uuid>,
+    identity: &crate::identities::Identity,
+) -> Result<Option<(Uuid, String)>> {
+    Ok(sqlx::query_as(
+        "SELECT requester_id, linked_by FROM requester_identities
+         WHERE issuer = $1 AND subject = $2",
+    )
+    .bind(&identity.issuer)
+    .bind(&identity.subject)
+    .fetch_optional(&mut **tx)
+    .await?)
+}
+
+/// Links the identity, at its first sign-in at `now`, by its verified `address`, to the requester
+/// [`admit`] lets in with it; or why not.
+async fn link(
+    tx: &mut Transaction<'_, Postgres>,
+    identity: &crate::identities::Identity,
     address: &str,
-) -> Result<ProviderRefusal> {
-    Ok(match (requesters::recognise(tx, address).await?, linked) {
-        (Recognised::Unknown, None) => ProviderRefusal::UnknownAddress,
-        (Recognised::Excluded, _) => ProviderRefusal::DepartedOrOffboarded,
-        (Recognised::Requester { id, .. }, Some(linked)) if id == linked => {
-            ProviderRefusal::ChangedMeanwhile
+    language: Language,
+    now: OffsetDateTime,
+) -> Result<std::result::Result<Uuid, ProviderRefusal>> {
+    let name = crate::identities::provider_name(identity);
+    let requester = match admit(tx, None, address, name, language, now).await? {
+        Ok(requester) => requester,
+        Err(refusal) => return Ok(Err(refusal)),
+    };
+    let mut attempt = tx.begin().await?;
+    let linking = sqlx::query(
+        "INSERT INTO requester_identities (issuer, subject, requester_id, linked_by)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (issuer, subject) DO NOTHING",
+    )
+    .bind(&identity.issuer)
+    .bind(&identity.subject)
+    .bind(requester)
+    .bind(address)
+    .execute(&mut *attempt)
+    .await;
+    match linking {
+        Ok(_) => attempt.commit().await?,
+        Err(sqlx::Error::Database(error))
+            if error.constraint() == Some(ONE_IDENTITY_PER_PROVIDER) =>
+        {
+            attempt.rollback().await?;
+            return Ok(Err(ProviderRefusal::LinkedToAnotherIdentity));
         }
-        (_, Some(_)) => ProviderRefusal::NotTheLinkedRequestersAddress,
-        (_, None) => ProviderRefusal::ChangedMeanwhile,
+        Err(error) => return Err(error.into()),
+    }
+    // A first sign-in of the same identity at the same moment may have linked it first.
+    let linked = linked_requester(tx, identity).await?;
+    Ok(match linked {
+        Some((linked_to, _)) if linked_to == requester => Ok(requester),
+        _ => Err(ProviderRefusal::ChangedMeanwhile),
     })
 }
 
-/// Whether the database refused a row for the constraint `constraint`.
-fn violates(error: &sqlx::Error, constraint: &str) -> bool {
-    error
-        .as_database_error()
-        .is_some_and(|error| error.constraint() == Some(constraint))
+/// Lets in again at `now` the `requester` an identity is linked to, by the address `linked_by`,
+/// whatever address the provider gives now, so that changing it there locks nobody out; or why
+/// not. Returns the address they sign in with, which replies to the tickets they open in the
+/// portal go to, always one of theirs: `verified`, the provider's address it verified, when it is
+/// theirs, else `linked_by` while it is theirs, else the first of theirs registered.
+async fn sign_in_again(
+    tx: &mut Transaction<'_, Postgres>,
+    requester: Uuid,
+    verified: Option<&str>,
+    linked_by: &str,
+    language: Language,
+    now: OffsetDateTime,
+) -> Result<std::result::Result<String, ProviderRefusal>> {
+    if let Err(refusal) = let_in(tx, requester, None, language, now).await? {
+        return Ok(Err(refusal));
+    }
+    // Read with the requester locked, so that their addresses stay as read until the session is
+    // open.
+    let address: Option<String> = sqlx::query_scalar(
+        "SELECT address FROM requester_addresses WHERE requester_id = $1
+         ORDER BY address IS NOT DISTINCT FROM $2 DESC, address = $3 DESC, created_at, address
+         LIMIT 1",
+    )
+    .bind(requester)
+    .bind(verified)
+    .bind(linked_by)
+    .fetch_optional(&mut **tx)
+    .await?;
+    // A requester who has not departed has at least one.
+    Ok(address.ok_or(ProviderRefusal::ChangedMeanwhile))
 }
 
 /// Opens a session at `now` for the requester, signed in with `address`. Returns its token.

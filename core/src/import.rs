@@ -1459,7 +1459,8 @@ async fn write_requester(
     } = found;
     let Some(id) = requester else {
         crate::customers::lock_active(tx, customer).await?;
-        let id = crate::requesters::create_with_new_addresses(tx, customer, &addresses).await?;
+        let id =
+            crate::requesters::create_with_new_addresses(tx, customer, None, &addresses).await?;
         let details = requester_merged(&RequesterDetails::default(), table, row, site);
         crate::requesters::update_in(tx, id, &details).await?;
         so_far.requesters.insert(id, row.line);

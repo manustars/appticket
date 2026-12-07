@@ -243,20 +243,18 @@ async fn whoever_the_rules_do_not_recognise_is_refused(db: PgPool) {
     sign_in(&db, &kim_verified).await.unwrap();
 }
 
-/// After the first sign-in the requester is found by the provider's identifier, whatever the
-/// provider then says of the name; the address the provider says must still be one of theirs,
-/// verified, as it is the address they sign in with. The provider changes none of their details.
+/// After the first sign-in the requester is found by the provider's identifier, whatever address
+/// and name the provider then gives, so that changing their address there does not lock them out;
+/// the provider changes none of their details and makes nobody. The address they sign in with,
+/// which replies to the tickets they open in the portal go to, is always one of theirs: the
+/// provider's when it is verified and theirs, else the one the identity was linked by while it is
+/// theirs, else the first of theirs registered.
 #[sqlx::test]
 async fn later_sign_ins_find_the_requester_by_the_identifier(db: PgPool) {
     let (brightfield, ada) = brightfield_with_ada(&db).await;
-    testing::requester(&db, brightfield, "kim@brightfield.test").await;
+    let kim = testing::requester(&db, brightfield, "kim@brightfield.test").await;
     let (oakmont, agent) = oakmont_with_domain(&db).await;
-    sign_in(
-        &db,
-        &identity("sub-ada", "ada@brightfield.test", true, "Ada"),
-    )
-    .await
-    .unwrap();
+    // Linked by the second of her addresses.
     as_agent(
         &agent,
         "POST",
@@ -264,45 +262,52 @@ async fn later_sign_ins_find_the_requester_by_the_identifier(db: PgPool) {
         Some(json!({"address": "ada.desk@brightfield.test"})),
     )
     .await;
+    sign_in(
+        &db,
+        &identity("sub-ada", "ada.desk@brightfield.test", true, "Ada"),
+    )
+    .await
+    .unwrap();
 
     // Another of her addresses, with another name.
-    let renamed = identity("sub-ada", "ada.desk@brightfield.test", true, "Ada Desk");
+    let renamed = identity("sub-ada", "ada@brightfield.test", true, "Ada Desk");
     let portal = sign_in(&db, &renamed).await.unwrap();
     assert_eq!(
         session(&portal).await,
         (
             json!("Ada Fenwright"),
-            json!("ada.desk@brightfield.test"),
+            json!("ada@brightfield.test"),
             json!("Brightfield"),
             json!("en")
         )
     );
 
-    for (refused, why) in [
-        // Another requester's address: never theirs.
-        (
-            identity("sub-ada", "kim@brightfield.test", true, "Ada"),
-            ProviderRefusal::NotTheLinkedRequestersAddress,
-        ),
-        // An address of nobody, even on a registered domain: no address is added.
-        (
-            identity("sub-ada", "ada@oakmont.test", true, "Ada"),
-            ProviderRefusal::NotTheLinkedRequestersAddress,
-        ),
-        (
-            identity("sub-ada", "ada@elsewhere.test", true, "Ada"),
-            ProviderRefusal::NotTheLinkedRequestersAddress,
-        ),
+    // Addresses that are not hers, or not verified, or none: still Ada, with the address the
+    // identity was linked by.
+    for later in [
+        // Changed at the provider.
+        identity("sub-ada", "ada.f@brightfield.test", true, "Ada"),
+        // Another requester's: never theirs.
+        identity("sub-ada", "kim@brightfield.test", true, "Ada"),
+        // An address of nobody on a registered domain: nobody is made, no address is added.
+        identity("sub-ada", "ada@oakmont.test", true, "Ada"),
+        identity("sub-ada", "ada@elsewhere.test", true, "Ada"),
         // Hers, but not verified.
-        (
-            identity("sub-ada", "ada@brightfield.test", false, "Ada"),
-            ProviderRefusal::AddressNotVerified,
-        ),
+        identity("sub-ada", "ada@brightfield.test", false, "Ada"),
+        Identity {
+            email: None,
+            ..identity("sub-ada", "", true, "Ada")
+        },
     ] {
-        assert_eq!(sign_in(&db, &refused).await.err(), Some(why), "{refused:?}");
+        let portal = sign_in(&db, &later).await.unwrap();
+        assert_eq!(
+            session(&portal).await.1,
+            json!("ada.desk@brightfield.test"),
+            "{later:?}"
+        );
     }
-    // Nobody was made of Oakmont for its domain.
     assert!(requesters_of(&agent, oakmont).await.is_empty());
+    assert_eq!(page(&agent, kim).await["portal_signed_in_at"], Value::Null);
     let seen = page(&agent, ada).await;
     assert_eq!(seen["name"], "Ada Fenwright");
     assert_eq!(
@@ -310,7 +315,15 @@ async fn later_sign_ins_find_the_requester_by_the_identifier(db: PgPool) {
         json!(["ada@brightfield.test", "ada.desk@brightfield.test"])
     );
 
-    // An address taken from her no longer signs her in.
+    // The address she was linked by now Kim's: the provider giving it still signs in Ada, with
+    // the first of her addresses registered.
+    as_agent(
+        &agent,
+        "POST",
+        &format!("/api/requesters/{ada}/addresses"),
+        Some(json!({"address": "ada.home@brightfield.test"})),
+    )
+    .await;
     as_agent(
         &agent,
         "DELETE",
@@ -318,10 +331,25 @@ async fn later_sign_ins_find_the_requester_by_the_identifier(db: PgPool) {
         None,
     )
     .await;
+    as_agent(
+        &agent,
+        "POST",
+        &format!("/api/requesters/{kim}/addresses"),
+        Some(json!({"address": "ada.desk@brightfield.test"})),
+    )
+    .await;
+    let linked_by = identity("sub-ada", "ada.desk@brightfield.test", true, "Ada");
+    let portal = sign_in(&db, &linked_by).await.unwrap();
     assert_eq!(
-        sign_in(&db, &renamed).await.err(),
-        Some(ProviderRefusal::NotTheLinkedRequestersAddress)
+        session(&portal).await,
+        (
+            json!("Ada Fenwright"),
+            json!("ada@brightfield.test"),
+            json!("Brightfield"),
+            json!("en")
+        )
     );
+    assert_eq!(page(&agent, kim).await["portal_signed_in_at"], Value::Null);
 }
 
 /// A requester linked to one identity of the provider is not linked to another by their address,
@@ -349,8 +377,8 @@ async fn a_linked_requester_is_not_linked_again(db: PgPool) {
     .unwrap();
 }
 
-/// A linked requester who departs is refused, and stays departed; their identity is not linked to
-/// whoever their address passes to.
+/// A linked requester who departs is refused, whatever address the provider gives, and stays
+/// departed; their identity is not linked to whoever their address passes to.
 #[sqlx::test]
 async fn a_linked_requester_who_departs_is_refused(db: PgPool) {
     let (_, ada) = brightfield_with_ada(&db).await;
@@ -368,14 +396,19 @@ async fn a_linked_requester_who_departs_is_refused(db: PgPool) {
         portal.call("GET", "/api/portal/session", None).await,
         signed_out()
     );
-    assert_eq!(
-        sign_in(&db, &ada_at_provider).await.err(),
-        Some(ProviderRefusal::DepartedOrOffboarded)
-    );
+    for refused in [
+        ada_at_provider.clone(),
+        identity("sub-ada", "ada.f@brightfield.test", true, "Ada"),
+    ] {
+        assert_eq!(
+            sign_in(&db, &refused).await.err(),
+            Some(ProviderRefusal::DepartedOrOffboarded),
+            "{refused:?}"
+        );
+    }
     assert!(page(&agent, ada).await["departed_at"].is_string());
 
-    // She joined Oakmont, keeping her address: the identity still leads to the departed requester,
-    // whose address it no longer is.
+    // She joined Oakmont, keeping her address: the identity still leads to the departed requester.
     let oakmont = testing::customer(&db, "Oakmont").await;
     as_agent(
         &agent,
@@ -386,8 +419,35 @@ async fn a_linked_requester_who_departs_is_refused(db: PgPool) {
     .await;
     assert_eq!(
         sign_in(&db, &ada_at_provider).await.err(),
-        Some(ProviderRefusal::NotTheLinkedRequestersAddress)
+        Some(ProviderRefusal::DepartedOrOffboarded)
     );
+}
+
+/// A linked requester whose customer is offboarded is refused, whatever address the provider
+/// gives.
+#[sqlx::test]
+async fn a_linked_requester_of_an_offboarded_customer_is_refused(db: PgPool) {
+    let (brightfield, _) = brightfield_with_ada(&db).await;
+    let agent = Client::new(&db).await;
+    let ada_at_provider = identity("sub-ada", "ada@brightfield.test", true, "Ada");
+    sign_in(&db, &ada_at_provider).await.unwrap();
+    as_agent(
+        &agent,
+        "POST",
+        &format!("/api/customers/{brightfield}/offboard"),
+        None,
+    )
+    .await;
+    for refused in [
+        ada_at_provider,
+        identity("sub-ada", "ada.f@brightfield.test", true, "Ada"),
+    ] {
+        assert_eq!(
+            sign_in(&db, &refused).await.err(),
+            Some(ProviderRefusal::DepartedOrOffboarded),
+            "{refused:?}"
+        );
+    }
 }
 
 /// A requester merged into another takes their identity with them: the next sign-in links the
@@ -478,15 +538,34 @@ async fn a_sign_in_while_the_customer_is_offboarded_leaves_no_session(db: PgPool
     // Waits on locks: it fails rather than hang when they do not go as planned.
     tokio::time::timeout(
         std::time::Duration::from_secs(30),
-        sign_in_while_the_customer_is_offboarded(db),
+        sign_in_while_the_customer_is_offboarded(db, false),
     )
     .await
     .expect("the sign-in and the offboarding did not end in time");
 }
 
-async fn sign_in_while_the_customer_is_offboarded(db: PgPool) {
+/// As [`a_sign_in_while_the_customer_is_offboarded_leaves_no_session`], for a later sign-in, found
+/// by the identifier.
+#[sqlx::test]
+async fn a_later_sign_in_while_the_customer_is_offboarded_leaves_no_session(db: PgPool) {
+    tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        sign_in_while_the_customer_is_offboarded(db, true),
+    )
+    .await
+    .expect("the sign-in and the offboarding did not end in time");
+}
+
+/// Ada signs in while Brightfield is offboarded, for the first time or, `linked`, again with an
+/// address changed at the provider.
+async fn sign_in_while_the_customer_is_offboarded(db: PgPool, linked: bool) {
     let (brightfield, ada) = brightfield_with_ada(&db).await;
     let agent = Client::new(&db).await;
+    let mut at_provider = identity("sub-ada", "ada@brightfield.test", true, "Ada");
+    if linked {
+        sign_in(&db, &at_provider).await.unwrap();
+        at_provider.email = Some("ada.f@brightfield.test".to_owned());
+    }
 
     // Another change holds Ada, so that the sign-in waits for her once it has her customer.
     let mut holding = db.begin().await.unwrap();
@@ -497,10 +576,7 @@ async fn sign_in_while_the_customer_is_offboarded(db: PgPool) {
         .unwrap();
     let signing_in = tokio::spawn({
         let db = db.clone();
-        async move {
-            let ada = identity("sub-ada", "ada@brightfield.test", true, "Ada");
-            sign_in(&db, &ada).await
-        }
+        async move { sign_in(&db, &at_provider).await }
     });
     assert!(
         testing::some_statement_waits_for_a_lock(&db).await,

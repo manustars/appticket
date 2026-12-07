@@ -1,7 +1,8 @@
 // The requesters' portal (ADR 0017): signing in with a link sent by e-mail, or through the identity
-// provider for requesters when there is one, then the requester's own page. It routes with `#`, as the agents' UI does: a sign-in link opens `#/sign-in/<token>`,
-// which the browser keeps to itself, so that no server or proxy logs the token; a ticket is
-// `#/tickets/<number>`, and the form of a new one `#/tickets/new`.
+// provider for requesters when there is one, then the requester's own page. It routes with `#`, as
+// the agents' UI does: a sign-in link opens `#/sign-in/<token>`, which the browser keeps to itself,
+// so that no server or proxy logs the token; a ticket is `#/tickets/<number>`, and the form of a new
+// one `#/tickets/new`.
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import {
   askSignInLink,
@@ -197,7 +198,11 @@ function AskLink({ ended, providerError }: { ended: EndReason | null; providerEr
   const [provider, setProvider] = useState<string | null>(null)
 
   useEffect(() => {
-    portalSignInOptions().then((options) => setProvider(options.identity_provider?.label ?? null), () => {})
+    let gone = false
+    portalSignInOptions().then((options) => {
+      if (!gone) setProvider(options.identity_provider?.label ?? null)
+    }, () => {})
+    return () => { gone = true }
   }, [])
 
   async function submit(event: FormEvent) {

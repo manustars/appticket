@@ -13,15 +13,18 @@ CREATE INDEX identity_provider_sign_ins_address
 
 -- An identity at the identity provider for requesters, linked to the requester it signs in as:
 -- linked by a verified address of theirs the first time, found by the provider's stable
--- identifier from then on. A requester has at most one identity per provider. A merge removes the
--- requester merged away and their identity with them: the person's next sign-in links by address
--- again.
+-- identifier from then on, whatever address the provider gives then. A requester has at most one
+-- identity per provider. A merge removes the requester merged away and their identity with them:
+-- the person's next sign-in links by address again.
 CREATE TABLE requester_identities (
     -- The provider: an OpenID Connect issuer URL.
     issuer        text NOT NULL CHECK (btrim(issuer) <> ''),
     -- The provider's stable identifier of the person (OpenID Connect: the `sub` claim).
     subject       text NOT NULL CHECK (subject <> ''),
     requester_id  uuid NOT NULL REFERENCES requesters (id) ON DELETE CASCADE,
+    -- The address the identity was linked by: the one the requester signs in with when the
+    -- provider's is not verified or not theirs, as long as it is still theirs.
+    linked_by     text NOT NULL,
     linked_at     timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (issuer, subject),
     UNIQUE (requester_id, issuer)
