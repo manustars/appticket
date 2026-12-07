@@ -11,6 +11,7 @@ pub mod details;
 pub mod hold;
 pub mod inventory;
 pub mod kinds;
+pub mod measures;
 pub mod reconcile;
 pub mod references;
 pub mod rules;

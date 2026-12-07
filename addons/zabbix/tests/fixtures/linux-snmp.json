@@ -1,0 +1,271 @@
+{
+  "host.get": [
+    {
+      "hostid": "10775",
+      "host": "bf-srv-03",
+      "name": "BF-SRV-03",
+      "status": "0",
+      "inventory_mode": "-1",
+      "active_available": "0",
+      "hostgroups": [{ "groupid": "23" }],
+      "parentTemplates": [{ "templateid": "10255", "name": "Linux by SNMP" }],
+      "tags": [],
+      "interfaces": [
+        {
+          "interfaceid": "93",
+          "type": "2",
+          "main": "1",
+          "useip": "1",
+          "ip": "203.0.113.50",
+          "dns": "",
+          "available": "1"
+        }
+      ],
+      "inventory": []
+    }
+  ],
+  "item.get": [
+    {
+      "itemid": "70501",
+      "hostid": "10775",
+      "name": "#1: CPU utilization",
+      "key_": "system.cpu.util[snmp,1]",
+      "type": "18",
+      "status": "0",
+      "state": "0",
+      "value_type": "0",
+      "interfaceid": "0",
+      "inventory_link": "0",
+      "lastvalue": "10",
+      "lastclock": "1796349360",
+      "tags": [{ "tag": "component", "value": "cpu" }],
+      "triggers": [{ "triggerid": "32001" }]
+    },
+    {
+      "itemid": "70502",
+      "hostid": "10775",
+      "name": "#2: CPU utilization",
+      "key_": "system.cpu.util[snmp,2]",
+      "type": "18",
+      "status": "0",
+      "state": "0",
+      "value_type": "0",
+      "interfaceid": "0",
+      "inventory_link": "0",
+      "lastvalue": "20",
+      "lastclock": "1796349340",
+      "tags": [{ "tag": "component", "value": "cpu" }],
+      "triggers": [{ "triggerid": "32002" }]
+    },
+    {
+      "itemid": "70503",
+      "hostid": "10775",
+      "name": "#3: CPU utilization",
+      "key_": "system.cpu.util[snmp,3]",
+      "type": "18",
+      "status": "0",
+      "state": "0",
+      "value_type": "0",
+      "interfaceid": "0",
+      "inventory_link": "0",
+      "lastvalue": "45",
+      "lastclock": "1796349360",
+      "tags": [{ "tag": "component", "value": "cpu" }],
+      "triggers": [{ "triggerid": "32003" }]
+    },
+    {
+      "itemid": "70504",
+      "hostid": "10775",
+      "name": "#4: CPU utilization",
+      "key_": "system.cpu.util[snmp,4]",
+      "type": "18",
+      "status": "0",
+      "state": "1",
+      "value_type": "0",
+      "interfaceid": "0",
+      "inventory_link": "0",
+      "lastvalue": "99",
+      "lastclock": "1796262960",
+      "tags": [{ "tag": "component", "value": "cpu" }],
+      "triggers": [{ "triggerid": "32004" }]
+    },
+    {
+      "itemid": "70505",
+      "hostid": "10775",
+      "name": "#1: CPU idle time",
+      "key_": "system.cpu.idle[ssCpuRawIdle.1]",
+      "type": "20",
+      "status": "0",
+      "state": "0",
+      "value_type": "0",
+      "interfaceid": "93",
+      "inventory_link": "0",
+      "lastvalue": "90",
+      "lastclock": "1796349360",
+      "tags": [{ "tag": "component", "value": "cpu" }],
+      "triggers": []
+    },
+    {
+      "itemid": "70506",
+      "hostid": "10775",
+      "name": "Memory utilization",
+      "key_": "vm.memory.util[snmp]",
+      "type": "15",
+      "status": "0",
+      "state": "0",
+      "value_type": "0",
+      "interfaceid": "0",
+      "inventory_link": "0",
+      "lastvalue": "38.25",
+      "lastclock": "1796349330",
+      "tags": [{ "tag": "component", "value": "memory" }],
+      "triggers": [{ "triggerid": "32010" }]
+    },
+    {
+      "itemid": "70507",
+      "hostid": "10775",
+      "name": "FS [/]: Space: Used, in %",
+      "key_": "vfs.fs.pused[1]",
+      "type": "18",
+      "status": "0",
+      "state": "0",
+      "value_type": "0",
+      "interfaceid": "0",
+      "inventory_link": "0",
+      "lastvalue": "57.2",
+      "lastclock": "1796349300",
+      "tags": [
+        { "tag": "component", "value": "storage" },
+        { "tag": "filesystem", "value": "/" }
+      ],
+      "triggers": [{ "triggerid": "32020" }, { "triggerid": "32021" }]
+    },
+    {
+      "itemid": "70508",
+      "hostid": "10775",
+      "name": "FS [/]: Space: Total",
+      "key_": "vfs.fs.total[dskTotal.1]",
+      "type": "18",
+      "status": "0",
+      "state": "0",
+      "value_type": "0",
+      "interfaceid": "0",
+      "inventory_link": "0",
+      "lastvalue": "4000787030016",
+      "lastclock": "1796349300",
+      "tags": [
+        { "tag": "component", "value": "storage" },
+        { "tag": "filesystem", "value": "/" }
+      ],
+      "triggers": []
+    },
+    {
+      "itemid": "70509",
+      "hostid": "10775",
+      "name": "FS [/]: Space: Used",
+      "key_": "vfs.fs.used[dskUsed.1]",
+      "type": "18",
+      "status": "0",
+      "state": "0",
+      "value_type": "0",
+      "interfaceid": "0",
+      "inventory_link": "0",
+      "lastvalue": "2160424996864",
+      "lastclock": "1796349300",
+      "tags": [
+        { "tag": "component", "value": "storage" },
+        { "tag": "filesystem", "value": "/" }
+      ],
+      "triggers": []
+    },
+    {
+      "itemid": "70510",
+      "hostid": "10775",
+      "name": "FS [/var]: Space: Used, in %",
+      "key_": "vfs.fs.pused[2]",
+      "type": "18",
+      "status": "0",
+      "state": "0",
+      "value_type": "0",
+      "interfaceid": "0",
+      "inventory_link": "0",
+      "lastvalue": "12",
+      "lastclock": "1796349300",
+      "tags": [
+        { "tag": "component", "value": "storage" },
+        { "tag": "filesystem", "value": "/var" }
+      ],
+      "triggers": [{ "triggerid": "32022" }, { "triggerid": "32023" }]
+    },
+    {
+      "itemid": "70511",
+      "hostid": "10775",
+      "name": "FS [/backup]: Space: Used, in %",
+      "key_": "vfs.fs.pused[3]",
+      "type": "18",
+      "status": "1",
+      "state": "0",
+      "value_type": "0",
+      "interfaceid": "0",
+      "inventory_link": "0",
+      "lastvalue": "81",
+      "lastclock": "1796262900",
+      "tags": [
+        { "tag": "component", "value": "storage" },
+        { "tag": "filesystem", "value": "/backup" }
+      ],
+      "triggers": []
+    },
+    {
+      "itemid": "70512",
+      "hostid": "10775",
+      "name": "FS [/srv]: Space: Used, in %",
+      "key_": "vfs.fs.pused[4]",
+      "type": "18",
+      "status": "0",
+      "state": "0",
+      "value_type": "0",
+      "interfaceid": "0",
+      "inventory_link": "0",
+      "lastvalue": "",
+      "lastclock": "0",
+      "tags": [
+        { "tag": "component", "value": "storage" },
+        { "tag": "filesystem", "value": "/srv" }
+      ],
+      "triggers": []
+    },
+    {
+      "itemid": "70513",
+      "hostid": "10775",
+      "name": "Uptime (hardware)",
+      "key_": "system.hw.uptime[hrSystemUptime.0]",
+      "type": "20",
+      "status": "0",
+      "state": "0",
+      "value_type": "3",
+      "interfaceid": "93",
+      "inventory_link": "0",
+      "lastvalue": "1382400",
+      "lastclock": "1796349390",
+      "tags": [{ "tag": "component", "value": "system" }],
+      "triggers": [{ "triggerid": "32030" }]
+    },
+    {
+      "itemid": "70514",
+      "hostid": "10775",
+      "name": "Uptime (network)",
+      "key_": "system.net.uptime[sysUpTime.0]",
+      "type": "20",
+      "status": "0",
+      "state": "0",
+      "value_type": "3",
+      "interfaceid": "93",
+      "inventory_link": "0",
+      "lastvalue": "3600",
+      "lastclock": "1796349390",
+      "tags": [{ "tag": "component", "value": "system" }],
+      "triggers": []
+    }
+  ]
+}

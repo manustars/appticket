@@ -68,6 +68,255 @@
       "inventory_link": "0",
       "lastvalue": "1",
       "lastclock": "1796349390"
+    },
+    {
+      "itemid": "70204",
+      "hostid": "10772",
+      "name": "CPU utilization",
+      "key_": "system.cpu.util",
+      "type": "0",
+      "status": "0",
+      "state": "0",
+      "value_type": "0",
+      "interfaceid": "89",
+      "inventory_link": "0",
+      "lastvalue": "12.4818",
+      "lastclock": "1796349380",
+      "tags": [{ "tag": "component", "value": "cpu" }],
+      "triggers": [{ "triggerid": "31001" }]
+    },
+    {
+      "itemid": "70205",
+      "hostid": "10772",
+      "name": "Memory utilization",
+      "key_": "vm.memory.util",
+      "type": "0",
+      "status": "0",
+      "state": "0",
+      "value_type": "0",
+      "interfaceid": "89",
+      "inventory_link": "0",
+      "lastvalue": "71.2",
+      "lastclock": "1796349370",
+      "tags": [{ "tag": "component", "value": "memory" }],
+      "triggers": [{ "triggerid": "31002" }]
+    },
+    {
+      "itemid": "70206",
+      "hostid": "10772",
+      "name": "Total memory",
+      "key_": "vm.memory.size[total]",
+      "type": "0",
+      "status": "0",
+      "state": "0",
+      "value_type": "3",
+      "interfaceid": "89",
+      "inventory_link": "0",
+      "lastvalue": "17179869184",
+      "lastclock": "1796349370",
+      "tags": [{ "tag": "component", "value": "memory" }],
+      "triggers": []
+    },
+    {
+      "itemid": "70207",
+      "hostid": "10772",
+      "name": "Get filesystems",
+      "key_": "vfs.fs.get",
+      "type": "0",
+      "status": "0",
+      "state": "0",
+      "value_type": "4",
+      "interfaceid": "89",
+      "inventory_link": "0",
+      "lastvalue": "[{\"fsname\":\"C:\\\\\",\"fstype\":\"NTFS\"},{\"fsname\":\"D:\\\\\",\"fstype\":\"NTFS\"}]",
+      "lastclock": "1796349300",
+      "tags": [{ "tag": "component", "value": "raw" }],
+      "triggers": []
+    },
+    {
+      "itemid": "70208",
+      "hostid": "10772",
+      "name": "FS [C:]: Space: Used, in %",
+      "key_": "vfs.fs.dependent.size[C:,pused]",
+      "type": "18",
+      "status": "0",
+      "state": "0",
+      "value_type": "0",
+      "interfaceid": "0",
+      "inventory_link": "0",
+      "lastvalue": "43.7781",
+      "lastclock": "1796349300",
+      "tags": [
+        { "tag": "component", "value": "storage" },
+        { "tag": "filesystem", "value": "C:" },
+        { "tag": "fstype", "value": "NTFS" }
+      ],
+      "triggers": [{ "triggerid": "31010" }, { "triggerid": "31011" }]
+    },
+    {
+      "itemid": "70209",
+      "hostid": "10772",
+      "name": "FS [C:]: Space: Total",
+      "key_": "vfs.fs.dependent.size[C:,total]",
+      "type": "18",
+      "status": "0",
+      "state": "0",
+      "value_type": "3",
+      "interfaceid": "0",
+      "inventory_link": "0",
+      "lastvalue": "511101108224",
+      "lastclock": "1796349240",
+      "tags": [
+        { "tag": "component", "value": "storage" },
+        { "tag": "filesystem", "value": "C:" },
+        { "tag": "fstype", "value": "NTFS" }
+      ],
+      "triggers": [{ "triggerid": "31010" }, { "triggerid": "31011" }]
+    },
+    {
+      "itemid": "70210",
+      "hostid": "10772",
+      "name": "FS [C:]: Space: Available",
+      "key_": "vfs.fs.dependent.size[C:,free]",
+      "type": "18",
+      "status": "0",
+      "state": "0",
+      "value_type": "3",
+      "interfaceid": "0",
+      "inventory_link": "0",
+      "lastvalue": "287347875840",
+      "lastclock": "1796349300",
+      "tags": [
+        { "tag": "component", "value": "storage" },
+        { "tag": "filesystem", "value": "C:" },
+        { "tag": "fstype", "value": "NTFS" }
+      ],
+      "triggers": []
+    },
+    {
+      "itemid": "70211",
+      "hostid": "10772",
+      "name": "FS [D:]: Space: Used, in %",
+      "key_": "vfs.fs.dependent.size[D:,pused]",
+      "type": "18",
+      "status": "0",
+      "state": "0",
+      "value_type": "0",
+      "interfaceid": "0",
+      "inventory_link": "0",
+      "lastvalue": "96.5",
+      "lastclock": "1796349300",
+      "tags": [
+        { "tag": "component", "value": "storage" },
+        { "tag": "filesystem", "value": "D:" },
+        { "tag": "fstype", "value": "NTFS" }
+      ],
+      "triggers": [{ "triggerid": "31012" }, { "triggerid": "31013" }]
+    },
+    {
+      "itemid": "70212",
+      "hostid": "10772",
+      "name": "FS [D:]: Space: Total",
+      "key_": "vfs.fs.dependent.size[D:,total]",
+      "type": "18",
+      "status": "0",
+      "state": "0",
+      "value_type": "3",
+      "interfaceid": "0",
+      "inventory_link": "0",
+      "lastvalue": "1000202039296",
+      "lastclock": "1796349300",
+      "tags": [
+        { "tag": "component", "value": "storage" },
+        { "tag": "filesystem", "value": "D:" },
+        { "tag": "fstype", "value": "NTFS" }
+      ],
+      "triggers": [{ "triggerid": "31012" }, { "triggerid": "31013" }]
+    },
+    {
+      "itemid": "70213",
+      "hostid": "10772",
+      "name": "FS [E:]: Space: Used, in %",
+      "key_": "vfs.fs.dependent.size[E:,pused]",
+      "type": "18",
+      "status": "0",
+      "state": "1",
+      "value_type": "0",
+      "interfaceid": "0",
+      "inventory_link": "0",
+      "lastvalue": "12.5",
+      "lastclock": "1796262990",
+      "tags": [
+        { "tag": "component", "value": "storage" },
+        { "tag": "filesystem", "value": "E:" },
+        { "tag": "fstype", "value": "FAT32" }
+      ],
+      "triggers": []
+    },
+    {
+      "itemid": "70214",
+      "hostid": "10772",
+      "name": "FS [F:]: Space: Used, in %",
+      "key_": "vfs.fs.dependent.size[F:,pused]",
+      "type": "18",
+      "status": "1",
+      "state": "0",
+      "value_type": "0",
+      "interfaceid": "0",
+      "inventory_link": "0",
+      "lastvalue": "33.3",
+      "lastclock": "1796262990",
+      "tags": [
+        { "tag": "component", "value": "storage" },
+        { "tag": "filesystem", "value": "F:" },
+        { "tag": "fstype", "value": "NTFS" }
+      ],
+      "triggers": []
+    },
+    {
+      "itemid": "70215",
+      "hostid": "10772",
+      "name": "System uptime",
+      "key_": "system.uptime",
+      "type": "0",
+      "status": "0",
+      "state": "0",
+      "value_type": "3",
+      "interfaceid": "89",
+      "inventory_link": "0",
+      "lastvalue": "1209600",
+      "lastclock": "1796349390",
+      "tags": [{ "tag": "component", "value": "system" }],
+      "triggers": [{ "triggerid": "31020" }]
+    }
+  ],
+  "problem.get": [
+    {
+      "eventid": "88001",
+      "source": "0",
+      "object": "0",
+      "objectid": "31002",
+      "clock": "1796345000",
+      "name": "Windows: High memory utilization (>70% for 5m)",
+      "severity": "3"
+    },
+    {
+      "eventid": "88002",
+      "source": "0",
+      "object": "0",
+      "objectid": "31012",
+      "clock": "1796340000",
+      "name": "Windows: FS [D:]: Space is critically low (used > 90%, total 931.5GB)",
+      "severity": "4"
+    },
+    {
+      "eventid": "88003",
+      "source": "0",
+      "object": "0",
+      "objectid": "31040",
+      "clock": "1796348000",
+      "name": "Windows: \"Print Spooler\" (Spooler) is not running",
+      "severity": "3"
     }
   ]
 }

@@ -475,20 +475,38 @@ pub(crate) async fn stub(
 ///   serial number items fill the inventory, with a disabled item linked to the architecture,
 ///   and a name (copied from another host), contact and location typed by hand;
 /// - `hand-typed.json`: a Linux server whose inventory is manual, typed by hand, though an item
-///   is linked to its OS.
+///   is linked to its OS;
+/// - `linux-snmp.json`: a Linux server read over SNMP with the template "Linux by SNMP", with four
+///   CPUs, one of them not supported, and file systems named by their items' `filesystem` tags;
+/// - `firewall.json`: a firewall with the template "FreeBSD by Zabbix agent", which reports when
+///   it started and its uptime, and no CPU or memory utilization.
+///
+/// The items carry their tags and the triggers they are used in, as `selectTags` and
+/// `selectTriggers` answer them; the Windows PC and the firewall have open problems, as
+/// `problem.get` answers them.
 #[cfg(test)]
 pub(crate) mod recorded {
     pub const WINDOWS_SERVER: &str = include_str!("../tests/fixtures/windows-server.json");
     pub const WINDOWS_PC: &str = include_str!("../tests/fixtures/windows-pc.json");
     pub const NAS: &str = include_str!("../tests/fixtures/nas.json");
     pub const HAND_TYPED: &str = include_str!("../tests/fixtures/hand-typed.json");
-    pub const ALL: [&str; 4] = [WINDOWS_SERVER, WINDOWS_PC, NAS, HAND_TYPED];
+    pub const LINUX_SNMP: &str = include_str!("../tests/fixtures/linux-snmp.json");
+    pub const FIREWALL: &str = include_str!("../tests/fixtures/firewall.json");
+    pub const ALL: [&str; 6] = [
+        WINDOWS_SERVER,
+        WINDOWS_PC,
+        NAS,
+        HAND_TYPED,
+        LINUX_SNMP,
+        FIREWALL,
+    ];
 
     use serde_json::{Value, json};
 
     /// What a Zabbix with the hosts of `recordings` answers, for [`stub`](super::stub): the
-    /// hosts and items of the ids, groups and exact `filter` asked for, as Zabbix picks them,
-    /// their problems, and no events.
+    /// hosts and items of the ids and groups asked for that match the exact `filter` and the
+    /// `search` (ignoring case, from the start with `startSearch`; any of them with
+    /// `searchByAny`), as Zabbix picks them, their problems, and no events.
     pub fn answer(recordings: &[&str], method: &str, params: &Value) -> Option<Value> {
         let recorded: Vec<Value> = recordings
             .iter()
@@ -511,19 +529,41 @@ pub(crate) mod recorded {
                     .is_some_and(|hg| hg.iter().any(|g| groups.contains(&g["groupid"]))),
                 None => true,
             };
-            let filtered = params["filter"].as_object().is_none_or(|filter| {
-                filter.iter().all(|(field, wanted)| {
-                    let wanted = match wanted {
-                        Value::Array(values) => values.clone(),
-                        value => vec![value.clone()],
-                    };
-                    wanted.iter().any(|w| match w {
+            let as_list = |wanted: &Value| match wanted {
+                Value::Array(values) => values.clone(),
+                value => vec![value.clone()],
+            };
+            let mut criteria: Vec<bool> = vec![];
+            if let Some(filter) = params["filter"].as_object() {
+                criteria.extend(filter.iter().map(|(field, wanted)| {
+                    as_list(wanted).iter().any(|w| match w {
                         Value::String(_) => object[field] == *w,
                         other => object[field] == json!(other.to_string()),
                     })
-                })
-            });
-            of_host("hostids", &object["hostid"]) && in_group && filtered
+                }));
+            }
+            if let Some(search) = params["search"].as_object() {
+                let from_start = params["startSearch"] == json!(true);
+                criteria.extend(search.iter().map(|(field, patterns)| {
+                    let value = object[field].as_str().unwrap_or_default().to_lowercase();
+                    as_list(patterns).iter().any(|pattern| {
+                        let pattern = pattern.as_str().unwrap_or_default().to_lowercase();
+                        if from_start {
+                            value.starts_with(&pattern)
+                        } else {
+                            value.contains(&pattern)
+                        }
+                    })
+                }));
+            }
+            // As Zabbix does, `searchByAny` takes an object matching any criterion of the filter
+            // or the search, not all of them.
+            let matched = if params["searchByAny"] == json!(true) {
+                criteria.is_empty() || criteria.contains(&true)
+            } else {
+                !criteria.contains(&false)
+            };
+            of_host("hostids", &object["hostid"]) && in_group && matched
         };
         Some(match method {
             "host.get" | "item.get" => {

@@ -170,16 +170,52 @@ which mapping a host matches.
 
 When agents look at the asset of a host, one it supplied or one it is linked to, the core asks the
 add-on for the asset's live details (`GET /assets/{reference}`, on `addon.listen`), and the add-on
-asks Zabbix then. Their labels are in English and Italian; their values are as Zabbix's English
-frontend words them, since the contract has values in one language only.
+asks Zabbix then. They are the host's open problems, its measures (CPU, memory, file systems) and
+when it started, which the core formats in each agent's language, and text fields. Labels are in
+English and Italian; problems and text values are as Zabbix words them, since the contract has
+them in one language only.
+
+**Problems.** The host's open problems, leaving out suppressed ones and symptoms, as Zabbix's
+problem view does by default, the worst first and, of one severity, the latest first: each by its
+name (the event's name, as Zabbix's problem view shows it), with its severity by Zabbix's default
+names (`Not classified`, `Information`, `Warning`, `Average`, `High`, `Disaster`), since when, and a
+link to the event in Zabbix (`tr_events.php`). A High or Disaster problem is shown as a problem,
+any other as a warning. Up to 20 are listed, with how many are open when there are more; a name
+longer than 300 characters is cut.
+
+**Measures and times.** Recognised by the keys of the items of Zabbix's official templates, for the
+agent and for SNMP, with no tag to add in Zabbix:
+
+| Shown as | Items | Standard measure |
+|---|---|---|
+| CPU (*CPU*), a percentage | `system.cpu.util`, else the average of the CPUs' `system.cpu.util[snmp,<cpu>]` | `cpu` |
+| Memory (*Memoria*), a percentage | `vm.memory.util`, else `vm.memory.util[snmp]` | `memory` |
+| Volume `<file system>` (*Volume*), one per file system | `vfs.fs.dependent.size[<fs>,pused]` or `vfs.fs.size[<fs>,pused]` (the agent's), and `vfs.fs.pused[<index>]` (SNMP's), named by the item's `filesystem` tag; with the size, from the item with `total` in place of `pused` or `vfs.fs.total[…]` of the same file system, as a bar of the bytes used out of the size, else as a percentage | `volume:<fs>` |
+| Started (*Avviato*), how long ago | `system.boottime`, else the time of the latest value of `system.uptime` less the uptime, else of `system.hw.uptime[…]`, then `system.net.uptime[…]` (SNMP's) | `boot` |
+
+An item's `component` tag confirms its key: one tagged as another component (`cpu`, `memory`,
+`storage` are those of these measures) is not taken for it, while one without the tag is taken by
+its key. The bar of a volume is filled as Zabbix's percentage used, which its triggers judge, so
+the bytes used it shows are that share of the size. A Windows drive that SNMP names as
+`C:\ Label:System  Serial Number 6a3d2f1c` is the volume `C:`. A measure is a **problem** when the
+trigger of an open High or Disaster problem uses one of its items, a **warning** when the trigger of
+another open problem does, and has no state of its own otherwise; its time is that of its item's
+latest value, of the oldest for the average of the CPUs and for a volume with its size, which
+agents see once it is older than 15 minutes. Disabled items, items Zabbix does not support, and
+items without a value or whose value is no number are left out. Up to 30 measures are sent, CPU,
+memory, then the volumes by name.
+
+Other templates, such as a NAS's with keys of its own, give none of these; FreeBSD's, for one,
+gives the share of each CPU mode but no utilization, and Windows over SNMP the use of each memory
+pool rather than one: they show no CPU or memory.
+
+**Text fields.**
 
 | Field | Value |
 |---|---|
 | Availability (*Disponibilità*) | `Available`, `Partly available`, `Not available`, `Unknown`, or `Disabled` for a host Zabbix does not monitor; see below. |
-| Open problems (*Problemi aperti*) | How many problems of the host are open, leaving out suppressed ones and symptoms, as Zabbix's problem view does by default. |
-| Highest severity (*Gravità massima*) | The highest severity of those problems, by Zabbix's default names (`Not classified`, `Information`, `Warning`, `Average`, `High`, `Disaster`); none without problems. |
 | Main interface (*Interfaccia principale*) | The IP or DNS name Zabbix connects through, of the default interface of the agent, else SNMP, JMX or IPMI, as Zabbix's host list picks it; none without interfaces. |
-| Inventory fields | Each field of the host's inventory that an enabled item fills (the item's *Populates host inventory field*), when the inventory is automatic, by the name Zabbix's frontend gives the field in English and in Italian and in Zabbix's order, such as OS, Hardware, Software or Vendor (*Fornitore*); see below. |
+| Inventory fields | Each field of the host's inventory that an enabled item fills (the item's *Populates host inventory field*), when the inventory is automatic, by the name Zabbix's frontend gives the field in English and in Italian and in Zabbix's order, such as OS, Hardware, Software or Vendor (*Fornitore*); see below. The OS is the standard measure `os`. |
 
 Only what came from the device is shown of the inventory: a field typed by hand, or copied from
 another host, may say anything, so no field that no item fills is shown, nor any field of an
@@ -187,14 +223,24 @@ inventory that is manual or off. Nor are the serial numbers, which go to the cat
 ([What it does](#what-it-does)), the MAC addresses, and the contact person and points of contact,
 which are a person's details rather than the device's, even when an item fills them. A field typed
 by hand before an item first reported keeps the typed value until the item's first value
-overwrites it. A value
-longer than 500 characters is cut, and the inventory's fields stop where the contract's 20 fields
-are reached.
+overwrites it. A value longer than 500 characters is cut, and the inventory's fields stop where 20
+fields are reached: the contract allows 40, but a core older than problems and measures reads at
+most 20.
+
+CPU, memory, volumes, boot and OS are standard measures
+([ADR 0018](../../docs/adr/0018-live-details-carry-typed-values-and-one-add-on-speaks-for-each-standard-measure.md)):
+when another add-on of the asset gives one of them too, such as MeshCentral, agents see the value
+of the add-on that comes first in the order of add-ons for live details (*Administration →
+Add-ons*), and the other's only when the first does not answer or does not give it.
 
 **Upgrading from 0.10.0 or earlier**, the OS field was the inventory's OS whatever filled it, and no
 other field of the inventory was shown: a host whose inventory is manual, or whose OS no item
 fills, no longer shows its OS. To show it, set the host's inventory to *Automatic*
-(*Data collection → Hosts*, the host, *Inventory*) and have an item populate the field.
+(*Data collection → Hosts*, the host, *Inventory*) and have an item populate the field. The fields
+*Open problems* (*Problemi aperti*) and *Highest severity* (*Gravità massima*) are gone: the
+problems are listed by name instead, and the asset list's summary still counts them. A core older
+than this add-on leaves the problems and measures out and shows neither: upgrade the core and the
+add-on together, as the chart and Compose do.
 
 The state is **problem** when the host is not available or has an open High or Disaster problem,
 **warning** when it has other open problems or its availability is anything but available, and
@@ -213,17 +259,19 @@ the host), on `zabbix.frontend_url`. Agents open them as their own Zabbix user, 
 allow those pages and who must be able to read the host; the configuration page also needs write
 access, which is why the host link is not it.
 
-The core waits 2 seconds: the add-on asks Zabbix its four questions at once (`host.get`,
-`item.get` for the items that count for availability and for those that fill the inventory, and
-`problem.get`) and gives up after 1.5 seconds, answering with an error, so that the agents see the
-details as unavailable in time. Each read is answered on its own, beside the rounds of the
-catalog: one waiting for Zabbix holds up nothing else. A host Zabbix does not have, or that the
-add-on's user cannot read, has no live details.
+The core waits 2 seconds: the add-on asks Zabbix its five questions at once (`host.get`,
+`problem.get`, and `item.get` for the items that count for availability, for those that fill the
+inventory, and for those of the measures, looked for by the beginnings of their keys with their
+tags and the triggers that use them) and gives up after 1.5 seconds, answering with an error, so
+that the agents see the details as unavailable in time; so it does when Zabbix refuses any of them.
+Each read is answered on its own, beside the rounds of the catalog: one waiting for Zabbix holds up
+nothing else. A host Zabbix does not have, or that the add-on's user cannot read, has no live
+details. The methods are those [its user in Zabbix](#its-user-in-zabbix) already needs.
 
 The contract advises answering from what an add-on already knows; this add-on asks Zabbix on each
 read instead, so that agents see a host as it is now rather than as it was at the last round, as
 issue #117 asks, with a deadline short enough for the core. Each asset an agent's page shows costs
-four calls to Zabbix, and the core reads 8 assets of an add-on at a time within its 2 seconds: on
+five calls to Zabbix, and the core reads 8 assets of an add-on at a time within its 2 seconds: on
 a page with many assets, or with a slow Zabbix, the last ones may show their details as
 unavailable.
 
@@ -852,11 +900,14 @@ it as the item's latest value before the round that reads it.
 
 The tests of live details register the add-on at a port of their own, where they serve its reads,
 and raise problems the same way; one gives its host an automatic inventory and a trapper item that
-populates the OS, pushes its value and waits until the server fills the inventory. The test of the
-[asset kind by operating system](#asset-kind-by-operating-system) pushes `system.sw.os` the same
-way. What items fill of the inventory of a Windows server, a Windows PC, a NAS and a host typed by
-hand is tested without Zabbix too, against answers about them in `tests/fixtures`, in the shape
-Zabbix 7.0 answers real hosts with, their names, addresses and values invented. One waits for
+populates the OS, pushes its value and waits until the server fills the inventory, and a trapper
+item under the key `system.cpu.util` with a High trigger, whose problem makes the CPU a problem.
+The test of the [asset kind by operating system](#asset-kind-by-operating-system) pushes
+`system.sw.os` the same way. What items fill of the inventory of a Windows server, a Windows PC, a
+NAS and a host typed by hand, and the problems and measures of the Windows PC, a Linux server read
+over SNMP and a FreeBSD firewall, are tested without Zabbix too, against answers about them in
+`tests/fixtures`, in the shape Zabbix 7.0 answers real hosts with, their names, addresses and
+values invented. One waits for
 Zabbix to
 mark an interface nobody answers at as not available, which takes a minute or two. The tests of
 asset states read the asset list through the real core, for a host the add-on supplies and one

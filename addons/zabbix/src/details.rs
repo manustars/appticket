@@ -1,8 +1,8 @@
 //! The live details of a host, which the core asks for as `GET <url>/assets/{reference}` whenever
-//! agents look at the asset of the host: its availability, its open problems, its main interface
-//! and its OS, with a state and links to the host and its problems in Zabbix's frontend; and
-//! the bulk read of the states of all of them at once, `GET <url>/assets`, for the asset list
-//! (ADR 0015).
+//! agents look at the asset of the host: its availability, its open problems, its standard
+//! measures (ADR 0018), its main interface and the inventory its items fill, with a state and
+//! links to the host and its problems in Zabbix's frontend; and the bulk read of the states of
+//! all of them at once, `GET <url>/assets`, for the asset list (ADR 0015).
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
@@ -10,12 +10,16 @@ use std::time::Duration;
 
 use anyhow::Context;
 use hd_addon_sdk::asset_states::Entry;
-use hd_addon_sdk::live_details::Label;
-use hd_addon_sdk::{DetailState, Field, Link, LiveDetails, Verifier};
+use hd_addon_sdk::live_details::{
+    Label, MAX_PROBLEM_NAME, MAX_PROBLEMS, Problem, ProblemState, StandardMeasure, TypedDetails,
+};
+use hd_addon_sdk::{DetailState, Field, Link, Verifier};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use time::OffsetDateTime;
 
 use crate::inventory;
+use crate::measures::{self, RawMeasureItem};
 use crate::rules::Severity;
 use crate::sync::host_of;
 use crate::zabbix::{Refused, Zabbix};
@@ -188,7 +192,7 @@ impl Details {
     /// The live details of the host of the add-on's `reference`, `None` for a host Zabbix does
     /// not have (or the token's user cannot read); an error when Zabbix does not answer them
     /// within [`DEADLINE`].
-    pub async fn of(&self, reference: &str) -> anyhow::Result<Option<LiveDetails>> {
+    pub async fn of(&self, reference: &str) -> anyhow::Result<Option<TypedDetails>> {
         let host = host_of(reference);
         if host.is_empty() || !host.bytes().all(|b| b.is_ascii_digit()) {
             return Ok(None);
@@ -198,19 +202,21 @@ impl Details {
             .with_context(|| format!("Zabbix did not answer within {DEADLINE:?}"))?
     }
 
-    /// The host with its inventory, its enabled items, its open problems and the inventory fields
-    /// its enabled items fill, asked at once.
-    async fn read(&self, host: &str) -> anyhow::Result<Option<LiveDetails>> {
+    /// The host with its inventory, its enabled items, its open problems, the inventory fields
+    /// its enabled items fill and the items of its standard measures, asked at once.
+    async fn read(&self, host: &str) -> anyhow::Result<Option<TypedDetails>> {
         let ids = [host];
-        let (hosts, items, problems, filling) = tokio::try_join!(
+        let (hosts, items, problems, filling, measured) = tokio::try_join!(
             self.zabbix
                 .call::<Vec<RawHost>>("host.get", details_host_params(host)),
             self.zabbix
                 .call::<Vec<RawItem>>("item.get", item_params(&ids)),
             self.zabbix
-                .call::<Vec<RawProblem>>("problem.get", problem_params(&ids)),
+                .call::<Vec<RawProblem>>("problem.get", details_problem_params(host)),
             self.zabbix
                 .call::<Vec<RawInventoryItem>>("item.get", inventory_item_params(host)),
+            self.zabbix
+                .call::<Vec<RawMeasureItem>>("item.get", measures::item_params(host)),
         )?;
         let links: Vec<u8> = filling
             .iter()
@@ -218,7 +224,7 @@ impl Details {
             .collect();
         Ok(hosts
             .first()
-            .map(|h| describe(&self.frontend, h, &items, &problems, &links)))
+            .map(|h| describe(&self.frontend, h, &items, &problems, &links, &measured)))
     }
 }
 
@@ -277,6 +283,14 @@ fn problem_params(hosts: &[&str]) -> Value {
     })
 }
 
+/// `problem.get` of the open problems of the host with this id as [`problem_params`] asks for
+/// them, with what the live details show of each and the trigger it is of.
+fn details_problem_params(host: &str) -> Value {
+    let mut params = problem_params(&[host]);
+    params["output"] = json!(["eventid", "objectid", "clock", "name", "severity"]);
+    params
+}
+
 /// The error of a bulk read whose calls failed: when Zabbix refused one, it says what to do, since
 /// a role that does not allow the method refuses it at every read.
 fn asset_states_unread(error: anyhow::Error) -> anyhow::Error {
@@ -321,7 +335,7 @@ pub fn router(details: Arc<Details>, verifier: Verifier) -> axum::Router {
             async move { Ok(details.asset_states().await) }
         })
     };
-    hd_addon_sdk::server::live_details_router(verifier, move |reference: String| {
+    hd_addon_sdk::server::typed_live_details_router(verifier, move |reference: String| {
         let details = details.clone();
         async move {
             details
@@ -449,6 +463,15 @@ struct RawProblem {
     eventid: String,
     /// 0 not classified to 5 disaster.
     severity: String,
+    /// The trigger it is of; not asked by the bulk read.
+    #[serde(default)]
+    objectid: String,
+    /// When it started, as a Unix time; not asked by the bulk read.
+    #[serde(default)]
+    clock: String,
+    /// Its event's name, with the macros resolved when it started; not asked by the bulk read.
+    #[serde(default)]
+    name: String,
 }
 
 /// An event id, which is never empty.
@@ -460,7 +483,7 @@ fn event_id<'de, D: serde::Deserializer<'de>>(value: D) -> Result<String, D::Err
     Ok(id)
 }
 
-fn label(en: &str, it: &str) -> Label {
+pub(crate) fn label(en: &str, it: &str) -> Label {
     Label::from([
         ("en".to_owned(), en.to_owned()),
         ("it".to_owned(), it.to_owned()),
@@ -596,10 +619,7 @@ impl Health {
         Health {
             availability: availability(host, items),
             open: problems.len(),
-            highest: problems
-                .iter()
-                .filter_map(|p| p.severity.parse().ok().and_then(Severity::from_number))
-                .max(),
+            highest: problems.iter().filter_map(severity_of).max(),
         }
     }
 
@@ -661,81 +681,159 @@ fn entry(reference: String, read: &HostRead) -> Entry {
     }
 }
 
-/// The most fields live details may have, and the longest value, in characters, that the
-/// contract allows (sdk/README.md, Live details): the core takes an answer with more as no answer.
+/// The most fields the live details have, though the contract allows 40: a core older than typed
+/// values takes an answer with more than 20 as no answer, and 20 values of the longest leave room
+/// within the answer's 64 KiB for the problems and measures beside them.
 const MOST_FIELDS: usize = 20;
-const LONGEST_VALUE: usize = 500;
+/// The longest value of a field, in characters, that the contract allows.
+const LONGEST_VALUE: usize = hd_addon_sdk::live_details::MAX_VALUE;
 
-/// `value`, cut to [`LONGEST_VALUE`] characters with an ellipsis when it is longer, as an
-/// inventory field written by a software list may be.
-fn at_most_longest(value: &str) -> String {
-    if value.chars().count() <= LONGEST_VALUE {
+/// `value`, cut to `most` characters with an ellipsis when it is longer, as an inventory field
+/// written by a software list, or a problem's name, may be.
+fn at_most(value: &str, most: usize) -> String {
+    if value.chars().count() <= most {
         return value.to_owned();
     }
-    let mut cut: String = value.chars().take(LONGEST_VALUE - 1).collect();
+    let mut cut: String = value.chars().take(most - 1).collect();
     cut.push('…');
     cut
 }
 
-/// The live details of `host`, whose enabled items are `items`, open problems `problems` and
-/// enabled items filling its inventory those with the `inventory_link` numbers `links`, with
-/// links into the frontend at `frontend`. The inventory's fields that items fill come after the
-/// others, in Zabbix's order, as many as the contract leaves room for.
+/// The live details of `host`, whose enabled items are `items`, open problems `problems`,
+/// enabled items filling its inventory those with the `inventory_link` numbers `links` and items
+/// of standard measures `measured`, with links into the frontend at `frontend`. The inventory's
+/// fields that items fill come after the others, in Zabbix's order, as many as [`MOST_FIELDS`]
+/// leaves room for, its OS as the standard measure `os`.
 fn describe(
     frontend: &str,
     host: &RawHost,
     items: &[RawItem],
     problems: &[RawProblem],
     links: &[u8],
-) -> LiveDetails {
+    measured: &[RawMeasureItem],
+) -> TypedDetails {
     let health = Health::of(host, items, problems);
-    let Health {
-        availability,
-        open,
-        highest,
-    } = health;
-
-    let mut fields = vec![
-        Field::new(label("Availability", "Disponibilità"), availability.value()),
-        Field::new(label("Open problems", "Problemi aperti"), open.to_string()),
-    ];
-    if let Some(highest) = highest {
-        fields.push(Field::new(
-            label("Highest severity", "Gravità massima"),
-            severity_name(highest),
-        ));
-    }
+    let mut details = TypedDetails::new(health.state()).field(Field::new(
+        label("Availability", "Disponibilità"),
+        health.availability.value(),
+    ));
     if let Some(address) = main_interface(host) {
-        fields.push(Field::new(
+        details = details.field(Field::new(
             label("Main interface", "Interfaccia principale"),
             address,
         ));
     }
-    let room = MOST_FIELDS.saturating_sub(fields.len());
-    fields.extend(
-        inventory::filled_by_items(&host.inventory_mode, &host.inventory, links)
-            .into_iter()
-            .take(room)
-            .map(|(field, value)| Field::new(label(field.en, field.it), at_most_longest(value))),
-    );
+    let room = MOST_FIELDS.saturating_sub(details.fields.len());
+    for (field, value) in inventory::filled_by_items(&host.inventory_mode, &host.inventory, links)
+        .into_iter()
+        .take(room)
+    {
+        let shown = Field::new(label(field.en, field.it), at_most(value, LONGEST_VALUE));
+        details = details.field(if field == inventory::OS {
+            shown.standard_measure(StandardMeasure::os())
+        } else {
+            shown
+        });
+    }
+
+    (details.problems, details.problems_total) = listed_problems(frontend, problems);
+    (details.measures, details.times) = measures::of(measured, &trigger_states(problems));
 
     let host_id = &host.hostid;
-    LiveDetails {
-        state: health.state(),
-        fields,
-        links: vec![
-            Link::new(
-                label("Host in Zabbix", "Host in Zabbix"),
-                format!("{frontend}/hostinventories.php?hostid={host_id}"),
+    details
+        .link(Link::new(
+            label("Host in Zabbix", "Host in Zabbix"),
+            format!("{frontend}/hostinventories.php?hostid={host_id}"),
+        ))
+        .link(Link::new(
+            label("Problems in Zabbix", "Problemi in Zabbix"),
+            format!(
+                "{frontend}/zabbix.php?action=problem.view&filter_set=1&hostids%5B%5D={host_id}"
             ),
-            Link::new(
-                label("Problems in Zabbix", "Problemi in Zabbix"),
-                format!(
-                    "{frontend}/zabbix.php?action=problem.view&filter_set=1&hostids%5B%5D={host_id}"
-                ),
-            ),
-        ],
+        ))
+}
+
+/// The severity of `problem`, none for a number Zabbix does not have.
+fn severity_of(problem: &RawProblem) -> Option<Severity> {
+    problem
+        .severity
+        .parse()
+        .ok()
+        .and_then(Severity::from_number)
+}
+
+/// A problem when High or Disaster, else a warning, as for the host's state.
+fn problem_state(severity: Option<Severity>) -> ProblemState {
+    if severity.is_some_and(|s| s >= Severity::High) {
+        ProblemState::Problem
+    } else {
+        ProblemState::Warning
     }
+}
+
+/// The open problems as the live details list them, worst first and, of one severity, the latest
+/// first, as many as the contract allows, with how many are open when that is more: each by its
+/// name, cut to the contract's length, with its severity by Zabbix's default English name, when
+/// it started and a link to its event in the frontend at `frontend`. A problem without a name,
+/// which agents could not tell from another, is counted but not listed.
+fn listed_problems(frontend: &str, problems: &[RawProblem]) -> (Vec<Problem>, Option<u32>) {
+    let number = |text: &str| text.trim().parse::<i64>().ok();
+    let mut sorted: Vec<&RawProblem> = problems.iter().collect();
+    sorted
+        .sort_by_key(|p| std::cmp::Reverse((severity_of(p), number(&p.clock), number(&p.eventid))));
+    let listed: Vec<Problem> = sorted
+        .into_iter()
+        .filter(|p| !p.name.trim().is_empty())
+        .take(MAX_PROBLEMS)
+        .map(|p| {
+            let severity = severity_of(p);
+            let mut listed = Problem::new(
+                at_most(p.name.trim(), MAX_PROBLEM_NAME),
+                problem_state(severity),
+            );
+            if let Some(severity) = severity {
+                listed = listed.severity(severity_name(severity));
+            }
+            if let Some(since) = number(&p.clock)
+                .and_then(|clock| OffsetDateTime::from_unix_timestamp(clock).ok())
+                .filter(|since| (0..=9999).contains(&since.year()))
+            {
+                listed = listed.since(since);
+            }
+            // Ids are numbers: anything else would make a link to another page.
+            let ids = [&p.objectid, &p.eventid];
+            if ids
+                .iter()
+                .all(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
+            {
+                listed = listed.url(format!(
+                    "{frontend}/tr_events.php?triggerid={}&eventid={}",
+                    p.objectid, p.eventid
+                ));
+            }
+            listed
+        })
+        .collect();
+    let total =
+        (problems.len() > listed.len()).then(|| u32::try_from(problems.len()).unwrap_or(u32::MAX));
+    (listed, total)
+}
+
+/// The state that the open problems of each trigger, by its id, give the items it uses: a
+/// problem when one of them is High or Disaster, else a warning.
+fn trigger_states(problems: &[RawProblem]) -> HashMap<String, DetailState> {
+    let mut states: HashMap<String, DetailState> = HashMap::new();
+    for problem in problems.iter().filter(|p| !p.objectid.is_empty()) {
+        let state = match problem_state(severity_of(problem)) {
+            ProblemState::Problem => DetailState::Problem,
+            _ => DetailState::Warning,
+        };
+        let worst = states.entry(problem.objectid.clone()).or_insert(state);
+        if state == DetailState::Problem {
+            *worst = state;
+        }
+    }
+    states
 }
 
 #[cfg(test)]
@@ -747,6 +845,17 @@ mod tests {
         serde_json::from_value(value).unwrap()
     }
 
+    /// The live details of a host with no item of a standard measure.
+    fn describe(
+        frontend: &str,
+        host: &RawHost,
+        items: &[RawItem],
+        problems: &[RawProblem],
+        links: &[u8],
+    ) -> TypedDetails {
+        super::describe(frontend, host, items, problems, links, &[])
+    }
+
     fn items(value: Value) -> Vec<RawItem> {
         serde_json::from_value(value).unwrap()
     }
@@ -755,7 +864,7 @@ mod tests {
         serde_json::from_value(value).unwrap()
     }
 
-    fn fields(details: &LiveDetails) -> Vec<(String, String, String)> {
+    fn fields(details: &TypedDetails) -> Vec<(String, String, String)> {
         details
             .fields
             .iter()
@@ -771,7 +880,7 @@ mod tests {
 
     /// A host as Zabbix 7.0 answers `host.get` with an agent interface (the main one, through its
     /// IP) and an SNMP one, the inventory's OS that an item fills, items using the agent
-    /// interface and two open problems.
+    /// interface and two open problems, which are listed rather than counted in fields.
     #[test]
     fn a_host_s_details_have_its_availability_problems_interface_os_and_links() {
         let srv = host(json!({
@@ -789,8 +898,10 @@ mod tests {
             &srv,
             &items(json!([{"itemid": "5", "interfaceid": "30", "type": "0"}])),
             &problems(json!([
-                {"eventid": "901", "severity": "2"},
-                {"eventid": "902", "severity": "3"}
+                {"eventid": "901", "objectid": "401", "clock": "1796340000", "severity": "2",
+                 "name": "Linux: Number of installed packages has been changed"},
+                {"eventid": "902", "objectid": "402", "clock": "1796330000", "severity": "3",
+                 "name": "Linux: Zabbix agent is not available (for 3m)"}
             ])),
             &[inventory::OS.link],
         );
@@ -803,18 +914,34 @@ mod tests {
                     "Disponibilità".into(),
                     "Available".into()
                 ),
-                ("Open problems".into(), "Problemi aperti".into(), "2".into()),
-                (
-                    "Highest severity".into(),
-                    "Gravità massima".into(),
-                    "Average".into()
-                ),
                 (
                     "Main interface".into(),
                     "Interfaccia principale".into(),
                     "192.0.2.10".into()
                 ),
                 ("OS".into(), "OS".into(), "Linux 6.1".into()),
+            ]
+        );
+        // The OS, which another add-on may give too, as the standard measure.
+        assert_eq!(
+            details.fields[2].standard_measure,
+            Some(StandardMeasure::os())
+        );
+        assert_eq!(
+            details
+                .problems
+                .iter()
+                .map(|p| (p.name.as_str(), p.severity.as_deref()))
+                .collect::<Vec<_>>(),
+            [
+                (
+                    "Linux: Zabbix agent is not available (for 3m)",
+                    Some("Average")
+                ),
+                (
+                    "Linux: Number of installed packages has been changed",
+                    Some("Warning")
+                ),
             ]
         );
         assert_eq!(
@@ -1009,16 +1136,18 @@ mod tests {
                                     "interfaces": [interface("1", "1", "1")], "inventory": []}),
         );
         let polled = items(json!([{"interfaceid": "1", "type": "0"}]));
-        for (severities, state, highest) in [
-            (vec!["0"], DetailState::Warning, "Not classified"),
-            (vec!["1", "3"], DetailState::Warning, "Average"),
-            (vec!["2", "4"], DetailState::Problem, "High"),
-            (vec!["5", "1"], DetailState::Problem, "Disaster"),
+        use ProblemState::{Problem as Bad, Warning as Poor};
+        for (severities, state, worst) in [
+            (vec!["0"], DetailState::Warning, (Poor, "Not classified")),
+            (vec!["1", "3"], DetailState::Warning, (Poor, "Average")),
+            (vec!["2", "4"], DetailState::Problem, (Bad, "High")),
+            (vec!["5", "1"], DetailState::Problem, (Bad, "Disaster")),
         ] {
             let open: Vec<RawProblem> = severities
                 .iter()
                 .map(|s| RawProblem {
                     severity: s.to_string(),
+                    name: format!("A problem of severity {s}"),
                     ..RawProblem::default()
                 })
                 .collect();
@@ -1030,17 +1159,14 @@ mod tests {
                 &[],
             );
             assert_eq!(details.state, state, "{severities:?}");
+            // The worst problem first, a problem when High or Disaster, else a warning.
+            let first = &details.problems[0];
             assert_eq!(
-                fields(&details)[1..3]
-                    .iter()
-                    .map(|(en, _, value)| (en.as_str(), value.as_str()))
-                    .collect::<Vec<_>>(),
-                [
-                    ("Open problems", open.len().to_string().as_str()),
-                    ("Highest severity", highest)
-                ],
+                (first.state, first.severity.as_deref()),
+                (worst.0, Some(worst.1)),
                 "{severities:?}"
             );
+            assert_eq!(details.problems.len(), open.len());
         }
     }
 
@@ -1064,6 +1190,339 @@ mod tests {
         (shown, calls)
     }
 
+    /// The live details of the recorded host with this id as the add-on answers them to the core,
+    /// once the SDK has checked them against the contract.
+    async fn recorded_answer(id: &str) -> Value {
+        use crate::zabbix::recorded;
+        let (zabbix, _) =
+            crate::zabbix::stub(|method, params| recorded::answer(&recorded::ALL, method, params))
+                .await;
+        let read = details(zabbix)
+            .of(&format!("{id}@oakmont"))
+            .await
+            .unwrap()
+            .expect("a recorded host");
+        serde_json::from_slice(&read.answer().expect("within the contract")).unwrap()
+    }
+
+    /// A Windows PC with the template "Windows by Zabbix agent": its CPU and memory utilization,
+    /// each drive as a bar of its used bytes out of its size, and when it started, from its
+    /// uptime, each as of its item's latest value. The drive of a High problem's trigger is a
+    /// problem, the memory of an Average one's a warning; E:, whose item is not supported, and
+    /// F:, whose item is disabled, are left out.
+    #[tokio::test]
+    async fn a_windows_agent_host_answers_cpu_memory_each_drive_and_boot() {
+        let pc = recorded_answer("10772").await;
+        let label = |en: &str, it: &str| json!({"en": en, "it": it});
+        assert_eq!(
+            pc["measures"],
+            json!([
+                {"label": label("CPU", "CPU"), "value": 12.4818, "unit": "percent",
+                 "measure": "cpu", "as_of": "2026-12-04T01:56:20Z"},
+                {"label": label("Memory", "Memoria"), "value": 71.2, "unit": "percent",
+                 "state": "warning", "measure": "memory", "as_of": "2026-12-04T01:56:10Z"},
+                {"label": label("Volume C:", "Volume C:"), "value": 223750354259_i64,
+                 "unit": "bytes", "max": 511101108224_i64, "measure": "volume:C:",
+                 "as_of": "2026-12-04T01:54:00Z"},
+                {"label": label("Volume D:", "Volume D:"), "value": 965194967921_i64,
+                 "unit": "bytes", "max": 1000202039296_i64, "state": "problem",
+                 "measure": "volume:D:", "as_of": "2026-12-04T01:55:00Z"},
+            ])
+        );
+        assert_eq!(
+            pc["times"],
+            json!([{"label": label("Started", "Avviato"), "at": "2026-11-20T01:56:30Z",
+                    "measure": "boot", "as_of": "2026-12-04T01:56:30Z"}])
+        );
+    }
+
+    /// A Linux server read over SNMP: the average of its CPUs, as of the oldest of their values,
+    /// leaving out the one not supported; its memory; its file systems named by their items'
+    /// `filesystem` tags, `/` as a bar of its size and `/var`, whose size no item gives, as a
+    /// percentage; and when it started by the hardware's uptime rather than the SNMP agent's.
+    /// `/backup`, whose item is disabled, and `/srv`, whose item has no value, are left out.
+    #[tokio::test]
+    async fn an_snmp_host_answers_the_average_of_its_cpus() {
+        let server = recorded_answer("10775").await;
+        let label = |en: &str, it: &str| json!({"en": en, "it": it});
+        assert_eq!(
+            server["measures"],
+            json!([
+                {"label": label("CPU", "CPU"), "value": 25, "unit": "percent",
+                 "measure": "cpu", "as_of": "2026-12-04T01:55:40Z"},
+                {"label": label("Memory", "Memoria"), "value": 38.25, "unit": "percent",
+                 "measure": "memory", "as_of": "2026-12-04T01:55:30Z"},
+                {"label": label("Volume /", "Volume /"), "value": 2288450181169_i64,
+                 "unit": "bytes", "max": 4000787030016_i64, "measure": "volume:/",
+                 "as_of": "2026-12-04T01:55:00Z"},
+                {"label": label("Volume /var", "Volume /var"), "value": 12, "unit": "percent",
+                 "measure": "volume:/var", "as_of": "2026-12-04T01:55:00Z"},
+            ])
+        );
+        assert_eq!(
+            server["times"],
+            json!([{"label": label("Started", "Avviato"), "at": "2026-11-18T01:56:30Z",
+                    "measure": "boot", "as_of": "2026-12-04T01:56:30Z"}])
+        );
+        assert_eq!(server.get("problems"), None);
+    }
+
+    /// A firewall with the template "FreeBSD by Zabbix agent": when it started by
+    /// `system.boottime` rather than its uptime, and its file system without a size as a
+    /// percentage; no CPU, of which it gives only the share of each mode such as idle, and no
+    /// memory, of which it gives no utilization.
+    #[tokio::test]
+    async fn a_host_answers_when_it_started_by_its_boot_time_before_its_uptime() {
+        let firewall = recorded_answer("10776").await;
+        let label = |en: &str, it: &str| json!({"en": en, "it": it});
+        assert_eq!(
+            firewall["measures"],
+            json!([{"label": label("Volume /", "Volume /"), "value": 23.5, "unit": "percent",
+                    "measure": "volume:/", "as_of": "2026-12-04T01:55:00Z"}])
+        );
+        assert_eq!(
+            firewall["times"],
+            json!([{"label": label("Started", "Avviato"), "at": "2026-12-04T01:55:28Z",
+                    "measure": "boot", "as_of": "2026-12-04T01:56:00Z"}])
+        );
+    }
+
+    /// The Windows PC's open problems, worst first and, of one severity, the latest first, each
+    /// with its severity in Zabbix's words, when it started and a link to its event; a problem
+    /// when High, else a warning. The fields that counted them are gone.
+    #[tokio::test]
+    async fn problems_are_listed_worst_first_with_their_severity_and_since() {
+        let pc = recorded_answer("10772").await;
+        let event = |trigger: &str, event: &str| {
+            format!("https://zabbix.example.com/tr_events.php?triggerid={trigger}&eventid={event}")
+        };
+        assert_eq!(
+            pc["problems"],
+            json!([
+                {"name": "Windows: FS [D:]: Space is critically low (used > 90%, total 931.5GB)",
+                 "state": "problem", "severity": "High", "since": "2026-12-03T23:20:00Z",
+                 "url": event("31012", "88002")},
+                {"name": "Windows: \"Print Spooler\" (Spooler) is not running",
+                 "state": "warning", "severity": "Average", "since": "2026-12-04T01:33:20Z",
+                 "url": event("31040", "88003")},
+                {"name": "Windows: High memory utilization (>70% for 5m)",
+                 "state": "warning", "severity": "Average", "since": "2026-12-04T00:43:20Z",
+                 "url": event("31002", "88001")},
+            ])
+        );
+        assert_eq!(pc.get("problems_total"), None);
+        assert_eq!(pc["state"], "problem");
+        let labels: Vec<&str> = pc["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f["label"]["en"].as_str().unwrap())
+            .collect();
+        assert_eq!(labels, ["Availability", "Main interface", "Name"]);
+    }
+
+    /// The live details are read in one round of calls to Zabbix, made at once: the items of the
+    /// standard measures by the beginnings of their keys, with their tags and triggers, and
+    /// without a filter, which `searchByAny` would take as one more way to match.
+    #[tokio::test]
+    async fn the_live_details_ask_zabbix_once_for_the_items_of_standard_measures() {
+        let (_, calls) = recorded_details("10772").await;
+        let mut methods: Vec<&str> = calls.iter().map(|(method, _)| method.as_str()).collect();
+        methods.sort();
+        assert_eq!(
+            methods,
+            [
+                "host.get",
+                "item.get",
+                "item.get",
+                "item.get",
+                "problem.get"
+            ]
+        );
+        let (_, measured) = calls
+            .iter()
+            .find(|(method, params)| method == "item.get" && params["search"].is_object())
+            .expect("the items of standard measures");
+        assert_eq!(measured["hostids"], json!(["10772"]));
+        assert_eq!(
+            (&measured["startSearch"], &measured["searchByAny"]),
+            (&json!(true), &json!(true))
+        );
+        assert_eq!(measured.get("filter"), None);
+        assert_eq!(measured["selectTriggers"], json!(["triggerid"]));
+        let (_, problems) = calls.iter().find(|(m, _)| m == "problem.get").unwrap();
+        assert_eq!(
+            (&problems["suppressed"], &problems["symptom"]),
+            (&json!(false), &json!(false))
+        );
+    }
+
+    /// An item of a standard measure as `item.get` answers it, enabled and supported, with the
+    /// value `value` received at 2026-12-04T01:56:30Z.
+    fn measure_item(key: &str, value: &str, tags: Value) -> Value {
+        json!({"key_": key, "status": "0", "state": "0", "lastvalue": value,
+               "lastclock": "1796349390", "tags": tags, "triggers": []})
+    }
+
+    /// The answer the add-on gives for a host available through its agent with these items of
+    /// standard measures and open problems, once the SDK has checked it against the contract.
+    fn answered(measured: Value, open: Value) -> Value {
+        let answering = host(
+            json!({"hostid": "7", "status": "0", "active_available": "0",
+                                    "interfaces": [interface("1", "1", "1")], "inventory": []}),
+        );
+        let details = super::describe(
+            "https://zabbix.example.com",
+            &answering,
+            &items(json!([{"interfaceid": "1", "type": "0"}])),
+            &problems(open),
+            &[],
+            &serde_json::from_value::<Vec<RawMeasureItem>>(measured).unwrap(),
+        );
+        serde_json::from_slice(&details.answer().expect("within the contract")).unwrap()
+    }
+
+    /// Values that are no finite number, no value, a size of 0 or so large that the bytes used
+    /// are no finite number (shown as a percentage instead), a key whose `component` tag says
+    /// it is something else, a file system without a name or with one longer than the contract
+    /// allows, and boot or uptime values that give no instant are left out; quoted parameters,
+    /// a drive spelled two ways and a Windows drive as SNMP names it are read as one volume each.
+    #[test]
+    fn values_that_are_no_measure_are_left_out_and_the_answer_keeps_to_the_contract() {
+        let storage = |fs: &str| json!([{"tag": "component", "value": "storage"}, {"tag": "filesystem", "value": fs}]);
+        let long = format!("/srv/{}", "archive".repeat(25));
+        let longer = format!("/srv/{}", "x".repeat(200));
+        let read = answered(
+            json!([
+                measure_item("system.cpu.util", "NaN", json!([])),
+                measure_item("system.cpu.util[snmp,1]", "inf", json!([])),
+                measure_item("system.cpu.util[snmp,2]", "high", json!([])),
+                measure_item("system.cpu.util[snmp,3]", "50", json!([])),
+                // Utilization of a single CPU's idle time, not of all of them.
+                measure_item("system.cpu.util[,idle]", "97", json!([])),
+                {"key_": "vm.memory.util", "status": "0", "state": "0", "lastvalue": "",
+                 "lastclock": "0", "tags": [], "triggers": []},
+                measure_item("vm.memory.util[snmp]", "30",
+                             json!([{"tag": "component", "value": "network"}])),
+                measure_item(r#"vfs.fs.size["/mnt/a,b",pused]"#, "40", json!([])),
+                measure_item(r#"vfs.fs.size["/mnt/a,b",total]"#, "0", json!([])),
+                measure_item("vfs.fs.size[/huge,pused]", "50", json!([])),
+                measure_item("vfs.fs.size[/huge,total]", "1e308", json!([])),
+                measure_item(r"vfs.fs.dependent.size[C:\,pused]", "10", json!([])),
+                measure_item("vfs.fs.dependent.size[c:,total]", "1000", json!([])),
+                measure_item("vfs.fs.pused[7]", "55",
+                             storage(r"D:\ Label:Data  Serial Number 5c8a1f2e")),
+                measure_item("vfs.fs.pused[8]", "60",
+                             json!([{"tag": "component", "value": "storage"}])),
+                measure_item(&format!("vfs.fs.size[{long},pused]"), "70", json!([])),
+                measure_item(&format!("vfs.fs.size[{longer},pused]"), "80", json!([])),
+                measure_item("system.boottime", "-5", json!([])),
+                measure_item("system.uptime", "99999999999999", json!([])),
+                measure_item("system.hw.uptime[hrSystemUptime.0]", "3600", json!([])),
+            ]),
+            json!([]),
+        );
+        let long_label = format!("{}…", &format!("Volume {long}")[..99]);
+        let label = |text: &str| json!({"en": text, "it": text});
+        let at = "2026-12-04T01:56:30Z";
+        assert_eq!(
+            read["measures"],
+            json!([
+                {"label": label("CPU"), "value": 50, "unit": "percent", "measure": "cpu",
+                 "as_of": at},
+                {"label": label("Volume /huge"), "value": 50, "unit": "percent",
+                 "measure": "volume:/huge", "as_of": at},
+                {"label": label("Volume /mnt/a,b"), "value": 40, "unit": "percent",
+                 "measure": "volume:/mnt/a,b", "as_of": at},
+                {"label": label(&long_label), "value": 70, "unit": "percent",
+                 "measure": format!("volume:{long}"), "as_of": at},
+                {"label": label("Volume C:"), "value": 100, "unit": "bytes", "max": 1000,
+                 "measure": "volume:C:", "as_of": at},
+                {"label": label("Volume D:"), "value": 55, "unit": "percent",
+                 "measure": "volume:D:", "as_of": at},
+            ])
+        );
+        assert_eq!(read["times"][0]["at"], "2026-12-04T00:56:30Z");
+    }
+
+    /// A host with more problems and file systems than the contract lists: 20 problems, the
+    /// worst, with how many are open, a long name cut to the contract's length and a problem
+    /// without a name counted but not listed; and 30 measures, CPU and memory first.
+    #[test]
+    fn problems_and_volumes_beyond_the_contract_s_limits_are_left_out() {
+        let mut open: Vec<Value> = (1..=24)
+            .map(|n| {
+                json!({"eventid": format!("{}", 900 + n), "objectid": format!("{}", 400 + n),
+                       "clock": format!("{}", 1796340000 + n), "severity": format!("{}", n % 6),
+                       "name": format!("Problem {n}")})
+            })
+            .collect();
+        open.push(
+            json!({"eventid": "990", "objectid": "490", "clock": "1796349999",
+                         "severity": "5", "name": "Disk failure ".repeat(40)}),
+        );
+        open.push(
+            json!({"eventid": "991", "objectid": "491", "clock": "1796340000",
+                         "severity": "5", "name": "  "}),
+        );
+        let mut measured = vec![
+            measure_item("system.cpu.util", "12", json!([])),
+            measure_item("vm.memory.util", "34", json!([])),
+        ];
+        measured.extend(
+            (10..50).map(|n| measure_item(&format!("vfs.fs.size[/data{n},pused]"), "5", json!([]))),
+        );
+        let read = answered(Value::Array(measured), Value::Array(open));
+
+        let problems = read["problems"].as_array().unwrap();
+        assert_eq!(problems.len(), 20);
+        assert_eq!(read["problems_total"], 26);
+        let name = problems[0]["name"].as_str().unwrap();
+        assert_eq!(name.chars().count(), 300);
+        assert!(
+            name.starts_with("Disk failure ") && name.ends_with('…'),
+            "{name}"
+        );
+        // Then the Disaster problems, the latest first.
+        assert_eq!(problems[1]["name"], "Problem 23");
+        assert_eq!(problems[2]["name"], "Problem 17");
+
+        let measures = read["measures"].as_array().unwrap();
+        assert_eq!(measures.len(), 30);
+        assert_eq!(
+            measures[..3]
+                .iter()
+                .map(|m| m["measure"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["cpu", "memory", "volume:/data10"]
+        );
+        assert_eq!(measures[29]["measure"], "volume:/data37");
+    }
+
+    /// When Zabbix refuses the items of standard measures, or answers them with what is no list
+    /// of items, the live details are unavailable as a whole, as for its other calls, rather than
+    /// shown without them as if the host had none.
+    #[tokio::test]
+    async fn when_zabbix_does_not_answer_the_items_of_measures_the_details_are_unavailable() {
+        let (refusing, _) = crate::zabbix::stub(|method, params| match method {
+            "item.get" if params["search"].is_object() => None,
+            _ => one_host_without_problems(method, params),
+        })
+        .await;
+        let (unreadable, _) = crate::zabbix::stub(|method, params| match method {
+            "item.get" if params["search"].is_object() => Some(json!([{"key": 1}])),
+            _ => one_host_without_problems(method, params),
+        })
+        .await;
+        for (zabbix, said) in [
+            (refusing, "Zabbix refused item.get"),
+            (unreadable, "reading Zabbix's answer to item.get"),
+        ] {
+            let error = details(zabbix).of("101@brightfield").await.unwrap_err();
+            assert!(format!("{error:#}").starts_with(said), "{error:#}");
+        }
+    }
+
     fn shown(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
         pairs
             .iter()
@@ -1082,7 +1541,6 @@ mod tests {
             nas,
             shown(&[
                 ("Availability", "Available"),
-                ("Open problems", "0"),
                 ("Main interface", "203.0.113.40"),
                 ("OS", "Linux 5.10.60"),
                 ("Hardware", "NX-453 storage"),
@@ -1116,7 +1574,6 @@ mod tests {
             server,
             shown(&[
                 ("Availability", "Available"),
-                ("Open problems", "0"),
                 ("Main interface", "198.51.100.21"),
                 ("Name", "OAK-FS01"),
                 ("HW architecture", "x64"),
@@ -1133,7 +1590,6 @@ mod tests {
             typed,
             shown(&[
                 ("Availability", "Available"),
-                ("Open problems", "0"),
                 ("Main interface", "192.0.2.30"),
             ])
         );
@@ -1168,23 +1624,22 @@ mod tests {
             .map(|f| f.label["en"].as_str())
             .collect();
         assert_eq!(
-            labels[..6],
+            labels[..4],
             [
                 "Availability",
-                "Open problems",
-                "Highest severity",
                 "Main interface",
                 "Type",
                 "Type (Full details)"
             ]
         );
-        let cut = &details.fields[4].value;
+        let cut = &details.fields[2].value;
         assert_eq!(cut.chars().count(), LONGEST_VALUE);
         assert!(
             cut.starts_with("Ledger Suite 4.2; ") && cut.ends_with('…'),
             "{cut}"
         );
-        assert_eq!(details.fields[5].value, "Type (Full details) value");
+        assert_eq!(details.fields[3].value, "Type (Full details) value");
+        details.answer().expect("within the contract");
     }
 
     /// The main interface is the default one of the agent, else SNMP, JMX and IPMI, by the DNS
@@ -1216,7 +1671,6 @@ mod tests {
                 .collect::<Vec<_>>(),
             [
                 ("Availability", "Unknown"),
-                ("Open problems", "0"),
                 ("Main interface", "printer.harbor.example.com"),
             ]
         );
@@ -1230,7 +1684,7 @@ mod tests {
                 &[]
             ))
             .len(),
-            2
+            1
         );
     }
 
@@ -1298,6 +1752,7 @@ mod tests {
                     .iter()
                     .map(|s| RawProblem {
                         severity: s.to_string(),
+                        name: format!("A problem of severity {s}"),
                         ..RawProblem::default()
                     })
                     .collect(),
@@ -1312,7 +1767,7 @@ mod tests {
                 (entry.reference.as_str(), &entry.remote_access),
                 ("7@x", &None)
             );
-            // As the live details of the same host say: its state, how many problems and the
+            // As the live details of the same host say: its state, its problems and, first, the
             // highest severity.
             let live = describe(
                 "https://zabbix.example.com",
@@ -1322,21 +1777,15 @@ mod tests {
                 &[],
             );
             assert_eq!(entry.state, live.state, "{severities:?}");
-            let value = |label: &str| {
-                fields(&live)
-                    .into_iter()
-                    .find(|(en, _, _)| en == label)
-                    .map(|(_, _, value)| value)
-            };
-            let open_problems = value("Open problems").unwrap();
-            match value("Highest severity") {
+            let listed = live.problems.len();
+            match live.problems.first().and_then(|p| p.severity.as_deref()) {
                 Some(highest) => assert!(
-                    en.starts_with(&format!("{open_problems} problem"))
+                    en.starts_with(&format!("{listed} problem"))
                         && en.ends_with(&format!(", severity {highest}")),
                     "{en:?}"
                 ),
-                None if read.problems.is_empty() => assert_eq!(open_problems, "0"),
-                None => assert_eq!(en.split(' ').next(), Some(open_problems.as_str()), "{en:?}"),
+                None if read.problems.is_empty() => assert_eq!(listed, 0),
+                None => assert_eq!(en, format!("{listed} problems"), "{en:?}"),
             }
         }
     }
@@ -1456,8 +1905,13 @@ mod tests {
         };
         Some(match method {
             "host.get" => json!([host("101"), host("102")]),
-            // No item fills their inventories, which are off.
-            "item.get" if params["filter"]["inventory_link"].is_array() => json!([]),
+            // No item fills their inventories, which are off, nor gives a standard measure.
+            "item.get"
+                if params["filter"]["inventory_link"].is_array()
+                    || params["search"].is_object() =>
+            {
+                json!([])
+            }
             "item.get" => json!([
                 {"hostid": "101", "interfaceid": "101", "type": "0"},
                 {"hostid": "102", "interfaceid": "102", "type": "0"},
@@ -1576,8 +2030,13 @@ mod tests {
         Some(match method {
             "host.get" => json!([{"hostid": "101", "status": "0", "active_available": "0",
                                   "interfaces": [interface("101", "1", "1")], "inventory": []}]),
-            // No item fills its inventory, which is off.
-            "item.get" if params["filter"]["inventory_link"].is_array() => json!([]),
+            // No item fills its inventory, which is off, nor gives a standard measure.
+            "item.get"
+                if params["filter"]["inventory_link"].is_array()
+                    || params["search"].is_object() =>
+            {
+                json!([])
+            }
             "item.get" => json!([{"hostid": "101", "interfaceid": "101", "type": "0"}]),
             "problem.get" => json!([]),
             _ => return None,
