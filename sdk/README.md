@@ -242,8 +242,9 @@ same one, agents see the value of the add-on that comes first in the order the h
 and the next one's only when the first does not answer or does not give it.
 Volume names compare ignoring case, the spaces around them and trailing `/` and `\`, with any
 spaces between those, and a drive letter reads as the drive: `C:\`, `C: \`, `c:` and `C:` are the
-volume `C:`, `/var/` and `/Var /` are `/var`, and `/` stays `/`. A volume name has at most 200 characters. Values that are not one of these, such as a
-temperature or an antivirus, name no standard measure and are always shown.
+volume `C:`, `/var/` and `/Var /` are `/var`, and `/` stays `/`. A volume name has at most 200
+characters. Values that are not one of these, such as a temperature or an antivirus, name no
+standard measure and are always shown.
 
 An add-on answers for every asset it supplies or is linked to. The core
 asks every add-on at once, at most 8 reads of one add-on at a time, the others waiting their
