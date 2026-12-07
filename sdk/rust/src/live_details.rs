@@ -13,6 +13,7 @@
 //! add-on sends it, and the routers of `server` (feature `axum`) answer 500 rather than send it.
 
 use std::collections::BTreeMap;
+use std::fmt;
 
 use serde::{Deserialize, Serialize, Serializer};
 use time::OffsetDateTime;
@@ -82,8 +83,10 @@ pub enum DetailState {
     Problem,
 }
 
-/// A value with its label, such as "Firewall: Off".
+/// A value with its label, such as "Firewall: Off". Built with [`Field::new`] and its methods,
+/// so that the contract can grow without breaking the add-ons that build them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Field {
     pub label: Label,
     pub value: String,
@@ -128,7 +131,7 @@ impl Field {
     }
 
     /// The field as the standard measure `measure`.
-    pub fn measure(mut self, measure: StandardMeasure) -> Self {
+    pub fn standard_measure(mut self, measure: StandardMeasure) -> Self {
         self.measure = Some(measure);
         self
     }
@@ -232,7 +235,11 @@ impl TypedDetails {
     /// The JSON to answer the core with, or why the core would refuse it as a whole, naming the
     /// limit it breaks and where, as `measures[2].max: not above 0`. The rules are the core's
     /// (sdk/README.md, "Live details"): texts are counted once trimmed, as the core trims them.
-    pub fn answer(&self) -> Result<Vec<u8>, String> {
+    pub fn answer(&self) -> Result<Vec<u8>, BreaksContract> {
+        self.checked_json().map_err(BreaksContract)
+    }
+
+    fn checked_json(&self) -> Result<Vec<u8>, String> {
         for (given, most, what) in [
             (self.problems.len(), MAX_PROBLEMS, "problems"),
             (self.measures.len(), MAX_MEASURES, "measures"),
@@ -279,6 +286,20 @@ impl TypedDetails {
         Ok(body)
     }
 }
+
+/// Why the core would refuse live details as a whole, given by [`TypedDetails::answer`]: its
+/// `Display` names the limit of the contract they break and where, such as
+/// `measures[2].max: not above 0` or `41 fields, more than 40`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BreaksContract(String);
+
+impl fmt::Display for BreaksContract {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for BreaksContract {}
 
 /// Each of `items` through `check`, or why the first that breaks the contract breaks it, after
 /// where it is in the list `what`.
@@ -544,7 +565,7 @@ impl Measure {
         self
     }
 
-    pub fn measure(mut self, measure: StandardMeasure) -> Self {
+    pub fn standard_measure(mut self, measure: StandardMeasure) -> Self {
         self.measure = Some(measure);
         self
     }
@@ -615,7 +636,7 @@ impl Time {
         }
     }
 
-    pub fn measure(mut self, measure: StandardMeasure) -> Self {
+    pub fn standard_measure(mut self, measure: StandardMeasure) -> Self {
         self.measure = Some(measure);
         self
     }
@@ -656,10 +677,19 @@ impl StandardMeasure {
     /// give the same one: without the spaces around it, a drive letter with or without its root
     /// as the drive in upper case (`C:\`, `c:` and `C:` are `C:`), any other name in lower case
     /// and without its trailing `/` and `\`, unless that is all of it (`/Var//` is `/var`, `/`
-    /// and `//` are `/`). A name empty or longer than [`MAX_VOLUME_NAME`] characters is kept, and
-    /// refused in the answer.
+    /// and `//` are `/`). It is read again until that changes nothing: read once, `/Var /` is
+    /// `/var ` and `C: \` is `c: `, which the core reads again from what the SDK writes as `/var`
+    /// and `C:`, so the SDK writes and compares what the core keeps. A name empty or longer than
+    /// [`MAX_VOLUME_NAME`] characters is kept, and refused in the answer.
     pub fn volume(name: &str) -> Self {
-        StandardMeasure(format!("volume:{}", volume_name(name)))
+        let mut name = volume_name(name);
+        loop {
+            let again = volume_name(&name);
+            if again == name {
+                return StandardMeasure(format!("volume:{name}"));
+            }
+            name = again;
+        }
     }
 
     /// As the contract writes it, such as `cpu` or `volume:C:`.
@@ -668,7 +698,8 @@ impl StandardMeasure {
     }
 }
 
-/// See [`StandardMeasure::volume`].
+/// A volume's name read once as the core reads it, see [`StandardMeasure::volume`]. Once read,
+/// reading it again changes it only by making it shorter, so reading until nothing changes ends.
 fn volume_name(name: &str) -> String {
     let name = name.trim();
     let bytes = name.as_bytes();
@@ -781,8 +812,7 @@ mod tests {
         );
     }
 
-    /// The example of sdk/README.md with all the typed values, as the core reads it: a label
-    /// given as a single string is English, and the volume it writes `volume:C:\` is `volume:C:`.
+    /// The example of sdk/README.md with all the typed values, as it is written there.
     fn readme_example() -> Value {
         let readme = include_str!("../../README.md");
         let block = readme
@@ -790,17 +820,7 @@ mod tests {
             .map(|after| after.split("```").next().unwrap())
             .find(|block| block.contains("\"problems_total\""))
             .expect("the README's example with all the typed values");
-        let mut example: Value = serde_json::from_str(block).unwrap();
-        for list in ["measures", "times", "fields", "links"] {
-            for item in example[list].as_array_mut().unwrap() {
-                if let Value::String(text) = &item["label"] {
-                    item["label"] = json!({"en": text});
-                }
-            }
-        }
-        assert_eq!(example["measures"][1]["measure"], "volume:C:\\");
-        example["measures"][1]["measure"] = json!("volume:C:");
-        example
+        serde_json::from_str(block).unwrap()
     }
 
     /// The README's example built with the SDK's builders.
@@ -823,7 +843,7 @@ mod tests {
             .measure(
                 Measure::new(in_english("CPU"), 97.5, Unit::Percent)
                     .state(DetailState::Problem)
-                    .measure(StandardMeasure::cpu())
+                    .standard_measure(StandardMeasure::cpu())
                     .as_of(instant("2026-12-07T09:58:00Z")),
             )
             .measure(
@@ -834,7 +854,7 @@ mod tests {
                 )
                 .max(511_101_108_224.0)
                 .state(DetailState::Warning)
-                .measure(StandardMeasure::volume("C:\\")),
+                .standard_measure(StandardMeasure::volume("C:\\")),
             )
             .measure(Measure::new(
                 label(&[("en", "CPU temperature"), ("it", "Temperatura CPU")]),
@@ -851,14 +871,14 @@ mod tests {
                     label(&[("en", "Started"), ("it", "Avviato")]),
                     instant("2026-11-21T06:40:00+01:00"),
                 )
-                .measure(StandardMeasure::boot()),
+                .standard_measure(StandardMeasure::boot()),
             )
             .field(
                 Field::new(
                     label(&[("en", "Operating system"), ("it", "Sistema operativo")]),
                     "Windows Server 2022 Standard",
                 )
-                .measure(StandardMeasure::os()),
+                .standard_measure(StandardMeasure::os()),
             )
             .field(
                 Field::new(in_english("Firewall"), "Off")
@@ -996,7 +1016,7 @@ mod tests {
             ),
             (
                 "a volume's name of 200 characters",
-                ok().measure(percent(57.0).measure(StandardMeasure::volume(&volume))),
+                ok().measure(percent(57.0).standard_measure(StandardMeasure::volume(&volume))),
             ),
         ] {
             assert!(details.answer().is_ok(), "{why}: {:?}", details.answer());
@@ -1124,12 +1144,12 @@ mod tests {
             ),
             (
                 "a volume without a name",
-                ok().measure(percent(1.0).measure(StandardMeasure::volume("  "))),
+                ok().measure(percent(1.0).standard_measure(StandardMeasure::volume("  "))),
                 "measures[0].measure: a volume has no name",
             ),
             (
                 "a volume's name of 201 characters",
-                ok().time(started().measure(StandardMeasure::volume(&too_long(200)))),
+                ok().time(started().standard_measure(StandardMeasure::volume(&too_long(200)))),
                 "times[0].measure: the volume's name is longer than 200 characters",
             ),
             (
@@ -1186,7 +1206,7 @@ mod tests {
                 "fields[0].value: longer than 500 characters",
             ),
         ] {
-            let refused = details.answer().expect_err(why);
+            let refused = details.answer().expect_err(why).to_string();
             assert!(refused.contains(named), "{why}: {refused}");
         }
     }
@@ -1211,7 +1231,7 @@ mod tests {
         assert!(to_fill < MAX_FIELDS * MAX_VALUE, "{to_fill} bytes to fill");
 
         assert_eq!(heavy(to_fill).answer().unwrap().len(), MAX_ANSWER_BYTES);
-        let refused = heavy(to_fill + 1).answer().unwrap_err();
+        let refused = heavy(to_fill + 1).answer().unwrap_err().to_string();
         assert!(
             refused.contains("65537 bytes, more than 65536"),
             "{refused}"
@@ -1222,26 +1242,46 @@ mod tests {
     /// differently give the same standard measure (sdk/README.md, "Live details").
     #[test]
     fn a_volume_is_named_as_the_core_reads_it() {
+        // The names the core's test of the agents' API reads these as
+        // (core/src/http/tests/live_details.rs).
         for (given, read) in [
             ("C:\\", "volume:C:"),
             ("c:", "volume:C:"),
             ("C:", "volume:C:"),
-            (" d:/ ", "volume:D:"),
+            (" C: ", "volume:C:"),
             ("C:\\\\", "volume:C:"),
-            ("/var/", "volume:/var"),
-            ("/Var//", "volume:/var"),
-            ("/Volume1", "volume:/volume1"),
+            ("d:/", "volume:D:"),
             ("/", "volume:/"),
             ("//", "volume:/"),
+            ("/var/", "volume:/var"),
+            ("/var//", "volume:/var"),
+            ("/Volume1", "volume:/volume1"),
             ("\\", "volume:\\"),
-            ("C:\\Data\\", "volume:c:\\data"),
-            ("\\\\Brightfield\\Share\\", "volume:\\\\brightfield\\share"),
         ] {
             assert_eq!(StandardMeasure::volume(given).as_str(), read, "{given:?}");
+        }
+        for (given, read) in [
+            ("/Var//", "volume:/var"),
+            ("C:\\Data\\", "volume:c:\\data"),
+            ("\\\\Brightfield\\Share\\", "volume:\\\\brightfield\\share"),
+            // Read once, these keep a space before the separators dropped, which the core trims
+            // from the name the SDK writes: the SDK writes what the core then keeps.
+            ("/Var /", "volume:/var"),
+            ("C: \\", "volume:C:"),
+            ("/ /", "volume:/"),
+        ] {
+            let written = StandardMeasure::volume(given);
+            assert_eq!(written.as_str(), read, "{given:?}");
+            let name = &read["volume:".len()..];
+            assert_eq!(volume_name(name), name, "the core reads {read:?} unchanged");
         }
         assert_eq!(
             StandardMeasure::volume("C:\\"),
             StandardMeasure::volume("c:")
+        );
+        assert_eq!(
+            StandardMeasure::volume("/Var /"),
+            StandardMeasure::volume("/var")
         );
         let read = |given: &str| {
             serde_json::from_value::<Field>(
