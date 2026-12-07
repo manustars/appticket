@@ -75,15 +75,21 @@ pub async fn asset(db: &PgPool, customer: Uuid, kind: &str, name: &str) -> Uuid 
 /// Whether some connection to the test's database comes to wait for a lock it has not been
 /// granted, within ten seconds.
 pub async fn some_statement_waits_for_a_lock(db: &PgPool) -> bool {
+    statements_wait_for_locks(db, 1).await
+}
+
+/// Whether `count` connections to the test's database, or more, come to wait at once for locks
+/// they have not been granted, within ten seconds.
+pub async fn statements_wait_for_locks(db: &PgPool, count: i64) -> bool {
     for _ in 0..200 {
-        let waiting: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
-                            WHERE NOT l.granted AND a.datname = current_database())",
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT count(DISTINCT l.pid) FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+             WHERE NOT l.granted AND a.datname = current_database()",
         )
         .fetch_one(db)
         .await
         .unwrap();
-        if waiting {
+        if waiting >= count {
             return true;
         }
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
