@@ -50,7 +50,7 @@ pub fn item_params(host: &str) -> Value {
 }
 
 /// An item of the host as [`item_params`] asks for it.
-#[derive(Debug, Default, Clone, Deserialize)]
+#[derive(Debug, Deserialize)]
 pub struct RawMeasureItem {
     key_: String,
     /// `0` enabled, `1` disabled.
@@ -71,20 +71,20 @@ pub struct RawMeasureItem {
     triggers: Vec<RawTrigger>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Deserialize)]
 struct RawTag {
     tag: String,
     #[serde(default)]
     value: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Deserialize)]
 struct RawTrigger {
     triggerid: String,
 }
 
 /// What an item gives, by its key.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug)]
 enum Role {
     /// `system.cpu.util`: the utilization of all the CPUs.
     Cpu,
