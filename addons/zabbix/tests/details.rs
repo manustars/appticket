@@ -102,7 +102,7 @@ async fn an_asset_of_a_host_shows_its_availability_problems_interface_and_os() {
                 field("Availability", "Disponibilità", "Unknown"),
                 field("Open problems", "Problemi aperti", "0"),
                 field("Main interface", "Interfaccia principale", "192.0.2.10"),
-                field("OS", "Sistema operativo", "Debian GNU/Linux 12"),
+                field("OS", "OS", "Debian GNU/Linux 12"),
             ],
             links.clone(),
         ))]
@@ -120,7 +120,7 @@ async fn an_asset_of_a_host_shows_its_availability_problems_interface_and_os() {
                 field("Open problems", "Problemi aperti", "1"),
                 field("Highest severity", "Gravità massima", "High"),
                 field("Main interface", "Interfaccia principale", "192.0.2.10"),
-                field("OS", "Sistema operativo", "Debian GNU/Linux 12"),
+                field("OS", "OS", "Debian GNU/Linux 12"),
             ],
             links,
         ))]

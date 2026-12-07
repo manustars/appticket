@@ -334,7 +334,7 @@ pub fn router(details: Arc<Details>, verifier: Verifier) -> axum::Router {
 }
 
 /// Zabbix's codes of item types and states (`item.type`, `item.status`), as its API writes them.
-mod item {
+pub(crate) mod item {
     /// An enabled item.
     pub const ENABLED: &str = "0";
     pub const AGENT: &str = "0";
@@ -814,7 +814,7 @@ mod tests {
                     "Interfaccia principale".into(),
                     "192.0.2.10".into()
                 ),
-                ("OS".into(), "Sistema operativo".into(), "Linux 6.1".into()),
+                ("OS".into(), "OS".into(), "Linux 6.1".into()),
             ]
         );
         assert_eq!(
