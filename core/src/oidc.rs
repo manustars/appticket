@@ -208,6 +208,26 @@ pub struct PortalSettings {
         value_name = "LABEL"
     )]
     pub label: Option<String>,
+    /// The authorized group for requesters: only those the provider says are in it sign in to
+    /// the portal, checked at every sign-in; being in it makes nobody a requester the portal's
+    /// rules would not make. Unset, everyone the provider signs in goes by those rules.
+    #[arg(
+        id = "portal_oidc_authorized_group",
+        long = "portal-oidc-authorized-group",
+        env = "HD_PORTAL_OIDC_AUTHORIZED_GROUP",
+        value_name = "AUTHORIZED_GROUP"
+    )]
+    pub authorized_group: Option<String>,
+    /// The ID token claim that lists the person's groups (or roles) the authorized group for
+    /// requesters is looked for in.
+    #[arg(
+        id = "portal_oidc_group_claim",
+        long = "portal-oidc-group-claim",
+        env = "HD_PORTAL_OIDC_GROUP_CLAIM",
+        value_name = "GROUP_CLAIM",
+        default_value = "groups"
+    )]
+    pub group_claim: String,
 }
 
 /// Where the authorized group is looked for: a claim of the ID token, and the value it must hold.
@@ -303,8 +323,8 @@ impl Config {
             client_id: settings.client_id,
             client_secret: settings.client_secret.read()?,
             label: settings.label,
-            authorized_group: None,
-            group_claim: "groups".to_owned(),
+            authorized_group: settings.authorized_group,
+            group_claim: settings.group_claim,
         };
         Config::new(REQUESTERS, given, public_url)
     }
@@ -909,6 +929,8 @@ mod tests {
             client_id: Some("portal".to_owned()),
             client_secret: crate::secret::PortalOidcClientSecret::given("invented-secret"),
             label: Some(" Brightfield Accounts ".to_owned()),
+            authorized_group: None,
+            group_claim: "groups".to_owned(),
         }
     }
 
@@ -934,6 +956,7 @@ mod tests {
             client_id: None,
             client_secret: Default::default(),
             label: None,
+            ..portal_settings()
         };
         assert!(
             Config::from_portal_settings(none, PUBLIC_URL)
@@ -952,6 +975,46 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(error.contains("HD_PUBLIC_URL"), "{error}");
+    }
+
+    #[test]
+    fn the_identity_provider_for_requesters_takes_its_own_authorized_group() {
+        let roles = PortalSettings {
+            authorized_group: Some(" brightfield-staff ".to_owned()),
+            group_claim: " roles ".to_owned(),
+            ..portal_settings()
+        };
+        let config = Config::from_portal_settings(roles, PUBLIC_URL)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            config.authorized_group,
+            Some(AuthorizedGroupClaim {
+                claim: "roles".to_owned(),
+                value: "brightfield-staff".to_owned()
+            })
+        );
+        let no_claim = PortalSettings {
+            authorized_group: Some("brightfield-staff".to_owned()),
+            group_claim: " ".to_owned(),
+            ..portal_settings()
+        };
+        let error = Config::from_portal_settings(no_claim, PUBLIC_URL)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("HD_PORTAL_OIDC_GROUP_CLAIM"), "{error}");
+        // A group alone configures nothing: it is a provider configured in part.
+        let alone = PortalSettings {
+            issuer: None,
+            client_id: None,
+            client_secret: Default::default(),
+            authorized_group: Some("brightfield-staff".to_owned()),
+            ..portal_settings()
+        };
+        let error = Config::from_portal_settings(alone, PUBLIC_URL)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("HD_PORTAL_OIDC_ISSUER"), "{error}");
     }
 
     const PUBLIC_URL: Option<&str> = Some("https://helpdesk.example.com/");

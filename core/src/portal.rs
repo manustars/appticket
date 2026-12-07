@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 use crate::auth::{Activity, Remaining, SessionLimits, SessionStore, live_session, token_hash};
 use crate::error::{Error, Result};
+use crate::identities::AuthorizedGroup;
 use crate::outbound::Sender;
 use crate::requesters::{self, Recognised};
 
@@ -419,6 +420,8 @@ async fn who_signs_in(
 /// is registered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProviderRefusal {
+    /// An authorized group is configured, and the provider does not put the person in it.
+    NotInAuthorizedGroup,
     /// At the first sign-in, the provider sent no e-mail address, or one that is not an address.
     NoAddress,
     /// At the first sign-in, the provider did not say the address is verified.
@@ -440,6 +443,7 @@ impl ProviderRefusal {
     /// The reason as the log names it.
     pub fn code(self) -> &'static str {
         match self {
+            ProviderRefusal::NotInAuthorizedGroup => "not_in_authorized_group",
             ProviderRefusal::NoAddress => "no_address",
             ProviderRefusal::AddressNotVerified => "address_not_verified",
             ProviderRefusal::UnknownAddress => "unknown_address",
@@ -459,13 +463,18 @@ const ONE_IDENTITY_PER_PROVIDER: &str = "requester_identities_requester_id_issue
 /// requester, or to a requester made then, with the provider's name, of the customer its domain is
 /// registered on. From then on it signs in as the requester it is linked to, whatever address the
 /// provider gives ([`sign_in_again`]). Nothing of the requester changes but the link, and
-/// `language` becomes theirs unless they have one. Returns the session's token.
+/// `language` becomes theirs unless they have one. With an authorized group configured, every
+/// sign-in needs the provider to put the person in it; being in it makes nobody the rules would
+/// not make. Returns the session's token.
 pub async fn sign_in_through_provider(
     db: &PgPool,
     identity: &crate::identities::Identity,
     language: Language,
     now: OffsetDateTime,
 ) -> Result<std::result::Result<String, ProviderRefusal>> {
+    if identity.authorized_group == AuthorizedGroup::NotMember {
+        return Ok(Err(ProviderRefusal::NotInAuthorizedGroup));
+    }
     let address = identity
         .email
         .as_deref()
