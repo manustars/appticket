@@ -258,7 +258,8 @@ function AssetStates({ filters, onFilters, onSignedOut, above, pageCustomer = nu
 /**
  * The live details of the listed assets with a problem or a warning, by asset id, to name their
  * open problems: the first 20, those with a problem first, each asked of its add-ons whenever
- * another `list` comes, so again after each of the list's own refreshes, four at a time. Asking
+ * another `list` comes, so again after each of the list's own refreshes, four at a time, a round
+ * starting once the reads of the one before have ended. Asking
  * every asset listed is what the read of all their states at once spares the add-ons (ADR 0015). An
  * asset keeps what was read of it until it is read again, so that a row that moves to another group
  * keeps its names; a read that fails forgets it, as its problems may have closed since. `own` says
@@ -276,6 +277,8 @@ function useProblemNames(
     return [...problem, ...warning].slice(0, namedAtMost).map((a) => a.id)
   }, [list])
   const [live, setLive] = useState<ReadonlyMap<string, AssetLiveDetails[]>>(() => new Map())
+  // The round under way, which the next one waits for, so that never more than four reads are.
+  const previous = useRef<Promise<unknown>>(Promise.resolve())
   useEffect(() => {
     const ownRefresh = own.current
     // A later list starts a round of its own: this one starts no more reads, and its answers in
@@ -289,21 +292,29 @@ function useProblemNames(
           const details = await getAssetLiveDetails(id, ownRefresh)
           if (!stopped) setLive((was) => new Map(was).set(id, details))
         } catch (e) {
+          if (stopped) return
           if (e instanceof Unauthorized) {
             stopped = true
             onSignedOut()
-          } else if (!stopped) {
+          } else {
             setLive((was) => new Map([...was].filter(([known]) => known !== id)))
           }
         }
       }
     }
-    for (let i = 0; i < Math.min(readsAtOnce, asked.length); i++) void readNext()
+    previous.current = previous.current.then(() => {
+      if (stopped) return
+      // What was read of an asset no longer asked about is forgotten, so that one asked about
+      // again later shows nothing read long before.
+      setLive((was) => new Map([...was].filter(([id]) => asked.includes(id))))
+      return Promise.all(Array.from({ length: Math.min(readsAtOnce, asked.length) }, () => readNext()))
+    })
     return () => {
       stopped = true
     }
   }, [asked, own, onSignedOut])
-  // What was read of an asset no longer asked about, as one that is fine now, is not shown.
+  // Until its round forgets it, what was read of an asset no longer asked about, as one that is
+  // fine now, is not shown either.
   return useMemo(() => new Map([...live].filter(([id]) => asked.includes(id))), [live, asked])
 }
 

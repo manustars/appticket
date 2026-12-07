@@ -348,7 +348,10 @@ core also serves it at `/api/openapi.json`.
 Every route an agent calls takes the header `hd-refresh` (any value), which its description states
 once: the request is one the UI makes on its own, on a timer, and needs a live session without
 counting as the agent's activity (ADR 0013). In the UI, `usePoll` (`web/src/usePoll.ts`) sends it
-for every poll; a request the agent causes goes without it.
+for every poll; a request the agent causes goes without it. A request a poll's answer sets off, as
+the live details a refreshed asset list then asks for, is the UI's own too and sends it: the screen
+keeps whether its latest read was its own in a ref, `ownLatest` (`web/src/AssetPage.tsx`,
+`web/src/AssetList.tsx`), and passes that on.
 
 `npm run api` (in `web/`) regenerates `web/openapi.json` and the TypeScript types in
 `web/src/api/schema.d.ts` from the core; run it after changing the API. It runs openapi-typescript
