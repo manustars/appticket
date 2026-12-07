@@ -160,6 +160,33 @@ impl Info {
     }
 }
 
+/// A read of [`Info`] of the device `node`, which the persistent session makes on its own.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct InfoRead {
+    pub node: String,
+    pub info: Info,
+}
+
+impl InfoRead {
+    pub fn new(node: &str, info: Info) -> InfoRead {
+        InfoRead {
+            node: node.to_owned(),
+            info,
+        }
+    }
+
+    /// The command that makes it.
+    pub fn command(&self) -> Value {
+        self.info.command(&self.node)
+    }
+}
+
+/// Of a device whose agent has reported nothing of its system and network, or not yet.
+const NOTHING_REPORTED: Reported = Reported {
+    system: None,
+    network: None,
+};
+
 /// Whether a device whose connections MeshCentral gives as `conn`, a bitmask, none when it has
 /// none, is online, and whether its agent is connected (bit 1), as against Intel AMT
 /// (`docs/research/meshcentral.md`, section 3).
@@ -620,11 +647,15 @@ struct Inner {
     /// persistent session read it.
     reported: HashMap<String, Reported>,
     /// What the persistent session is to read of which device, in turn, each once.
-    to_read: VecDeque<(String, Info)>,
+    to_read: VecDeque<InfoRead>,
     /// The same, to tell at once whether one is there already.
-    to_read_once: HashSet<(String, Info)>,
+    to_read_once: HashSet<InfoRead>,
     /// The reads MeshCentral did not answer in time, to make again at the next round.
-    unanswered: HashSet<(String, Info)>,
+    unanswered: HashSet<InfoRead>,
+    /// The reads MeshCentral answered it has nothing of, as for a device whose agent has not sent
+    /// it yet or when the account lacks Device Details: not made again at a round, only when the
+    /// device's agent connects or MeshCentral says it changed.
+    found_nothing: HashSet<InfoRead>,
 }
 
 /// The assets whose live details the add-on gives, as the latest round read them.
@@ -646,9 +677,9 @@ impl Inner {
     fn read(&mut self, node: &str, info: Info) {
         let gives_details = self.known.as_ref().is_some_and(|k| k.nodes.contains(node));
         let with_agent = self.states.get(node).is_some_and(|s| s.with_agent);
-        let entry = (node.to_owned(), info);
-        if gives_details && with_agent && self.to_read_once.insert(entry.clone()) {
-            self.to_read.push_back(entry);
+        let read = InfoRead::new(node, info);
+        if gives_details && with_agent && self.to_read_once.insert(read.clone()) {
+            self.to_read.push_back(read);
         }
     }
 }
@@ -707,7 +738,9 @@ impl Cache {
     /// `nodes` does not say, until the last connections are read. What the agents reported of
     /// the devices no longer listed is forgotten, and the persistent session is asked to read the
     /// system and network information of those whose live details the add-on gives and that it
-    /// has none of, in the order of their ids: this is the round of reads for them.
+    /// has none of, in the order of their ids: this is the round of reads for them. It is not
+    /// asked again for what MeshCentral answered it has nothing of, and is asked again for what
+    /// MeshCentral did not answer in time.
     pub fn states(&self, mut states: HashMap<String, DeviceState>) {
         let mut inner = self.inner();
         for (node, state) in &mut states {
@@ -720,30 +753,34 @@ impl Cache {
             }
         }
         inner.reported.retain(|node, _| states.contains_key(node));
-        inner.to_read.retain(|(node, _)| states.contains_key(node));
-        inner
-            .to_read_once
-            .retain(|(node, _)| states.contains_key(node));
+        let listed = |read: &InfoRead| states.contains_key(&read.node);
+        inner.to_read.retain(listed);
+        inner.to_read_once.retain(listed);
+        inner.found_nothing.retain(listed);
         let mut nodes: Vec<String> = states.keys().cloned().collect();
         nodes.sort();
         inner.states = states;
         let unanswered = std::mem::take(&mut inner.unanswered);
         for node in nodes {
-            let reported = inner.reported.get(&node).cloned().unwrap_or_default();
-            let again = |info| unanswered.contains(&(node.clone(), info));
-            if reported.system.is_none() || again(Info::System) {
-                inner.read(&node, Info::System);
-            }
-            if reported.network.is_none() || again(Info::Network) {
-                inner.read(&node, Info::Network);
+            for info in [Info::System, Info::Network] {
+                let read = InfoRead::new(&node, info);
+                let reported = inner.reported.get(&node).unwrap_or(&NOTHING_REPORTED);
+                let has = match info {
+                    Info::System => reported.system.is_some(),
+                    Info::Network => reported.network.is_some(),
+                };
+                let none_to_read = !has && !inner.found_nothing.contains(&read);
+                if none_to_read || unanswered.contains(&read) {
+                    inner.read(&node, info);
+                }
             }
         }
     }
 
-    /// MeshCentral did not answer in time the read of `info` of the device `node`: what the cache
-    /// has of it stays, and the next round reads it again.
-    pub fn unanswered(&self, node: &str, info: Info) {
-        self.inner().unanswered.insert((node.to_owned(), info));
+    /// MeshCentral did not answer `read` in time: what the cache has of it stays, and the next
+    /// round reads it again.
+    pub fn unanswered(&self, read: InfoRead) {
+        self.inner().unanswered.insert(read);
     }
 
     /// Takes MeshCentral's `reply` to the command of `info` ([`Info::command`]) for the device it
@@ -758,11 +795,23 @@ impl Cache {
         if !inner.states.contains_key(node) {
             return;
         }
-        inner.unanswered.remove(&(node.to_owned(), info));
+        let read = InfoRead::new(node, info);
+        inner.unanswered.remove(&read);
         let reported = inner.reported.entry(node.to_owned()).or_default();
-        match info {
-            Info::System => reported.system = SystemInfo::of(reply),
-            Info::Network => reported.network = NetworkInfo::of(reply),
+        let found = match info {
+            Info::System => {
+                reported.system = SystemInfo::of(reply);
+                reported.system.is_some()
+            }
+            Info::Network => {
+                reported.network = NetworkInfo::of(reply);
+                reported.network.is_some()
+            }
+        };
+        if found {
+            inner.found_nothing.remove(&read);
+        } else {
+            inner.found_nothing.insert(read);
         }
     }
 
@@ -770,7 +819,7 @@ impl Cache {
     /// and which, but those `held_back`, which stay to be read after it; none when there is none.
     /// A read under way is held back, so that one asked for meanwhile is made once it has ended,
     /// as its reply may be of what the device sent before.
-    pub fn next_read(&self, held_back: impl Fn(&(String, Info)) -> bool) -> Option<(String, Info)> {
+    pub fn next_read(&self, held_back: impl Fn(&InfoRead) -> bool) -> Option<InfoRead> {
         let mut inner = self.inner();
         let at = inner.to_read.iter().position(|read| !held_back(read))?;
         let next = inner.to_read.remove(at)?;
@@ -820,6 +869,7 @@ impl Cache {
         inner.to_read.clear();
         inner.to_read_once.clear();
         inner.unanswered.clear();
+        inner.found_nothing.clear();
     }
 
     /// Takes a MeshCentral event, the `event` of `{"action": "event", "event": {…}}`, received at
@@ -883,8 +933,8 @@ impl Cache {
 
     /// The live details of the device `node` in `state`, with what its agent reported.
     fn describe(&self, inner: &Inner, node: &str, state: &DeviceState, now: i64) -> TypedDetails {
-        let reported = inner.reported.get(node).cloned().unwrap_or_default();
-        describe(&self.public_url, node, state, &reported, now)
+        let reported = inner.reported.get(node).unwrap_or(&NOTHING_REPORTED);
+        describe(&self.public_url, node, state, reported, now)
     }
 
     /// The live details of the asset of `reference` as [`Cache::details`] gives them, with the
@@ -1088,12 +1138,6 @@ mod tests {
     /// 2026-11-27 17:45:16 UTC, and an hour later.
     const CONNECTED: i64 = 1_795_801_516_000;
     const LATER: i64 = CONNECTED + 3_600_000;
-
-    /// Of a device whose agent has reported nothing of its system and network, or not yet.
-    const NOTHING_REPORTED: Reported = Reported {
-        system: None,
-        network: None,
-    };
 
     /// A `nodes` answer shaped as MeshCentral 1.3.2 gives it: an agent online, an agent offline
     /// of version 0, and a local device, which has an agent of its OS's type without a version.
@@ -1961,12 +2005,15 @@ mod tests {
     }
 
     /// Everything [`Cache::next_read`] gives, in turn.
-    fn reads(cache: &Cache) -> Vec<(String, Info)> {
+    fn reads(cache: &Cache) -> Vec<InfoRead> {
         std::iter::from_fn(|| cache.next_read(|_| false)).collect()
     }
 
-    fn both(node: &str) -> [(String, Info); 2] {
-        [(node.into(), Info::System), (node.into(), Info::Network)]
+    fn both(node: &str) -> [InfoRead; 2] {
+        [
+            InfoRead::new(node, Info::System),
+            InfoRead::new(node, Info::Network),
+        ]
     }
 
     /// The cache of [`recorded_cache`] once the persistent session has read the system and
@@ -2075,8 +2122,9 @@ mod tests {
             &json!({"action": "sysinfohash", "nodeid": WINDOWS, "hash": "0ac9"}),
             LATER,
         );
-        let (node, info) = cache.next_read(|_| false).unwrap();
-        assert_eq!((node.as_str(), info), (WINDOWS, Info::System));
+        let read = cache.next_read(|_| false).unwrap();
+        assert_eq!(read, InfoRead::new(WINDOWS, Info::System));
+        let info = read.info;
         // Half an hour after it connected, its agent sent C: fuller, and no reboot pending.
         let mut newer = fixture(WINDOWS_SYSTEM);
         newer["time"] = json!(CONNECTED + 1_800_000);
@@ -2160,7 +2208,7 @@ mod tests {
             "4C4C4544-0051-3210-8039-B7C04F4B3958",
             "9b2e4c71-3f8a-4d56-b0e1-7c2a5d8f3e94",
             "FV-MEM-3A1F22C4",
-            "00330-80000-00000-AA412",
+            "HD-INVENTED-OS-PRODUCT-0142",
             "604560-151283-412357-028930-487123-650221-372845-190823",
             "{2D3F7A41-9C6B-4E85-A1D0-5B7E3C9F8A12}",
             "00:00:5e:00:53:14",
@@ -2211,13 +2259,51 @@ mod tests {
         }
         cache.asset_states(LATER);
         assert_eq!(reads(&cache), []);
-        // The next round reads again only what the add-on has none of.
+        // The next round reads again only what the add-on has none of and was not answered
+        // about: not the older device's network information, which MeshCentral has none of.
         cache.round([WINDOWS, LINUX, OLDER].map(reference), []);
         cache.states(recorded());
         let mut expected = vec![];
         expected.extend(both(LINUX));
-        expected.extend(both(OLDER));
+        expected.push(InfoRead::new(OLDER, Info::System));
         assert_eq!(reads(&cache), expected);
+    }
+
+    #[test]
+    fn what_meshcentral_has_nothing_of_is_read_again_only_on_a_connection_or_a_change() {
+        let cache = reported_cache();
+        // The account lost Device Details on the group: MeshCentral answers it has nothing.
+        for info in [Info::System, Info::Network] {
+            cache.reported(
+                info,
+                &json!({"action": info.action(), "nodeid": WINDOWS, "noinfo": true,
+                        "result": "Invalid device id"}),
+            );
+        }
+        let rounds = || {
+            cache.states(recorded());
+            reads(&cache)
+        };
+        // Not at each round, but for the older device, which was never answered.
+        assert_eq!(rounds(), both(OLDER));
+        assert_eq!(rounds(), both(OLDER));
+        // Its agent connects again: both are read, and then again at each round while
+        // MeshCentral has nothing of them.
+        let event = |event: Value| cache.event(&event, LATER);
+        event(json!({"action": "nodeconnect", "nodeid": WINDOWS, "conn": 0}));
+        event(json!({"action": "nodeconnect", "nodeid": WINDOWS, "conn": 1}));
+        assert_eq!(reads(&cache), both(WINDOWS));
+        event(json!({"action": "ifchange", "nodeid": WINDOWS}));
+        assert_eq!(reads(&cache), [InfoRead::new(WINDOWS, Info::Network)]);
+        // Answered with something, it is kept, and a later answer of nothing is again not read
+        // at each round.
+        cache.reported(Info::Network, &fixture(WINDOWS_NETWORK));
+        assert_eq!(rounds(), both(OLDER));
+        let (labels, _) = labels_and_times(&read_details(&cache, WINDOWS));
+        assert!(
+            labels.contains(&"Local IPv4 addresses".to_owned()),
+            "{labels:?}"
+        );
     }
 
     #[test]
@@ -2264,7 +2350,7 @@ mod tests {
         assert_eq!(reads(&cache), both(WINDOWS));
         // New network information alone.
         event(json!({"action": "ifchange", "nodeid": LINUX}));
-        assert_eq!(reads(&cache), [(LINUX.to_owned(), Info::Network)]);
+        assert_eq!(reads(&cache), [InfoRead::new(LINUX, Info::Network)]);
     }
 
     #[test]
@@ -2272,14 +2358,14 @@ mod tests {
         let cache = reported_cache();
         cache.event(&json!({"action": "sysinfohash", "nodeid": WINDOWS}), LATER);
         assert_eq!(reads(&cache), both(WINDOWS));
-        cache.unanswered(WINDOWS, Info::System);
+        cache.unanswered(InfoRead::new(WINDOWS, Info::System));
         // What was read before stays meanwhile.
         let (labels, _) = labels_and_times(&read_details(&cache, WINDOWS));
         assert!(labels.contains(&"Processor".to_owned()), "{labels:?}");
         cache.states(recorded());
-        let mut expected = vec![(WINDOWS.to_owned(), Info::System)];
+        let mut expected = vec![InfoRead::new(WINDOWS, Info::System)];
         expected.extend(both(OLDER));
-        expected.sort_by(|a, b| a.0.cmp(&b.0));
+        expected.sort_by(|a, b| a.node.cmp(&b.node));
         assert_eq!(reads(&cache), expected);
         // Answered, it is not read again at the round after.
         cache.reported(Info::System, &fixture(WINDOWS_SYSTEM));
@@ -2292,16 +2378,16 @@ mod tests {
         let cache = reported_cache();
         cache.event(&json!({"action": "sysinfohash", "nodeid": WINDOWS}), LATER);
         cache.event(&json!({"action": "ifchange", "nodeid": LINUX}), LATER);
-        let under_way = (WINDOWS.to_owned(), Info::System);
+        let under_way = InfoRead::new(WINDOWS, Info::System);
         // The system information of WINDOWS is being read: the others come first, and it stays.
-        let held_back = |read: &(String, Info)| *read == under_way;
+        let held_back = |read: &InfoRead| *read == under_way;
         assert_eq!(
             cache.next_read(held_back),
-            Some((WINDOWS.to_owned(), Info::Network))
+            Some(InfoRead::new(WINDOWS, Info::Network))
         );
         assert_eq!(
             cache.next_read(held_back),
-            Some((LINUX.to_owned(), Info::Network))
+            Some(InfoRead::new(LINUX, Info::Network))
         );
         assert_eq!(cache.next_read(held_back), None);
         assert_eq!(reads(&cache), std::slice::from_ref(&under_way));

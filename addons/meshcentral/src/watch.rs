@@ -10,9 +10,9 @@
 //!
 //! It also reads the system and network information of the devices the cache asks for
 //! ([`Cache::next_read`]): when their agents connect, when MeshCentral says it changed, and, after
-//! each read of the states, of those the cache has none of. At most [`READS_AT_ONCE`] are under
-//! way, each given up after the session's timeout and made again after the next round, as one
-//! MeshCentral answers it has none of.
+//! each read of the states, of those the cache has none of and MeshCentral did not say it has
+//! nothing of. At most [`READS_AT_ONCE`] are under way, each given up after the session's timeout
+//! and made again after the next round.
 //!
 //! When the session ends, the cache is down at once, so the live details are unavailable rather
 //! than stale, and the session opens again:
@@ -26,7 +26,7 @@
 //!
 //! The cache is down too when the session stops for good, at shutdown or on a panic.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -34,7 +34,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde_json::{Value, json};
 use tokio::time::Instant;
 
-use crate::details::{Cache, Info, states_of};
+use crate::details::{Cache, Info, InfoRead, states_of};
 use crate::meshcentral::{Error, MeshCentral, Session};
 use crate::schedule::{Backoff, FIRST_BACKOFF, LONGEST_BACKOFF, Wait};
 
@@ -47,6 +47,11 @@ const AFTER_ANSWER: Duration = LONGEST_BACKOFF;
 /// How many reads of the devices' system and network information may be under way at once, so
 /// that a round's reads of every device neither crowd the session nor hold MeshCentral up.
 const READS_AT_ONCE: usize = 4;
+
+/// What the log says of a read MeshCentral did not answer in time.
+const UNANSWERED: &str = "MeshCentral did not answer a read of a device's system or network \
+                          information in time: its live details keep what was read before until \
+                          it is read again, after the next round";
 
 /// How a session ended.
 #[derive(Debug)]
@@ -188,9 +193,10 @@ impl Watcher<'_> {
                 return error;
             }
             let give_up_at = self.reads.next_deadline();
+            let give_up = give_up_at.unwrap_or(next_ping);
             tokio::select! {
                 message = self.session.next() => match message {
-                    Ok(message) => take(self.cache, &mut self.ping_unanswered, &mut self.reads, &message),
+                    Ok(message) => self.take(&message),
                     Err(error) => return error,
                 },
                 _ = tokio::time::sleep_until(next_ping) => {
@@ -212,22 +218,47 @@ impl Watcher<'_> {
                         return error;
                     }
                 }
-                _ = tokio::time::sleep_until(give_up_at.unwrap_or(next_ping)), if give_up_at.is_some() => {
-                    let timeout = self.session.timeout();
-                    for (node, info) in self.reads.given_up(Instant::now()) {
-                        // The node's id alone: the reply may hold serial numbers.
-                        tracing::warn!(
-                            node,
-                            read = info.action(),
-                            timeout_seconds = timeout.as_secs(),
-                            "MeshCentral did not answer a read of a device's system or network \
-                             information in time: its live details keep what was read before \
-                             until it is read again, after the next round"
-                        );
-                        self.cache.unanswered(&node, info);
-                    }
+                _ = tokio::time::sleep_until(give_up), if give_up_at.is_some() => {
+                    self.give_up_reads();
                 }
             }
+        }
+    }
+
+    /// Takes a message that is not the reply of a command waited for ([`take`]).
+    fn take(&mut self, message: &Value) {
+        take(
+            self.cache,
+            &mut self.ping_unanswered,
+            &mut self.reads,
+            message,
+        );
+    }
+
+    /// Gives up the reads MeshCentral did not answer in time, which the next round makes again.
+    fn give_up_reads(&mut self) {
+        let seconds = self.session.timeout().as_secs();
+        for read in self.reads.given_up(Instant::now()) {
+            // The node's id alone: the reply may hold serial numbers. Once for each read until it
+            // is answered, as a MeshCentral that never answers would otherwise say so of every
+            // device at every round.
+            let (node, action) = (&read.node, read.info.action());
+            if self.reads.first_given_up(&read) {
+                tracing::warn!(
+                    node,
+                    read = action,
+                    timeout_seconds = seconds,
+                    "{UNANSWERED}"
+                );
+            } else {
+                tracing::debug!(
+                    node,
+                    read = action,
+                    timeout_seconds = seconds,
+                    "{UNANSWERED}"
+                );
+            }
+            self.cache.unanswered(read);
         }
     }
 
@@ -236,12 +267,12 @@ impl Watcher<'_> {
     async fn start_reads(&mut self) -> Result<(), Error> {
         while self.reads.has_room() {
             let reads = &self.reads;
-            let Some((node, info)) = self.cache.next_read(|read| reads.is_under_way(read)) else {
+            let Some(read) = self.cache.next_read(|read| reads.is_under_way(read)) else {
                 break;
             };
-            self.session.send(&info.command(&node)).await?;
+            self.session.send(&read.command()).await?;
             let give_up_at = Instant::now() + self.session.timeout();
-            self.reads.started((node, info), give_up_at);
+            self.reads.started(read, give_up_at);
         }
         Ok(())
     }
@@ -311,7 +342,9 @@ fn take(cache: &Cache, ping_unanswered: &mut bool, reads: &mut Reads, message: &
 /// names, which is why the same read is never under way twice.
 #[derive(Debug, Default)]
 struct Reads {
-    under_way: HashMap<(String, Info), Instant>,
+    under_way: HashMap<InfoRead, Instant>,
+    /// The reads given up and not answered since, which the log has said so of.
+    given_up_before: HashSet<InfoRead>,
 }
 
 impl Reads {
@@ -320,20 +353,27 @@ impl Reads {
         self.under_way.len() < READS_AT_ONCE
     }
 
-    fn is_under_way(&self, read: &(String, Info)) -> bool {
+    fn is_under_way(&self, read: &InfoRead) -> bool {
         self.under_way.contains_key(read)
     }
 
     /// `read` was sent, and is given up at `give_up_at`.
-    fn started(&mut self, read: (String, Info), give_up_at: Instant) {
+    fn started(&mut self, read: InfoRead, give_up_at: Instant) {
         self.under_way.insert(read, give_up_at);
     }
 
     /// MeshCentral's `reply` carrying `info` ends the read of the device it names, if under way.
     fn answered(&mut self, info: Info, reply: &Value) {
         if let Some(node) = reply["nodeid"].as_str() {
-            self.under_way.remove(&(node.to_owned(), info));
+            let read = InfoRead::new(node, info);
+            self.under_way.remove(&read);
+            self.given_up_before.remove(&read);
         }
+    }
+
+    /// Whether `read`, just given up, is so for the first time since it was last answered.
+    fn first_given_up(&mut self, read: &InfoRead) -> bool {
+        self.given_up_before.insert(read.clone())
     }
 
     /// When the first read under way is to be given up; none when none is.
@@ -342,8 +382,8 @@ impl Reads {
     }
 
     /// Ends the reads to be given up by `now`, and answers them, in the order of the devices' ids.
-    fn given_up(&mut self, now: Instant) -> Vec<(String, Info)> {
-        let mut ended: Vec<(String, Info)> = self
+    fn given_up(&mut self, now: Instant) -> Vec<InfoRead> {
+        let mut ended: Vec<InfoRead> = self
             .under_way
             .iter()
             .filter(|(_, give_up_at)| **give_up_at <= now)
@@ -352,7 +392,7 @@ impl Reads {
         for read in &ended {
             self.under_way.remove(read);
         }
-        ended.sort_by(|a, b| (&a.0, a.1.action()).cmp(&(&b.0, b.1.action())));
+        ended.sort_by(|a, b| (&a.node, a.info.action()).cmp(&(&b.node, b.info.action())));
         ended
     }
 }
@@ -462,8 +502,22 @@ mod tests {
         );
     }
 
-    fn read(node: &str, info: Info) -> (String, Info) {
-        (node.to_owned(), info)
+    fn read(node: &str, info: Info) -> InfoRead {
+        InfoRead::new(node, info)
+    }
+
+    #[test]
+    fn a_read_given_up_is_logged_once_until_it_is_answered() {
+        let mut reads = Reads::default();
+        let network = read("node//a", Info::Network);
+        assert!(reads.first_given_up(&network));
+        assert!(!reads.first_given_up(&network));
+        assert!(reads.first_given_up(&read("node//b", Info::Network)));
+        reads.answered(
+            Info::Network,
+            &json!({"action": "getnetworkinfo", "nodeid": "node//a"}),
+        );
+        assert!(reads.first_given_up(&network));
     }
 
     #[test]

@@ -6,12 +6,16 @@
 # hardware UUIDs, and for web-01 and ws-02 their CPU, memory and volumes too, in the shape of
 # MeshCentral 1.3.2's with invented values, ws-02's BitLocker recovery password among them, which
 # MeshCentral gives only to an account with Full Rights; but new-05, whose agent has not sent it
-# yet; all first connected at 2026-01-01T00:00:00Z. No device is ever online. The tests know the ids, serial numbers and UUIDs
-# below (addons/meshcentral/tests). The records it adds replace those of the same ids, so that a
-# database seeded by an earlier version of this program can be seeded again.
+# yet; all first connected at 2026-01-01T00:00:00Z. No device is ever online. The tests know the
+# ids, serial numbers and UUIDs below (addons/meshcentral/tests). The records it adds replace those
+# of the same ids, so that a database seeded by an earlier version of this program can be seeded
+# again.
 def mesh: "mesh//qQnu1xn1hE7oFEnPqAj3$DMleyxofXMu9iKo3tdUYrYfnKp3OSAkxH5wr3iCiqw4";
 def admin: "user//admin";
 def all_rights: 4294967295;
+# ws-02's BitLocker recovery password and the id of its volume, invented.
+def recovery: "118844-220077-331166-442255-553344-664433-775522-886611";
+def bitlocker_id: "{6E1C0B52-3A9D-4F27-8B40-D5C1E7A93F06}";
 # 2026-01-01T00:00:00Z, in milliseconds.
 def first_connect: 1767225600000;
 def device($id; $name; $agent; $osdesc; $connected):
@@ -48,12 +52,9 @@ def node($n): "node//" + $n;
                            memory: [{Capacity: "8589934592", SerialNumber: "HD-MEM-0002"}],
                            volumes: {C: {type: "NTFS", size: 509722226688,
                                          sizeremaining: 187654209536, dType: 3,
-                                         identifier: "{6E1C0B52-3A9D-4F27-8B40-D5C1E7A93F06}",
-                                         recoveryPassword: "118844-220077-331166-442255-553344-664433-775522-886611"},
+                                         identifier: bitlocker_id, recoveryPassword: recovery},
                                      E: {type: "", size: 0, sizeremaining: 0, dType: 5}},
-                           bitlocker: {"{6E1C0B52-3A9D-4F27-8B40-D5C1E7A93F06}":
-                                         {rp: "118844-220077-331166-442255-553344-664433-775522-886611",
-                                          t: first_connect}}}})
+                           bitlocker: {(bitlocker_id): {rp: recovery, t: first_connect}}}})
     + {pendingReboot: ["File Rename"]},
   device($mac; "mac-03"; 16; "macOS 14 Sonoma"; $yesterday),
   sysinfo($mac; {identifiers: {board_serial: "HD-SEED-0003"}}),
