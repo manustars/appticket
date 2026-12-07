@@ -1,0 +1,154 @@
+//! A requester's portal sessions end at once when the help desk departs them, moves them to
+//! another customer, merges them into another requester or offboards their customer
+//! (docs/domain-rules.md, "Portal"; ADR 0017). Everyone else stays signed in.
+
+use axum::http::StatusCode;
+use serde_json::json;
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use super::Client;
+use super::portal_sessions::signed_out;
+use crate::testing;
+
+/// Brightfield with Ada and her colleague Kim, and Oakmont with Otto, each signed in to the portal;
+/// Marco, an Administrator, makes the changes.
+struct Desk {
+    brightfield: Uuid,
+    oakmont: Uuid,
+    ada_id: Uuid,
+    kim_id: Uuid,
+    ada: Client,
+    kim: Client,
+    otto: Client,
+    marco: Client,
+}
+
+async fn desk(db: &PgPool) -> Desk {
+    let brightfield = testing::customer(db, "Brightfield").await;
+    let oakmont = testing::customer(db, "Oakmont").await;
+    let ada_id = testing::requester(db, brightfield, "ada@brightfield.test").await;
+    let kim_id = testing::requester(db, brightfield, "kim@brightfield.test").await;
+    testing::requester(db, oakmont, "otto@oakmont.test").await;
+    Desk {
+        brightfield,
+        oakmont,
+        ada_id,
+        kim_id,
+        ada: Client::requester(db, "ada@brightfield.test").await,
+        kim: Client::requester(db, "kim@brightfield.test").await,
+        otto: Client::requester(db, "otto@oakmont.test").await,
+        marco: Client::new(db).await,
+    }
+}
+
+/// What the portal answers `client` for the session.
+async fn session(client: &Client) -> (StatusCode, serde_json::Value) {
+    client.call("GET", "/api/portal/session", None).await
+}
+
+/// Each of `clients` is still signed in.
+async fn still_signed_in(clients: &[(&str, &Client)]) {
+    for (who, client) in clients {
+        let (status, body) = session(client).await;
+        assert_eq!(status, StatusCode::OK, "{who}: {body}");
+    }
+}
+
+#[sqlx::test]
+async fn departing_a_requester_ends_their_portal_sessions(db: PgPool) {
+    let d = desk(&db).await;
+    let elsewhere = Client::requester(&db, "ada@brightfield.test").await;
+    let (status, body) = d
+        .marco
+        .call("POST", &format!("/api/requesters/{}/depart", d.ada_id), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(session(&d.ada).await, signed_out());
+    assert_eq!(session(&elsewhere).await, signed_out(), "in every browser");
+    still_signed_in(&[("Kim", &d.kim), ("Otto", &d.otto)]).await;
+}
+
+#[sqlx::test]
+async fn moving_a_requester_from_their_page_ends_their_portal_sessions(db: PgPool) {
+    let d = desk(&db).await;
+    let (status, body) = d
+        .marco
+        .call(
+            "POST",
+            &format!("/api/requesters/{}/move", d.ada_id),
+            Some(json!({"customer_id": d.oakmont})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(session(&d.ada).await, signed_out());
+    still_signed_in(&[("Kim", &d.kim), ("Otto", &d.otto)]).await;
+}
+
+#[sqlx::test]
+async fn moving_one_of_a_requester_s_tickets_with_them_ends_their_portal_sessions(db: PgPool) {
+    let d = desk(&db).await;
+    let ticket = testing::ticket(&db, d.brightfield, Some(d.ada_id), "t1@brightfield.test").await;
+    let (status, body) = d
+        .marco
+        .call(
+            "PUT",
+            &format!("/api/tickets/{ticket}/customer"),
+            Some(json!({"customer_id": d.oakmont, "requester": "move"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(session(&d.ada).await, signed_out());
+    still_signed_in(&[("Kim", &d.kim), ("Otto", &d.otto)]).await;
+}
+
+/// A ticket moved alone leaves its requester where they are, and signed in.
+#[sqlx::test]
+async fn moving_a_ticket_without_its_requester_leaves_them_signed_in(db: PgPool) {
+    let d = desk(&db).await;
+    let ticket = testing::ticket(&db, d.brightfield, Some(d.ada_id), "t1@brightfield.test").await;
+    let (status, body) = d
+        .marco
+        .call(
+            "PUT",
+            &format!("/api/tickets/{ticket}/customer"),
+            Some(json!({"customer_id": d.oakmont, "requester": "remove"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    still_signed_in(&[("Ada", &d.ada), ("Kim", &d.kim), ("Otto", &d.otto)]).await;
+}
+
+/// The requester merged away is signed out; the one who remains stays signed in.
+#[sqlx::test]
+async fn merging_a_requester_ends_the_merged_one_s_portal_sessions(db: PgPool) {
+    let d = desk(&db).await;
+    let (status, body) = d
+        .marco
+        .call(
+            "POST",
+            &format!("/api/requesters/{}/merge", d.kim_id),
+            Some(json!({"requester_id": d.ada_id})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(session(&d.ada).await, signed_out());
+    still_signed_in(&[("Kim, who remains", &d.kim), ("Otto", &d.otto)]).await;
+}
+
+#[sqlx::test]
+async fn offboarding_a_customer_ends_the_portal_sessions_of_all_its_requesters(db: PgPool) {
+    let d = desk(&db).await;
+    let (status, body) = d
+        .marco
+        .call(
+            "POST",
+            &format!("/api/customers/{}/offboard", d.brightfield),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(session(&d.ada).await, signed_out());
+    assert_eq!(session(&d.kim).await, signed_out());
+    still_signed_in(&[("Otto, of another customer", &d.otto)]).await;
+}
