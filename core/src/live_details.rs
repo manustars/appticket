@@ -640,8 +640,8 @@ fn link_url(given: &str) -> std::result::Result<String, String> {
     match web_url(url, MAX_URL) {
         Ok(_) => Ok(url.to_owned()),
         Err(NotWebUrl::TooLong) => Err(format!("a link is longer than {MAX_URL} characters")),
-        Err(NotWebUrl::NotUrl) => Err(format!("{url:?} is not a URL")),
-        Err(NotWebUrl::NotHttp) => Err(format!("the link {url:?} is not http or https")),
+        Err(NotWebUrl::NotUrl) => Err(format!("{} is not a URL", shown(url))),
+        Err(NotWebUrl::NotHttp) => Err(format!("the link {} is not http or https", shown(url))),
     }
 }
 

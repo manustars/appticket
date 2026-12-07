@@ -241,8 +241,8 @@ A **standard measure** says that a value is one that other add-ons may give of t
 same one, agents see the value of the add-on that comes first in the order the help desk sets.
 Volume names compare ignoring case, the spaces around them and trailing `/` and `\`, and a drive
 letter reads as the drive: `C:\`, `c:` and `C:` are the volume `C:`, `/var/` is `/var`, and `/`
-stays `/`. A volume name has at most 200 characters. Values that are not one of these, such as a temperature or an
-antivirus, name no standard measure and are always shown.
+stays `/`. A volume name has at most 200 characters. Values that are not one of these, such as a
+temperature or an antivirus, name no standard measure and are always shown.
 
 An add-on answers for every asset it supplies or is linked to. The core
 asks every add-on at once, at most 8 reads of one add-on at a time, the others waiting their
@@ -251,9 +251,9 @@ is still under way, so one slow add-on holds nothing else up. When the add-on do
 then, answers any other status (404 included), or answers anything that does not keep to the
 above as a whole (an unknown state, unit or standard measure, too many fields, problems,
 measures or times, a text too long, an instant that is not RFC 3339, a link to another scheme,
-more than 64 KiB), agents see its details as unavailable, and the core's log says why. The core does not follow
-redirects, since the signature is for the add-on's own URL. A switched-off add-on is not asked:
-its details are unavailable. Answer from what the add-on already knows rather than asking its
+more than 64 KiB), agents see its details as unavailable, and the core's log says why. The core does
+not follow redirects, since the signature is for the add-on's own URL. A switched-off add-on is not
+asked: its details are unavailable. Answer from what the add-on already knows rather than asking its
 own system on every read.
 
 Retired assets and the assets of offboarded customers are not asked about. Being asked needs no
