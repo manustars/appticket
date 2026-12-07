@@ -518,6 +518,18 @@ async fn an_answer_breaking_a_rule_of_typed_values_is_unavailable_with_the_reaso
             json!({"state": "ok", "measures": [measure(json!({"state": "s".repeat(60_000)}))]}),
             "unknown variant",
         ),
+        (
+            "long-ftp-problem-link",
+            json!({"state": "ok", "problems": [{"name": "Disk full", "state": "problem",
+                   "url": format!("ftp://watchtower.example.com/{}", "x".repeat(1960))}]}),
+            "is not http or https",
+        ),
+        (
+            "long-relative-link",
+            json!({"state": "ok", "fields": [], "links": [{"label": "Open",
+                   "url": format!("/hosts/{}", "x".repeat(1990))}]}),
+            "is not a URL",
+        ),
     ];
     let (url, _) = fake_addon({
         let cases = cases.clone();
