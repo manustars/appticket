@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
+use sqlx::{PgExecutor, PgPool, Postgres, Transaction};
 use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -103,7 +103,7 @@ enum Whose {
 impl Whose {
     /// Whose tickets `requester` sees. Whether they are a key requester is read on every request,
     /// never kept in the session, so that becoming one or stopping applies from the next request.
-    async fn of(db: &PgPool, requester: &SignedInRequester) -> Result<Whose> {
+    async fn of(db: impl PgExecutor<'_>, requester: &SignedInRequester) -> Result<Whose> {
         let customer: Option<Uuid> =
             sqlx::query_scalar("SELECT customer_id FROM key_requesters WHERE requester_id = $1")
                 .bind(requester.id)
@@ -140,7 +140,7 @@ macro_rules! seen_query {
 }
 
 /// The tickets `whose` sees, `which` of them.
-async fn seen(db: &PgPool, whose: Whose, which: Which<'_>) -> Result<Vec<Seen>> {
+async fn seen(db: impl PgExecutor<'_>, whose: Whose, which: Which<'_>) -> Result<Vec<Seen>> {
     // A query for each, rather than one condition for all, which a prepared query plans for every
     // requester alike: with a key requester's customer as an alternative beside the requester, the
     // planner read every ticket of the help desk to find the parents, for each list. A requester's
@@ -321,31 +321,7 @@ pub async fn open(
     }
     let customer = requester.customer_id;
     let mut tx = db.begin().await?;
-    // The customer, then the requester, in the order of every change to them, so that a change
-    // made at the same time, which ends the requester's sessions, is either seen here or waits for
-    // the ticket: the customer offboarded, the requester departing, moving or merged away.
-    let active: Option<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM customers WHERE id = $1 AND offboarded_at IS NULL FOR SHARE",
-    )
-    .bind(customer)
-    .fetch_optional(&mut *tx)
-    .await?;
-    if active.is_none() {
-        return Ok(None);
-    }
-    let name: Option<Option<String>> = sqlx::query_scalar(
-        "SELECT r.name FROM requesters r
-         WHERE r.id = $1 AND r.customer_id = $2 AND r.departed_at IS NULL
-           AND EXISTS (SELECT 1 FROM requester_addresses a
-                       WHERE a.address = $3 AND a.requester_id = r.id)
-         FOR SHARE OF r",
-    )
-    .bind(requester.id)
-    .bind(customer)
-    .bind(&requester.address)
-    .fetch_optional(&mut *tx)
-    .await?;
-    let Some(name) = name else {
+    let Some(name) = lock_signed_in(&mut tx, requester).await? else {
         return Ok(None);
     };
     // Shared-locked after the requester, as every opening takes assets, so that retiring the asset
@@ -383,32 +359,176 @@ pub async fn open(
     .await?;
     let assets: Vec<Uuid> = new.asset_id.into_iter().collect();
     crate::catalog::link_on_opening(&mut tx, id, customer, &assets).await?;
-    // A message received without a Message-ID, from the address they signed in with, which
-    // replies then go to as to the address a requester last wrote from on a ticket.
-    let message_id = Uuid::new_v4();
+    // Written with the ticket, so that it is the message that opened it, which replies then go to
+    // the address of (see `ticket_reply_address`).
+    insert_message(
+        &mut tx,
+        Written {
+            ticket: id,
+            number,
+            requester,
+            name: name.as_deref(),
+            subject: title,
+            body: message,
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Some(number))
+}
+
+/// Locks the signed-in requester's customer, then the requester, in the order of every change to
+/// them, so that a change made at the same time, which ends the requester's sessions, is either
+/// seen here or waits for what the requester writes: the customer offboarded, the requester
+/// departing, moving or merged away, or losing the address they signed in with. The requester's
+/// name, when they are still all that; None, as signed out, otherwise.
+async fn lock_signed_in(
+    tx: &mut Transaction<'_, Postgres>,
+    requester: &SignedInRequester,
+) -> Result<Option<Option<String>>> {
+    let active: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM customers WHERE id = $1 AND offboarded_at IS NULL FOR SHARE",
+    )
+    .bind(requester.customer_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    if active.is_none() {
+        return Ok(None);
+    }
+    Ok(sqlx::query_scalar(
+        "SELECT r.name FROM requesters r
+         WHERE r.id = $1 AND r.customer_id = $2 AND r.departed_at IS NULL
+           AND EXISTS (SELECT 1 FROM requester_addresses a
+                       WHERE a.address = $3 AND a.requester_id = r.id)
+         FOR SHARE OF r",
+    )
+    .bind(requester.id)
+    .bind(requester.customer_id)
+    .bind(&requester.address)
+    .fetch_optional(&mut **tx)
+    .await?)
+}
+
+/// A message a requester wrote in the portal, on the ticket `ticket` numbered `number`.
+struct Written<'a> {
+    ticket: Uuid,
+    number: i64,
+    requester: &'a SignedInRequester,
+    /// The requester's name, which the message is written under.
+    name: Option<&'a str>,
+    subject: &'a str,
+    body: &'a str,
+}
+
+/// Stores `written` as a message received on its ticket, without a Message-ID, from the address
+/// the requester signed in with, marked as written in the portal, and records it for the add-ons
+/// as a message received by e-mail; its id.
+async fn insert_message(tx: &mut Transaction<'_, Postgres>, written: Written<'_>) -> Result<Uuid> {
+    let id = Uuid::new_v4();
+    let address = &written.requester.address;
     sqlx::query(
         "INSERT INTO messages (id, ticket_id, direction, from_address, from_name, subject,
                                body_text, written_in_portal)
          VALUES ($1, $2, 'inbound', $3, $4, $5, $6, true)",
     )
-    .bind(message_id)
     .bind(id)
-    .bind(&requester.address)
-    .bind(&name)
-    .bind(title)
-    .bind(message)
-    .execute(&mut *tx)
+    .bind(written.ticket)
+    .bind(address)
+    .bind(written.name)
+    .bind(written.subject)
+    .bind(written.body)
+    .execute(&mut **tx)
     .await?;
     crate::mail::emit_received(
-        &mut tx,
-        message_id,
-        Some(number),
-        &requester.address,
-        name.as_deref(),
-        title,
-        message,
+        tx,
+        id,
+        Some(written.number),
+        address,
+        written.name,
+        written.subject,
+        written.body,
     )
     .await?;
+    Ok(id)
+}
+
+/// A message a requester writes on a ticket in the portal.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct NewPortalMessage {
+    pub body: String,
+}
+
+/// Writes the requester's message on the ticket numbered `number`, when they see it; not found
+/// otherwise, as a ticket that does not exist. It counts as a message received by e-mail
+/// (docs/domain-rules.md, "Portal"): it reopens a waiting or resolved ticket, and on a closed one
+/// opens a new ticket for the requester, of their customer, with the closed ticket's title, as an
+/// e-mail answering it would; add-ons hear of it as of a message received. It changes no address
+/// replies go to. None, as signed out, for a requester who departed, moved to another customer or
+/// lost the address they signed in with, or whose customer was offboarded, since the request found
+/// them signed in. Returns the number of the ticket the message is on.
+pub async fn write(
+    db: &PgPool,
+    requester: &SignedInRequester,
+    number: i64,
+    new: &NewPortalMessage,
+) -> Result<Option<i64>> {
+    let body = new.body.trim();
+    if body.is_empty() {
+        return rule("a message needs some text");
+    }
+    let mut tx = db.begin().await?;
+    let Some(name) = lock_signed_in(&mut tx, requester).await? else {
+        return Ok(None);
+    };
+    // The ticket last, as every change locks it after the people on it, and only then whether the
+    // requester sees it, so that one moved to another customer, given another requester or made a
+    // parent meanwhile is seen as it is now. Whether they are a key requester is read under the
+    // lock on them, which marking them takes.
+    crate::tickets::lock(&mut tx, number).await?;
+    let whose = Whose::of(&mut *tx, requester).await?;
+    let seen = seen(&mut *tx, whose, Which::Numbered(number))
+        .await?
+        .pop()
+        .ok_or(Error::NotFound("ticket"))?;
+    let closed = seen.state == TicketState::Closed;
+    let (ticket, number) = if closed {
+        // A closed ticket changes no more: the message opens a ticket of the writer's own, as the
+        // e-mail of someone answering a closed ticket does, and without a topic, which e-mail does
+        // not give either.
+        let id = Uuid::new_v4();
+        let number = crate::tickets::insert_opened(
+            &mut tx,
+            id,
+            requester.customer_id,
+            Some(requester.id),
+            &seen.title,
+            None,
+        )
+        .await?;
+        (id, number)
+    } else {
+        (seen.id, number)
+    };
+    let message = insert_message(
+        &mut tx,
+        Written {
+            ticket,
+            number,
+            requester,
+            name: name.as_deref(),
+            subject: &seen.title,
+            body,
+        },
+    )
+    .await?;
+    if !closed {
+        crate::tickets::reopen(
+            &mut tx,
+            ticket,
+            crate::tickets::StateChanger::Message(message),
+        )
+        .await?;
+    }
     tx.commit().await?;
     Ok(Some(number))
 }

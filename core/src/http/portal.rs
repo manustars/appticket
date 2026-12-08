@@ -17,7 +17,9 @@ use super::client_address::ClientAddress;
 use super::{ApiError, AppState, Problem, TimeLeft};
 use crate::auth::Activity;
 use crate::portal::{self, API_PATH, Language, SESSION_COOKIE, SignedInRequester};
-use crate::portal_tickets::{self, NewPortalTicket, PortalAsset, PortalTicket, PortalTicketDetail};
+use crate::portal_tickets::{
+    self, NewPortalMessage, NewPortalTicket, PortalAsset, PortalTicket, PortalTicketDetail,
+};
 use crate::topics::OfferedTopic;
 
 pub fn routes() -> OpenApiRouter<AppState> {
@@ -28,6 +30,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(choose_language))
         .routes(routes!(list_tickets, open_ticket))
         .routes(routes!(get_ticket))
+        .routes(routes!(write_message))
         .routes(routes!(offered_topics))
         .routes(routes!(held_assets))
 }
@@ -273,6 +276,36 @@ async fn get_ticket(
     Ok(Json(
         portal_tickets::detail(&state.db, &requester, number).await?,
     ))
+}
+
+/// The ticket the requester's message is on.
+#[derive(Serialize, ToSchema)]
+struct WrittenPortalMessage {
+    /// The ticket's number: the one written on or, when it was closed, the new ticket the message
+    /// opened.
+    number: i64,
+}
+
+/// Writes the requester's message on a ticket they see, as a message received: it reopens a
+/// waiting or resolved ticket, and on a closed one opens a new ticket of the requester's own,
+/// with the closed ticket's title, which the answer gives. It changes no address replies go to.
+/// Any other ticket is not found, as one that does not exist. A requester who departed, or whose
+/// customer was offboarded, is signed out.
+#[utoipa::path(post, path = "/api/portal/tickets/{number}/messages", tag = "portal",
+    params(("number" = i64, Path, description = "The ticket's number")),
+    request_body = NewPortalMessage,
+    responses((status = CREATED, body = WrittenPortalMessage), (status = NOT_FOUND, body = Problem),
+        (status = CONFLICT, body = Problem), (status = UNAUTHORIZED, body = Problem)))]
+async fn write_message(
+    requester: SignedInRequester,
+    State(state): State<AppState>,
+    Path(number): Path<i64>,
+    Json(new): Json<NewPortalMessage>,
+) -> Result<(StatusCode, Json<WrittenPortalMessage>), ApiError> {
+    let number = portal_tickets::write(&state.db, &requester, number, &new)
+        .await?
+        .ok_or(ApiError::Unauthorized)?;
+    Ok((StatusCode::CREATED, Json(WrittenPortalMessage { number })))
 }
 
 /// The ticket the requester opened.
