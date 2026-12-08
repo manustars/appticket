@@ -84,6 +84,13 @@ export interface Messages {
   "portal.message.reply": { plural: false; placeholders: never; tags: never }
   "portal.message.you": { plural: false; placeholders: never; tags: never }
   "portal.message.helpDesk": { plural: false; placeholders: never; tags: never }
+  "portal.write.heading": { plural: false; placeholders: never; tags: never }
+  "portal.write.intro": { plural: false; placeholders: never; tags: never }
+  "portal.write.closed": { plural: false; placeholders: never; tags: never }
+  "portal.write.message": { plural: false; placeholders: never; tags: never }
+  "portal.write.submit": { plural: false; placeholders: never; tags: never }
+  "portal.write.empty": { plural: false; placeholders: never; tags: never }
+  "portal.write.gone": { plural: false; placeholders: never; tags: never }
   "portal.tickets.new": { plural: false; placeholders: never; tags: never }
   "portal.new.heading": { plural: false; placeholders: never; tags: never }
   "portal.new.intro": { plural: false; placeholders: "address"; tags: never }
@@ -228,6 +235,7 @@ export interface Messages {
   "entry.byAddon": { plural: false; placeholders: "addon"; tags: never }
   "entry.outgoing": { plural: false; placeholders: never; tags: never }
   "entry.incoming": { plural: false; placeholders: never; tags: never }
+  "entry.writtenInPortal": { plural: false; placeholders: never; tags: never }
   "entry.to": { plural: false; placeholders: "address"; tags: never }
   "entry.sent": { plural: false; placeholders: "time"; tags: never }
   "entry.notSent": { plural: false; placeholders: never; tags: never }

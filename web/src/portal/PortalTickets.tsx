@@ -1,19 +1,21 @@
 // The requester's tickets in the portal (docs/domain-rules.md, "Portal"): the list, filtered by
-// state, and each ticket with its conversation. The core gives the portal only what the requester
-// may read: no notes, nor where the help desk's replies went.
-import { useCallback, useEffect, useId, type ReactNode } from 'react'
+// state, and each ticket with its conversation, under which the requester writes a message. The
+// core gives the portal only what the requester may read: no notes, nor where the help desk's
+// replies went.
+import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from 'react'
 import {
   getPortalTicket,
   listPortalTickets,
   Refused,
+  writePortalMessage,
   type PortalMessage,
   type TicketState,
 } from '../api/client'
 import { useI18n } from '../i18n/context'
 import { inLocale } from '../i18n/locale'
 import { Pill, Pills } from '../Pills'
-import { allStates, notClosed } from '../route'
-import { useLoad } from '../useAction'
+import { allStates, go, notClosed } from '../route'
+import { useAction, useLoad } from '../useAction'
 import { usePoll } from '../usePoll'
 import { portalHomeHref, portalTicketHref, ticketNumber } from './route'
 
@@ -193,7 +195,67 @@ function Ticket({ number, numberInAddress, onSignedOut }: {
             </ol>
           )}
       </section>
+      <WriteMessage number={ticket.number} closed={ticket.state === 'closed'} onWritten={reload}
+        onSignedOut={onSignedOut} />
     </>
+  )
+}
+
+/**
+ * The form under the conversation where the requester writes a message on the ticket, which counts
+ * as one received by e-mail: on a closed ticket it opens a new ticket, which the portal then shows.
+ * What is being written stays while the ticket is read again on its timer.
+ */
+function WriteMessage({ number, closed, onWritten, onSignedOut }: {
+  number: number
+  closed: boolean
+  onWritten: () => Promise<void>
+  onSignedOut: () => void
+}) {
+  const { t, errorText } = useI18n()
+  const id = useId()
+  const action = useAction(onSignedOut)
+  const [body, setBody] = useState('')
+  // The browser asks for an empty message; one of spaces only, it does not.
+  const [tried, setTried] = useState(false)
+  const empty = body.trim() === ''
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    setTried(true)
+    if (empty) return
+    let landed = number
+    void action.run(async () => {
+      landed = await writePortalMessage(number, body.trim())
+    }).then((ok) => {
+      if (!ok) return
+      setBody('')
+      setTried(false)
+      if (landed === number) void onWritten()
+      else go(portalTicketHref(landed))
+    })
+  }
+
+  const refusal = tried && empty ? t('portal.write.empty')
+    : action.error === null ? null
+      : action.error instanceof Refused && action.error.status === 404 ? t('portal.write.gone')
+        : errorText(action.error)
+
+  return (
+    <section className="panel portal-write" aria-labelledby={`${id}-heading`}>
+      <h2 id={`${id}-heading`}>{t('portal.write.heading')}</h2>
+      <form className="stacked" onSubmit={submit}>
+        <p className={closed ? 'warning' : 'hint'}>{closed ? t('portal.write.closed') : t('portal.write.intro')}</p>
+        <label>
+          {t('portal.write.message')}
+          <textarea required rows={5} value={body} onChange={(e) => setBody(e.target.value)} />
+        </label>
+        {refusal !== null && <p className="error" role="alert">{refusal}</p>}
+        <div className="portal-write-foot">
+          <button type="submit" className="primary" disabled={action.busy}>{t('portal.write.submit')}</button>
+        </div>
+      </form>
+    </section>
   )
 }
 
