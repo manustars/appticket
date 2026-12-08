@@ -181,11 +181,29 @@ function SignInPanel({ onSubmit, children }: { onSubmit?: (event: FormEvent) => 
   )
 }
 
-/** Why the session ended, as the page asking for a link says it. */
+/**
+ * Why the session ended, as the page asking for a link says it; the second set, for when the
+ * e-mail link is off, points to the identity provider instead.
+ */
 const endedMessages = {
   inactivity: 'portal.ended.inactivity',
   maximum: 'portal.ended.maximum',
 } as const
+const endedMessagesWithoutLink = {
+  inactivity: 'portal.ended.inactivityWithoutLink',
+  maximum: 'portal.ended.maximumWithoutLink',
+} as const
+
+/** The identity provider's way in, the only one, so filled, when the e-mail link is off. */
+function ProviderButton({ label, only }: { label: string; only: boolean }) {
+  const { t, locale } = useI18n()
+  return (
+    <a className={only ? 'button provider only' : 'button provider'}
+      href={portalIdentityProviderSignIn(requestersLanguage(locale))}>
+      {t('signIn.with', { provider: label })}
+    </a>
+  )
+}
 
 /**
  * Asks for a sign-in link, then says it is on its way; beside it, the identity provider for
@@ -241,33 +259,30 @@ function AskLink({ ended, providerError }: { ended: EndReason | null; providerEr
       </SignInPanel>
     )
   }
-  const errors = emailLink ? providerErrors : providerErrorsWithoutLink
-  const providerButton = provider !== null && (
-    <a className="button provider" href={portalIdentityProviderSignIn(requestersLanguage(locale))}>
-      {t('signIn.with', { provider })}
-    </a>
-  )
+  const onlyProvider = !emailLink && provider !== null
+  const errors = onlyProvider ? providerErrorsWithoutLink : providerErrors
+  const ends = onlyProvider ? endedMessagesWithoutLink : endedMessages
   const notices = (
     <>
-      {ended && !shownProviderError && <p className="notice" role="status">{t(endedMessages[ended])}</p>}
+      {ended && !shownProviderError && <p className="notice" role="status">{t(ends[ended])}</p>}
       {shownProviderError && <p className="error" role="alert">{t(errors[shownProviderError])}</p>}
     </>
   )
-  if (!emailLink && provider !== null) {
+  if (onlyProvider) {
     return (
       <SignInPanel>
         {notices}
         <p className="intro">{t('portal.provider.intro')}</p>
-        {providerButton}
+        <ProviderButton label={provider} only />
       </SignInPanel>
     )
   }
   return (
     <SignInPanel onSubmit={submit}>
       {notices}
-      {providerButton && (
+      {provider !== null && (
         <>
-          {providerButton}
+          <ProviderButton label={provider} only={false} />
           <p className="hint">{t('portal.ask.orLink')}</p>
         </>
       )}
@@ -295,6 +310,9 @@ function FollowLink({ token, onSignedIn, onAskAgain }: {
   const { t, locale } = useI18n()
   const [outcome, setOutcome] = useState<'refused' | 'unreachable' | null>(null)
   const [busy, setBusy] = useState(false)
+  // The identity provider's label when the e-mail link is off, so the only way in, as the core
+  // says it once the link is refused; null otherwise.
+  const [onlyProvider, setOnlyProvider] = useState<string | null>(null)
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -303,7 +321,13 @@ function FollowLink({ token, onSignedIn, onAskAgain }: {
     try {
       const session = await followSignInLink(token, requestersLanguage(locale))
       if (session) onSignedIn(session)
-      else setOutcome('refused')
+      else {
+        // Without the options, the refusal offers a new link, as it does with the link on.
+        const options = await portalSignInOptions().catch(() => null)
+        const label = options?.identity_provider?.label ?? null
+        setOnlyProvider(options && !options.email_link ? label : null)
+        setOutcome('refused')
+      }
     } catch {
       setOutcome('unreachable')
     } finally {
@@ -311,6 +335,14 @@ function FollowLink({ token, onSignedIn, onAskAgain }: {
     }
   }
 
+  if (outcome === 'refused' && onlyProvider !== null) {
+    return (
+      <SignInPanel>
+        <p className="error" role="alert">{t('portal.follow.refusedWithoutLink')}</p>
+        <ProviderButton label={onlyProvider} only />
+      </SignInPanel>
+    )
+  }
   if (outcome === 'refused') {
     return (
       <SignInPanel>
