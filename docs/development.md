@@ -360,6 +360,18 @@ parameters (`core/tests/database_parameters.rs`) also create a PostgreSQL user o
 owns it. The user of `DATABASE_URL` therefore needs to be allowed to create both: `hd`, the test
 server's user, is a PostgreSQL superuser.
 
+The UI's unit tests run with Vitest, without the core or a browser:
+
+```sh
+cd web
+npm test                      # once; npx vitest watches and runs them again on each change
+```
+
+They are the `*.test.ts` files beside the code they test in `web/src`, such as
+`liveFormat.test.ts`, which checks how live details read in English and in Italian. A test that
+formats numbers or times stubs the browser's languages (`vi.stubGlobal('navigator', …)`), so that
+it reads the same on any machine. CI runs them in the job `web`, before the build.
+
 ## API specification
 
 `cargo run -p hd-core -- openapi` prints the OpenAPI specification without touching the database; the running

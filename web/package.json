@@ -8,6 +8,7 @@
     "dev": "node scripts/i18n.mjs && node scripts/contrast.mjs && vite",
     "build": "node scripts/i18n.mjs && node scripts/contrast.mjs && tsc -b && vite build",
     "lint": "oxlint",
+    "test": "vitest run",
     "i18n": "node scripts/i18n.mjs",
     "contrast": "node scripts/contrast.mjs",
     "preview": "vite preview",
@@ -26,6 +27,7 @@
     "@vitejs/plugin-react": "6.3.0",
     "oxlint": "1.94.0",
     "typescript": "7.0.2",
-    "vite": "8.3.8"
+    "vite": "8.3.8",
+    "vitest": "5.1.2"
   }
 }
