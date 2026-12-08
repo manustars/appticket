@@ -1728,8 +1728,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * A ticket the requester sees, with its conversation: the messages the help desk received on it
-         *     and the replies it sent. Any other ticket is not found, as one that does not exist.
+         * A ticket the requester sees, with its conversation: the messages the help desk received on it,
+         *     but those from another customer's people, and the replies it sent. Any other ticket is not
+         *     found, as one that does not exist.
          */
         get: operations["get_ticket"];
         put?: never;
@@ -4351,8 +4352,10 @@ export interface components {
             /**
              * @description The messages the help desk received on the ticket and the replies it sent to the requester,
              *     at one of their addresses, oldest first; to a key requester, the replies sent to anyone of
-             *     their customer, each once. Never an internal note, a draft, a proposal, a reply still
-             *     waiting to leave or sent to someone else, nor an announcement.
+             *     their customer, each once. Never a message received from an address that belongs to a
+             *     person of another customer than the ticket's, as on a ticket moved without its people, an
+             *     internal note, a draft, a proposal, a reply still waiting to leave or sent to someone else,
+             *     nor an announcement.
              */
             conversation: components["schemas"]["PortalMessage"][];
             /** Format: date-time */

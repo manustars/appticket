@@ -332,9 +332,12 @@ Decided in [ADR 0017](adr/0017-requesters-sign-in-to-the-portal-with-an-e-mail-l
   replies sent to one of the requester's own addresses once they have left the outbox, as their
   mailbox received them: a reply that went only to someone else, such as a key requester, is not
   theirs to read. A key requester, who speaks for their customer, also reads the replies sent to
-  an address that still belongs to one of their customer's people. So a reply sent to another
-  customer's people is not shown once the ticket is moved to the key requester's customer without
-  those people, while every message received is. A reply sent to several people shows once.
+  an address that still belongs to one of their customer's people. A message received from an
+  address that now belongs to a person of another customer than the ticket's, departed or not, is
+  not shown to any requester. So once a ticket is moved to another customer without its people,
+  what they wrote and what was sent to them are not shown, while the messages of the ticket's
+  customer's people and those from an address that belongs to nobody, such as a supplier in copy,
+  are. A reply sent to several people shows once.
   Notes, drafts, the Assistant's proposals and announcements are never shown, nor where a reply
   went.
 - The portal is in English or Italian, from the browser at first, then as the requester chooses;
