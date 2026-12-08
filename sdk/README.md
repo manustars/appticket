@@ -261,7 +261,11 @@ standard measure and are always shown.
 An add-on answers for every asset it supplies or is linked to. The core
 asks every add-on at once, at most 8 reads of one add-on at a time, the others waiting their
 turn, and all of them end within one deadline 2 seconds after the agents' page asked, whatever
-is still under way, so one slow add-on holds nothing else up. When the add-on does not answer by
+is still under way, so one slow add-on holds nothing else up. On a ticket, an add-on is asked
+first for the assets with a problem, then those with a warning, then the rest, by the states the
+core last had from the add-ons' bulk reads (see below), so that a slow add-on leaves those that
+need attention the last without an answer; the ticket shows its assets in its own order all the
+same. When the add-on does not answer by
 then, answers any other status (404 included), or answers anything that does not keep to the
 above as a whole (an unknown state, unit or standard measure, too many fields, problems,
 measures or times, a text too long, an instant that is not RFC 3339, a link to another scheme,

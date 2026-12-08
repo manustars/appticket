@@ -15,6 +15,8 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::addons::{NotWebUrl, ToAsk, read_answer, send, web_url};
+use crate::asset_states::{self, AssetState};
+use crate::clock::Clock;
 use crate::error::Result;
 use crate::remote_access::View;
 
@@ -279,29 +281,61 @@ pub async fn addons_to_ask(db: &PgPool, assets: &[Uuid]) -> Result<Vec<ToAsk>> {
 
 /// The live details of `assets`, from every add-on to ask for each, in the order of `assets`.
 /// Every add-on is asked at the same time, each for at most [`READS_PER_ADDON`] assets at once,
-/// and every read ends within one deadline [`TIMEOUT`] away, so the answer comes within it however
-/// slow the add-ons are; a read not answered by then is unavailable. `now` is the core's time,
-/// which says how old a value is.
+/// and every read ends within one deadline [`TIMEOUT`] away by `clock`, so the answer comes within
+/// it however slow the add-ons are; a read not answered by then is unavailable. `clock` also says
+/// how old a value is.
 pub async fn of_assets(
     db: &PgPool,
     client: &reqwest::Client,
     assets: &[Uuid],
-    now: OffsetDateTime,
+    clock: &Clock,
 ) -> Result<Vec<AssetLiveDetails>> {
-    use futures_util::StreamExt;
+    gather(db, client, assets, None, clock).await
+}
+
+/// The live details of `assets`, as [`of_assets`] gives them. With `first`, the add-ons' bulk
+/// reads this core holds, each add-on is asked first for the assets with a problem by their asset
+/// state, then those with a warning, then the rest, each group in the order of `assets`, so that
+/// an add-on too slow to answer them all by the deadline answers those that need attention first.
+/// No add-on is read for the order, and an asset whose state is unknown counts as the rest. The
+/// answer keeps the order of `assets` all the same.
+async fn gather(
+    db: &PgPool,
+    client: &reqwest::Client,
+    assets: &[Uuid],
+    first: Option<&asset_states::Cache>,
+    clock: &Clock,
+) -> Result<Vec<AssetLiveDetails>> {
+    use futures_util::{FutureExt, StreamExt};
     // Read first: no connection is held while the add-ons are asked.
     let to_ask = addons_to_ask(db, assets).await?;
     let order = crate::addons::live_details_order(db).await?;
-    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    let now = clock.now();
+    let deadline = clock.deadline(TIMEOUT).shared();
+    let states = first
+        .map(|cache| cache.last_states(&to_ask))
+        .unwrap_or_default();
+    let rank: Vec<u8> = to_ask
+        .iter()
+        .map(|one| match states.get(&one.asset_id) {
+            Some(AssetState::Problem) => 0,
+            Some(AssetState::Warning) => 1,
+            _ => 2,
+        })
+        .collect();
     let mut by_addon: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
     for (i, one) in to_ask.iter().enumerate() {
         by_addon.entry(&one.addon).or_default().push(i);
     }
-    let each_addon = by_addon.into_values().map(|reads| {
+    let asked = &to_ask;
+    let each_addon = by_addon.into_values().map(|mut reads| {
+        // A stable sort: within each group the order of `assets`.
+        reads.sort_by_key(|&i| rank[i]);
+        let deadline = deadline.clone();
         futures_util::stream::iter(reads)
-            .map(|i| {
-                let one = &to_ask[i];
-                async move { (i, read(client, one, deadline).await) }
+            .map(move |i| {
+                let (one, deadline) = (&asked[i], deadline.clone());
+                async move { (i, read_by(client, one, deadline).await) }
             })
             .buffer_unordered(READS_PER_ADDON)
             .collect::<Vec<_>>()
@@ -417,12 +451,12 @@ fn reading_order(measure: &DetailMeasure) -> (u8, &str) {
     }
 }
 
-/// The live details of a customer's active assets, at `now` by the core's clock.
+/// The live details of a customer's active assets, by the core's `clock`.
 pub async fn of_customer(
     db: &PgPool,
     client: &reqwest::Client,
     customer: Uuid,
-    now: OffsetDateTime,
+    clock: &Clock,
 ) -> Result<Vec<AssetLiveDetails>> {
     let exists: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM customers WHERE id = $1)")
         .bind(customer)
@@ -436,16 +470,16 @@ pub async fn of_customer(
             .bind(customer)
             .fetch_all(db)
             .await?;
-    of_assets(db, client, &assets, now).await
+    of_assets(db, client, &assets, clock).await
 }
 
-/// The live details of one asset, at `now` by the core's clock: none for a retired asset or one
-/// of an offboarded customer, as [`addons_to_ask`] says.
+/// The live details of one asset, by the core's `clock`: none for a retired asset or one of an
+/// offboarded customer, as [`addons_to_ask`] says.
 pub async fn of_asset(
     db: &PgPool,
     client: &reqwest::Client,
     asset: Uuid,
-    now: OffsetDateTime,
+    clock: &Clock,
 ) -> Result<Vec<AssetLiveDetails>> {
     let exists: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM assets WHERE id = $1)")
         .bind(asset)
@@ -454,15 +488,20 @@ pub async fn of_asset(
     if !exists {
         return Err(crate::error::Error::NotFound("asset"));
     }
-    of_assets(db, client, &[asset], now).await
+    of_assets(db, client, &[asset], clock).await
 }
 
-/// The live details of the assets a ticket links, at `now` by the core's clock.
+/// The live details of the assets a ticket links, in the ticket's order, by the core's `clock`.
+/// Each add-on is asked first for those with a problem, then those with a warning, by the asset
+/// states `cache` holds from the add-ons' bulk reads, as [`gather`] says: on a ticket with more
+/// assets than an add-on is asked for at once, those that need attention are the last left without
+/// an answer.
 pub async fn of_ticket(
     db: &PgPool,
     client: &reqwest::Client,
+    cache: &asset_states::Cache,
     number: i64,
-    now: OffsetDateTime,
+    clock: &Clock,
 ) -> Result<Vec<AssetLiveDetails>> {
     let ticket: Uuid = sqlx::query_scalar("SELECT id FROM tickets WHERE number = $1")
         .bind(number)
@@ -478,7 +517,7 @@ pub async fn of_ticket(
     .bind(ticket)
     .fetch_all(db)
     .await?;
-    of_assets(db, client, &assets, now).await
+    gather(db, client, &assets, Some(cache), clock).await
 }
 
 /// One read, ended by `deadline`: the live details, or none when they are unavailable, with the
@@ -488,13 +527,25 @@ pub(crate) async fn read(
     one: &ToAsk,
     deadline: tokio::time::Instant,
 ) -> Option<LiveDetails> {
+    read_by(client, one, tokio::time::sleep_until(deadline)).await
+}
+
+/// [`read`], ended when `deadline` passes; one that starts after it is not asked.
+async fn read_by(
+    client: &reqwest::Client,
+    one: &ToAsk,
+    deadline: impl std::future::Future<Output = ()>,
+) -> Option<LiveDetails> {
     if !one.enabled {
         return None;
     }
-    let why = match tokio::time::timeout_at(deadline, ask(client, one)).await {
-        Ok(Ok(details)) => return Some(details),
-        Ok(Err(why)) => why,
-        Err(_) => anyhow::anyhow!("no answer within {} seconds", TIMEOUT.as_secs()),
+    let why = tokio::select! {
+        biased;
+        () = deadline => anyhow::anyhow!("no answer within {} seconds", TIMEOUT.as_secs()),
+        answer = ask(client, one) => match answer {
+            Ok(details) => return Some(details),
+            Err(why) => why,
+        },
     };
     tracing::warn!(addon = %one.addon, asset = %one.asset_id, why = format!("{why:#}"),
         "live details unavailable");
@@ -930,7 +981,7 @@ mod tests {
         let srv = supplied(&db, brightfield, "SRV-01", "watchtower", "host 10/42").await;
 
         let client = http_client().unwrap();
-        let details = of_assets(&db, &client, &[srv], OffsetDateTime::now_utc())
+        let details = of_assets(&db, &client, &[srv], &Clock::system())
             .await
             .unwrap();
         assert_eq!(
@@ -1021,7 +1072,7 @@ mod tests {
         let unknown = supplied(&db, brightfield, "SRV-02", "watchtower", "host-7").await;
 
         let client = http_client().unwrap();
-        let details = of_assets(&db, &client, &[srv, unknown], OffsetDateTime::now_utc())
+        let details = of_assets(&db, &client, &[srv, unknown], &Clock::system())
             .await
             .unwrap();
         assert_eq!(
@@ -1068,7 +1119,7 @@ mod tests {
             &db,
             &http_client().unwrap(),
             &[in_time, too_late],
-            OffsetDateTime::now_utc(),
+            &Clock::system(),
         )
         .await
         .unwrap();
@@ -1116,14 +1167,9 @@ mod tests {
         }
 
         let started = std::time::Instant::now();
-        let details = of_assets(
-            &db,
-            &http_client().unwrap(),
-            &assets,
-            OffsetDateTime::now_utc(),
-        )
-        .await
-        .unwrap();
+        let details = of_assets(&db, &http_client().unwrap(), &assets, &Clock::system())
+            .await
+            .unwrap();
         let took = started.elapsed();
         assert!(took < Duration::from_secs(3), "took {took:?}");
         assert_eq!(details.len(), 24);
@@ -1143,14 +1189,9 @@ mod tests {
         let brightfield = testing::customer(&db, "Brightfield").await;
         let srv = supplied(&db, brightfield, "SRV-01", "watchtower", "host-1042").await;
 
-        let details = of_assets(
-            &db,
-            &http_client().unwrap(),
-            &[srv],
-            OffsetDateTime::now_utc(),
-        )
-        .await
-        .unwrap();
+        let details = of_assets(&db, &http_client().unwrap(), &[srv], &Clock::system())
+            .await
+            .unwrap();
         assert_eq!(details[0].details, None);
         assert!(elsewhere_asked.lock().unwrap().is_empty());
     }
@@ -1206,7 +1247,7 @@ mod tests {
 
         let client = http_client().unwrap();
         let started = std::time::Instant::now();
-        let details = of_assets(&db, &client, &assets, OffsetDateTime::now_utc())
+        let details = of_assets(&db, &client, &assets, &Clock::system())
             .await
             .unwrap();
         let took = started.elapsed();
@@ -1261,14 +1302,9 @@ mod tests {
         // nor linked to it.
         supplied(&db, brightfield, "PRN-01", "printers", "prn-1").await;
 
-        let details = of_assets(
-            &db,
-            &http_client().unwrap(),
-            &[srv],
-            OffsetDateTime::now_utc(),
-        )
-        .await
-        .unwrap();
+        let details = of_assets(&db, &http_client().unwrap(), &[srv], &Clock::system())
+            .await
+            .unwrap();
         let got: Vec<(&str, Option<DetailState>)> = details
             .iter()
             .map(|d| (d.addon.as_str(), d.details.as_ref().map(|l| l.state)))
@@ -1326,7 +1362,7 @@ mod tests {
             &db,
             &client,
             &[by_hand, retired, gone, active],
-            OffsetDateTime::now_utc(),
+            &Clock::system(),
         )
         .await
         .unwrap();
