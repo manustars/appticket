@@ -3778,13 +3778,14 @@ export interface components {
             token: string;
         };
         /**
-         * @description The closed ticket a ticket follows. An agent without access to its customer, such as when it
-         *     was moved since, sees its number only, and cannot open it.
+         * @description The closed ticket a ticket follows, or a ticket that follows a closed one. An agent without
+         *     access to its customer, such as when it was moved since or is another customer's, sees its
+         *     number only, and cannot open it.
          */
         FollowedTicket: {
             /** Format: int64 */
             number: number;
-            /** @description Empty when the closed ticket's customer is outside the agent's customer access. */
+            /** @description Empty when the ticket's customer is outside the agent's customer access. */
             title?: string | null;
         };
         /** @description A password made by the core, shown once to the agent who asked for it. */
@@ -4984,6 +4985,11 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             customer: components["schemas"]["TicketCustomer"];
+            /**
+             * @description The tickets that follow this one, newest first; outside the agent's customer access, by
+             *     number only.
+             */
+            followed_by: components["schemas"]["FollowedTicket"][];
             follows?: components["schemas"]["FollowedTicket"] | null;
             /** Format: uuid */
             id: string;

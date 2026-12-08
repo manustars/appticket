@@ -354,7 +354,24 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
                 {ticket.opened_by_addon && <> {t('ticket.openedByAddon', { addon: addonName(ticket.opened_by_addon) })}</>}
               </dd>
             </div>
-            {ticket.follows && <FollowedTicket followed={ticket.follows} />}
+            {ticket.follows && (
+              <div>
+                <dt>{t('ticket.follows')}</dt>
+                <dd><FollowedTicket followed={ticket.follows} /></dd>
+              </div>
+            )}
+            {ticket.followed_by.length > 0 && (
+              <div>
+                <dt>{t('ticket.followedBy')}</dt>
+                <dd>
+                  <ul className="plain">
+                    {ticket.followed_by.map((following) => (
+                      <li key={following.number}><FollowedTicket followed={following} /></li>
+                    ))}
+                  </ul>
+                </dd>
+              </div>
+            )}
           </dl>
           {moving && (
             <MoveCustomer ticket={ticket} customers={customers} busy={busy} onCancel={() => setMoving(false)}
@@ -388,21 +405,15 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
 }
 
 /**
- * The closed ticket a message was on when it opened this one: a link to it, or its number alone
- * when its customer is outside the agent's customer access, for which it does not exist.
+ * The closed ticket a message was on when it opened this one, or a ticket that follows this one:
+ * a link to it, or its number alone when its customer is outside the agent's customer access, for
+ * which it does not exist.
  */
 function FollowedTicket({ followed }: { followed: NonNullable<TicketDetail['follows']> }) {
   const { t } = useI18n()
-  return (
-    <div>
-      <dt>{t('ticket.follows')}</dt>
-      <dd>
-        {followed.title != null
-          ? <a href={ticketHref(followed.number)}><span className="number">#{followed.number}</span> {followed.title}</a>
-          : <><span className="number">#{followed.number}</span> <span className="muted">{t('ticket.followsOutsideAccess')}</span></>}
-      </dd>
-    </div>
-  )
+  return followed.title != null
+    ? <a href={ticketHref(followed.number)}><span className="number">#{followed.number}</span> {followed.title}</a>
+    : <><span className="number">#{followed.number}</span> <span className="muted">{t('ticket.followsOutsideAccess')}</span></>
 }
 
 function Entry({ entry }: { entry: TimelineEntry }) {

@@ -250,6 +250,7 @@
   "ticket.openedByAddon": "dall'add-on {addon}",
   "ticket.follows": "Fa seguito a",
   "ticket.followsOutsideAccess": "di un cliente fuori dal tuo accesso ai clienti",
+  "ticket.followedBy": "Seguito da",
   "ticket.confirmClose": "Chiudere il ticket #{number}? La chiusura è definitiva: il ticket non potrà essere riaperto e un nuovo messaggio del richiedente aprirà un nuovo ticket.",
   "ticket.moved": "Ticket spostato.",
   "ticket.movedWithRequester": {

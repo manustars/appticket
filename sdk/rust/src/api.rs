@@ -261,9 +261,14 @@ pub struct Ticket {
     #[serde(default = "worked_on_unless_said")]
     pub worked_on_by_agent: bool,
     /// The closed ticket a message, by e-mail or written in the portal, was on when it opened
-    /// this one; empty for a ticket opened any other way, and from a core that does not say.
+    /// this one, or when an agent opened this one from it in the inbox; empty for a ticket opened
+    /// any other way, and from a core that does not say.
     #[serde(default)]
     pub follows: Option<FollowedTicket>,
+    /// The tickets that follow this one, newest first; empty for a ticket no other follows, and
+    /// from a core that does not say.
+    #[serde(default)]
+    pub followed_by: Vec<FollowedTicket>,
     /// What the ticket is about, from the help desk's list of topics; empty while it has none,
     /// and from a core that predates topics.
     #[serde(default)]
@@ -319,7 +324,7 @@ pub struct Requester {
     pub name: Option<String>,
 }
 
-/// The closed ticket a ticket follows.
+/// The closed ticket a ticket follows, or a ticket that follows a closed one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FollowedTicket {
     pub number: i64,
