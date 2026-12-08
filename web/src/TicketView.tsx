@@ -364,7 +364,7 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
               <div>
                 <dt>{t('ticket.followedBy')}</dt>
                 <dd>
-                  <ul className="plain">
+                  <ul className="items">
                     {ticket.followed_by.map((following) => (
                       <li key={following.number}><FollowedTicket followed={following} /></li>
                     ))}
@@ -413,7 +413,7 @@ function FollowedTicket({ followed }: { followed: NonNullable<TicketDetail['foll
   const { t } = useI18n()
   return followed.title != null
     ? <a href={ticketHref(followed.number)}><span className="number">#{followed.number}</span> {followed.title}</a>
-    : <><span className="number">#{followed.number}</span> <span className="muted">{t('ticket.followsOutsideAccess')}</span></>
+    : <span><span className="number">#{followed.number}</span> <span className="muted">{t('ticket.followsOutsideAccess')}</span></span>
 }
 
 function Entry({ entry }: { entry: TimelineEntry }) {

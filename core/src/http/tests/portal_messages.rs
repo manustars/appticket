@@ -258,9 +258,9 @@ async fn a_message_reopens_a_waiting_or_resolved_ticket(db: PgPool) {
 
 /// On a closed ticket, the message opens a new ticket of the writer's own, of their customer,
 /// with the closed ticket's title and the message as its first, and the answer gives its number;
-/// agents see that it follows the closed ticket, which stays as it was, and the portal shows
-/// nothing of it. So for a key requester writing on a colleague's closed ticket: the new ticket is
-/// theirs, and follows the colleague's.
+/// agents see that it follows the closed ticket, which stays as it was but for listing it among
+/// the tickets that follow it, and the portal shows nothing of it. So for a key requester writing
+/// on a colleague's closed ticket: the new ticket is theirs, and follows the colleague's.
 #[sqlx::test]
 async fn on_a_closed_ticket_a_message_opens_a_new_ticket_for_the_writer(db: PgPool) {
     let desk = desk(&db).await;
@@ -279,9 +279,15 @@ async fn on_a_closed_ticket_a_message_opens_a_new_ticket_for_the_writer(db: PgPo
         let was = ticket(&desk, closed).await;
         let new = written(writer, closed, "It happens again.").await;
         assert_ne!(new, closed);
-        // All the same but its requester's count of tickets, when the new one is theirs too.
+        // All the same but its requester's count of tickets, when the new one is theirs too, and
+        // the new one following it.
         let mut is = ticket(&desk, closed).await;
         is["requester"]["ticket_count"] = was["requester"]["ticket_count"].clone();
+        assert_eq!(
+            is["followed_by"],
+            json!([{"number": new, "title": was["title"]}])
+        );
+        is["followed_by"] = was["followed_by"].clone();
         assert_eq!(is, was, "the closed ticket changed");
 
         let opened = ticket(&desk, new).await;
