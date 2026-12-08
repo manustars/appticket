@@ -754,7 +754,10 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
 .label-values dd > .state-shape { margin-inline-end: 0.45em; }
 /* Open problems, a line each: shape, name, the add-on's severity and since when. */
 .live-problems ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.35rem; }
-.live-problems li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15rem 0.6rem; }
+/* The shape keeps a column of its own, so that it stays beside the name however narrow the line,
+   in a table's cell too; the rest wraps under the name. */
+.live-problems li { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 0.6rem; }
+.live-problems .problem-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15rem 0.6rem; min-width: 0; }
 .live-problems .problem-name { font-weight: 600; overflow-wrap: anywhere; }
 .live-problems p { margin: 0.35rem 0 0; font-size: 0.8667rem; }
 /* A measure: its bar, filled in its state's colour (muted when the add-on gives none), then its
@@ -766,13 +769,17 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
 .measure-bar { flex: 0 1 12rem; align-self: center; block-size: 0.6rem; border-radius: 999px; background: var(--line); overflow: hidden; }
 .measure-bar > span { display: block; block-size: 100%; background: var(--muted); }
 .measure:is(.state-ok, .state-warning, .state-problem) .measure-bar > span { background: var(--state-colour); }
+/* The shape and the value wrap together, so that the shape never ends the bar's line alone. */
+.measure-reading { display: inline-flex; align-items: baseline; gap: 0.6rem; white-space: nowrap; }
 .measure-value { white-space: nowrap; }
 .measure:is(.state-ok, .state-warning, .state-problem) .measure-value { color: var(--state-colour); font-weight: 600; }
 /* A text field with a state: its label and value in the state's colour, the value beside its shape. */
 .label-values .field-state:is(.state-ok, .state-warning, .state-problem) { color: var(--state-colour); }
 .label-values dd.field-state { font-weight: 600; }
-/* When a value was read, once it is older than 15 minutes. */
+/* When a value was read, once it is older than 15 minutes: above the values when most of them share
+   the age, beside a value whose age differs. */
 .updated { font-size: 0.8667rem; font-weight: 400; white-space: nowrap; }
+.values-updated { margin: 0; font-size: 0.8667rem; }
 .label-values dd > .updated { margin-inline-start: 0.3rem; }
 @media (forced-colors: active) {
   .measure-bar { border: 1px solid CanvasText; }

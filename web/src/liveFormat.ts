@@ -11,6 +11,37 @@ const staleAfterMs = 15 * 60_000
 export const isStale = (asOf: string | null | undefined, now: number) =>
   asOf != null && now - Date.parse(asOf) > staleAfterMs
 
+/**
+ * The age an add-on's panel says once for its values, as "updated 25 minutes ago" reads it: the one
+ * more than half of them share, to the minute as shown, when it is old enough to be said and at
+ * least two share it; null otherwise, each value then saying its own as before. `asOfs` are when
+ * each value was read, null for one read now. A value is then told apart only when its age, as
+ * shown, differs from the panel's (agedLike).
+ */
+export function panelAge(asOfs: readonly (string | null | undefined)[], now: number, locale: Locale): {
+  /** The instant of the first value of that age, for the exact time on hover. */
+  at: string
+  /** That age as shown: "25 minutes ago". */
+  shown: string
+} | null {
+  const counts = new Map<string, { at: string; count: number }>()
+  for (const asOf of asOfs) {
+    if (!asOf || !isStale(asOf, now)) continue
+    const shown = relativeTime(asOf, now, locale)
+    const group = counts.get(shown)
+    if (group) group.count++
+    else counts.set(shown, { at: asOf, count: 1 })
+  }
+  for (const [shown, { at, count }] of counts) {
+    if (count >= 2 && count * 2 > asOfs.length) return { at, shown }
+  }
+  return null
+}
+
+/** Does a value read at `asOf` (null for now) show the same age as `shown`? */
+export const agedLike = (asOf: string | null | undefined, shown: string, now: number, locale: Locale) =>
+  relativeTime(asOf ?? new Date(now).toISOString(), now, locale) === shown
+
 /** A measure as agents read it: its value with its unit, and its bar when it is one. */
 export interface MeasureReading {
   value: string
