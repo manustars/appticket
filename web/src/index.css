@@ -142,6 +142,8 @@ button.danger { color: var(--danger); }
   color: var(--accent);
 }
 .sign-in a.provider:hover { background: var(--accent); color: var(--on-accent); }
+/* Filled when it is the only way in, as the portal's while the e-mail link is off. */
+.sign-in a.provider.only { background: var(--accent); color: var(--on-accent); }
 .sign-in button[type='submit'] { padding: 0.55rem 0.8rem; }
 .sign-in .preferences {
   display: flex;

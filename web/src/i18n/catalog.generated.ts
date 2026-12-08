@@ -63,8 +63,11 @@ export interface Messages {
   "portal.follow.submit": { plural: false; placeholders: never; tags: never }
   "portal.follow.refused": { plural: false; placeholders: never; tags: never }
   "portal.follow.askAgain": { plural: false; placeholders: never; tags: never }
+  "portal.follow.refusedWithoutLink": { plural: false; placeholders: never; tags: never }
   "portal.ended.inactivity": { plural: false; placeholders: never; tags: never }
+  "portal.ended.inactivityWithoutLink": { plural: false; placeholders: never; tags: never }
   "portal.ended.maximum": { plural: false; placeholders: never; tags: never }
+  "portal.ended.maximumWithoutLink": { plural: false; placeholders: never; tags: never }
   "portal.signOut": { plural: false; placeholders: never; tags: never }
   "portal.greeting": { plural: false; placeholders: "name"; tags: never }
   "portal.tickets": { plural: false; placeholders: never; tags: never }
