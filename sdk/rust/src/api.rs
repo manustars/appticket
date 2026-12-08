@@ -258,6 +258,10 @@ pub struct Ticket {
     /// tickets nobody worked on leaves them alone.
     #[serde(default = "worked_on_unless_said")]
     pub worked_on_by_agent: bool,
+    /// The closed ticket a message, by e-mail or written in the portal, was on when it opened
+    /// this one; empty for a ticket opened any other way, and from a core that does not say.
+    #[serde(default)]
+    pub follows: Option<FollowedTicket>,
     /// Assets already linked to the ticket.
     #[serde(default)]
     pub assets: Vec<LinkedAsset>,
@@ -298,6 +302,15 @@ pub struct Requester {
     pub last_picked: Option<String>,
     #[serde(default)]
     pub name: Option<String>,
+}
+
+/// The closed ticket a ticket follows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FollowedTicket {
+    pub number: i64,
+    /// Always given to add-ons, which are not limited to some customers.
+    #[serde(default)]
+    pub title: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -97,6 +97,7 @@ async fn fake_core() -> (String, Posted) {
                         "title": "SRV-01: disk almost full", "state": "open", "priority": "high",
                         "customer": {"id": CUSTOMER, "name": "Brightfield"}, "requester": null,
                         "opened_by_addon": "watchtower", "worked_on_by_agent": false,
+                        "follows": {"number": 30, "title": "SRV-01: disk full"},
                         "timeline": []})));
                 }
                 if number != 12 {
@@ -270,6 +271,7 @@ async fn reads_what_an_addon_needs_and_ignores_the_rest() {
     let ticket = client.ticket(12).await.unwrap();
     assert_eq!(ticket.priority, Priority::High);
     assert_eq!(ticket.opened_by_addon, None, "from a core that predates it");
+    assert_eq!(ticket.follows, None, "from a core that predates it");
     assert!(
         ticket.worked_on_by_agent,
         "a core that does not say counts as worked on"
@@ -462,6 +464,11 @@ async fn an_addon_resolves_a_ticket_nobody_worked_on() {
     let ticket = client.ticket(31).await.unwrap();
     assert_eq!(ticket.opened_by_addon.as_deref(), Some("watchtower"));
     assert!(!ticket.worked_on_by_agent);
+    let follows = ticket.follows.unwrap();
+    assert_eq!(
+        (follows.number, follows.title.as_deref()),
+        (30, Some("SRV-01: disk full"))
+    );
     client.resolve_ticket(31).await.unwrap();
     let refused = client.resolve_ticket(12).await.unwrap_err();
     assert_eq!(refused.status(), Some(409));

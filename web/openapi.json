@@ -5222,7 +5222,7 @@
         "tags": [
           "portal"
         ],
-        "summary": "Writes the requester's message on a ticket they see, as a message received: it reopens a\nwaiting or resolved ticket, and on a closed one opens a new ticket of the requester's own,\nwith the closed ticket's title, which the answer gives. It changes no address replies go to.\nAny other ticket is not found, as one that does not exist. A requester who departed, or whose\ncustomer was offboarded, is signed out.",
+        "summary": "Writes the requester's message on a ticket they see, as a message received: it reopens a\nwaiting or resolved ticket, and on a closed one opens a new ticket of the requester's own,\nwith the closed ticket's title, which the answer gives and which follows the closed one for\nagents. It changes no address replies go to.\nAny other ticket is not found, as one that does not exist. A requester who departed, or whose\ncustomer was offboarded, is signed out.",
         "operationId": "write_message",
         "parameters": [
           {
@@ -11216,6 +11216,26 @@
           }
         }
       },
+      "FollowedTicket": {
+        "type": "object",
+        "description": "The closed ticket a ticket follows. An agent without access to its customer, such as when it\nwas moved since, sees its number only, and cannot open it.",
+        "required": [
+          "number"
+        ],
+        "properties": {
+          "number": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Empty when the closed ticket's customer is outside the agent's customer access."
+          }
+        }
+      },
       "GeneratedPassword": {
         "type": "object",
         "description": "A password made by the core, shown once to the agent who asked for it.",
@@ -14209,6 +14229,17 @@
           },
           "customer": {
             "$ref": "#/components/schemas/TicketCustomer"
+          },
+          "follows": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FollowedTicket",
+                "description": "The closed ticket a message, by e-mail or written in the portal, was on when it opened this\none; empty for a ticket opened any other way."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "id": {
             "type": "string",

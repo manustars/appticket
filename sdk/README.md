@@ -439,7 +439,7 @@ sentence saying which scope is missing.
 | `GET /api/addon/customers/{id}/assets` | `directory:read` | A customer's active assets. |
 | `GET /api/addon/customers/{id}/services` | `directory:read` | The active services a customer uses. |
 | `GET /api/addon/tickets?requester_email=…` or `?customer=…` | `tickets:read` | Tickets that are not closed, of the requester the address belongs to (any of their addresses) or of a customer. |
-| `GET /api/addon/tickets/{number}` | `tickets:read` | A ticket with its messages, links and open proposals, and whether an agent has worked on it; internal notes, announcements and remote sessions are never given to add-ons. |
+| `GET /api/addon/tickets/{number}` | `tickets:read` | A ticket with its messages, links and open proposals, whether an agent has worked on it, and in `follows` the closed ticket a message on it opened this one from, by number and title; internal notes, announcements and remote sessions are never given to add-ons. |
 | `GET /api/addon/tickets/by-reference?reference=…` | `tickets:read` | The ticket the add-on opened with that ticket reference, in any state. |
 | `GET /api/addon/tickets/opened` | `tickets:read` | Every ticket the add-on opened that is not closed, with its ticket reference. |
 | `POST /api/addon/proposals` | `proposals:write` | Proposes something to the agents. |

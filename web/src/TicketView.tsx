@@ -32,7 +32,7 @@ import { TicketProposals } from './Proposals'
 import { DepartedMarker } from './DepartedMarker'
 import { breakAfterAt, requesterLabel } from './people'
 import { remoteSessionEnd } from './remoteSession'
-import { assetHref, requesterHref } from './route'
+import { assetHref, requesterHref, ticketHref } from './route'
 import { useSession } from './session'
 import { TicketAssets, TicketFamily, TicketServices } from './TicketLinks'
 import { TopicPath, TopicPicker } from './TopicPicker'
@@ -354,6 +354,7 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
                 {ticket.opened_by_addon && <> {t('ticket.openedByAddon', { addon: addonName(ticket.opened_by_addon) })}</>}
               </dd>
             </div>
+            {ticket.follows && <FollowedTicket followed={ticket.follows} />}
           </dl>
           {moving && (
             <MoveCustomer ticket={ticket} customers={customers} busy={busy} onCancel={() => setMoving(false)}
@@ -382,6 +383,24 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
         <TicketServices ticket={ticket} onChanged={changed} onSignedOut={onSignedOut} />
         <TicketFamily ticket={ticket} onChanged={changed} onSignedOut={onSignedOut} />
       </div>
+    </div>
+  )
+}
+
+/**
+ * The closed ticket a message was on when it opened this one: a link to it, or its number alone
+ * when its customer is outside the agent's customer access, for which it does not exist.
+ */
+function FollowedTicket({ followed }: { followed: NonNullable<TicketDetail['follows']> }) {
+  const { t } = useI18n()
+  return (
+    <div>
+      <dt>{t('ticket.follows')}</dt>
+      <dd>
+        {followed.title != null
+          ? <a href={ticketHref(followed.number)}><span className="number">#{followed.number}</span> {followed.title}</a>
+          : <><span className="number">#{followed.number}</span> <span className="muted">{t('ticket.followsOutsideAccess')}</span></>}
+      </dd>
     </div>
   )
 }

@@ -232,6 +232,8 @@ export interface Messages {
   "ticket.unassigned": { plural: false; placeholders: never; tags: never }
   "ticket.opened": { plural: false; placeholders: never; tags: never }
   "ticket.openedByAddon": { plural: false; placeholders: "addon"; tags: never }
+  "ticket.follows": { plural: false; placeholders: never; tags: never }
+  "ticket.followsOutsideAccess": { plural: false; placeholders: never; tags: never }
   "ticket.confirmClose": { plural: false; placeholders: "number"; tags: never }
   "ticket.moved": { plural: false; placeholders: never; tags: never }
   "ticket.movedWithRequester": { plural: true; placeholders: "count"; tags: never }

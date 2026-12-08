@@ -121,6 +121,11 @@ A ticket of the help desk's own organization that tracks one failure affecting s
 and each customer's ticket attached to it.
 _Avoid_: Major incident, problem, master ticket
 
+**Follows**:
+What a ticket opened by a message on a closed ticket does to that closed ticket, which stays as it
+was: agents see which ticket the new one follows.
+_Avoid_: Reopens, continues, related ticket
+
 **Ticket reference**:
 The add-on's own name for a ticket it opens, such as the id of the alert's problem in the
 monitoring system; it names that ticket for good, so opening again with it opens no second ticket,

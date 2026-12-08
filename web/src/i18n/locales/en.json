@@ -237,6 +237,8 @@
   "ticket.unassigned": "Unassigned",
   "ticket.opened": "Opened",
   "ticket.openedByAddon": "by the add-on {addon}",
+  "ticket.follows": "Follows",
+  "ticket.followsOutsideAccess": "Its customer is outside your customer access.",
   "ticket.confirmClose": "Close ticket #{number}? Closing is final: the ticket cannot be reopened, and a new message from the requester will open a new ticket.",
   "ticket.moved": "Ticket moved.",
   "ticket.movedWithRequester": {
@@ -248,7 +250,7 @@
     "other": "Unlinked {count} assets and services that did not fit the new customer."
   },
   "ticket.emptyTimeline": "Nothing written on this ticket yet.",
-  "ticket.closedNotice": "This ticket is closed, which is final. A new message from the requester opens a new ticket. Agents can still add internal notes.",
+  "ticket.closedNotice": "This ticket is closed, which is final. A new message from the requester opens a new ticket, which follows this one. Agents can still add internal notes.",
   "entry.note": "Internal note",
   "entry.byAddon": "{addon} (add-on)",
   "entry.outgoing": "Outgoing message",

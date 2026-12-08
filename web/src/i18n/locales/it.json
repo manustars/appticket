@@ -240,6 +240,8 @@
   "ticket.unassigned": "Non assegnato",
   "ticket.opened": "Aperto il",
   "ticket.openedByAddon": "dall'add-on {addon}",
+  "ticket.follows": "Fa seguito a",
+  "ticket.followsOutsideAccess": "Il cliente di questo ticket è fuori dal tuo accesso ai clienti.",
   "ticket.confirmClose": "Chiudere il ticket #{number}? La chiusura è definitiva: il ticket non potrà essere riaperto e un nuovo messaggio del richiedente aprirà un nuovo ticket.",
   "ticket.moved": "Ticket spostato.",
   "ticket.movedWithRequester": {
@@ -251,7 +253,7 @@
     "other": "Scollegati {count} asset e servizi non adatti al nuovo cliente."
   },
   "ticket.emptyTimeline": "Su questo ticket non è ancora stato scritto nulla.",
-  "ticket.closedNotice": "Questo ticket è chiuso in modo definitivo. Un nuovo messaggio del richiedente apre un nuovo ticket. Gli operatori possono comunque aggiungere note interne.",
+  "ticket.closedNotice": "Questo ticket è chiuso in modo definitivo. Un nuovo messaggio del richiedente apre un nuovo ticket, che fa seguito a questo. Gli operatori possono comunque aggiungere note interne.",
   "entry.note": "Nota interna",
   "entry.byAddon": "{addon} (add-on)",
   "entry.outgoing": "Messaggio in uscita",

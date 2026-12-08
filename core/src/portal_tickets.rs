@@ -355,6 +355,7 @@ pub async fn open(
         Some(requester.id),
         title,
         Some(new.topic_id),
+        None,
     )
     .await?;
     let assets: Vec<Uuid> = new.asset_id.into_iter().collect();
@@ -472,8 +473,9 @@ pub struct NewPortalMessage {
 /// Writes the requester's message on the ticket numbered `number`, when they see it; not found
 /// otherwise, as a ticket that does not exist. It counts as a message received by e-mail
 /// (docs/domain-rules.md, "Portal"): it reopens a waiting or resolved ticket, and on a closed one
-/// opens a new ticket for the requester, of their customer, with the closed ticket's title, as an
-/// e-mail answering it would; add-ons hear of it as of a message received. It changes no address
+/// opens a new ticket for the requester, of their customer, with the closed ticket's title, which
+/// follows the closed one for agents, as an e-mail answering it would; add-ons hear of it as of a
+/// message received. It changes no address
 /// replies go to. None, as signed out, for a requester who departed, moved to another customer or
 /// lost the address they signed in with, or whose customer was offboarded, since the request found
 /// them signed in. Returns the number of the ticket the message is on.
@@ -503,10 +505,11 @@ pub async fn write(
         .ok_or(Error::NotFound("ticket"))?;
     let closed = seen.state == TicketState::Closed;
     let (ticket, number) = if closed {
-        // A closed ticket changes no more: the message opens a ticket of the writer's own, as the
-        // e-mail of someone answering a closed ticket does, and without a topic, which e-mail does
-        // not give either. Its message is written below in this same transaction, as when a ticket
-        // is opened in the portal, so that replies go to its address (see `open`).
+        // A closed ticket changes no more: the message opens a ticket of the writer's own, which
+        // follows it, as the e-mail of someone answering a closed ticket does, and without a
+        // topic, which e-mail does not give either. Its message is written below in this same
+        // transaction, as when a ticket is opened in the portal, so that replies go to its address
+        // (see `open`).
         let id = Uuid::new_v4();
         let number = crate::tickets::insert_opened(
             &mut tx,
@@ -515,6 +518,7 @@ pub async fn write(
             Some(requester.id),
             &seen.title,
             None,
+            Some(seen.id),
         )
         .await?;
         (id, number)
