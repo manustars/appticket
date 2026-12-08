@@ -1,6 +1,8 @@
 //! What the add-on API answers. Only the fields an add-on needs are here; fields the core adds
 //! later are ignored.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -262,6 +264,10 @@ pub struct Ticket {
     /// this one; empty for a ticket opened any other way, and from a core that does not say.
     #[serde(default)]
     pub follows: Option<FollowedTicket>,
+    /// What the ticket is about, from the help desk's list of topics; empty while it has none,
+    /// and from a core that predates topics.
+    #[serde(default)]
+    pub topic: Option<Topic>,
     /// Assets already linked to the ticket.
     #[serde(default)]
     pub assets: Vec<LinkedAsset>,
@@ -271,6 +277,15 @@ pub struct Ticket {
     /// Messages and notes, oldest first.
     #[serde(default)]
     pub timeline: Vec<TimelineEntry>,
+}
+
+/// A topic of the help desk's list, which says what a ticket is about.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Topic {
+    pub id: Uuid,
+    /// Its place in the list, from the top, by language of the agents' UI:
+    /// `{"en": "Account › Unlock", "it": "Account › Sblocco"}`. English is always there.
+    pub path: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

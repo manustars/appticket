@@ -401,6 +401,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/addon/topics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The topics agents can give a ticket, at every level of the list, each followed by the topics
+         *     under it, with its path in each language of the product; retired ones are left out. Scope
+         *     `directory:read`.
+         */
+        get: operations["topics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/addon/whoami": {
         parameters: {
             query?: never;
@@ -3471,6 +3492,11 @@ export interface components {
             body: string;
             /** @enum {string} */
             kind: "reply";
+        } | {
+            /** @enum {string} */
+            kind: "topic";
+            /** Format: uuid */
+            topic_id: string;
         };
         Created: {
             /** Format: uuid */
@@ -4448,6 +4474,7 @@ export interface components {
             rationale: components["schemas"]["BTreeMap"];
             /** @description For a services proposal: the services' names. */
             services: components["schemas"]["ProposedService"][];
+            topic?: components["schemas"]["TicketTopic"] | null;
         };
         ProposedAsset: {
             /** Format: uuid */
@@ -5170,6 +5197,16 @@ export interface components {
              *     forgets it moves nothing.
              */
             parent_id: string | null;
+        };
+        /** @description A topic agents can give a ticket, as add-ons read it. */
+        TopicToGive: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description Its place in the list, from the top, in each language of the product, in English where it
+             *     has no name in a language: `{"en": "Account › Unlock", "it": "Account › Sblocco"}`.
+             */
+            path: components["schemas"]["BTreeMap"];
         };
         Triage: {
             /** @enum {string} */
@@ -6058,6 +6095,41 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    topics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TopicToGive"][];
+                };
+            };
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

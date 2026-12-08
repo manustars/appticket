@@ -102,7 +102,10 @@ async fn ask_task(
     let model = Model::new(config.model).unwrap();
     let (base, schema) = match task {
         "triage" => (prompts::TRIAGE_SYSTEM, prompts::triage_schema(&languages())),
-        _ => (prompts::TICKET_SYSTEM, prompts::ticket_schema(&languages())),
+        _ => (
+            prompts::TICKET_SYSTEM,
+            prompts::ticket_schema(&languages(), &[]),
+        ),
     };
     let system = prompts::system(base, &languages());
     let answer = model

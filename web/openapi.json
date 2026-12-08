@@ -1050,6 +1050,47 @@
         }
       }
     },
+    "/api/addon/topics": {
+      "get": {
+        "tags": [
+          "add-ons"
+        ],
+        "summary": "The topics agents can give a ticket, at every level of the list, each followed by the topics\nunder it, with its path in each language of the product; retired ones are left out. Scope\n`directory:read`.",
+        "operationId": "topics",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TopicToGive"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/addon/whoami": {
       "get": {
         "tags": [
@@ -10406,6 +10447,26 @@
                 ]
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "The topic of a ticket that has none: one of the list that is not retired, at any level.",
+            "required": [
+              "topic_id",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "topic"
+                ]
+              },
+              "topic_id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
           }
         ],
         "description": "What is proposed."
@@ -13051,6 +13112,17 @@
               "$ref": "#/components/schemas/ProposedService"
             },
             "description": "For a services proposal: the services' names."
+          },
+          "topic": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TicketTopic",
+                "description": "For a topic proposal: the topic, with its path in each language of the product and when it\nwas retired, if it was since."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -14823,6 +14895,24 @@
             ],
             "format": "uuid",
             "description": "The topic to put it under; null for the top of the list. Required, so that a body that\nforgets it moves nothing."
+          }
+        }
+      },
+      "TopicToGive": {
+        "type": "object",
+        "description": "A topic agents can give a ticket, as add-ons read it.",
+        "required": [
+          "id",
+          "path"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "path": {
+            "$ref": "#/components/schemas/BTreeMap",
+            "description": "Its place in the list, from the top, in each language of the product, in English where it\nhas no name in a language: `{\"en\": \"Account › Unlock\", \"it\": \"Account › Sblocco\"}`."
           }
         }
       },

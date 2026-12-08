@@ -29,6 +29,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(offboarded_references))
         .routes(routes!(customer_assets))
         .routes(routes!(customer_services))
+        .routes(routes!(topics))
         .routes(routes!(open_tickets))
         .routes(routes!(opened_tickets))
         .routes(routes!(ticket_by_reference))
@@ -457,6 +458,20 @@ async fn customer_services(
             .filter(|s| s.retired_at.is_none())
             .collect(),
     ))
+}
+
+/// The topics agents can give a ticket, at every level of the list, each followed by the topics
+/// under it, with its path in each language of the product; retired ones are left out. Scope
+/// `directory:read`.
+#[utoipa::path(get, path = "/api/addon/topics", tag = "add-ons",
+    responses((status = OK, body = Vec<crate::topics::TopicToGive>),
+        (status = CONFLICT, body = Problem), (status = UNAUTHORIZED, body = Problem)))]
+async fn topics(
+    State(state): State<AppState>,
+    caller: Caller,
+) -> Result<Json<Vec<crate::topics::TopicToGive>>, ApiError> {
+    caller.require(DIRECTORY_READ)?;
+    Ok(Json(crate::topics::to_give(&state.db).await?))
 }
 
 #[derive(Serialize, ToSchema)]

@@ -771,6 +771,8 @@ export interface Messages {
   "proposals.priority": { plural: false; placeholders: "priority"; tags: never }
   "proposals.assets": { plural: false; placeholders: "assets"; tags: never }
   "proposals.services": { plural: false; placeholders: "services"; tags: never }
+  "proposals.topic": { plural: false; placeholders: "topic"; tags: never }
+  "proposals.someTopic": { plural: false; placeholders: never; tags: never }
   "proposals.reply": { plural: false; placeholders: never; tags: never }
   "proposals.replaceDraft": { plural: false; placeholders: "addon"; tags: never }
   "proposals.draftReady": { plural: false; placeholders: "addon"; tags: "strong" }

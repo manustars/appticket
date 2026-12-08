@@ -85,8 +85,8 @@ Rules agreed with the maintainer that the ticket schema must respect. Terms are 
   that are not closed lose their assignee. No ticket can be assigned to a deactivated agent. A
   deactivated agent can be reactivated.
 - Accepting a proposal needs the permission of what it does: sorting the inbox for an inbox
-  message, working tickets for priority, assets and services, replying to requesters for a draft
-  reply. Discarding one needs sorting the inbox or working tickets in the same way.
+  message, working tickets for priority, assets, services and topic, replying to requesters for a
+  draft reply. Discarding one needs sorting the inbox or working tickets in the same way.
 - Agents change their own password by giving the current one. An agent who manages agents resets
   another agent's password to a generated one, shown once. Either way the agent's other sessions
   end.
@@ -263,6 +263,11 @@ Decided in [ADR 0016](adr/0016-a-ticket-has-one-topic-from-one-translated-list-t
   under a topic under it. A retired topic moves too and stays retired, to be brought back where
   it is then.
 - Managing topics needs its permission and access to all customers.
+- The Assistant proposes a topic for a ticket that is not closed and has none, among the topics
+  agents can give, at any level of the list. An agent who works tickets accepts it, which gives
+  the ticket that topic as giving it by hand does, or discards it. A proposal whose topic was
+  retired since, or on a ticket that got a topic or was closed since, cannot be accepted: the ticket
+  stays as it is and the agent discards the proposal, as one whose asset was retired since.
 - A new help desk starts with Account › Unlock, Password reset, New account; Software ›
   Installation, Problem; Hardware › Failure; Network › Connection; Mail; Printing, in English and
   Italian, all seen by requesters, and can rename and change them; a help desk whose database was
@@ -556,7 +561,8 @@ Decided in [ADR 0017](adr/0017-requesters-sign-in-to-the-portal-with-an-e-mail-l
 ## Assistant
 
 - It proposes on inbox messages (open a ticket for a customer, attach to a ticket, discard) and on
-  tickets (priority, assets and services involved, a draft reply).
+  tickets (priority, assets and services involved, a draft reply, and a topic for a ticket without
+  one).
 - It never acts alone: every proposal waits for an agent to accept, edit or discard it. An
   accepted draft reply goes into the composer; the agent sends it.
 - A proposal's rationale is written in every language of the agents' UI, and each agent reads it in

@@ -84,6 +84,33 @@ pub async fn by_id(db: &PgPool) -> Result<HashMap<Uuid, TicketTopic>> {
     Ok(topics)
 }
 
+/// A topic agents can give a ticket, as add-ons read it.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TopicToGive {
+    pub id: Uuid,
+    /// Its place in the list, from the top, in each language of the product, in English where it
+    /// has no name in a language: `{"en": "Account › Unlock", "it": "Account › Sblocco"}`.
+    pub path: PerLanguage,
+}
+
+/// The topics agents can give a ticket, at every level: those not retired, each followed by the
+/// topics under it, each level by English name. Whether requesters see them does not matter.
+pub async fn to_give(db: &PgPool) -> Result<Vec<TopicToGive>> {
+    fn walk(topics: Vec<Topic>, into: &mut Vec<TopicToGive>) {
+        // A retired topic's topics are retired with it.
+        for topic in topics.into_iter().filter(|t| t.retired_at.is_none()) {
+            into.push(TopicToGive {
+                id: topic.id,
+                path: topic.path,
+            });
+            walk(topic.children, into);
+        }
+    }
+    let mut topics = Vec::new();
+    walk(list(db).await?, &mut topics);
+    Ok(topics)
+}
+
 /// A topic a requester may choose in the portal, with the topics under it they may choose too.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct OfferedTopic {

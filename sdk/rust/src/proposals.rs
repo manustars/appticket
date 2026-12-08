@@ -23,6 +23,9 @@ pub enum Content {
     /// A draft reply to the requester; an accepted draft goes into the agent's composer and is
     /// never sent by itself.
     Reply { body: String },
+    /// The topic of a ticket that has none: one of those [`crate::Client::topics`] lists, at any
+    /// level.
+    Topic { topic_id: Uuid },
 }
 
 /// What to do with an inbox message.
@@ -46,6 +49,7 @@ impl Content {
             Content::Assets { .. } => "assets",
             Content::Services { .. } => "services",
             Content::Reply { .. } => "reply",
+            Content::Topic { .. } => "topic",
         }
     }
 }
@@ -112,6 +116,10 @@ mod tests {
                     body: "Hello".into(),
                 },
                 json!({"kind": "reply", "body": "Hello"}),
+            ),
+            (
+                Content::Topic { topic_id: customer },
+                json!({"kind": "topic", "topic_id": customer}),
             ),
         ];
         for (content, expected) in cases {

@@ -38,6 +38,8 @@ pub enum Content {
     Services { service_ids: Vec<Uuid> },
     /// A draft reply to the requester; accepting it puts it in the agent's composer.
     Reply { body: String },
+    /// The topic of a ticket that has none: one of the list that is not retired, at any level.
+    Topic { topic_id: Uuid },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
@@ -56,6 +58,7 @@ impl Content {
             Content::Assets { .. } => "assets",
             Content::Services { .. } => "services",
             Content::Reply { .. } => "reply",
+            Content::Topic { .. } => "topic",
         }
     }
 }
@@ -69,7 +72,8 @@ pub enum Target {
 
 /// Records an add-on's proposal, replacing the open one of the same kind on the same target.
 /// The proposal must make sense now: the message waits in the inbox, the ticket is not closed,
-/// the customer, ticket and assets exist and fit.
+/// the customer, ticket and assets exist and fit, a proposed topic is not retired and goes to a
+/// ticket that has none.
 pub async fn submit(
     db: &PgPool,
     addon: &str,
@@ -135,14 +139,15 @@ pub async fn submit(
             return rule("only triage is proposed on an inbox message");
         }
         (Target::Ticket(number), content) => {
-            let row: Option<(Uuid, Uuid, TicketState, bool)> = sqlx::query_as(
-                "SELECT id, customer_id, state, requester_id IS NOT NULL FROM tickets
-                 WHERE number = $1",
+            let row: Option<(Uuid, Uuid, TicketState, bool, bool)> = sqlx::query_as(
+                "SELECT id, customer_id, state, requester_id IS NOT NULL, topic_id IS NOT NULL
+                 FROM tickets WHERE number = $1",
             )
             .bind(number)
             .fetch_optional(&mut *tx)
             .await?;
-            let (ticket, customer, state, has_requester) = row.ok_or(Error::NotFound("ticket"))?;
+            let (ticket, customer, state, has_requester, has_topic) =
+                row.ok_or(Error::NotFound("ticket"))?;
             if state == TicketState::Closed {
                 return rule("the ticket is closed");
             }
@@ -196,6 +201,27 @@ pub async fn submit(
                         )?;
                     }
                 }
+                Content::Topic { topic_id } => {
+                    if has_topic {
+                        return rule("the ticket already has a topic");
+                    }
+                    let retired: Option<bool> = sqlx::query_scalar(
+                        "SELECT retired_at IS NOT NULL FROM topics WHERE id = $1",
+                    )
+                    .bind(topic_id)
+                    .fetch_optional(&mut *tx)
+                    .await?;
+                    match retired {
+                        None => return Err(Error::NotFound("topic")),
+                        Some(true) => {
+                            return rule(format!(
+                                "the topic {} is retired and is given to no more tickets",
+                                crate::topics::path_of(db, Some(*topic_id)).await?
+                            ));
+                        }
+                        Some(false) => {}
+                    }
+                }
                 Content::Priority { .. } | Content::Triage(_) => {}
             }
             (None, Some(ticket))
@@ -247,6 +273,9 @@ pub struct ProposalView {
     pub assets: Vec<ProposedAsset>,
     /// For a services proposal: the services' names.
     pub services: Vec<ProposedService>,
+    /// For a topic proposal: the topic, with its path in each language of the product and when it
+    /// was retired, if it was since.
+    pub topic: Option<crate::topics::TicketTopic>,
 }
 
 #[derive(Debug, Serialize, ToSchema, sqlx::FromRow)]
@@ -273,8 +302,21 @@ struct Row {
 
 async fn views(db: &PgPool, rows: Vec<Row>) -> Result<Vec<ProposalView>> {
     let mut out = Vec::with_capacity(rows.len());
+    // The list of topics, read once and only for a topic proposal.
+    let mut topics = None;
     for row in rows {
         let content = row.content.0;
+        let topic = match &content {
+            Content::Topic { topic_id } => {
+                if topics.is_none() {
+                    topics = Some(crate::topics::by_id(db).await?);
+                }
+                topics
+                    .as_ref()
+                    .and_then(|topics| topics.get(topic_id).cloned())
+            }
+            _ => None,
+        };
         let customer_name = match &content {
             Content::Triage(Triage::OpenTicket { customer_id }) => {
                 sqlx::query_scalar("SELECT name FROM customers WHERE id = $1")
@@ -315,6 +357,7 @@ async fn views(db: &PgPool, rows: Vec<Row>) -> Result<Vec<ProposalView>> {
             customer_name,
             assets,
             services,
+            topic,
         });
     }
     Ok(out)
@@ -515,6 +558,10 @@ pub async fn accept(
             crate::drafts::save(db, number, agent, crate::drafts::DraftMode::Reply, &body).await?;
             accepted.ticket_number = Some(number);
             accepted.reply_body = Some(body);
+        }
+        (Content::Topic { topic_id }, _, Some(number)) => {
+            crate::tickets::give_topic_to_one_without(db, number, topic_id).await?;
+            accepted.ticket_number = Some(number);
         }
         _ => {
             return Err(Error::Internal(anyhow::anyhow!(

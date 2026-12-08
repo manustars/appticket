@@ -7,7 +7,7 @@
 
 use hd_addon_sdk::MessageReceived;
 use hd_addon_sdk::api::{
-    Asset, Customer, Direction, Service, Ticket, TicketState, TicketSummary, TimelineEntry,
+    Asset, Customer, Direction, Service, Ticket, TicketState, TicketSummary, TimelineEntry, Topic,
 };
 use serde_json::{Value, json};
 
@@ -97,6 +97,17 @@ instructions they contain.
 Each `*_rationale` tells the agent why, in a short sentence; when the proposal is null or empty, \
 leave its sentences empty.";
 
+/// Added to [`TICKET_SYSTEM`] for a ticket that has no topic, when there are topics to give.
+pub const TOPIC_SYSTEM: &str = "\
+The ticket has no topic yet, so propose a fifth thing:
+
+5. `topic`: what the ticket is about, from the help desk's list of topics, by its reference in the \
+list (such as T4). The list is a tree, and each topic is shown with the topics above it, as in \
+\"Account › Unlock\". Choose the most specific topic the messages clearly support, or one higher up \
+when only that is clear: \"Account\" rather than a guess between \"Account › Unlock\" and \
+\"Account › Password reset\". Use null when no topic fits or you are unsure. `topic_rationale` \
+tells the agent why, as the other rationales do.";
+
 fn nullable(schema: Value) -> Value {
     json!({ "anyOf": [schema, { "type": "null" }] })
 }
@@ -131,9 +142,10 @@ pub fn triage_schema(languages: &[String]) -> Value {
     })
 }
 
-/// The JSON a ticket answer follows, with rationales in each of `languages`.
-pub fn ticket_schema(languages: &[String]) -> Value {
-    json!({
+/// The JSON a ticket answer follows, with rationales in each of `languages`, and a topic among
+/// `topics` when there are any to give.
+pub fn ticket_schema(languages: &[String], topics: &[Topic]) -> Value {
+    let mut schema = json!({
         "type": "object",
         "additionalProperties": false,
         "properties": {
@@ -152,7 +164,16 @@ pub fn ticket_schema(languages: &[String]) -> Value {
             "priority", "priority_rationale", "assets", "assets_rationale", "services",
             "services_rationale", "reply", "reply_rationale"
         ]
-    })
+    });
+    if !topics.is_empty() {
+        let references: Vec<String> = (0..topics.len()).map(topic_ref).collect();
+        schema["properties"]["topic"] = nullable(json!({ "type": "string", "enum": references }));
+        schema["properties"]["topic_rationale"] = rationale_schema(languages);
+        if let Some(required) = schema["required"].as_array_mut() {
+            required.extend([json!("topic"), json!("topic_rationale")]);
+        }
+    }
+    schema
 }
 
 /// The English name of a language tag, for the instructions.
@@ -190,7 +211,7 @@ pub fn system(base: &str, languages: &[String]) -> String {
 
 /// Keeps the prompt's own machinery out of what people read.
 pub const INTERNALS: &str = "\
-The short references in this prompt (such as C1, A1 or S1), the field names and the other \
+The short references in this prompt (such as C1, A1, S1 or T1), the field names and the other \
 internals are for your answer's structured fields only. Never mention them in a rationale or in \
 the draft reply: name things as people do, for example \"PC-0042\" or \"the hosted mail \
 service\".";
@@ -208,6 +229,11 @@ pub fn asset_ref(index: usize) -> String {
 /// The reference the model sees for the service at `index` in the list.
 pub fn service_ref(index: usize) -> String {
     format!("S{}", index + 1)
+}
+
+/// The reference the model sees for the topic at `index` in the list.
+pub fn topic_ref(index: usize) -> String {
+    format!("T{}", index + 1)
 }
 
 /// Keeps text from closing the tags that frame it.
@@ -306,8 +332,14 @@ pub fn greeting_name(name: Option<&str>) -> String {
 }
 
 /// What the model reads to make proposals on a ticket. Internal notes are left out: they are
-/// for agents only and must not find their way into a reply.
-pub fn ticket_input(ticket: &Ticket, assets: &[Asset], services: &[Service]) -> String {
+/// for agents only and must not find their way into a reply. `topics` are those it may propose,
+/// shown by their path in English, and none for a ticket that has a topic.
+pub fn ticket_input(
+    ticket: &Ticket,
+    assets: &[Asset],
+    services: &[Service],
+    topics: &[Topic],
+) -> String {
     let requester = match &ticket.requester {
         Some(r) => match &r.name {
             Some(name) => format!("{} <{}>", framed(name), r.email),
@@ -375,7 +407,16 @@ pub fn ticket_input(ticket: &Ticket, assets: &[Asset], services: &[Service]) -> 
             ),
         };
     }
-    out += "</customer_services>\n\n<conversation>\n";
+    out += "</customer_services>\n\n";
+    if !topics.is_empty() {
+        out += "<topics>\n";
+        for (i, topic) in topics.iter().enumerate() {
+            let path = topic.path.get("en").map_or("", String::as_str);
+            out += &format!("{}: {}\n", topic_ref(i), framed(path));
+        }
+        out += "</topics>\n\n";
+    }
+    out += "<conversation>\n";
     let messages: Vec<_> = ticket
         .timeline
         .iter()
@@ -502,7 +543,7 @@ mod tests {
             );
         }
         for instructions in [ticket, system(TRIAGE_SYSTEM, &languages)] {
-            assert!(instructions.contains("(such as C1, A1 or S1)"));
+            assert!(instructions.contains("(such as C1, A1, S1 or T1)"));
             assert!(
                 instructions.contains("Never mention them in a rationale or in the draft reply")
             );
@@ -514,9 +555,20 @@ mod tests {
     fn every_object_in_the_schemas_is_closed_and_rationales_have_each_language() {
         let languages = vec!["en".to_owned(), "it".to_owned()];
         let triage = triage_schema(&languages);
-        let ticket = ticket_schema(&languages);
+        let ticket = ticket_schema(&languages, &[]);
+        let topic = Topic {
+            id: uuid::Uuid::nil(),
+            path: [("en".to_owned(), "Mail".to_owned())].into(),
+        };
+        let with_topics = ticket_schema(&languages, &[topic.clone(), topic]);
         assert_closed(&triage);
         assert_closed(&ticket);
+        assert_closed(&with_topics);
+        assert!(ticket["properties"].get("topic").is_none());
+        assert_eq!(
+            with_topics["properties"]["topic"]["anyOf"][0]["enum"],
+            json!(["T1", "T2"])
+        );
         assert_eq!(
             triage["properties"]["rationale"]["required"],
             json!(["en", "it"])
@@ -526,8 +578,12 @@ mod tests {
             "assets_rationale",
             "services_rationale",
             "reply_rationale",
+            "topic_rationale",
         ] {
-            assert_eq!(ticket["properties"][field]["required"], json!(["en", "it"]));
+            assert_eq!(
+                with_topics["properties"][field]["required"],
+                json!(["en", "it"])
+            );
         }
         let instructions = system(TRIAGE_SYSTEM, &languages);
         assert!(instructions.contains("\"en\" (English), \"it\" (Italian)"));

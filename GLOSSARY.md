@@ -249,5 +249,6 @@ _Avoid_: AI agent, bot
 
 **Proposal**:
 A course of action the Assistant suggests on a message or a ticket, which takes effect only once an
-agent accepts it.
+agent accepts it: what to do with an inbox message, or a ticket's priority, assets, services, a draft
+reply and, for a ticket without one, its topic.
 _Avoid_: Suggestion, recommendation

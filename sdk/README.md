@@ -444,8 +444,9 @@ sentence saying which scope is missing.
 | `GET /api/addon/external-references/offboarded` | `directory:read` | The external references of offboarded customers, without the customers. |
 | `GET /api/addon/customers/{id}/assets` | `directory:read` | A customer's active assets. |
 | `GET /api/addon/customers/{id}/services` | `directory:read` | The active services a customer uses. |
+| `GET /api/addon/topics` | `directory:read` | The topics agents can give a ticket, at every level of the list, each followed by the topics under it, with its `path` in each language of the agents' UI (`{"en": "Account › Unlock", "it": "Account › Sblocco"}`); retired ones are left out. |
 | `GET /api/addon/tickets?requester_email=…` or `?customer=…` | `tickets:read` | Tickets that are not closed, of the requester the address belongs to (any of their addresses) or of a customer. |
-| `GET /api/addon/tickets/{number}` | `tickets:read` | A ticket with its messages, links and open proposals, whether an agent has worked on it, and in `follows` the closed ticket a message on it opened this one from, by number and title; internal notes, announcements and remote sessions are never given to add-ons. |
+| `GET /api/addon/tickets/{number}` | `tickets:read` | A ticket with its messages, links, topic and open proposals, whether an agent has worked on it, and in `follows` the closed ticket a message on it opened this one from, by number and title; internal notes, announcements and remote sessions are never given to add-ons. |
 | `GET /api/addon/tickets/by-reference?reference=…` | `tickets:read` | The ticket the add-on opened with that ticket reference, in any state. |
 | `GET /api/addon/tickets/opened` | `tickets:read` | Every ticket the add-on opened that is not closed, with its ticket reference. |
 | `POST /api/addon/proposals` | `proposals:write` | Proposes something to the agents. |
@@ -754,10 +755,14 @@ not in the agents'.
 | `assets` | ticket | `asset_ids`: active assets of the ticket's customer |
 | `services` | ticket | `service_ids`: active services the ticket's customer uses |
 | `reply` | ticket | `body`: a draft reply; an accepted draft becomes the agent's saved draft on the ticket, it is never sent by itself |
+| `topic` | ticket without a topic | `topic_id`: one of the topics `GET /api/addon/topics` lists, at any level of the list; accepted, it becomes the ticket's topic as an agent giving it does |
 
 A new proposal replaces the open one of the same kind on the same message or ticket. The core
 refuses (409) a proposal that does not apply any more: a message already out of the inbox, a closed
-ticket, an asset of another customer. Nothing takes effect until an agent accepts it.
+ticket, an asset of another customer, a retired topic, a topic for a ticket that has one; a topic
+that does not exist is not found (404). Nothing takes effect until an agent accepts it, and a
+proposal that stopped applying since it was made, such as a topic retired or a ticket given a topic
+meanwhile, cannot be accepted: the agent discards it.
 
 ### Tickets
 

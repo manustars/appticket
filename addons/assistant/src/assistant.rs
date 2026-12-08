@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use hd_addon_sdk::api::{
     Asset, Customer, Direction, Priority, Service, Ticket, TicketState, TicketSummary,
-    TimelineEntry,
+    TimelineEntry, Topic,
 };
 use hd_addon_sdk::{Client, Content, Envelope, Event, MessageReceived, Rationale, Target, Triage};
 use serde::Deserialize;
@@ -120,6 +120,10 @@ struct TicketAnswer {
     reply: Option<String>,
     #[serde(default)]
     reply_rationale: Value,
+    #[serde(default)]
+    topic: Option<String>,
+    #[serde(default)]
+    topic_rationale: Value,
 }
 
 impl Assistant {
@@ -239,19 +243,38 @@ impl Assistant {
         }
         let assets = self.core.customer_assets(ticket.customer.id).await?;
         let services = self.core.customer_services(ticket.customer.id).await?;
+        // A topic is proposed only for a ticket that has none, from the topics agents can give,
+        // which the model reads by their path in English.
+        let topics: Vec<Topic> = if ticket.topic.is_none() {
+            self.core
+                .topics()
+                .await?
+                .into_iter()
+                .filter(|t| t.path.get("en").is_some_and(|p| !p.trim().is_empty()))
+                .collect()
+        } else {
+            Vec::new()
+        };
         let languages = self.current_languages().await;
-        let system = prompts::system(prompts::TICKET_SYSTEM, &languages);
+        let system = if topics.is_empty() {
+            prompts::system(prompts::TICKET_SYSTEM, &languages)
+        } else {
+            prompts::system(
+                &format!("{}\n\n{}", prompts::TICKET_SYSTEM, prompts::TOPIC_SYSTEM),
+                &languages,
+            )
+        };
         let task = Task {
             name: "ticket",
             system: &system,
-            input: prompts::ticket_input(&ticket, &assets, &services),
-            schema: prompts::ticket_schema(&languages),
+            input: prompts::ticket_input(&ticket, &assets, &services, &topics),
+            schema: prompts::ticket_schema(&languages, &topics),
         };
         let Some(answer) = self.ask(task).await? else {
             return Ok(Vec::new());
         };
         Ok(decide_ticket(
-            answer, &ticket, &assets, &services, &languages,
+            answer, &ticket, &assets, &services, &topics, &languages,
         ))
     }
 }
@@ -410,12 +433,14 @@ fn picked(
     Some(out)
 }
 
-/// Keeps the parts of a ticket answer that are valid and would change something.
+/// Keeps the parts of a ticket answer that are valid and would change something. `topics` are
+/// those the model was shown, none for a ticket that has a topic.
 fn decide_ticket(
     answer: Value,
     ticket: &Ticket,
     assets: &[Asset],
     services: &[Service],
+    topics: &[Topic],
     languages: &[String],
 ) -> Vec<Proposed> {
     let answer: TicketAnswer = match serde_json::from_value(answer) {
@@ -472,6 +497,26 @@ fn decide_ticket(
             &answer.services_rationale,
         ),
         Some(_) => {}
+    }
+
+    // Only a topic it was shown, by its reference; anything else, an id included, gives none.
+    if let Some(given) = answer
+        .topic
+        .as_deref()
+        .map(|t| t.trim().to_ascii_uppercase())
+        && ticket.topic.is_none()
+    {
+        match (0..topics.len()).find(|&i| prompts::topic_ref(i) == given) {
+            Some(i) => push(
+                Content::Topic {
+                    topic_id: topics[i].id,
+                },
+                &answer.topic_rationale,
+            ),
+            None => {
+                tracing::warn!(%given, "no topic proposal: the answer names a topic that was not listed")
+            }
+        }
     }
 
     // A draft only answers a requester who wrote last; an agent may already have replied. It is
