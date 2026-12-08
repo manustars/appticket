@@ -180,7 +180,8 @@ _Avoid_: Configuration item, CI, device, item, target
 **Source**:
 The add-on an asset comes from; only its source changes what it supplied, while other add-ons
 linked to the asset only show their live details. The source identifies the asset by a reference
-of its own, which is not an External reference (a customer's name in another system).
+of its own, which is not an External reference (a customer's name in another system). An asset
+agents linked into another keeps its source, but its reference then identifies the other asset.
 _Avoid_: Origin, owner, provider
 
 **Hardware UUID**:
@@ -218,7 +219,9 @@ _Avoid_: Connection, remote control session, share
 A proposal, recorded by the core, that an asset an add-on would create is one its customer already
 has, with the same hardware UUID, else serial number, else name; two assets whose hardware UUIDs
 differ are never proposed as one. Agents who manage the catalog accept it, linking the add-on to
-that asset, or discard it.
+that asset, or discard it. For a pair no key matches, they link by hand instead: they link the
+add-on's asset into the one it is, which links the add-on to that asset as accepting a proposal
+would, and retires the add-on's asset.
 _Avoid_: Match, duplicate, merge request
 
 **Alert**:

@@ -541,7 +541,8 @@ else.
   supplied by another add-on, or one of an offboarded customer, is refused (409) by both calls.
 
 Agents see which add-on an asset comes from; they still give it a holder, but do not change its
-kind, name, serial number, hardware UUID or site, nor retire it.
+kind, name, serial number, hardware UUID or site, nor retire it, except by linking it into another
+asset (see [Linked add-ons](#linked-add-ons)).
 
 An add-on brings the catalog in line with its system in rounds, as often as it chooses. In one
 round it reads its whole system, then the assets it is the source of or linked to from each
@@ -655,6 +656,18 @@ linked add-on changes nothing of the asset: it only supplies live details and li
   asset of an offboarded customer.
 - After unlinking, the add-on's next attempt with that reference is treated as new: when the asset
   still matches, the core records a new link proposal for the agents.
+- Agents who manage the catalog may also link by hand, for the pair no link proposal matched, such
+  as a computer one system knows by hardware UUID and the other without one, under another serial
+  number and name, which the add-on supplied as an asset of its own beside the one the customer
+  had. They link the add-on's asset into another active asset of its customer that it is: the
+  add-on is then linked to that asset with the reference it knew its own by, exactly as when a link
+  proposal is accepted, and its own asset is retired and has no reference any more. In the
+  customer's asset list the reference is then on the chosen asset, whose `source_addon` is not the
+  add-on, and the retired asset is not listed; supplying the reference again reaches the chosen
+  asset, never the retired one. The add-on needs to do nothing: its next round leaves the asset as
+  it is, as any asset it is linked to, whatever name it has for it, and it unlinks itself when the
+  asset leaves its system. Its old asset, by its id, is refused (409) by `PUT` and retired already.
+  Agents cannot undo it.
 
 ### Names of the add-on's system
 

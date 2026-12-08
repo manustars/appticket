@@ -3102,6 +3102,76 @@
         }
       }
     },
+    "/api/assets/{id}/link-into": {
+      "post": {
+        "tags": [
+          "catalog"
+        ],
+        "summary": "Links an asset an add-on supplied into another active asset of its customer that it is, for the\npair no link proposal matched: the add-on that is its source is linked to the chosen asset with\nits reference, as when a link proposal is accepted, and the asset is retired, with no reference\nany more. Its tickets that are not closed link the chosen asset in its place; closed ones keep\nit. Refused for an asset entered by hand, a retired asset on either side, two assets of\ndifferent customers or of the same add-on, a chosen asset that add-on is linked to already, and\ntwo assets whose hardware UUIDs both exist and differ. Needs managing the catalog; either asset\nof a customer outside the agent's customer access is not found, as one that does not exist.\nNot undone by hand: the add-on unlinks itself when the asset leaves its system.",
+        "operationId": "link_asset_into",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The asset an add-on supplied",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkInto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/assets/{id}/live-details": {
       "get": {
         "tags": [
@@ -9803,6 +9873,17 @@
             },
             "description": "The other add-ons linked to it, by name, each with the reference it knows it by: they\nchange nothing of it, and only supply live details and links."
           },
+          "linked_into": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AssetRef",
+                "description": "The asset of its customer that agents linked it into, when they found that it is that one:\nits source is linked to that asset with the reference it knew this one by, which this one no\nlonger has, and this one is retired."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "moves_with_holder": {
             "type": "boolean",
             "description": "Whether its kind moves with its holder; otherwise it stays at its own site."
@@ -10064,6 +10145,23 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "AssetRef": {
+        "type": "object",
+        "description": "An asset, by name.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
           }
         }
       },
@@ -11638,6 +11736,20 @@
         "properties": {
           "language": {
             "$ref": "#/components/schemas/Language"
+          }
+        }
+      },
+      "LinkInto": {
+        "type": "object",
+        "description": "The asset an asset an add-on supplied is linked into.",
+        "required": [
+          "asset_id"
+        ],
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Another active asset of the same customer, which the asset is."
           }
         }
       },

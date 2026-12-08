@@ -67,8 +67,10 @@ groups retires its asset at the old customer and becomes a new asset of the new 
   else its name, entered by hand or supplied by another add-on, the core records a link proposal
   instead of a second asset, and the add-on carries on; an asset whose hardware UUID differs from
   the host's is another machine, and is never proposed
-  ([link proposals](../../sdk/README.md#link-proposals)). Once agents accept it, the add-on
-  leaves that asset as it is, and unlinks itself when the host leaves Zabbix or its customer, or
+  ([link proposals](../../sdk/README.md#link-proposals)). Once agents accept it, or link by hand
+  the host's own asset into the one it is, for a pair no key matched
+  ([linked add-ons](../../sdk/README.md#linked-add-ons)), the add-on leaves that asset as it is,
+  whatever its name, and unlinks itself when the host leaves Zabbix or its customer, or
   when the asset's source (an agent, for one entered by hand) retires it; the host then becomes
   an asset of the add-on's own at the next round.
 - A host group that a customer has as an external reference itself and that the add-on's Zabbix

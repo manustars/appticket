@@ -175,6 +175,13 @@ pub async fn update(db: &PgPool, addon: &str, id: Uuid, details: &SuppliedDetail
         tx.commit().await?;
         return Ok(());
     }
+    if asset.linked_into.is_some() {
+        return rule(format!(
+            "agents linked the asset {} into another asset, which your reference now reaches: \
+             the asset is retired and has no reference",
+            asset.name
+        ));
+    }
     if asset.retired {
         return rule(format!(
             "the asset {} is retired: supplying it again with its reference brings it back",

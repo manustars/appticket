@@ -15,8 +15,9 @@ use crate::supplied_assets::{Supplied, SuppliedDetails, supply};
 use crate::testing::{self, Answer, addon_at, fake_addon, live_details_answer, supplied_asset};
 
 /// A customer's catalog as the requests reach it: the customer, a requester and a site, a computer
-/// entered by hand, a spare one to retire, a server the add-on watchtower supplied, and two open
-/// link proposals of watchtower on the computer, one to accept and one to discard.
+/// entered by hand, a spare one to retire, a server the add-on watchtower supplied, to link by hand
+/// into the spare one, and two open link proposals of watchtower on the computer, one to accept and
+/// one to discard.
 struct CatalogFixture {
     customer: Uuid,
     requester: Uuid,
@@ -160,6 +161,11 @@ fn requests_on(
         ),
         (
             "POST",
+            format!("/api/assets/{}/link-into", catalog.server),
+            Some(json!({"asset_id": catalog.spare})),
+        ),
+        (
+            "POST",
             format!("/api/assets/{}/retire", catalog.spare),
             None,
         ),
@@ -269,6 +275,7 @@ async fn agents_with_access_to_all_customers_get_the_first_answers_they_got_befo
             ("GET", StatusCode::NOT_FOUND, Value::Null),
             refused_post.clone(),
             ("PUT", StatusCode::FORBIDDEN, Value::Null),
+            refused_post.clone(),
             refused_post.clone(),
             refused_post.clone(),
             refused_post,

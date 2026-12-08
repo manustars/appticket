@@ -47,9 +47,20 @@ pub struct Asset {
     pub linked_addons: Vec<LinkedAddon>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub retired_at: Option<OffsetDateTime>,
+    /// The asset of its customer that agents linked it into, when they found that it is that one:
+    /// its source is linked to that asset with the reference it knew this one by, which this one no
+    /// longer has, and this one is retired.
+    pub linked_into: Option<AssetRef>,
     /// How many of the tickets linking it are not closed. They are all of its customer's, so that
     /// whoever reads the asset may read them.
     pub active_tickets: i64,
+}
+
+/// An asset, by name.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AssetRef {
+    pub id: Uuid,
+    pub name: String,
 }
 
 /// The requester an asset has been given to.
@@ -85,6 +96,8 @@ struct AssetRow {
     source_ref: Option<String>,
     linked_addons: sqlx::types::Json<Vec<LinkedAddon>>,
     retired_at: Option<OffsetDateTime>,
+    linked_into_id: Option<Uuid>,
+    linked_into_name: Option<String>,
     active_tickets: i64,
 }
 
@@ -115,6 +128,10 @@ impl From<AssetRow> for Asset {
             reference: row.source_ref,
             linked_addons: row.linked_addons.0,
             retired_at: row.retired_at,
+            linked_into: row
+                .linked_into_id
+                .zip(row.linked_into_name)
+                .map(|(id, name)| AssetRef { id, name }),
             active_tickets: row.active_tickets,
         }
     }
@@ -122,8 +139,8 @@ impl From<AssetRow> for Asset {
 
 /// The assets picked by the end of the query (`WHERE`, `ORDER BY`, on `assets a` and `asset_kinds
 /// k`), with their site and holder, the site each is at (the `asset_sites` view follows its kind),
-/// the add-ons linked to each, by name, and how many of the tickets linking each are not closed. The
-/// end may be in parts, as `concat!` takes them.
+/// the add-ons linked to each, by name, the asset each was linked into, if any, and how many of the
+/// tickets linking each are not closed. The end may be in parts, as `concat!` takes them.
 macro_rules! select_assets {
     ($($rest:tt)+) => {
         concat!(
@@ -140,7 +157,7 @@ macro_rules! select_assets {
                                               ORDER BY l.addon)
                               FROM asset_linked_addons l WHERE l.asset_id = a.id),
                              '[]') AS linked_addons,
-                    a.retired_at,
+                    a.retired_at, a.linked_into AS linked_into_id, li.name AS linked_into_name,
                     (SELECT count(*) FROM ticket_assets ta JOIN tickets t ON t.id = ta.ticket_id
                      WHERE ta.asset_id = a.id AND t.state <> 'closed') AS active_tickets
              FROM assets a
@@ -150,6 +167,7 @@ macro_rules! select_assets {
              LEFT JOIN requesters h ON h.id = a.holder_id
              JOIN asset_sites w ON w.asset_id = a.id
              LEFT JOIN sites ws ON ws.id = w.site_id
+             LEFT JOIN assets li ON li.id = a.linked_into
              ",
             $($rest)+
         )
@@ -386,6 +404,8 @@ pub(crate) struct StoredAsset {
     pub holder_id: Option<Uuid>,
     pub source_addon: Option<String>,
     pub retired: bool,
+    /// The asset agents linked it into, if any: it is then retired.
+    pub linked_into: Option<Uuid>,
 }
 
 impl StoredAsset {
@@ -406,7 +426,7 @@ macro_rules! stored_assets {
     ($($rest:literal),+) => {
         concat!(
             "SELECT id, kind_id, name, serial_number, hardware_uuid, site_id, holder_id,
-                    source_addon, retired_at IS NOT NULL AS retired
+                    source_addon, retired_at IS NOT NULL AS retired, linked_into
              FROM assets ",
             $($rest),+
         )

@@ -1,20 +1,24 @@
 // An asset's page: its asset state and why, what each of its add-ons says of it now, its tickets
 // and remote sessions, its data and where it comes from, its link proposals, and what the agent's
 // role allows on it: remote access, opening a ticket on it, and editing or retiring it as its
-// customer's assets are edited (only the holder of one an add-on supplies, which retires it itself).
-// A retired asset keeps its page, read-only: its add-ons are not asked about it, it offers no remote
-// access, and no ticket can link it; neither is an offboarded customer's asset changed or given
-// tickets.
+// customer's assets are edited (only the holder of one an add-on supplies, which retires it itself),
+// or linking one an add-on supplies into another asset of the customer that it is. A retired asset
+// keeps its page, read-only, saying which asset it was linked into, if any: its add-ons are not
+// asked about it, it offers no remote access, and no ticket can link it; neither is an offboarded
+// customer's asset changed or given tickets.
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type Ref } from 'react'
 import {
   getAsset,
   getAssetLiveDetails,
   getCustomer,
+  linkAssetInto,
   listAssetKinds,
   listAssetLinkProposals,
+  listCustomerAssets,
   Refused,
   retireAsset,
   updateAsset,
+  type Asset,
   type AssetWithState,
   type CustomerDetail,
   type OwnRefresh,
@@ -33,7 +37,7 @@ import { PageHead } from './PageHead'
 import { requesterLabel } from './people'
 import { Problem } from './Problem'
 import { addonsOf, offersByView } from './remoteViews'
-import { assetsHref, customerHref, requesterHref } from './route'
+import { assetHref, assetsHref, customerHref, requesterHref } from './route'
 import { useSession } from './session'
 import { ticketsOfAsset } from './ticketsOfAsset'
 import { useAction, useLoad } from './useAction'
@@ -222,7 +226,11 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
         <div className="asset-side">
           <AssetData asset={a} editWith={manages && changeable ? c : null} onChanged={reloadAsset}
             onSignedOut={onSignedOut} />
-          <WhereItComesFrom asset={a} />
+          <WhereItComesFrom asset={a}
+            linksInto={manages && changeable && a.source_addon
+              ? { onLinked: () => Promise.all([reloadAsset(), reloadTickets(), reloadProposals()]) }
+              : null}
+            onSignedOut={onSignedOut} />
           <Problem error={proposals.error} />
           {/* Every agent sees them; those who manage the catalog act on them, as on the customer's
               page, unless the customer is offboarded. Not on a retired asset's page, which only
@@ -254,11 +262,19 @@ function StateBand({ asset: a, notAsked, onOpenTicket, openTicketRef }: {
   onOpenTicket: (() => void) | null
   openTicketRef: Ref<HTMLButtonElement>
 }) {
-  const { t, locale, formatTime } = useI18n()
+  const { t, rich, locale, formatTime } = useI18n()
   if (a.retired_at) {
+    const into = a.linked_into
     return (
       <div className="state-band state-retired">
         <p className="state-why"><strong>{t('asset.retiredOn', { date: formatTime(a.retired_at) })}</strong></p>
+        {into && a.source_addon && (
+          <p>{rich('asset.linkedInto', {
+            asset: into.name,
+            addon: addonName(a.source_addon),
+            link: (inner) => <a href={assetHref(into.id)}>{inner}</a>,
+          })}</p>
+        )}
         <p className="hint">{t('asset.retiredHint')}</p>
       </div>
     )
@@ -491,8 +507,17 @@ function AssetData({ asset: a, editWith, onChanged, onSignedOut }: {
   )
 }
 
-/** The add-on the asset comes from and those linked to it, each with its reference for it. */
-function WhereItComesFrom({ asset: a }: { asset: AssetWithState }) {
+/**
+ * The add-on the asset comes from and those linked to it, each with its reference for it; for an
+ * asset an add-on supplies, the agents who may change it link it into another asset of its customer
+ * that it is.
+ */
+function WhereItComesFrom({ asset: a, linksInto, onSignedOut }: {
+  asset: AssetWithState
+  /** Offered when the agent may link the asset into another: what to do once it is. */
+  linksInto: { onLinked: () => Promise<unknown> } | null
+  onSignedOut: () => void
+}) {
   const { t } = useI18n()
   const id = useId()
   return (
@@ -516,6 +541,103 @@ function WhereItComesFrom({ asset: a }: { asset: AssetWithState }) {
           </li>
         ))}
       </ul>
+      {linksInto && <LinkInto asset={a} onLinked={linksInto.onLinked} onSignedOut={onSignedOut} />}
     </section>
+  )
+}
+
+/** Whether the asset an add-on supplied may be linked into `other`, as the core allows. */
+function linkableInto(a: AssetWithState, other: Asset): boolean {
+  const addon = a.source_addon
+  return other.id !== a.id
+    && !other.retired_at
+    && other.source_addon !== addon
+    && !other.linked_addons.some((l) => l.addon === addon)
+    // Two hardware UUIDs that both exist and differ are two machines.
+    && !(a.hardware_uuid && other.hardware_uuid && a.hardware_uuid !== other.hardware_uuid)
+}
+
+/**
+ * "Link to another asset…": for the pair no link proposal matched, the agent picks among the
+ * customer's other active assets, by name, kind and site, the one this asset an add-on supplied is,
+ * and confirms what follows: the add-on is linked to it with its reference, this asset is retired,
+ * and the tickets that are not closed refer to the chosen one instead.
+ */
+function LinkInto({ asset: a, onLinked, onSignedOut }: {
+  asset: AssetWithState
+  onLinked: () => Promise<unknown>
+  onSignedOut: () => void
+}) {
+  const { t } = useI18n()
+  const id = useId()
+  const action = useAction(onSignedOut)
+  const [open, setOpen] = useState(false)
+  const [chosen, setChosen] = useState('')
+  // The customer's assets to choose from, read once the agent opens the form.
+  const customerId = a.customer_id
+  const loadAssets = useCallback(
+    () => (open ? listCustomerAssets(customerId) : Promise.resolve(null)),
+    [open, customerId])
+  const assets = useLoad(loadAssets, onSignedOut)
+  // Once the form is gone, by Cancel, the focus goes back to the button that opened it.
+  const openButton = useRef<HTMLButtonElement>(null)
+  const wasOpen = useRef(false)
+  useEffect(() => {
+    if (wasOpen.current && !open) openButton.current?.focus()
+    wasOpen.current = open
+  }, [open])
+  const addon = addonName(a.source_addon ?? '')
+  const candidates = assets.data?.filter((other) => linkableInto(a, other)) ?? []
+
+  function link(event: FormEvent) {
+    event.preventDefault()
+    const into = candidates.find((other) => other.id === chosen)
+    if (!into || !a.reference) return
+    const names = { name: a.name, asset: into.name, addon, reference: a.reference }
+    const question = a.holder
+      ? t('asset.confirmLinkIntoHeld', { ...names, holder: requesterLabel(t, a.holder.name, a.holder.address) })
+      : t('asset.confirmLinkInto', names)
+    if (!window.confirm(question)) return
+    void action.run(() => linkAssetInto(a.id, into.id)).then(async (ok) => {
+      if (!ok) return
+      setOpen(false)
+      setChosen('')
+      await onLinked()
+    })
+  }
+
+  if (!open) {
+    return (
+      <button ref={openButton} type="button" className="link" aria-label={t('asset.linkIntoNamed', { name: a.name })}
+        onClick={() => { setOpen(true); action.clear() }}>
+        {t('asset.linkInto')}
+      </button>
+    )
+  }
+  return (
+    <form className="link-into" aria-labelledby={`${id}-title`} onSubmit={link}>
+      <h3 id={`${id}-title`}>{t('asset.linkIntoTitle')}</h3>
+      <p className="hint">{t('asset.linkIntoHint', { name: a.name, addon })}</p>
+      <label>
+        {t('asset.linkIntoChoose')}
+        <select value={chosen} disabled={!assets.data || candidates.length === 0}
+          onChange={(e) => setChosen(e.target.value)}>
+          <option value="">
+            {!assets.data ? t('links.loading')
+              : candidates.length === 0 ? t('asset.linkIntoNone', { addon }) : t('asset.choose')}
+          </option>
+          {candidates.map((other) => (
+            <option key={other.id} value={other.id}>
+              {[other.name, other.kind, other.at_site?.name].filter(Boolean).join(' · ')}
+            </option>
+          ))}
+        </select>
+      </label>
+      <Problem error={assets.error ?? action.error} />
+      <div className="move-foot">
+        <button type="button" onClick={() => { setOpen(false); setChosen(''); action.clear() }}>{t('action.cancel')}</button>
+        <button type="submit" disabled={action.busy || !chosen}>{t('action.link')}</button>
+      </div>
+    </form>
   )
 }

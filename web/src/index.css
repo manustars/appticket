@@ -1009,6 +1009,14 @@ button.link.danger { color: var(--danger); }
 /* An add-on's reference for an asset may be one long word, such as a device's identifier: it breaks
    anywhere rather than running out of its card. */
 .where-from .reference { overflow-wrap: anywhere; }
+/* Linking an asset into another, below where it comes from: the asset to choose takes the panel's
+   width, its options naming an asset by name, kind and site. */
+.where-from + button.link { margin-top: 0.6rem; }
+.link-into { display: grid; gap: 0.5rem; margin-top: 0.8rem; padding-top: 0.8rem; border-top: 1px solid var(--line); }
+.link-into h3 { margin: 0; font-size: 1rem; }
+.link-into .hint { margin: 0; }
+.link-into label { display: grid; gap: 0.2rem; color: var(--muted); font-size: 0.8667rem; }
+.link-into select { width: 100%; color: var(--text); padding: 0.45rem 0.6rem; }
 .related { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.6rem; }
 .related a { text-decoration: none; }
 .related a:hover, .related a:focus-visible { text-decoration: underline; }

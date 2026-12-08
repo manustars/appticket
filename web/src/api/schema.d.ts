@@ -995,6 +995,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assets/{id}/link-into": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Links an asset an add-on supplied into another active asset of its customer that it is, for the
+         *     pair no link proposal matched: the add-on that is its source is linked to the chosen asset with
+         *     its reference, as when a link proposal is accepted, and the asset is retired, with no reference
+         *     any more. Its tickets that are not closed link the chosen asset in its place; closed ones keep
+         *     it. Refused for an asset entered by hand, a retired asset on either side, two assets of
+         *     different customers or of the same add-on, a chosen asset that add-on is linked to already, and
+         *     two assets whose hardware UUIDs both exist and differ. Needs managing the catalog; either asset
+         *     of a customer outside the agent's customer access is not found, as one that does not exist.
+         *     Not undone by hand: the add-on unlinks itself when the asset leaves its system.
+         */
+        post: operations["link_asset_into"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assets/{id}/live-details": {
         parameters: {
             query?: never;
@@ -3261,6 +3288,7 @@ export interface components {
              *     change nothing of it, and only supply live details and links.
              */
             linked_addons: components["schemas"]["LinkedAddon"][];
+            linked_into?: components["schemas"]["AssetRef"] | null;
             /** @description Whether its kind moves with its holder; otherwise it stays at its own site. */
             moves_with_holder: boolean;
             name: string;
@@ -3365,6 +3393,12 @@ export interface components {
             /** Format: uuid */
             asset_id: string;
             details?: components["schemas"]["LiveDetails"] | null;
+        };
+        /** @description An asset, by name. */
+        AssetRef: {
+            /** Format: uuid */
+            id: string;
+            name: string;
         };
         /**
          * @description A remote session or a refused attempt, as the asset's page lists it: not the add-on's
@@ -3913,6 +3947,14 @@ export interface components {
         /** @description The language a requester chooses for the portal. */
         LanguageChoice: {
             language: components["schemas"]["Language"];
+        };
+        /** @description The asset an asset an add-on supplied is linked into. */
+        LinkInto: {
+            /**
+             * Format: uuid
+             * @description Another active asset of the same customer, which the asset is.
+             */
+            asset_id: string;
         };
         /** @description An add-on linked to an asset, which is not its source, with the reference it knows it by. */
         LinkedAddon: {
@@ -7756,6 +7798,62 @@ export interface operations {
                 content?: never;
             };
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    link_asset_into: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The asset an add-on supplied */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkInto"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
