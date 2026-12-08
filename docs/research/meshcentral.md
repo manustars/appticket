@@ -454,7 +454,8 @@ key of its `links` (group ids, device ids, user groups), plus `*` for full admin
   - Without one, the login page posts the page's query back, and after login the server redirects
     to `domain.url + query` ([webserver.js#L1745-L1751][ws-loginredirect],
     [#L10951-L10959][ws-query]). This holds for the built-in password login **(source only)**. After an
-    OIDC login the query is lost, and SAML keeps it only for a link straight to `auth-saml?…`: see
+    OIDC login the query is lost **(run)**, and SAML keeps it for a link straight to `auth-saml?…`,
+    or for every link once `unknownUserRootRedirect` is `/auth-saml` **(run)**: see
     [9.7](#97-after-an-oidc-login).
   - If the agent's MeshCentral account cannot see the device, `gotonode` does nothing and the page
     stays on the device list ("node not loaded": [default.handlebars#L4267][ui-gotonode]).
@@ -1096,8 +1097,9 @@ identity providers rather than MeshCentral are marked **unconfirmed**.
   under the creator's name.
 - **Login tokens** (`~t:`) can be made only by the session of the account they belong to, so the
   add-on cannot make one for an agent.
-- **After an OIDC login, `gotonode` and `viewmode` are lost** (confirmed in the source). SAML keeps
-  them only for a link that goes straight to `auth-saml?…`.
+- **After an OIDC login, `gotonode` and `viewmode` are lost** **(run)**, `unknownUserRootRedirect`
+  or not. SAML keeps them for a link that goes straight to `auth-saml?…`, and for every link once
+  `unknownUserRootRedirect` is `/auth-saml` **(run)**. A share link needs no sign-in at all.
 - **An OIDC account** is `user/<domain id>/~oidc:<sub>` (in the default domain
   `user//~oidc:<sub>`), unless the configuration names another claim.
 - **Nothing limits a normal session** to one device or one view. Only a share link, or the rights
@@ -1363,41 +1365,107 @@ All **(source only)**.
 
 ### 9.7 After an OIDC login
 
-All **(source only)**, except where marked.
+Read again for #393 (2026-12-09), on whether a link to a device can survive MeshCentral's sign-in
+through an identity provider, and run against the development Keycloak (below). The sources:
+
+- MeshCentral tag `1.3.2` ([`01f2d97`][sso-tag]), the version `compose.yaml` pins, which is still
+  the latest release. Its `master` at `968eb83` (8 December 2026) has the same
+  `handleStrategyLogin`, OIDC and SAML routes, `getQueryPortion` and share page, line for line.
+- **openid-client 5.7.1**, which MeshCentral 1.3.2 installs for an OIDC strategy
+  ([meshcentral.js#L4567][sso-mc-oidcmodule]): `lib/passport_strategy.js` and `lib/client.js`.
+- **passport-saml 3.2.4**, which it installs for SAML ([meshcentral.js#L4568][sso-mc-samlmodule]):
+  `src/passport-saml/strategy.ts`.
+- MeshCentral's guide, *OpenID Connect Strategy* ([docs: OIDC][sso-doc-oidc], MeshCentralDocs at
+  `ba1376d`), which says where MeshCentral sends the browser after a sign-out
+  (`post_logout_redirect_uri`) but nothing of where it lands after a sign-in.
+- Upstream, no issue or pull request asks to keep a link's target through an OIDC sign-in. The
+  nearest is [#2407][sso-issue-2407] (2021, Azure AD), where MeshCentral's author answered that he
+  did not know how to have the identity provider keep the arguments; it was closed in 2022 without
+  a change for OIDC. SAML has carried them as `RelayState` since 1.2.6 at least, and
+  [#8275][sso-pr-8275] (merged 2 November 2026, in 1.3.2) limited where it may lead to the server's
+  own root URL; nothing of the kind exists for OIDC.
+
+What MeshCentral does:
 
 - **The login page's buttons** are static links, `auth-oidc` and `auth-saml`, without the page's
   query ([login2.handlebars#L110-L115][sso-login2], [login.handlebars#L87-L92][sso-login1]).
-- **`auth-oidc`** passes the request to passport, and MeshCentral's route does nothing with its
-  query ([webserver.js#L7864-L7907][sso-ws-oidc]). What the openid-client library does with a
-  query on that route is not in MeshCentral's source **(unconfirmed)**. The callback then runs
-  `handleStrategyLogin`.
-- **The redirect.** `handleStrategyLogin` answers with a meta refresh to `domain.url`, plus the
-  query of the request it is handling ([#L3125-L3135][sso-ws-strategy-redirect]).
-  - For OIDC, that is the callback's own query (`code`, `state` and whatever the identity
-    provider adds), not the original one.
-  - So `gotonode` and `viewmode` are lost, and the page opens on the device list. This confirms
-    what section 5 left unconfirmed.
-- **SAML.**
+- **`auth-oidc`** passes the request to passport with fixed options, and MeshCentral's route does
+  nothing with its query ([webserver.js#L7864-L7907][sso-ws-oidc]).
+- **What openid-client does with that query: it ignores it.**
+  - The strategy keeps only the parameters of an authorization response from the request's query
+    (`code`, `state`, `iss`, `error` and the like: [client.js#L44-L60][oc-pickcb],
+    [#L377-L378][oc-callbackparams]). With none of them, it starts a new authorization request
+    ([passport_strategy.js#L84-L94][oc-start]). So `auth-oidc?gotonode=…&viewmode=…` signs in as
+    `auth-oidc` alone does **(run)**.
+  - Under the session key MeshCentral gives it, `oidc-<domain id>` ([#L8813][sso-ws-oidc-sessionkey]),
+    it stores `nonce`, `state`, `max_age`, `response_type` and the PKCE verifier, nothing else
+    ([passport_strategy.js#L95-L123][oc-session]). The `state` is a random value it makes, unless the
+    options give one, which MeshCentral's OIDC route does not (its Azure route does, with a cookie
+    of its own).
+  - The options MeshCentral passes (`failureRedirect`, `failureFlash`) are spread into the
+    authorization request too, as `&failureRedirect=%2F&failureFlash=true` in the identity
+    provider's URL **(run)**: harmless, and fixed.
+- **The redirect.** The callback runs `handleStrategyLogin`, which answers with a meta refresh to
+  `domain.url` plus the query of the request it handles ([#L3125-L3135][sso-ws-strategy-redirect]):
+  for OIDC the callback's own (`state`, `session_state`, `iss`, `code`). So `gotonode` and
+  `viewmode` are lost, and the page opens on the device list **(run)**.
+- **Nothing else carries the target.** MeshCentral stores no return target. The root page reads
+  `req.session.viewmode` and `req.session.currentNode` after a login
+  ([#L3370-L3384][sso-ws-viewmode]), but only the password form sets `viewmode` (from its POST
+  body, [#L1734][sso-ws-formviewmode]), the code that set `currentNode` is commented out, and
+  `handleStrategyLogin` sets neither. The page itself reads `gotonode` from its own URL alone
+  ([default.handlebars#L4265-L4268][sso-ui-gotonode]).
+- **`unknownUserRootRedirect`** sends a root request without a session to the URL it names, with
+  the request's query appended, `state` and `duo_code` taken out
+  ([#L3158-L3162][sso-ws-unknownredirect], [getQueryPortion, #L10951-L10971][sso-ws-query]); a
+  path ending in `/login` is left alone, for accounts with a password. Pointed at `/auth-oidc` it
+  skips the sign-in page, and the query reaches `auth-oidc`, which ignores it as above: the page
+  still opens on the device list **(run)**.
+- **SAML keeps it.**
   - `auth-saml` turns its own query into a `RelayState` URL of the server's root
-    ([#L7909-L7926][sso-ws-saml]).
-  - `handleStrategyLogin` follows a `RelayState` with the same origin and path
-    ([#L3128-L3134][sso-ws-strategy-redirect]).
-  - Since the button is static, this helps only a link that goes straight to
-    `<domain url>auth-saml?gotonode=…&viewmode=…`, or a domain whose `unknownUserRootRedirect`
-    points at `auth-saml`, since that redirect appends the query ([#L3158-L3162][sso-ws-unknownredirect]).
-- **What the OIDC round trip keeps.**
-  - MeshCentral gives the openid-client strategy `sessionKey: 'oidc-<domain id>'`
-    ([#L8813][sso-ws-oidc-sessionkey]), and the callback checks that this key is present
-    ([#L7893][sso-ws-oidc]). What the library stores under it is not in MeshCentral's source
-    **(unconfirmed)**.
-  - MeshCentral itself stores no return target.
-  - The root page reads `req.session.viewmode` and `req.session.currentNode` after a login
-    ([#L3370-L3384][sso-ws-viewmode]). But only the password form sets `viewmode` (from its POST
-    body, [#L1734][sso-ws-formviewmode]), the code that set `currentNode` is commented out, and
-    `handleStrategyLogin` sets neither.
-- **Within MeshCentral**, OIDC has no way to carry the target without a code change. The agent can
-  open the link again after signing in, when the session exists, or the link can carry a `login=`
-  cookie.
+    ([#L7909-L7920][sso-ws-saml]), and passport-saml sends `req.query.RelayState` to the identity
+    provider with the request ([strategy.ts#L130-L139][ps-relaystate]).
+  - `handleStrategyLogin` follows a `RelayState` that the identity provider posts back when it has
+    the same origin and path as the server's own root URL, and keeps its path and query alone
+    ([#L3127-L3134][sso-ws-strategy-redirect]). The root URL is the one MeshCentral makes for
+    itself ([generateBaseURL, #L6833][sso-ws-baseurl]), which in the run named the server without
+    the port the browser used (`https://meshcentral.test/` for `:55443`): both sides use it, so it
+    did not matter.
+  - So a link straight to `<domain url>auth-saml?gotonode=…&viewmode=…` keeps the target, and so
+    does every link when the domain's `unknownUserRootRedirect` is `/auth-saml` **(run)**.
+  - A SAML account is `user/<domain id>/~saml:<NameID>` ([#L8632-L8633][sso-ws-samluser]), another
+    account than the `~oidc:` one of the same person (9.8), with its own rights. The SAML strategy
+    has none of the OIDC strategy's group sync.
+- **A device share link needs no sign-in.** `sharing?c=…` is served from the share's record alone,
+  without looking at the session ([#L4568-L4697][sso-ws-sharing]): a browser with no MeshCentral
+  cookie gets the share's viewer of the device **(run)**.
+- **Within MeshCentral**, OIDC has no way to carry the target without a code change, such as
+  keeping the query in the session at `auth-oidc` and appending it in `handleStrategyLogin`, as
+  `RelayState` does for SAML. Outside it, only a `login=` cookie in the link would (9.2), and that
+  needs the server's `LoginCookieEncryptionKey`, which signs in as every account. Login tokens are
+  made only by their own account (9.3). The help desk's answer is the share link (9.5, ADR 0014),
+  which needs no MeshCentral sign-in; the add-on's other links wait for the agent to open them
+  again once signed in (`addons/meshcentral/README.md`, *After a sign-in through an identity
+  provider*).
+
+**The run** (2026-12-09). The development Keycloak 26.8.2 and MeshCentral 1.3.2 of `compose.yaml`,
+under a Compose project of their own, with a realm of their own (a user, an OIDC client and a SAML
+client) and Keycloak listening at `http://keycloak.test:55080` both for the browser and for
+MeshCentral's container (a network alias); headless Edge driven over the DevTools protocol, with
+both names mapped to 127.0.0.1. For each configuration of the default domain, the account was
+signed in once through Keycloak and given rights on the seeded device group, then MeshCentral's
+cookies were deleted and Keycloak's kept (MeshCentral's session ended, the identity provider's
+still alive), and the add-on's link to web-01's Desktop (`?gotonode=<hex id>&viewmode=11`) opened:
+
+| The domain signs in through | The browser goes | And lands on |
+|---|---|---|
+| OIDC, its sign-in page's button | `/?gotonode=…` (the sign-in page), `/auth-oidc`, Keycloak, `/auth-oidc-callback?state=…&code=…`, `/?state=…&session_state=…&code=…` | the device list |
+| OIDC, `unknownUserRootRedirect` `/auth-oidc` | `/?gotonode=…`, `/auth-oidc?gotonode=…&viewmode=11`, Keycloak, the callback, `/?state=…&session_state=…&iss=…&code=…` | the device list |
+| SAML, `unknownUserRootRedirect` `/auth-saml` | `/?gotonode=…`, `/auth-saml?gotonode=…&viewmode=11`, Keycloak with `RelayState`, `POST /auth-saml-callback`, `/?gotonode=…&viewmode=11` | web-01's Desktop |
+
+With the MeshCentral session still there, the same link opened web-01's Desktop at once, and a
+share of web-01 made with `meshctrl DeviceSharing`, opened without any MeshCentral cookie, showed
+the share's viewer with no sign-in.
 
 ### 9.8 How an OIDC account is named
 
@@ -1437,7 +1505,8 @@ These are the designs the source allows. Choosing among them is the project's de
 | Rights it needs | the agent's | an account per agent, with an existing `~oidc:` user | Remote Control + Sharing for the add-on's account on every group (section 2 asks for Device Details only) | the agent's |
 
 - **A** keeps today's design. It loses the target after an OIDC login (9.7) unless the agent
-  clicks again; with SAML, links to `auth-saml?…` keep it.
+  clicks again; with SAML, links to `auth-saml?…`, or `unknownUserRootRedirect` set to
+  `/auth-saml`, keep it.
 - **B** gives per-click single sign-on with a short, single-use cookie. But it puts a secret
   equal to every MeshCentral account into whatever mints the cookies, which reverses section 1's
   advice that the add-on should never hold the key (advice written for the add-on's own login).
@@ -1496,7 +1565,8 @@ These are the designs the source allows. Choosing among them is the project's de
   anything with a space stops the server with `Invalid argument` **(run)**. Settings go in
   `config.json`, and one-shot admin commands override the entrypoint.
 - **Link after an external login** (OIDC/SAML) keeping `gotonode`: answered in
-  [9.7](#97-after-an-oidc-login) (OIDC loses it; SAML keeps it only through `auth-saml?…`).
+  [9.7](#97-after-an-oidc-login) (OIDC loses it; SAML keeps it through `auth-saml?…`, which
+  `unknownUserRootRedirect` can make every link go through).
 - **Liveness ping:** `{"action":"ping"}` gets `{"action":"pong"}` **(run)**.
 - **The recipe on ubuntu-latest.** It ran under Podman on a developer machine, not yet with
   Docker or Compose on a GitHub-hosted runner; #138 does that.
@@ -1724,3 +1794,17 @@ These are the designs the source allows. Choosing among them is the project's de
 [sso-mu-purge-list]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshuser.js#L4588-L4589
 [sso-mu-purge-remove]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshuser.js#L4651
 [sso-mu-purge-create]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshuser.js#L4834
+[sso-mc-oidcmodule]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshcentral.js#L4567
+[sso-mc-samlmodule]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/meshcentral.js#L4568
+[sso-doc-oidc]: https://docs.meshcentral.com/meshcentral/openidConnectStrategy/
+[sso-issue-2407]: https://github.com/Ylianst/MeshCentral/issues/2407
+[sso-pr-8275]: https://github.com/Ylianst/MeshCentral/pull/8275
+[oc-pickcb]: https://github.com/panva/openid-client/blob/v5.7.1/lib/client.js#L44-L60
+[oc-callbackparams]: https://github.com/panva/openid-client/blob/v5.7.1/lib/client.js#L377-L378
+[oc-start]: https://github.com/panva/openid-client/blob/v5.7.1/lib/passport_strategy.js#L84-L94
+[oc-session]: https://github.com/panva/openid-client/blob/v5.7.1/lib/passport_strategy.js#L95-L123
+[ps-relaystate]: https://github.com/node-saml/passport-saml/blob/v3.2.4/src/passport-saml/strategy.ts#L130-L139
+[sso-ws-query]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/webserver.js#L10951-L10971
+[sso-ws-baseurl]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/webserver.js#L6833
+[sso-ws-samluser]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/webserver.js#L8632-L8633
+[sso-ui-gotonode]: https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/views/default.handlebars#L4265-L4268
