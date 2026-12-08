@@ -18,7 +18,8 @@ access tool, which both report its CPU, its disks or when it started, read at di
 measure, time or text field may therefore name a **standard measure** from a fixed list (CPU,
 memory, a volume by its name, boot, operating system); when two add-ons of the same asset name the
 same one, agents see only the value of the add-on that comes first in one order of add-ons the
-help desk sets for the whole installation, and the next one's only when the first does not answer.
+help desk sets for the whole installation, and the next one's only when the first does not answer
+or does not give that measure.
 Values without a standard measure, such as an antivirus's state or a temperature, are always shown.
 
 Monitoring tools decide on their own when a value is bad, through their triggers and thresholds:
