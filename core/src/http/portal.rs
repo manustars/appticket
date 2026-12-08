@@ -290,8 +290,9 @@ async fn list_tickets(
     ))
 }
 
-/// A ticket the requester sees, with its conversation: the messages the help desk received on it
-/// and the replies it sent. Any other ticket is not found, as one that does not exist.
+/// A ticket the requester sees, with its conversation: the messages the help desk received on it,
+/// but those from another customer's people, and the replies it sent. Any other ticket is not
+/// found, as one that does not exist.
 #[utoipa::path(get, path = "/api/portal/tickets/{number}", tag = "portal",
     params(("number" = i64, Path, description = "The ticket's number")),
     responses((status = OK, body = PortalTicketDetail), (status = NOT_FOUND, body = Problem),

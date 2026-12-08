@@ -954,8 +954,8 @@ async fn two_replies_with_the_same_body_are_both_read(db: PgPool) {
 }
 
 /// A ticket moved to the key requester's customer without its requester shows the key requester
-/// the messages it received, as every requester who sees a ticket reads them, but not the replies
-/// sent to the requester of the customer it came from: those reached nobody of the key requester's
+/// the messages it received from an address that belongs to nobody, but not the replies sent to
+/// the requester of the customer it came from: those reached nobody of the key requester's
 /// customer.
 #[sqlx::test]
 async fn a_key_requester_does_not_read_replies_sent_to_another_customer(db: PgPool) {
@@ -981,6 +981,146 @@ async fn a_key_requester_does_not_read_replies_sent_to_another_customer(db: PgPo
     assert_eq!(
         conversation(&desk.kim, number).await,
         [("inbound".to_owned(), "It jams.".to_owned())]
+    );
+}
+
+/// A ticket moved to the key requester's customer without its people hides from the key requester
+/// what those people wrote, departed ones included: neither their messages nor their names or
+/// addresses show. The messages of the key requester's customer's people still show, as do those
+/// from an address that belongs to nobody, such as a supplier in copy.
+#[sqlx::test]
+async fn a_ticket_moved_without_its_people_hides_what_they_wrote(db: PgPool) {
+    let desk = desk(&db).await;
+    let una = testing::requester(&db, desk.oakmont, "una@oakmont.test").await;
+    let number = desk.otto_ticket;
+    received(
+        &db,
+        number,
+        "otto@oakmont.test",
+        "Otto Brandt",
+        "The scanner is offline.",
+    )
+    .await;
+    received(&db, number, "una@oakmont.test", "Una Varga", "Mine too.").await;
+    agent_does(
+        &desk,
+        "POST",
+        &format!("/api/requesters/{una}/depart"),
+        None,
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    agent_does(
+        &desk,
+        "PUT",
+        &format!("/api/tickets/{number}/customer"),
+        Some(json!({"customer_id": desk.brightfield, "requester": "remove"})),
+        StatusCode::OK,
+    )
+    .await;
+    received(
+        &db,
+        number,
+        "kim@brightfield.test",
+        "Kim",
+        "Ours is offline too.",
+    )
+    .await;
+    received(
+        &db,
+        number,
+        "parts@supplier.example.com",
+        "Parts desk",
+        "The new roller ships today.",
+    )
+    .await;
+
+    let (status, ticket) = read(&desk.kim, number).await;
+    assert_eq!(status, StatusCode::OK, "{ticket}");
+    let read: Vec<(&str, &str)> = ticket["conversation"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| (m["author"].as_str().unwrap(), m["body"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        read,
+        [
+            ("someone@brightfield.test", "It jams."),
+            ("Kim", "Ours is offline too."),
+            ("Parts desk", "The new roller ships today."),
+        ]
+    );
+    let answer = ticket.to_string();
+    for trace in ["Otto", "otto@", "Una", "una@"] {
+        assert!(!answer.contains(trace), "{trace} in {answer}");
+    }
+}
+
+/// A requester identified with the wrong customer, moved with their tickets, reads all of their own
+/// messages before the move and after it, and the key requester of their new customer reads them
+/// too. What a person of the customer they left wrote on their ticket no longer shows, to them, a
+/// plain requester, as to that key requester.
+#[sqlx::test]
+async fn a_requester_moved_with_their_tickets_reads_all_of_their_own_messages(db: PgPool) {
+    let desk = desk(&db).await;
+    testing::requester(&db, desk.oakmont, "una@oakmont.test").await;
+    let number = desk.otto_ticket;
+    received(
+        &db,
+        number,
+        "otto@oakmont.test",
+        "Otto Brandt",
+        "The scanner is offline.",
+    )
+    .await;
+    received(&db, number, "una@oakmont.test", "Una Varga", "Mine too.").await;
+    let message =
+        |direction: &str, yours: bool, body: &str| (direction.to_owned(), yours, body.to_owned());
+    let otto = Client::requester(&db, "otto@oakmont.test").await;
+    assert_eq!(
+        read_as(&otto, number).await,
+        [
+            message("inbound", false, "It jams."),
+            message("inbound", true, "The scanner is offline."),
+            message("inbound", false, "Mine too."),
+        ]
+    );
+
+    agent_does(
+        &desk,
+        "PUT",
+        &format!("/api/tickets/{number}/customer"),
+        Some(json!({"customer_id": desk.brightfield, "requester": "move"})),
+        StatusCode::OK,
+    )
+    .await;
+    received(
+        &db,
+        number,
+        "otto@oakmont.test",
+        "Otto Brandt",
+        "It is back on.",
+    )
+    .await;
+
+    // The move ended his session: he signs in again.
+    let otto = Client::requester(&db, "otto@oakmont.test").await;
+    assert_eq!(
+        read_as(&otto, number).await,
+        [
+            message("inbound", false, "It jams."),
+            message("inbound", true, "The scanner is offline."),
+            message("inbound", true, "It is back on."),
+        ]
+    );
+    assert_eq!(
+        read_as(&desk.kim, number).await,
+        [
+            message("inbound", false, "It jams."),
+            message("inbound", false, "The scanner is offline."),
+            message("inbound", false, "It is back on."),
+        ]
     );
 }
 

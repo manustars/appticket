@@ -51,8 +51,10 @@ pub struct PortalTicketDetail {
     pub updated_at: OffsetDateTime,
     /// The messages the help desk received on the ticket and the replies it sent to the requester,
     /// at one of their addresses, oldest first; to a key requester, the replies sent to anyone of
-    /// their customer, each once. Never an internal note, a draft, a proposal, a reply still
-    /// waiting to leave or sent to someone else, nor an announcement.
+    /// their customer, each once. Never a message received from an address that belongs to a
+    /// person of another customer than the ticket's, as on a ticket moved without its people, an
+    /// internal note, a draft, a proposal, a reply still waiting to leave or sent to someone else,
+    /// nor an announcement.
     pub conversation: Vec<PortalMessage>,
 }
 
@@ -76,6 +78,7 @@ pub struct PortalMessage {
 struct Seen {
     id: Uuid,
     number: i64,
+    customer_id: Uuid,
     title: String,
     state: TicketState,
     topic_id: Option<Uuid>,
@@ -128,7 +131,8 @@ impl Whose {
 macro_rules! seen_query {
     ($by:literal, $rest:literal) => {
         concat!(
-            "SELECT t.id, t.number, t.title, t.state, t.topic_id, t.created_at, t.updated_at
+            "SELECT t.id, t.number, t.customer_id, t.title, t.state, t.topic_id, t.created_at,
+                    t.updated_at
              FROM tickets t
              WHERE ",
             $by,
@@ -222,17 +226,22 @@ pub async fn detail(
         .await?
         .pop()
         .ok_or(Error::NotFound("ticket"))?;
-    // Every message received on the ticket is shown, whoever it came from, those received before
-    // the ticket was moved from another customer included. A reply is stored once for each person
-    // it went to, as an agent replying to the key requesters, or resolving a parent's children,
-    // sends it. A requester reads the copies sent to one of their addresses, as their mailbox
-    // received them; a key requester, who speaks for their customer, the copies sent to an address
-    // that still belongs to one of their customer's people, so not a reply sent to another
-    // customer's people when the ticket was moved to the key requester's customer without those
-    // people. Each reply is read once, the requester's own copy when there is one: its copies are
-    // queued by one agent in one transaction, so they share their author, body and time,
-    // created_at taking the transaction's now() by default, which two replies written apart never
-    // do.
+    // Every message received on the ticket is shown, but one from an address that now belongs to a
+    // person of another customer than the ticket's, departed or not: so, once a ticket is moved to
+    // another customer without its people, what they wrote is not, while a message from an address
+    // that belongs to nobody, such as a supplier in copy, still is. Nothing records the move: the
+    // address's owner, read now, decides, for tickets moved before this rule too. A requester's own
+    // messages always show: their addresses are of their customer, which is the ticket's.
+    //
+    // A reply is stored once for each person it went to, as an agent replying to the key
+    // requesters, or resolving a parent's children, sends it. A requester reads the copies sent to
+    // one of their addresses, as their mailbox received them; a key requester, who speaks for their
+    // customer, the copies sent to an address that still belongs to one of their customer's
+    // people, so not a reply sent to another customer's people when the ticket was moved to the
+    // key requester's customer without those people. Each reply is read once, the requester's own
+    // copy when there is one: its copies are queued by one agent in one transaction, so they share
+    // their author, body and time, created_at taking the transaction's now() by default, which two
+    // replies written apart never do.
     let conversation: Vec<PortalMessage> = sqlx::query_as(
         "SELECT id, direction, author, yours, body, created_at FROM (
              SELECT DISTINCT ON (m.created_at,
@@ -252,7 +261,11 @@ pub async fn detail(
                     ON m.direction = 'outbound' AND a.address = m.to_address
              LEFT JOIN requesters r ON r.id = a.requester_id
              WHERE m.ticket_id = $1 AND m.announcement_id IS NULL
-               AND (m.direction = 'inbound'
+               AND ((m.direction = 'inbound'
+                     AND NOT EXISTS (SELECT 1 FROM requester_addresses o
+                                     JOIN requesters p ON p.id = o.requester_id
+                                     WHERE o.address = m.from_address
+                                       AND p.customer_id <> $4))
                     OR (m.sent_at IS NOT NULL
                         AND (a.requester_id = $2
                              OR r.customer_id = $3)))
@@ -264,6 +277,7 @@ pub async fn detail(
     .bind(ticket.id)
     .bind(requester.id)
     .bind(whose.key_customer())
+    .bind(ticket.customer_id)
     .fetch_all(db)
     .await?;
     // The portal reads the ticket again on a timer: the topics only for a ticket that has one.
