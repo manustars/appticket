@@ -603,7 +603,7 @@ async fn hide_while_a_ticket_is_opened(db: PgPool) {
 }
 
 /// The e-mail each message the outbox delivers is addressed to, with its Message-ID.
-async fn deliver(db: &PgPool, client: &Client) -> Vec<(String, String)> {
+pub(super) async fn deliver(db: &PgPool, client: &Client) -> Vec<(String, String)> {
     let transport = AsyncStubTransport::new_ok();
     let clock = client.state.session_limits.clock();
     crate::outbound::deliver_due(db, &transport, clock, None)

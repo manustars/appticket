@@ -307,9 +307,11 @@ Decided in [ADR 0017](adr/0017-requesters-sign-in-to-the-portal-with-an-e-mail-l
 - A requester reads the conversation of the tickets they see, with the state of each, and writes
   messages on them, as a key requester on their colleagues' tickets too; a message written in the
   portal counts as one received by e-mail: it reopens a resolved ticket, and on a closed one opens
-  a new ticket. Agents' replies still go by e-mail: on a ticket the requester opened in the portal,
-  to the address they signed in with, until they write on it by e-mail; on any other ticket a
-  message written in the portal changes no address replies go to.
+  a new ticket, the writer's own, with the closed one's title and no topic, opened in the portal.
+  Agents see that it was written in the portal, and by whom. Agents' replies still go by e-mail:
+  on a ticket the requester opened in the portal, to the address they signed in with to open it,
+  until they write on it by e-mail; any other message written in the portal changes no address
+  replies go to.
 - The conversation a requester reads is the messages the help desk received on the ticket and the
   replies sent to one of the requester's own addresses once they have left the outbox, as their
   mailbox received them: a reply that went only to someone else, such as a key requester, is not
