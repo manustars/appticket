@@ -762,6 +762,7 @@
   },
   "liveDetails.ofMax": "{value} su {max}",
   "liveDetails.updated": "aggiornato {when}",
+  "liveDetails.valuesUpdated": "Valori aggiornati {when}",
   "remoteAccess.label": "Accesso remoto:",
   "remoteAccess.desktop": "Desktop",
   "remoteAccess.terminal": "Terminale",
