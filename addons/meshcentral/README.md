@@ -276,9 +276,11 @@ may be why, whether the 8 seconds or `meshcentral.timeout_seconds` end first.
 When MeshCentral signs agents in through an identity provider, remote access still opens the view
 at the first click: a share's link opens MeshCentral's viewer of that one device without any
 sign-in to MeshCentral, whether the agent has a MeshCentral session or not. So for Desktop,
-Terminal and Files to open straight away, turn remote access on (`remote_access.enabled`), and give
+Terminal and Files to open straight away, turn remote access on (`remote_access.enabled`), give
 the add-on's account the rights it needs on each device group (see
-[Setting up MeshCentral](#setting-up-meshcentral)).
+[Setting up MeshCentral](#setting-up-meshcentral)), and give agents' roles the permission to control
+assets remotely, which only the Administrator has at first: where remote access is offered, the
+links to MeshCentral's own Desktop, Terminal and Files are gone.
 
 The [links](#live-details-and-links) to MeshCentral's own pages work otherwise: *Open in
 MeshCentral*, and Desktop, Terminal and Files where remote access is off or the account's rights on
