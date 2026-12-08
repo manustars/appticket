@@ -1,9 +1,10 @@
 # Requesters sign in to the portal with an e-mail link or one identity provider
 
 Requesters get a portal, where they open tickets of their own with a topic (ADR 0016), follow
-them and reply; a key requester follows every ticket of their customer. Parent tickets, which
-carry the messages of several customers, are never shown there, only each customer's child. Until
-now requesters had no access to the product and only exchanged messages.
+them and reply; a key requester follows every ticket of their customer and reads its whole
+conversation, the replies sent to their colleagues included, since they speak for their customer.
+Parent tickets, which carry the messages of several customers, are never shown there, only each
+customer's child. Until now requesters had no access to the product and only exchanged messages.
 
 A requester signs in in one of two ways, both open to every requester. A link sent by e-mail to
 one of their addresses, valid for 15 minutes and once, needs nothing new from anyone, since
