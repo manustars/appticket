@@ -104,6 +104,7 @@
   "portal.write.submit": "Send message",
   "portal.write.empty": "Write the message first.",
   "portal.write.gone": "This ticket is no longer among your tickets: the message was not sent.",
+  "portal.write.goneOfCustomer": "This ticket is no longer among the tickets of {customer}: the message was not sent.",
   "portal.tickets.new": "New ticket",
   "portal.new.heading": "New ticket",
   "portal.new.intro": "Tell the help desk what you need. Its replies reach you by e-mail at {address}.",

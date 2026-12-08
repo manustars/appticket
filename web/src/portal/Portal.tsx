@@ -10,6 +10,7 @@ import {
   currentRequester,
   followSignInLink,
   getPortalTimeLeft,
+  listPortalTickets,
   portalIdentityProviderSignIn,
   portalSignInOptions,
   portalSignOut,
@@ -19,7 +20,7 @@ import {
 import { useI18n } from '../i18n/context'
 import { LanguageSwitcher } from '../i18n/LanguageSwitcher'
 import { browserLocale, type Locale } from '../i18n/locale'
-import { go, useHash } from '../route'
+import { go, notClosed, useHash } from '../route'
 import { useSessionEnd, type Deadlines, type EndReason } from '../sessionEnd'
 import { SessionWarnings } from '../SessionWarnings'
 import { ThemeSwitcher } from '../ThemeSwitcher'
@@ -381,8 +382,20 @@ function Home({ requester, ticket, newTicket, onSignedOut, onLeft, onDeadlines }
   // Kept while the requester opens a ticket and comes back to the list.
   const [filter, setFilter] = useState<ListFilter>('notClosed')
   // Whether the list is a key requester's, as it last said: kept so that its heading stays, and
-  // so that a ticket's way back names the list as the list does.
+  // so that a ticket and the form of a new one speak of the list as it does.
   const [ofCustomer, setOfCustomer] = useState<string | null | undefined>(undefined)
+  // A ticket or the form opened before the list, from a link or on a reload, asks the list once.
+  // A list that cannot be read names neither as a key requester's; the page's own read says what
+  // went wrong.
+  const onList = ticket === null && !newTicket
+  useEffect(() => {
+    if (onList || ofCustomer !== undefined) return
+    let gone = false
+    listPortalTickets(notClosed).then(
+      (list) => { if (!gone) setOfCustomer(list.customer ?? null) },
+      () => { if (!gone) setOfCustomer(null) })
+    return () => { gone = true }
+  }, [onList, ofCustomer])
 
   async function leave() {
     // The session may be gone already: the sign-in page follows all the same.
@@ -412,7 +425,7 @@ function Home({ requester, ticket, newTicket, onSignedOut, onLeft, onDeadlines }
       <main>
         <div className="portal-page">
           <SessionWarnings getTimeLeft={getPortalTimeLeft} onDeadlines={onDeadlines} onSignedOut={onSignedOut} />
-          {newTicket ? <NewPortalTicket address={requester.address} onSignedOut={onSignedOut} />
+          {newTicket ? <NewPortalTicket address={requester.address} ofCustomer={ofCustomer} onSignedOut={onSignedOut} />
             : ticket === null ? (
               <>
                 <div className="portal-head">
@@ -425,8 +438,7 @@ function Home({ requester, ticket, newTicket, onSignedOut, onLeft, onDeadlines }
                   onOfCustomer={setOfCustomer} onSignedOut={onSignedOut} />
               </>
             ) : (
-              <TicketPage numberInAddress={ticket} ofCustomer={ofCustomer} onOfCustomer={setOfCustomer}
-                onSignedOut={onSignedOut} />
+              <TicketPage numberInAddress={ticket} ofCustomer={ofCustomer} onSignedOut={onSignedOut} />
             )}
         </div>
       </main>
