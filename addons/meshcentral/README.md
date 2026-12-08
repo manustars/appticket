@@ -167,8 +167,11 @@ Each label is in English and Italian. The **links** open the device in MeshCentr
 
 `<id>` is the 96-character hex form of the device's id, which MeshCentral's page turns back into
 the id: the base64 id would need percent-encoding, which the page does not undo. The links carry no
-credential: they open with the agent's own MeshCentral session, or MeshCentral's sign-in page,
-which keeps the link's query, and what they show is up to that agent's rights in MeshCentral.
+credential: they open with the agent's own MeshCentral session, or MeshCentral's sign-in page, and
+what they show is up to that agent's rights in MeshCentral. A sign-in with a password keeps the
+link's device and view; a sign-in through an identity provider by OpenID Connect does not, and the
+agent lands on MeshCentral's device list (see
+[After a sign-in through an identity provider](#after-a-sign-in-through-an-identity-provider)).
 
 The details are **unavailable** (the add-on answers 503) while that session is down, until it is
 open again and has read the states anew, rather than a state that may be stale; and before the
@@ -267,6 +270,40 @@ removed at the next sweep, as is one whose answer the add-on cannot read, since 
 nobody (one answered even later stays until its end, refused afterwards). When the domain sets
 `guestDeviceSharing` to `false`, MeshCentral answers no share at all, which the add-on's log says
 may be why, whether the 8 seconds or `meshcentral.timeout_seconds` end first.
+
+### After a sign-in through an identity provider
+
+When MeshCentral signs agents in through an identity provider, remote access still opens the view
+at the first click: a share's link opens MeshCentral's viewer of that one device without any
+sign-in to MeshCentral, whether the agent has a MeshCentral session or not. So for Desktop,
+Terminal and Files to open straight away, turn remote access on (`remote_access.enabled`), and give
+the add-on's account the rights it needs on each device group (see
+[Setting up MeshCentral](#setting-up-meshcentral)).
+
+The [links](#live-details-and-links) to MeshCentral's own pages work otherwise: *Open in
+MeshCentral*, and Desktop, Terminal and Files where remote access is off or the account's rights on
+the group open no view. They open with the agent's own MeshCentral session. When that has ended,
+MeshCentral shows its sign-in page, and after a sign-in through **OpenID Connect** it opens its
+device list instead of the device: MeshCentral 1.3.2 keeps nothing of the link through the identity
+provider's round trip, and no setting of its own changes that. `unknownUserRootRedirect` pointed at
+`/auth-oidc` skips its sign-in page, but lands on the device list too. The agent opens the link
+again from the help desk, which now finds the session. The add-on cannot carry the device through
+the sign-in: only a login cookie made with MeshCentral's server key would, and that key signs in as
+any of MeshCentral's accounts, administrators included, so the help desk never holds it
+([ADR 0014](../../docs/adr/0014-remote-access-by-short-lived-links-an-add-on-makes-for-one-device.md)).
+MeshCentral's [issue 2407](https://github.com/Ylianst/MeshCentral/issues/2407), which asked the
+same of its Azure sign-in, was closed without it.
+
+MeshCentral's **SAML** sign-in keeps the device and view: with `unknownUserRootRedirect` set to
+`/auth-saml` on the domain, a link opened without a session goes to the identity provider and comes
+back to the device. Moving MeshCentral's sign-in from OpenID Connect to SAML is MeshCentral's
+administrator's choice, at a cost: an account signed in through SAML (`~saml:` and the name the
+identity provider gives) is another account than the one signed in through OpenID Connect
+(`~oidc:`), and needs its rights on the device groups again; and accounts with a password sign in
+at `/login`, since the root page then goes straight to the identity provider.
+
+How MeshCentral handles each sign-in, with the sources read and a run against Keycloak, is in the
+[research](../../docs/research/meshcentral.md#97-after-an-oidc-login).
 
 ## Asset kinds
 
