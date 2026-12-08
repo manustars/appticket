@@ -33,8 +33,27 @@
       "attributes": {
         "pkce.code.challenge.method": "S256",
         "post.logout.redirect.uris": "http://127.0.0.1:8080/portal/##http://localhost:8080/portal/##http://127.0.0.1:5173/portal/##http://localhost:5173/portal/"
-      }
+      },
+      "protocolMappers": [
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "groups",
+            "full.path": "false",
+            "id.token.claim": "true",
+            "access.token.claim": "false",
+            "userinfo.token.claim": "true",
+            "introspection.token.claim": "false"
+          }
+        }
+      ]
     }
+  ],
+  "groups": [
+    { "name": "portal-requesters" }
   ],
   "users": [
     {
@@ -45,6 +64,7 @@
       "emailVerified": true,
       "firstName": "Ada",
       "lastName": "Fenwright",
+      "groups": ["/portal-requesters"],
       "credentials": [{ "type": "password", "value": "ada-dev-password", "temporary": false }]
     },
     {

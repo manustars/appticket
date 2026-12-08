@@ -134,6 +134,12 @@ core:
     # HD_PORTAL_OIDC_LABEL: the portal's button reads "Sign in with <label>". Empty: "OpenID
     # Connect".
     label: ""
+    # HD_PORTAL_OIDC_AUTHORIZED_GROUP: only the provider's users in this group sign in to the
+    # portal, checked at every sign-in; being in it makes nobody a requester. Empty: everyone the
+    # provider signs in goes by the portal's rules.
+    authorizedGroup: ""
+    # HD_PORTAL_OIDC_GROUP_CLAIM: the ID token claim the authorized group is looked for in.
+    groupClaim: groups
 
   # HD_LOG: a tracing filter.
   log: "info,sqlx=warn"
