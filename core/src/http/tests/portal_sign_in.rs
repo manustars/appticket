@@ -1339,29 +1339,7 @@ async fn with_the_e_mail_link_off_requesters_sign_in_through_the_provider_only(d
     let (_, cookie, _) = follow(&portal, &followed, "en").await;
     let by_link = signed_in(&state, &cookie.unwrap());
     let pending = link_for(&state, "ada@brightfield.test").await;
-    let ada_at_provider = crate::identities::Identity {
-        issuer: "https://login.example.com/realms/customers".to_owned(),
-        subject: "sub-ada".to_owned(),
-        email: Some("ada@brightfield.test".to_owned()),
-        email_verified: true,
-        name: None,
-        authorized_group: crate::identities::AuthorizedGroup::NotConfigured,
-        id_token: None,
-    };
-    let now = state.session_limits.now();
-    let token = crate::portal::sign_in_through_provider(
-        &db,
-        &ada_at_provider,
-        crate::portal::Language::En,
-        now,
-    )
-    .await
-    .unwrap()
-    .unwrap();
-    let through_provider = Client::with_cookie(
-        state.clone(),
-        &format!("{}={token}", crate::portal::SESSION_COOKIE),
-    );
+    let through_provider = super::portal_identity_provider::ada_through(&state).await;
 
     assert_eq!(crate::email_link::switch_off(&db, true).await.unwrap(), 1);
     assert_eq!(

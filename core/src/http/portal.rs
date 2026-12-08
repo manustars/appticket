@@ -57,7 +57,7 @@ impl FromRequestParts<AppState> for SignedInRequester {
 /// requesters configured.
 pub(super) async fn email_link_on(state: &AppState) -> Result<bool, ApiError> {
     let provider_configured = state.portal_identity_provider.is_some();
-    Ok(crate::email_link::is_on(&state.db, provider_configured).await?)
+    Ok(crate::email_link::usable(&state.db, provider_configured).await?)
 }
 
 /// An address to send a sign-in link to.
@@ -115,8 +115,11 @@ async fn ask_sign_in_link(
     // Looking the address up and sending the link take longer for an address that leads
     // somewhere, and may wait for the outbox: they are done after the answer.
     let (db, links, now) = (state.db.clone(), links.clone(), state.session_limits.now());
+    let provider_configured = state.portal_identity_provider.is_some();
     state.after_answer.spawn(async move {
-        if let Err(error) = portal::send_link(&db, &links, &address, request.language, now).await {
+        let language = request.language;
+        let sent = portal::send_link(&db, &links, &address, language, provider_configured, now);
+        if let Err(error) = sent.await {
             // Without the address, which may be someone's.
             tracing::error!(error = format!("{error}"), "sending a sign-in link failed");
         }

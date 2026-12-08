@@ -9,7 +9,8 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::auth::{
-    Activity, IdToken, Remaining, SessionLimits, SessionStore, live_session, token_hash,
+    Activity, IdToken, OpenedWith, Remaining, SessionLimits, SessionOwner, SessionStore,
+    end_session, live_session, open_session_of, token_hash,
 };
 use crate::error::{Error, Result};
 use crate::identities::AuthorizedGroup;
@@ -82,15 +83,21 @@ impl std::fmt::Debug for LinkToken {
 /// other address gets nothing. The link works once, for [`LINK_LIFETIME`] from `now`, and voids
 /// the links sent before to the address or to any of the requester's. The e-mail is written in the
 /// requester's portal language, or before their first sign-in in `language`, the page's, and
-/// queued for the loop that delivers the outbox.
+/// queued for the loop that delivers the outbox. Nothing is sent while the e-mail link is off with
+/// an identity provider for requesters configured (`provider_configured`), even if it went off
+/// since the request was let through.
 pub async fn send_link(
     db: &PgPool,
     links: &LinkSender,
     address: &str,
     language: Language,
+    provider_configured: bool,
     now: OffsetDateTime,
 ) -> Result<()> {
     let mut tx = db.begin().await?;
+    if !crate::email_link::usable_for_a_link(&mut tx, provider_configured).await? {
+        return Ok(());
+    }
     // Requests for the same address take their turn, so that the last one voids the others'
     // links, also for an address of nobody, which has no requester.
     take_turn(&mut tx, address).await?;
@@ -502,10 +509,13 @@ pub async fn sign_in_through_provider(
             return Ok(Err(refusal));
         }
     };
-    let token = open(
+    let owner = SessionOwner::Requester {
+        id: requester,
+        address: &address,
+    };
+    let token = open_session_of(
         &mut *tx,
-        requester,
-        &address,
+        owner,
         OpenedWith::OpenIdConnect,
         identity.id_token.as_ref(),
         now,
@@ -609,22 +619,6 @@ async fn sign_in_again(
     Ok(address.ok_or(ProviderRefusal::ChangedMeanwhile))
 }
 
-/// How a requester's session was opened.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum OpenedWith {
-    EmailLink,
-    OpenIdConnect,
-}
-
-impl OpenedWith {
-    fn as_str(self) -> &'static str {
-        match self {
-            OpenedWith::EmailLink => "email_link",
-            OpenedWith::OpenIdConnect => "openid_connect",
-        }
-    }
-}
-
 /// Opens a session at `now` for the requester, signed in with `address` by an e-mail link.
 /// Returns its token.
 pub(crate) async fn open_session(
@@ -633,35 +627,11 @@ pub(crate) async fn open_session(
     address: &str,
     now: OffsetDateTime,
 ) -> Result<String> {
-    open(db, requester, address, OpenedWith::EmailLink, None, now).await
-}
-
-/// Opens a session at `now` for the requester, signed in with `address` as `opened_with` says,
-/// keeping the ID token of a sign-in through the identity provider. Returns its token.
-async fn open(
-    db: impl sqlx::PgExecutor<'_>,
-    requester: Uuid,
-    address: &str,
-    opened_with: OpenedWith,
-    id_token: Option<&IdToken>,
-    now: OffsetDateTime,
-) -> Result<String> {
-    let token = crate::agents::generate_password();
-    sqlx::query(
-        "INSERT INTO requester_sessions
-             (token_hash, requester_id, address, opened_with, id_token, created_at,
-              last_active_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $6)",
-    )
-    .bind(token_hash(&token))
-    .bind(requester)
-    .bind(address)
-    .bind(opened_with.as_str())
-    .bind(id_token.map(IdToken::secret))
-    .bind(now)
-    .execute(db)
-    .await?;
-    Ok(token)
+    let owner = SessionOwner::Requester {
+        id: requester,
+        address,
+    };
+    Ok(open_session_of(db, owner, OpenedWith::EmailLink, None, now).await?)
 }
 
 /// A requester signed in to the portal, as of the request.
@@ -722,17 +692,7 @@ pub async fn requester_for(
 /// again. Returns the ID token it kept when it was opened through the identity provider and still
 /// live, for signing out there too: a session that had ended on its own ends only the portal's.
 pub async fn sign_out(db: &PgPool, token: &str, limits: &SessionLimits) -> Result<Option<IdToken>> {
-    let (opened_since, active_since) = limits.live_since(limits.now());
-    let ended: Option<Option<String>> = sqlx::query_scalar(
-        "DELETE FROM requester_sessions WHERE token_hash = $1
-         RETURNING CASE WHEN created_at > $2 AND last_active_at > $3 THEN id_token END",
-    )
-    .bind(token_hash(token))
-    .bind(opened_since)
-    .bind(active_since)
-    .fetch_optional(db)
-    .await?;
-    Ok(ended.flatten().map(IdToken::new))
+    Ok(end_session(db, SessionStore::Requesters, token, limits).await?)
 }
 
 /// Ends every portal session of the requester, in the transaction that departs them or moves them
