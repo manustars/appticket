@@ -245,7 +245,12 @@ A **standard measure** says that a value is one that other add-ons may give of t
 `cpu`, `memory`, `volume:<name>` (a volume by its name, as `volume:C:` or `volume:/var`), `boot`
 (when the asset started) or `os` (its operating system). When two add-ons of an asset give the
 same one, agents see the value of the add-on that comes first in the order the help desk sets,
-and the next one's only when the first does not answer or does not give it.
+and the next one's only when the first does not answer or does not give it. A value whose `as_of`
+is more than 15 minutes old by the core's clock yields to the first later add-on whose value of
+the same standard measure is current, with an `as_of` within 15 minutes or none; when no later
+one is, the first's shows however old it is. An add-on with one old value of a standard measure
+yields that measure as a whole, so give `as_of` as when the value was read, and leave it out only
+for a value read now.
 Volume names compare ignoring case, the spaces around them and trailing `/` and `\`, with any
 spaces between those, and a drive letter reads as the drive: `C:\`, `C: \`, `c:` and `C:` are the
 volume `C:`, `/var/` and `/Var /` are `/var`, and `/` stays `/`. A volume name has at most 200

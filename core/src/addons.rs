@@ -274,9 +274,9 @@ pub async fn states(db: &PgPool) -> Result<Vec<AddonState>> {
 }
 
 /// The order of add-ons for live details: when two add-ons of an asset give the same standard
-/// measure, agents read the value of the one that comes first (ADR 0018). The add-ons in the order
-/// set last, then those it does not name, registered since, in the order of registration; every
-/// add-on once.
+/// measure, agents read the value of the one that comes first, unless it is old and a later one's
+/// is current (ADR 0018). The add-ons in the order set last, then those it does not name,
+/// registered since, in the order of registration; every add-on once.
 pub async fn live_details_order(db: &PgPool) -> Result<Vec<String>> {
     Ok(sqlx::query_scalar(
         "SELECT a.name FROM addons a, installation_settings s
@@ -838,9 +838,10 @@ mod tests {
         assert_eq!(received.events.lock().unwrap().len(), 1);
 
         let reads = crate::live_details::http_client().unwrap();
-        let details = crate::live_details::of_assets(&db, &reads, &[asset])
-            .await
-            .unwrap();
+        let details =
+            crate::live_details::of_assets(&db, &reads, &[asset], time::OffsetDateTime::now_utc())
+                .await
+                .unwrap();
         assert!(details[0].details.is_some(), "{details:?}");
         assert_eq!(received.reads.lock().unwrap()[0].0, "host-1");
     }
@@ -906,7 +907,7 @@ mod tests {
         assert!(!signed_with(&headers, &old.event_secret, &body));
 
         let reads = crate::live_details::http_client().unwrap();
-        crate::live_details::of_assets(&db, &reads, &[asset])
+        crate::live_details::of_assets(&db, &reads, &[asset], time::OffsetDateTime::now_utc())
             .await
             .unwrap();
         let (_, headers) = received.reads.lock().unwrap().pop().unwrap();

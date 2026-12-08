@@ -1065,7 +1065,7 @@
   "addons.conflictsHint": "Finché un conflitto non è risolto, l'add-on non importa ciò di cui tratta oppure, per un nome che non vede più, lascia come sono gli asset del cliente che ha quel nome.",
   "addons.noConflicts": "Nessun conflitto segnalato (inviato {time}).",
   "addons.order.title": "Ordine per i dettagli in tempo reale",
-  "addons.order.hint": "Quando due add-on di un asset danno la stessa misura standard (CPU, memoria, un volume, quando è stato avviato, il sistema operativo), gli operatori vedono il valore dell'add-on più in alto in questo elenco, e quello del successivo solo quando il primo non risponde o non la fornisce. Gli add-on registrati dopo vanno in fondo.",
+  "addons.order.hint": "Quando due add-on di un asset danno la stessa misura standard (CPU, memoria, un volume, quando è stato avviato, il sistema operativo), gli operatori vedono il valore dell'add-on più in alto in questo elenco, e quello del successivo solo quando il primo non risponde, non la fornisce, o l'ha letta più di 15 minuti fa e il successivo negli ultimi 15 minuti. Gli add-on registrati dopo vanno in fondo.",
   "addons.order.off": "non attivo",
   "addons.order.up": "Sposta {name} in su",
   "addons.order.down": "Sposta {name} in giù",

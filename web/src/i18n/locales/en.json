@@ -1044,7 +1044,7 @@
   "addons.conflictsHint": "Until a conflict is gone, the add-on does not import what it is about, or, for a name the add-on no longer sees, leaves the assets of that name's customer as they are.",
   "addons.noConflicts": "No conflicts reported (sent {time}).",
   "addons.order.title": "Order for live details",
-  "addons.order.hint": "When two add-ons of an asset give the same standard measure (CPU, memory, a volume, when it started, its operating system), agents see the value of the add-on higher in this list, and the next one's only when the first does not answer or does not give that measure. Add-ons registered later go last.",
+  "addons.order.hint": "When two add-ons of an asset give the same standard measure (CPU, memory, a volume, when it started, its operating system), agents see the value of the add-on higher in this list, and the next one's only when the first does not answer, does not give that measure, or read it more than 15 minutes ago and the next one within the last 15 minutes. Add-ons registered later go last.",
   "addons.order.off": "switched off",
   "addons.order.up": "Move {name} up",
   "addons.order.down": "Move {name} down",

@@ -302,7 +302,7 @@ async fn customer_asset_live_details(
     // Before anything is read: the add-ons are not asked about another customer's assets.
     agent.customer_access.require_customer(id, "customer")?;
     Ok(Json(
-        live_details::of_customer(&state.db, &state.addon_client, id).await?,
+        live_details::of_customer(&state.db, &state.addon_client, id, state.clock.now()).await?,
     ))
 }
 
@@ -323,7 +323,7 @@ async fn asset_live_details(
     // Before anything is read: the add-ons are not asked about another customer's assets.
     catalog::require_asset_within(&state.db, id, &agent.customer_access).await?;
     Ok(Json(
-        live_details::of_asset(&state.db, &state.addon_client, id).await?,
+        live_details::of_asset(&state.db, &state.addon_client, id, state.clock.now()).await?,
     ))
 }
 
@@ -340,7 +340,7 @@ async fn ticket_asset_live_details(
     // Before anything is read: the add-ons are not asked about another customer's assets.
     crate::tickets::require_within(&state.db, number, &agent.customer_access).await?;
     Ok(Json(
-        live_details::of_ticket(&state.db, &state.addon_client, number).await?,
+        live_details::of_ticket(&state.db, &state.addon_client, number, state.clock.now()).await?,
     ))
 }
 

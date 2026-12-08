@@ -3934,7 +3934,8 @@ export interface components {
         /**
          * @description The order of add-ons for live details: when two add-ons of an asset give the same standard
          *     measure, agents read the value of the one that comes first, and the next one's only when the
-         *     first does not answer or does not give that measure.
+         *     first does not answer or does not give that measure, or when the first's was read more than 15
+         *     minutes ago and the next one's within the last 15 minutes.
          */
         LiveDetailsOrder: {
             /** @description Every add-on's name, each once, the first to speak first. */

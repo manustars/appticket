@@ -965,6 +965,169 @@ async fn the_next_addon_speaks_when_the_preferred_one_does_not_answer(db: PgPool
     assert!(deskreach_cpu(&details, answering), "switched off");
 }
 
+/// A value of a standard measure read more than 15 minutes ago yields to the first later add-on in
+/// the order whose value of it is current, read within 15 minutes or without saying when; when no
+/// later one is, the preferred add-on's shows however old it is. Measures, times and fields alike,
+/// by the core's clock: Deskreach, first, read the volume C: 20 minutes ago and Watchtower now, so
+/// agents read Watchtower's; Deskreach read the volume D: 10 minutes ago, and keeps it until it is
+/// more than 15 minutes old; of the volume E:, Watchtower's is old too, and Alarms', third, is
+/// current; of the volume F:, every add-on's is old, and Deskreach's shows. An add-on with one old
+/// value of a standard measure yields that measure as a whole, its current values of it with it.
+/// Values naming no standard measure are never dropped, however old, and an asset with one add-on
+/// shows all it gives.
+#[sqlx::test]
+async fn a_standard_measure_read_long_ago_yields_to_a_current_one_of_the_next_addon(db: PgPool) {
+    let api = Client::new(&db).await;
+    let state = crate::http::AppState {
+        clock: crate::clock::Clock::test(),
+        ..api.state.clone()
+    };
+    let api = api.in_state(state.clone());
+    let now = state.clock.now();
+    let ago = |minutes: i64| {
+        (now - time::Duration::minutes(minutes))
+            .format(&time::format_description::well_known::Rfc3339)
+            .unwrap()
+    };
+    let volume = |label: &str, volume: &str, as_of: &str| {
+        json!({"label": label, "value": 50, "unit": "percent", "measure": format!("volume:{volume}"),
+               "as_of": as_of})
+    };
+    let deskreach_says = json!({
+        "state": "ok",
+        "measures": [
+            volume("Disk C: by Deskreach", "C:", &ago(20)),
+            volume("Disk D: by Deskreach", "D:", &ago(10)),
+            volume("Disk E: by Deskreach", "E:", &ago(20)),
+            volume("Disk F: by Deskreach", "F:", &ago(20)),
+            {"label": "Memory by Deskreach", "value": 60, "unit": "percent", "measure": "memory",
+             "as_of": ago(0)},
+            {"label": "CPU temperature", "value": 71, "unit": "celsius", "as_of": ago(500_000)}
+        ],
+        "times": [{"label": "Started by Deskreach", "at": ago(30_000), "measure": "boot",
+                   "as_of": ago(20)}],
+        "fields": [
+            {"label": "OS by Deskreach", "value": "Windows", "measure": "os", "as_of": ago(16)},
+            {"label": "Memory slots by Deskreach", "value": "2 of 4", "measure": "memory",
+             "as_of": ago(20)},
+            {"label": "Antivirus", "value": "On", "as_of": ago(500_000)}
+        ],
+        "links": []
+    });
+    let watchtower_says = json!({
+        "state": "ok",
+        "measures": [
+            volume("Disk C: by Watchtower", "C:", &ago(0)),
+            volume("Disk D: by Watchtower", "D:", &ago(0)),
+            volume("Disk E: by Watchtower", "E:", &ago(30)),
+            volume("Disk F: by Watchtower", "F:", &ago(30)),
+            {"label": "Memory by Watchtower", "value": 55, "unit": "percent", "measure": "memory"}
+        ],
+        "times": [{"label": "Started by Watchtower", "at": ago(30_001), "measure": "boot"}],
+        "fields": [{"label": "OS by Watchtower", "value": "Windows Server 2022", "measure": "os"}],
+        "links": []
+    });
+    let alarms_says = json!({
+        "state": "ok",
+        "measures": [
+            volume("Disk E: by Alarms", "E:", &ago(1)),
+            volume("Disk F: by Alarms", "F:", &ago(40))
+        ],
+        "fields": [],
+        "links": []
+    });
+    for (name, says) in [
+        ("deskreach", deskreach_says),
+        ("watchtower", watchtower_says),
+        ("alarms", alarms_says),
+    ] {
+        let (url, _) = fake_addon(move |_| Answer::Json(says.clone())).await;
+        addon_at(&db, name, &url).await;
+    }
+    let (status, body) = api
+        .call(
+            "PUT",
+            "/api/admin/addons/live-details-order",
+            Some(json!({"addons": ["deskreach", "watchtower", "alarms"]})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    let srv = supplied_asset(&db, brightfield, "SRV-01", "deskreach", "device-7").await;
+    link_addon(&db, srv, "watchtower", "host-1042").await;
+    link_addon(&db, srv, "alarms", "alarm-3").await;
+    let lone = supplied_asset(&db, brightfield, "PC-07", "deskreach", "device-8").await;
+    let read = format!("/api/customers/{brightfield}/assets/live-details");
+    // Measures, times and fields of each add-on, as agents read them.
+    let values = |details: &serde_json::Value, asset, addon| {
+        let [_, measures, times, fields, _] = shown_by(details, asset, addon).unwrap();
+        [measures, times, fields]
+    };
+
+    let details = api.get(&read).await;
+    assert_eq!(
+        values(&details, srv, "deskreach"),
+        [
+            texts(&[
+                "Disk D: by Deskreach",
+                "Disk F: by Deskreach",
+                "CPU temperature"
+            ]),
+            vec![],
+            texts(&["Antivirus"]),
+        ],
+        "Deskreach keeps what it read 10 minutes ago, what nobody read since and what names no \
+         standard measure"
+    );
+    assert_eq!(
+        values(&details, srv, "watchtower"),
+        [
+            texts(&["Memory by Watchtower", "Disk C: by Watchtower"]),
+            texts(&["Started by Watchtower"]),
+            texts(&["OS by Watchtower"]),
+        ],
+        "Watchtower's current values take the place of Deskreach's old ones"
+    );
+    assert_eq!(
+        values(&details, srv, "alarms"),
+        [texts(&["Disk E: by Alarms"]), vec![], vec![]],
+        "Alarms is the first after Deskreach whose volume E: is current"
+    );
+    assert_eq!(
+        values(&details, lone, "deskreach"),
+        [
+            texts(&[
+                "Memory by Deskreach",
+                "Disk C: by Deskreach",
+                "Disk D: by Deskreach",
+                "Disk E: by Deskreach",
+                "Disk F: by Deskreach",
+                "CPU temperature"
+            ]),
+            texts(&["Started by Deskreach"]),
+            texts(&["OS by Deskreach", "Memory slots by Deskreach", "Antivirus"]),
+        ],
+        "an asset with one add-on shows all it gives, however old"
+    );
+
+    // Deskreach's volume D: is now 15 minutes old, which is not more than 15.
+    state.clock.advance(Duration::from_secs(5 * 60));
+    let details = api.get(&read).await;
+    assert!(
+        values(&details, srv, "deskreach")[0].contains(&"Disk D: by Deskreach".to_owned()),
+        "15 minutes old"
+    );
+    assert!(!values(&details, srv, "watchtower")[0].contains(&"Disk D: by Watchtower".to_owned()));
+
+    state.clock.advance(Duration::from_secs(1));
+    let details = api.get(&read).await;
+    assert!(
+        !values(&details, srv, "deskreach")[0].contains(&"Disk D: by Deskreach".to_owned()),
+        "a second more than 15 minutes old"
+    );
+    assert!(values(&details, srv, "watchtower")[0].contains(&"Disk D: by Watchtower".to_owned()));
+}
+
 /// Those who manage add-ons read and set the order of add-ons for live details, by default the
 /// order of registration, an add-on registered later going last. An order is the whole list, each
 /// add-on once: one naming an add-on that does not exist, naming one twice or leaving one out is

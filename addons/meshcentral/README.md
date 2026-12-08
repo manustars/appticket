@@ -149,9 +149,10 @@ Boot, OS and each volume are standard measures
 ([ADR 0018](../../docs/adr/0018-live-details-carry-typed-values-and-one-add-on-speaks-for-each-standard-measure.md)):
 when another add-on of the asset gives one of them too, such as Zabbix, agents see the value of the
 add-on that comes first in the order of add-ons for live details (*Administration → Add-ons*), and
-the other's only when the first does not answer or does not give it. A core older than typed live
-details shows neither when the device started nor its volumes, and the other lines without their
-colour or date:
+the other's only when the first does not answer or does not give it, or when the first's was read
+more than 15 minutes ago and the other's within the last 15 minutes, as a device's volumes are once
+its agent sent its system information that long ago. A core older than typed live details shows neither when the device
+started nor its volumes, and the other lines without their colour or date:
 upgrade the core and the add-on together, as the chart and Compose do.
 
 Each label is in English and Italian. The **links** open the device in MeshCentral at
