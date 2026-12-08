@@ -1007,9 +1007,13 @@ export function getPortalTimeLeft(ownRefresh: OwnRefresh): Promise<TimeLeft> {
   return json('GET', '/api/portal/session/time-left', undefined, { ownRefresh })
 }
 
-/** Signs the requester out of the portal. */
-export async function portalSignOut(): Promise<void> {
-  await call('DELETE', '/api/portal/session')
+/**
+ * Signs the requester out of the portal. Returns where to send the browser for the identity
+ * provider for requesters to end its session too, or null when there is nothing to end there.
+ */
+export async function portalSignOut(): Promise<string | null> {
+  const signedOut = await json<Schemas['SignedOut']>('DELETE', '/api/portal/session')
+  return signedOut.identity_provider_sign_out ?? null
 }
 
 /** Keeps the language the requester chose, which the portal then speaks wherever they sign in. */

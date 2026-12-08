@@ -708,6 +708,101 @@ async fn sign_in_while_the_customer_is_offboarded(db: PgPool, linked: bool) {
     );
 }
 
+/// Ada signed in to the portal of `state` through its identity provider for requesters, whose ID
+/// token was `ada-id-token`: her browser.
+async fn ada_through(state: &AppState) -> Client {
+    let issuer = state.portal_identity_provider.as_ref().unwrap().issuer();
+    let ada = Identity {
+        issuer: issuer.to_owned(),
+        id_token: Some(crate::auth::IdToken::new("ada-id-token".to_owned())),
+        ..identity("sub-ada", "ada@brightfield.test", true, "Ada")
+    };
+    let token = crate::portal::sign_in_through_provider(
+        &state.db,
+        &ada,
+        Language::En,
+        state.session_limits.now(),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    Client::with_cookie(
+        state.clone(),
+        &format!("{}={token}", crate::portal::SESSION_COOKIE),
+    )
+}
+
+/// Signs out of the portal: the status and the body.
+async fn sign_out(portal: &Client) -> (StatusCode, Value) {
+    portal.call("DELETE", "/api/portal/session", None).await
+}
+
+/// Signing out of a session opened through the identity provider for requesters sends the browser
+/// to end the provider's session too, back to the portal's sign-in page, when the provider offers
+/// an end-session endpoint and the session is live; otherwise, and when the provider cannot be
+/// reached, only the portal's session ends. A session opened with a link ends only the portal's.
+#[sqlx::test]
+async fn signing_out_ends_the_provider_s_session_where_it_offers_it(db: PgPool) {
+    use crate::http::identity_provider::tests::provider_offering;
+    brightfield_with_ada(&db).await;
+    let nothing = (StatusCode::OK, json!({"identity_provider_sign_out": null}));
+    let offering = with_provider(
+        AppState::for_tests(&db),
+        &provider_offering(Some("http://127.0.0.1:9/logout?realm=customers")).await,
+    );
+    let ada = ada_through(&offering).await;
+    assert_eq!(
+        sign_out(&ada).await,
+        (
+            StatusCode::OK,
+            json!({"identity_provider_sign_out":
+                "http://127.0.0.1:9/logout?realm=customers&id_token_hint=ada-id-token\
+                 &client_id=brightfield-portal\
+                 &post_logout_redirect_uri=http%3A%2F%2F127.0.0.1%3A8080%2Fportal%2F"})
+        )
+    );
+    assert_eq!(
+        ada.call("GET", "/api/portal/session", None).await,
+        signed_out()
+    );
+    // Signing out twice finds no session, and nothing to end at the provider.
+    assert_eq!(sign_out(&ada).await, nothing);
+
+    // A session opened with a link, live, ends only the portal's.
+    let by_link = Client::requester(&db, "ada@brightfield.test")
+        .await
+        .in_state(offering.clone());
+    assert_eq!(
+        by_link.get("/api/portal/session").await["address"],
+        "ada@brightfield.test"
+    );
+    assert_eq!(sign_out(&by_link).await, nothing);
+
+    // A session that ended on its own ends only the portal's.
+    let ada = ada_through(&offering).await;
+    offering
+        .session_limits
+        .clock()
+        .advance(std::time::Duration::from_secs(60 * 60));
+    assert_eq!(sign_out(&ada).await, nothing);
+
+    let not_offering = with_provider(AppState::for_tests(&db), &provider_offering(None).await);
+    let ada = ada_through(&not_offering).await;
+    assert_eq!(sign_out(&ada).await, nothing);
+    assert_eq!(
+        ada.call("GET", "/api/portal/session", None).await,
+        signed_out()
+    );
+
+    let unreachable = with_provider(AppState::for_tests(&db), &unreachable_issuer());
+    let ada = ada_through(&unreachable).await;
+    assert_eq!(sign_out(&ada).await, nothing);
+    assert_eq!(
+        ada.call("GET", "/api/portal/session", None).await,
+        signed_out()
+    );
+}
+
 /// The core of `state` with an identity provider for requesters at `issuer`, labelled Brightfield
 /// Accounts.
 fn with_provider(state: AppState, issuer: &str) -> AppState {

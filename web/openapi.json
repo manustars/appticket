@@ -4929,10 +4929,18 @@
         "tags": [
           "portal"
         ],
-        "summary": "Signs the requester out of the portal.",
+        "summary": "Signs the requester out of the portal, and says where the browser goes to sign out of the\nidentity provider for requesters too, for a session opened through it.",
         "operationId": "sign_out",
         "responses": {
-          "204": {}
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignedOut"
+                }
+              }
+            }
+          }
         }
       }
     },

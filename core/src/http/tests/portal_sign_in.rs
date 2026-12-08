@@ -585,7 +585,7 @@ async fn the_token_is_never_logged(db: PgPool) {
         let ada = signed_in(&portal.state, &cookie.unwrap());
         assert_eq!(
             ada.call("DELETE", "/api/portal/session", None).await.0,
-            StatusCode::NO_CONTENT
+            StatusCode::OK
         );
         follow(&portal, &link, "en").await;
         link
