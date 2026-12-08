@@ -108,9 +108,9 @@ pub enum Activity {
     OwnRefresh,
 }
 
-/// The ID token of a sign-in through the identity provider, kept with its session to end the
-/// provider's session too when the agent signs out (ADR 0013). It says who the agent is to the
-/// provider, so it is never shown nor logged.
+/// The ID token of a sign-in through an identity provider, the agents' or the requesters', kept
+/// with its session to end the provider's session too when the agent or the requester signs out
+/// (ADR 0013). It says who they are to the provider, so it is never shown nor logged.
 #[derive(Clone, PartialEq, Eq)]
 pub struct IdToken(String);
 
@@ -130,10 +130,13 @@ impl std::fmt::Debug for IdToken {
     }
 }
 
-/// How a session was opened (docs/domain-rules.md, "Signing in").
+/// How a session was opened (docs/domain-rules.md, "Signing in"): an agent's with a local password
+/// or through the identity provider, a requester's with an e-mail link or through the identity
+/// provider for requesters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OpenedWith {
     Password,
+    EmailLink,
     OpenIdConnect,
 }
 
@@ -141,9 +144,45 @@ impl OpenedWith {
     fn as_str(self) -> &'static str {
         match self {
             OpenedWith::Password => "password",
+            OpenedWith::EmailLink => "email_link",
             OpenedWith::OpenIdConnect => "openid_connect",
         }
     }
+}
+
+/// Whose a session is about to be: an agent's, or a requester's, signed in with an address of
+/// theirs.
+#[derive(Debug, Clone, Copy)]
+pub enum SessionOwner<'a> {
+    Agent(Uuid),
+    Requester { id: Uuid, address: &'a str },
+}
+
+/// Opens a session for `owner` at `now`, keeping the ID token of a sign-in through an identity
+/// provider. Returns its token.
+pub async fn open_session_of(
+    db: impl sqlx::PgExecutor<'_>,
+    owner: SessionOwner<'_>,
+    opened_with: OpenedWith,
+    id_token: Option<&IdToken>,
+    now: OffsetDateTime,
+) -> sqlx::Result<String> {
+    let token = crate::agents::generate_password();
+    let (store, id, address) = match owner {
+        SessionOwner::Agent(id) => (SessionStore::Agents, id, None),
+        SessionOwner::Requester { id, address } => (SessionStore::Requesters, id, Some(address)),
+    };
+    let mut insert = sqlx::query(store.open_statement())
+        .bind(token_hash(&token))
+        .bind(id)
+        .bind(opened_with.as_str())
+        .bind(id_token.map(IdToken::secret))
+        .bind(now);
+    if let Some(address) = address {
+        insert = insert.bind(address);
+    }
+    insert.execute(db).await?;
+    Ok(token)
 }
 
 /// Opens a session for the agent at `now`, keeping the ID token of a sign-in through the identity
@@ -155,21 +194,9 @@ pub async fn open_session(
     id_token: Option<&IdToken>,
     now: OffsetDateTime,
 ) -> anyhow::Result<String> {
-    let token = crate::agents::generate_password();
-    sqlx::query(
-        "INSERT INTO agent_sessions
-             (token_hash, agent_id, opened_with, id_token, created_at, last_active_at)
-         VALUES ($1, $2, $3, $4, $5, $5)",
-    )
-    .bind(token_hash(&token))
-    .bind(agent)
-    .bind(opened_with.as_str())
-    .bind(id_token.map(IdToken::secret))
-    .bind(now)
-    .execute(db)
-    .await
-    .map_err(crate::local_sign_in::refused_when_off)?;
-    Ok(token)
+    open_session_of(db, SessionOwner::Agent(agent), opened_with, id_token, now)
+        .await
+        .map_err(crate::local_sign_in::refused_when_off)
 }
 
 /// Where sessions are kept: the agents' and the requesters' apart, each opened by its own cookie,
@@ -182,6 +209,40 @@ pub enum SessionStore {
 
 impl SessionStore {
     const ALL: [SessionStore; 2] = [SessionStore::Agents, SessionStore::Requesters];
+
+    /// Inserts a session opened at `$5` with its token's hash (`$1`), whose it is (`$2`), how it
+    /// was opened (`$3`) and the ID token it keeps (`$4`); a requester's also with the address they
+    /// signed in with (`$6`).
+    fn open_statement(self) -> &'static str {
+        match self {
+            SessionStore::Agents => {
+                "INSERT INTO agent_sessions
+                     (token_hash, agent_id, opened_with, id_token, created_at, last_active_at)
+                 VALUES ($1, $2, $3, $4, $5, $5)"
+            }
+            SessionStore::Requesters => {
+                "INSERT INTO requester_sessions
+                     (token_hash, requester_id, opened_with, id_token, created_at, last_active_at,
+                      address)
+                 VALUES ($1, $2, $3, $4, $5, $5, $6)"
+            }
+        }
+    }
+
+    /// Deletes the session with its token's hash (`$1`), returning the ID token it kept if it was
+    /// still live (opened after `$2`, active after `$3`).
+    fn end_statement(self) -> &'static str {
+        match self {
+            SessionStore::Agents => {
+                "DELETE FROM agent_sessions WHERE token_hash = $1
+                 RETURNING CASE WHEN created_at > $2 AND last_active_at > $3 THEN id_token END"
+            }
+            SessionStore::Requesters => {
+                "DELETE FROM requester_sessions WHERE token_hash = $1
+                 RETURNING CASE WHEN created_at > $2 AND last_active_at > $3 THEN id_token END"
+            }
+        }
+    }
 
     /// Reads a session live at `$2` (opened after `$3`, active after `$4`) by its token's hash
     /// (`$1`): whose it is, when it opened and when it was last active before this request, which
@@ -342,24 +403,32 @@ pub async fn sign_in(
     Ok(Some(token))
 }
 
-/// Ends the session. Returns the ID token it kept when it was still live, for signing out of the
-/// identity provider too: a session that had ended on its own ends only the help desk's.
+/// Ends the session a token opens in `store`, if there is one. Returns the ID token it kept when
+/// it was still live, for signing out of the identity provider too: a session that had ended on
+/// its own ends only the help desk's.
+pub async fn end_session(
+    db: &PgPool,
+    store: SessionStore,
+    token: &str,
+    limits: &SessionLimits,
+) -> sqlx::Result<Option<IdToken>> {
+    let (opened_since, active_since) = limits.live_since(limits.now());
+    let ended: Option<Option<String>> = sqlx::query_scalar(store.end_statement())
+        .bind(token_hash(token))
+        .bind(opened_since)
+        .bind(active_since)
+        .fetch_optional(db)
+        .await?;
+    Ok(ended.flatten().map(IdToken))
+}
+
+/// Ends the agent's session; see [`end_session`].
 pub async fn sign_out(
     db: &PgPool,
     token: &str,
     limits: &SessionLimits,
 ) -> anyhow::Result<Option<IdToken>> {
-    let (opened_since, active_since) = limits.live_since(limits.now());
-    let ended: Option<Option<String>> = sqlx::query_scalar(
-        "DELETE FROM agent_sessions WHERE token_hash = $1
-         RETURNING CASE WHEN created_at > $2 AND last_active_at > $3 THEN id_token END",
-    )
-    .bind(token_hash(token))
-    .bind(opened_since)
-    .bind(active_since)
-    .fetch_optional(db)
-    .await?;
-    Ok(ended.flatten().map(IdToken))
+    Ok(end_session(db, SessionStore::Agents, token, limits).await?)
 }
 
 /// The agent a session token belongs to, with what their role allows and their customer access

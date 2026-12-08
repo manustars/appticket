@@ -216,7 +216,8 @@ the core's container.
 
 Should the identity provider for requesters later be gone from the core's configuration, requesters
 sign in with e-mail links all the same, and the core's log says so at every start; the switch
-stays off, for when a provider is configured again. When the provider cannot be reached:
+stays off, for when a provider is configured again. Run with the core's environment too, the
+command without on or off says so as well. When the provider cannot be reached:
 
   hd sign-in email-link on
 
@@ -248,6 +249,9 @@ pub enum SignInCommand {
     /// on or off (off only with an identity provider for requesters).
     #[command(name = "email-link", after_long_help = EMAIL_LINK_HELP)]
     EmailLink {
+        /// Read to say whether links work while the switch is off.
+        #[command(flatten)]
+        provider: Box<PortalIdentityProviderArgs>,
         #[command(subcommand)]
         switch: Option<EmailLinkSwitch>,
     },
@@ -299,6 +303,16 @@ pub struct PortalIdentityProviderArgs {
     pub public_url: Option<String>,
 }
 
+impl PortalIdentityProviderArgs {
+    /// The identity provider for requesters these settings configure, if any.
+    fn config(self) -> anyhow::Result<Option<crate::oidc::Config>> {
+        crate::oidc::Config::from_portal_settings(
+            self.identity_provider,
+            self.public_url.as_deref(),
+        )
+    }
+}
+
 /// The identity provider's settings as `serve` takes them, with the core's public URL they need.
 #[derive(clap::Args, Debug)]
 pub struct IdentityProviderArgs {
@@ -324,7 +338,9 @@ pub async fn sign_in(
     let fail = |e: crate::error::Error| anyhow::anyhow!("{e}");
     let switch = match command {
         SignInCommand::Local { switch } => switch,
-        SignInCommand::EmailLink { switch } => return email_link(db, switch, out).await,
+        SignInCommand::EmailLink { provider, switch } => {
+            return email_link(db, *provider, switch, out).await;
+        }
         SignInCommand::Check { provider } => return sign_in_check(*provider, out).await,
     };
     match switch {
@@ -355,6 +371,7 @@ pub async fn sign_in(
 /// or switches it.
 async fn email_link(
     db: &PgPool,
+    provider: PortalIdentityProviderArgs,
     switch: Option<EmailLinkSwitch>,
     out: &mut impl Write,
 ) -> anyhow::Result<()> {
@@ -362,19 +379,24 @@ async fn email_link(
     match switch {
         None => {
             let on = crate::email_link::switched_on(db).await.map_err(fail)?;
-            let state = if on { "on" } else { "off" };
-            writeln!(out, "the portal's e-mail link is {state}")?;
+            if on {
+                writeln!(out, "the portal's e-mail link is on")?;
+            } else if provider.config()?.is_some() {
+                writeln!(out, "the portal's e-mail link is off")?;
+            } else {
+                writeln!(
+                    out,
+                    "the portal's e-mail link is switched off, but no identity provider for \
+                     requesters is configured, so requesters sign in with e-mail links"
+                )?;
+            }
         }
         Some(EmailLinkSwitch::On) => {
             crate::email_link::switch_on(db).await.map_err(fail)?;
             writeln!(out, "the portal's e-mail link is on")?;
         }
         Some(EmailLinkSwitch::Off { provider }) => {
-            let config = crate::oidc::Config::from_portal_settings(
-                provider.identity_provider,
-                provider.public_url.as_deref(),
-            )?;
-            let ended = crate::email_link::switch_off(db, config.is_some())
+            let ended = crate::email_link::switch_off(db, provider.config()?.is_some())
                 .await
                 .map_err(fail)?;
             let sessions = if ended == 1 { "session" } else { "sessions" };
@@ -1021,9 +1043,18 @@ mod tests {
 
     fn email_link_off(given: &[&str]) -> SignInCommand {
         SignInCommand::EmailLink {
+            provider: Box::new(portal_provider_settings(&[])),
             switch: Some(EmailLinkSwitch::Off {
                 provider: Box::new(portal_provider_settings(given)),
             }),
+        }
+    }
+
+    /// `hd sign-in email-link`, with the provider's settings `given`, or `on`.
+    fn email_link(given: &[&str], switch: Option<EmailLinkSwitch>) -> SignInCommand {
+        SignInCommand::EmailLink {
+            provider: Box::new(portal_provider_settings(given)),
+            switch,
         }
     }
 
@@ -1049,7 +1080,7 @@ mod tests {
 
     #[sqlx::test]
     async fn the_e_mail_link_is_switched_off_and_on_from_the_command_line(db: PgPool) {
-        let status = || SignInCommand::EmailLink { switch: None };
+        let status = || email_link(ALL, None);
         let shown = run_sign_in(&db, status()).await.unwrap();
         assert_eq!(shown, "the portal's e-mail link is on\n");
         let ada = ada_by_link(&db).await;
@@ -1067,10 +1098,9 @@ mod tests {
         let shown = run_sign_in(&db, SignInCommand::Local { switch: None }).await;
         assert_eq!(shown.unwrap(), "local sign-in is on\n");
 
-        let on = SignInCommand::EmailLink {
-            switch: Some(EmailLinkSwitch::On),
-        };
-        let shown = run_sign_in(&db, on).await.unwrap();
+        let shown = run_sign_in(&db, email_link(&[], Some(EmailLinkSwitch::On)))
+            .await
+            .unwrap();
         assert_eq!(shown, "the portal's e-mail link is on\n");
         let shown = run_sign_in(&db, status()).await.unwrap();
         assert_eq!(shown, "the portal's e-mail link is on\n");
@@ -1099,9 +1129,24 @@ mod tests {
         .unwrap_err()
         .to_string();
         assert!(why.contains("HD_PORTAL_OIDC_CLIENT_ID"), "{why}");
-        let shown = run_sign_in(&db, SignInCommand::EmailLink { switch: None }).await;
+        let shown = run_sign_in(&db, email_link(&[], None)).await;
         assert_eq!(shown.unwrap(), "the portal's e-mail link is on\n");
         assert!(signed_in(&db, &ada).await);
+    }
+
+    /// Switched off, and the provider for requesters since gone from the core's configuration, the
+    /// e-mail link is said to be switched off but working, as the portal and Administration have it.
+    #[sqlx::test]
+    async fn the_command_line_says_links_work_while_switched_off_without_a_provider(db: PgPool) {
+        run_sign_in(&db, email_link_off(ALL)).await.unwrap();
+        let shown = run_sign_in(&db, email_link(ALL, None)).await.unwrap();
+        assert_eq!(shown, "the portal's e-mail link is off\n");
+        let shown = run_sign_in(&db, email_link(&[], None)).await.unwrap();
+        assert_eq!(
+            shown,
+            "the portal's e-mail link is switched off, but no identity provider for requesters is \
+             configured, so requesters sign in with e-mail links\n"
+        );
     }
 
     /// What `hd sign-in check` prints, or the error `hd` would print, as main prints it.

@@ -710,7 +710,7 @@ async fn sign_in_while_the_customer_is_offboarded(db: PgPool, linked: bool) {
 
 /// Ada signed in to the portal of `state` through its identity provider for requesters, whose ID
 /// token was `ada-id-token`: her browser.
-async fn ada_through(state: &AppState) -> Client {
+pub(super) async fn ada_through(state: &AppState) -> Client {
     let issuer = state.portal_identity_provider.as_ref().unwrap().issuer();
     let ada = Identity {
         issuer: issuer.to_owned(),

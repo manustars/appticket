@@ -21,8 +21,25 @@ pub async fn switched_on(db: impl PgExecutor<'_>) -> Result<bool> {
 /// Whether requesters can sign in with an e-mail link now: when it is switched on, and also when
 /// it is switched off but no identity provider for requesters is configured, such as once the
 /// provider is gone from the deployment, so that nobody is left without a way in.
-pub async fn is_on(db: impl PgExecutor<'_>, provider_configured: bool) -> Result<bool> {
+pub async fn usable(db: impl PgExecutor<'_>, provider_configured: bool) -> Result<bool> {
     Ok(!provider_configured || switched_on(db).await?)
+}
+
+/// As [`usable`], in the transaction that keeps a link to send: the switch is read `FOR SHARE`,
+/// so that switching off either comes first, and no link is sent, or waits for the transaction,
+/// and voids its link.
+pub(crate) async fn usable_for_a_link(
+    tx: &mut sqlx::PgConnection,
+    provider_configured: bool,
+) -> Result<bool> {
+    if !provider_configured {
+        return Ok(true);
+    }
+    Ok(
+        sqlx::query_scalar("SELECT portal_email_link FROM installation_settings FOR SHARE")
+            .fetch_one(tx)
+            .await?,
+    )
 }
 
 /// Switches the e-mail link off: the links not yet followed are void, with their e-mail if still
@@ -126,5 +143,39 @@ mod tests {
         assert_eq!(super::at_startup(&db, false).await.unwrap(), 0);
         assert!(!super::switched_on(&db).await.unwrap());
         assert_eq!(super::at_startup(&db, true).await.unwrap(), 1);
+    }
+
+    /// A link asked for as the e-mail link goes off, the request let through before it did, is
+    /// not sent: sending reads the switch again with the link it keeps. Without a provider it is.
+    #[sqlx::test]
+    async fn a_link_asked_for_as_the_e_mail_link_goes_off_is_not_sent(db: PgPool) {
+        let brightfield = crate::testing::customer(&db, "Brightfield").await;
+        crate::testing::requester(&db, brightfield, "ada@brightfield.test").await;
+        let links = crate::portal::LinkSender::new(
+            "https://helpdesk.example.com",
+            crate::testing::sender(),
+        );
+        let now = crate::auth::tests::now();
+        let send = |provider_configured| {
+            crate::portal::send_link(
+                &db,
+                &links,
+                "ada@brightfield.test",
+                crate::portal::Language::En,
+                provider_configured,
+                now,
+            )
+        };
+        let queued = || async {
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM portal_sign_in_mail")
+                .fetch_one(&db)
+                .await
+                .unwrap()
+        };
+        super::switch_off(&db, true).await.unwrap();
+        send(true).await.unwrap();
+        assert_eq!(queued().await, 0);
+        send(false).await.unwrap();
+        assert_eq!(queued().await, 1);
     }
 }

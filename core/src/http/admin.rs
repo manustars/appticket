@@ -665,7 +665,7 @@ async fn identity_provider_state(
         });
     let portal_provider = state.portal_identity_provider.as_deref();
     let portal = PortalSignInState {
-        email_link: crate::email_link::is_on(&state.db, portal_provider.is_some()).await?,
+        email_link: super::portal::email_link_on(&state).await?,
         identity_provider: portal_provider.map(|provider| PortalProviderState {
             label: provider.label().to_owned(),
             issuer: provider.issuer().to_owned(),
