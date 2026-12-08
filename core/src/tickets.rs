@@ -1013,8 +1013,9 @@ pub struct Requester {
     pub email: String,
     /// All the requester's addresses, the first registered first.
     pub addresses: Vec<String>,
-    /// The address the requester last wrote from on this ticket, where a reply goes. Empty when
-    /// they have not written on it: a reply then goes to the address the agent picks.
+    /// The address the requester last wrote from by e-mail on this ticket or, until then, opened it
+    /// with in the portal, where a reply goes. Empty when they have done neither: a reply then
+    /// goes to the address the agent picks.
     pub reply_to: Option<String>,
     /// On a ticket the requester has not written on, the address an agent picked for the last
     /// reply there: the next reply goes there too unless the agent picks another.

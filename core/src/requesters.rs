@@ -955,7 +955,8 @@ pub(crate) async fn lock_with_customer(
 /// Where a reply on a ticket can go.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Recipient {
-    /// The address the requester last wrote from on the ticket, while it is still theirs.
+    /// The address the requester last wrote from by e-mail on the ticket or, until then, opened it
+    /// with in the portal, while it is still theirs.
     pub wrote_from: Option<String>,
     /// The address an agent picked for the last reply on the ticket, while it is still theirs.
     pub last_picked: Option<String>,
@@ -974,7 +975,7 @@ impl Recipient {
         if let Some(address) = &self.wrote_from {
             return match to {
                 Some(to) if &to != address => rule(format!(
-                    "the requester last wrote from {address} on this ticket, so the reply goes there"
+                    "the replies on this ticket go to {address}, where the requester last wrote from by e-mail or opened it in the portal"
                 )),
                 _ => Ok(address.clone()),
             };

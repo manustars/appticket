@@ -204,7 +204,7 @@ function Ticket({ number, numberInAddress, onSignedOut }: {
 /**
  * The form under the conversation where the requester writes a message on the ticket, which counts
  * as one received by e-mail: on a closed ticket it opens a new ticket, which the portal then shows.
- * What is being written stays while the ticket is read again on its timer.
+ * What is being written stays while the ticket is read again on its timer, and cannot change while it\n * is being sent, so that clearing the field once it is sent loses nothing.
  */
 function WriteMessage({ number, closed, onWritten, onSignedOut }: {
   number: number
@@ -248,7 +248,7 @@ function WriteMessage({ number, closed, onWritten, onSignedOut }: {
         <p className={closed ? 'warning' : 'hint'}>{closed ? t('portal.write.closed') : t('portal.write.intro')}</p>
         <label>
           {t('portal.write.message')}
-          <textarea required rows={5} value={body} onChange={(e) => setBody(e.target.value)} />
+          <textarea required rows={5} value={body} readOnly={action.busy} onChange={(e) => setBody(e.target.value)} />
         </label>
         {refusal !== null && <p className="error" role="alert">{refusal}</p>}
         <div className="portal-write-foot">
