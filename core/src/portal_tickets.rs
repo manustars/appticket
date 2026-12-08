@@ -21,12 +21,25 @@ use crate::topics::TicketTopic;
 /// The most tickets the list gives, the last changed first, as the agents' list.
 const LIST_LIMIT: i64 = 200;
 
+/// The tickets a requester sees, as their list shows them.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PortalTicketList {
+    /// For a key requester, their customer's name: the list holds every ticket of it, their
+    /// colleagues' and those without a requester included. None for any other requester, whose
+    /// list holds only their own tickets. Read on every request, as whether they are a key
+    /// requester is.
+    pub customer: Option<String>,
+    pub tickets: Vec<PortalTicket>,
+}
+
 /// A ticket as the requester's list shows it.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct PortalTicket {
     pub number: i64,
     pub title: String,
     pub state: TicketState,
+    /// Whose ticket it is: always the requester's own in a list that is not a key requester's.
+    pub requester: PortalTicketRequester,
     /// What the ticket is about: its topic's path from the top of the list, in each language of
     /// the product, `{"en": "Account › Unlock", "it": "Account › Sblocco"}`; none until an agent
     /// gives it one. Given also when the topic is hidden from requesters or retired.
@@ -34,6 +47,21 @@ pub struct PortalTicket {
     /// When the ticket last changed.
     #[serde(with = "time::serde::rfc3339")]
     pub updated_at: OffsetDateTime,
+}
+
+/// Whose a ticket in the requester's list is.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum PortalTicketRequester {
+    /// The requester's own.
+    You,
+    /// A colleague's, in a key requester's list: another requester of their customer, departed or
+    /// not, by name or, without one, by the address they registered first; none when they have
+    /// neither, as a departed requester whose last address passed to someone else.
+    Colleague { name: Option<String> },
+    /// A ticket without a requester, in a key requester's list.
+    #[serde(rename = "none")]
+    NoRequester,
 }
 
 /// A ticket the requester sees, with its conversation.
@@ -79,6 +107,7 @@ struct Seen {
     id: Uuid,
     number: i64,
     customer_id: Uuid,
+    requester_id: Option<Uuid>,
     title: String,
     state: TicketState,
     topic_id: Option<Uuid>,
@@ -131,8 +160,8 @@ impl Whose {
 macro_rules! seen_query {
     ($by:literal, $rest:literal) => {
         concat!(
-            "SELECT t.id, t.number, t.customer_id, t.title, t.state, t.topic_id, t.created_at,
-                    t.updated_at
+            "SELECT t.id, t.number, t.customer_id, t.requester_id, t.title, t.state, t.topic_id,
+                    t.created_at, t.updated_at
              FROM tickets t
              WHERE ",
             $by,
@@ -193,25 +222,59 @@ fn topic_path(topics: &HashMap<Uuid, TicketTopic>, topic_id: Option<Uuid>) -> Op
 }
 
 /// The tickets the requester sees, in `states` when given, the last changed first (at most
-/// [`LIST_LIMIT`]).
+/// [`LIST_LIMIT`]), and whose each is.
 pub async fn list(
     db: &PgPool,
     requester: &SignedInRequester,
     states: Option<&[TicketState]>,
-) -> Result<Vec<PortalTicket>> {
+) -> Result<PortalTicketList> {
     let whose = Whose::of(db, requester).await?;
     let tickets = seen(db, whose, Which::InStates(states)).await?;
     let topics = crate::topics::by_id(db).await?;
-    Ok(tickets
+    // Only a key requester's list holds tickets of anyone else: the colleagues whose tickets it
+    // holds are named, and nobody is looked up for any other requester. A colleague stands there
+    // by the address they registered first, as in the agents' lists, never by the one a reply on
+    // the ticket went to, which the portal does not say.
+    let colleagues: HashMap<Uuid, Option<String>> = match whose {
+        Whose::Own(_) => HashMap::new(),
+        Whose::OfCustomer(_) => {
+            let ids: Vec<Uuid> = tickets
+                .iter()
+                .filter_map(|t| t.requester_id)
+                .filter(|id| *id != requester.id)
+                .collect();
+            sqlx::query_as::<_, (Uuid, Option<String>)>(
+                "SELECT id, coalesce(nullif(btrim(name), ''), requester_first_address(id))
+                 FROM requesters WHERE id = ANY($1)",
+            )
+            .bind(ids)
+            .fetch_all(db)
+            .await?
+            .into_iter()
+            .collect()
+        }
+    };
+    let tickets = tickets
         .into_iter()
         .map(|t| PortalTicket {
             number: t.number,
             title: t.title,
             state: t.state,
+            requester: match t.requester_id {
+                None => PortalTicketRequester::NoRequester,
+                Some(id) if id == requester.id => PortalTicketRequester::You,
+                Some(id) => PortalTicketRequester::Colleague {
+                    name: colleagues.get(&id).cloned().flatten(),
+                },
+            },
             topic: topic_path(&topics, t.topic_id),
             updated_at: t.updated_at,
         })
-        .collect())
+        .collect();
+    Ok(PortalTicketList {
+        customer: whose.key_customer().map(|_| requester.customer.clone()),
+        tickets,
+    })
 }
 
 /// The ticket numbered `number` with its conversation, when the requester sees it; not found

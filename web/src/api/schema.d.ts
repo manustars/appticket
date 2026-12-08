@@ -1700,8 +1700,9 @@ export interface paths {
         };
         /**
          * The tickets the requester sees: those they are the requester of and, for a key requester, every
-         *     ticket of their customer, those without a requester included; never a parent ticket; the last
-         *     changed first (at most 200).
+         *     ticket of their customer, those without a requester included, the list then naming the customer
+         *     and each ticket saying whose it is; never a parent ticket; the last changed first (at most
+         *     200).
          */
         get: operations["list_tickets"];
         put?: never;
@@ -4338,6 +4339,8 @@ export interface components {
         PortalTicket: {
             /** Format: int64 */
             number: number;
+            /** @description Whose ticket it is: always the requester's own in a list that is not a key requester's. */
+            requester: components["schemas"]["PortalTicketRequester"];
             state: components["schemas"]["TicketState"];
             title: string;
             topic?: components["schemas"]["BTreeMap"] | null;
@@ -4370,6 +4373,29 @@ export interface components {
              * @description When the ticket last changed.
              */
             updated_at: string;
+        };
+        /** @description The tickets a requester sees, as their list shows them. */
+        PortalTicketList: {
+            /**
+             * @description For a key requester, their customer's name: the list holds every ticket of it, their
+             *     colleagues' and those without a requester included. None for any other requester, whose
+             *     list holds only their own tickets. Read on every request, as whether they are a key
+             *     requester is.
+             */
+            customer?: string | null;
+            tickets: components["schemas"]["PortalTicket"][];
+        };
+        /** @description Whose a ticket in the requester's list is. */
+        PortalTicketRequester: {
+            /** @enum {string} */
+            kind: "you";
+        } | {
+            /** @enum {string} */
+            kind: "colleague";
+            name?: string | null;
+        } | {
+            /** @enum {string} */
+            kind: "none";
         };
         /**
          * @description How soon a ticket needs attention.
@@ -9296,7 +9322,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PortalTicket"][];
+                    "application/json": components["schemas"]["PortalTicketList"];
                 };
             };
             400: {

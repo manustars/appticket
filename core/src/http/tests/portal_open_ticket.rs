@@ -195,7 +195,9 @@ async fn a_requester_opens_a_ticket_of_their_own(db: PgPool) {
     // In the portal it is among her tickets, with its topic in each language, and its message is
     // hers.
     let listed = desk.ada.get("/api/portal/tickets").await;
+    let listed = &listed["tickets"];
     assert_eq!(listed[0]["number"], number, "{listed}");
+    assert_eq!(listed[0]["requester"], json!({"kind": "you"}));
     assert_eq!(
         listed[0]["topic"],
         json!({"en": "Account › Unlock", "it": "Account › Sblocco"})

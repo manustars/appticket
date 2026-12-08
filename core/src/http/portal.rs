@@ -19,7 +19,7 @@ use super::{ApiError, AppState, Problem, SignedOut, TimeLeft};
 use crate::auth::Activity;
 use crate::portal::{self, API_PATH, Language, SESSION_COOKIE, SignedInRequester};
 use crate::portal_tickets::{
-    self, NewPortalMessage, NewPortalTicket, PortalAsset, PortalTicket, PortalTicketDetail,
+    self, NewPortalMessage, NewPortalTicket, PortalAsset, PortalTicketDetail, PortalTicketList,
 };
 use crate::topics::OfferedTopic;
 
@@ -274,16 +274,17 @@ struct PortalTicketFilter {
 }
 
 /// The tickets the requester sees: those they are the requester of and, for a key requester, every
-/// ticket of their customer, those without a requester included; never a parent ticket; the last
-/// changed first (at most 200).
+/// ticket of their customer, those without a requester included, the list then naming the customer
+/// and each ticket saying whose it is; never a parent ticket; the last changed first (at most
+/// 200).
 #[utoipa::path(get, path = "/api/portal/tickets", tag = "portal", params(PortalTicketFilter),
-    responses((status = OK, body = Vec<PortalTicket>), (status = BAD_REQUEST, body = Problem),
+    responses((status = OK, body = PortalTicketList), (status = BAD_REQUEST, body = Problem),
         (status = UNAUTHORIZED, body = Problem)))]
 async fn list_tickets(
     requester: SignedInRequester,
     State(state): State<AppState>,
     Query(filter): Query<PortalTicketFilter>,
-) -> Result<Json<Vec<PortalTicket>>, ApiError> {
+) -> Result<Json<PortalTicketList>, ApiError> {
     let states = super::tickets::states(filter.state.as_deref())?;
     Ok(Json(
         portal_tickets::list(&state.db, &requester, states.as_deref()).await?,

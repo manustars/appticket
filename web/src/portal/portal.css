@@ -66,6 +66,11 @@
 .portal-ticket-list .topic, .portal-ticket-list .when { color: var(--muted); font-size: 0.8667rem; }
 .portal-ticket-list .meta { display: grid; justify-items: end; gap: 0.15rem; }
 .portal-ticket-list .closed :is(.title, span.state) { color: var(--muted); }
+/* A key requester's list: whose each ticket is, in a column of its own between the title and the
+   state; a ticket without a requester says so dimmed. */
+.portal-ticket-list.of-customer a { grid-template-columns: 3.5rem minmax(0, 1fr) minmax(0, 11rem) auto; }
+.portal-ticket-list .whose { font-size: 0.9333rem; overflow-wrap: anywhere; }
+.portal-ticket-list .whose.none { color: var(--muted); }
 
 /* A ticket: how it is called, where it stands, then the conversation in the agents' timeline. */
 .portal-page .back { color: var(--accent); }
@@ -87,7 +92,8 @@
   .portal-bar { padding: 0.6rem 1rem; gap: 0.5rem 1rem; }
   .portal-bar .who { margin-left: 0; flex-basis: 100%; text-align: left; }
   .portal-page { padding: 1rem; }
-  .portal-ticket-list a { grid-template-columns: auto minmax(0, 1fr); }
+  .portal-ticket-list a, .portal-ticket-list.of-customer a { grid-template-columns: auto minmax(0, 1fr); }
+  .portal-ticket-list .whose { grid-column: 2; }
   .portal-ticket-list .meta {
     grid-column: 2;
     display: flex;

@@ -314,7 +314,9 @@ Decided in [ADR 0017](adr/0017-requesters-sign-in-to-the-portal-with-an-e-mail-l
   their customer, those without a requester included, from their next request after becoming one
   and no longer once they stop. Notes are never shown, and parent tickets are never shown to
   anyone, not even to key requesters of the help desk's own organization; a requester sees their
-  customer's child.
+  customer's child. A key requester's list says it holds their customer's tickets, and whose each
+  is: theirs, a colleague's, departed or not, by name or else the address they registered first,
+  or nobody's.
 - A requester opens a ticket of their own, for their customer, with a title, a message and a topic
   seen by requesters, and optionally an active asset they hold; no priority, and no ticket for
   someone else. It does not pass through the inbox, and no e-mail confirms it.
