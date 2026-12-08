@@ -937,13 +937,18 @@ async fn a_failed_sign_in_comes_back_to_the_portal_s_sign_in_page(db: PgPool) {
 /// The core with the development Keycloak's realm for requesters as its identity provider for
 /// requesters, and its realm for agents as the agents'.
 fn at_keycloak(db: &PgPool) -> AppState {
+    at_keycloak_with_group(db, None)
+}
+
+/// As [`at_keycloak`], with `group` as the authorized group for requesters, if any.
+fn at_keycloak_with_group(db: &PgPool, group: Option<&str>) -> AppState {
     use crate::oidc::keycloak;
     let given = crate::oidc::Given {
         issuer: Some(keycloak::REQUESTERS_ISSUER.to_owned()),
         client_id: Some("hd-portal".to_owned()),
         client_secret: Some(keycloak::PORTAL_SECRET.to_owned()),
         label: Some("Brightfield Accounts".to_owned()),
-        authorized_group: None,
+        authorized_group: group.map(str::to_owned),
         group_claim: "groups".to_owned(),
     };
     let public_url = Some("http://127.0.0.1:8080");
@@ -981,14 +986,31 @@ fn cookie(headers: &axum::http::HeaderMap, name: &str) -> Option<String> {
 /// Opens the provider's page `to` in a browser of its own, signs in there as `user`, and returns
 /// where the provider sends the browser back to.
 async fn at_keycloak_as(to: &str, user: &str) -> url::Url {
-    use crate::http::identity_provider::tests::{browser, log_in_at_keycloak};
-    url::Url::parse(&log_in_at_keycloak(&browser(), to, user).await).unwrap()
+    at_keycloak_in(&crate::http::identity_provider::tests::browser(), to, user).await
+}
+
+/// As [`at_keycloak_as`], in the browser `keycloak`, which keeps its cookies at Keycloak.
+async fn at_keycloak_in(keycloak: &reqwest::Client, to: &str, user: &str) -> url::Url {
+    use crate::http::identity_provider::tests::log_in_at_keycloak;
+    url::Url::parse(&log_in_at_keycloak(keycloak, to, user).await).unwrap()
 }
 
 /// Sets out from a portal page in `language`, in a browser that has the portal's cookie
 /// `portal_cookie`, if any; signs in at Keycloak as `user`; and comes back to the core: where the
 /// core sends the browser, and the headers of its answer.
 async fn sign_in_through_keycloak(
+    state: &AppState,
+    user: &str,
+    language: &str,
+    portal_cookie: Option<&str>,
+) -> (String, axum::http::HeaderMap) {
+    let keycloak = crate::http::identity_provider::tests::browser();
+    sign_in_through_keycloak_in(&keycloak, state, user, language, portal_cookie).await
+}
+
+/// As [`sign_in_through_keycloak`], in the browser `keycloak` at Keycloak.
+async fn sign_in_through_keycloak_in(
+    keycloak: &reqwest::Client,
     state: &AppState,
     user: &str,
     language: &str,
@@ -1005,7 +1027,7 @@ async fn sign_in_through_keycloak(
     assert_eq!(status, StatusCode::SEE_OTHER, "{body}");
     let state_cookie = cookie(&begun, "hd_portal_sign_in_state").expect("the state cookie");
     let language_cookie = cookie(&begun, "hd_portal_sign_in_language").expect("the language");
-    let back = at_keycloak_as(begun[header::LOCATION].to_str().unwrap(), user).await;
+    let back = at_keycloak_in(keycloak, begun[header::LOCATION].to_str().unwrap(), user).await;
     assert_eq!(
         &back[..url::Position::AfterPath],
         format!(
@@ -1166,4 +1188,93 @@ async fn an_agents_sign_in_does_not_come_back_to_the_portal(db: PgPool) {
         .await;
     assert_eq!(answer[header::LOCATION], "/");
     assert!(cookie(&answer, "hd_session").is_some());
+}
+
+/// With the authorized group portal-requesters, Ada, who is in it at Keycloak, signs in; Eli, who
+/// is not, is refused with the same answer as any refusal, though Oakmont registered his domain,
+/// and is made no requester; the log says why, without his address.
+#[sqlx::test]
+#[ignore = "needs the development Keycloak (podman compose up -d keycloak)"]
+async fn keycloak_sign_ins_outside_the_authorized_group_are_refused(db: PgPool) {
+    brightfield_with_ada(&db).await;
+    let (oakmont, agent) = oakmont_with_domain(&db).await;
+    let state = at_keycloak_with_group(&db, Some("portal-requesters"));
+    let (location, answer) = sign_in_through_keycloak(&state, "ada", "en", None).await;
+    assert_eq!(location, "/portal/");
+    assert!(cookie(&answer, "hd_portal_session").is_some());
+
+    let logs = Logs::default();
+    let (location, answer) = {
+        let _capture = logs.capture();
+        sign_in_through_keycloak(&state, "eli", "en", None).await
+    };
+    assert_eq!(location, "/portal/?sign_in_error=refused");
+    assert_eq!(cookie(&answer, "hd_portal_session"), None);
+    assert_eq!(requesters_of(&agent, oakmont).await, vec![]);
+    let logs = logs.text();
+    assert!(
+        logs.contains("reason=\"not_in_authorized_group\""),
+        "{logs}"
+    );
+    assert!(!logs.contains("eli.brook@oakmont.test"), "{logs}");
+}
+
+/// Ada signs in to the portal through Keycloak and signs out: the portal sends her browser to
+/// Keycloak with her sign-in's ID token, Keycloak ends its session there and sends her back to the
+/// portal's sign-in page, and her next sign-in asks for her password again.
+#[sqlx::test]
+#[ignore = "needs the development Keycloak (podman compose up -d keycloak)"]
+async fn requesters_sign_out_of_the_portal_and_of_keycloak(db: PgPool) {
+    use crate::oidc::keycloak::REQUESTERS_ISSUER;
+    brightfield_with_ada(&db).await;
+    let state = at_keycloak(&db);
+    let keycloak = crate::http::identity_provider::tests::browser();
+    let (_, answer) = sign_in_through_keycloak_in(&keycloak, &state, "ada", "en", None).await;
+    let ada = Client::with_cookie(
+        state.clone(),
+        &cookie(&answer, "hd_portal_session").unwrap(),
+    );
+
+    let (status, signed_out) = ada.call("DELETE", "/api/portal/session", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        ada.call("GET", "/api/portal/session", None).await,
+        super::portal_sessions::signed_out()
+    );
+    let to = url::Url::parse(signed_out["identity_provider_sign_out"].as_str().unwrap()).unwrap();
+    assert!(
+        to.as_str().starts_with(&format!(
+            "{REQUESTERS_ISSUER}/protocol/openid-connect/logout?"
+        )),
+        "{to}"
+    );
+    let query: std::collections::HashMap<_, _> = to.query_pairs().into_owned().collect();
+    assert_eq!(
+        query["post_logout_redirect_uri"],
+        "http://127.0.0.1:8080/portal/"
+    );
+    assert_eq!(query["client_id"], "hd-portal");
+    assert!(!query["id_token_hint"].is_empty());
+    let back = keycloak.get(to.as_str()).send().await.unwrap();
+    assert!(
+        back.status().is_redirection(),
+        "{}",
+        back.text().await.unwrap()
+    );
+    assert_eq!(
+        back.headers()[header::LOCATION],
+        "http://127.0.0.1:8080/portal/"
+    );
+
+    // Keycloak no longer knows Ada: it asks for her password.
+    let (_, again, _) = Client::anonymous(state)
+        .call_with_headers("GET", "/api/portal/identity-provider", None)
+        .await;
+    let page = keycloak
+        .get(again[header::LOCATION].to_str().unwrap())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(page.status(), StatusCode::OK);
+    assert!(page.text().await.unwrap().contains("kc-form-login"));
 }
