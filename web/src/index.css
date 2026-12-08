@@ -825,6 +825,12 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
 .ticket-asset-who h2 { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
 .ticket-asset-sub { flex-basis: 100%; margin: 0; color: var(--muted); font-size: 0.8667rem; }
 .ticket-asset-toggle { padding: 0.2rem 0.6rem; font-size: 0.8667rem; }
+/* Under a compact row's line, the names of the open problems its add-ons list, as close together as
+   on a customer's page. */
+.ticket-asset-problems { flex-basis: 100%; display: grid; gap: 0.25rem; min-width: 0; font-size: 0.9rem; }
+.ticket-asset-problems .live-problems { margin-block: 0.1rem 0; }
+.ticket-asset-problems .live-problems ul { gap: 0.15rem; }
+.ticket-asset-problems .live-problems p { margin-block-start: 0.15rem; }
 /* The views' buttons wrap under the name in a narrow column, to the box's left: a view's menu opens
    from its button's left edge, rather than from its right as at the top of the asset's page, so
    that it stays in the window. */

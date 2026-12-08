@@ -3,14 +3,16 @@
 // with a warning, the first two of them open in full: their head with remote access, the worst
 // add-on's summary (an ok asset's too, without a tint), a panel per add-on with its live details and
 // the asset's other tickets. The others are compact rows that open on a click, with the same
-// summary. The asset states and summaries come from the add-ons'
-// reads of all their assets at once, through the asset list narrowed to the ticket; an open asset
-// asks its own live details and tickets, a compact row nothing more. Linking and unlinking stay in
-// the side column (TicketLinks.tsx).
+// summary and the names of the open problems their add-ons' live details list. The asset states
+// and summaries come from the add-ons' reads of all their assets at once, through the asset list
+// narrowed to the ticket; the live details of all the ticket's assets come in one read of the
+// ticket's, which the open assets and the compact rows share; an open asset asks for its other
+// tickets besides. Linking and unlinking stay in the side column (TicketLinks.tsx).
 import { useCallback, useId, useState } from 'react'
 import {
-  getAssetLiveDetails,
+  getTicketAssetLiveDetails,
   listAssets,
+  type AssetLiveDetails,
   type AssetWithState,
   type OwnRefresh,
   type TicketDetail,
@@ -21,6 +23,7 @@ import { AssetStateWord } from './AssetStateWord'
 import { AssetTickets } from './AssetTickets'
 import { useI18n } from './i18n/context'
 import { KindIcon } from './KindIcon'
+import { LiveProblems } from './LiveDetails'
 import { HeadRemoteAccess, RemoteAccessProblem } from './RemoteAccess'
 import { requesterLabel } from './people'
 import { Problem } from './Problem'
@@ -28,13 +31,13 @@ import { addonsOf, offersByView } from './remoteViews'
 import { assetHref } from './route'
 import { useSession } from './session'
 import { ticketsOfAsset } from './ticketsOfAsset'
-import { useLoad } from './useAction'
+import { useLoad, type Loaded } from './useAction'
 import { usePoll } from './usePoll'
 import { useRemoteAccess, type RemoteAccessOpener } from './useRemoteAccess'
 
 /**
- * Asset states change over minutes, and each refresh of an open asset asks its add-ons for their
- * live details again: as the asset's page and the asset list, not more often.
+ * Asset states change over minutes, and each refresh asks the add-ons for the live details of the
+ * ticket's assets again: as the asset's page and the asset list, not more often.
  */
 const refreshMs = 60_000
 
@@ -49,6 +52,9 @@ const rank = (a: AssetWithState | null) => (a?.state === 'problem' ? 0 : a?.stat
 
 /** An asset with a problem or a warning, which may open by itself. */
 const needsAttention = (a: AssetWithState | null) => a?.state === 'problem' || a?.state === 'warning'
+
+/** The ticket's read of its assets' live details, narrowed to one asset: its entries, one per add-on asked. */
+type AssetLive = Pick<Loaded<AssetLiveDetails[] | null>, 'data' | 'error'>
 
 interface Props {
   ticket: TicketDetail
@@ -74,12 +80,25 @@ function LinkedAssets({ ticket, onChanged, onSignedOut }: Props) {
       : Promise.resolve([])),
     [number, linked])
   const states = useLoad(load, onSignedOut)
-  usePoll(states.reload, refreshMs)
-  // The last answer stays while the assets are asked again after a link changed, so that the open
-  // ones do not close meanwhile; an asset just linked shows by its name and kind until it comes.
+  // The live details of all the ticket's assets in one read, rather than one per asset: the open
+  // ones draw them in full, the compact rows name the open problems they list.
+  const loadLive = useCallback(
+    (ownRefresh: OwnRefresh) => (linked ? getTicketAssetLiveDetails(number, ownRefresh) : Promise.resolve([])),
+    [number, linked])
+  const live = useLoad(loadLive, onSignedOut)
+  usePoll((ownRefresh) => Promise.all([states.reload(ownRefresh), live.reload(ownRefresh)]), refreshMs)
+  // The last answers stay while the assets are asked again after a link changed, so that the open
+  // ones do not close or go back to being asked meanwhile; an asset just linked shows by its name
+  // and kind until it comes.
   const [last, setLast] = useState<AssetWithState[] | null>(null)
   if (states.data && states.data !== last) setLast(states.data)
   const known = states.data ?? last
+  const [lastLive, setLastLive] = useState<{ linked: string; data: AssetLiveDetails[] } | null>(null)
+  if (live.data && live.data !== lastLive?.data) setLastLive({ linked, data: live.data })
+  const liveOf = (id: string): AssetLive => {
+    const read = live.data ?? (lastLive?.linked.split(' ').includes(id) ? lastLive.data : null)
+    return { data: read && read.filter((d) => d.asset_id === id), error: live.error }
+  }
   // The agent's own opening or closing of an asset, which the refreshes leave alone.
   const [toggled, setToggled] = useState<Readonly<Record<string, boolean>>>({})
 
@@ -95,7 +114,7 @@ function LinkedAssets({ ticket, onChanged, onSignedOut }: Props) {
       aria-busy={states.data === null && states.error === null}>
       <Problem error={states.error} />
       {rows.map(({ linked: l, asset }) => (
-        <TicketAsset key={l.id} linked={l} asset={asset} ticketNumber={number}
+        <TicketAsset key={l.id} linked={l} asset={asset} live={liveOf(l.id)} ticketNumber={number}
           open={toggled[l.id] ?? openByThemselves.has(l.id)}
           onToggle={(open) => setToggled((was) => ({ ...was, [l.id]: open }))}
           onChanged={onChanged} onSignedOut={onSignedOut} />
@@ -105,13 +124,16 @@ function LinkedAssets({ ticket, onChanged, onSignedOut }: Props) {
 }
 
 /**
- * One of the ticket's assets: a compact row with its kind, site, asset state and why, or open in
- * full. The button that opens and closes it stays where it is, and keeps the focus.
+ * One of the ticket's assets: a compact row with its kind, site, asset state and why, and the names
+ * of the open problems its add-ons list; or open in full. The button that opens and closes it stays
+ * where it is, and keeps the focus.
  */
-function TicketAsset({ linked, asset: a, ticketNumber, open, onToggle, onChanged, onSignedOut }: {
+function TicketAsset({ linked, asset: a, live, ticketNumber, open, onToggle, onChanged, onSignedOut }: {
   linked: TicketDetail['assets'][number]
   /** What the asset list says of it; null until it comes, or when it could not be read. */
   asset: AssetWithState | null
+  /** Its live details, from the ticket's read of all its assets'. */
+  live: AssetLive
   ticketNumber: number
   open: boolean
   onToggle: (open: boolean) => void
@@ -122,13 +144,9 @@ function TicketAsset({ linked, asset: a, ticketNumber, open, onToggle, onChanged
   const { can } = useSession()
   const id = useId()
   const addons = a ? addonsOf(a) : []
-  // An open asset's add-ons are asked about it while it is active and an add-on supplies it or is
-  // linked to it, as on its page; a compact row asks nothing.
-  const asks = open && a !== null && !a.retired_at && addons.length > 0
-  const loadLive = useCallback(
-    (ownRefresh: OwnRefresh) => (asks ? getAssetLiveDetails(linked.id, ownRefresh) : Promise.resolve(null)),
-    [asks, linked.id])
-  const live = useLoad(loadLive, onSignedOut)
+  // Its add-ons are asked about it while it is active and an add-on supplies it or is linked to
+  // it, as on its page.
+  const asked = a !== null && !a.retired_at && addons.length > 0
   const loadTickets = useCallback(
     (ownRefresh: OwnRefresh) => (open
       ? ticketsOfAsset(linked.id, ownRefresh)
@@ -136,7 +154,7 @@ function TicketAsset({ linked, asset: a, ticketNumber, open, onToggle, onChanged
       : Promise.resolve([])),
     [open, linked.id, ticketNumber])
   const tickets = useLoad(loadTickets, onSignedOut)
-  usePoll((ownRefresh) => Promise.all([live.reload(ownRefresh), tickets.reload(ownRefresh)]), refreshMs)
+  usePoll(tickets.reload, refreshMs)
   const opener = useRemoteAccess(onSignedOut)
 
   const name = a?.name ?? linked.name
@@ -146,9 +164,17 @@ function TicketAsset({ linked, asset: a, ticketNumber, open, onToggle, onChanged
   const summary = why?.summary ? inLanguage(why.summary, locale) : null
   // The core answers nothing at all when it asks none of the add-ons, as for an offboarded
   // customer's assets.
-  const notAsked = asks && live.data?.length === 0
-  const offers = asks && can('assets.remote_control')
+  const notAsked = asked && live.data?.length === 0
+  const offers = open && asked && can('assets.remote_control')
     ? offersByView(addons, (addon) => detailsFrom(live, addon)?.remote_access)
+    : []
+  // A compact row names the open problems each add-on's live details list. While they are asked,
+  // and once the read failed, it reads as without them: they may have closed since.
+  const named = !open && asked && live.data && live.error === null
+    ? addons.flatMap((addon) => {
+      const details = live.data?.find((d) => d.addon === addon)?.details
+      return details?.problems?.length ? [{ addon, details }] : []
+    })
     : []
   // Opened from the ticket, whose conversation records the attempt, opened or refused.
   const fromTicket: RemoteAccessOpener = {
@@ -174,6 +200,17 @@ function TicketAsset({ linked, asset: a, ticketNumber, open, onToggle, onChanged
             {sub}
             {!open && why && <> · {addonName(why.addon)}{summary && <>: {summary}</>}</>}
           </p>
+          {named.length > 0 && (
+            <div className="ticket-asset-problems">
+              {named.map(({ addon, details }) => (
+                <div key={addon}>
+                  {/* The add-on the line above names needs no name again, unless another lists some too. */}
+                  {(named.length > 1 || addon !== why?.addon) && <strong>{addonName(addon)}</strong>}
+                  <LiveProblems details={details} brief />
+                </div>
+              ))}
+            </div>
+          )}
         </div>
         {offers.length > 0 && <HeadRemoteAccess assetId={linked.id} offers={offers} opener={fromTicket} />}
         <button type="button" className="ticket-asset-toggle" aria-expanded={open}
@@ -191,11 +228,11 @@ function TicketAsset({ linked, asset: a, ticketNumber, open, onToggle, onChanged
             </p>
           )}
           <RemoteAccessProblem opener={opener} />
-          <Problem error={live.error} />
+          {asked && <Problem error={live.error} />}
           {a?.retired_at && <p className="hint">{t('asset.retiredHint')}</p>}
           {a && addons.length === 0 && <p className="hint">{t('asset.noAddons')}</p>}
           {notAsked && <p className="hint">{t('asset.notAsked')}</p>}
-          {a && asks && !notAsked && (
+          {a && asked && !notAsked && (
             <div className="ticket-asset-addons">
               {addons.map((addon) => (
                 <AddonPanel key={addon} asset={a} addon={addon} details={detailsFrom(live, addon)} level={3}
