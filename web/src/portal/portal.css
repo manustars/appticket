@@ -80,7 +80,6 @@
 /* A new ticket, and a message under a ticket's conversation: the agents' stacked form, its buttons
    at the end of the last line. */
 .portal-new-ticket-foot, .portal-write-foot { display: flex; justify-content: flex-end; gap: 0.5rem; }
-.portal-write .stacked { margin-top: 0.75rem; }
 .portal-write .warning { margin: 0; }
 
 /* On a phone the bar's parts stack from the left, who is signed in under the portal's name. */
