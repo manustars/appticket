@@ -44,6 +44,8 @@ struct Core {
     refuse_on: Vec<i64>,
     /// The topics agents can give; none unless a test sets them.
     topics: Vec<Value>,
+    /// Whether the core predates topics, and so does not know `/api/addon/topics`.
+    without_topics: bool,
     proposals: Vec<Value>,
     calls: Vec<String>,
 }
@@ -154,6 +156,9 @@ async fn fake_core(core: SharedCore) -> String {
         }
         let mut core = core.lock().unwrap();
         core.calls.push("topics".into());
+        if core.without_topics {
+            return problem(StatusCode::NOT_FOUND, "Not found.");
+        }
         (StatusCode::OK, Json(Value::from(core.topics.clone())))
     }
     async fn whoami(State(core): State<SharedCore>) -> Json<Value> {
@@ -1158,7 +1163,7 @@ async fn a_ticket_without_a_topic_gets_one_of_the_topics_agents_can_give() {
     let schema = &body["output_config"]["format"]["schema"];
     assert_eq!(
         schema["properties"]["topic"],
-        json!({"anyOf": [{"type": "string", "enum": ["T1", "T2", "T3"]}, {"type": "null"}]})
+        json!({"anyOf": [{"type": "string"}, {"type": "null"}]})
     );
     assert_eq!(
         schema["properties"]["topic_rationale"]["required"],
@@ -1248,6 +1253,31 @@ async fn a_topic_is_proposed_only_from_the_list_and_for_a_ticket_without_one() {
         .filter(|c| *c == "topics")
         .count();
     assert_eq!(topics_read, 5, "read for the tickets without a topic only");
+}
+
+#[tokio::test]
+async fn a_core_that_predates_topics_still_gets_the_other_proposals() {
+    let w = world(Provider::Anthropic).await;
+    {
+        let mut core = w.core.lock().unwrap();
+        core.without_topics = true;
+        core.tickets
+            .insert(63, ticket_json(63, "open", true, &[], "requester"));
+    }
+    w.answer(claude(ticket_answer(Some("high"), &[], None)));
+    let made = w
+        .process("ticket.opened", json!({"ticket_number": 63}))
+        .await;
+    assert_eq!(
+        made.iter().map(|p| p.content.kind()).collect::<Vec<_>>(),
+        ["priority"]
+    );
+    let body = &w.requests()[0].1;
+    assert!(
+        body["output_config"]["format"]["schema"]["properties"]
+            .get("topic")
+            .is_none()
+    );
 }
 
 // ----- how many model calls at once -----

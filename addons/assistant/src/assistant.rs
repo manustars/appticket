@@ -245,13 +245,16 @@ impl Assistant {
         let services = self.core.customer_services(ticket.customer.id).await?;
         // A topic is proposed only for a ticket that has none, from the topics agents can give,
         // which the model reads by their path in English.
+        // A core that predates topics does not know the call: there is none to propose then.
         let topics: Vec<Topic> = if ticket.topic.is_none() {
-            self.core
-                .topics()
-                .await?
-                .into_iter()
-                .filter(|t| t.path.get("en").is_some_and(|p| !p.trim().is_empty()))
-                .collect()
+            match self.core.topics().await {
+                Ok(topics) => topics
+                    .into_iter()
+                    .filter(|t| t.path.get("en").is_some_and(|p| !p.trim().is_empty()))
+                    .collect(),
+                Err(e) if e.status() == Some(404) => Vec::new(),
+                Err(e) => return Err(e.into()),
+            }
         } else {
             Vec::new()
         };

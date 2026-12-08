@@ -165,9 +165,10 @@ pub fn ticket_schema(languages: &[String], topics: &[Topic]) -> Value {
             "services_rationale", "reply", "reply_rationale"
         ]
     });
+    // A plain string, as assets and services are: a list of every reference would grow with the
+    // help desk's topics, and a reference that was not shown gives no proposal anyway.
     if !topics.is_empty() {
-        let references: Vec<String> = (0..topics.len()).map(topic_ref).collect();
-        schema["properties"]["topic"] = nullable(json!({ "type": "string", "enum": references }));
+        schema["properties"]["topic"] = nullable(json!({ "type": "string" }));
         schema["properties"]["topic_rationale"] = rationale_schema(languages);
         if let Some(required) = schema["required"].as_array_mut() {
             required.extend([json!("topic"), json!("topic_rationale")]);
@@ -566,8 +567,8 @@ mod tests {
         assert_closed(&with_topics);
         assert!(ticket["properties"].get("topic").is_none());
         assert_eq!(
-            with_topics["properties"]["topic"]["anyOf"][0]["enum"],
-            json!(["T1", "T2"])
+            with_topics["properties"]["topic"],
+            json!({"anyOf": [{"type": "string"}, {"type": "null"}]})
         );
         assert_eq!(
             triage["properties"]["rationale"]["required"],
