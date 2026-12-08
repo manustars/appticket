@@ -475,10 +475,10 @@ pub struct NewPortalMessage {
 /// (docs/domain-rules.md, "Portal"): it reopens a waiting or resolved ticket, and on a closed one
 /// opens a new ticket for the requester, of their customer, with the closed ticket's title, which
 /// follows the closed one for agents, as an e-mail answering it would; add-ons hear of it as of a
-/// message received. It changes no address
-/// replies go to. None, as signed out, for a requester who departed, moved to another customer or
-/// lost the address they signed in with, or whose customer was offboarded, since the request found
-/// them signed in. Returns the number of the ticket the message is on.
+/// message received. It changes no address replies go to. None, as signed out, for a requester
+/// who departed, moved to another customer or lost the address they signed in with, or whose
+/// customer was offboarded, since the request found them signed in. Returns the number of the
+/// ticket the message is on.
 pub async fn write(
     db: &PgPool,
     requester: &SignedInRequester,
