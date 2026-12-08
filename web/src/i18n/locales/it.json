@@ -280,7 +280,7 @@
   "composer.replyKeyRequesters": "Rispondi ai richiedenti chiave",
   "composer.note": "Nota interna",
   "composer.hintReply": "Inviata per e-mail a <strong>{email}</strong>.",
-  "composer.hintReplyWroteFrom": "Inviata per e-mail a <strong>{email}</strong>, l'indirizzo da cui il richiedente ha scritto l'ultima volta su questo ticket.",
+  "composer.hintReplyWroteFrom": "Inviata per e-mail a <strong>{email}</strong>, l'indirizzo da cui il richiedente ha scritto l'ultima volta per e-mail su questo ticket o, fino ad allora, quello con cui l'ha aperto nel portale.",
   "composer.hintReplyKeyRequesters": "Questo ticket non ha un richiedente: la risposta va a ciascun richiedente chiave di {customer}, con un messaggio a sé, a <strong>{addresses}</strong>. Il ticket resta senza richiedente.",
   "composer.hintPickAddress": "Il richiedente ha più indirizzi e non ha scritto su questo ticket: scegli quello a cui scrivere.",
   "composer.hintClosed": "Il ticket è chiuso e non riceve altre risposte. Le note sono visibili solo agli operatori.",

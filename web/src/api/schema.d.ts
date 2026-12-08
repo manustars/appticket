@@ -4572,8 +4572,9 @@ export interface components {
             last_picked?: string | null;
             name?: string | null;
             /**
-             * @description The address the requester last wrote from on this ticket, where a reply goes. Empty when
-             *     they have not written on it: a reply then goes to the address the agent picks.
+             * @description The address the requester last wrote from by e-mail on this ticket or, until then, opened it
+             *     with in the portal, where a reply goes. Empty when they have done neither: a reply then
+             *     goes to the address the agent picks.
              */
             reply_to?: string | null;
             /**

@@ -321,7 +321,7 @@ pub async fn open(
     }
     let customer = requester.customer_id;
     let mut tx = db.begin().await?;
-    let Some(name) = lock_signed_in(&mut tx, requester).await? else {
+    let Some(writer) = lock_signed_in(&mut tx, requester).await? else {
         return Ok(None);
     };
     // Shared-locked after the requester, as every opening takes assets, so that retiring the asset
@@ -359,15 +359,16 @@ pub async fn open(
     .await?;
     let assets: Vec<Uuid> = new.asset_id.into_iter().collect();
     crate::catalog::link_on_opening(&mut tx, id, customer, &assets).await?;
-    // Written with the ticket, so that it is the message that opened it, which replies then go to
-    // the address of (see `ticket_reply_address`).
-    insert_message(
+    // Written in the transaction that wrote the ticket, so that both take its now() as created_at:
+    // that is how `ticket_reply_address` (migration 0061) knows the message that opened the ticket
+    // in the portal, whose address replies go to. Written apart, replies would ignore it.
+    insert_portal_message(
         &mut tx,
         Written {
             ticket: id,
             number,
             requester,
-            name: name.as_deref(),
+            name: writer.name.as_deref(),
             subject: title,
             body: message,
         },
@@ -381,11 +382,11 @@ pub async fn open(
 /// them, so that a change made at the same time, which ends the requester's sessions, is either
 /// seen here or waits for what the requester writes: the customer offboarded, the requester
 /// departing, moving or merged away, or losing the address they signed in with. The requester's
-/// name, when they are still all that; None, as signed out, otherwise.
+/// requester, when they are still all that; None, as signed out, otherwise.
 async fn lock_signed_in(
     tx: &mut Transaction<'_, Postgres>,
     requester: &SignedInRequester,
-) -> Result<Option<Option<String>>> {
+) -> Result<Option<StillSignedIn>> {
     let active: Option<Uuid> = sqlx::query_scalar(
         "SELECT id FROM customers WHERE id = $1 AND offboarded_at IS NULL FOR SHARE",
     )
@@ -395,7 +396,7 @@ async fn lock_signed_in(
     if active.is_none() {
         return Ok(None);
     }
-    Ok(sqlx::query_scalar(
+    Ok(sqlx::query_as(
         "SELECT r.name FROM requesters r
          WHERE r.id = $1 AND r.customer_id = $2 AND r.departed_at IS NULL
            AND EXISTS (SELECT 1 FROM requester_addresses a
@@ -407,6 +408,13 @@ async fn lock_signed_in(
     .bind(&requester.address)
     .fetch_optional(&mut **tx)
     .await?)
+}
+
+/// The signed-in requester, locked and still able to write in the portal.
+#[derive(sqlx::FromRow)]
+struct StillSignedIn {
+    /// Their name, which what they write is written under.
+    name: Option<String>,
 }
 
 /// A message a requester wrote in the portal, on the ticket `ticket` numbered `number`.
@@ -423,7 +431,10 @@ struct Written<'a> {
 /// Stores `written` as a message received on its ticket, without a Message-ID, from the address
 /// the requester signed in with, marked as written in the portal, and records it for the add-ons
 /// as a message received by e-mail; its id.
-async fn insert_message(tx: &mut Transaction<'_, Postgres>, written: Written<'_>) -> Result<Uuid> {
+async fn insert_portal_message(
+    tx: &mut Transaction<'_, Postgres>,
+    written: Written<'_>,
+) -> Result<Uuid> {
     let id = Uuid::new_v4();
     let address = &written.requester.address;
     sqlx::query(
@@ -477,7 +488,7 @@ pub async fn write(
         return rule("a message needs some text");
     }
     let mut tx = db.begin().await?;
-    let Some(name) = lock_signed_in(&mut tx, requester).await? else {
+    let Some(writer) = lock_signed_in(&mut tx, requester).await? else {
         return Ok(None);
     };
     // The ticket last, as every change locks it after the people on it, and only then whether the
@@ -494,7 +505,8 @@ pub async fn write(
     let (ticket, number) = if closed {
         // A closed ticket changes no more: the message opens a ticket of the writer's own, as the
         // e-mail of someone answering a closed ticket does, and without a topic, which e-mail does
-        // not give either.
+        // not give either. Its message is written below in this same transaction, as when a ticket
+        // is opened in the portal, so that replies go to its address (see `open`).
         let id = Uuid::new_v4();
         let number = crate::tickets::insert_opened(
             &mut tx,
@@ -509,13 +521,13 @@ pub async fn write(
     } else {
         (seen.id, number)
     };
-    let message = insert_message(
+    let message = insert_portal_message(
         &mut tx,
         Written {
             ticket,
             number,
             requester,
-            name: name.as_deref(),
+            name: writer.name.as_deref(),
             subject: &seen.title,
             body,
         },
