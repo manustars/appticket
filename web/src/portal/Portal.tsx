@@ -321,9 +321,11 @@ function Home({ requester, ticket, newTicket, onSignedOut, onLeft, onDeadlines }
   const [filter, setFilter] = useState<ListFilter>('notClosed')
 
   async function leave() {
-    // The session may be gone already: the page asking for a link follows all the same.
-    await portalSignOut().catch(() => {})
-    onLeft()
+    // The session may be gone already: the sign-in page follows all the same.
+    const atProvider = await portalSignOut().catch(() => null)
+    // The provider ends its session too, then sends the browser back to the sign-in page.
+    if (atProvider) window.location.assign(atProvider)
+    else onLeft()
   }
 
   return (

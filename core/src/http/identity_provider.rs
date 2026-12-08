@@ -996,7 +996,7 @@ pub(super) mod tests {
 
     /// A provider on this machine whose configuration names `end_session` as its end-session
     /// endpoint, or none: its issuer.
-    async fn provider_offering(end_session: Option<&str>) -> String {
+    pub(in crate::http) async fn provider_offering(end_session: Option<&str>) -> String {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let issuer = format!("http://{}", listener.local_addr().unwrap());
         let mut configuration = serde_json::json!({

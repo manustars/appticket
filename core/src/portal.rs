@@ -8,7 +8,9 @@ use time::{Duration, OffsetDateTime};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::auth::{Activity, Remaining, SessionLimits, SessionStore, live_session, token_hash};
+use crate::auth::{
+    Activity, IdToken, Remaining, SessionLimits, SessionStore, live_session, token_hash,
+};
 use crate::error::{Error, Result};
 use crate::identities::AuthorizedGroup;
 use crate::outbound::Sender;
@@ -500,7 +502,15 @@ pub async fn sign_in_through_provider(
             return Ok(Err(refusal));
         }
     };
-    let token = open_session(&mut *tx, requester, &address, now).await?;
+    let token = open(
+        &mut *tx,
+        requester,
+        &address,
+        OpenedWith::OpenIdConnect,
+        identity.id_token.as_ref(),
+        now,
+    )
+    .await?;
     tx.commit().await?;
     Ok(Ok(token))
 }
@@ -599,22 +609,55 @@ async fn sign_in_again(
     Ok(address.ok_or(ProviderRefusal::ChangedMeanwhile))
 }
 
-/// Opens a session at `now` for the requester, signed in with `address`. Returns its token.
+/// How a requester's session was opened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OpenedWith {
+    EmailLink,
+    OpenIdConnect,
+}
+
+impl OpenedWith {
+    fn as_str(self) -> &'static str {
+        match self {
+            OpenedWith::EmailLink => "email_link",
+            OpenedWith::OpenIdConnect => "openid_connect",
+        }
+    }
+}
+
+/// Opens a session at `now` for the requester, signed in with `address` by an e-mail link.
+/// Returns its token.
 pub(crate) async fn open_session(
     db: impl sqlx::PgExecutor<'_>,
     requester: Uuid,
     address: &str,
     now: OffsetDateTime,
 ) -> Result<String> {
+    open(db, requester, address, OpenedWith::EmailLink, None, now).await
+}
+
+/// Opens a session at `now` for the requester, signed in with `address` as `opened_with` says,
+/// keeping the ID token of a sign-in through the identity provider. Returns its token.
+async fn open(
+    db: impl sqlx::PgExecutor<'_>,
+    requester: Uuid,
+    address: &str,
+    opened_with: OpenedWith,
+    id_token: Option<&IdToken>,
+    now: OffsetDateTime,
+) -> Result<String> {
     let token = crate::agents::generate_password();
     sqlx::query(
         "INSERT INTO requester_sessions
-             (token_hash, requester_id, address, created_at, last_active_at)
-         VALUES ($1, $2, $3, $4, $4)",
+             (token_hash, requester_id, address, opened_with, id_token, created_at,
+              last_active_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $6)",
     )
     .bind(token_hash(&token))
     .bind(requester)
     .bind(address)
+    .bind(opened_with.as_str())
+    .bind(id_token.map(IdToken::secret))
     .bind(now)
     .execute(db)
     .await?;
@@ -676,13 +719,20 @@ pub async fn requester_for(
 }
 
 /// Ends the session, if there is one with that token: on signing out, or when the browser signs in
-/// again.
-pub async fn sign_out(db: &PgPool, token: &str) -> Result<()> {
-    sqlx::query("DELETE FROM requester_sessions WHERE token_hash = $1")
-        .bind(token_hash(token))
-        .execute(db)
-        .await?;
-    Ok(())
+/// again. Returns the ID token it kept when it was opened through the identity provider and still
+/// live, for signing out there too: a session that had ended on its own ends only the portal's.
+pub async fn sign_out(db: &PgPool, token: &str, limits: &SessionLimits) -> Result<Option<IdToken>> {
+    let (opened_since, active_since) = limits.live_since(limits.now());
+    let ended: Option<Option<String>> = sqlx::query_scalar(
+        "DELETE FROM requester_sessions WHERE token_hash = $1
+         RETURNING CASE WHEN created_at > $2 AND last_active_at > $3 THEN id_token END",
+    )
+    .bind(token_hash(token))
+    .bind(opened_since)
+    .bind(active_since)
+    .fetch_optional(db)
+    .await?;
+    Ok(ended.flatten().map(IdToken::new))
 }
 
 /// Ends every portal session of the requester, in the transaction that departs them or moves them

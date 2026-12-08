@@ -1617,7 +1617,10 @@ export interface paths {
          *     for every reason.
          */
         post: operations["follow_sign_in_link"];
-        /** Signs the requester out of the portal. */
+        /**
+         * Signs the requester out of the portal, and says where the browser goes to sign out of the
+         *     identity provider for requesters too, for a session opened through it.
+         */
         delete: operations["sign_out"];
         options?: never;
         head?: never;
@@ -9134,11 +9137,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            204: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["SignedOut"];
+                };
             };
         };
     };

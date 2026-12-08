@@ -14,7 +14,8 @@ use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 use super::client_address::ClientAddress;
-use super::{ApiError, AppState, Problem, TimeLeft};
+use super::identity_provider::end_provider_session;
+use super::{ApiError, AppState, Problem, SignedOut, TimeLeft};
 use crate::auth::Activity;
 use crate::portal::{self, API_PATH, Language, SESSION_COOKIE, SignedInRequester};
 use crate::portal_tickets::{
@@ -165,7 +166,7 @@ async fn follow_sign_in_link(
     .ok_or(ApiError::Unauthorized)?;
     // The browser's earlier session, whoever's it was, ends: its cookie is replaced.
     if let Some(earlier) = jar.get(SESSION_COOKIE) {
-        portal::sign_out(&state.db, earlier.value()).await?;
+        portal::sign_out(&state.db, earlier.value(), &state.session_limits).await?;
     }
     // Not counted as activity again: the session has just opened.
     let requester = portal::requester_for(
@@ -202,19 +203,27 @@ async fn time_left(requester: SignedInRequester) -> Json<TimeLeft> {
     })
 }
 
-/// Signs the requester out of the portal.
+/// Signs the requester out of the portal, and says where the browser goes to sign out of the
+/// identity provider for requesters too, for a session opened through it.
 #[utoipa::path(delete, path = "/api/portal/session", tag = "portal",
-    responses((status = NO_CONTENT)))]
+    responses((status = OK, body = SignedOut)))]
 async fn sign_out(
     State(state): State<AppState>,
     jar: CookieJar,
-) -> Result<(CookieJar, StatusCode), ApiError> {
-    if let Some(cookie) = jar.get(SESSION_COOKIE) {
-        portal::sign_out(&state.db, cookie.value()).await?;
+) -> Result<(CookieJar, Json<SignedOut>), ApiError> {
+    let mut identity_provider_sign_out = None;
+    if let Some(cookie) = jar.get(SESSION_COOKIE)
+        && let Some(id_token) =
+            portal::sign_out(&state.db, cookie.value(), &state.session_limits).await?
+        && let Some(provider) = state.portal_identity_provider.as_deref()
+    {
+        identity_provider_sign_out = end_provider_session(provider, None, &id_token).await;
     }
     Ok((
         jar.remove(Cookie::build(SESSION_COOKIE).path(API_PATH)),
-        StatusCode::NO_CONTENT,
+        Json(SignedOut {
+            identity_provider_sign_out,
+        }),
     ))
 }
 

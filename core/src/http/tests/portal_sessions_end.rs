@@ -157,6 +157,28 @@ async fn offboarding_a_customer_ends_the_portal_sessions_of_all_its_requesters(d
     still_signed_in(&[("Otto, of another customer", &d.otto)]).await;
 }
 
+/// The requester signed in to the portal with `address` in a session stored as the core of an
+/// earlier version stored them, before the database is migrated further: their browser.
+pub(super) async fn opened_before(db: &PgPool, requester: Uuid, address: &str) -> Client {
+    let token = "a-session-opened-before";
+    sqlx::query(
+        "INSERT INTO requester_sessions
+             (token_hash, requester_id, address, created_at, last_active_at)
+         VALUES ($1, $2, $3, $4, $4)",
+    )
+    .bind(crate::auth::token_hash(token))
+    .bind(requester)
+    .bind(address)
+    .bind(crate::auth::tests::now())
+    .execute(db)
+    .await
+    .unwrap();
+    Client::with_cookie(
+        crate::http::AppState::for_tests(db),
+        &format!("{}={token}", crate::portal::SESSION_COOKIE),
+    )
+}
+
 /// Upgrading ends every portal session opened before, when sessions did not end so: which
 /// requesters were moved since cannot be told, so every requester signs in again.
 #[sqlx::test(migrations = false)]
@@ -169,8 +191,8 @@ async fn the_upgrade_ends_every_portal_session_opened_before(db: PgPool) {
         .version;
     migrator.run_to(this - 1, &db).await.unwrap();
     let brightfield = testing::customer(&db, "Brightfield").await;
-    testing::requester(&db, brightfield, "ada@brightfield.test").await;
-    let ada = Client::requester(&db, "ada@brightfield.test").await;
+    let ada = testing::requester(&db, brightfield, "ada@brightfield.test").await;
+    let ada = opened_before(&db, ada, "ada@brightfield.test").await;
     assert_eq!(session(&ada).await.0, StatusCode::OK);
 
     migrator.run(&db).await.unwrap();

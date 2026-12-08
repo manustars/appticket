@@ -139,7 +139,7 @@ async fn callback(
         Ok(token) => {
             // The browser's earlier session, whoever's it was, ends: its cookie is replaced.
             if let Some(earlier) = jar.get(SESSION_COOKIE) {
-                portal::sign_out(&state.db, earlier.value()).await?;
+                portal::sign_out(&state.db, earlier.value(), &state.session_limits).await?;
             }
             tracing::info!(
                 side = REQUESTERS.name,

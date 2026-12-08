@@ -315,14 +315,16 @@ async fn the_installation_s_limits_apply(db: PgPool) {
     );
 }
 
-/// Signing out ends the session, and takes the cookie off the path it was sent to.
+/// Signing out ends the session, and takes the cookie off the path it was sent to; a session
+/// opened with a link has nothing to end at an identity provider.
 #[sqlx::test]
 async fn signing_out_ends_the_session(db: PgPool) {
     let (_, ada) = ada(&db).await;
-    let (status, headers, _) = ada
+    let (status, headers, body) = ada
         .call_with_headers("DELETE", "/api/portal/session", None)
         .await;
-    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, json!({"identity_provider_sign_out": null}));
     let removal = headers.get(header::SET_COOKIE).unwrap().to_str().unwrap();
     assert!(removal.starts_with("hd_portal_session=;"), "{removal}");
     assert!(removal.contains("Path=/api/portal"), "{removal}");
@@ -332,8 +334,8 @@ async fn signing_out_ends_the_session(db: PgPool) {
     );
     // Signing out again, or without a session, answers the same.
     assert_eq!(
-        ada.call("DELETE", "/api/portal/session", None).await.0,
-        StatusCode::NO_CONTENT
+        ada.call("DELETE", "/api/portal/session", None).await,
+        (StatusCode::OK, json!({"identity_provider_sign_out": null}))
     );
 }
 
