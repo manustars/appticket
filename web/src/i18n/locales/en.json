@@ -238,7 +238,7 @@
   "ticket.opened": "Opened",
   "ticket.openedByAddon": "by the add-on {addon}",
   "ticket.follows": "Follows",
-  "ticket.followsOutsideAccess": "Its customer is outside your customer access.",
+  "ticket.followsOutsideAccess": "of a customer outside your customer access",
   "ticket.confirmClose": "Close ticket #{number}? Closing is final: the ticket cannot be reopened, and a new message from the requester will open a new ticket.",
   "ticket.moved": "Ticket moved.",
   "ticket.movedWithRequester": {
