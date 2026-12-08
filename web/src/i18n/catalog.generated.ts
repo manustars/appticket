@@ -50,8 +50,12 @@ export interface Messages {
   "portal.ask.submit": { plural: false; placeholders: never; tags: never }
   "portal.ask.unavailable": { plural: false; placeholders: never; tags: never }
   "portal.ask.orLink": { plural: false; placeholders: never; tags: never }
+  "portal.ask.off": { plural: false; placeholders: never; tags: never }
   "portal.provider.refused": { plural: false; placeholders: never; tags: never }
   "portal.provider.failed": { plural: false; placeholders: never; tags: never }
+  "portal.provider.refusedWithoutLink": { plural: false; placeholders: never; tags: never }
+  "portal.provider.failedWithoutLink": { plural: false; placeholders: never; tags: never }
+  "portal.provider.intro": { plural: false; placeholders: never; tags: never }
   "portal.sent.heading": { plural: false; placeholders: never; tags: never }
   "portal.sent.text": { plural: false; placeholders: "address"; tags: never }
   "portal.sent.another": { plural: false; placeholders: never; tags: never }
@@ -948,6 +952,12 @@ export interface Messages {
   "identityProvider.localSignIn": { plural: false; placeholders: never; tags: never }
   "identityProvider.localSignInOn": { plural: false; placeholders: never; tags: never }
   "identityProvider.localSignInOff": { plural: false; placeholders: never; tags: never }
+  "portalSignIn.title": { plural: false; placeholders: never; tags: never }
+  "portalSignIn.emailLink": { plural: false; placeholders: never; tags: never }
+  "portalSignIn.emailLinkOn": { plural: false; placeholders: never; tags: never }
+  "portalSignIn.emailLinkOff": { plural: false; placeholders: never; tags: never }
+  "portalSignIn.provider": { plural: false; placeholders: never; tags: never }
+  "portalSignIn.providerOff": { plural: false; placeholders: never; tags: never }
   "mailState.working": { plural: false; placeholders: never; tags: never }
   "mailState.failing": { plural: false; placeholders: never; tags: never }
   "mailState.idle": { plural: false; placeholders: never; tags: never }

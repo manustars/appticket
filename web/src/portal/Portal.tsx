@@ -61,10 +61,16 @@ function dropLinkFromAddress() {
 /**
  * Why a sign-in through the identity provider did not open a session, as the core says it: the
  * help desk refused the person, whichever rule refused them, or the sign-in itself did not work.
+ * Each message offers a link by e-mail instead; the second set, for when the e-mail link is off,
+ * does not.
  */
 const providerErrors = {
   refused: 'portal.provider.refused',
   failed: 'portal.provider.failed',
+} as const
+const providerErrorsWithoutLink = {
+  refused: 'portal.provider.refusedWithoutLink',
+  failed: 'portal.provider.failedWithoutLink',
 } as const
 type ProviderError = keyof typeof providerErrors
 
@@ -183,7 +189,7 @@ const endedMessages = {
 
 /**
  * Asks for a sign-in link, then says it is on its way; beside it, the identity provider for
- * requesters, when the help desk has one.
+ * requesters, when the help desk has one. With the e-mail link off, only the provider.
  */
 function AskLink({ ended, providerError }: { ended: EndReason | null; providerError: ProviderError | null }) {
   const { t, locale, errorText } = useI18n()
@@ -196,11 +202,15 @@ function AskLink({ ended, providerError }: { ended: EndReason | null; providerEr
   // The provider's label; null while the core has not said, or has none, or cannot be reached:
   // the e-mail link is offered all the same.
   const [provider, setProvider] = useState<string | null>(null)
+  // Whether the e-mail link is on; taken as on until the core says otherwise.
+  const [emailLink, setEmailLink] = useState(true)
 
   useEffect(() => {
     let gone = false
     portalSignInOptions().then((options) => {
-      if (!gone) setProvider(options.identity_provider?.label ?? null)
+      if (gone) return
+      setProvider(options.identity_provider?.label ?? null)
+      setEmailLink(options.email_link)
     }, () => {})
     return () => { gone = true }
   }, [])
@@ -213,6 +223,7 @@ function AskLink({ ended, providerError }: { ended: EndReason | null; providerEr
     try {
       const outcome = await askSignInLink(address, requestersLanguage(locale))
       if (outcome === 'sent') setSentTo(address.trim())
+      else if (outcome === 'off') setFailed(t('portal.ask.off'))
       else setFailed(t('portal.ask.unavailable'))
     } catch (error) {
       setFailed(error instanceof Refused ? errorText(error) : t('error.unreachable'))
@@ -230,15 +241,33 @@ function AskLink({ ended, providerError }: { ended: EndReason | null; providerEr
       </SignInPanel>
     )
   }
+  const errors = emailLink ? providerErrors : providerErrorsWithoutLink
+  const providerButton = provider !== null && (
+    <a className="button provider" href={portalIdentityProviderSignIn(requestersLanguage(locale))}>
+      {t('signIn.with', { provider })}
+    </a>
+  )
+  const notices = (
+    <>
+      {ended && !shownProviderError && <p className="notice" role="status">{t(endedMessages[ended])}</p>}
+      {shownProviderError && <p className="error" role="alert">{t(errors[shownProviderError])}</p>}
+    </>
+  )
+  if (!emailLink && provider !== null) {
+    return (
+      <SignInPanel>
+        {notices}
+        <p className="intro">{t('portal.provider.intro')}</p>
+        {providerButton}
+      </SignInPanel>
+    )
+  }
   return (
     <SignInPanel onSubmit={submit}>
-      {ended && !shownProviderError && <p className="notice" role="status">{t(endedMessages[ended])}</p>}
-      {shownProviderError && <p className="error" role="alert">{t(providerErrors[shownProviderError])}</p>}
-      {provider !== null && (
+      {notices}
+      {providerButton && (
         <>
-          <a className="button provider" href={portalIdentityProviderSignIn(requestersLanguage(locale))}>
-            {t('signIn.with', { provider })}
-          </a>
+          {providerButton}
           <p className="hint">{t('portal.ask.orLink')}</p>
         </>
       )}
