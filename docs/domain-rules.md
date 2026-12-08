@@ -305,6 +305,16 @@ Decided in [ADR 0017](adr/0017-requesters-sign-in-to-the-portal-with-an-e-mail-l
   address or to any of the same requester's. An address of a registered domain
   becomes a requester when its link is followed, by the rule as it stands then, not when the link
   is asked for.
+- Links to addresses of a registered domain that lead to no requester yet are also limited per
+  domain, so that made-up addresses of one domain (plus-addressing, a catch-all mailbox), asked for
+  from many network addresses, do not flood the customer's mailbox: within the window, at most as
+  many as a setting of its own, larger by default than what one address may ask for, as a
+  customer's people sign in for the first time together. Past it no link is sent, and none sent
+  before is voided, until the oldest has left the window. They are counted where the address is
+  looked up, after the page has answered: the answer is the one every request gets, with the same
+  status, body and timing, so it tells neither a registered domain nor one over its limit apart.
+  An address that is already a requester's is never counted per domain, so a flood never holds
+  back the customer's own people.
 - Agents see on a requester's page whether and when they last signed in to the portal.
 - A requester's session ends as an agent's does (browser closing, inactivity, maximum from sign-in,
   same settings), and at once when the requester departs, is moved to another customer, is merged

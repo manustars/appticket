@@ -917,6 +917,118 @@ async fn an_agent_s_sign_in_clears_only_the_agents_count(db: PgPool) {
     assert_eq!(slowed(&state), [1, 1]);
 }
 
+/// The links a domain may have within a window, with the default settings.
+const LINKS_PER_DOMAIN: u32 = crate::sign_in_limits::DEFAULT_LINKS_PER_DOMAIN;
+
+/// Asks for a link to each of `addresses`, the `n`th from the network address 203.0.113.`n`
+/// counted from `first`, so that none is held back for its address or where it comes from: the
+/// answers, as they came.
+async fn ask_links_from_many(
+    state: &AppState,
+    first: u32,
+    addresses: impl IntoIterator<Item = String>,
+) -> Vec<(StatusCode, axum::http::HeaderMap, axum::body::Bytes)> {
+    let mut answers = Vec::new();
+    for (n, address) in (first..).zip(addresses) {
+        let from = format!("203.0.113.{n}");
+        answers.push(ask_link_from(state, &from, &[], &address).await);
+    }
+    answers
+}
+
+/// Whoever asks for links to many made-up addresses of a registered domain, from many network
+/// addresses, gets only as many sent within a window as the limit per domain allows, so that the
+/// customer's mailbox is not flooded. A requester of that domain still gets their link, another
+/// domain is not held back, and links to the domain go out again once a window has passed. The
+/// answer is the same, at once, over the limit or not.
+#[sqlx::test]
+async fn links_to_new_addresses_of_a_registered_domain_are_limited_per_domain(db: PgPool) {
+    let (oakmont, agent) = oakmont_with_domain(&db).await;
+    testing::requester(&db, oakmont, "kim@oakmont.test").await;
+    let ashby = testing::customer(&db, "Ashby").await;
+    let (status, body) = agent
+        .call(
+            "POST",
+            &format!("/api/customers/{ashby}/domains"),
+            Some(json!({"domain": "ashby.test"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let state = AppState::for_tests(&db);
+
+    let new = |n: u32| format!("new{n}@oakmont.test");
+    let within = ask_links_from_many(&state, 1, (1..=LINKS_PER_DOMAIN).map(new)).await;
+    let expected = within[0].clone();
+    assert_eq!(expected.0, StatusCode::ACCEPTED, "{:?}", expected.2);
+    for n in 1..=LINKS_PER_DOMAIN {
+        assert!(last_link(&db, &new(n)).await.is_some(), "{}", new(n));
+    }
+    let over = ask_links_from_many(
+        &state,
+        LINKS_PER_DOMAIN + 1,
+        [
+            new(LINKS_PER_DOMAIN + 1),
+            "new1+again@oakmont.test".to_owned(),
+            "Someone.Else@OAKMONT.test".to_owned(),
+        ],
+    )
+    .await;
+    for address in [
+        new(LINKS_PER_DOMAIN + 1),
+        "new1+again@oakmont.test".to_owned(),
+        "someone.else@oakmont.test".to_owned(),
+    ] {
+        assert_eq!(last_link(&db, &address).await, None, "{address}");
+    }
+    let others = ask_links_from_many(
+        &state,
+        LINKS_PER_DOMAIN + 4,
+        ["kim@oakmont.test".to_owned(), "new1@ashby.test".to_owned()],
+    )
+    .await;
+    assert!(last_link(&db, "kim@oakmont.test").await.is_some());
+    assert!(last_link(&db, "new1@ashby.test").await.is_some());
+    for answer in within.iter().chain(&over).chain(&others) {
+        assert_eq!(answer, &expected);
+    }
+    // None waited, over the limit or not.
+    assert_eq!(slowed(&state), [0u64; 0]);
+
+    state
+        .sign_in_limits
+        .clock()
+        .advance(std::time::Duration::from_secs(15 * 60));
+    ask_links_from_many(&state, 100, ["late@oakmont.test".to_owned()]).await;
+    assert!(last_link(&db, "late@oakmont.test").await.is_some());
+}
+
+/// A link held back for its domain voids none sent before to the address. An address whose link
+/// was followed is a requester's, and from then on not counted for its domain.
+#[sqlx::test]
+async fn a_link_held_back_for_its_domain_voids_nothing(db: PgPool) {
+    oakmont_with_domain(&db).await;
+    let state = AppState::for_tests(&db);
+    let new = |n: u32| format!("new{n}@oakmont.test");
+    ask_links_from_many(&state, 1, (1..=LINKS_PER_DOMAIN).map(new)).await;
+    let (first, second) = (
+        last_link(&db, &new(1)).await.unwrap(),
+        last_link(&db, &new(2)).await.unwrap(),
+    );
+
+    ask_links_from_many(&state, 100, [new(1), new(2)]).await;
+    assert_eq!(last_link(&db, &new(1)).await, Some(first.clone()));
+    let portal = Client::anonymous(state.clone());
+    let (status, _, session) = follow(&portal, &first, "en").await;
+    assert_eq!(status, StatusCode::OK, "{session}");
+    assert_eq!(session["address"], new(1));
+    assert_eq!(follow(&portal, &second, "en").await.0, StatusCode::OK);
+
+    ask_links_from_many(&state, 110, [new(1)]).await;
+    let again = last_link(&db, &new(1)).await;
+    assert!(again.is_some());
+    assert_ne!(again, Some(first));
+}
+
 /// A new link for an address voids the ones sent before to that address, or to any other address
 /// of the same requester, with their e-mail if still queued: only the latest works.
 #[sqlx::test]

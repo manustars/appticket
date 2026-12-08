@@ -1678,9 +1678,11 @@ export interface paths {
          *     of a requester's or its domain is registered on a customer; it voids the links sent before to
          *     the address or to any of the requester's. Every request counts in the limits on failed
          *     sign-ins, for the address and from the client's network address: past them it is slowed, then
-         *     refused without a link. The answer is the same whether or not the address leads to anyone, and
-         *     whether or not the request was refused; it comes once the request is counted, before the
-         *     address is looked up, so that its time says nothing of the address either. Refused (403) while
+         *     refused without a link. Links to addresses of a registered domain that lead to no requester yet
+         *     are limited per domain as well, once the address is looked up. The answer is the same whether
+         *     or not the address leads to anyone, and whether or not the request was refused or held back
+         *     for its domain; it comes once the request is counted, before the address is looked up, so that
+         *     its time says nothing of the address either. Refused (403) while
          *     the e-mail link is off, and (503) when the deployment does not say the help desk's public
          *     address or its own address, which links need.
          */

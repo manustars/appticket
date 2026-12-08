@@ -301,7 +301,7 @@ The most common settings:
 | `core.portalOidc.*` | Requesters signing in to the portal through an OpenID Connect identity provider for requesters (see [Requesters signing in through an identity provider](deploy.md#requesters-signing-in-through-an-identity-provider)). |
 | `core.mail.imap/smtp.existingSecret` | The mail Secrets above. |
 | `ingress.*` | Host, class, annotations and TLS (see [HTTPS](#https)). |
-| `core.signIn.*` | Failed sign-in limits and trusted proxies (see [Failed sign-ins](#failed-sign-ins)). |
+| `core.signIn.*` | Failed sign-in limits, the limit per domain on links to the portal, and trusted proxies (see [Failed sign-ins](#failed-sign-ins)). |
 | `core.session.*` | How long an agent's session lasts without activity and at most (see [Sessions](deploy.md#sessions)). |
 | `dumps.*` | Scheduled database dumps to a volume (see [Backups](#backups)). |
 | `postgresql.mode` | Where the database comes from: `standalone` (the default), `cloudnativepg` or `external`. The chart refuses a mode that is not the one of the database it finds (see [The upgrade guard](#the-upgrade-guard)). |
@@ -510,6 +510,17 @@ nine requests for links within 15 minutes from all requesters together, which is
 the portal, the portal holds back every requester's link until the window has passed. Agents'
 sign-ins are not affected by it. Compose is not affected: its install trusts its own network by
 default.
+
+Links to addresses of a domain registered on a customer that lead to no requester yet are also
+limited per domain, whoever asks for them and from wherever: at most `core.signIn.linksPerDomain`
+(`HD_SIGN_IN_LINKS_PER_DOMAIN`, 1 to 10000, default 30) within `core.signIn.windowSeconds`. Past
+it no link is sent to such an address until the oldest has left the window, and the portal's page
+answers as it always does. The default is larger than the nine requests one address may make, as
+a customer's people sign in for the first time together on the day the portal opens, and bounds
+what a flood of made-up addresses (plus-addressing, a catch-all mailbox) brings the customer's
+mailbox to 30 links every 15 minutes. A requester's addresses are never counted: add or import a
+large customer's people as requesters before the portal opens to them, or raise the limit for
+that day. The core logs a warning naming the domain when it reaches the limit.
 
 List the addresses the ingress controller's pods connect from, usually the cluster's pod network:
 

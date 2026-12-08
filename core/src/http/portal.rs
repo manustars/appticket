@@ -74,9 +74,11 @@ struct SignInLinkRequest {
 /// of a requester's or its domain is registered on a customer; it voids the links sent before to
 /// the address or to any of the requester's. Every request counts in the limits on failed
 /// sign-ins, for the address and from the client's network address: past them it is slowed, then
-/// refused without a link. The answer is the same whether or not the address leads to anyone, and
-/// whether or not the request was refused; it comes once the request is counted, before the
-/// address is looked up, so that its time says nothing of the address either. Refused (403) while
+/// refused without a link. Links to addresses of a registered domain that lead to no requester yet
+/// are limited per domain as well, once the address is looked up. The answer is the same whether
+/// or not the address leads to anyone, and whether or not the request was refused or held back
+/// for its domain; it comes once the request is counted, before the address is looked up, so that
+/// its time says nothing of the address either. Refused (403) while
 /// the e-mail link is off, and (503) when the deployment does not say the help desk's public
 /// address or its own address, which links need.
 #[utoipa::path(post, path = "/api/portal/sign-in-link", tag = "portal",
@@ -115,10 +117,19 @@ async fn ask_sign_in_link(
     // Looking the address up and sending the link take longer for an address that leads
     // somewhere, and may wait for the outbox: they are done after the answer.
     let (db, links, now) = (state.db.clone(), links.clone(), state.session_limits.now());
+    let limits = state.sign_in_limits.clone();
     let provider_configured = state.portal_identity_provider.is_some();
     state.after_answer.spawn(async move {
         let language = request.language;
-        let sent = portal::send_link(&db, &links, &address, language, provider_configured, now);
+        let sent = portal::send_link(
+            &db,
+            &links,
+            &limits,
+            &address,
+            language,
+            provider_configured,
+            now,
+        );
         if let Err(error) = sent.await {
             // Without the address, which may be someone's.
             tracing::error!(error = format!("{error}"), "sending a sign-in link failed");

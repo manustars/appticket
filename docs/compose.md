@@ -774,7 +774,7 @@ comes along: it is all in the database. In this order:
    | `HD_PUBLIC_URL` | `core.publicUrl`, or nothing when it is `https://` and `ingress.host` |
    | `HD_MAIL_FROM`, `HD_MAIL_FROM_NAME` | `core.mail.from`, `core.mail.fromName` |
    | `HD_IMAP_POLL_SECONDS`, `HD_IMAP_IMPORT_EXISTING` | `core.mail.pollSeconds`, `core.mail.importExisting` |
-   | `HD_SIGN_IN_FAILURES`, `HD_SIGN_IN_WINDOW_SECONDS` | `core.signIn.failures`, `core.signIn.windowSeconds` |
+   | `HD_SIGN_IN_FAILURES`, `HD_SIGN_IN_WINDOW_SECONDS`, `HD_SIGN_IN_LINKS_PER_DOMAIN` | `core.signIn.failures`, `core.signIn.windowSeconds`, `core.signIn.linksPerDomain` |
    | `HD_SESSION_IDLE_MINUTES`, `HD_SESSION_MAX_HOURS` | `core.session.idleMinutes`, `core.session.maxHours` |
    | `HD_TRUSTED_PROXIES` | `core.signIn.trustedProxies`, with the addresses of the ingress controller's pods rather than `HD_SUBNET` ([Failed sign-ins](kubernetes.md#failed-sign-ins)) |
    | `HD_OIDC_ISSUER`, `HD_OIDC_CLIENT_ID`, `HD_OIDC_LABEL`, `HD_OIDC_AUTHORIZED_GROUP`, `HD_OIDC_GROUP_CLAIM` | `core.oidc.issuer`, `clientId`, `label`, `authorizedGroup`, `groupClaim` |

@@ -1,7 +1,8 @@
 //! Limits on failed sign-ins (docs/domain-rules.md, "Signing in"): repeated failures for an
 //! account or from an address are slowed, then refused for a while. Requests for links to sign in
-//! to the portal are limited the same way, with the same settings, but counted apart
-//! (docs/domain-rules.md, "Portal").
+//! to the portal are limited the same way, with the same settings, but counted apart; and the links
+//! they send to addresses of a registered domain that lead to no requester yet are limited per
+//! domain (docs/domain-rules.md, "Portal").
 
 use std::future::Future;
 use std::net::IpAddr;
@@ -19,8 +20,18 @@ pub struct SignInLimits {
     /// Failures within the window after which attempts are slowed.
     failures: u32,
     window: time::Duration,
+    /// Links to sign in to the portal sent within the window to addresses of one registered domain
+    /// that lead to no requester yet, after which no more are sent.
+    links_per_domain: u32,
     clock: Clock,
 }
+
+/// Links sent within the window to addresses of one registered domain that lead to no requester
+/// yet, by default (HD_SIGN_IN_LINKS_PER_DOMAIN). More than the nine requests one address may
+/// make, as a customer's people sign in for the first time together on the day the portal opens;
+/// few enough that a flood of made-up addresses brings the customer's mailbox at most 30 e-mails
+/// every 15 minutes with the default window.
+pub const DEFAULT_LINKS_PER_DOMAIN: u32 = 30;
 
 /// What became of an attempt.
 #[derive(Debug, PartialEq)]
@@ -34,15 +45,21 @@ pub enum Guarded<T> {
 }
 
 impl SignInLimits {
-    pub fn new(failures: u32, window: Duration) -> SignInLimits {
-        SignInLimits::with_clock(failures, window, Clock::system())
+    pub fn new(failures: u32, window: Duration, links_per_domain: u32) -> SignInLimits {
+        SignInLimits::with_clock(failures, window, links_per_domain, Clock::system())
     }
 
-    fn with_clock(failures: u32, window: Duration, clock: Clock) -> SignInLimits {
+    fn with_clock(
+        failures: u32,
+        window: Duration,
+        links_per_domain: u32,
+        clock: Clock,
+    ) -> SignInLimits {
         SignInLimits {
             failures,
             window: time::Duration::try_from(window)
                 .expect("the window is at most a day (HD_SIGN_IN_WINDOW_SECONDS, 1 to 86400)"),
+            links_per_domain,
             clock,
         }
     }
@@ -107,6 +124,55 @@ impl SignInLimits {
                 .await?,
             Reserved::Allowed { .. }
         ))
+    }
+
+    /// Counts a link to sign in to the portal about to be sent, within `tx`, the transaction that
+    /// sends it, to an address of `domain`, a registered domain, that leads to no requester yet:
+    /// whether it may be sent. At most the limit's links go to such addresses of one domain within
+    /// a window; past it the link is not sent, nor counted, so that one goes out again as soon as
+    /// the oldest has left the window. Nothing is slowed, as the request has been answered
+    /// already. Links to addresses of one domain take their turn until `tx` ends.
+    pub(crate) async fn count_domain_link(
+        &self,
+        tx: &mut PgConnection,
+        domain: &str,
+    ) -> anyhow::Result<bool> {
+        let now = self.clock.now();
+        sqlx::query("SELECT pg_advisory_xact_lock($1, hashtext($2))")
+            .bind(DOMAIN_LOCK_CLASS)
+            .bind(domain)
+            .execute(&mut *tx)
+            .await?;
+        // A domain keeps only its links within the window, so at most the limit's.
+        sqlx::query("DELETE FROM portal_links_by_domain WHERE domain = $1 AND sent_at <= $2")
+            .bind(domain)
+            .bind(now - self.window)
+            .execute(&mut *tx)
+            .await?;
+        let sent: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM portal_links_by_domain WHERE domain = $1")
+                .bind(domain)
+                .fetch_one(&mut *tx)
+                .await?;
+        let limit = i64::from(self.links_per_domain);
+        if sent >= limit {
+            return Ok(false);
+        }
+        sqlx::query("INSERT INTO portal_links_by_domain (domain, sent_at) VALUES ($1, $2)")
+            .bind(domain)
+            .bind(now)
+            .execute(&mut *tx)
+            .await?;
+        if sent + 1 == limit {
+            // When the domain fills up, not for every link held back, so that a flood does not
+            // flood the log too. The domain is the customer's, no one's address.
+            tracing::warn!(
+                domain,
+                "links to new addresses of the domain reached HD_SIGN_IN_LINKS_PER_DOMAIN: the \
+                 next ones are not sent until the oldest has left the window"
+            );
+        }
+        Ok(true)
     }
 
     /// Records an attempt for `account` from `address` as a failure, unless it is refused, and
@@ -264,6 +330,10 @@ const BY_ACCOUNT: &str = "SELECT failed_at FROM sign_in_failures
 const BY_ADDRESS: &str = "SELECT failed_at FROM sign_in_failures
      WHERE counted_as = $1 AND address = $2 ORDER BY failed_at DESC LIMIT $3";
 
+/// The advisory lock class of links to addresses of one domain, which no other lock of the core
+/// takes (oidc uses 3, identities 4, portal 5, sign-ins and requests for links 1, 2, 6 and 7).
+const DOMAIN_LOCK_CLASS: i32 = 8;
+
 /// How many attempts past the limit are slowed before attempts are refused.
 const SLOWED_ATTEMPTS: u32 = 4;
 /// How long the first slowed attempt waits; each one after waits twice as long as the last.
@@ -367,7 +437,7 @@ impl AddressKey {
 impl SignInLimits {
     /// The limits measured by a test clock.
     pub fn for_tests(failures: u32, window: Duration) -> SignInLimits {
-        SignInLimits::with_clock(failures, window, Clock::test())
+        SignInLimits::with_clock(failures, window, DEFAULT_LINKS_PER_DOMAIN, Clock::test())
     }
 
     pub fn clock(&self) -> &Clock {
@@ -430,6 +500,30 @@ mod tests {
             .count();
         assert_eq!(checked.load(std::sync::atomic::Ordering::SeqCst), 9);
         assert_eq!(refused, 11);
+    }
+
+    /// Links to one domain counted all at once cannot pass before the ones ahead of them are
+    /// counted; another domain has a count of its own.
+    #[sqlx::test]
+    async fn links_to_one_domain_counted_at_once_pass_no_more_than_the_limit(db: PgPool) {
+        let mut open = Vec::new();
+        for _ in 0..db.options().get_max_connections() {
+            open.push(db.acquire().await.unwrap());
+        }
+        drop(open);
+        let limits = SignInLimits::with_clock(5, 15 * MINUTE, 3, Clock::test());
+        let count = |domain: &'static str| {
+            let (db, limits) = (&db, &limits);
+            async move {
+                let mut tx = db.begin().await.unwrap();
+                let passed = limits.count_domain_link(&mut tx, domain).await.unwrap();
+                tx.commit().await.unwrap();
+                passed
+            }
+        };
+        let outcomes = futures_util::future::join_all((0..12).map(|_| count("oakmont.test"))).await;
+        assert_eq!(outcomes.iter().filter(|&&passed| passed).count(), 3);
+        assert!(count("ashby.test").await);
     }
 
     /// A check that could not be made, such as a directory that does not answer, is no guess.

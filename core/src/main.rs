@@ -112,6 +112,13 @@ enum Command {
         #[arg(long, env = "HD_SIGN_IN_WINDOW_SECONDS", default_value_t = 900,
             value_parser = clap::value_parser!(u64).range(1..=86_400))]
         sign_in_window_seconds: u64,
+        /// Links to sign in to the portal sent within the window to addresses of one registered
+        /// domain that lead to no requester yet, after which no more are sent to such addresses
+        /// until the oldest has left the window. A requester's addresses are never counted.
+        #[arg(long, env = "HD_SIGN_IN_LINKS_PER_DOMAIN",
+            default_value_t = sign_in_limits::DEFAULT_LINKS_PER_DOMAIN,
+            value_parser = clap::value_parser!(u32).range(1..=10_000))]
+        sign_in_links_per_domain: u32,
         /// Reverse proxies, as addresses or networks separated by commas (192.0.2.10,
         /// 198.51.100.0/24), whose X-Forwarded-For gives the address a sign-in counts under.
         /// Without them the header is ignored and a sign-in counts under its connection's address.
@@ -223,6 +230,7 @@ async fn main() -> anyhow::Result<()> {
             web_dir,
             sign_in_failures,
             sign_in_window_seconds,
+            sign_in_links_per_domain,
             trusted_proxies,
             session_idle_minutes,
             session_max_hours,
@@ -333,6 +341,7 @@ async fn main() -> anyhow::Result<()> {
                 sign_in_limits: sign_in_limits::SignInLimits::new(
                     sign_in_failures,
                     Duration::from_secs(sign_in_window_seconds),
+                    sign_in_links_per_domain,
                 ),
                 session_limits,
                 trusted_proxies,

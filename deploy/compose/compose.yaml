@@ -66,6 +66,7 @@ services:
       - HD_IMAP_IMPORT_EXISTING
       - HD_SIGN_IN_FAILURES
       - HD_SIGN_IN_WINDOW_SECONDS
+      - HD_SIGN_IN_LINKS_PER_DOMAIN
       - HD_SESSION_IDLE_MINUTES
       - HD_SESSION_MAX_HOURS
       # The install's network (networks:, below) unless .env sets it, empty for none: the proxy

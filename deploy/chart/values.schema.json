@@ -50,6 +50,7 @@
           "properties": {
             "failures": { "type": "integer" },
             "windowSeconds": { "type": "integer" },
+            "linksPerDomain": { "type": "integer", "minimum": 1, "maximum": 10000 },
             "trustedProxies": { "type": "array", "items": { "type": "string" } }
           }
         },
