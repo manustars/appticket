@@ -273,6 +273,16 @@ async fn an_addon_s_asset_linked_into_another_by_hand_gives_its_reference_to_tha
         .get(&format!("/api/customers/{brightfield}/assets"))
         .await;
     assert_eq!(all.as_array().unwrap().len(), 2, "{all}");
+    // The retired asset, with a source and no reference, still reads: no add-on is asked for its
+    // live details, and its remote sessions list.
+    assert_eq!(
+        api.get(&format!("/api/assets/{own}/live-details")).await,
+        json!([])
+    );
+    assert_eq!(
+        api.get(&format!("/api/assets/{own}/remote-sessions")).await,
+        json!({"remote_sessions": [], "next": null})
+    );
 
     // Once the host leaves watchtower, it unlinks itself, again too; the computer stays.
     for _ in 0..2 {
