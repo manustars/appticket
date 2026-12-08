@@ -732,9 +732,9 @@ async fn the_answer_tells_nothing(db: PgPool) {
     assert_eq!(last_link(&db, "kim@brightfield.test").await, kept);
 }
 
-/// Requests for links count as failed sign-ins for the address asked for, from any network
-/// address, whatever its case: past the limit they are slowed, then refused without a link,
-/// until a window has passed since the last one.
+/// Requests for links are counted as failed sign-ins are, though apart from them, for the address
+/// asked for, from any network address, whatever its case: past the limit they are slowed, then
+/// refused without a link, until a window has passed since the last one.
 #[sqlx::test]
 async fn requests_for_links_to_one_address_are_slowed_then_refused(db: PgPool) {
     ada(&db).await;
@@ -770,8 +770,9 @@ async fn requests_for_links_to_one_address_are_slowed_then_refused(db: PgPool) {
     assert_ne!(after, ninth);
 }
 
-/// Requests for links count as failed sign-ins from the network address they come from, for any
-/// address asked for; an IPv6 client counts by its /64 network, as for agents.
+/// Requests for links are counted as failed sign-ins are, though apart from them, from the network
+/// address they come from, for any address asked for; an IPv6 client counts by its /64 network, as
+/// for agents.
 #[sqlx::test]
 async fn requests_for_links_from_one_network_address_are_slowed_then_refused(db: PgPool) {
     ada(&db).await;
@@ -837,21 +838,83 @@ async fn requests_for_links_behind_a_trusted_proxy_count_under_the_forwarded_add
     assert_eq!(last_link(&db, "ada@brightfield.test").await, sent);
 }
 
-/// Requests for links count in the limits of agents' failed sign-ins, for the same address:
-/// someone asking for links to an agent's address holds back that agent's password sign-in as
-/// wrong passwords typed for it would.
+/// Requests for links are counted apart from agents' failed sign-ins, with the same settings: many
+/// requests for links to an agent's address, or from the network address the agent signs in from,
+/// leave that agent's password sign-in alone, and wrong passwords typed for an address, or from a
+/// network address, leave links to that address alone.
 #[sqlx::test]
-async fn requests_for_links_count_with_an_agent_s_failed_sign_ins(db: PgPool) {
+async fn requests_for_links_count_apart_from_an_agent_s_failed_sign_ins(db: PgPool) {
     // Marco, an agent whose password is "pw".
     Client::new(&db).await;
+    ada(&db).await;
     let state = AppState::for_tests(&db);
     for n in 1..=9 {
         let from = format!("203.0.113.{n}");
         ask_link_from(&state, &from, &[], "marco@northgate.test").await;
     }
+    for n in 1..=9 {
+        let guess = format!("guess{n}@brightfield.test");
+        ask_link_from(&state, "198.51.100.4", &[], &guess).await;
+    }
+    assert_eq!(slowed(&state), [1, 2, 4, 8, 1, 2, 4, 8]);
     let right =
         super::sign_in_from(&state, "198.51.100.4", &[], "marco@northgate.test", "pw").await;
-    super::assert_refused(&right);
+    assert_eq!(right.status, StatusCode::NO_CONTENT, "{}", right.body);
+    // Answered at once.
+    assert_eq!(slowed(&state), [1, 2, 4, 8, 1, 2, 4, 8]);
+
+    for n in 1..=9 {
+        let from = format!("203.0.113.{}", 20 + n);
+        super::sign_in_from(&state, &from, &[], "ada@brightfield.test", "guess").await;
+    }
+    for n in 1..=9 {
+        let guess = format!("try{n}@northgate.test");
+        super::sign_in_from(&state, "192.0.2.9", &[], &guess, "guess").await;
+    }
+    let held_back = super::sign_in_from(&state, "192.0.2.9", &[], "ada@brightfield.test", "pw");
+    super::assert_refused(&held_back.await);
+    let before = slowed(&state);
+    ask_link_from(&state, "192.0.2.9", &[], "ada@brightfield.test").await;
+    assert!(last_link(&db, "ada@brightfield.test").await.is_some());
+    // Answered at once.
+    assert_eq!(slowed(&state), before);
+}
+
+/// An agent's sign-in clears their own failures, not the requests for links to their address; a
+/// requester following a link clears nothing.
+#[sqlx::test]
+async fn an_agent_s_sign_in_clears_only_the_agents_count(db: PgPool) {
+    // Marco, an agent whose password is "pw".
+    Client::new(&db).await;
+    ada(&db).await;
+    let state = AppState::for_tests(&db);
+    for n in 1..=4 {
+        let from = format!("203.0.113.{n}");
+        let wrong = super::sign_in_from(&state, &from, &[], "marco@northgate.test", "guess").await;
+        assert_eq!(wrong.status, StatusCode::UNAUTHORIZED, "{}", wrong.body);
+    }
+    for n in 1..=5 {
+        let from = format!("198.51.100.{n}");
+        ask_link_from(&state, &from, &[], "marco@northgate.test").await;
+        ask_link_from(&state, &from, &[], "ada@brightfield.test").await;
+    }
+    assert_eq!(slowed(&state), [0u64; 0]);
+    let right = super::sign_in_from(&state, "192.0.2.1", &[], "marco@northgate.test", "pw").await;
+    assert_eq!(right.status, StatusCode::NO_CONTENT, "{}", right.body);
+    let link = last_link(&db, "ada@brightfield.test").await.unwrap();
+    let portal = Client::anonymous(state.clone());
+    assert_eq!(follow(&portal, &link, "en").await.0, StatusCode::OK);
+
+    // Marco's failures are gone: five more are answered at once.
+    for n in 1..=5 {
+        let from = format!("203.0.113.{}", 10 + n);
+        super::sign_in_from(&state, &from, &[], "marco@northgate.test", "guess").await;
+    }
+    assert_eq!(slowed(&state), [0u64; 0]);
+    // The requests for links are not: the next one for either address waits.
+    ask_link_from(&state, "198.51.100.20", &[], "marco@northgate.test").await;
+    ask_link_from(&state, "198.51.100.21", &[], "ada@brightfield.test").await;
+    assert_eq!(slowed(&state), [1, 1]);
 }
 
 /// A new link for an address voids the ones sent before to that address, or to any other address

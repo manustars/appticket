@@ -88,13 +88,14 @@ the host has with Compose, or Caddy of the Compose install
 A failed sign-in counts under the address of the connection it comes on, which behind a proxy is
 the proxy's: with no proxy trusted, a handful of failures by anyone (nine with the defaults)
 refuse every agent for a while ([Failed sign-ins](kubernetes.md#failed-sign-ins)). Every request
-for a link to the requesters' [portal](#the-requesters-portal) counts the same way, under the same
-counts as agents: with no proxy trusted, ordinary use of the portal (nine requests for links
-within 15 minutes from all requesters together, with the defaults) refuses every agent's
-password sign-in and every link for a while, without a word on the portal's page. The chart
-trusts no proxy unless `core.signIn.trustedProxies` is set, so a chart install whose requesters
-use the portal must set it ([Failed sign-ins](kubernetes.md#failed-sign-ins)); Compose trusts its
-own network by default.
+for a link to the requesters' [portal](#the-requesters-portal) counts the same way, under the
+address of its connection, though apart from agents' failed sign-ins: with no proxy trusted,
+every requester counts under the proxy's address, so ordinary use of the portal (nine requests
+for links within 15 minutes from all requesters together, with the defaults) holds back every
+requester's link for a while, without a word on the portal's page. Agents' sign-ins are not
+affected by it. The chart trusts no proxy unless `core.signIn.trustedProxies` is set, so a chart
+install whose requesters use the portal must set it
+([Failed sign-ins](kubernetes.md#failed-sign-ins)); Compose trusts its own network by default.
 `HD_TRUSTED_PROXIES` lists the proxies whose `X-Forwarded-For` the core believes, as addresses or
 networks separated by commas (`192.0.2.10, 198.51.100.0/24`); empty, it believes none.
 
@@ -257,19 +258,21 @@ Requesters have a portal at `/portal/` of the same address, such as
 ([ADR 0017](adr/0017-requesters-sign-in-to-the-portal-with-an-e-mail-link-or-one-identity-provider.md)).
 It needs nothing more from the proxy, which passes every path on, as long as the core
 [trusts it](#trusted-proxies): with the chart, set `core.signIn.trustedProxies` to the addresses
-the ingress controller connects from, or a handful of requests for links refuse every agent's
-password sign-in. A requester types one of their addresses and gets a link by e-mail
+the ingress controller connects from, or a handful of requests for links hold back every
+requester's link. A requester types one of their addresses and gets a link by e-mail
 that signs them in, once and within 15 minutes; a new link voids the ones sent before. An address
 of nobody whose domain is registered on a customer gets a link too, and becomes a requester of
-that customer when the link is followed, as with a first e-mail. Requests for links count in the
-limits on [failed sign-ins](kubernetes.md#failed-sign-ins), with their settings, for the address
-asked for and from the browser's address: an agent's address included, so that many requests for
-a link to it hold back that agent's password sign-in too. The page answers the same whatever the
+that customer when the link is followed, as with a first e-mail. Requests for links are limited
+as [failed sign-ins](kubernetes.md#failed-sign-ins) are, with their settings, for the address
+asked for and from the browser's address, but counted apart from agents' failed sign-ins: requests
+for links to an agent's address do not hold back that agent's password sign-in, nor do wrong
+passwords hold back links. The page answers the same whatever the
 address, and whether a request was refused, before the address is looked up; a slowed one answers
 later. A failure to send a link is logged without the address. A core that stops waits, once the
 requests under way have ended, up to 5 seconds for the links it has answered for to be queued in
 the outbox, which a restart keeps; then it logs how many it leaves not on their way, which their
-requesters ask for again. People of one office behind one public address share its count, as agents do. The link leads to
+requesters ask for again. People of one office behind one public address share its count of
+requests for links, as agents share theirs of failed sign-ins. The link leads to
 `HD_PUBLIC_URL`, never to the address a request came to, and the e-mail is sent from
 `HD_MAIL_FROM`, named after `HD_MAIL_FROM_NAME` ("Your link to sign in to the Help desk portal"),
 through the server of `HD_SMTP_URL` with the replies' retries. Without `HD_PUBLIC_URL`,

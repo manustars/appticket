@@ -1,5 +1,7 @@
 //! Limits on failed sign-ins (docs/domain-rules.md, "Signing in"): repeated failures for an
-//! account or from an address are slowed, then refused for a while.
+//! account or from an address are slowed, then refused for a while. Requests for links to sign in
+//! to the portal are limited the same way, with the same settings, but counted apart
+//! (docs/domain-rules.md, "Portal").
 
 use std::future::Future;
 use std::net::IpAddr;
@@ -55,7 +57,7 @@ impl SignInLimits {
         check: impl Future<Output = anyhow::Result<Option<T>>>,
     ) -> anyhow::Result<Guarded<T>> {
         let account = AccountKey::new(account);
-        let attempt = match self.admit(db, &account, address).await? {
+        let attempt = match self.admit(db, Counted::Password, &account, address).await? {
             Reserved::Refused { retry_after } => return Ok(Guarded::Refused { retry_after }),
             Reserved::Allowed { attempt, .. } => attempt,
         };
@@ -70,13 +72,18 @@ impl SignInLimits {
         match checked {
             Some(value) => {
                 // The account's earlier failures were the person's own: the account forgets
-                // them. The address keeps them, as they may be someone else's guesses.
+                // them. The address keeps them, as they may be someone else's guesses, and
+                // requests for links to the account's address are no failures of theirs.
                 let mut tx = db.begin().await?;
                 withdraw(&mut *tx, attempt).await?;
-                sqlx::query("UPDATE sign_in_failures SET account = NULL WHERE account = $1")
-                    .bind(&account.0)
-                    .execute(&mut *tx)
-                    .await?;
+                sqlx::query(
+                    "UPDATE sign_in_failures SET account = NULL
+                     WHERE counted_as = $1 AND account = $2",
+                )
+                .bind(Counted::Password)
+                .bind(&account.0)
+                .execute(&mut *tx)
+                .await?;
                 tx.commit().await?;
                 Ok(Guarded::Passed(value))
             }
@@ -84,13 +91,20 @@ impl SignInLimits {
         }
     }
 
-    /// Counts a request for `account` from `address` as a failed sign-in, whatever it then finds,
-    /// such as asking for a link to sign in to the portal: past the limits it waits first, then
-    /// is refused. Whether it may go on: false when refused, and then it is not counted.
-    pub async fn count(&self, db: &PgPool, account: &str, address: IpAddr) -> anyhow::Result<bool> {
+    /// Counts a request for a link to sign in to the portal, sent to `account` and asked from
+    /// `address`, whatever it then finds: past the limits it waits first, then is refused. It is
+    /// counted with the other requests for links, apart from failed sign-ins. Whether it may go
+    /// on: false when refused, and then it is not counted.
+    pub async fn count_link_request(
+        &self,
+        db: &PgPool,
+        account: &str,
+        address: IpAddr,
+    ) -> anyhow::Result<bool> {
         let account = AccountKey::new(account);
         Ok(matches!(
-            self.admit(db, &account, address).await?,
+            self.admit(db, Counted::LinkRequest, &account, address)
+                .await?,
             Reserved::Allowed { .. }
         ))
     }
@@ -100,10 +114,13 @@ impl SignInLimits {
     async fn admit(
         &self,
         db: &PgPool,
+        counted: Counted,
         account: &AccountKey,
         address: IpAddr,
     ) -> anyhow::Result<Reserved> {
-        let reserved = self.reserve(db, account, &AddressKey::new(address)).await?;
+        let reserved = self
+            .reserve(db, counted, account, &AddressKey::new(address))
+            .await?;
         if let Reserved::Allowed { delay, .. } = &reserved
             && !delay.is_zero()
         {
@@ -112,12 +129,13 @@ impl SignInLimits {
         Ok(reserved)
     }
 
-    /// Records the attempt as a failure, unless it is refused, and says how long it waits first.
-    /// Attempts for the same account or from the same address take their turn, so that attempts
-    /// sent at once cannot all pass before any is counted.
+    /// Records the attempt as `counted`, unless it is refused, and says how long it waits first.
+    /// Attempts counted alike for the same account or from the same address take their turn, so
+    /// that attempts sent at once cannot all pass before any is counted.
     async fn reserve(
         &self,
         db: &PgPool,
+        counted: Counted,
         account: &AccountKey,
         address: &AddressKey,
     ) -> anyhow::Result<Reserved> {
@@ -126,10 +144,10 @@ impl SignInLimits {
         let mut tx = db.begin().await?;
         // Always the account before the address, so that two attempts never wait for each other.
         let by_account = self
-            .newest_failures(&mut tx, CountedFor::Account(account))
+            .newest_failures(&mut tx, counted, CountedFor::Account(account))
             .await?;
         let by_address = self
-            .newest_failures(&mut tx, CountedFor::Address(address))
+            .newest_failures(&mut tx, counted, CountedFor::Address(address))
             .await?;
         let reserved = match self
             .verdict(&by_account, now)
@@ -139,10 +157,11 @@ impl SignInLimits {
             Verdict::Allowed { delay } => {
                 let attempt = Uuid::new_v4();
                 sqlx::query(
-                    "INSERT INTO sign_in_failures (id, account, address, failed_at)
-                     VALUES ($1, $2, $3, $4)",
+                    "INSERT INTO sign_in_failures (id, counted_as, account, address, failed_at)
+                     VALUES ($1, $2, $3, $4, $5)",
                 )
                 .bind(attempt)
+                .bind(counted)
                 .bind(&account.0)
                 .bind(&address.0)
                 .bind(now)
@@ -174,26 +193,21 @@ impl SignInLimits {
         }
     }
 
-    /// Takes the turn of the account or the address until `tx` ends, and gives its newest
-    /// failures, as many as can refuse an attempt.
+    /// Takes the turn of the account or the address for attempts counted as `counted` until `tx`
+    /// ends, and gives their newest, as many as can refuse an attempt.
     async fn newest_failures(
         &self,
         tx: &mut PgConnection,
+        counted: Counted,
         counted_for: CountedFor<'_>,
     ) -> anyhow::Result<Vec<OffsetDateTime>> {
-        let (lock_class, key, query) = match counted_for {
-            CountedFor::Account(account) => (
-                1,
-                &account.0,
-                "SELECT failed_at FROM sign_in_failures WHERE account = $1
-                 ORDER BY failed_at DESC LIMIT $2",
-            ),
-            CountedFor::Address(address) => (
-                2,
-                &address.0,
-                "SELECT failed_at FROM sign_in_failures WHERE address = $1
-                 ORDER BY failed_at DESC LIMIT $2",
-            ),
+        // Advisory lock classes no other lock of the core takes (oidc uses 3, identities 4,
+        // portal 5), so that requests for links never wait for agents' sign-ins nor the reverse.
+        let (lock_class, key, query) = match (counted_for, counted) {
+            (CountedFor::Account(account), Counted::Password) => (1, &account.0, BY_ACCOUNT),
+            (CountedFor::Address(address), Counted::Password) => (2, &address.0, BY_ADDRESS),
+            (CountedFor::Account(account), Counted::LinkRequest) => (6, &account.0, BY_ACCOUNT),
+            (CountedFor::Address(address), Counted::LinkRequest) => (7, &address.0, BY_ADDRESS),
         };
         sqlx::query("SELECT pg_advisory_xact_lock($1, hashtext($2))")
             .bind(lock_class)
@@ -201,6 +215,7 @@ impl SignInLimits {
             .execute(&mut *tx)
             .await?;
         Ok(sqlx::query_scalar(query)
+            .bind(counted)
             .bind(key)
             .bind(i64::from(self.most_checked()))
             .fetch_all(&mut *tx)
@@ -241,6 +256,13 @@ impl SignInLimits {
         Verdict::Allowed { delay }
     }
 }
+
+/// The newest attempts counted as $1 for the account $2, at most $3.
+const BY_ACCOUNT: &str = "SELECT failed_at FROM sign_in_failures
+     WHERE counted_as = $1 AND account = $2 ORDER BY failed_at DESC LIMIT $3";
+/// The newest attempts counted as $1 from the address $2, at most $3.
+const BY_ADDRESS: &str = "SELECT failed_at FROM sign_in_failures
+     WHERE counted_as = $1 AND address = $2 ORDER BY failed_at DESC LIMIT $3";
 
 /// How many attempts past the limit are slowed before attempts are refused.
 const SLOWED_ATTEMPTS: u32 = 4;
@@ -304,6 +326,16 @@ impl AccountKey {
 
 /// The address an attempt counts for, as stored.
 pub(crate) struct AddressKey(pub(crate) String);
+
+/// What an attempt is counted as: each is limited apart from the other, with the same settings.
+#[derive(Clone, Copy, sqlx::Type)]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+enum Counted {
+    /// A password sign-in, counted until its password turns out right.
+    Password,
+    /// A request for a link to sign in to the portal.
+    LinkRequest,
+}
 
 /// What failures are counted for.
 enum CountedFor<'a> {

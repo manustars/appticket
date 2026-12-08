@@ -658,7 +658,8 @@ impl std::error::Error for BrowserError {}
 const SIGN_IN_TIME: Duration = Duration::from_secs(10 * 60);
 /// How many sign-ins may be under way from one address at once.
 const UNDER_WAY_PER_ADDRESS: i64 = 20;
-/// The advisory lock class of an address setting sign-ins out (sign_in_limits uses 1 and 2).
+/// The advisory lock class of an address setting sign-ins out (sign_in_limits uses 1, 2,
+/// 6 and 7).
 const ADDRESS_LOCK_CLASS: i32 = 3;
 
 /// What setting a sign-in out gives.
