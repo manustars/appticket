@@ -23,6 +23,7 @@ mod customer_access;
 mod customers;
 mod database;
 mod drafts;
+mod email_link;
 mod error;
 mod external_references;
 mod http;
@@ -149,7 +150,8 @@ enum Command {
     /// Manage add-ons.
     #[command(subcommand)]
     Addon(cli::AddonCommand),
-    /// How agents sign in: switch local sign-in off and on, and check the identity provider.
+    /// How agents and requesters sign in: switch local sign-in and the portal's e-mail link off
+    /// and on, and check the identity provider.
     #[command(subcommand)]
     SignIn(cli::SignInCommand),
     /// Import customers, sites, requesters and assets from CSV files: shows what it would do,
@@ -254,6 +256,9 @@ async fn main() -> anyhow::Result<()> {
                 None => None,
             };
             local_sign_in::at_startup(&db, identity_provider.is_some())
+                .await
+                .map_err(|e| anyhow::anyhow!("{e}"))?;
+            email_link::at_startup(&db, portal_identity_provider.is_some())
                 .await
                 .map_err(|e| anyhow::anyhow!("{e}"))?;
             if let Some(dir) = &web_dir

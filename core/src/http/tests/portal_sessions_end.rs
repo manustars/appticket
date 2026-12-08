@@ -159,7 +159,7 @@ async fn offboarding_a_customer_ends_the_portal_sessions_of_all_its_requesters(d
 
 /// The requester signed in to the portal with `address` in a session stored as the core of an
 /// earlier version stored them, before the database is migrated further: their browser.
-pub(super) async fn opened_before(db: &PgPool, requester: Uuid, address: &str) -> Client {
+async fn opened_before(db: &PgPool, requester: Uuid, address: &str) -> Client {
     let token = "a-session-opened-before";
     sqlx::query(
         "INSERT INTO requester_sessions
@@ -196,5 +196,26 @@ async fn the_upgrade_ends_every_portal_session_opened_before(db: PgPool) {
     assert_eq!(session(&ada).await.0, StatusCode::OK);
 
     migrator.run(&db).await.unwrap();
+    assert_eq!(session(&ada).await, signed_out());
+}
+
+/// The sessions open when the portal's sessions began to record how they were opened count as
+/// opened with an e-mail link: they stay open, and end when the e-mail link is switched off.
+#[sqlx::test(migrations = false)]
+async fn sessions_opened_before_they_recorded_how_count_as_opened_with_a_link(db: PgPool) {
+    let migrator = sqlx::migrate!();
+    let this = migrator
+        .iter()
+        .find(|m| &*m.description == "portal sign in settings")
+        .unwrap()
+        .version;
+    migrator.run_to(this - 1, &db).await.unwrap();
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    let ada = testing::requester(&db, brightfield, "ada@brightfield.test").await;
+    let ada = opened_before(&db, ada, "ada@brightfield.test").await;
+
+    migrator.run(&db).await.unwrap();
+    assert_eq!(session(&ada).await.0, StatusCode::OK);
+    crate::email_link::switch_off(&db, true).await.unwrap();
     assert_eq!(session(&ada).await, signed_out());
 }

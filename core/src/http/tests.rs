@@ -3359,7 +3359,11 @@ async fn the_state_of_the_identity_provider_is_shown_with_the_state_of_the_mail(
     let without = admin.get("/api/admin/identity-provider").await;
     assert_eq!(
         without,
-        serde_json::json!({"openid_connect": null, "local_sign_in": true})
+        serde_json::json!({
+            "openid_connect": null,
+            "local_sign_in": true,
+            "portal": {"email_link": true, "identity_provider": null},
+        })
     );
 
     let admin = admin.in_state(with_identity_provider(
@@ -3380,6 +3384,7 @@ async fn the_state_of_the_identity_provider_is_shown_with_the_state_of_the_mail(
                 },
             },
             "local_sign_in": true,
+            "portal": {"email_link": true, "identity_provider": null},
         })
     );
 

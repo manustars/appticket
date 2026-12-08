@@ -518,6 +518,8 @@ pub enum ApiError {
     /// A sign-in link asked for while the deployment does not say where links lead or who sends
     /// them: the same answer for every address.
     SignInLinksUnavailable,
+    /// A sign-in link asked for while the e-mail link is off: the same answer for every address.
+    SignInLinksOff,
     Internal(anyhow::Error),
 }
 
@@ -565,6 +567,14 @@ impl IntoResponse for ApiError {
                 (
                     StatusCode::SERVICE_UNAVAILABLE,
                     "the help desk cannot send sign-in links: write to it by e-mail".to_owned(),
+                )
+            }
+            ApiError::SignInLinksOff => {
+                code = Some(ProblemCode::SignInLinksOff);
+                (
+                    StatusCode::FORBIDDEN,
+                    "signing in with an e-mail link is off: sign in through the identity provider"
+                        .to_owned(),
                 )
             }
             ApiError::Internal(error) => {
@@ -643,6 +653,8 @@ pub enum ProblemCode {
     LocalSignInOff,
     /// A sign-in link to the portal asked for while the help desk cannot send them.
     SignInLinksUnavailable,
+    /// A sign-in link to the portal asked for while the e-mail link is off.
+    SignInLinksOff,
 }
 
 /// The header with which the UI says that a request is one it makes on its own, such as a

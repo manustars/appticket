@@ -805,7 +805,7 @@ async fn signing_out_ends_the_provider_s_session_where_it_offers_it(db: PgPool) 
 
 /// The core of `state` with an identity provider for requesters at `issuer`, labelled Brightfield
 /// Accounts.
-fn with_provider(state: AppState, issuer: &str) -> AppState {
+pub(super) fn with_provider(state: AppState, issuer: &str) -> AppState {
     let config = crate::oidc::Config::new(
         crate::oidc::REQUESTERS,
         crate::oidc::Given {
@@ -839,7 +839,7 @@ async fn the_sign_in_page_offers_the_provider_when_configured(db: PgPool) {
     let without = Client::anonymous(AppState::for_tests(&db));
     assert_eq!(
         without.get("/api/portal/session/options").await,
-        json!({"identity_provider": null})
+        json!({"email_link": true, "identity_provider": null})
     );
     for uri in [
         "/api/portal/identity-provider",
@@ -858,7 +858,39 @@ async fn the_sign_in_page_offers_the_provider_when_configured(db: PgPool) {
     ));
     assert_eq!(
         with.get("/api/portal/session/options").await,
-        json!({"identity_provider": {"label": "Brightfield Accounts"}})
+        json!({"email_link": true, "identity_provider": {"label": "Brightfield Accounts"}})
+    );
+}
+
+/// Administration's state of signing in shows how requesters sign in to the portal: whether with
+/// an e-mail link, and through which identity provider for requesters, if any.
+#[sqlx::test]
+async fn administration_shows_how_requesters_sign_in(db: PgPool) {
+    let admin = Client::new(&db).await;
+    let portal = |state: Value| state["portal"].clone();
+    assert_eq!(
+        portal(admin.get("/api/admin/identity-provider").await),
+        json!({"email_link": true, "identity_provider": null})
+    );
+    let issuer = "https://login.example.com/realms/customers";
+    let admin = admin.in_state(with_provider(AppState::for_tests(&db), issuer));
+    let configured = json!({"email_link": true, "identity_provider":
+        {"label": "Brightfield Accounts", "issuer": issuer}});
+    assert_eq!(
+        portal(admin.get("/api/admin/identity-provider").await),
+        configured
+    );
+    crate::email_link::switch_off(&db, true).await.unwrap();
+    assert_eq!(
+        portal(admin.get("/api/admin/identity-provider").await),
+        json!({"email_link": false, "identity_provider":
+            {"label": "Brightfield Accounts", "issuer": issuer}})
+    );
+    // Without the provider any more, requesters sign in with links all the same.
+    let admin = admin.in_state(AppState::for_tests(&db));
+    assert_eq!(
+        portal(admin.get("/api/admin/identity-provider").await),
+        json!({"email_link": true, "identity_provider": null})
     );
 }
 

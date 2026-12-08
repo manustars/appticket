@@ -205,6 +205,23 @@ while local sign-in is off:
 
 and that agent signs in with the password.";
 
+const EMAIL_LINK_HELP: &str = "\
+The e-mail link is on until switched off. Switching it off voids the links sent and not yet
+followed and ends every portal session opened with one, keeping those opened through the identity
+provider for requesters; the portal's sign-in page then offers only that provider, and the core
+refuses links. It is refused while no identity provider for requesters is configured: run the
+command with the core's environment (HD_PORTAL_OIDC_ISSUER, HD_PORTAL_OIDC_CLIENT_ID,
+HD_PORTAL_OIDC_CLIENT_SECRET or HD_PORTAL_OIDC_CLIENT_SECRET_FILE, HD_PUBLIC_URL), such as inside
+the core's container.
+
+Should the identity provider for requesters later be gone from the core's configuration, requesters
+sign in with e-mail links all the same, and the core's log says so at every start; the switch
+stays off, for when a provider is configured again. When the provider cannot be reached:
+
+  hd sign-in email-link on
+
+and requesters ask for links again.";
+
 const SIGN_IN_CHECK_HELP: &str = "\
 Reads the identity provider's configuration and keys from <issuer>/.well-known/openid-configuration
 as a sign-in does, then asks its token endpoint, with the client id and secret, to exchange a code
@@ -227,6 +244,13 @@ pub enum SignInCommand {
         #[command(subcommand)]
         switch: Option<LocalSignIn>,
     },
+    /// Show whether requesters can sign in to the portal with a link sent by e-mail, or switch it
+    /// on or off (off only with an identity provider for requesters).
+    #[command(name = "email-link", after_long_help = EMAIL_LINK_HELP)]
+    EmailLink {
+        #[command(subcommand)]
+        switch: Option<EmailLinkSwitch>,
+    },
     /// Check that the configured identity provider answers and accepts the client, before any
     /// agent signs in through it (needs no database).
     #[command(after_long_help = SIGN_IN_CHECK_HELP)]
@@ -246,6 +270,33 @@ pub enum LocalSignIn {
         #[command(flatten)]
         provider: Box<IdentityProviderArgs>,
     },
+}
+
+#[derive(Subcommand)]
+pub enum EmailLinkSwitch {
+    /// Let requesters sign in to the portal with a link sent by e-mail again.
+    On,
+    /// Requesters sign in to the portal only through the identity provider for requesters; the
+    /// links not yet followed are void, and every session opened with one ends. Refused while no
+    /// identity provider for requesters is configured.
+    Off {
+        #[command(flatten)]
+        provider: Box<PortalIdentityProviderArgs>,
+    },
+}
+
+/// The identity provider for requesters' settings as `serve` takes them, with the core's public
+/// URL they need.
+#[derive(clap::Args, Debug)]
+pub struct PortalIdentityProviderArgs {
+    #[command(
+        flatten,
+        next_help_heading = "Identity provider for requesters (as for serve)"
+    )]
+    pub identity_provider: crate::oidc::PortalSettings,
+    /// The core's public URL, as for serve.
+    #[arg(long, env = "HD_PUBLIC_URL")]
+    pub public_url: Option<String>,
 }
 
 /// The identity provider's settings as `serve` takes them, with the core's public URL they need.
@@ -273,6 +324,7 @@ pub async fn sign_in(
     let fail = |e: crate::error::Error| anyhow::anyhow!("{e}");
     let switch = match command {
         SignInCommand::Local { switch } => switch,
+        SignInCommand::EmailLink { switch } => return email_link(db, switch, out).await,
         SignInCommand::Check { provider } => return sign_in_check(*provider, out).await,
     };
     match switch {
@@ -293,6 +345,43 @@ pub async fn sign_in(
             writeln!(
                 out,
                 "local sign-in is off; {ended} {sessions} opened with a local password ended"
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// `hd sign-in email-link`: shows whether requesters can sign in to the portal with an e-mail link,
+/// or switches it.
+async fn email_link(
+    db: &PgPool,
+    switch: Option<EmailLinkSwitch>,
+    out: &mut impl Write,
+) -> anyhow::Result<()> {
+    let fail = |e: crate::error::Error| anyhow::anyhow!("{e}");
+    match switch {
+        None => {
+            let on = crate::email_link::switched_on(db).await.map_err(fail)?;
+            let state = if on { "on" } else { "off" };
+            writeln!(out, "the portal's e-mail link is {state}")?;
+        }
+        Some(EmailLinkSwitch::On) => {
+            crate::email_link::switch_on(db).await.map_err(fail)?;
+            writeln!(out, "the portal's e-mail link is on")?;
+        }
+        Some(EmailLinkSwitch::Off { provider }) => {
+            let config = crate::oidc::Config::from_portal_settings(
+                provider.identity_provider,
+                provider.public_url.as_deref(),
+            )?;
+            let ended = crate::email_link::switch_off(db, config.is_some())
+                .await
+                .map_err(fail)?;
+            let sessions = if ended == 1 { "session" } else { "sessions" };
+            writeln!(
+                out,
+                "the portal's e-mail link is off; {ended} {sessions} opened with an e-mail link \
+                 ended"
             )?;
         }
     }
@@ -905,6 +994,114 @@ mod tests {
             .to_string();
         assert!(why.contains("HD_PUBLIC_URL"), "{why}");
         assert!(crate::local_sign_in::is_on(&db).await.unwrap());
+    }
+
+    /// The identity provider for requesters' settings as the deployment gives them: none, some,
+    /// or all.
+    fn portal_provider_settings(given: &[&str]) -> PortalIdentityProviderArgs {
+        let has = |name: &str| given.contains(&name);
+        let identity_provider = crate::oidc::PortalSettings {
+            issuer: has("issuer").then(|| "https://login.example.com/realms/customers".to_owned()),
+            client_id: has("client_id").then(|| "portal".to_owned()),
+            client_secret: if has("client_secret") {
+                crate::secret::PortalOidcClientSecret::given("invented-secret")
+            } else {
+                Default::default()
+            },
+            label: None,
+            authorized_group: None,
+            group_claim: "groups".to_owned(),
+        };
+        let public_url = has("public_url").then(|| "https://helpdesk.example.com".to_owned());
+        PortalIdentityProviderArgs {
+            identity_provider,
+            public_url,
+        }
+    }
+
+    fn email_link_off(given: &[&str]) -> SignInCommand {
+        SignInCommand::EmailLink {
+            switch: Some(EmailLinkSwitch::Off {
+                provider: Box::new(portal_provider_settings(given)),
+            }),
+        }
+    }
+
+    /// Brightfield's requester Ada, signed in to the portal with a link: her session's token.
+    async fn ada_by_link(db: &PgPool) -> String {
+        let brightfield = crate::testing::customer(db, "Brightfield").await;
+        let ada = crate::testing::requester(db, brightfield, "ada@brightfield.test").await;
+        let now = crate::auth::tests::now();
+        crate::portal::open_session(db, ada, "ada@brightfield.test", now)
+            .await
+            .unwrap()
+    }
+
+    /// Whether the portal session `token` is open, as the portal sees it.
+    async fn signed_in(db: &PgPool, token: &str) -> bool {
+        let limits = crate::auth::SessionLimits::for_tests();
+        let activity = crate::auth::Activity::OwnRefresh;
+        crate::portal::requester_for(db, token, &limits, activity)
+            .await
+            .unwrap()
+            .is_some()
+    }
+
+    #[sqlx::test]
+    async fn the_e_mail_link_is_switched_off_and_on_from_the_command_line(db: PgPool) {
+        let status = || SignInCommand::EmailLink { switch: None };
+        let shown = run_sign_in(&db, status()).await.unwrap();
+        assert_eq!(shown, "the portal's e-mail link is on\n");
+        let ada = ada_by_link(&db).await;
+        assert!(signed_in(&db, &ada).await);
+
+        let shown = run_sign_in(&db, email_link_off(ALL)).await.unwrap();
+        assert_eq!(
+            shown,
+            "the portal's e-mail link is off; 1 session opened with an e-mail link ended\n"
+        );
+        assert!(!signed_in(&db, &ada).await);
+        let shown = run_sign_in(&db, status()).await.unwrap();
+        assert_eq!(shown, "the portal's e-mail link is off\n");
+        // Agents' local sign-in is another switch.
+        let shown = run_sign_in(&db, SignInCommand::Local { switch: None }).await;
+        assert_eq!(shown.unwrap(), "local sign-in is on\n");
+
+        let on = SignInCommand::EmailLink {
+            switch: Some(EmailLinkSwitch::On),
+        };
+        let shown = run_sign_in(&db, on).await.unwrap();
+        assert_eq!(shown, "the portal's e-mail link is on\n");
+        let shown = run_sign_in(&db, status()).await.unwrap();
+        assert_eq!(shown, "the portal's e-mail link is on\n");
+    }
+
+    #[sqlx::test]
+    async fn the_command_line_keeps_the_e_mail_link_on_without_a_provider_for_requesters(
+        db: PgPool,
+    ) {
+        let ada = ada_by_link(&db).await;
+        let why = run_sign_in(&db, email_link_off(&[]))
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(
+            why.contains("no identity provider for requesters is configured"),
+            "{why}"
+        );
+        // One configured in part is no identity provider either, and the message says what is
+        // missing; the agents' provider does not count.
+        let why = run_sign_in(
+            &db,
+            email_link_off(&["issuer", "client_secret", "public_url"]),
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+        assert!(why.contains("HD_PORTAL_OIDC_CLIENT_ID"), "{why}");
+        let shown = run_sign_in(&db, SignInCommand::EmailLink { switch: None }).await;
+        assert_eq!(shown.unwrap(), "the portal's e-mail link is on\n");
+        assert!(signed_in(&db, &ada).await);
     }
 
     /// What `hd sign-in check` prints, or the error `hd` would print, as main prints it.

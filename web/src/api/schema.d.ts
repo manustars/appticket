@@ -682,8 +682,8 @@ export interface paths {
         };
         /**
          * Whether an identity provider is configured and what signing in through it last did since the
-         *     core started, with whether local sign-in is on. Shown with the state of the mail; the settings
-         *     live in the server's configuration.
+         *     core started, with whether local sign-in is on; and how requesters sign in to the portal. Shown
+         *     with the state of the mail; the settings live in the server's configuration.
          */
         get: operations["identity_provider_state"];
         put?: never;
@@ -1612,9 +1612,8 @@ export interface paths {
         put?: never;
         /**
          * Follows a sign-in link: signs the requester in and sets the portal's session cookie, ending the
-         *     session the browser had, if any. A link
-         *     works once, and not after it ends; one that does not work any more is refused (401), the same
-         *     for every reason.
+         *     session the browser had, if any. A link works once, and not after it ends, nor while the e-mail
+         *     link is off; one that does not work is refused (401), the same for every reason.
          */
         post: operations["follow_sign_in_link"];
         /**
@@ -1681,9 +1680,9 @@ export interface paths {
          *     sign-ins, for the address and from the client's network address: past them it is slowed, then
          *     refused without a link. The answer is the same whether or not the address leads to anyone, and
          *     whether or not the request was refused; it comes once the request is counted, before the
-         *     address is looked up, so that its time says nothing of the address either. Refused (503) when
-         *     the deployment does not say the help desk's public address or its own address, which links
-         *     need.
+         *     address is looked up, so that its time says nothing of the address either. Refused (403) while
+         *     the e-mail link is off, and (503) when the deployment does not say the help desk's public
+         *     address or its own address, which links need.
          */
         post: operations["ask_sign_in_link"];
         delete?: never;
@@ -3771,6 +3770,8 @@ export interface components {
             /** @description Whether agents can sign in with a local password. */
             local_sign_in: boolean;
             openid_connect?: components["schemas"]["ProviderState"] | null;
+            /** @description How requesters sign in to the portal. */
+            portal: components["schemas"]["PortalSignInState"];
         };
         ImportFile: {
             /** @description The file's text: CSV with a header of fixed column names, comma or semicolon separated. */
@@ -4287,6 +4288,11 @@ export interface components {
             /** @description The requester wrote it, from one of their addresses. */
             yours: boolean;
         };
+        PortalProviderState: {
+            issuer: string;
+            /** @description What the portal's sign-in button names. */
+            label: string;
+        };
         /** @description The requester signed in to the portal. */
         PortalSession: {
             /** @description The address they signed in with. */
@@ -4300,7 +4306,21 @@ export interface components {
         };
         /** @description How requesters can sign in to the portal, for its sign-in page. */
         PortalSignInOptions: {
+            /**
+             * @description Whether they can ask for a link sent by e-mail: always, unless the installation switched it
+             *     off and an identity provider for requesters is configured.
+             */
+            email_link: boolean;
             identity_provider?: components["schemas"]["IdentityProviderButton"] | null;
+        };
+        /** @description How requesters sign in to the portal. */
+        PortalSignInState: {
+            /**
+             * @description Whether they can with a link sent by e-mail: unless switched off with an identity provider
+             *     for requesters configured.
+             */
+            email_link: boolean;
+            identity_provider?: components["schemas"]["PortalProviderState"] | null;
         };
         /** @description A ticket as the requester's list shows it. */
         PortalTicket: {
@@ -4354,7 +4374,7 @@ export interface components {
          * @description A refusal the UI recognises, whatever the wording of `error`.
          * @enum {string}
          */
-        ProblemCode: "local_sign_in_off" | "sign_in_links_unavailable";
+        ProblemCode: "local_sign_in_off" | "sign_in_links_unavailable" | "sign_in_links_off";
         /** @description The number of assets with a problem. */
         ProblemCount: {
             /** @description The active assets within the agent's customer access whose asset state is `problem`. */
@@ -9217,6 +9237,15 @@ export interface operations {
                 content?: never;
             };
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Signing in with an e-mail link is off: `code` is `sign_in_links_off` */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
