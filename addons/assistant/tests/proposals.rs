@@ -42,6 +42,8 @@ struct Core {
     of_requester: HashMap<String, Value>,
     /// Ticket numbers on which every proposal is refused, as if just closed.
     refuse_on: Vec<i64>,
+    /// The topics agents can give; none unless a test sets them.
+    topics: Vec<Value>,
     proposals: Vec<Value>,
     calls: Vec<String>,
 }
@@ -143,6 +145,17 @@ async fn fake_core(core: SharedCore) -> String {
         core.proposals.push(body);
         (StatusCode::CREATED, Json(json!({"id": Uuid::new_v4()})))
     }
+    async fn topics(
+        State(core): State<SharedCore>,
+        headers: HeaderMap,
+    ) -> (StatusCode, Json<Value>) {
+        if !authorized(&headers) {
+            return problem(StatusCode::UNAUTHORIZED, "Not signed in.");
+        }
+        let mut core = core.lock().unwrap();
+        core.calls.push("topics".into());
+        (StatusCode::OK, Json(Value::from(core.topics.clone())))
+    }
     async fn whoami(State(core): State<SharedCore>) -> Json<Value> {
         core.lock().unwrap().calls.push("whoami".into());
         Json(
@@ -155,6 +168,7 @@ async fn fake_core(core: SharedCore) -> String {
         .route("/api/addon/customers", get(customers))
         .route("/api/addon/customers/{id}/assets", get(assets))
         .route("/api/addon/customers/{id}/services", get(services))
+        .route("/api/addon/topics", get(topics))
         .route("/api/addon/tickets", get(tickets))
         .route("/api/addon/tickets/{number}", get(ticket))
         .route("/api/addon/proposals", post(propose))
@@ -1070,6 +1084,170 @@ async fn services_are_proposed_by_reference_and_checked() {
         .to_owned();
     assert!(input.contains("Services already linked: Posta ospitata"));
     assert_eq!(w.posted().len(), 1);
+}
+
+// ----- topics -----
+
+const ACCOUNT: &str = "2b3c4d5e-6f70-4a81-9b2c-3d4e5f607182";
+const UNLOCK: &str = "3c4d5e6f-7081-4b92-8c3d-4e5f60718293";
+const MAIL: &str = "4d5e6f70-8192-4ca3-9d4e-5f60718293a4";
+
+/// The topics agents can give, as the core lists them.
+fn topic_list() -> Vec<Value> {
+    vec![
+        json!({"id": ACCOUNT, "path": {"en": "Account", "it": "Account"}}),
+        json!({"id": UNLOCK, "path": {"en": "Account › Unlock", "it": "Account › Sblocco"}}),
+        json!({"id": MAIL, "path": {"en": "Mail", "it": "Posta"}}),
+    ]
+}
+
+/// A ticket answer that proposes nothing but the topic `topic`.
+fn topic_answer(topic: Option<&str>) -> Value {
+    let mut answer = ticket_answer(None, &[], None);
+    answer["topic"] = json!(topic);
+    answer["topic_rationale"] =
+        json!({"en": "Ada cannot sign in.", "it": "Ada non riesce ad accedere."});
+    answer
+}
+
+#[tokio::test]
+async fn a_ticket_without_a_topic_gets_one_of_the_topics_agents_can_give() {
+    let w = world(Provider::Anthropic).await;
+    {
+        let mut core = w.core.lock().unwrap();
+        core.topics = topic_list();
+        core.tickets
+            .insert(60, ticket_json(60, "open", true, &[], "requester"));
+    }
+    w.answer(claude(topic_answer(Some("t2"))));
+    let made = w
+        .process("ticket.opened", json!({"ticket_number": 60}))
+        .await;
+    assert_eq!(
+        made,
+        [Proposed {
+            target: Target::Ticket(60),
+            content: Content::Topic {
+                topic_id: uuid(UNLOCK)
+            },
+            rationale: Rationale::from([
+                ("en".to_owned(), "Ada cannot sign in.".to_owned()),
+                ("it".to_owned(), "Ada non riesce ad accedere.".to_owned()),
+            ]),
+        }]
+    );
+    assert_eq!(
+        w.posted(),
+        [
+            json!({"ticket_number": 60, "content": {"kind": "topic", "topic_id": UNLOCK},
+                "rationale": {"en": "Ada cannot sign in.", "it": "Ada non riesce ad accedere."}})
+        ]
+    );
+
+    // The model sees the topics by their path in English, by reference, and may pick none.
+    let body = &w.requests()[0].1;
+    let input = body["messages"][0]["content"].as_str().unwrap();
+    assert!(
+        input.contains("<topics>\nT1: Account\nT2: Account › Unlock\nT3: Mail\n</topics>"),
+        "{input}"
+    );
+    assert!(
+        !input.contains("Sblocco"),
+        "the topics are shown in English"
+    );
+    let schema = &body["output_config"]["format"]["schema"];
+    assert_eq!(
+        schema["properties"]["topic"],
+        json!({"anyOf": [{"type": "string", "enum": ["T1", "T2", "T3"]}, {"type": "null"}]})
+    );
+    assert_eq!(
+        schema["properties"]["topic_rationale"]["required"],
+        json!(["en", "it"])
+    );
+    let system = body["system"].as_str().unwrap();
+    assert!(system.contains("`topic`"), "{system}");
+}
+
+#[tokio::test]
+async fn a_topic_is_proposed_only_from_the_list_and_for_a_ticket_without_one() {
+    let w = world(Provider::Anthropic).await;
+    {
+        let mut core = w.core.lock().unwrap();
+        core.topics = topic_list();
+        core.tickets
+            .insert(61, ticket_json(61, "open", true, &[], "requester"));
+        let mut with_topic = ticket_json(62, "open", true, &[], "requester");
+        with_topic["topic"] = json!({"id": MAIL, "path": {"en": "Mail", "it": "Posta"},
+                                     "retired_at": null});
+        core.tickets.insert(62, with_topic);
+    }
+    // A reference that was not listed, a topic's id in place of its reference, no topic, and a
+    // topic without an English rationale: no topic proposal, the other proposals as before.
+    w.answer(claude(topic_answer(Some("T4"))));
+    w.answer(claude(topic_answer(Some(UNLOCK))));
+    w.answer(claude(topic_answer(None)));
+    let mut no_english = topic_answer(Some("T1"));
+    no_english["topic_rationale"] = json!({"it": "Riguarda un account."});
+    no_english["priority"] = json!("high");
+    w.answer(claude(no_english));
+    for _ in 0..3 {
+        assert!(
+            w.process("ticket.opened", json!({"ticket_number": 61}))
+                .await
+                .is_empty()
+        );
+    }
+    let made = w
+        .process("ticket.opened", json!({"ticket_number": 61}))
+        .await;
+    assert_eq!(
+        made.iter().map(|p| p.content.kind()).collect::<Vec<_>>(),
+        ["priority"]
+    );
+
+    // A ticket that has a topic: the model is not shown the topics nor asked for one, and a topic
+    // in its answer is not proposed.
+    w.answer(claude(topic_answer(Some("T1"))));
+    assert!(
+        w.process("ticket.opened", json!({"ticket_number": 62}))
+            .await
+            .is_empty()
+    );
+    let body = &w.requests()[4].1;
+    assert!(
+        !body["messages"][0]["content"]
+            .as_str()
+            .unwrap()
+            .contains("<topics>")
+    );
+    let schema = &body["output_config"]["format"]["schema"];
+    assert!(schema["properties"].get("topic").is_none(), "{schema}");
+    assert!(!body["system"].as_str().unwrap().contains("`topic`"));
+
+    // No topic agents can give: nothing to propose from, and nothing asked.
+    w.core.lock().unwrap().topics.clear();
+    w.answer(claude(topic_answer(Some("T1"))));
+    assert!(
+        w.process("ticket.opened", json!({"ticket_number": 61}))
+            .await
+            .is_empty()
+    );
+    let body = &w.requests()[5].1;
+    assert!(
+        body["output_config"]["format"]["schema"]["properties"]
+            .get("topic")
+            .is_none()
+    );
+    assert_eq!(w.posted().len(), 1, "only the priority");
+    let topics_read = w
+        .core
+        .lock()
+        .unwrap()
+        .calls
+        .iter()
+        .filter(|c| *c == "topics")
+        .count();
+    assert_eq!(topics_read, 5, "read for the tickets without a topic only");
 }
 
 // ----- how many model calls at once -----

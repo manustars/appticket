@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use crate::api::{
     Asset, Customer, ExternalReference, Identity, Service, Supplied, SuppliedAsset,
-    SuppliedDetails, Ticket, TicketSummary,
+    SuppliedDetails, Ticket, TicketSummary, Topic,
 };
 use crate::conflicts::Conflict;
 use crate::names::SystemNames;
@@ -240,6 +240,12 @@ impl Client {
     pub async fn customer_services(&self, customer: Uuid) -> Result<Vec<Service>, Error> {
         self.get(&format!("/customers/{customer}/services"), &[])
             .await
+    }
+
+    /// The topics agents can give a ticket, at every level of the list, each followed by the
+    /// topics under it; retired ones are left out. Scope `directory:read`.
+    pub async fn topics(&self) -> Result<Vec<Topic>, Error> {
+        self.get("/topics", &[]).await
     }
 
     /// Tickets that are not closed whose requester has this address among theirs, most recent

@@ -57,9 +57,35 @@ pub async fn set_priority(db: &PgPool, number: i64, priority: Priority) -> Resul
 /// refused, while the one the ticket already has, retired or not, is written again; either way it
 /// is the agent's work on the ticket, as changing its priority is.
 pub async fn set_topic(db: &PgPool, number: i64, topic: Option<Uuid>) -> Result<()> {
+    write_topic(db, number, topic, false).await
+}
+
+/// Gives the ticket the topic `topic` as [`set_topic`] does, but only while it has none, as
+/// accepting a proposed topic does: a ticket that got a topic meanwhile keeps it.
+pub async fn give_topic_to_one_without(db: &PgPool, number: i64, topic: Uuid) -> Result<()> {
+    write_topic(db, number, Some(topic), true).await
+}
+
+/// Writes the ticket's topic; refused when `only_without` and the ticket has one.
+async fn write_topic(
+    db: &PgPool,
+    number: i64,
+    topic: Option<Uuid>,
+    only_without: bool,
+) -> Result<()> {
     let mut tx = db.begin().await?;
     let (ticket_id, state) = lock(&mut tx, number).await?;
     not_closed(state)?;
+    if only_without {
+        let has_one: bool =
+            sqlx::query_scalar("SELECT topic_id IS NOT NULL FROM tickets WHERE id = $1")
+                .bind(ticket_id)
+                .fetch_one(&mut *tx)
+                .await?;
+        if has_one {
+            return rule("the ticket already has a topic");
+        }
+    }
     let updated = sqlx::query("UPDATE tickets SET topic_id = $2, updated_at = now() WHERE id = $1")
         .bind(ticket_id)
         .bind(topic)

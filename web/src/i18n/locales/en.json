@@ -872,6 +872,8 @@
   "proposals.priority": "Set the priority to {priority}",
   "proposals.assets": "Link the assets: {assets}",
   "proposals.services": "Link the services: {services}",
+  "proposals.topic": "Set the topic to {topic}",
+  "proposals.someTopic": "a topic",
   "proposals.reply": "A draft reply to the requester:",
   "proposals.replaceDraft": "Replace what you have written in the composer with the draft from {addon}?",
   "proposals.draftReady": "The draft from {addon} is below. <strong>Nothing has been sent yet</strong>: read it, change it if needed, then send it yourself.",

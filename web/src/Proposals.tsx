@@ -6,6 +6,7 @@ import { acceptProposal, discardProposal, type Permission, type Proposal, type T
 import { useI18n } from './i18n/context'
 import { Problem } from './Problem'
 import { useSession } from './session'
+import { TopicPath } from './TopicPicker'
 import { useAction } from './useAction'
 
 /**
@@ -30,7 +31,7 @@ export function SuggestionTag({ addon }: { addon?: string }) {
 
 /** What a proposal would do, in words. */
 export function ProposalWhat({ proposal: p }: { proposal: Proposal }) {
-  const { t } = useI18n()
+  const { t, rich } = useI18n()
   const c = p.content
   switch (c.kind) {
     case 'triage':
@@ -45,6 +46,9 @@ export function ProposalWhat({ proposal: p }: { proposal: Proposal }) {
       return <>{t('proposals.assets', { assets: p.assets.map((a) => `${a.name} (${a.kind})`).join(', ') })}</>
     case 'services':
       return <>{t('proposals.services', { services: p.services.map((s) => s.name).join(', ') })}</>
+    case 'topic':
+      // In the agent's language, marked when it was retired since: such a proposal is refused.
+      return <>{rich('proposals.topic', { topic: p.topic ? <TopicPath topic={p.topic} /> : t('proposals.someTopic') })}</>
     case 'reply':
       return (
         <>
