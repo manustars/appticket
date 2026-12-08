@@ -953,13 +953,16 @@ export type PortalMessage = Schemas['PortalMessage']
  * requester has chosen one: `sent` whether or not the address leads to a requester, as the core
  * answers the same; `unavailable` when the help desk cannot send links.
  */
-export async function askSignInLink(address: string, language: PortalLanguage): Promise<'sent' | 'unavailable'> {
+export async function askSignInLink(
+  address: string, language: PortalLanguage,
+): Promise<'sent' | 'unavailable' | 'off'> {
   const request: Schemas['SignInLinkRequest'] = { address, language }
   try {
     await call('POST', '/api/portal/sign-in-link', request)
     return 'sent'
   } catch (error) {
     if (error instanceof Refused && error.code === 'sign_in_links_unavailable') return 'unavailable'
+    if (error instanceof Refused && error.code === 'sign_in_links_off') return 'off'
     throw error
   }
 }

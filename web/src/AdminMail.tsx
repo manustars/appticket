@@ -1,5 +1,6 @@
-// How reading and sending mail goes, what waits in the outbox, and how signing in through the
-// identity provider goes. It only shows: the settings live in the server's configuration, not here.
+// How reading and sending mail goes, what waits in the outbox, how signing in through the identity
+// provider goes, and how requesters sign in to the portal. It only shows: the settings live in the
+// server's configuration and the command line, not here.
 import { useCallback, useId, type ReactNode } from 'react'
 import { getIdentityProviderState, getMailState, type Activity, type OwnRefresh } from './api/client'
 import { useI18n } from './i18n/context'
@@ -109,6 +110,29 @@ export function AdminMail({ onSignedOut }: { onSignedOut: () => void }) {
             <dd>{p.local_sign_in ? t('identityProvider.localSignInOn') : t('identityProvider.localSignInOff')}</dd>
           </div>
         </MailActivity>
+      )}
+      {p && (
+        <section className="panel" aria-labelledby={`${id}-portal`}>
+          <h2 id={`${id}-portal`}>{t('portalSignIn.title')}</h2>
+          <dl className="mail-facts">
+            <div>
+              <dt>{t('portalSignIn.emailLink')}</dt>
+              <dd>{p.portal.email_link ? t('portalSignIn.emailLinkOn') : t('portalSignIn.emailLinkOff')}</dd>
+            </div>
+            <div>
+              <dt>{t('portalSignIn.provider')}</dt>
+              <dd>{p.portal.identity_provider
+                ? p.portal.identity_provider.issuer
+                : <span className="muted">{t('portalSignIn.providerOff')}</span>}</dd>
+            </div>
+            {p.portal.identity_provider && (
+              <div>
+                <dt>{t('identityProvider.label')}</dt>
+                <dd>{t('identityProvider.labelValue', { label: p.portal.identity_provider.label })}</dd>
+              </div>
+            )}
+          </dl>
+        </section>
       )}
     </>
   )
