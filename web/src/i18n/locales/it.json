@@ -105,6 +105,7 @@
   "portal.write.submit": "Invia messaggio",
   "portal.write.empty": "Prima scrivi il messaggio.",
   "portal.write.gone": "Questo ticket non è più tra i tuoi ticket: il messaggio non è stato inviato.",
+  "portal.write.goneOfCustomer": "Questo ticket non è più tra i ticket di {customer}: il messaggio non è stato inviato.",
   "portal.tickets.new": "Nuovo ticket",
   "portal.new.heading": "Nuovo ticket",
   "portal.new.intro": "Scrivi all'help desk di cosa hai bisogno. Le sue risposte ti arrivano per e-mail a {address}.",

@@ -61,10 +61,10 @@ function Whose({ requester }: { requester: PortalTicketRequester }) {
 }
 
 /**
- * The way back to the list, named as the list is: a key requester's by their customer
- * (`ofCustomer`); nothing while it is not known yet.
+ * The way back to the list, from a ticket or the form of a new one, named as the list is: a key
+ * requester's by their customer (`ofCustomer`); nothing while it is not known yet.
  */
-function BackToList({ ofCustomer }: { ofCustomer: string | null | undefined }) {
+export function BackToList({ ofCustomer }: { ofCustomer: string | null | undefined }) {
   const { t } = useI18n()
   if (ofCustomer === undefined) return null
   return (
@@ -152,28 +152,17 @@ export function TicketList({ filter, onFilter, ofCustomer, onOfCustomer, onSigne
 /**
  * The ticket the address opens, numbered `numberInAddress` as the address writes it: one too long
  * to be any ticket's is not among the requester's, as the core answers for one it does not show.
- * Its way back names the list as the list does: whether it is a key requester's (`ofCustomer`, as
- * TicketList keeps it) is asked of the list once when the ticket opens before the list did, from a
- * link or on a reload; until then the page names neither.
+ * It speaks of the requester's tickets as the list does, of their customer's for a key requester
+ * (`ofCustomer`, as the list last said it; undefined until it is known, when the page names
+ * neither).
  */
-export function TicketPage({ numberInAddress, ofCustomer, onOfCustomer, onSignedOut }: {
+export function TicketPage({ numberInAddress, ofCustomer, onSignedOut }: {
   numberInAddress: string
   ofCustomer: string | null | undefined
-  onOfCustomer: (customer: string | null) => void
   onSignedOut: () => void
 }) {
   // A ticket opens at its top, wherever the list was scrolled to.
   useEffect(() => { window.scrollTo(0, 0) }, [numberInAddress])
-  useEffect(() => {
-    if (ofCustomer !== undefined) return
-    let gone = false
-    // A list that cannot be read names neither the list nor the ticket as a key requester's; the
-    // ticket's own read says what went wrong.
-    listPortalTickets(notClosed).then(
-      (list) => { if (!gone) onOfCustomer(list.customer ?? null) },
-      () => { if (!gone) onOfCustomer(null) })
-    return () => { gone = true }
-  }, [ofCustomer, onOfCustomer])
   const number = ticketNumber(numberInAddress)
   return number === null
     ? <NotFound numberInAddress={numberInAddress} ofCustomer={ofCustomer} />
@@ -279,8 +268,8 @@ function Ticket({ number, numberInAddress, ofCustomer, onSignedOut }: {
             </ol>
           )}
       </section>
-      <WriteMessage number={ticket.number} closed={ticket.state === 'closed'} onWritten={reload}
-        onSignedOut={onSignedOut} />
+      <WriteMessage number={ticket.number} closed={ticket.state === 'closed'} ofCustomer={ofCustomer}
+        onWritten={reload} onSignedOut={onSignedOut} />
     </>
   )
 }
@@ -290,9 +279,10 @@ function Ticket({ number, numberInAddress, ofCustomer, onSignedOut }: {
  * as one received by e-mail: on a closed ticket it opens a new ticket, which the portal then shows.
  * What is being written stays while the ticket is read again on its timer, and cannot change while it\n * is being sent, so that clearing the field once it is sent loses nothing.
  */
-function WriteMessage({ number, closed, onWritten, onSignedOut }: {
+function WriteMessage({ number, closed, ofCustomer, onWritten, onSignedOut }: {
   number: number
   closed: boolean
+  ofCustomer: string | null | undefined
   onWritten: () => Promise<void>
   onSignedOut: () => void
 }) {
@@ -322,7 +312,8 @@ function WriteMessage({ number, closed, onWritten, onSignedOut }: {
 
   const refusal = tried && empty ? t('portal.write.empty')
     : action.error === null ? null
-      : action.error instanceof Refused && action.error.status === 404 ? t('portal.write.gone')
+      : action.error instanceof Refused && action.error.status === 404
+        ? (ofCustomer ? t('portal.write.goneOfCustomer', { customer: ofCustomer }) : t('portal.write.gone'))
         : errorText(action.error)
 
   return (

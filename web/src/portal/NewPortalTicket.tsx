@@ -9,14 +9,17 @@ import { go } from '../route'
 import { chainTo, type PickableTopic } from '../topicTree'
 import { TopicPicker } from '../TopicPicker'
 import { useAction, useLoad } from '../useAction'
+import { BackToList } from './PortalTickets'
 import { portalHomeHref, portalTicketHref } from './route'
 
 const loadTopics = () => listOfferedTopics()
 const loadAssets = () => listHeldAssets()
 
-export function NewPortalTicket({ address, onSignedOut }: {
+export function NewPortalTicket({ address, ofCustomer, onSignedOut }: {
   /** The address the requester signed in with, where the replies go. */
   address: string
+  /** Their customer's name for a key requester, as the list last said it; undefined until known. */
+  ofCustomer: string | null | undefined
   onSignedOut: () => void
 }) {
   const { t, errorText } = useI18n()
@@ -76,7 +79,7 @@ export function NewPortalTicket({ address, onSignedOut }: {
 
   return (
     <>
-      <a className="back" href={portalHomeHref}>{t('portal.ticket.back')}</a>
+      <BackToList ofCustomer={ofCustomer} />
       <h1 id={`${id}-heading`}>{t('portal.new.heading')}</h1>
       <section className="panel" aria-labelledby={`${id}-heading`}>
         <form className="stacked" onSubmit={submit}>

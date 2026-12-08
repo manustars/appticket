@@ -105,6 +105,7 @@ export interface Messages {
   "portal.write.submit": { plural: false; placeholders: never; tags: never }
   "portal.write.empty": { plural: false; placeholders: never; tags: never }
   "portal.write.gone": { plural: false; placeholders: never; tags: never }
+  "portal.write.goneOfCustomer": { plural: false; placeholders: "customer"; tags: never }
   "portal.tickets.new": { plural: false; placeholders: never; tags: never }
   "portal.new.heading": { plural: false; placeholders: never; tags: never }
   "portal.new.intro": { plural: false; placeholders: "address"; tags: never }
