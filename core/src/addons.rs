@@ -839,7 +839,7 @@ mod tests {
 
         let reads = crate::live_details::http_client().unwrap();
         let details =
-            crate::live_details::of_assets(&db, &reads, &[asset], time::OffsetDateTime::now_utc())
+            crate::live_details::of_assets(&db, &reads, &[asset], &crate::clock::Clock::system())
                 .await
                 .unwrap();
         assert!(details[0].details.is_some(), "{details:?}");
@@ -907,7 +907,7 @@ mod tests {
         assert!(!signed_with(&headers, &old.event_secret, &body));
 
         let reads = crate::live_details::http_client().unwrap();
-        crate::live_details::of_assets(&db, &reads, &[asset], time::OffsetDateTime::now_utc())
+        crate::live_details::of_assets(&db, &reads, &[asset], &crate::clock::Clock::system())
             .await
             .unwrap();
         let (_, headers) = received.reads.lock().unwrap().pop().unwrap();

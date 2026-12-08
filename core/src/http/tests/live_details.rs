@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant};
 
 use axum::http::StatusCode;
-use serde_json::json;
+use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use super::{Client, Logs, agent_with};
@@ -129,6 +129,140 @@ async fn a_ticket_s_assets_have_their_live_details_and_a_slow_addon_holds_nothin
         .call("GET", "/api/tickets/999999/assets/live-details", None)
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+/// A ticket asks an add-on first for its assets with a problem, then those with a warning, then
+/// the rest, each group in the ticket's order, by the asset states the core already holds from
+/// the add-on's bulk read, however old, without reading them again: with 14 assets and an add-on
+/// that answers only the first 8 reads before the 2-second deadline, the 3 with a problem and the
+/// first 5 with a warning have their live details, though the ticket lists them after the others.
+/// An asset the bulk read leaves out counts as the rest. The answer keeps the ticket's order. The
+/// deadline passes on the core's clock, without waiting.
+#[sqlx::test]
+async fn a_ticket_reads_first_the_live_details_of_its_assets_with_a_problem(db: PgPool) {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let api = Client::new(&db).await;
+    let state = crate::http::AppState {
+        clock: crate::clock::Clock::test(),
+        ..api.state.clone()
+    };
+    let api = api.in_state(state.clone());
+    let name = |n: usize| format!("SRV-{n:02}");
+    // SRV-01 is left out of the bulk read; SRV-02 to SRV-04 are ok, SRV-05 to SRV-11 have a
+    // warning and SRV-12 to SRV-14 a problem.
+    let bulk: Vec<Value> = (2..=14)
+        .map(|n| {
+            let state = match n {
+                12.. => "problem",
+                5.. => "warning",
+                _ => "ok",
+            };
+            json!({"reference": name(n), "state": state})
+        })
+        .collect();
+    let bulk_reads = Arc::new(AtomicUsize::new(0));
+    // The first 8 reads of live details are answered once all 8 have come; every later one is
+    // held, and the test told of it.
+    let arrived = Arc::new(AtomicUsize::new(0));
+    let first = Arc::new(tokio::sync::Barrier::new(
+        crate::live_details::READS_PER_ADDON,
+    ));
+    let (held_tx, mut held) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let app = axum::Router::new()
+        .route(
+            "/assets",
+            axum::routing::get({
+                let bulk_reads = bulk_reads.clone();
+                move || {
+                    bulk_reads.fetch_add(1, Ordering::SeqCst);
+                    let bulk = bulk.clone();
+                    async move { axum::Json(json!({ "assets": bulk })) }
+                }
+            }),
+        )
+        .route(
+            "/assets/{reference}",
+            axum::routing::get(
+                move |axum::extract::Path(reference): axum::extract::Path<String>| {
+                    let among_first = arrived.fetch_add(1, Ordering::SeqCst)
+                        < crate::live_details::READS_PER_ADDON;
+                    let (first, held_tx) = (first.clone(), held_tx.clone());
+                    async move {
+                        if among_first {
+                            first.wait().await;
+                            axum::Json(live_details_answer())
+                        } else {
+                            held_tx.send(reference).unwrap();
+                            std::future::pending().await
+                        }
+                    }
+                },
+            ),
+        );
+    addon_at(&db, "watchtower", &testing::serve(app).await).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    let number = testing::ticket(&db, brightfield, None, "<racks@brightfield.test>").await;
+    let mut assets = Vec::new();
+    for n in 1..=14 {
+        let asset = supplied_asset(&db, brightfield, &name(n), "watchtower", &name(n)).await;
+        let (status, body) = api
+            .call(
+                "PUT",
+                &format!("/api/tickets/{number}/assets/{asset}"),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+        assets.push(asset);
+    }
+    // The ticket's page reads its assets' states, then, a minute later, their live details: the
+    // states read then are no longer kept for the list, but still say which to read first.
+    let listed = api.get(&format!("/api/assets?ticket={number}")).await;
+    assert_eq!(listed.as_array().unwrap().len(), 14);
+    assert_eq!(bulk_reads.load(Ordering::SeqCst), 1);
+    state.clock.advance(Duration::from_secs(60));
+
+    let path = format!("/api/tickets/{number}/assets/live-details");
+    let started = Instant::now();
+    let (details, ()) = tokio::join!(api.get(&path), async {
+        let mut not_answered = Vec::new();
+        while not_answered.len() < 6 {
+            not_answered.push(held.recv().await.unwrap());
+        }
+        not_answered.sort();
+        assert_eq!(
+            not_answered,
+            ["SRV-01", "SRV-02", "SRV-03", "SRV-04", "SRV-10", "SRV-11"]
+        );
+        state.clock.advance(crate::live_details::TIMEOUT);
+    });
+    assert!(
+        started.elapsed() < crate::live_details::TIMEOUT,
+        "the deadline passed on the core's clock"
+    );
+    let got: Vec<(String, bool)> = details
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| {
+            (
+                d["asset_id"].as_str().unwrap().to_owned(),
+                !d["details"].is_null(),
+            )
+        })
+        .collect();
+    let expected: Vec<(String, bool)> = assets
+        .iter()
+        .enumerate()
+        .map(|(i, asset)| (asset.to_string(), matches!(i + 1, 5..=9 | 12..)))
+        .collect();
+    assert_eq!(got, expected, "in the ticket's order, by name");
+    assert_eq!(
+        bulk_reads.load(Ordering::SeqCst),
+        1,
+        "the live details read no states"
+    );
 }
 
 /// On an asset's page agents read the live details of that asset alone: from its source, then the

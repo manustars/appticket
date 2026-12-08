@@ -469,7 +469,9 @@ Decided in [ADR 0017](adr/0017-requesters-sign-in-to-the-portal-with-an-e-mail-l
 - The live details of an asset come from its source and each add-on it is linked to, asked with
   that add-on's reference when the asset is shown, and only for an active asset of a customer
   that is not offboarded; when an add-on does not answer within 2 seconds, answers with an error
-  or is switched off, they are unavailable, and nothing else changes or waits for it.
+  or is switched off, they are unavailable, and nothing else changes or waits for it. A ticket
+  asks first for its assets with a problem, then those with a warning, by the asset states the
+  core already has, and shows them in its own order all the same.
 - A measure, time or text field of live details that names a standard measure (CPU, memory, a
   volume by its name, boot, operating system) is shown only from the first of the asset's add-ons
   that gives it in the order of add-ons for live details; the others' values of that measure are
