@@ -356,8 +356,9 @@ Outside the chart the same settings are environment variables: `HD_PORTAL_OIDC_I
 machine; nothing changes without an issuer, client id and secret, and with only some of them, or
 with an authorized group alone, the core does not start, saying which are missing; the provider
 is read when a requester signs in, not at startup. The authorized group is looked for in the ID
-token as the [agents'](#the-authorized-group) is, and the core's log line "the ID token does not
-put the person in the authorized group" says what the claim held. Sign-ins under way are limited
+token as the [agents'](#the-authorized-group) is: in a claim at the token's top level, a list of
+strings or a single string, the value compared exactly; the core's log line "the ID token does
+not put the person in the authorized group" says what the claim held. Sign-ins under way are limited
 per network address as for agents, counted apart from theirs. The e-mail link stays on the page,
 unless [switched off](#switching-the-e-mail-link-off), and still needs `HD_PUBLIC_URL`,
 `HD_MAIL_FROM` and `HD_SMTP_URL`: without them it says that the help desk cannot send links.
