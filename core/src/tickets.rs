@@ -1011,8 +1011,12 @@ pub struct TicketDetail {
     /// internal notes on a parent.
     pub is_parent: bool,
     /// The closed ticket a message, by e-mail or written in the portal, was on when it opened this
-    /// one; empty for a ticket opened any other way.
+    /// one, or when an agent opened this one from it in the inbox; empty for a ticket opened any
+    /// other way.
     pub follows: Option<FollowedTicket>,
+    /// The tickets that follow this one, newest first; outside the agent's customer access, by
+    /// number only.
+    pub followed_by: Vec<FollowedTicket>,
     /// Open proposals of add-ons such as the Assistant.
     pub proposals: Vec<crate::proposals::ProposalView>,
     #[serde(with = "time::serde::rfc3339")]
@@ -1023,12 +1027,13 @@ pub struct TicketDetail {
     pub timeline: Vec<TimelineEntry>,
 }
 
-/// The closed ticket a ticket follows. An agent without access to its customer, such as when it
-/// was moved since, sees its number only, and cannot open it.
-#[derive(Serialize, ToSchema)]
+/// The closed ticket a ticket follows, or a ticket that follows a closed one. An agent without
+/// access to its customer, such as when it was moved since or is another customer's, sees its
+/// number only, and cannot open it.
+#[derive(Serialize, ToSchema, sqlx::FromRow)]
 pub struct FollowedTicket {
     pub number: i64,
-    /// Empty when the closed ticket's customer is outside the agent's customer access.
+    /// Empty when the ticket's customer is outside the agent's customer access.
     pub title: Option<String>,
 }
 
@@ -1210,6 +1215,18 @@ async fn detail_of(
     .await?
     .ok_or(Error::NotFound("ticket"))?;
 
+    // Judged as the ticket followed is: by the customer each has now.
+    let followed_by: Vec<FollowedTicket> = sqlx::query_as(
+        "SELECT number, CASE WHEN $2::uuid[] IS NULL OR customer_id = ANY($2) THEN title END
+                    AS title
+         FROM tickets WHERE follows_id = $1
+         ORDER BY created_at DESC, number DESC",
+    )
+    .bind(row.id)
+    .bind(access.narrowing())
+    .fetch_all(db)
+    .await?;
+
     let is_parent = crate::parents::is_parent(db, number).await?;
     // A parent receives the answers of key requesters of every customer the failure affects. A
     // limited agent sees there only the messages of requesters of their customers: a sender who is
@@ -1326,6 +1343,7 @@ async fn detail_of(
             number,
             title: row.follows_title,
         }),
+        followed_by,
         proposals,
         created_at: row.created_at,
         updated_at: row.updated_at,

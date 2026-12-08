@@ -8,7 +8,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     routing::{get, post},
 };
-use hd_addon_sdk::api::{Direction, Priority, TicketState, TimelineEntry};
+use hd_addon_sdk::api::{Direction, FollowedTicket, Priority, TicketState, TimelineEntry};
 use hd_addon_sdk::proposals::in_english;
 use hd_addon_sdk::{Client, Content, Error, NewTicket, OpenedTicket, Rationale, Target, Triage};
 use serde_json::{Value, json};
@@ -98,6 +98,7 @@ async fn fake_core() -> (String, Posted) {
                         "customer": {"id": CUSTOMER, "name": "Brightfield"}, "requester": null,
                         "opened_by_addon": "watchtower", "worked_on_by_agent": false,
                         "follows": {"number": 30, "title": "SRV-01: disk full"},
+                        "followed_by": [{"number": 33, "title": "SRV-01: disk full again"}],
                         "timeline": []})));
                 }
                 if number != 12 {
@@ -272,6 +273,7 @@ async fn reads_what_an_addon_needs_and_ignores_the_rest() {
     assert_eq!(ticket.priority, Priority::High);
     assert_eq!(ticket.opened_by_addon, None, "from a core that predates it");
     assert_eq!(ticket.follows, None, "from a core that predates it");
+    assert_eq!(ticket.followed_by, [], "from a core that predates it");
     assert!(
         ticket.worked_on_by_agent,
         "a core that does not say counts as worked on"
@@ -468,6 +470,13 @@ async fn an_addon_resolves_a_ticket_nobody_worked_on() {
     assert_eq!(
         (follows.number, follows.title.as_deref()),
         (30, Some("SRV-01: disk full"))
+    );
+    assert_eq!(
+        ticket.followed_by,
+        [FollowedTicket {
+            number: 33,
+            title: Some("SRV-01: disk full again".into())
+        }]
     );
     client.resolve_ticket(31).await.unwrap();
     let refused = client.resolve_ticket(12).await.unwrap_err();

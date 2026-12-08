@@ -99,31 +99,21 @@ pub async fn route(
         .map(String::as_str)
         .collect();
     let mut follows = None;
-    if !thread.is_empty() {
-        let found: Option<(Uuid, String)> = sqlx::query_as(
-            "SELECT t.id, t.state FROM messages m JOIN tickets t ON t.id = m.ticket_id
-             WHERE m.rfc_message_id = ANY($1)
-             ORDER BY m.created_at DESC LIMIT 1",
-        )
-        .bind(&thread)
-        .fetch_optional(&mut **tx)
-        .await?;
-        match found {
-            Some((ticket_id, state)) if state != "closed" => {
-                let message = insert_message(tx, incoming, Some(ticket_id)).await?;
-                // A reply reopens a waiting or resolved ticket, and always counts as an update.
-                crate::tickets::reopen(
-                    tx,
-                    ticket_id,
-                    crate::tickets::StateChanger::Message(message),
-                )
-                .await
-                .map_err(crate::error::Error::into_anyhow)?;
-                return Ok(Routed::Reply { ticket_id });
-            }
-            Some((closed, _)) => follows = Some(closed),
-            None => {}
+    match answered(tx, &thread).await? {
+        Some(Answered::Open(ticket_id)) => {
+            let message = insert_message(tx, incoming, Some(ticket_id)).await?;
+            // A reply reopens a waiting or resolved ticket, and always counts as an update.
+            crate::tickets::reopen(
+                tx,
+                ticket_id,
+                crate::tickets::StateChanger::Message(message),
+            )
+            .await
+            .map_err(crate::error::Error::into_anyhow)?;
+            return Ok(Routed::Reply { ticket_id });
         }
+        Some(Answered::Closed(closed)) => follows = Some(closed),
+        None => {}
     }
 
     // 3. Identify the sender: a registered requester, or a domain registered on a customer.
@@ -155,6 +145,42 @@ pub async fn route(
     .await?;
     insert_message(tx, incoming, Some(ticket_id)).await?;
     Ok(Routed::NewTicket { ticket_id })
+}
+
+/// The ticket a message answers, by its mail headers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Answered {
+    /// A ticket that is not closed, which the message joins.
+    Open(Uuid),
+    /// A closed ticket, which the ticket the message opens follows.
+    Closed(Uuid),
+}
+
+/// The ticket a message answers, recognised by its mail headers, not by its sender: that of the
+/// latest message on a ticket among those whose Message-ID is in `thread` (the message's
+/// In-Reply-To and References); none when no message there is on a ticket.
+pub(crate) async fn answered(
+    tx: &mut Transaction<'_, Postgres>,
+    thread: &[&str],
+) -> sqlx::Result<Option<Answered>> {
+    if thread.is_empty() {
+        return Ok(None);
+    }
+    let found: Option<(Uuid, String)> = sqlx::query_as(
+        "SELECT t.id, t.state FROM messages m JOIN tickets t ON t.id = m.ticket_id
+         WHERE m.rfc_message_id = ANY($1)
+         ORDER BY m.created_at DESC LIMIT 1",
+    )
+    .bind(thread)
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(found.map(|(ticket, state)| {
+        if state == "closed" {
+            Answered::Closed(ticket)
+        } else {
+            Answered::Open(ticket)
+        }
+    }))
 }
 
 /// Whether the sender is a departed requester or a requester of an offboarded customer or, when

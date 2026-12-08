@@ -1,7 +1,9 @@
 //! A message on a closed ticket, received by e-mail or written in the portal, opens a new ticket
-//! that follows the closed one (docs/domain-rules.md, "Tickets" and "Portal"): agents read which
-//! on the new ticket, as far as their customer access lets them, and the closed ticket stays as it
-//! was. Tickets opened any other way follow none. Writing in the portal is in `portal_messages`.
+//! that follows the closed one, and so does a ticket an agent opens from such a message waiting in
+//! the inbox (docs/domain-rules.md, "Tickets" and "Portal"): agents read which on the new ticket,
+//! and on the closed one which tickets follow it, as far as their customer access lets them; the
+//! closed ticket stays as it was otherwise. Tickets opened any other way follow none. Writing in
+//! the portal is in `portal_messages`.
 
 use axum::http::StatusCode;
 use serde_json::{Value, json};
@@ -54,8 +56,9 @@ async fn desk(db: &PgPool) -> Desk {
 }
 
 /// An e-mail answering the closed ticket opens a new ticket of the sender's, which follows the
-/// closed one, by its number and title; the closed ticket stays as it was, following none. Add-ons
-/// read it on the new ticket as agents with access to every customer do.
+/// closed one, by its number and title; the closed ticket, following none, stays as it was but for
+/// saying that the new one follows it. Add-ons read both as agents with access to every customer
+/// do.
 #[sqlx::test]
 async fn an_e_mail_on_a_closed_ticket_opens_one_that_follows_it(db: PgPool) {
     let desk = desk(&db).await;
@@ -79,15 +82,200 @@ async fn an_e_mail_on_a_closed_ticket_opens_one_that_follows_it(db: PgPool) {
         json!({"number": closed, "title": "Printer jams"})
     );
     assert_eq!(opened["requester"]["id"], desk.ada.to_string());
-    // All the same but Ada's count of tickets, the new one being hers too.
+    // All the same but Ada's count of tickets, the new one being hers too, and who follows it.
+    assert_eq!(was["followed_by"], json!([]));
     let mut is = desk.agent.get(&format!("/api/tickets/{closed}")).await;
     assert_eq!(is["requester"]["ticket_count"], 2);
+    assert_eq!(
+        is["followed_by"],
+        json!([{"number": new, "title": format!("Re: Printer jams [#{closed}]")}])
+    );
     is["requester"]["ticket_count"] = was["requester"]["ticket_count"].clone();
+    is["followed_by"] = was["followed_by"].clone();
     assert_eq!(is, was, "the closed ticket changed");
+    assert_eq!(opened["followed_by"], json!([]));
 
     let reader = addon(&db, &desk.agent, "reader", &[TICKETS_READ]).await;
     let read = reader.get(&format!("/api/addon/tickets/{new}")).await;
     assert_eq!(read["follows"], opened["follows"]);
+    let read = reader.get(&format!("/api/addon/tickets/{closed}")).await;
+    assert_eq!(
+        read["followed_by"],
+        json!([{"number": new, "title": format!("Re: Printer jams [#{closed}]")}])
+    );
+}
+
+/// The closed ticket lists every ticket that follows it, newest first: links for those within the
+/// agent's customer access, the number alone for the others, as on the ticket that follows. The
+/// requester's portal shows none of it, on the closed ticket as on the new one.
+#[sqlx::test]
+async fn a_closed_ticket_lists_the_tickets_that_follow_it_newest_first(db: PgPool) {
+    let desk = desk(&db).await;
+    let closed = desk.closed;
+    let reply = format!("<{PRINTER_JAMS}>");
+    let first = e_mail(
+        &db,
+        "ada@brightfield.test",
+        "Ada",
+        "Jams again",
+        Some(&reply),
+    )
+    .await;
+    let of_oakmont = e_mail(&db, "otto@oakmont.test", "Otto", "Ours too", Some(&reply)).await;
+    let last = e_mail(
+        &db,
+        "ada@brightfield.test",
+        "Ada",
+        "Still jams",
+        Some(&reply),
+    )
+    .await;
+
+    let read = desk.agent.get(&format!("/api/tickets/{closed}")).await;
+    assert_eq!(
+        read["followed_by"],
+        json!([
+            {"number": last, "title": "Still jams"},
+            {"number": of_oakmont, "title": "Ours too"},
+            {"number": first, "title": "Jams again"},
+        ])
+    );
+
+    let lia = agent_with(
+        &db,
+        "lia@northgate.test",
+        &[Permission::WorkTickets],
+        &CustomerAccess::Only(vec![desk.brightfield]),
+    )
+    .await;
+    let seen = lia.get(&format!("/api/tickets/{closed}")).await;
+    assert_eq!(
+        seen["followed_by"],
+        json!([
+            {"number": last, "title": "Still jams"},
+            {"number": of_oakmont, "title": null},
+            {"number": first, "title": "Jams again"},
+        ])
+    );
+    let (status, _) = lia
+        .call("GET", &format!("/api/tickets/{of_oakmont}"), None)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let ada = Client::requester(&db, "ada@brightfield.test").await;
+    for number in [closed, first] {
+        let portal = ada.get(&format!("/api/portal/tickets/{number}")).await;
+        assert_eq!(portal["number"], number, "{portal}");
+        assert_eq!(portal.get("followed_by"), None, "{portal}");
+        assert_eq!(portal.get("follows"), None, "{portal}");
+    }
+}
+
+/// Routes an e-mail from `from`, with `subject`, answering `in_reply_to` when given, which must
+/// wait in the inbox; the inbox message, as `agent` finds it there.
+async fn waiting(
+    db: &PgPool,
+    agent: &Client,
+    from: &str,
+    subject: &str,
+    in_reply_to: Option<&str>,
+) -> Uuid {
+    let reply = in_reply_to.map_or(String::new(), |id| format!("In-Reply-To: {id}\r\n"));
+    let raw = format!(
+        "From: {from}\r\nTo: helpdesk@helpdesk.test\r\nMessage-ID: <{}@mail.test>\r\n\
+         {reply}Subject: {subject}\r\n\r\nWritten by e-mail.\r\n",
+        Uuid::new_v4()
+    );
+    let mut tx = db.begin().await.unwrap();
+    let incoming = crate::mail::Incoming::parse(raw.as_bytes()).unwrap();
+    let routed = crate::mail::route(&mut tx, &incoming).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(routed, crate::mail::Routed::Inbox, "{subject}");
+    let inbox = agent.get("/api/inbox").await;
+    let found = inbox
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["subject"] == subject)
+        .unwrap_or_else(|| panic!("{subject} is not in the inbox: {inbox}"));
+    found["id"].as_str().unwrap().parse().unwrap()
+}
+
+/// A message answering the closed ticket that waits in the inbox, its sender unidentified or a
+/// requester who departed, makes the ticket an agent opens from it follow the closed ticket, for
+/// whichever customer the agent opens it, as a routed one would; the closed ticket lists it. One
+/// answering a ticket that is not closed, or no ticket, opens a ticket that follows none.
+#[sqlx::test]
+async fn a_ticket_opened_from_an_inbox_message_on_a_closed_ticket_follows_it(db: PgPool) {
+    let desk = desk(&db).await;
+    let closed = desk.closed;
+    let reply = format!("<{PRINTER_JAMS}>");
+    let open = testing::ticket(
+        &db,
+        desk.brightfield,
+        Some(desk.ada),
+        "open@brightfield.test",
+    )
+    .await;
+    let from_a_guest = waiting(
+        &db,
+        &desk.agent,
+        "guest@elsewhere.test",
+        "Fwd: Printer jams",
+        Some(&reply),
+    )
+    .await;
+    crate::requesters::depart(&db, desk.ada).await.unwrap();
+    let from_ada_departed = waiting(
+        &db,
+        &desk.agent,
+        "ada@brightfield.test",
+        "Re: Printer jams",
+        Some(&reply),
+    )
+    .await;
+    let on_an_open_one = waiting(
+        &db,
+        &desk.agent,
+        "ada@brightfield.test",
+        "Re: Scanner",
+        Some("<open@brightfield.test>"),
+    )
+    .await;
+    let on_none = waiting(&db, &desk.agent, "guest@elsewhere.test", "Hello", None).await;
+
+    let opened = async |message: Uuid, customer: Uuid| -> Value {
+        let (status, answer) = desk
+            .agent
+            .call(
+                "POST",
+                &format!("/api/inbox/{message}/ticket"),
+                Some(json!({"customer_id": customer})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{answer}");
+        let number = answer["number"].as_i64().unwrap();
+        desk.agent.get(&format!("/api/tickets/{number}")).await
+    };
+    let guest_s = opened(from_a_guest, desk.brightfield).await;
+    let ada_s = opened(from_ada_departed, desk.oakmont).await;
+    let on_an_open_one = opened(on_an_open_one, desk.oakmont).await;
+    let on_none = opened(on_none, desk.brightfield).await;
+
+    let followed = json!({"number": closed, "title": "Printer jams"});
+    assert_eq!(guest_s["follows"], followed);
+    assert_eq!(ada_s["follows"], followed);
+    assert_eq!(ada_s["customer"]["id"], desk.oakmont.to_string());
+    assert_eq!(on_an_open_one["follows"], Value::Null, "answering #{open}");
+    assert_eq!(on_none["follows"], Value::Null);
+    let read = desk.agent.get(&format!("/api/tickets/{closed}")).await;
+    assert_eq!(
+        read["followed_by"],
+        json!([
+            {"number": ada_s["number"], "title": "Re: Printer jams"},
+            {"number": guest_s["number"], "title": "Fwd: Printer jams"},
+        ])
+    );
 }
 
 /// Replies are recognised by their headers, not by the sender: Otto, of Oakmont, answering
@@ -140,8 +328,8 @@ async fn a_followed_ticket_outside_the_access_shows_its_number_only(db: PgPool) 
     assert_eq!(seen["follows"]["title"], "Printer jams");
 }
 
-/// A ticket opened by a new e-mail, by hand, in the portal, by an add-on or from the inbox follows
-/// none, even when its requester has a closed ticket; a reply on a ticket that is not closed opens
+/// A ticket opened by a new e-mail, by hand, in the portal, by an add-on or from an inbox message
+/// answering no ticket follows none, even when its requester has a closed ticket; a reply on a ticket that is not closed opens
 /// nothing and the ticket follows none either.
 #[sqlx::test]
 async fn tickets_opened_any_other_way_follow_none(db: PgPool) {

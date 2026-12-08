@@ -11280,7 +11280,7 @@
       },
       "FollowedTicket": {
         "type": "object",
-        "description": "The closed ticket a ticket follows. An agent without access to its customer, such as when it\nwas moved since, sees its number only, and cannot open it.",
+        "description": "The closed ticket a ticket follows, or a ticket that follows a closed one. An agent without\naccess to its customer, such as when it was moved since or is another customer's, sees its\nnumber only, and cannot open it.",
         "required": [
           "number"
         ],
@@ -11294,7 +11294,7 @@
               "string",
               "null"
             ],
-            "description": "Empty when the closed ticket's customer is outside the agent's customer access."
+            "description": "Empty when the ticket's customer is outside the agent's customer access."
           }
         }
       },
@@ -14349,6 +14349,7 @@
           "services",
           "children",
           "is_parent",
+          "followed_by",
           "proposals",
           "created_at",
           "updated_at",
@@ -14386,11 +14387,18 @@
           "customer": {
             "$ref": "#/components/schemas/TicketCustomer"
           },
+          "followed_by": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FollowedTicket"
+            },
+            "description": "The tickets that follow this one, newest first; outside the agent's customer access, by\nnumber only."
+          },
           "follows": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/FollowedTicket",
-                "description": "The closed ticket a message, by e-mail or written in the portal, was on when it opened this\none; empty for a ticket opened any other way."
+                "description": "The closed ticket a message, by e-mail or written in the portal, was on when it opened this\none, or when an agent opened this one from it in the inbox; empty for a ticket opened any\nother way."
               },
               {
                 "type": "null"

@@ -39,11 +39,13 @@ macro_rules! attributed_customer {
 }
 pub(crate) use attributed_customer;
 
-/// A message waiting in the inbox: sender's address and name, and subject.
+/// A message waiting in the inbox: sender's address and name, subject, and the Message-IDs it
+/// answers (its In-Reply-To, then its References).
 struct Waiting {
     from: String,
     from_name: Option<String>,
     subject: String,
+    thread: Vec<String>,
 }
 
 /// Fails as not found unless the message is shown to an agent with `access`: one with access to
@@ -75,9 +77,16 @@ pub async fn require_within(db: &PgPool, message: Uuid, access: &CustomerAccess)
     require_shown(attributed.ok_or(Error::NotFound("message"))?, access)
 }
 
-/// An inbound message as locked: sender's address and name, subject, whether it still waits in
-/// the inbox, and the customer it is attributed to.
-type LockedMessage = (String, Option<String>, String, bool, Option<Uuid>);
+/// An inbound message as locked: sender's address and name, subject, the Message-IDs it answers,
+/// whether it still waits in the inbox, and the customer it is attributed to.
+type LockedMessage = (
+    String,
+    Option<String>,
+    String,
+    Vec<String>,
+    bool,
+    Option<Uuid>,
+);
 
 /// Locks the message for an agent with `access`: one not shown to them is not found, before
 /// whether it still waits, which it must.
@@ -97,6 +106,7 @@ async fn lock_waiting(
 ) -> Result<Waiting> {
     let row: Option<LockedMessage> = sqlx::query_as(concat!(
         "SELECT m.from_address, m.from_name, m.subject,
+                array_remove(ARRAY[m.in_reply_to], NULL) || m.\"references\",
                 m.ticket_id IS NULL AND m.discarded_at IS NULL, ",
         attributed_customer!(),
         " FROM messages m WHERE m.id = $1 AND m.direction = 'inbound' FOR UPDATE OF m"
@@ -104,7 +114,7 @@ async fn lock_waiting(
     .bind(message)
     .fetch_optional(&mut **tx)
     .await?;
-    let Some((from, from_name, subject, waiting, attributed)) = row else {
+    let Some((from, from_name, subject, thread, waiting, attributed)) = row else {
         return Err(Error::NotFound("message"));
     };
     require_shown(attributed, access)?;
@@ -115,6 +125,7 @@ async fn lock_waiting(
         from,
         from_name: from_name.filter(|n| !n.trim().is_empty()),
         subject,
+        thread,
     })
 }
 
@@ -122,7 +133,9 @@ async fn lock_waiting(
 /// message and the customer, or neither is found. The sender becomes the ticket's requester,
 /// registered with that customer if new; a message without a readable sender gets no requester.
 /// A departed requester gets no ticket, but an address of one who departed from another customer
-/// passes to a new requester of `customer`. Returns the new ticket's number.
+/// passes to a new requester of `customer`. A message answering a closed ticket by its mail
+/// headers, as a routed reply does, opens a ticket that follows that closed ticket, whatever
+/// `customer` is. Returns the new ticket's number.
 pub async fn open_ticket(
     db: &PgPool,
     message: Uuid,
@@ -134,6 +147,7 @@ pub async fn open_ticket(
         from,
         from_name,
         subject,
+        thread,
     } = lock_waiting(&mut tx, message, access).await?;
     access.require_customer(customer, "customer")?;
 
@@ -164,6 +178,15 @@ pub async fn open_ticket(
         None
     };
 
+    // Judged now, closed being final: a ticket that was open when the message came and was closed
+    // since is followed too. It may be of another customer than `customer`, even one outside the
+    // agent's access, who then sees its number only.
+    let thread: Vec<&str> = thread.iter().map(String::as_str).collect();
+    let follows = match crate::mail::answered(&mut tx, &thread).await? {
+        Some(crate::mail::Answered::Closed(closed)) => Some(closed),
+        Some(crate::mail::Answered::Open(_)) | None => None,
+    };
+
     let ticket = Uuid::new_v4();
     let title = if subject.trim().is_empty() {
         "(no subject)"
@@ -171,13 +194,15 @@ pub async fn open_ticket(
         subject.trim()
     };
     let number: i64 = sqlx::query_scalar(
-        "INSERT INTO tickets (id, customer_id, requester_id, title) VALUES ($1, $2, $3, $4)
+        "INSERT INTO tickets (id, customer_id, requester_id, title, follows_id)
+         VALUES ($1, $2, $3, $4, $5)
          RETURNING number",
     )
     .bind(ticket)
     .bind(customer)
     .bind(requester)
     .bind(title)
+    .bind(follows)
     .fetch_one(&mut *tx)
     .await?;
     sqlx::query("UPDATE messages SET ticket_id = $2 WHERE id = $1")
