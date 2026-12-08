@@ -144,9 +144,10 @@ announced by `ticket.opened` or `message.received`.
 
 Whenever agents look at an asset, the core asks the add-on the asset comes from (its source) and
 each add-on linked to it for the asset's live details, each with its own reference for it: on the
-asset's page; on a ticket, for each of its assets shown in full; and on a customer's page, to name
-the open problems of the first 20 assets listed with a problem or a warning, under the page's
-filters, those with a problem first, at most 4 assets at a time. Each of these pages asks again every minute while it is open:
+asset's page; on a ticket, for all its assets in one read, those shown in full and the compact rows
+that name their open problems; and on a customer's page, to name the open problems of the first 20
+assets listed with a problem or a warning, under the page's filters, those with a problem first, at
+most 4 assets at a time. Each of these pages asks again every minute while it is open:
 
 ```
 GET <url>/assets/{reference}

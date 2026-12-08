@@ -699,6 +699,15 @@ export function getAssetLiveDetails(id: string, ownRefresh: OwnRefresh = false):
 }
 
 /**
+ * The live details of every asset the ticket links, in one read: each add-on is asked of all of
+ * them at once, as of a customer's; none for a retired asset or one of an offboarded customer. Not
+ * found outside the agent's customer access, as an unknown ticket.
+ */
+export function getTicketAssetLiveDetails(number: number, ownRefresh: OwnRefresh = false): Promise<AssetLiveDetails[]> {
+  return json('GET', `${ticketPath(number)}/assets/live-details`, undefined, { ownRefresh })
+}
+
+/**
  * Opens a view of an asset through the add-on that offers it, from a ticket or not: the core checks
  * the agent's permission and customer access, records the remote session and answers a link that
  * ends after a while. Go there in a window of its own; never show the link nor keep it.

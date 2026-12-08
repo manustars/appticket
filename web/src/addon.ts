@@ -40,11 +40,11 @@ export function summaryOf(a: AssetWithState): AssetWithState['state_by_addon'][n
 }
 
 /**
- * What `addon` says of an asset now, from the read of the asset's live details: undefined while
- * it is asked, null when it did not say or the read failed.
+ * What `addon` says of an asset now, from a read of the asset's live details (its own, or the
+ * ticket's narrowed to it): undefined while it is asked, null when it did not say or the read failed.
  */
 export function detailsFrom(
-  live: Loaded<AssetLiveDetails[] | null>,
+  live: Pick<Loaded<AssetLiveDetails[] | null>, 'data' | 'error'>,
   addon: string,
 ): AssetLiveDetails['details'] | undefined {
   if (!live.data) return live.error ? null : undefined
