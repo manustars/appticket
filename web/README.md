@@ -8,6 +8,7 @@ npm install
 npm run dev     # dev server; /api is proxied to the core at $HD_CORE_URL (default http://127.0.0.1:8080)
 npm run build   # check messages and contrast, type-check and build into dist/
 npm run lint
+npm test        # unit tests, with Vitest
 ```
 
 The theme's colours are custom properties at the top of `src/index.css`, each written once as

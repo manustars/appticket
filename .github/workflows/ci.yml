@@ -199,6 +199,8 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm ci
       - run: npm run lint
+      # The UI's unit tests (Vitest), such as how live details read in each language.
+      - run: npm test
       - run: npm run build
 
   clean:
