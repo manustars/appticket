@@ -110,7 +110,9 @@ Apache-2.0, like the rest of `sdk/`.
   ([ADR 0018](../../docs/adr/0018-live-details-carry-typed-values-and-one-add-on-speaks-for-each-standard-measure.md)),
   built from `TypedDetails::new` with `problem`, `problems_total`, `measure`, `time`, `field`,
   `link` and `remote_access`: each `Problem` with its name, `ProblemState` (`Warning`,
-  `Problem`) and optional `severity`, `since` and `url`; each `Measure` with its label, value and
+  `Problem`) and optional `since`, `url` and severity, given as one text taken as English
+  (`severity`) or as a `Label` per language (`severity_in`), which is written as one text when it
+  has only English, as before; each `Measure` with its label, value and
   `Unit` (`Percent`, `Bytes`, `BitsPerSecond`, `Celsius`, `Rpm` or `Text`), and optional `max`,
   `state`, `standard_measure` and `as_of`; each `Time` with its label, instant and optional
   `standard_measure` and `as_of`. A `Field` takes an optional `state`, `standard_measure` and

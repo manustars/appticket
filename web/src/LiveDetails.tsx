@@ -45,11 +45,11 @@ const namedElsewhere = 3
  * The asset's open problems in the add-on's system, worst first as it orders them: each its state's
  * shape and its name (a link to it when the add-on gives one); then how many more are open when
  * not all are listed. On the asset's page every problem the add-on lists, with its severity in the
- * add-on's words and since when, counted from `now`; elsewhere, `brief`, the first three by name
- * alone, as their times would not be kept current there.
+ * add-on's words, in the agent's language as a label is, and since when, counted from `now`;
+ * elsewhere, `brief`, the first three by name alone, as their times would not be kept current there.
  */
 export function LiveProblems(props: { details: LiveDetails } & ({ brief?: false; now: number } | { brief: true })) {
-  const { t, rich } = useI18n()
+  const { t, rich, locale } = useI18n()
   const problems = props.details.problems ?? []
   if (problems.length === 0) return null
   const shown = props.brief ? problems.slice(0, namedElsewhere) : problems
@@ -58,21 +58,24 @@ export function LiveProblems(props: { details: LiveDetails } & ({ brief?: false;
   return (
     <div className="live-problems">
       <ul aria-label={t('liveDetails.problems')}>
-        {shown.map((p, i) => (
-          <li key={i}>
-            <StateShape state={p.state} />
-            {/* The rest wraps beside the shape, so that the shape stays beside the name. */}
-            <span className="problem-line">
-              <span className="problem-name">
-                {p.url ? <a href={p.url} target="_blank" rel="noopener noreferrer">{p.name}</a> : p.name}
+        {shown.map((p, i) => {
+          const severity = !props.brief && p.severity ? inLanguage(p.severity, locale) : null
+          return (
+            <li key={i}>
+              <StateShape state={p.state} />
+              {/* The rest wraps beside the shape, so that the shape stays beside the name. */}
+              <span className="problem-line">
+                <span className="problem-name">
+                  {p.url ? <a href={p.url} target="_blank" rel="noopener noreferrer">{p.name}</a> : p.name}
+                </span>
+                {severity && <span className="muted">{severity}</span>}
+                {!props.brief && p.since && (
+                  <span className="muted">{rich('liveDetails.started', { when: <When at={p.since} now={props.now} /> })}</span>
+                )}
               </span>
-              {!props.brief && p.severity && <span className="muted">{p.severity}</span>}
-              {!props.brief && p.since && (
-                <span className="muted">{rich('liveDetails.started', { when: <When at={p.since} now={props.now} /> })}</span>
-              )}
-            </span>
-          </li>
-        ))}
+            </li>
+          )
+        })}
       </ul>
       {more > 0 && <p className="muted">{t('liveDetails.moreProblems', { count: more })}</p>}
     </div>

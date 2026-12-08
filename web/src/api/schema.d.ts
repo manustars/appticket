@@ -3661,8 +3661,7 @@ export interface components {
         DetailProblem: {
             /** @description In the language of the add-on's system. */
             name: string;
-            /** @description In the words of the add-on's system, such as `High`. */
-            severity?: string | null;
+            severity?: components["schemas"]["BTreeMap"] | null;
             /** Format: date-time */
             since?: string | null;
             state: components["schemas"]["ProblemState"];

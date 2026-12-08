@@ -93,9 +93,10 @@ pub struct DetailProblem {
     /// In the language of the add-on's system.
     pub name: String,
     pub state: ProblemState,
-    /// In the words of the add-on's system, such as `High`.
+    /// In the words of the add-on's system, such as `High`, per language; agents read theirs,
+    /// else English, as a label.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub severity: Option<String>,
+    pub severity: Option<Label>,
     #[serde(
         skip_serializing_if = "Option::is_none",
         with = "time::serde::rfc3339::option"
@@ -535,7 +536,7 @@ struct FieldInput {
 struct ProblemInput {
     name: String,
     state: ProblemState,
-    severity: Option<String>,
+    severity: Option<LabelInput>,
     since: Option<String>,
     url: Option<String>,
 }
@@ -687,21 +688,16 @@ fn problem(problem: ProblemInput) -> std::result::Result<DetailProblem, String> 
             "a problem's name is longer than {MAX_PROBLEM_NAME} characters"
         ));
     }
-    // An empty severity is none, as an empty label in one language is.
+    // A severity with no text is none, as an empty label in one language is.
     let severity = problem
         .severity
-        .as_deref()
-        .map(str::trim)
+        .map(|severity| texts(severity, MAX_SEVERITY, "a problem's severity"))
+        .transpose()?
         .filter(|severity| !severity.is_empty());
-    if severity.is_some_and(|severity| severity.chars().count() > MAX_SEVERITY) {
-        return Err(format!(
-            "a problem's severity is longer than {MAX_SEVERITY} characters"
-        ));
-    }
     Ok(DetailProblem {
         name: name.to_owned(),
         state: problem.state,
-        severity: severity.map(str::to_owned),
+        severity,
         since: problem.since.as_deref().map(instant).transpose()?,
         url: problem.url.as_deref().map(link_url).transpose()?,
     })
@@ -848,12 +844,23 @@ fn cut(text: &str, max: usize) -> String {
 /// than `max` characters ([`MAX_LABEL`] for fields and links), empty ones dropped, and at least
 /// one left.
 pub(crate) fn clean_label(label: LabelInput, max: usize) -> std::result::Result<Label, String> {
-    let label = match label {
-        LabelInput::PerLanguage(label) => label,
+    let clean = texts(label, max, "a label")?;
+    if clean.is_empty() {
+        return Err("a label is empty".into());
+    }
+    Ok(clean)
+}
+
+/// The texts of `given` by language, a single one taken as English: language tags of 2 to 8
+/// lowercase letters, each text trimmed and not longer than `max` characters, empty ones dropped,
+/// so that none may be left. `what` names what they are in a refusal.
+fn texts(given: LabelInput, max: usize, what: &str) -> std::result::Result<Label, String> {
+    let given = match given {
+        LabelInput::PerLanguage(given) => given,
         LabelInput::English(text) => Label::from([("en".to_owned(), text)]),
     };
     let mut clean = Label::new();
-    for (language, text) in label {
+    for (language, text) in given {
         let valid_tag =
             (2..=8).contains(&language.len()) && language.chars().all(|c| c.is_ascii_lowercase());
         if !valid_tag {
@@ -861,14 +868,11 @@ pub(crate) fn clean_label(label: LabelInput, max: usize) -> std::result::Result<
         }
         let text = text.trim();
         if text.chars().count() > max {
-            return Err(format!("a label is longer than {max} characters"));
+            return Err(format!("{what} is longer than {max} characters"));
         }
         if !text.is_empty() {
             clean.insert(language, text.to_owned());
         }
-    }
-    if clean.is_empty() {
-        return Err("a label is empty".into());
     }
     Ok(clean)
 }

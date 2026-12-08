@@ -579,17 +579,26 @@ fn availability(host: &RawHost, items: &[RawItem]) -> Availability {
     }
 }
 
-/// A severity as Zabbix's frontend names it by default, in English and in Italian, agreeing with
-/// *gravità*.
+/// A severity as Zabbix's frontend names it by default, in English and in Italian: the words of
+/// its Italian translation, as its problem view shows them (7.0).
 fn severity_names(severity: Severity) -> (&'static str, &'static str) {
     match severity {
-        Severity::NotClassified => ("Not classified", "Non classificata"),
-        Severity::Information => ("Information", "Informazione"),
-        Severity::Warning => ("Warning", "Avviso"),
+        Severity::NotClassified => ("Not classified", "Non classificato"),
+        Severity::Information => ("Information", "Informazioni"),
+        Severity::Warning => ("Warning", "Bassa"),
         Severity::Average => ("Average", "Media"),
         Severity::High => ("High", "Alta"),
         Severity::Disaster => ("Disaster", "Disastro"),
     }
+}
+
+/// A severity as live details give it, in each language Zabbix's frontend names it in.
+fn severity_label(severity: Severity) -> Label {
+    let (en, it) = severity_names(severity);
+    Label::from([
+        ("en".to_owned(), en.to_owned()),
+        ("it".to_owned(), it.to_owned()),
+    ])
 }
 
 /// A severity as Zabbix's English frontend names it by default.
@@ -834,10 +843,10 @@ fn problem_state(severity: Option<Severity>) -> ProblemState {
 
 /// The open problems as the live details list them, worst first and, of one severity, the latest
 /// first, as many as the contract allows, with how many are open when that is more: each by its
-/// name, cut to the contract's length, with its severity by Zabbix's default English name, when
-/// it started and a link to its event in the frontend at `frontend`, without the labels and
-/// serial numbers of Windows's volumes. A problem without a name, which agents could not tell
-/// from another, is counted but not listed.
+/// name, cut to the contract's length, with its severity by Zabbix's default names in English and
+/// Italian (none for one Zabbix does not have), when it started and a link to its event in the
+/// frontend at `frontend`, without the labels and serial numbers of Windows's volumes. A problem
+/// without a name, which agents could not tell from another, is counted but not listed.
 fn listed_problems(frontend: &str, problems: &[RawProblem]) -> (Vec<Problem>, Option<u32>) {
     let number = |text: &str| text.trim().parse::<i64>().ok();
     let mut sorted: Vec<&RawProblem> = problems.iter().collect();
@@ -857,7 +866,7 @@ fn listed_problems(frontend: &str, problems: &[RawProblem]) -> (Vec<Problem>, Op
             let severity = severity_of(p);
             let mut listed = Problem::new(name, problem_state(severity));
             if let Some(severity) = severity {
-                listed = listed.severity(severity_name(severity));
+                listed = listed.severity_in(severity_label(severity));
             }
             if let Some(since) = number(&p.clock)
                 .and_then(|clock| OffsetDateTime::from_unix_timestamp(clock).ok())
@@ -1010,16 +1019,21 @@ mod tests {
             details
                 .problems
                 .iter()
-                .map(|p| (p.name.as_str(), p.severity.as_deref()))
+                .map(|p| (
+                    p.name.as_str(),
+                    p.severity
+                        .as_ref()
+                        .map(|s| (s["en"].as_str(), s["it"].as_str()))
+                ))
                 .collect::<Vec<_>>(),
             [
                 (
                     "Linux: Zabbix agent is not available (for 3m)",
-                    Some("Average")
+                    Some(("Average", "Media"))
                 ),
                 (
                     "Linux: Number of installed packages has been changed",
-                    Some("Warning")
+                    Some(("Warning", "Bassa"))
                 ),
             ]
         );
@@ -1241,11 +1255,55 @@ mod tests {
             // The worst problem first, a problem when High or Disaster, else a warning.
             let first = &details.problems[0];
             assert_eq!(
-                (first.state, first.severity.as_deref()),
+                (
+                    first.state,
+                    first.severity.as_ref().map(|s| s["en"].as_str())
+                ),
                 (worst.0, Some(worst.1)),
                 "{severities:?}"
             );
             assert_eq!(details.problems.len(), open.len());
+        }
+    }
+
+    /// A problem's severity is given in English and in Italian, each of Zabbix's six built-in
+    /// severities as its frontend words it in each language; one Zabbix does not have is
+    /// given as none, as it was before.
+    #[test]
+    fn a_problem_s_severity_is_given_in_english_and_italian() {
+        let answering = host(
+            json!({"hostid": "7", "status": "0", "active_available": "0",
+                    "interfaces": [interface("1", "1", "1")], "inventory": []}),
+        );
+        let polled = items(json!([{"interfaceid": "1", "type": "0"}]));
+        for (number, given) in [
+            (
+                "0",
+                json!({"en": "Not classified", "it": "Non classificato"}),
+            ),
+            ("1", json!({"en": "Information", "it": "Informazioni"})),
+            ("2", json!({"en": "Warning", "it": "Bassa"})),
+            ("3", json!({"en": "Average", "it": "Media"})),
+            ("4", json!({"en": "High", "it": "Alta"})),
+            ("5", json!({"en": "Disaster", "it": "Disastro"})),
+            ("6", Value::Null),
+            ("high", Value::Null),
+        ] {
+            let open = [RawProblem {
+                severity: number.to_owned(),
+                name: "Disk full".to_owned(),
+                ..RawProblem::default()
+            }];
+            let details = describe(
+                "https://zabbix.example.com",
+                &answering,
+                &polled,
+                &open,
+                &[],
+            );
+            let answered = details.answer().expect("within the contract");
+            let answered: Value = serde_json::from_slice(&answered).unwrap();
+            assert_eq!(answered["problems"][0]["severity"], given, "{number}");
         }
     }
 
@@ -1636,7 +1694,8 @@ mod tests {
             pc["problems"],
             json!([{
                 "name": r"Windows: FS [C:\]: Space is critically low (used > 90%, total 465.1GB)",
-                "state": "problem", "severity": "High", "since": "2026-12-03T23:53:20Z",
+                "state": "problem", "severity": {"en": "High", "it": "Alta"},
+                "since": "2026-12-03T23:53:20Z",
                 "url": "https://zabbix.example.com/tr_events.php?triggerid=34001&eventid=88201"
             }])
         );
@@ -1657,7 +1716,8 @@ mod tests {
     }
 
     /// The Windows PC's open problems, worst first and, of one severity, the latest first, each
-    /// with its severity in Zabbix's words, when it started and a link to its event; a problem
+    /// with its severity in Zabbix's words in English and Italian, when it started and a link to
+    /// its event; a problem
     /// when High, else a warning. The fields that counted them are gone.
     #[tokio::test]
     async fn problems_are_listed_worst_first_with_their_severity_and_since() {
@@ -1669,14 +1729,14 @@ mod tests {
             pc["problems"],
             json!([
                 {"name": "Windows: FS [D:]: Space is critically low (used > 90%, total 931.5GB)",
-                 "state": "problem", "severity": "High", "since": "2026-12-03T23:20:00Z",
-                 "url": event("31012", "88002")},
+                 "state": "problem", "severity": {"en": "High", "it": "Alta"},
+                 "since": "2026-12-03T23:20:00Z", "url": event("31012", "88002")},
                 {"name": "Windows: \"Print Spooler\" (Spooler) is not running",
-                 "state": "warning", "severity": "Average", "since": "2026-12-04T01:33:20Z",
-                 "url": event("31040", "88003")},
+                 "state": "warning", "severity": {"en": "Average", "it": "Media"},
+                 "since": "2026-12-04T01:33:20Z", "url": event("31040", "88003")},
                 {"name": "Windows: High memory utilization (>70% for 5m)",
-                 "state": "warning", "severity": "Average", "since": "2026-12-04T00:43:20Z",
-                 "url": event("31002", "88001")},
+                 "state": "warning", "severity": {"en": "Average", "it": "Media"},
+                 "since": "2026-12-04T00:43:20Z", "url": event("31002", "88001")},
             ])
         );
         assert_eq!(pc.get("problems_total"), None);
@@ -2964,19 +3024,19 @@ mod tests {
                 vec!["0"],
                 Warning,
                 "1 problem, severity Not classified",
-                "1 problema, gravità Non classificata",
+                "1 problema, gravità Non classificato",
             ),
             (
                 vec!["1", "1", "1"],
                 Warning,
                 "3 problems, severity Information",
-                "3 problemi, gravità Informazione",
+                "3 problemi, gravità Informazioni",
             ),
             (
                 vec!["2"],
                 Warning,
                 "1 problem, severity Warning",
-                "1 problema, gravità Avviso",
+                "1 problema, gravità Bassa",
             ),
             (
                 vec!["1", "3"],
@@ -3032,11 +3092,12 @@ mod tests {
             );
             assert_eq!(entry.state, live.state, "{severities:?}");
             let listed = live.problems.len();
-            match live.problems.first().and_then(|p| p.severity.as_deref()) {
+            match live.problems.first().and_then(|p| p.severity.as_ref()) {
                 Some(highest) => assert!(
                     en.starts_with(&format!("{listed} problem"))
-                        && en.ends_with(&format!(", severity {highest}")),
-                    "{en:?}"
+                        && en.ends_with(&format!(", severity {}", highest["en"]))
+                        && it.ends_with(&format!(", gravità {}", highest["it"])),
+                    "{en:?} {it:?}"
                 ),
                 None if read.problems.is_empty() => assert_eq!(listed, 0),
                 None => assert_eq!(en, format!("{listed} problems"), "{en:?}"),

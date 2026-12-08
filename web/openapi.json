@@ -10986,11 +10986,15 @@
             "description": "In the language of the add-on's system."
           },
           "severity": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "In the words of the add-on's system, such as `High`."
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BTreeMap",
+                "description": "In the words of the add-on's system, such as `High`, per language; agents read theirs,\nelse English, as a label."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "since": {
             "type": [
