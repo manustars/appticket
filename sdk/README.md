@@ -192,7 +192,8 @@ there. An answer with all of them:
   "problems": [{ "name": "CPU utilization is over 90% for 5 minutes", "state": "problem",
                  "severity": "High", "since": "2026-12-07T07:12:00Z",
                  "url": "https://watchtower.example.com/problems/7731" },
-               { "name": "Less than 10% free on C:", "state": "warning", "severity": "Warning" }],
+               { "name": "Less than 10% free on C:", "state": "warning",
+                 "severity": { "en": "Warning", "it": "Bassa" } }],
   "problems_total": 3,
   "measures": [{ "label": { "en": "CPU" }, "value": 97.5, "unit": "percent", "state": "problem",
                  "measure": "cpu", "as_of": "2026-12-07T09:58:00Z" },
@@ -217,7 +218,7 @@ there. An answer with all of them:
 | `problems` | Up to 20 open problems, worst first as the add-on orders them. Optional. |
 | `problems[].name` | What is wrong, in the language of the add-on's system, at most 300 characters. |
 | `problems[].state` | `warning` or `problem`. |
-| `problems[].severity` | The severity in the words of the add-on's system, at most 50 characters. Optional. |
+| `problems[].severity` | The severity in the words of the add-on's system, written as a label is: in every language of the agents' UI, `{ "en": "Warning", "it": "Bassa" }`, or a single string taken as English, at most 50 characters in each language. Agents read it in their language, else in English, as a label; one with no text is no severity. Optional. |
 | `problems[].since` | When the problem started. Optional. |
 | `problems[].url` | An `http` or `https` link to the problem in the add-on's system, as links are. Optional. |
 | `problems_total` | How many problems are open, when there are more than those listed; not fewer than those listed. Optional. |

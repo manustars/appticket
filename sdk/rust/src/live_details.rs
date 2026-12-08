@@ -325,9 +325,9 @@ fn check_problem(problem: &Problem) -> Result<(), String> {
         return Err("name: it is empty".into());
     }
     within("name", check_text(name, MAX_PROBLEM_NAME))?;
-    // A blank severity is none, as the core reads it.
+    // A severity blank in every language is none, as the core reads it.
     if let Some(severity) = &problem.severity {
-        within("severity", check_text(severity, MAX_SEVERITY))?;
+        within("severity", check_texts(severity, MAX_SEVERITY))?;
     }
     if let Some(since) = &problem.since {
         within("since", check_instant(since))?;
@@ -425,23 +425,28 @@ fn check_url(url: &str) -> Result<(), String> {
 /// characters: language tags of 2 to 8 lowercase letters, each text trimmed, and at least one not
 /// empty. The core trims the texts and drops the empty ones itself.
 pub(crate) fn check_label(label: &Label, most: usize) -> Result<(), String> {
-    let mut any_text = false;
-    for (language, text) in label {
+    check_texts(label, most)?;
+    if label.values().all(|text| text.trim().is_empty()) {
+        return Err("it has no text".into());
+    }
+    Ok(())
+}
+
+/// Whether `texts` have language tags of 2 to 8 lowercase letters and texts of at most `most`
+/// characters once trimmed, as a label's; unlike a label, they may have no text, as a problem's
+/// severity, which is then none.
+fn check_texts(texts: &Label, most: usize) -> Result<(), String> {
+    for (language, text) in texts {
         let tag =
             (2..=8).contains(&language.len()) && language.chars().all(|c| c.is_ascii_lowercase());
         if !tag {
             return Err(format!("{language:?} is not a language tag"));
         }
-        let text = text.trim();
-        if text.chars().count() > most {
+        if text.trim().chars().count() > most {
             return Err(format!(
                 "the text in {language:?} is longer than {most} characters"
             ));
         }
-        any_text |= !text.is_empty();
-    }
-    if !any_text {
-        return Err("it has no text".into());
     }
     Ok(())
 }
@@ -463,9 +468,14 @@ pub struct Problem {
     /// What is wrong, in the language of the add-on's system.
     pub name: String,
     pub state: ProblemState,
-    /// In the words of the add-on's system, such as `High`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub severity: Option<String>,
+    /// In the words of the add-on's system, such as `High`, per language of the agents' UI as a
+    /// label is; agents read theirs, else English. Written as one text when it has only English,
+    /// as add-ons gave it before.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "severity_text"
+    )]
+    pub severity: Option<Label>,
     /// When the problem started.
     #[serde(
         skip_serializing_if = "Option::is_none",
@@ -497,8 +507,16 @@ impl Problem {
         }
     }
 
+    /// With a severity in one language, taken as English.
     pub fn severity(mut self, severity: impl Into<String>) -> Self {
-        self.severity = Some(severity.into());
+        self.severity = Some(in_english(severity));
+        self
+    }
+
+    /// With a severity in each language of the agents' UI, as a label: `{"en": "Warning", "it":
+    /// "Bassa"}`.
+    pub fn severity_in(mut self, severity: Label) -> Self {
+        self.severity = Some(severity);
         self
     }
 
@@ -760,6 +778,20 @@ fn optional_number<S: Serializer>(value: &Option<f64>, serializer: S) -> Result<
     }
 }
 
+/// A problem's severity as JSON: one text when it has only English, so that what an add-on giving
+/// one text answers is as it was before severities per language, else the label.
+fn severity_text<S: Serializer>(
+    severity: &Option<Label>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    match severity {
+        Some(label) if label.len() == 1 && label.contains_key("en") => {
+            serializer.serialize_str(&label["en"])
+        }
+        _ => severity.serialize(serializer),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -838,7 +870,8 @@ mod tests {
                 .url(format!("{watchtower}/problems/7731")),
             )
             .problem(
-                Problem::new("Less than 10% free on C:", ProblemState::Warning).severity("Warning"),
+                Problem::new("Less than 10% free on C:", ProblemState::Warning)
+                    .severity_in(label(&[("en", "Warning"), ("it", "Bassa")])),
             )
             .problems_total(3)
             .measure(
@@ -914,6 +947,27 @@ mod tests {
         Problem::new("Disk C: is almost full", ProblemState::Warning)
     }
 
+    /// A severity is written per language, but as one text when it has only English, as add-ons
+    /// gave it before, so that what an add-on giving one text answers does not change.
+    #[test]
+    fn a_severity_in_english_alone_is_written_as_one_text() {
+        let written = |problem: Problem| serde_json::to_value(problem).unwrap()["severity"].clone();
+        assert_eq!(written(problem().severity("High")), json!("High"));
+        assert_eq!(
+            written(problem().severity_in(in_english("High"))),
+            json!("High")
+        );
+        assert_eq!(
+            written(problem().severity_in(label(&[("en", "Warning"), ("it", "Bassa")]))),
+            json!({"en": "Warning", "it": "Bassa"})
+        );
+        assert_eq!(
+            written(problem().severity_in(label(&[("it", "Bassa")]))),
+            json!({"it": "Bassa"})
+        );
+        assert_eq!(written(problem()), Value::Null, "none is left out");
+    }
+
     fn percent(value: f64) -> Measure {
         Measure::new(in_english("CPU"), value, Unit::Percent)
     }
@@ -977,6 +1031,21 @@ mod tests {
                 ok().problem(problem().severity(at_most(50))),
             ),
             ("a blank severity", ok().problem(problem().severity("  "))),
+            (
+                "a severity of 50 characters in each language",
+                ok().problem(problem().severity_in(label(&[
+                    ("en", at_most(50).as_str()),
+                    ("it", format!(" {} ", at_most(50)).as_str()),
+                ]))),
+            ),
+            (
+                "a severity blank in every language",
+                ok().problem(problem().severity_in(label(&[("en", " "), ("it", "")]))),
+            ),
+            (
+                "a severity in no language",
+                ok().problem(problem().severity_in(Label::new())),
+            ),
             (
                 "a link of 2000 characters",
                 ok().problem(problem().url(&url)),
@@ -1080,7 +1149,20 @@ mod tests {
             (
                 "a severity of 51 characters",
                 ok().problem(problem().severity(too_long(50))),
-                "problems[0].severity: longer than 50 characters",
+                "problems[0].severity: the text in \"en\" is longer than 50 characters",
+            ),
+            (
+                "a severity of 51 characters in Italian",
+                ok().problem(
+                    problem()
+                        .severity_in(label(&[("en", "Warning"), ("it", too_long(50).as_str())])),
+                ),
+                "problems[0].severity: the text in \"it\" is longer than 50 characters",
+            ),
+            (
+                "a severity's language tag in upper case",
+                ok().problem(problem().severity_in(label(&[("EN", "Warning")]))),
+                "problems[0].severity: \"EN\" is not a language tag",
             ),
             (
                 "a link to another scheme",

@@ -272,9 +272,10 @@ async fn agents_read_problems_measures_and_times_as_the_addon_gives_them(db: PgP
             "state": "problem",
             "problems": [
                 {"name": "CPU utilization is over 90% for 5 minutes", "state": "problem",
-                 "severity": "High", "since": "2026-12-07T07:12:00Z",
+                 "severity": {"en": "High"}, "since": "2026-12-07T07:12:00Z",
                  "url": "https://watchtower.example.com/problems/7731"},
-                {"name": "Less than 10% free on C:", "state": "warning", "severity": "Warning"}
+                {"name": "Less than 10% free on C:", "state": "warning",
+                 "severity": {"en": "Warning", "it": "Bassa"}}
             ],
             "problems_total": 3,
             "measures": [
@@ -338,6 +339,56 @@ async fn agents_read_problems_measures_and_times_as_the_addon_gives_them(db: PgP
     );
 }
 
+/// A problem's severity is read as a label is, in each language the add-on gave it, so that agents
+/// read it in theirs: a single string, as add-ons gave it before, is taken as English, each
+/// text is trimmed and an empty one left out; one with no text left is no severity.
+#[sqlx::test]
+async fn a_problem_s_severity_is_read_in_each_language_the_addon_gave(db: PgPool) {
+    let api = Client::new(&db).await;
+    let severities = [
+        json!({"en": " Warning ", "it": "Bassa"}),
+        json!("High"),
+        json!({"en": "Average", "it": " "}),
+        json!({"it": "Alta"}),
+        json!(" "),
+        json!({"en": "", "it": "  "}),
+        json!({}),
+        json!(null),
+    ];
+    let (url, _) = fake_addon(move |_| {
+        Answer::Json(
+            json!({"state": "warning", "problems": severities.iter().map(|severity| {
+            json!({"name": "Disk full", "state": "warning", "severity": severity})
+        }).collect::<Vec<_>>()}),
+        )
+    })
+    .await;
+    addon_at(&db, "watchtower", &url).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    let srv = supplied_asset(&db, brightfield, "SRV-01", "watchtower", "host-1042").await;
+
+    let details = api.get(&format!("/api/assets/{srv}/live-details")).await;
+    let read: Vec<Option<&serde_json::Value>> = details[0]["details"]["problems"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|problem| problem.get("severity"))
+        .collect();
+    assert_eq!(
+        read,
+        [
+            Some(&json!({"en": "Warning", "it": "Bassa"})),
+            Some(&json!({"en": "High"})),
+            Some(&json!({"en": "Average"})),
+            Some(&json!({"it": "Alta"})),
+            None,
+            None,
+            None,
+            None,
+        ]
+    );
+}
+
 /// An answer that breaks one rule of problems, measures, times or fields is unavailable as a
 /// whole, and the core's log says why; one at each limit is read. Each answer below is an asset
 /// of its own, named by what it does.
@@ -356,9 +407,11 @@ async fn an_answer_breaking_a_rule_of_typed_values_is_unavailable_with_the_reaso
     };
     let time = json!({"label": "Started", "at": "2026-11-21T06:40:00Z"});
     let field = json!({"label": "Firewall", "value": "On"});
+    let mut at_the_limits_problem = problem(&"x".repeat(300));
+    at_the_limits_problem["severity"] = json!({"en": "x".repeat(50), "it": "x".repeat(50)});
     let at_the_limits = json!({
         "state": "ok",
-        "problems": vec![problem(&"x".repeat(300)); 20],
+        "problems": vec![at_the_limits_problem; 20],
         "problems_total": 20,
         // Below zero, and above its maximum, a value is still a value.
         "measures": (0..30).map(|n| if n % 2 == 0 {
@@ -400,6 +453,24 @@ async fn an_answer_breaking_a_rule_of_typed_values_is_unavailable_with_the_reaso
             json!({"state": "ok", "problems": [{"name": "Disk full", "state": "warning",
                    "severity": "x".repeat(51)}]}),
             "a problem's severity is longer than 50 characters",
+        ),
+        (
+            "long-italian-severity",
+            json!({"state": "ok", "problems": [{"name": "Disk full", "state": "warning",
+                   "severity": {"en": "Warning", "it": "x".repeat(51)}}]}),
+            "a problem's severity is longer than 50 characters",
+        ),
+        (
+            "severity-language-tag",
+            json!({"state": "ok", "problems": [{"name": "Disk full", "state": "warning",
+                   "severity": {"EN": "Warning"}}]}),
+            "is not a language tag",
+        ),
+        (
+            "severity-as-number",
+            json!({"state": "ok", "problems": [{"name": "Disk full", "state": "warning",
+                   "severity": 2}]}),
+            "the answer is not live details",
         ),
         (
             "long-measure-label",

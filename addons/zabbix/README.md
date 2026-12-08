@@ -171,17 +171,20 @@ which mapping a host matches.
 When agents look at the asset of a host, one it supplied or one it is linked to, the core asks the
 add-on for the asset's live details (`GET /assets/{reference}`, on `addon.listen`), and the add-on
 asks Zabbix then. They are the host's open problems, its measures (CPU, memory, file systems) and
-when it started, which the core formats in each agent's language, and text fields. Labels are in
-English and Italian; problems and text values are as Zabbix words them, since the contract has
-them in one language only.
+when it started, which the core formats in each agent's language, and text fields. Labels and
+problems' severities are in English and Italian; problems' names and text values are as Zabbix
+words them, since the contract has them in one language only.
 
 **Problems.** The host's open problems, leaving out suppressed ones and symptoms, as Zabbix's
 problem view does by default, the worst first and, of one severity, the latest first: each by its
 name (the event's name, as Zabbix's problem view shows it), with its severity by Zabbix's default
-names (`Not classified`, `Information`, `Warning`, `Average`, `High`, `Disaster`), since when, and a
-link to the event in Zabbix (`tr_events.php`). A High or Disaster problem is shown as a problem,
-any other as a warning. Up to 20 are listed, with how many are open when there are more; a name
-longer than 300 characters is cut.
+names in English and Italian, as Zabbix's frontend words them in each (`Not classified`,
+`Information`, `Warning`, `Average`, `High`, `Disaster`; *Non classificato*, *Informazioni*,
+*Bassa*, *Media*, *Alta*, *Disastro*), which agents read in their language, since when, and a link
+to the event in Zabbix (`tr_events.php`). Names a help desk gave its severities in Zabbix are not
+read, and a problem whose severity is none of the six has none. A High or Disaster problem is
+shown as a problem, any other as a warning. Up to 20 are listed, with how many are open when there
+are more; a name longer than 300 characters is cut.
 
 **Measures and times.** Recognised by the keys of the items of Zabbix's official templates, for the
 agent and for SNMP, with no tag to add in Zabbix:
@@ -256,7 +259,9 @@ fills, no longer shows its OS. To show it, set the host's inventory to *Automati
 *Open problems* (*Problemi aperti*) and *Highest severity* (*Gravità massima*) are gone: the
 problems are listed by name instead, and the asset list's summary still counts them. A core older
 than this add-on leaves the problems and measures out and shows neither: upgrade the core and the
-add-on together, as the chart and Compose do.
+add-on together, as the chart and Compose do. Problems' severities now come in English and
+Italian, which agents read in their language, and the summary's Italian words are Zabbix's own
+(*gravità Bassa*, no longer *gravità Avviso*).
 
 The state is **problem** when the host is not available or has an open High or Disaster problem,
 **warning** when it has other open problems or its availability is anything but available, and
@@ -377,7 +382,7 @@ entry for each host whose asset the latest round supplied, or linked to an asset
 | What | Says |
 |---|---|
 | State | As in the host's [live details](#live-details), from the same reads and by the same rule. |
-| Summary | *not available* (*non disponibile*) for a host that is not available; else, with problems open, how many and the highest severity, such as *2 problems, severity High* (*2 problemi, gravità Alta*), the severity in Italian as *Non classificata*, *Informazione*, *Avviso*, *Media*, *Alta* or *Disastro*; else *no problems* (*nessun problema*) for an available host, and its availability for one that is not wholly available, which is why its state is a warning: *partly available*, *availability unknown* or *disabled* (*parzialmente disponibile*, *disponibilità sconosciuta*, *disabilitato*). |
+| Summary | *not available* (*non disponibile*) for a host that is not available; else, with problems open, how many and the highest severity, such as *2 problems, severity High* (*2 problemi, gravità Alta*), the severity in Italian as Zabbix's frontend words it, and as the problems give it: *Non classificato*, *Informazioni*, *Bassa*, *Media*, *Alta* or *Disastro*; else *no problems* (*nessun problema*) for an available host, and its availability for one that is not wholly available, which is why its state is a warning: *partly available*, *availability unknown* or *disabled* (*parzialmente disponibile*, *disponibilità sconosciuta*, *disabilitato*). |
 | Remote access | None: the add-on offers no remote access. |
 
 The add-on asks Zabbix for all those hosts at once, never one by one: `host.get`, `item.get` and

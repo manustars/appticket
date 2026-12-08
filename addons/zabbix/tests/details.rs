@@ -158,7 +158,7 @@ async fn an_asset_of_a_host_shows_its_availability_problems_cpu_interface_and_os
         (
             &json!("High CPU utilization on srv-01"),
             &json!("problem"),
-            &json!("High"),
+            &json!({"en": "High", "it": "Alta"}),
             &json!(format!(
                 "{}/tr_events.php?triggerid={busy}&eventid={event}",
                 zabbix_url()
@@ -581,13 +581,18 @@ async fn the_asset_list_shows_each_host_s_state_and_summary_as_its_live_details(
             live["details"]["state"], listed[asset]["state"],
             "{live} {listed:?}"
         );
-        let summary = listed[asset]["summary"]["en"].as_str().unwrap();
+        let summary = &listed[asset]["summary"];
         let problems = live["details"]["problems"].as_array().unwrap();
         let (open, highest) = (problems.len(), &problems[0]["severity"]);
+        let (en, it) = (
+            summary["en"].as_str().unwrap(),
+            summary["it"].as_str().unwrap(),
+        );
         assert!(
-            summary.starts_with(&format!("{open} problem"))
-                && summary.ends_with(&format!(", severity {}", highest.as_str().unwrap())),
-            "{summary:?} beside {open} open problems, the highest {highest}"
+            en.starts_with(&format!("{open} problem"))
+                && en.ends_with(&format!(", severity {}", highest["en"].as_str().unwrap()))
+                && it.ends_with(&format!(", gravità {}", highest["it"].as_str().unwrap())),
+            "{summary} beside {open} open problems, the highest {highest}"
         );
     }
     zabbix.clean_up().await;
