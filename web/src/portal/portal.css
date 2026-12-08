@@ -77,6 +77,14 @@
 .portal-ticket-list.of-customer :is(li, a) { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
 .portal-ticket-list .whose { font-size: 0.9333rem; overflow-wrap: anywhere; }
 .portal-ticket-list .whose.none { color: var(--muted); }
+/* In a wide window, where a pointer hovers, a colleague too long for the column, as a long address,
+   is cut short on one line rather than wrapped over several: in full on hover (its title) and while
+   the row has the keyboard's focus. On a touch screen, and on a phone, where the rows stack, it
+   wraps as before. */
+@media (width >= 600px) and (hover: hover) {
+  .portal-ticket-list .whose { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .portal-ticket-list a:focus-visible .whose { overflow: visible; white-space: normal; }
+}
 
 /* A ticket: how it is called, where it stands, then the conversation in the agents' timeline. */
 .portal-page .back { color: var(--accent); }

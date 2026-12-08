@@ -380,7 +380,8 @@ function Home({ requester, ticket, newTicket, onSignedOut, onLeft, onDeadlines }
   const name = requester.name ?? requester.address
   // Kept while the requester opens a ticket and comes back to the list.
   const [filter, setFilter] = useState<ListFilter>('notClosed')
-  // Whether the list is a key requester's, as it last said: kept so that its heading stays.
+  // Whether the list is a key requester's, as it last said: kept so that its heading stays, and
+  // so that a ticket's way back names the list as the list does.
   const [ofCustomer, setOfCustomer] = useState<string | null | undefined>(undefined)
 
   async function leave() {
@@ -423,7 +424,10 @@ function Home({ requester, ticket, newTicket, onSignedOut, onLeft, onDeadlines }
                 <TicketList filter={filter} onFilter={setFilter} ofCustomer={ofCustomer}
                   onOfCustomer={setOfCustomer} onSignedOut={onSignedOut} />
               </>
-            ) : <TicketPage numberInAddress={ticket} onSignedOut={onSignedOut} />}
+            ) : (
+              <TicketPage numberInAddress={ticket} ofCustomer={ofCustomer} onOfCustomer={setOfCustomer}
+                onSignedOut={onSignedOut} />
+            )}
         </div>
       </main>
     </div>

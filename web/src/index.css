@@ -48,6 +48,8 @@
   --shell-line: light-dark(#e2dcee, #2a2043);
   --shell-active-bg: light-dark(#ecf7f5, #221838);
   --shell-active: var(--accent);
+  /* The current choice among a filter's pills, as the sidebar's current section. */
+  --pressed-bg: var(--shell-active-bg);
   /* The page's one decoration, in dark only: a faint teal glow at its top right. This is its
      brightest point, which the contrast check measures text on; in light it is the background. */
   --glow: light-dark(var(--bg), color-mix(in srgb, var(--accent) 7%, var(--bg)));
@@ -99,6 +101,18 @@ select { width: auto; margin-top: 0; padding: 0.3rem 0.5rem; }
 textarea { display: block; margin-top: 0; resize: vertical; }
 a { color: var(--accent); }
 button.danger { color: var(--danger); }
+/* An instant in short (Instant.tsx) reads as the text around it, its dotted underline saying that
+   it has more to give; pressed, it shows the exact time in place. */
+button.instant {
+  border: 0;
+  border-radius: 2px;
+  padding: 0;
+  background: none;
+  color: inherit;
+  text-align: inherit;
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+}
 
 .visually-hidden {
   position: absolute;
@@ -558,7 +572,9 @@ button.link { border: 0; background: none; padding: 0; color: var(--accent); fon
 .filters select, .inline-form select { color: var(--text); padding: 0.45rem 0.6rem; }
 .filters .search { flex: 1 1 14rem; }
 .filters input { margin-top: 0; }
-/* The state and assignee filters: one click each, the pressed pill filled with the accent. */
+/* The state and assignee filters: one click each. The pressed pill is the current choice, as the
+   sidebar marks its section: in the accent on a tint of it, with a check mark before its word, so
+   that it reads as chosen without its colour and never as a button to press, as New ticket is. */
 .filter-pills { display: grid; gap: 0.2rem; color: var(--muted); font-size: 0.85rem; }
 .filter-pills [role='group'] { display: flex; flex-wrap: wrap; gap: 0.3rem; }
 button.pill {
@@ -570,7 +586,17 @@ button.pill {
   white-space: nowrap;
 }
 button.pill:hover { background: var(--raised); }
-button.pill[aria-pressed='true'] { border-color: var(--accent); background: var(--accent); color: var(--on-accent); font-weight: 600; }
+button.pill[aria-pressed='true'] { border-color: var(--accent); background: var(--pressed-bg); color: var(--accent); font-weight: 600; }
+button.pill[aria-pressed='true']::before {
+  content: '';
+  display: inline-block;
+  inline-size: 0.3em;
+  block-size: 0.6em;
+  margin: 0 0.5em 0.15em 0.1em;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
 button.pill[aria-disabled='true'] { cursor: default; }
 /* Forced colours drop the fill: the pressed pill takes the system's selected colours instead. */
 @media (forced-colors: active) {

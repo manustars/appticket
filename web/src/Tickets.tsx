@@ -13,9 +13,11 @@ import {
   type TicketSummary,
   type Topic,
 } from './api/client'
+import { shortTime } from './dates'
 import { DepartedMarker } from './DepartedMarker'
 import { useI18n } from './i18n/context'
 import { inLocale } from './i18n/locale'
+import { Instant } from './Instant'
 import { NewTicket } from './NewTicket'
 import { PageHead } from './PageHead'
 import { Pill, Pills } from './Pills'
@@ -35,6 +37,7 @@ import {
 } from './route'
 import { useSession } from './session'
 import { useLoad } from './useAction'
+import { useNow } from './useNow'
 
 /** How long typing pauses before the search is sent. */
 const searchDelay = 300
@@ -98,12 +101,16 @@ function CountLine({ tickets }: { tickets: TicketSummary[] }) {
 /**
  * Tickets as rows, each a link to its ticket; resolved and closed ones dimmed (index.css). The
  * requester goes under the title, so that a narrow window leaves the title its width; a ticket
- * without one, for example planned work or one an add-on opened, has no line there. The topic, by
- * its path in the agent's language and marked when retired, customer, sites and assignee wrap too,
- * so that the table fits a narrower window before it scrolls.
+ * without one, for example planned work or one an add-on opened, has no line there, and neither
+ * has any ticket with `withRequester` false, as on the requester's own page. The topic, by its
+ * path in the agent's language and marked when retired, customer, sites and assignee wrap too, so
+ * that the table fits a narrower window before it scrolls. When each was updated reads in short,
+ * its exact time when pressed.
  */
-export function TicketTable({ tickets }: { tickets: TicketSummary[] }) {
-  const { t, formatTime } = useI18n()
+export function TicketTable({ tickets, withRequester = true }: { tickets: TicketSummary[]; withRequester?: boolean }) {
+  const { t, locale } = useI18n()
+  // Kept current, so that a list left open overnight no longer reads yesterday's times as today's.
+  const now = useNow(true)
   return (
     <table className="tickets">
       <thead>
@@ -122,7 +129,7 @@ export function TicketTable({ tickets }: { tickets: TicketSummary[] }) {
             <td className="number">{ticket.number}</td>
             <td className="title">
               <a href={ticketHref(ticket.number)}>{ticket.title}</a>
-              {(ticket.requester_email || ticket.requester_departed) && (
+              {withRequester && (ticket.requester_email || ticket.requester_departed) && (
                 // A departed requester whose addresses passed to someone else has none left.
                 <span className="requester">
                   <span className="visually-hidden">{t('tickets.requester')}: </span>
@@ -137,7 +144,7 @@ export function TicketTable({ tickets }: { tickets: TicketSummary[] }) {
             <td className="wraps">{ticket.assignee_name ?? '—'}</td>
             <td><span className={`state ${ticket.state}`}>{t(`state.${ticket.state}`)}</span></td>
             <td><span className={`priority ${ticket.priority}`}>{t(`priority.${ticket.priority}`)}</span></td>
-            <td className="when">{formatTime(ticket.updated_at)}</td>
+            <td className="when"><Instant at={ticket.updated_at}>{shortTime(ticket.updated_at, now, locale)}</Instant></td>
           </tr>
         ))}
       </tbody>
