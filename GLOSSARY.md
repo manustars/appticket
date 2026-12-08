@@ -195,7 +195,8 @@ database: a state (ok, warning or problem), its open problems, measures such as 
 disks, times such as when it started, labelled values and links into the add-on's system;
 unavailable when the add-on does not answer in time. Where two add-ons give the same standard
 measure of an asset, agents see the preferred add-on's: the first that gives it in the order
-of add-ons for live details, one order the help desk sets for the whole installation.
+of add-ons for live details, one order the help desk sets for the whole installation, unless its
+value was read more than 15 minutes ago and a later add-on's within the last 15 minutes.
 _Avoid_: Status, telemetry, live data
 
 **Asset state**:

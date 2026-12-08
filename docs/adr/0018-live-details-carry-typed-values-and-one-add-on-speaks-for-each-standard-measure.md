@@ -22,6 +22,15 @@ help desk sets for the whole installation, and the next one's only when the firs
 or does not give that measure.
 Values without a standard measure, such as an antivirus's state or a temperature, are always shown.
 
+A preferred add-on's value may be old, though: a remote access tool keeps the disks of a computer
+as it last saw them, months before, while the monitoring tool next in the order reads them every
+minute, and the old value would hide a disk filling up now. So a value of a standard measure read
+more than 15 minutes ago, the age at which agents are told when it was read, yields to the first
+later add-on in the order whose value of it is current: read within 15 minutes, or without saying
+when, which is now. When no later add-on gives a current one, the preferred add-on's value shows
+however old it is, as it would alone. An add-on with one old value of a standard measure yields
+that measure as a whole, so that one measure is never told by two add-ons.
+
 Monitoring tools decide on their own when a value is bad, through their triggers and thresholds:
 the add-on gives a measure its state, and the core computes none. A field's state colours that
 field alone; the asset state is still the worst state the add-ons give the asset.

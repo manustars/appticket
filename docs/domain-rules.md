@@ -472,8 +472,12 @@ Decided in [ADR 0017](adr/0017-requesters-sign-in-to-the-portal-with-an-e-mail-l
   volume by its name, boot, operating system) is shown only from the first of the asset's add-ons
   that gives it in the order of add-ons for live details; the others' values of that measure are
   dropped, and the next add-on's is shown only when the ones before it do not answer or do not give
-  it. Values that name no standard measure, problems and links of every add-on are all shown; an
-  add-on's measures read CPU, memory, volumes by name, then the rest in the add-on's order
+  it. A value read more than 15 minutes ago yields to the first later add-on whose value of that
+  measure is current, read within 15 minutes or without saying when, by the core's clock; when no
+  later one is, the first's shows however old it is. An add-on with one old value of a standard
+  measure yields that measure as a whole. Values that name no standard measure, problems and links
+  of every add-on are all shown, however old; an add-on's measures read CPU, memory, volumes by
+  name, then the rest in the add-on's order
   ([ADR 0018](adr/0018-live-details-carry-typed-values-and-one-add-on-speaks-for-each-standard-measure.md)).
   The order is one for the whole installation, by default the order the add-ons were registered
   in, an add-on registered later going last; those who manage add-ons read and change it, naming

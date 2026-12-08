@@ -246,7 +246,8 @@ CPU, memory, volumes, boot and OS are standard measures
 ([ADR 0018](../../docs/adr/0018-live-details-carry-typed-values-and-one-add-on-speaks-for-each-standard-measure.md)):
 when another add-on of the asset gives one of them too, such as MeshCentral, agents see the value
 of the add-on that comes first in the order of add-ons for live details (*Administration →
-Add-ons*), and the other's only when the first does not answer or does not give it.
+Add-ons*), and the other's only when the first does not answer or does not give it, or when the
+first's was read more than 15 minutes ago and the other's within the last 15 minutes.
 
 **Upgrading from 0.10.0 or earlier**, the OS field was the inventory's OS whatever filled it, and no
 other field of the inventory was shown: a host whose inventory is manual, or whose OS no item

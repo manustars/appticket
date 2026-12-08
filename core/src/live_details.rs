@@ -226,6 +226,11 @@ pub const MAX_VALUE: usize = 500;
 /// The longest link, in characters.
 pub const MAX_URL: usize = 2000;
 
+/// How long a value of a standard measure stays current: one read longer ago yields to a later
+/// add-on's current value of the same measure (ADR 0018). Agents are told when a value was read
+/// from this age on.
+pub const CURRENT_FOR: time::Duration = time::Duration::minutes(15);
+
 /// The most reads of one add-on under way at once for one request of the agents: the others wait
 /// for a free one, within the same deadline.
 pub const READS_PER_ADDON: usize = 8;
@@ -274,11 +279,13 @@ pub async fn addons_to_ask(db: &PgPool, assets: &[Uuid]) -> Result<Vec<ToAsk>> {
 /// The live details of `assets`, from every add-on to ask for each, in the order of `assets`.
 /// Every add-on is asked at the same time, each for at most [`READS_PER_ADDON`] assets at once,
 /// and every read ends within one deadline [`TIMEOUT`] away, so the answer comes within it however
-/// slow the add-ons are; a read not answered by then is unavailable.
+/// slow the add-ons are; a read not answered by then is unavailable. `now` is the core's time,
+/// which says how old a value is.
 pub async fn of_assets(
     db: &PgPool,
     client: &reqwest::Client,
     assets: &[Uuid],
+    now: OffsetDateTime,
 ) -> Result<Vec<AssetLiveDetails>> {
     use futures_util::StreamExt;
     // Read first: no connection is held while the add-ons are asked.
@@ -315,18 +322,26 @@ pub async fn of_assets(
             details,
         })
         .collect();
-    one_addon_per_standard_measure(&mut gathered, &order);
+    one_addon_per_standard_measure(&mut gathered, &order, now);
     Ok(gathered)
 }
 
 /// Leaves each standard measure of an asset to one add-on (ADR 0018): a measure, time or field
-/// naming one is kept only from the first add-on in `order` whose live details give it, and
-/// dropped from the others'; an add-on whose details are unavailable gives none, so the next one
-/// speaks. An add-on keeps every value it gives of a standard measure it speaks for, and every
-/// value naming none. Then each add-on's measures read CPU, memory, volumes by name, then the
-/// rest, each group in the add-on's order.
-fn one_addon_per_standard_measure(gathered: &mut [AssetLiveDetails], order: &[String]) {
-    use std::collections::{BTreeSet, HashMap};
+/// naming one is kept only from the first add-on in `order` whose live details give it current,
+/// every value it gives of it read at most [`CURRENT_FOR`] before `now` or not saying when, or,
+/// when none does, from the first that gives it however old; the others' values of it are
+/// dropped. An add-on whose details are unavailable gives none, so the next one speaks. An add-on
+/// keeps every value it gives of a standard measure it speaks for, and every value naming none.
+/// Then each add-on's measures read CPU, memory, volumes by name, then the rest, each group in the
+/// add-on's order.
+fn one_addon_per_standard_measure(
+    gathered: &mut [AssetLiveDetails],
+    order: &[String],
+    now: OffsetDateTime,
+) {
+    use std::collections::HashMap;
+    // A value read after `now`, as by an add-on whose clock is ahead, is current.
+    let current = |as_of: &Option<OffsetDateTime>| as_of.is_none_or(|at| now - at <= CURRENT_FOR);
     // An add-on missing from the order, registered while the details were asked, goes last.
     let rank = |addon: &str| {
         order
@@ -340,29 +355,49 @@ fn one_addon_per_standard_measure(gathered: &mut [AssetLiveDetails], order: &[St
     }
     for mut of_asset in by_asset.into_values() {
         of_asset.sort_by_key(|&i| rank(&gathered[i].addon));
-        let mut spoken_for: BTreeSet<String> = BTreeSet::new();
-        for i in of_asset {
+        // Of each standard measure, the first add-on that gives it, and the first that gives it
+        // current.
+        let mut first_giving: BTreeMap<String, usize> = BTreeMap::new();
+        let mut first_current: BTreeMap<String, usize> = BTreeMap::new();
+        for &i in &of_asset {
+            let Some(details) = gathered[i].details.as_ref() else {
+                continue;
+            };
+            // Each standard measure the add-on gives, and whether every value of it is current.
+            let mut given: BTreeMap<&str, bool> = BTreeMap::new();
+            for (measure, as_of) in details
+                .measures
+                .iter()
+                .map(|m| (&m.measure, &m.as_of))
+                .chain(details.times.iter().map(|t| (&t.measure, &t.as_of)))
+                .chain(details.fields.iter().map(|f| (&f.measure, &f.as_of)))
+            {
+                if let Some(measure) = measure {
+                    *given.entry(measure).or_insert(true) &= current(as_of);
+                }
+            }
+            for (measure, is_current) in given {
+                first_giving.entry(measure.to_owned()).or_insert(i);
+                if is_current {
+                    first_current.entry(measure.to_owned()).or_insert(i);
+                }
+            }
+        }
+        for &i in &of_asset {
             let Some(details) = gathered[i].details.as_mut() else {
                 continue;
             };
-            let given: Vec<String> = details
-                .measures
-                .iter()
-                .map(|m| &m.measure)
-                .chain(details.times.iter().map(|t| &t.measure))
-                .chain(details.fields.iter().map(|f| &f.measure))
-                .flatten()
-                .cloned()
-                .collect();
-            let not_spoken_for =
-                |measure: &Option<String>| measure.as_ref().is_none_or(|m| !spoken_for.contains(m));
-            details.measures.retain(|m| not_spoken_for(&m.measure));
-            details.times.retain(|t| not_spoken_for(&t.measure));
-            details.fields.retain(|f| not_spoken_for(&f.measure));
+            let speaks = |measure: &Option<String>| {
+                measure.as_ref().is_none_or(|m| {
+                    first_current.get(m).or_else(|| first_giving.get(m)) == Some(&i)
+                })
+            };
+            details.measures.retain(|m| speaks(&m.measure));
+            details.times.retain(|t| speaks(&t.measure));
+            details.fields.retain(|f| speaks(&f.measure));
             details
                 .measures
                 .sort_by(|a, b| reading_order(a).cmp(&reading_order(b)));
-            spoken_for.extend(given);
         }
     }
 }
@@ -381,11 +416,12 @@ fn reading_order(measure: &DetailMeasure) -> (u8, &str) {
     }
 }
 
-/// The live details of a customer's active assets.
+/// The live details of a customer's active assets, at `now` by the core's clock.
 pub async fn of_customer(
     db: &PgPool,
     client: &reqwest::Client,
     customer: Uuid,
+    now: OffsetDateTime,
 ) -> Result<Vec<AssetLiveDetails>> {
     let exists: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM customers WHERE id = $1)")
         .bind(customer)
@@ -399,15 +435,16 @@ pub async fn of_customer(
             .bind(customer)
             .fetch_all(db)
             .await?;
-    of_assets(db, client, &assets).await
+    of_assets(db, client, &assets, now).await
 }
 
-/// The live details of one asset: none for a retired asset or one of an offboarded customer, as
-/// [`addons_to_ask`] says.
+/// The live details of one asset, at `now` by the core's clock: none for a retired asset or one
+/// of an offboarded customer, as [`addons_to_ask`] says.
 pub async fn of_asset(
     db: &PgPool,
     client: &reqwest::Client,
     asset: Uuid,
+    now: OffsetDateTime,
 ) -> Result<Vec<AssetLiveDetails>> {
     let exists: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM assets WHERE id = $1)")
         .bind(asset)
@@ -416,14 +453,15 @@ pub async fn of_asset(
     if !exists {
         return Err(crate::error::Error::NotFound("asset"));
     }
-    of_assets(db, client, &[asset]).await
+    of_assets(db, client, &[asset], now).await
 }
 
-/// The live details of the assets a ticket links.
+/// The live details of the assets a ticket links, at `now` by the core's clock.
 pub async fn of_ticket(
     db: &PgPool,
     client: &reqwest::Client,
     number: i64,
+    now: OffsetDateTime,
 ) -> Result<Vec<AssetLiveDetails>> {
     let ticket: Uuid = sqlx::query_scalar("SELECT id FROM tickets WHERE number = $1")
         .bind(number)
@@ -439,7 +477,7 @@ pub async fn of_ticket(
     .bind(ticket)
     .fetch_all(db)
     .await?;
-    of_assets(db, client, &assets).await
+    of_assets(db, client, &assets, now).await
 }
 
 /// One read, ended by `deadline`: the live details, or none when they are unavailable, with the
@@ -888,7 +926,9 @@ mod tests {
         let srv = supplied(&db, brightfield, "SRV-01", "watchtower", "host 10/42").await;
 
         let client = http_client().unwrap();
-        let details = of_assets(&db, &client, &[srv]).await.unwrap();
+        let details = of_assets(&db, &client, &[srv], OffsetDateTime::now_utc())
+            .await
+            .unwrap();
         assert_eq!(
             details,
             [AssetLiveDetails {
@@ -977,7 +1017,9 @@ mod tests {
         let unknown = supplied(&db, brightfield, "SRV-02", "watchtower", "host-7").await;
 
         let client = http_client().unwrap();
-        let details = of_assets(&db, &client, &[srv, unknown]).await.unwrap();
+        let details = of_assets(&db, &client, &[srv, unknown], OffsetDateTime::now_utc())
+            .await
+            .unwrap();
         assert_eq!(
             details,
             [
@@ -1018,9 +1060,14 @@ mod tests {
         let too_late = supplied(&db, brightfield, "SRV-02", "watchtower", "too-late").await;
 
         let started = std::time::Instant::now();
-        let details = of_assets(&db, &http_client().unwrap(), &[in_time, too_late])
-            .await
-            .unwrap();
+        let details = of_assets(
+            &db,
+            &http_client().unwrap(),
+            &[in_time, too_late],
+            OffsetDateTime::now_utc(),
+        )
+        .await
+        .unwrap();
         let took = started.elapsed();
         assert!(took < Duration::from_secs(3), "took {took:?}");
         let shown: Vec<(Uuid, bool)> = details
@@ -1065,9 +1112,14 @@ mod tests {
         }
 
         let started = std::time::Instant::now();
-        let details = of_assets(&db, &http_client().unwrap(), &assets)
-            .await
-            .unwrap();
+        let details = of_assets(
+            &db,
+            &http_client().unwrap(),
+            &assets,
+            OffsetDateTime::now_utc(),
+        )
+        .await
+        .unwrap();
         let took = started.elapsed();
         assert!(took < Duration::from_secs(3), "took {took:?}");
         assert_eq!(details.len(), 24);
@@ -1087,9 +1139,14 @@ mod tests {
         let brightfield = testing::customer(&db, "Brightfield").await;
         let srv = supplied(&db, brightfield, "SRV-01", "watchtower", "host-1042").await;
 
-        let details = of_assets(&db, &http_client().unwrap(), &[srv])
-            .await
-            .unwrap();
+        let details = of_assets(
+            &db,
+            &http_client().unwrap(),
+            &[srv],
+            OffsetDateTime::now_utc(),
+        )
+        .await
+        .unwrap();
         assert_eq!(details[0].details, None);
         assert!(elsewhere_asked.lock().unwrap().is_empty());
     }
@@ -1145,7 +1202,9 @@ mod tests {
 
         let client = http_client().unwrap();
         let started = std::time::Instant::now();
-        let details = of_assets(&db, &client, &assets).await.unwrap();
+        let details = of_assets(&db, &client, &assets, OffsetDateTime::now_utc())
+            .await
+            .unwrap();
         let took = started.elapsed();
         assert!(took < Duration::from_secs(4), "took {took:?}");
 
@@ -1198,9 +1257,14 @@ mod tests {
         // nor linked to it.
         supplied(&db, brightfield, "PRN-01", "printers", "prn-1").await;
 
-        let details = of_assets(&db, &http_client().unwrap(), &[srv])
-            .await
-            .unwrap();
+        let details = of_assets(
+            &db,
+            &http_client().unwrap(),
+            &[srv],
+            OffsetDateTime::now_utc(),
+        )
+        .await
+        .unwrap();
         let got: Vec<(&str, Option<DetailState>)> = details
             .iter()
             .map(|d| (d.addon.as_str(), d.details.as_ref().map(|l| l.state)))
@@ -1254,9 +1318,14 @@ mod tests {
         let active = supplied(&db, brightfield, "SRV-01", "watchtower", "host-1").await;
 
         let client = http_client().unwrap();
-        let details = of_assets(&db, &client, &[by_hand, retired, gone, active])
-            .await
-            .unwrap();
+        let details = of_assets(
+            &db,
+            &client,
+            &[by_hand, retired, gone, active],
+            OffsetDateTime::now_utc(),
+        )
+        .await
+        .unwrap();
         assert_eq!(details.len(), 1);
         assert_eq!(details[0].asset_id, active);
         let asked: Vec<String> = asked
