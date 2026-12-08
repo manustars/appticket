@@ -1,6 +1,6 @@
 [package]
 name = "hd-meshcentral"
-version = "0.10.0"
+version = "0.11.0"
 description = "The MeshCentral add-on: MeshCentral's device groups become the name list customers' external references are picked from, and the devices of the groups customers cover their assets."
 edition.workspace = true
 license.workspace = true
