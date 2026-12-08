@@ -63,8 +63,8 @@ pub enum Refusal {
     EmailOfAnotherAgent,
 }
 
-/// The advisory lock class of first sign-ins through an identity provider (sign_in_limits uses 1
-/// and 2, oidc 3).
+/// The advisory lock class of first sign-ins through an identity provider (sign_in_limits uses 1,
+/// 2, 6 and 7, oidc 3).
 const FIRST_SIGN_IN_LOCK_CLASS: i32 = 4;
 
 /// The constraint that keeps agents' addresses apart.

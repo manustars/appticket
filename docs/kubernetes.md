@@ -243,9 +243,10 @@ The values of the install go in a file, `my-values.yaml`. In this order:
 2. Replace the example in `core.signIn.trustedProxies`. It lists the addresses the ingress
    controller's pods connect from, so that failed sign-ins count under the browser's address and
    not the controller's ([Failed sign-ins](#failed-sign-ins)). With the requesters' portal in use
-   this is required: left empty, a handful of requests for portal links refuse every agent's
-   password sign-in and every link for a while. Those addresses are in the column
-   IP of the controller's pods, in its namespace (such as `ingress-nginx`):
+   this is required: left empty, every requester counts under the controller's address, and a
+   handful of requests for portal links hold back every requester's link for a while. Those
+   addresses are in the column IP of the controller's pods, in its namespace (such as
+   `ingress-nginx`):
 
    ```sh
    kubectl get pods -A -o wide
@@ -502,11 +503,13 @@ address, so that a handful of failures by anyone (nine with the defaults) refuse
 while.
 
 **The chart's default list is empty: an install whose requesters use the portal must set it.**
-Every request for a link to the [requesters' portal](deploy.md#the-requesters-portal) counts as a
-failed sign-in does, and with the empty list all of them count under the controller's address.
-With the defaults, after nine requests for links within 15 minutes from all requesters together,
-which is ordinary use of the portal, every agent's password sign-in and every link are refused
-until the window has passed. Compose is not affected: its install trusts its own network by default.
+Every request for a link to the [requesters' portal](deploy.md#the-requesters-portal) is limited
+as a failed sign-in is, with the same settings, though counted apart from agents' failed sign-ins;
+with the empty list all of them count under the controller's address. With the defaults, after
+nine requests for links within 15 minutes from all requesters together, which is ordinary use of
+the portal, the portal holds back every requester's link until the window has passed. Agents'
+sign-ins are not affected by it. Compose is not affected: its install trusts its own network by
+default.
 
 List the addresses the ingress controller's pods connect from, usually the cluster's pod network:
 

@@ -290,10 +290,12 @@ Decided in [ADR 0017](adr/0017-requesters-sign-in-to-the-portal-with-an-e-mail-l
   or one of an offboarded customer, does not sign in, and is never created or brought back by
   signing in.
 - Requests for e-mail links are slowed and refused like failed sign-ins, per address and per
-  network address, with the same settings, counted with agents' failed sign-ins for the same
-  address; the page answers a refused request as any other, and a slowed one only later, before
-  the address is looked up. A new link voids the ones sent before to the same address or to any of
-  the same requester's. An address of a registered domain
+  network address, with the same settings, but counted apart from agents' failed sign-ins: link
+  requests count only against link requests, and wrong passwords only against wrong passwords, so
+  neither holds the other back. An agent's sign-in clears only the agents' count, and following a
+  link clears nothing. The page answers a refused request as any other, and a slowed one only
+  later, before the address is looked up. A new link voids the ones sent before to the same
+  address or to any of the same requester's. An address of a registered domain
   becomes a requester when its link is followed, by the rule as it stands then, not when the link
   is asked for.
 - Agents see on a requester's page whether and when they last signed in to the portal.

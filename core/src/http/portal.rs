@@ -107,7 +107,7 @@ async fn ask_sign_in_link(
     // whoever floods the page that they are held back, but nothing of the address.
     if !state
         .sign_in_limits
-        .count(&state.db, &address, client)
+        .count_link_request(&state.db, &address, client)
         .await?
     {
         return Ok(StatusCode::ACCEPTED);
