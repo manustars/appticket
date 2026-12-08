@@ -90,9 +90,10 @@ of order.
 
 ### `message.received`
 
-A message arrived and the core routed it to a ticket or to the inbox, or a requester opened a
-ticket in the portal with it (then on the ticket, without a Message-ID, from the address they
-signed in with, and its subject is the ticket's title).
+A message arrived and the core routed it to a ticket or to the inbox, or a requester wrote it in
+the portal, opening a ticket with it or on a ticket (then on the ticket, without a Message-ID,
+from the address they signed in with, and its subject is the ticket's title; written on a closed
+ticket, it opens a new one, as an e-mail answering it does).
 
 | Field | Meaning |
 |---|---|

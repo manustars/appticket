@@ -23,9 +23,10 @@ Rules agreed with the maintainer that the ticket schema must respect. Terms are 
 - Every requester belongs to exactly one customer.
 - A requester who has not departed has one or more e-mail addresses, and each address belongs to
   exactly one requester; a message from any of them identifies the requester. A reply goes to the
-  address the requester last wrote from on that ticket; on a ticket they opened in the portal, to
-  the address they signed in with (see Portal); on a ticket they have not written on, the agent
-  picks one, and later replies there go to it unless the agent picks another.
+  address the requester last wrote from by e-mail on that ticket; on a ticket they opened in the
+  portal, until then, to the address they signed in with (see Portal); on a ticket they have not
+  written on by e-mail, the agent picks one, and later replies there go to it unless the agent
+  picks another.
 - A requester also has a name, phone numbers, a job title and internal notes; agents who manage
   customers correct them.
 - A requester who leaves their customer is departed: their history stays, no ticket is opened for
@@ -307,7 +308,8 @@ Decided in [ADR 0017](adr/0017-requesters-sign-in-to-the-portal-with-an-e-mail-l
 - A requester reads the conversation of the tickets they see, with the state of each, and writes
   messages on them, as a key requester on their colleagues' tickets too; a message written in the
   portal counts as one received by e-mail: it reopens a resolved ticket, and on a closed one opens
-  a new ticket, the writer's own, with the closed one's title and no topic, opened in the portal.
+  a new ticket, the writer's own, with the closed one's title and no topic, whose replies go as on
+  a ticket opened in the portal.
   Agents see that it was written in the portal, and by whom. Agents' replies still go by e-mail:
   on a ticket the requester opened in the portal, to the address they signed in with to open it,
   until they write on it by e-mail; any other message written in the portal changes no address
