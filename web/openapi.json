@@ -5065,7 +5065,7 @@
         "tags": [
           "portal"
         ],
-        "summary": "The tickets the requester sees: those they are the requester of and, for a key requester, every\nticket of their customer, those without a requester included; never a parent ticket; the last\nchanged first (at most 200).",
+        "summary": "The tickets the requester sees: those they are the requester of and, for a key requester, every\nticket of their customer, those without a requester included, the list then naming the customer\nand each ticket saying whose it is; never a parent ticket; the last changed first (at most\n200).",
         "operationId": "list_tickets",
         "parameters": [
           {
@@ -5083,10 +5083,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/PortalTicket"
-                  }
+                  "$ref": "#/components/schemas/PortalTicketList"
                 }
               }
             }
@@ -12746,12 +12743,17 @@
           "number",
           "title",
           "state",
+          "requester",
           "updated_at"
         ],
         "properties": {
           "number": {
             "type": "integer",
             "format": "int64"
+          },
+          "requester": {
+            "$ref": "#/components/schemas/PortalTicketRequester",
+            "description": "Whose ticket it is: always the requester's own in a list that is not a key requester's."
           },
           "state": {
             "$ref": "#/components/schemas/TicketState"
@@ -12827,6 +12829,84 @@
             "description": "When the ticket last changed."
           }
         }
+      },
+      "PortalTicketList": {
+        "type": "object",
+        "description": "The tickets a requester sees, as their list shows them.",
+        "required": [
+          "tickets"
+        ],
+        "properties": {
+          "customer": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a key requester, their customer's name: the list holds every ticket of it, their\ncolleagues' and those without a requester included. None for any other requester, whose\nlist holds only their own tickets. Read on every request, as whether they are a key\nrequester is."
+          },
+          "tickets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortalTicket"
+            }
+          }
+        }
+      },
+      "PortalTicketRequester": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The requester's own.",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "you"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A colleague's, in a key requester's list: another requester of their customer, departed or\nnot, by name or, without one, by the address they registered first; none when they have\nneither, as a departed requester whose last address passed to someone else.",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "colleague"
+                ]
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A ticket without a requester, in a key requester's list.",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "none"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "Whose a ticket in the requester's list is."
       },
       "Priority": {
         "type": "string",

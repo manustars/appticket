@@ -953,7 +953,8 @@ export function getIdentityProviderState(ownRefresh: OwnRefresh = false): Promis
 
 export type PortalLanguage = Schemas['Language']
 export type PortalSession = Schemas['PortalSession']
-export type PortalTicket = Schemas['PortalTicket']
+export type PortalTicketList = Schemas['PortalTicketList']
+export type PortalTicketRequester = Schemas['PortalTicketRequester']
 export type PortalTicketDetail = Schemas['PortalTicketDetail']
 export type PortalMessage = Schemas['PortalMessage']
 
@@ -1034,8 +1035,11 @@ export async function choosePortalLanguage(language: PortalLanguage): Promise<vo
   await call('PUT', '/api/portal/language', request)
 }
 
-/** The tickets the requester sees, in `states`, the last changed first. */
-export function listPortalTickets(states: TicketState[], ownRefresh: OwnRefresh = false): Promise<PortalTicket[]> {
+/**
+ * The tickets the requester sees, in `states`, the last changed first, each saying whose it is; for
+ * a key requester, with their customer's name.
+ */
+export function listPortalTickets(states: TicketState[], ownRefresh: OwnRefresh = false): Promise<PortalTicketList> {
   const query = new URLSearchParams({ state: states.join(',') })
   return json('GET', `/api/portal/tickets?${query}`, undefined, { ownRefresh })
 }

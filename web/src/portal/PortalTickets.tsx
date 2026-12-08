@@ -9,6 +9,7 @@ import {
   Refused,
   writePortalMessage,
   type PortalMessage,
+  type PortalTicketRequester,
   type TicketState,
 } from '../api/client'
 import { useI18n } from '../i18n/context'
@@ -40,21 +41,52 @@ function PortalTopicPath({ path }: { path: Record<string, string> }) {
   return inLocale(path, locale)
 }
 
-/** The tickets the requester sees, in the states picked, the last changed first. */
-export function TicketList({ filter, onFilter, onSignedOut }: {
+/** Whose a ticket in a key requester's list is: theirs, a colleague's, or nobody's. */
+function Whose({ requester }: { requester: PortalTicketRequester }) {
+  const { t } = useI18n()
+  return (
+    <span className={`whose ${requester.kind}`}>
+      <span className="visually-hidden">{t('portal.tickets.requester')}: </span>
+      {requester.kind === 'you' ? t('portal.tickets.you')
+        : requester.kind === 'none' ? t('portal.tickets.noRequester')
+          : requester.name ?? t('portal.tickets.unnamed')}
+    </span>
+  )
+}
+
+/**
+ * The tickets the requester sees, in the states picked, the last changed first. A key requester's
+ * list holds every ticket of their customer: its heading names the customer, and each ticket says
+ * whose it is. Whether the list is a key requester's, as the core last said it (`ofCustomer`:
+ * their customer's name, null for another requester, undefined before the first answer), is kept
+ * by the caller, so that the heading does not change while another filter or the list after a
+ * ticket loads.
+ */
+export function TicketList({ filter, onFilter, ofCustomer, onOfCustomer, onSignedOut }: {
   filter: ListFilter
   onFilter: (filter: ListFilter) => void
+  ofCustomer: string | null | undefined
+  onOfCustomer: (customer: string | null) => void
   onSignedOut: () => void
 }) {
   const { t, formatTime, errorText } = useI18n()
   const heading = useId()
   const load = useCallback((ownRefresh: boolean) => listPortalTickets(filterStates[filter], ownRefresh), [filter])
-  const { data: tickets, error, reload } = useLoad(load, onSignedOut)
+  const { data: list, error, reload } = useLoad(load, onSignedOut)
   usePoll(reload)
+  // Read on every answer: becoming a key requester, or stopping, shows at the next one.
+  const answered = list === null ? undefined : list.customer ?? null
+  useEffect(() => {
+    if (answered !== undefined && answered !== ofCustomer) onOfCustomer(answered)
+  }, [answered, ofCustomer, onOfCustomer])
+  const tickets = list?.tickets ?? null
+  const shownCustomer = answered === undefined ? ofCustomer : answered
 
   return (
     <section className="panel portal-tickets" aria-labelledby={heading}>
-      <h2 id={heading}>{t('portal.tickets')}</h2>
+      <h2 id={heading}>
+        {shownCustomer ? t('portal.tickets.ofCustomer', { customer: shownCustomer }) : t('portal.tickets')}
+      </h2>
       <Pills label={t('portal.filter.label')}>
         {(Object.keys(filterLabels) as ListFilter[]).map((choice) => (
           <Pill key={choice} pressed={filter === choice} onPress={() => onFilter(choice)}>
@@ -67,7 +99,7 @@ export function TicketList({ filter, onFilter, onSignedOut }: {
         <p className="empty">{filter === 'all' ? t('portal.tickets.none') : t('portal.tickets.noneHere')}</p>
       )}
       {tickets !== null && tickets.length > 0 && (
-        <ul className="portal-ticket-list">
+        <ul className={answered ? 'portal-ticket-list of-customer' : 'portal-ticket-list'}>
           {tickets.map((ticket) => (
             <li key={ticket.number} className={ticket.state}>
               <a href={portalTicketHref(ticket.number)}>
@@ -81,6 +113,7 @@ export function TicketList({ filter, onFilter, onSignedOut }: {
                     </span>
                   )}
                 </span>
+                {answered && <Whose requester={ticket.requester} />}
                 <span className="meta">
                   <span className={`state ${ticket.state}`}>{t(`state.${ticket.state}`)}</span>
                   <time className="when" dateTime={ticket.updated_at}>

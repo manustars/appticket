@@ -145,9 +145,7 @@ async fn desk(db: &PgPool) -> Desk {
 
 /// The numbers of the tickets `client` lists at `uri`, in the list's order.
 async fn listed(client: &Client, uri: &str) -> Vec<i64> {
-    client
-        .get(uri)
-        .await
+    client.get(uri).await["tickets"]
         .as_array()
         .unwrap()
         .iter()
@@ -233,22 +231,28 @@ async fn a_parent_ticket_is_never_shown_not_even_to_its_requester(db: PgPool) {
     assert_eq!(read(&desk.sara, desk.sara_s_own).await, missing);
 }
 
-/// The list gives each ticket's number, title, state, topic and last change, and nothing else.
+/// The list gives each ticket's number, title, state, whose it is, topic and last change, and
+/// nothing else; a requester who is not a key requester's list names no customer, and every
+/// ticket in it is their own.
 #[sqlx::test]
-async fn the_list_gives_number_title_state_topic_and_last_change(db: PgPool) {
+async fn the_list_gives_number_title_state_whose_topic_and_last_change(db: PgPool) {
     let desk = desk(&db).await;
     let list = desk.ada.get("/api/portal/tickets?state=closed").await;
-    let updated_at = list[0]["updated_at"].clone();
+    let updated_at = list["tickets"][0]["updated_at"].clone();
     assert!(updated_at.is_string(), "{list}");
     assert_eq!(
         list,
-        json!([{
-            "number": desk.ada_closed,
-            "title": "Old badge",
-            "state": "closed",
-            "topic": null,
-            "updated_at": updated_at,
-        }])
+        json!({
+            "customer": null,
+            "tickets": [{
+                "number": desk.ada_closed,
+                "title": "Old badge",
+                "state": "closed",
+                "requester": {"kind": "you"},
+                "topic": null,
+                "updated_at": updated_at,
+            }],
+        })
     );
 }
 
@@ -332,7 +336,7 @@ async fn the_topic_shows_with_its_path_even_when_hidden_from_requesters(db: PgPo
         .unwrap();
 
     let list = desk.ada.get("/api/portal/tickets?state=open").await;
-    assert_eq!(list[0]["topic"], account_unlock(), "{list}");
+    assert_eq!(list["tickets"][0]["topic"], account_unlock(), "{list}");
     assert_eq!(
         read(&desk.ada, desk.ada_open).await.1["topic"],
         account_unlock()
@@ -355,7 +359,7 @@ async fn a_retired_topic_still_shows(db: PgPool) {
         .unwrap();
 
     let list = desk.ada.get("/api/portal/tickets?state=open").await;
-    assert_eq!(list[0]["topic"], account_unlock(), "{list}");
+    assert_eq!(list["tickets"][0]["topic"], account_unlock(), "{list}");
     assert_eq!(
         read(&desk.ada, desk.ada_open).await.1["topic"],
         account_unlock()
@@ -664,6 +668,133 @@ async fn a_key_requester_lists_every_ticket_of_their_customer(db: PgPool) {
     );
 }
 
+/// Whose each ticket `client` lists at `uri` is, by number, in the list's order, and the customer
+/// the list says it holds every ticket of.
+async fn whose(client: &Client, uri: &str) -> (Value, Vec<(i64, Value)>) {
+    let list = client.get(uri).await;
+    let tickets = list["tickets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|ticket| {
+            (
+                ticket["number"].as_i64().unwrap(),
+                ticket["requester"].clone(),
+            )
+        })
+        .collect();
+    (list["customer"].clone(), tickets)
+}
+
+/// Names requester `id` `name`, as an agent corrects it.
+async fn name(desk: &Desk, id: Uuid, name: &str) {
+    agent_does(
+        desk,
+        "PUT",
+        &format!("/api/requesters/{id}"),
+        Some(json!({"name": name})),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+}
+
+/// A key requester's list says it holds every ticket of their customer, and whose each ticket is:
+/// theirs, a colleague's, by name or, for one without a name, by the address they registered
+/// first, or nobody's.
+#[sqlx::test]
+async fn a_key_requester_s_list_says_whose_each_ticket_is(db: PgPool) {
+    let desk = desk(&db).await;
+    name(&desk, desk.ada_id, "Ada Brook").await;
+    let ivo = testing::requester(&db, desk.brightfield, "ivo@brightfield.test").await;
+    agent_does(
+        &desk,
+        "POST",
+        &format!("/api/requesters/{ivo}/addresses"),
+        Some(json!({"address": "ivo.home@brightfield.test"})),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    let ivo_s = ticket(&db, desk.brightfield, Some(ivo), "Badge reader").await;
+
+    let ada = json!({"kind": "colleague", "name": "Ada Brook"});
+    assert_eq!(
+        whose(&desk.kim, "/api/portal/tickets").await,
+        (
+            json!("Brightfield"),
+            vec![
+                (
+                    ivo_s,
+                    json!({"kind": "colleague", "name": "ivo@brightfield.test"})
+                ),
+                (desk.ada_child, ada.clone()),
+                (desk.ada_open, ada.clone()),
+                (desk.ada_closed, ada),
+                (desk.nobody_s_ticket, json!({"kind": "none"})),
+                (desk.kim_ticket, json!({"kind": "you"})),
+            ]
+        )
+    );
+}
+
+/// A colleague who departed still names their tickets in a key requester's list; one who has
+/// neither a name nor an address left, their last address having passed to their new requester at
+/// another customer, is a colleague without a name, and nothing of them at the other customer
+/// shows.
+#[sqlx::test]
+async fn a_departed_colleague_is_named_while_they_have_a_name_or_an_address(db: PgPool) {
+    let desk = desk(&db).await;
+    name(&desk, desk.ada_id, "Ada Brook").await;
+    let ivo = testing::requester(&db, desk.brightfield, "ivo@brightfield.test").await;
+    let ivo_s = ticket(&db, desk.brightfield, Some(ivo), "Badge reader").await;
+    for departing in [desk.ada_id, ivo] {
+        agent_does(
+            &desk,
+            "POST",
+            &format!("/api/requesters/{departing}/depart"),
+            None,
+            StatusCode::NO_CONTENT,
+        )
+        .await;
+    }
+    agent_does(
+        &desk,
+        "POST",
+        &format!("/api/customers/{}/requesters", desk.oakmont),
+        Some(json!({"email": "ivo@brightfield.test", "name": "Ivo Marsh"})),
+        StatusCode::CREATED,
+    )
+    .await;
+
+    let (customer, tickets) = whose(&desk.kim, "/api/portal/tickets?state=open").await;
+    assert_eq!(customer, json!("Brightfield"));
+    assert_eq!(
+        tickets,
+        [
+            (ivo_s, json!({"kind": "colleague", "name": null})),
+            (
+                desk.ada_child,
+                json!({"kind": "colleague", "name": "Ada Brook"})
+            ),
+            (
+                desk.ada_open,
+                json!({"kind": "colleague", "name": "Ada Brook"})
+            ),
+            (desk.nobody_s_ticket, json!({"kind": "none"})),
+            (desk.kim_ticket, json!({"kind": "you"})),
+        ]
+    );
+}
+
+/// A key requester's list names their customer also when no ticket is in the states asked for.
+#[sqlx::test]
+async fn a_key_requester_s_empty_list_still_names_their_customer(db: PgPool) {
+    let desk = desk(&db).await;
+    assert_eq!(
+        whose(&desk.kim, "/api/portal/tickets?state=resolved").await,
+        (json!("Brightfield"), vec![])
+    );
+}
+
 /// A key requester reads every ticket of their customer; another customer's tickets and the
 /// parents answer exactly as a ticket that does not exist.
 #[sqlx::test]
@@ -721,7 +852,7 @@ async fn a_key_requester_never_sees_a_parent(db: PgPool) {
 }
 
 /// A requester who becomes a key requester sees every ticket of their customer from their next
-/// request, in the session they already have.
+/// request, in the session they already have, and their list says it is their customer's.
 #[sqlx::test]
 async fn becoming_a_key_requester_applies_from_the_next_request(db: PgPool) {
     let desk = desk(&db).await;
@@ -729,6 +860,7 @@ async fn becoming_a_key_requester_applies_from_the_next_request(db: PgPool) {
         listed(&desk.ada, "/api/portal/tickets").await,
         [desk.ada_child, desk.ada_open, desk.ada_closed]
     );
+    assert_eq!(whose(&desk.ada, "/api/portal/tickets").await.0, json!(null));
     agent_does(
         &desk,
         "PUT",
@@ -741,6 +873,10 @@ async fn becoming_a_key_requester_applies_from_the_next_request(db: PgPool) {
         listed(&desk.ada, "/api/portal/tickets").await,
         brightfield_s(&desk)
     );
+    assert_eq!(
+        whose(&desk.ada, "/api/portal/tickets").await.0,
+        json!("Brightfield")
+    );
     for number in [desk.kim_ticket, desk.nobody_s_ticket] {
         assert_eq!(read(&desk.ada, number).await.0, StatusCode::OK, "{number}");
     }
@@ -748,7 +884,7 @@ async fn becoming_a_key_requester_applies_from_the_next_request(db: PgPool) {
 
 /// A key requester who stops being one sees only their own tickets again from their next request,
 /// in the session they already have: their colleagues' and those without a requester are not
-/// found.
+/// found, and their list no longer names their customer.
 #[sqlx::test]
 async fn stopping_being_a_key_requester_applies_from_the_next_request(db: PgPool) {
     let desk = desk(&db).await;
@@ -765,8 +901,8 @@ async fn stopping_being_a_key_requester_applies_from_the_next_request(db: PgPool
     )
     .await;
     assert_eq!(
-        listed(&desk.kim, "/api/portal/tickets").await,
-        [desk.kim_ticket]
+        whose(&desk.kim, "/api/portal/tickets").await,
+        (json!(null), vec![(desk.kim_ticket, json!({"kind": "you"}))])
     );
     let missing = read(&desk.kim, MISSING).await;
     for number in [desk.ada_open, desk.ada_child, desk.nobody_s_ticket] {

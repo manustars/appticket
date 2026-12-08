@@ -73,6 +73,11 @@ export interface Messages {
   "portal.tickets": { plural: false; placeholders: never; tags: never }
   "portal.tickets.none": { plural: false; placeholders: never; tags: never }
   "portal.tickets.noneHere": { plural: false; placeholders: never; tags: never }
+  "portal.tickets.ofCustomer": { plural: false; placeholders: "customer"; tags: never }
+  "portal.tickets.requester": { plural: false; placeholders: never; tags: never }
+  "portal.tickets.you": { plural: false; placeholders: never; tags: never }
+  "portal.tickets.noRequester": { plural: false; placeholders: never; tags: never }
+  "portal.tickets.unnamed": { plural: false; placeholders: never; tags: never }
   "portal.filter.label": { plural: false; placeholders: never; tags: never }
   "portal.filter.notClosed": { plural: false; placeholders: never; tags: never }
   "portal.filter.closed": { plural: false; placeholders: never; tags: never }
