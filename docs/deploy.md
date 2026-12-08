@@ -266,9 +266,13 @@ that customer when the link is followed, as with a first e-mail. Requests for li
 as [failed sign-ins](kubernetes.md#failed-sign-ins) are, with their settings, for the address
 asked for and from the browser's address, but counted apart from agents' failed sign-ins: requests
 for links to an agent's address do not hold back that agent's password sign-in, nor do wrong
-passwords hold back links. The page answers the same whatever the
-address, and whether a request was refused, before the address is looked up; a slowed one answers
-later. A failure to send a link is logged without the address. A core that stops waits, once the
+passwords hold back links. Links to addresses of a registered domain that lead to no requester
+yet are also limited per domain, to `HD_SIGN_IN_LINKS_PER_DOMAIN` (default 30) within
+`HD_SIGN_IN_WINDOW_SECONDS`, so that made-up addresses of one domain do not flood the customer's
+mailbox; a requester's addresses are never counted
+([Failed sign-ins](kubernetes.md#failed-sign-ins) says how to choose it). The page answers the
+same whatever the address, and whether a request was refused or held back for its domain, before
+the address is looked up; a slowed one answers later. A failure to send a link is logged without the address. A core that stops waits, once the
 requests under way have ended, up to 5 seconds for the links it has answered for to be queued in
 the outbox, which a restart keeps; then it logs how many it leaves not on their way, which their
 requesters ask for again. People of one office behind one public address share its count of

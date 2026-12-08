@@ -126,6 +126,8 @@ spec:
               value: {{ $core.signIn.failures | quote }}
             - name: HD_SIGN_IN_WINDOW_SECONDS
               value: {{ $core.signIn.windowSeconds | quote }}
+            - name: HD_SIGN_IN_LINKS_PER_DOMAIN
+              value: {{ $core.signIn.linksPerDomain | quote }}
             - name: HD_SESSION_IDLE_MINUTES
               value: {{ $core.session.idleMinutes | quote }}
             - name: HD_SESSION_MAX_HOURS

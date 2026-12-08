@@ -4,7 +4,8 @@
 # `helm template` and `helm install`, each naming the key, from a values file and from --set alike;
 # a value of another type than the templates expect is refused too, naming its key; and a key that
 # is gone, core.oidc.sessionHours, is refused naming the values that replaced it, core.session's,
-# which are rendered within the bounds the core keeps them in and refused out of them. What stays
+# which are rendered within the bounds the core keeps them in and refused out of them, as the limit
+# per domain on links to the portal, core.signIn.linksPerDomain, is. What stays
 # open is accepted: `global`, at the top level and with the chart as a dependency of another, whose
 # misspelt keys under the chart's name are refused as well, and `enabled`, for a parent's condition
 # hd.enabled; the free-form places, each with keys of its own: annotations, node selectors,
@@ -153,6 +154,21 @@ render --set core.session.idleMinutes=5 --set core.session.maxHours=1
 finish "core.session at its lower bounds, 5 minutes and 1 hour: accepted"
 render --set core.session.idleMinutes=480 --set core.session.maxHours=24
 finish "core.session at its upper bounds, 480 minutes and 24 hours: accepted"
+
+# The limit per domain on links to the portal, rendered by default and within the bounds the core
+# keeps it in (1 to 10000), refused out of them.
+render
+expect_lines core.yaml Deployment hd-core '            - name: HD_SIGN_IN_LINKS_PER_DOMAIN
+              value: "30"'
+finish "core.signIn.linksPerDomain: rendered as HD_SIGN_IN_LINKS_PER_DOMAIN, 30 by default"
+schema_refuses "core.signIn.linksPerDomain below 1: refused, naming it" \
+  linksPerDomain "$below" --set core.signIn.linksPerDomain=0
+schema_refuses "core.signIn.linksPerDomain above 10000: refused, naming it" \
+  linksPerDomain "$above" --set core.signIn.linksPerDomain=10001
+render --set core.signIn.linksPerDomain=1
+finish "core.signIn.linksPerDomain at its lower bound, 1: accepted"
+render --set core.signIn.linksPerDomain=10000
+finish "core.signIn.linksPerDomain at its upper bound, 10000: accepted"
 
 # ---------------------------------------------------------------------------------------------
 # What stays open

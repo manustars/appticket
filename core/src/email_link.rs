@@ -156,10 +156,15 @@ mod tests {
             crate::testing::sender(),
         );
         let now = crate::auth::tests::now();
+        let limits = crate::sign_in_limits::SignInLimits::for_tests(
+            5,
+            std::time::Duration::from_secs(15 * 60),
+        );
         let send = |provider_configured| {
             crate::portal::send_link(
                 &db,
                 &links,
+                &limits,
                 "ada@brightfield.test",
                 crate::portal::Language::En,
                 provider_configured,

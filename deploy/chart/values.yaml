@@ -78,6 +78,13 @@ core:
     failures: 5
     # HD_SIGN_IN_WINDOW_SECONDS (1 to 86400)
     windowSeconds: 900
+    # HD_SIGN_IN_LINKS_PER_DOMAIN (1 to 10000): links to sign in to the portal sent within
+    # `windowSeconds` to addresses of one registered domain that lead to no requester yet; past
+    # it no more are sent to such addresses until the oldest has left the window. A requester's
+    # addresses are never counted. More than one address's nine requests, as a customer's people
+    # sign in for the first time together; a flood of made-up addresses brings the customer's
+    # mailbox at most this many links within a window.
+    linksPerDomain: 30
     # HD_TRUSTED_PROXIES: the reverse proxies whose X-Forwarded-For gives the address a sign-in
     # counts under, as addresses or networks. With the Ingress, list the addresses the ingress
     # controller's pods connect from, such as the cluster's pod network (10.0.0.0/8); empty,
