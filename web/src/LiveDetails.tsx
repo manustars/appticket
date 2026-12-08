@@ -4,6 +4,7 @@
 import type { DetailField, DetailMeasure, DetailState, LiveDetails } from './api/client'
 import { inLanguage } from './addon'
 import { useI18n } from './i18n/context'
+import { Instant } from './Instant'
 import { agedLike, isStale, panelAge, readMeasure, relativeTime } from './liveFormat'
 
 /** A state's shape in its colour, as the asset state's: ok a dot, warning a triangle, problem a diamond. */
@@ -16,10 +17,10 @@ export function StateShape({ state }: { state: DetailState }) {
   )
 }
 
-/** An instant as how long ago it is, the exact date and time on hover. */
+/** An instant as how long ago it is, its exact date and time when pressed (Instant). */
 export function When({ at, now }: { at: string; now: number }) {
-  const { locale, formatTime } = useI18n()
-  return <time dateTime={at} title={formatTime(at)}>{relativeTime(at, now, locale)}</time>
+  const { locale } = useI18n()
+  return <Instant at={at}>{relativeTime(at, now, locale)}</Instant>
 }
 
 /** The age the panel says once for its values, as panelAge finds it; null when each says its own. */

@@ -84,6 +84,7 @@ export interface Messages {
   "portal.filter.all": { plural: false; placeholders: never; tags: never }
   "portal.ticket.heading": { plural: false; placeholders: "number"; tags: never }
   "portal.ticket.back": { plural: false; placeholders: never; tags: never }
+  "portal.ticket.backToCustomer": { plural: false; placeholders: "customer"; tags: never }
   "portal.ticket.changed": { plural: false; placeholders: "time"; tags: never }
   "portal.ticket.state": { plural: false; placeholders: never; tags: never }
   "portal.ticket.topic": { plural: false; placeholders: never; tags: never }
@@ -92,6 +93,7 @@ export interface Messages {
   "portal.ticket.conversation": { plural: false; placeholders: never; tags: never }
   "portal.ticket.noMessages": { plural: false; placeholders: never; tags: never }
   "portal.ticket.notFound": { plural: false; placeholders: "number"; tags: never }
+  "portal.ticket.notFoundOfCustomer": { plural: false; placeholders: "customer" | "number"; tags: never }
   "portal.message.message": { plural: false; placeholders: never; tags: never }
   "portal.message.reply": { plural: false; placeholders: never; tags: never }
   "portal.message.you": { plural: false; placeholders: never; tags: never }

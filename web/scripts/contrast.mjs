@@ -29,6 +29,8 @@ const pairs = [
   // Links, the current choice and the reply mode's hint, also inside notes and suggestions; buttons
   // filled with the accent.
   ['accent', ['bg', 'glow', 'surface', 'raised', 'note-bg', 'reply-bg', 'suggest-bg'], TEXT],
+  // A pressed filter pill: its word and check mark in the accent on the tint of the current choice.
+  ['accent', ['pressed-bg'], TEXT],
   ['on-accent', ['accent'], TEXT],
   // Errors and what asks for attention, on the surfaces and in their own tint.
   ['danger', ['bg', 'glow', 'surface', 'raised', 'danger-bg', 'note-bg', 'reply-bg', 'suggest-bg'], TEXT],
@@ -50,8 +52,8 @@ const pairs = [
   // Graphics: field borders (and the filter pills' outline) and the sidebar's mark and focus ring
   // where they sit, the focus ring on the tints the accent is not written on (elsewhere the text
   // pairs above cover it, as they cover the ticket states' shapes: accent and muted on the surface
-  // and on --bg). A pressed filter pill is on-accent on the accent. The ticket view's High priority
-  // field keeps the field border around its priority fill.
+  // and on --bg). The ticket view's High priority field keeps the field border around its priority
+  // fill.
   ['field-line', ['bg', 'glow', 'surface', 'raised', 'note-bg', 'reply-bg', 'suggest-bg', 'shell-bg', 'prio-bg'], GRAPHIC],
   ['accent', ['danger-bg', 'warn-bg'], GRAPHIC],
   // The add-on switch's knob on its track: off, and on.
