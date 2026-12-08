@@ -801,6 +801,16 @@ async fn signing_out_ends_the_provider_s_session_where_it_offers_it(db: PgPool) 
         ada.call("GET", "/api/portal/session", None).await,
         signed_out()
     );
+
+    // The provider gone from the deployment since, its sessions end only the portal's.
+    let ada = ada_through(&offering)
+        .await
+        .in_state(AppState::for_tests(&db));
+    assert_eq!(sign_out(&ada).await, nothing);
+    assert_eq!(
+        ada.call("GET", "/api/portal/session", None).await,
+        signed_out()
+    );
 }
 
 /// The core of `state` with an identity provider for requesters at `issuer`, labelled Brightfield
@@ -989,10 +999,11 @@ async fn at_keycloak_as(to: &str, user: &str) -> url::Url {
     at_keycloak_in(&crate::http::identity_provider::tests::browser(), to, user).await
 }
 
-/// As [`at_keycloak_as`], in the browser `keycloak`, which keeps its cookies at Keycloak.
+/// As [`at_keycloak_as`], in the browser `keycloak`, which keeps its cookies at Keycloak; Keycloak
+/// warmed up first, as for the agents' tests, should these come first.
 async fn at_keycloak_in(keycloak: &reqwest::Client, to: &str, user: &str) -> url::Url {
-    use crate::http::identity_provider::tests::log_in_at_keycloak;
-    url::Url::parse(&log_in_at_keycloak(keycloak, to, user).await).unwrap()
+    use crate::http::identity_provider::tests::at_keycloak;
+    url::Url::parse(&at_keycloak(keycloak, to, user).await).unwrap()
 }
 
 /// Sets out from a portal page in `language`, in a browser that has the portal's cookie

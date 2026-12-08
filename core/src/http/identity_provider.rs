@@ -407,7 +407,11 @@ pub(super) mod tests {
 
     /// Opens the provider's page in `browser`, signs in there when it asks, and returns where
     /// the provider sends the browser back to; Keycloak warmed up first.
-    async fn at_keycloak(browser: &reqwest::Client, url: &str, user: &str) -> String {
+    pub(in crate::http) async fn at_keycloak(
+        browser: &reqwest::Client,
+        url: &str,
+        user: &str,
+    ) -> String {
         warm_up_keycloak().await;
         log_in_at_keycloak(browser, url, user).await
     }
