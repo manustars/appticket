@@ -460,6 +460,19 @@ Decided in [ADR 0017](adr/0017-requesters-sign-in-to-the-portal-with-an-e-mail-l
   holds unless the asset is retired, which the reference then reaches as it is, so that the add-on
   unlinks itself. A linked add-on unlinks itself when the asset leaves its
   system, which never retires the asset; an asset lists its source and its linked add-ons.
+- For the pair no link proposal matched, agents who manage the catalog link by hand an active asset
+  an add-on supplied into another active asset of the same customer that it is, entered by hand or
+  supplied by another add-on: the add-on that is the first asset's source becomes linked to the
+  chosen asset with its reference, as when a link proposal is accepted, and the first asset is
+  retired, losing its holder and the reference, and says which asset it was linked into. It is
+  refused for an asset entered by hand, for two assets of the same add-on, for a chosen asset that
+  add-on is already linked to, for assets of different customers, for a retired asset on either
+  side, and for two assets whose hardware UUIDs both exist and differ. Tickets that are not closed
+  and link the first asset link the chosen one in its place; closed tickets keep the first asset,
+  as a closed ticket changes no more, and so do the remote sessions recorded on it. Other add-ons
+  linked to the first asset unlink themselves, as from any retired asset, and open link proposals
+  on it can only be discarded. It is not undone by hand: the add-on unlinks itself when the asset
+  leaves its system, as from any asset it is linked to.
 - Agents who manage customers set a customer's external references in an add-on's system,
   choosing from the add-on's name list; the add-on only reads them. The add-on replaces its whole
   name list, with the nesting of its names (each name once ignoring case, nested in another of

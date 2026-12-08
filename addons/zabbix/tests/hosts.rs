@@ -517,6 +517,98 @@ async fn a_host_matching_an_asset_the_customer_has_is_proposed_as_that_asset() {
     zabbix.clean_up().await;
 }
 
+#[tokio::test]
+#[ignore = "needs the Zabbix in containers and the test database"]
+async fn a_host_agents_linked_by_hand_into_an_asset_the_customer_had_is_left_as_it_is() {
+    let core = Core::start().await;
+    let mut zabbix = TestZabbix::connect().await;
+    let brightfield = core.customer("Brightfield").await;
+    // The customer's front desk computer, entered by hand under another name than the host's: no
+    // key matches, and the add-on supplies the host as an asset of its own.
+    let laptop = core.asset_kind("Laptop").await;
+    let entered = core
+        .create(
+            &format!("/api/customers/{brightfield}/assets"),
+            json!({"kind_id": laptop, "name": "WIN-3K2F8QJ1"}),
+        )
+        .await;
+    let bf = zabbix.group("Brightfield").await;
+    let host = zabbix
+        .host(
+            "frontdesk",
+            &[&bf],
+            json!({"name": zabbix.name("PC-FRONTDESK")}),
+        )
+        .await;
+    let addon = zabbix.addon(&core, kinds("none"));
+    addon.run().await.unwrap();
+    core.reference(brightfield, &zabbix.name("Brightfield"))
+        .await;
+    let round = addon.run().await.unwrap();
+    assert_eq!((round.created, round.proposed), (1, 0), "{round:?}");
+    let own = active(&core, brightfield)
+        .await
+        .into_iter()
+        .find(|a| a.1 == zabbix.name("PC-FRONTDESK"))
+        .unwrap()
+        .0;
+
+    // An agent links the host's asset into the computer: the add-on is linked to the computer
+    // with the host's reference, and its own asset is retired without it.
+    let (status, answer) = core
+        .call(
+            "POST",
+            &format!("/api/assets/{own}/link-into"),
+            Some(json!({"asset_id": entered})),
+        )
+        .await;
+    assert!(status.is_success(), "{answer}");
+    let computer = format!("/api/assets/{entered}");
+    let linked = core.get(&computer).await["linked_addons"].clone();
+    assert_eq!(linked.as_array().unwrap().len(), 1, "{linked}");
+    assert_eq!(linked[0]["addon"], ADDON);
+
+    // Its next rounds leave the computer as it is under its other name, create no second asset,
+    // bring back none, and report no conflict.
+    for _ in 0..2 {
+        let round = addon.run().await.unwrap();
+        assert_eq!(
+            (
+                round.hosts,
+                round.created,
+                round.updated,
+                round.proposed,
+                round.retired,
+                round.unlinked,
+                round.conflicts,
+                round.refused
+            ),
+            (1, 0, 0, 0, 0, 0, 0, 0),
+            "{round:?}"
+        );
+    }
+    assert_eq!(
+        active(&core, brightfield).await,
+        [(entered.to_string(), "WIN-3K2F8QJ1".to_owned(), None)]
+    );
+    assert_eq!(core.state().await["conflicts"]["conflicts"], json!([]));
+
+    // Gone from Zabbix, the host's add-on unlinks itself, and the computer stays.
+    zabbix.delete_host(&host).await;
+    let round = addon.run().await.unwrap();
+    assert_eq!(
+        (round.unlinked, round.retired, round.created, round.refused),
+        (1, 0, 0, 0),
+        "{round:?}"
+    );
+    assert_eq!(core.get(&computer).await["linked_addons"], json!([]));
+    assert_eq!(
+        active(&core, brightfield).await,
+        [(entered.to_string(), "WIN-3K2F8QJ1".to_owned(), None)]
+    );
+    zabbix.clean_up().await;
+}
+
 /// The customer's active assets, as `(id, name, holder's id)`, by name.
 async fn active(core: &Core, customer: uuid::Uuid) -> Vec<(String, String, Option<String>)> {
     let assets = core.get(&format!("/api/customers/{customer}/assets")).await;

@@ -427,7 +427,11 @@ and gets them in a later round once the system info comes. Devices that never ha
 are supplied at once: local devices, Intel AMT only and IP-KVM ports, and so are those of any
 other OS, which have no serial number or hardware UUID to wait for. A device supplied by an earlier
 version of the add-on gets its hardware UUID at the next round; an asset the add-on was linked to
-after a proposal keeps what its source gives it, as its serial number and name.
+after a proposal keeps what its source gives it, as its serial number and name. For a pair no key
+matched, agents link by hand the device's own asset into the one it is, which links the add-on to
+that asset as accepting a proposal does ([linked add-ons](../../sdk/README.md#linked-add-ons)): the
+add-on leaves it as it is, whatever its name, and unlinks itself when the device leaves MeshCentral
+or its customer.
 
 The add-on's account needs the right Device Details on the device's group: without it MeshCentral
 answers `getsysinfo` as it does for a device without system info, and the add-on warns about such

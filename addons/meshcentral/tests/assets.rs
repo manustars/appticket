@@ -12,6 +12,7 @@ use common::{Asset, Core, LINUX, LOCAL_DEVICES, MACOS, SYSTEM, TestMeshCentral, 
 use hd_meshcentral::kinds::{KindRule, Kinds, Os};
 use hd_meshcentral::meshcentral::MeshCentral;
 use hd_meshcentral::sync::{Round, Syncer};
+use serde_json::json;
 
 /// Windows devices are desktops and macOS ones laptops, those of the printers' group printers,
 /// whatever their OS, and the others servers.
@@ -230,5 +231,105 @@ async fn a_failed_read_retires_nothing() {
         core.assets(brightfield).await,
         [Asset::supplied("pc-01", "Desktop", &pc, brightfield, true)]
     );
+    mc.clean_up().await;
+}
+
+#[tokio::test]
+#[ignore = "needs the MeshCentral in a container and the test database"]
+async fn a_device_agents_linked_by_hand_into_an_asset_the_customer_had_is_left_as_it_is() {
+    let core = Core::start().await;
+    let mut mc = TestMeshCentral::connect().await;
+    let offices = mc.group("Brightfield offices", LOCAL_DEVICES).await;
+    let addon = syncer(&core, &mc, mc.meshcentral());
+    addon.run().await.unwrap();
+    let brightfield = core.customer("Brightfield").await;
+    core.reference(brightfield, &mc.name("Brightfield offices"))
+        .await;
+    // The customer's front desk computer, entered by hand under another name than the device's:
+    // no key matches, and the add-on supplies the device as an asset of its own.
+    let desktop = core.asset_kind("Desktop").await;
+    let entered = core
+        .create(
+            &format!("/api/customers/{brightfield}/assets"),
+            json!({"kind_id": desktop, "name": "WIN-3K2F8QJ1"}),
+        )
+        .await;
+    let pc = mc.local_device_of(&offices, "pc-frontdesk", WINDOWS).await;
+    let round = addon.run().await.unwrap();
+    assert_eq!((round.created, round.proposed), (1, 0), "{round:?}");
+    let listed = core
+        .get(&format!("/api/customers/{brightfield}/assets"))
+        .await;
+    let own = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["name"] == "pc-frontdesk")
+        .unwrap_or_else(|| panic!("pc-frontdesk is not in {listed}"))["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    // An agent links the device's asset into the computer: the add-on is linked to the computer
+    // with the device's reference, and its own asset is retired without it.
+    let (status, answer) = core
+        .call(
+            "POST",
+            &format!("/api/assets/{own}/link-into"),
+            Some(json!({"asset_id": entered})),
+        )
+        .await;
+    assert!(status.is_success(), "{answer}");
+    let computer_path = format!("/api/assets/{entered}");
+    let reference = format!("{pc}@{brightfield}");
+    assert_eq!(
+        core.get(&computer_path).await["linked_addons"],
+        json!([{"addon": common::ADDON, "reference": reference}])
+    );
+
+    // Its next rounds leave the computer as it is under its other name, create no second asset,
+    // bring back none, and report no conflict.
+    for _ in 0..2 {
+        let round = addon.run().await.unwrap();
+        assert_eq!(
+            (
+                round.devices,
+                round.created,
+                round.updated,
+                round.proposed,
+                round.retired,
+                round.unlinked,
+                round.conflicts,
+                round.refused
+            ),
+            (1, 0, 0, 0, 0, 0, 0, 0),
+            "{round:?}"
+        );
+    }
+    let computer = Asset {
+        reference: None,
+        source: None,
+        ..Asset::supplied("WIN-3K2F8QJ1", "Desktop", &pc, brightfield, false)
+    };
+    let retired = Asset {
+        reference: None,
+        ..Asset::supplied("pc-frontdesk", "Desktop", &pc, brightfield, true)
+    };
+    assert_eq!(
+        core.assets(brightfield).await,
+        [computer.clone(), retired.clone()]
+    );
+    assert!(core.conflicts().await.is_empty());
+
+    // Gone from MeshCentral, the device's add-on unlinks itself, and the computer stays.
+    mc.remove_device(&pc).await;
+    let round = addon.run().await.unwrap();
+    assert_eq!(
+        (round.unlinked, round.retired, round.created, round.refused),
+        (1, 0, 0, 0),
+        "{round:?}"
+    );
+    assert_eq!(core.get(&computer_path).await["linked_addons"], json!([]));
+    assert_eq!(core.assets(brightfield).await, [computer, retired]);
     mc.clean_up().await;
 }

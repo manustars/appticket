@@ -35,6 +35,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(customer_services))
         .routes(routes!(get_asset, update_asset))
         .routes(routes!(retire_asset))
+        .routes(routes!(link_asset_into))
         .routes(routes!(list_services, create_service))
         .routes(routes!(get_service, update_service))
         .routes(routes!(retire_service))
@@ -455,6 +456,40 @@ async fn retire_asset(
     catalog::require_asset_within(&state.db, id, &agent.customer_access).await?;
     agent.grant.require(Permission::ManageCatalog)?;
     catalog::retire_asset(&state.db, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The asset an asset an add-on supplied is linked into.
+#[derive(Deserialize, ToSchema)]
+pub struct LinkInto {
+    /// Another active asset of the same customer, which the asset is.
+    asset_id: Uuid,
+}
+
+/// Links an asset an add-on supplied into another active asset of its customer that it is, for the
+/// pair no link proposal matched: the add-on that is its source is linked to the chosen asset with
+/// its reference, as when a link proposal is accepted, and the asset is retired, with no reference
+/// any more. Its tickets that are not closed link the chosen asset in its place; closed ones keep
+/// it. Refused for an asset entered by hand, a retired asset on either side, two assets of
+/// different customers or of the same add-on, a chosen asset that add-on is linked to already, and
+/// two assets whose hardware UUIDs both exist and differ. Needs managing the catalog; either asset
+/// of a customer outside the agent's customer access is not found, as one that does not exist.
+/// Not undone by hand: the add-on unlinks itself when the asset leaves its system.
+#[utoipa::path(post, path = "/api/assets/{id}/link-into", tag = "catalog",
+    params(("id" = Uuid, Path, description = "The asset an add-on supplied")), request_body = LinkInto,
+    responses((status = NO_CONTENT), (status = NOT_FOUND, body = Problem),
+        (status = CONFLICT, body = Problem), (status = FORBIDDEN, body = Problem),
+        (status = UNAUTHORIZED, body = Problem)))]
+async fn link_asset_into(
+    State(state): State<AppState>,
+    agent: SignedIn,
+    Path(id): Path<Uuid>,
+    Json(link): Json<LinkInto>,
+) -> Result<StatusCode, ApiError> {
+    catalog::require_asset_within(&state.db, id, &agent.customer_access).await?;
+    catalog::require_asset_within(&state.db, link.asset_id, &agent.customer_access).await?;
+    agent.grant.require(Permission::ManageCatalog)?;
+    crate::linked_addons::link_into(&state.db, id, link.asset_id, agent.id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

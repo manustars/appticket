@@ -690,6 +690,15 @@ export async function retireAsset(id: string): Promise<void> {
 }
 
 /**
+ * Links an asset an add-on supplied into another active asset of its customer that it is: the
+ * add-on is linked to that asset with its reference, and this one is retired, its tickets that are
+ * not closed referring to the other instead. Not undone.
+ */
+export async function linkAssetInto(id: string, into: string): Promise<void> {
+  await call('POST', `${assetPath(id)}/link-into`, { asset_id: into })
+}
+
+/**
  * The live details of one asset, asked now of its source and the add-ons linked to it, as a
  * customer's are; none for a retired asset or one of an offboarded customer, whose add-ons are not
  * asked. Not found outside the agent's customer access, as an unknown asset.

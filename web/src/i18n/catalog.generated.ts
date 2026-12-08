@@ -345,6 +345,15 @@ export interface Messages {
   "asset.whereFrom": { plural: false; placeholders: never; tags: never }
   "asset.reference": { plural: false; placeholders: "reference"; tags: never }
   "asset.enteredHere": { plural: false; placeholders: never; tags: never }
+  "asset.linkedInto": { plural: false; placeholders: "addon" | "asset"; tags: "link" }
+  "asset.linkInto": { plural: false; placeholders: never; tags: never }
+  "asset.linkIntoNamed": { plural: false; placeholders: "name"; tags: never }
+  "asset.linkIntoTitle": { plural: false; placeholders: never; tags: never }
+  "asset.linkIntoHint": { plural: false; placeholders: "addon" | "name"; tags: never }
+  "asset.linkIntoChoose": { plural: false; placeholders: never; tags: never }
+  "asset.linkIntoNone": { plural: false; placeholders: "addon"; tags: never }
+  "asset.confirmLinkInto": { plural: false; placeholders: "addon" | "asset" | "name" | "reference"; tags: never }
+  "asset.confirmLinkIntoHeld": { plural: false; placeholders: "addon" | "asset" | "holder" | "name" | "reference"; tags: never }
   "asset.noRemoteSessions": { plural: false; placeholders: never; tags: never }
   "asset.remoteSessionThrough": { plural: false; placeholders: "addon"; tags: never }
   "asset.remoteSessionFrom": { plural: false; placeholders: "number"; tags: "link" }
