@@ -5199,6 +5199,75 @@
         }
       }
     },
+    "/api/portal/tickets/{number}/messages": {
+      "post": {
+        "tags": [
+          "portal"
+        ],
+        "summary": "Writes the requester's message on a ticket they see, as a message received: it reopens a\nwaiting or resolved ticket, and on a closed one opens a new ticket of the requester's own,\nwith the closed ticket's title, which the answer gives. It changes no address replies go to.\nAny other ticket is not found, as one that does not exist. A requester who departed, or whose\ncustomer was offboarded, is signed out.",
+        "operationId": "write_message",
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "description": "The ticket's number",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPortalMessage"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WrittenPortalMessage"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/portal/topics": {
       "get": {
         "tags": [
@@ -12049,6 +12118,18 @@
           }
         }
       },
+      "NewPortalMessage": {
+        "type": "object",
+        "description": "A message a requester writes on a ticket in the portal.",
+        "required": [
+          "body"
+        ],
+        "properties": {
+          "body": {
+            "type": "string"
+          }
+        }
+      },
       "NewPortalTicket": {
         "type": "object",
         "description": "A ticket a requester opens in the portal: always their own, of their customer.",
@@ -14649,6 +14730,20 @@
           "terminal",
           "files"
         ]
+      },
+      "WrittenPortalMessage": {
+        "type": "object",
+        "description": "The ticket the requester's message is on.",
+        "required": [
+          "number"
+        ],
+        "properties": {
+          "number": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The ticket's number: the one written on or, when it was closed, the new ticket the message\nopened."
+          }
+        }
       }
     }
   }

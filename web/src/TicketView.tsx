@@ -454,7 +454,9 @@ function Entry({ entry }: { entry: TimelineEntry }) {
   return (
     <li className={`entry message ${outbound ? 'outbound' : 'inbound'}`}>
       <div className="entry-head">
-        <span className="tag">{outbound ? t('entry.outgoing') : t('entry.incoming')}</span>
+        <span className="tag">
+          {outbound ? t('entry.outgoing') : entry.written_in_portal ? t('entry.writtenInPortal') : t('entry.incoming')}
+        </span>
         <span className="who">
           {outbound ? <>{entry.author_name ?? sender} <span className="muted">{t('entry.to', { address: entry.to_address ?? '—' })}</span></> : sender}
         </span>

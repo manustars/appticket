@@ -1738,6 +1738,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/portal/tickets/{number}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Writes the requester's message on a ticket they see, as a message received: it reopens a
+         *     waiting or resolved ticket, and on a closed one opens a new ticket of the requester's own,
+         *     with the closed ticket's title, which the answer gives. It changes no address replies go to.
+         *     Any other ticket is not found, as one that does not exist. A requester who departed, or whose
+         *     customer was offboarded, is signed out.
+         */
+        post: operations["write_message"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/portal/topics": {
         parameters: {
             query?: never;
@@ -4058,6 +4081,10 @@ export interface components {
         NewNote: {
             body: string;
         };
+        /** @description A message a requester writes on a ticket in the portal. */
+        NewPortalMessage: {
+            body: string;
+        };
         /** @description A ticket a requester opens in the portal: always their own, of their customer. */
         NewPortalTicket: {
             /**
@@ -5108,6 +5135,15 @@ export interface components {
          * @enum {string}
          */
         View: "desktop" | "terminal" | "files";
+        /** @description The ticket the requester's message is on. */
+        WrittenPortalMessage: {
+            /**
+             * Format: int64
+             * @description The ticket's number: the one written on or, when it was closed, the new ticket the message
+             *     opened.
+             */
+            number: number;
+        };
     };
     responses: never;
     parameters: never;
@@ -9307,6 +9343,56 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    write_message: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The ticket's number */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewPortalMessage"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WrittenPortalMessage"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

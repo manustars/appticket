@@ -1029,6 +1029,15 @@ export function getPortalTicket(number: number, ownRefresh: OwnRefresh = false):
   return json('GET', `/api/portal/tickets/${number}`, undefined, { ownRefresh })
 }
 
+/**
+ * Writes the requester's message on ticket `number`; the number of the ticket it is on: this one,
+ * or the new ticket it opened when this one was closed. Not found (404) as a ticket not shown.
+ */
+export async function writePortalMessage(number: number, body: string): Promise<number> {
+  const request: Schemas['NewPortalMessage'] = { body }
+  return (await json<Schemas['WrittenPortalMessage']>('POST', `/api/portal/tickets/${number}/messages`, request)).number
+}
+
 export type OfferedTopic = Schemas['OfferedTopic']
 export type PortalAsset = Schemas['PortalAsset']
 export type NewPortalTicket = Schemas['NewPortalTicket']
