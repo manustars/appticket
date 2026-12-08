@@ -681,7 +681,7 @@ export interface Messages {
   "topics.retire": { plural: false; placeholders: never; tags: never }
   "topics.retireNamed": { plural: false; placeholders: "name"; tags: never }
   "topics.confirmRetire": { plural: false; placeholders: "name"; tags: never }
-  "topics.confirmRetireBranch": { plural: false; placeholders: "name"; tags: never }
+  "topics.confirmRetireBranch": { plural: true; placeholders: "count" | "name" | "topics"; tags: never }
   "topics.retired": { plural: false; placeholders: never; tags: never }
   "topics.retiredHint": { plural: false; placeholders: never; tags: never }
   "topics.retiredOn": { plural: false; placeholders: "date"; tags: never }
