@@ -1752,7 +1752,8 @@ export interface paths {
         /**
          * Writes the requester's message on a ticket they see, as a message received: it reopens a
          *     waiting or resolved ticket, and on a closed one opens a new ticket of the requester's own,
-         *     with the closed ticket's title, which the answer gives. It changes no address replies go to.
+         *     with the closed ticket's title, which the answer gives and which follows the closed one for
+         *     agents. It changes no address replies go to.
          *     Any other ticket is not found, as one that does not exist. A requester who departed, or whose
          *     customer was offboarded, is signed out.
          */
@@ -3747,6 +3748,16 @@ export interface components {
             language: components["schemas"]["Language"];
             token: string;
         };
+        /**
+         * @description The closed ticket a ticket follows. An agent without access to its customer, such as when it
+         *     was moved since, sees its number only, and cannot open it.
+         */
+        FollowedTicket: {
+            /** Format: int64 */
+            number: number;
+            /** @description Empty when the closed ticket's customer is outside the agent's customer access. */
+            title?: string | null;
+        };
         /** @description A password made by the core, shown once to the agent who asked for it. */
         GeneratedPassword: {
             password: string;
@@ -4915,6 +4926,7 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             customer: components["schemas"]["TicketCustomer"];
+            follows?: components["schemas"]["FollowedTicket"] | null;
             /** Format: uuid */
             id: string;
             /**

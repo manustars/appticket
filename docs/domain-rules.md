@@ -127,6 +127,9 @@ Decided in [ADR 0012](adr/0012-customer-access-is-on-the-agent-apart-from-the-ro
   of their customers, never from a sender who is nobody's requester. They neither see nor write
   internal notes on a parent, which are about every customer the failure affects. A child shows the
   announcements its customer's key requesters received, with those recipients only, to every agent.
+- On a ticket that follows a closed one of a customer outside their access, because the closed
+  ticket moved since or its sender was another customer's, a limited agent sees the closed
+  ticket's number only, and cannot open it.
 - A limited agent sees and changes only the external references of their customers, of an add-on's
   name list only the names their customers have. Every name of an add-on's list being either some
   customer's or one that no customer has yet, a limited agent maps none, all refused alike, so that
@@ -217,7 +220,10 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
   a closed ticket, and agents who open tickets by hand may give it as they open one; add-ons do
   not set it for now.
 - A ticket's states are open, waiting, resolved (a reply from the requester reopens it) and closed
-  (final; a new message opens a new ticket).
+  (final; a new message opens a new ticket). A message on a closed ticket, by e-mail or written in
+  the portal, opens a ticket of its sender's that follows the closed one: agents see which, on the
+  new ticket, the closed one staying as it was; the sender sees nothing of it. Tickets opened any
+  other way follow none.
 - A ticket that is not closed can be moved to another customer. Linked assets and services that do
   not fit the new customer are unlinked after a warning, and the agent either moves the requester
   too or removes the requester from the ticket. Moving the requester means the requester was
@@ -229,7 +235,8 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
   open or waiting; the parent itself is resolved separately. Before that, at any time and as often
   as needed, an agent who can reply to requesters sends an announcement from a parent that is not
   closed: it goes to the key requesters of its children's customers and of the customers that use
-  the services the parent links. This is the only link between tickets of different customers.
+  the services the parent links. Apart from a ticket that follows a closed one of another
+  customer's (see above), this is the only link between tickets of different customers.
   Parents are one level deep, a parent stays with the help desk's own organization, and closed
   tickets are neither attached nor detached.
 
@@ -313,7 +320,8 @@ Decided in [ADR 0017](adr/0017-requesters-sign-in-to-the-portal-with-an-e-mail-l
   messages on them, as a key requester on their colleagues' tickets too; a message written in the
   portal counts as one received by e-mail: it reopens a resolved ticket, and on a closed one opens
   a new ticket, the writer's own, with the closed one's title and no topic, whose replies go as on
-  a ticket opened in the portal.
+  a ticket opened in the portal. For agents, that ticket follows the closed one (see Tickets);
+  the portal shows nothing of it, and the message is the first of the new ticket as written.
   Agents see that it was written in the portal, and by whom. Agents' replies still go by e-mail:
   on a ticket the requester opened in the portal, to the address they signed in with to open it,
   until they write on it by e-mail; any other message written in the portal changes no address

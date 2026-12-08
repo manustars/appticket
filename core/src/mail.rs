@@ -90,13 +90,15 @@ pub async fn route(
         return Ok(Routed::Inbox);
     }
 
-    // 2. A reply to a message already on a ticket joins that ticket, unless the ticket is closed.
+    // 2. A reply to a message already on a ticket joins that ticket, unless the ticket is closed:
+    //    then the ticket it opens follows the closed one.
     let thread: Vec<&str> = incoming
         .in_reply_to
         .iter()
         .chain(&incoming.references)
         .map(String::as_str)
         .collect();
+    let mut follows = None;
     if !thread.is_empty() {
         let found: Option<(Uuid, String)> = sqlx::query_as(
             "SELECT t.id, t.state FROM messages m JOIN tickets t ON t.id = m.ticket_id
@@ -106,19 +108,21 @@ pub async fn route(
         .bind(&thread)
         .fetch_optional(&mut **tx)
         .await?;
-        if let Some((ticket_id, state)) = found
-            && state != "closed"
-        {
-            let message = insert_message(tx, incoming, Some(ticket_id)).await?;
-            // A reply reopens a waiting or resolved ticket, and always counts as an update.
-            crate::tickets::reopen(
-                tx,
-                ticket_id,
-                crate::tickets::StateChanger::Message(message),
-            )
-            .await
-            .map_err(crate::error::Error::into_anyhow)?;
-            return Ok(Routed::Reply { ticket_id });
+        match found {
+            Some((ticket_id, state)) if state != "closed" => {
+                let message = insert_message(tx, incoming, Some(ticket_id)).await?;
+                // A reply reopens a waiting or resolved ticket, and always counts as an update.
+                crate::tickets::reopen(
+                    tx,
+                    ticket_id,
+                    crate::tickets::StateChanger::Message(message),
+                )
+                .await
+                .map_err(crate::error::Error::into_anyhow)?;
+                return Ok(Routed::Reply { ticket_id });
+            }
+            Some((closed, _)) => follows = Some(closed),
+            None => {}
         }
     }
 
@@ -130,7 +134,8 @@ pub async fn route(
         return Ok(Routed::Inbox);
     };
 
-    // 4. A new message from a known requester opens a ticket.
+    // 4. A new message from a known requester opens a ticket, one answering a closed ticket too:
+    //    the sender's, which may be another customer's than the closed ticket's.
     let ticket_id = Uuid::new_v4();
     let title = if incoming.subject.is_empty() {
         "(no subject)"
@@ -138,12 +143,14 @@ pub async fn route(
         incoming.subject.as_str()
     };
     sqlx::query(
-        "INSERT INTO tickets (id, customer_id, requester_id, title) VALUES ($1, $2, $3, $4)",
+        "INSERT INTO tickets (id, customer_id, requester_id, title, follows_id)
+         VALUES ($1, $2, $3, $4, $5)",
     )
     .bind(ticket_id)
     .bind(customer_id)
     .bind(requester_id)
     .bind(title)
+    .bind(follows)
     .execute(&mut **tx)
     .await?;
     insert_message(tx, incoming, Some(ticket_id)).await?;

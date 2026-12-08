@@ -676,7 +676,8 @@ pub async fn open(
     // After the requester, as locks are taken customers first, then requesters, then assets.
     crate::catalog::ensure_assets_fit(&mut tx, &new.asset_ids, customer).await?;
     let id = Uuid::new_v4();
-    let number = match insert_opened(&mut tx, id, customer, requester, title, new.topic_id).await {
+    let opened = insert_opened(&mut tx, id, customer, requester, title, new.topic_id, None).await;
+    let number = match opened {
         Ok(number) => number,
         Err(e) => return topic_refused(db, tx, e, new.topic_id).await,
     };
@@ -691,9 +692,10 @@ pub async fn open(
 
 /// Writes the ticket `id` being opened by hand or in the portal, of `customer` and `requester`,
 /// titled `title`, with the topic `topic`, once its customer, requester and assets are locked;
-/// returns its number. The database refuses the topic as it does when the topic is set afterwards,
-/// with the error given back for the caller to put into words; it locks the topic last, after the
-/// assets, keeping the order of locks.
+/// returns its number. It follows the closed ticket `follows` when a message written on that one
+/// opens it. The database refuses the topic as it does when the topic is set afterwards, with the
+/// error given back for the caller to put into words; it locks the topic last, after the assets,
+/// keeping the order of locks.
 pub(crate) async fn insert_opened(
     tx: &mut Transaction<'_, Postgres>,
     id: Uuid,
@@ -701,10 +703,11 @@ pub(crate) async fn insert_opened(
     requester: Option<Uuid>,
     title: &str,
     topic: Option<Uuid>,
+    follows: Option<Uuid>,
 ) -> sqlx::Result<i64> {
     sqlx::query_scalar(
-        "INSERT INTO tickets (id, customer_id, requester_id, title, topic_id)
-         VALUES ($1, $2, $3, $4, $5)
+        "INSERT INTO tickets (id, customer_id, requester_id, title, topic_id, follows_id)
+         VALUES ($1, $2, $3, $4, $5, $6)
          RETURNING number",
     )
     .bind(id)
@@ -712,6 +715,7 @@ pub(crate) async fn insert_opened(
     .bind(requester)
     .bind(title)
     .bind(topic)
+    .bind(follows)
     .fetch_one(&mut **tx)
     .await
 }
@@ -980,6 +984,9 @@ pub struct TicketDetail {
     /// children is within the agent's customer access. A limited agent neither sees nor writes
     /// internal notes on a parent.
     pub is_parent: bool,
+    /// The closed ticket a message, by e-mail or written in the portal, was on when it opened this
+    /// one; empty for a ticket opened any other way.
+    pub follows: Option<FollowedTicket>,
     /// Open proposals of add-ons such as the Assistant.
     pub proposals: Vec<crate::proposals::ProposalView>,
     #[serde(with = "time::serde::rfc3339")]
@@ -988,6 +995,15 @@ pub struct TicketDetail {
     pub updated_at: OffsetDateTime,
     /// Messages, notes, announcements and remote sessions opened from the ticket, oldest first.
     pub timeline: Vec<TimelineEntry>,
+}
+
+/// The closed ticket a ticket follows. An agent without access to its customer, such as when it
+/// was moved since, sees its number only, and cannot open it.
+#[derive(Serialize, ToSchema)]
+pub struct FollowedTicket {
+    pub number: i64,
+    /// Empty when the closed ticket's customer is outside the agent's customer access.
+    pub title: Option<String>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -1135,9 +1151,13 @@ async fn detail_of(
         assignee_name: Option<String>,
         opened_by_addon: Option<String>,
         worked_on_by_agent: bool,
+        follows_number: Option<i64>,
+        follows_title: Option<String>,
         created_at: OffsetDateTime,
         updated_at: OffsetDateTime,
     }
+    // The ticket followed is judged by the customer it has now, which may since have moved out of
+    // the agent's access, or never been within it.
     let row: Row = sqlx::query_as(
         "SELECT t.id, t.title, t.state, t.priority, t.topic_id, c.id AS customer_id,
                 c.name AS customer_name, c.is_help_desk AS customer_is_help_desk,
@@ -1146,15 +1166,20 @@ async fn detail_of(
                 (SELECT count(*) FROM tickets o WHERE o.requester_id = r.id) AS requester_tickets,
                 r.departed_at IS NOT NULL AS requester_departed,
                 a.id AS assignee_id, a.name AS assignee_name, ad.name AS opened_by_addon,
-                t.worked_on_by_agent, t.created_at, t.updated_at
+                t.worked_on_by_agent, f.number AS follows_number,
+                CASE WHEN $2::uuid[] IS NULL OR f.customer_id = ANY($2) THEN f.title END
+                    AS follows_title,
+                t.created_at, t.updated_at
          FROM tickets t
          JOIN customers c ON c.id = t.customer_id
          LEFT JOIN requesters r ON r.id = t.requester_id
          LEFT JOIN agents a ON a.id = t.assignee_id
          LEFT JOIN addons ad ON ad.id = t.opened_by_addon_id
+         LEFT JOIN tickets f ON f.id = t.follows_id
          WHERE t.number = $1",
     )
     .bind(number)
+    .bind(access.narrowing())
     .fetch_optional(db)
     .await?
     .ok_or(Error::NotFound("ticket"))?;
@@ -1271,6 +1296,10 @@ async fn detail_of(
         parent,
         children,
         is_parent,
+        follows: row.follows_number.map(|number| FollowedTicket {
+            number,
+            title: row.follows_title,
+        }),
         proposals,
         created_at: row.created_at,
         updated_at: row.updated_at,

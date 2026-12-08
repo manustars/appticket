@@ -10,10 +10,11 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::Client;
 use super::portal_open_ticket::deliver;
 use super::portal_sessions::signed_out;
+use super::{Client, agent_with};
 use crate::customer_access::CustomerAccess;
+use crate::roles::Permission;
 use crate::testing;
 
 /// The address Ada signs in with: her second, so that a reply going there is no default.
@@ -52,7 +53,7 @@ async fn agent_does(agent: &Client, method: &str, uri: &str, body: Value, expect
 
 /// Routes an e-mail from `from`, named `name`, with `subject`, answering `in_reply_to` when given;
 /// the number of the ticket it landed on.
-async fn e_mail(
+pub(super) async fn e_mail(
     db: &PgPool,
     from: &str,
     name: &str,
@@ -257,8 +258,9 @@ async fn a_message_reopens_a_waiting_or_resolved_ticket(db: PgPool) {
 
 /// On a closed ticket, the message opens a new ticket of the writer's own, of their customer,
 /// with the closed ticket's title and the message as its first, and the answer gives its number;
-/// the closed ticket stays as it was. So for a key requester writing on a colleague's closed
-/// ticket: the new ticket is theirs.
+/// agents see that it follows the closed ticket, which stays as it was, and the portal shows
+/// nothing of it. So for a key requester writing on a colleague's closed ticket: the new ticket is
+/// theirs, and follows the colleague's.
 #[sqlx::test]
 async fn on_a_closed_ticket_a_message_opens_a_new_ticket_for_the_writer(db: PgPool) {
     let desk = desk(&db).await;
@@ -277,18 +279,19 @@ async fn on_a_closed_ticket_a_message_opens_a_new_ticket_for_the_writer(db: PgPo
         let was = ticket(&desk, closed).await;
         let new = written(writer, closed, "It happens again.").await;
         assert_ne!(new, closed);
-        let is = ticket(&desk, closed).await;
-        for unchanged in ["/state", "/updated_at", "/timeline", "/requester/id"] {
-            assert_eq!(
-                is.pointer(unchanged),
-                was.pointer(unchanged),
-                "the closed ticket's {unchanged} changed"
-            );
-        }
+        // All the same but its requester's count of tickets, when the new one is theirs too.
+        let mut is = ticket(&desk, closed).await;
+        is["requester"]["ticket_count"] = was["requester"]["ticket_count"].clone();
+        assert_eq!(is, was, "the closed ticket changed");
 
         let opened = ticket(&desk, new).await;
         assert_eq!(opened["state"], "open");
         assert_eq!(opened["title"], was["title"]);
+        assert_eq!(
+            opened["follows"],
+            json!({"number": closed, "title": was["title"]}),
+            "the new ticket follows the closed one"
+        );
         assert_eq!(opened["customer"]["id"], desk.brightfield.to_string());
         assert_eq!(opened["requester"]["id"], writer_id.to_string());
         assert_eq!(opened["topic"], Value::Null);
@@ -299,7 +302,52 @@ async fn on_a_closed_ticket_a_message_opens_a_new_ticket_for_the_writer(db: PgPo
         // The writer reads it among their tickets.
         let read = writer.get(&format!("/api/portal/tickets/{new}")).await;
         assert_eq!(read["conversation"][0]["yours"], true, "{read}");
+        // Which ticket it follows is for agents: the portal shows nothing of it.
+        assert_eq!(read.get("follows"), None, "{read}");
     }
+}
+
+/// The closed ticket a portal message's new ticket follows is read as the agent's customer access
+/// lets them read it now: once Lea moves to Oakmont, taking her closed ticket along, an agent with
+/// access to Brightfield only reads its number on Kim's new ticket, without its title.
+#[sqlx::test]
+async fn a_followed_ticket_moved_out_of_the_access_shows_its_number_only(db: PgPool) {
+    let desk = desk(&db).await;
+    let closed = desk.lea_s;
+    agent_does(
+        &desk.agent,
+        "PUT",
+        &format!("/api/tickets/{closed}/state"),
+        json!({"state": "closed"}),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    let new = written(&desk.kim, closed, "Lea's monitor flickers again.").await;
+    let oakmont = ticket(&desk, desk.otto_s).await["customer"]["id"].clone();
+    let lea_s_other = e_mail(&db, "lea@brightfield.test", "Lea Brook", "Keyboard", None).await;
+    agent_does(
+        &desk.agent,
+        "PUT",
+        &format!("/api/tickets/{lea_s_other}/customer"),
+        json!({"customer_id": oakmont, "requester": "move"}),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(ticket(&desk, closed).await["customer"]["id"], oakmont);
+
+    assert_eq!(
+        ticket(&desk, new).await["follows"],
+        json!({"number": closed, "title": "Monitor flickers"})
+    );
+    let brightfield_only = agent_with(
+        &db,
+        "nina@northgate.test",
+        &[Permission::WorkTickets],
+        &CustomerAccess::Only(vec![desk.brightfield]),
+    )
+    .await;
+    let seen = brightfield_only.get(&format!("/api/tickets/{new}")).await;
+    assert_eq!(seen["follows"], json!({"number": closed, "title": null}));
 }
 
 /// A key requester writes on every ticket of their customer they see, a colleague's and one

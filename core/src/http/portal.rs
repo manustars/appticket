@@ -316,7 +316,8 @@ struct WrittenPortalMessage {
 
 /// Writes the requester's message on a ticket they see, as a message received: it reopens a
 /// waiting or resolved ticket, and on a closed one opens a new ticket of the requester's own,
-/// with the closed ticket's title, which the answer gives. It changes no address replies go to.
+/// with the closed ticket's title, which the answer gives and which follows the closed one for
+/// agents. It changes no address replies go to.
 /// Any other ticket is not found, as one that does not exist. A requester who departed, or whose
 /// customer was offboarded, is signed out.
 #[utoipa::path(post, path = "/api/portal/tickets/{number}/messages", tag = "portal",
