@@ -2026,7 +2026,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Whether an identity provider is configured and what signing in through it last did since the\ncore started, with whether local sign-in is on. Shown with the state of the mail; the settings\nlive in the server's configuration.",
+        "summary": "Whether an identity provider is configured and what signing in through it last did since the\ncore started, with whether local sign-in is on; and how requesters sign in to the portal. Shown\nwith the state of the mail; the settings live in the server's configuration.",
         "operationId": "identity_provider_state",
         "responses": {
           "200": {
@@ -4892,7 +4892,7 @@
         "tags": [
           "portal"
         ],
-        "summary": "Follows a sign-in link: signs the requester in and sets the portal's session cookie, ending the\nsession the browser had, if any. A link\nworks once, and not after it ends; one that does not work any more is refused (401), the same\nfor every reason.",
+        "summary": "Follows a sign-in link: signs the requester in and sets the portal's session cookie, ending the\nsession the browser had, if any. A link works once, and not after it ends, nor while the e-mail\nlink is off; one that does not work is refused (401), the same for every reason.",
         "operationId": "follow_sign_in_link",
         "requestBody": {
           "content": {
@@ -5012,7 +5012,7 @@
         "tags": [
           "portal"
         ],
-        "summary": "Sends a link to sign in to the portal to the address, valid once for 15 minutes, when it is one\nof a requester's or its domain is registered on a customer; it voids the links sent before to\nthe address or to any of the requester's. Every request counts in the limits on failed\nsign-ins, for the address and from the client's network address: past them it is slowed, then\nrefused without a link. The answer is the same whether or not the address leads to anyone, and\nwhether or not the request was refused; it comes once the request is counted, before the\naddress is looked up, so that its time says nothing of the address either. Refused (503) when\nthe deployment does not say the help desk's public address or its own address, which links\nneed.",
+        "summary": "Sends a link to sign in to the portal to the address, valid once for 15 minutes, when it is one\nof a requester's or its domain is registered on a customer; it voids the links sent before to\nthe address or to any of the requester's. Every request counts in the limits on failed\nsign-ins, for the address and from the client's network address: past them it is slowed, then\nrefused without a link. The answer is the same whether or not the address leads to anyone, and\nwhether or not the request was refused; it comes once the request is counted, before the\naddress is looked up, so that its time says nothing of the address either. Refused (403) while\nthe e-mail link is off, and (503) when the deployment does not say the help desk's public\naddress or its own address, which links need.",
         "operationId": "ask_sign_in_link",
         "requestBody": {
           "content": {
@@ -5029,6 +5029,16 @@
             "description": "Sent, if the address leads to a requester or a registered domain and the request is within the limits"
           },
           "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signing in with an e-mail link is off: `code` is `sign_in_links_off`",
             "content": {
               "application/json": {
                 "schema": {
@@ -11270,7 +11280,8 @@
       "IdentityProviderState": {
         "type": "object",
         "required": [
-          "local_sign_in"
+          "local_sign_in",
+          "portal"
         ],
         "properties": {
           "local_sign_in": {
@@ -11287,6 +11298,10 @@
                 "type": "null"
               }
             ]
+          },
+          "portal": {
+            "$ref": "#/components/schemas/PortalSignInState",
+            "description": "How requesters sign in to the portal."
           }
         }
       },
@@ -12610,6 +12625,22 @@
           }
         }
       },
+      "PortalProviderState": {
+        "type": "object",
+        "required": [
+          "label",
+          "issuer"
+        ],
+        "properties": {
+          "issuer": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string",
+            "description": "What the portal's sign-in button names."
+          }
+        }
+      },
       "PortalSession": {
         "type": "object",
         "description": "The requester signed in to the portal.",
@@ -12643,12 +12674,43 @@
       "PortalSignInOptions": {
         "type": "object",
         "description": "How requesters can sign in to the portal, for its sign-in page.",
+        "required": [
+          "email_link"
+        ],
         "properties": {
+          "email_link": {
+            "type": "boolean",
+            "description": "Whether they can ask for a link sent by e-mail: always, unless the installation switched it\noff and an identity provider for requesters is configured."
+          },
           "identity_provider": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/IdentityProviderButton",
                 "description": "The identity provider for requesters' button, when one is configured."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "PortalSignInState": {
+        "type": "object",
+        "description": "How requesters sign in to the portal.",
+        "required": [
+          "email_link"
+        ],
+        "properties": {
+          "email_link": {
+            "type": "boolean",
+            "description": "Whether they can with a link sent by e-mail: unless switched off with an identity provider\nfor requesters configured."
+          },
+          "identity_provider": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PortalProviderState",
+                "description": "The identity provider for requesters; null when none is configured."
               },
               {
                 "type": "null"
@@ -12795,7 +12857,8 @@
         "description": "A refusal the UI recognises, whatever the wording of `error`.",
         "enum": [
           "local_sign_in_off",
-          "sign_in_links_unavailable"
+          "sign_in_links_unavailable",
+          "sign_in_links_off"
         ]
       },
       "ProblemCount": {

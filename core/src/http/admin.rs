@@ -604,6 +604,25 @@ pub struct IdentityProviderState {
     openid_connect: Option<ProviderState>,
     /// Whether agents can sign in with a local password.
     local_sign_in: bool,
+    /// How requesters sign in to the portal.
+    portal: PortalSignInState,
+}
+
+/// How requesters sign in to the portal.
+#[derive(Serialize, ToSchema)]
+pub struct PortalSignInState {
+    /// Whether they can with a link sent by e-mail: unless switched off with an identity provider
+    /// for requesters configured.
+    email_link: bool,
+    /// The identity provider for requesters; null when none is configured.
+    identity_provider: Option<PortalProviderState>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct PortalProviderState {
+    /// What the portal's sign-in button names.
+    label: String,
+    issuer: String,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -617,8 +636,8 @@ pub struct ProviderState {
 }
 
 /// Whether an identity provider is configured and what signing in through it last did since the
-/// core started, with whether local sign-in is on. Shown with the state of the mail; the settings
-/// live in the server's configuration.
+/// core started, with whether local sign-in is on; and how requesters sign in to the portal. Shown
+/// with the state of the mail; the settings live in the server's configuration.
 #[utoipa::path(get, path = "/api/admin/identity-provider", tag = "admin",
     responses((status = OK, body = IdentityProviderState), (status = FORBIDDEN, body = Problem),
         (status = UNAUTHORIZED, body = Problem)))]
@@ -644,8 +663,17 @@ async fn identity_provider_state(
                     ..Activity::default()
                 }),
         });
+    let portal_provider = state.portal_identity_provider.as_deref();
+    let portal = PortalSignInState {
+        email_link: crate::email_link::is_on(&state.db, portal_provider.is_some()).await?,
+        identity_provider: portal_provider.map(|provider| PortalProviderState {
+            label: provider.label().to_owned(),
+            issuer: provider.issuer().to_owned(),
+        }),
+    };
     Ok(Json(IdentityProviderState {
         openid_connect,
         local_sign_in: crate::local_sign_in::is_on(&state.db).await?,
+        portal,
     }))
 }

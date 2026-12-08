@@ -53,6 +53,13 @@ impl FromRequestParts<AppState> for SignedInRequester {
     }
 }
 
+/// Whether requesters can sign in with an e-mail link now: switched on, or no identity provider for
+/// requesters configured.
+pub(super) async fn email_link_on(state: &AppState) -> Result<bool, ApiError> {
+    let provider_configured = state.portal_identity_provider.is_some();
+    Ok(crate::email_link::is_on(&state.db, provider_configured).await?)
+}
+
 /// An address to send a sign-in link to.
 #[derive(Deserialize, ToSchema)]
 struct SignInLinkRequest {
@@ -69,15 +76,17 @@ struct SignInLinkRequest {
 /// sign-ins, for the address and from the client's network address: past them it is slowed, then
 /// refused without a link. The answer is the same whether or not the address leads to anyone, and
 /// whether or not the request was refused; it comes once the request is counted, before the
-/// address is looked up, so that its time says nothing of the address either. Refused (503) when
-/// the deployment does not say the help desk's public address or its own address, which links
-/// need.
+/// address is looked up, so that its time says nothing of the address either. Refused (403) while
+/// the e-mail link is off, and (503) when the deployment does not say the help desk's public
+/// address or its own address, which links need.
 #[utoipa::path(post, path = "/api/portal/sign-in-link", tag = "portal",
     request_body = SignInLinkRequest,
     responses((status = ACCEPTED,
             description = "Sent, if the address leads to a requester or a registered domain and \
                 the request is within the limits"),
         (status = BAD_REQUEST, body = Problem),
+        (status = FORBIDDEN, body = Problem,
+            description = "Signing in with an e-mail link is off: `code` is `sign_in_links_off`"),
         (status = SERVICE_UNAVAILABLE, body = Problem,
             description = "The help desk cannot send sign-in links: `code` is \
                 `sign_in_links_unavailable`")))]
@@ -88,6 +97,9 @@ async fn ask_sign_in_link(
 ) -> Result<StatusCode, ApiError> {
     let address = crate::requesters::clean_address(&request.address)
         .map_err(|why| ApiError::BadRequest(why.to_string()))?;
+    if !email_link_on(&state).await? {
+        return Err(ApiError::SignInLinksOff);
+    }
     let Some(links) = &state.portal_links else {
         return Err(ApiError::SignInLinksUnavailable);
     };
@@ -146,9 +158,8 @@ impl From<SignedInRequester> for PortalSession {
 }
 
 /// Follows a sign-in link: signs the requester in and sets the portal's session cookie, ending the
-/// session the browser had, if any. A link
-/// works once, and not after it ends; one that does not work any more is refused (401), the same
-/// for every reason.
+/// session the browser had, if any. A link works once, and not after it ends, nor while the e-mail
+/// link is off; one that does not work is refused (401), the same for every reason.
 #[utoipa::path(post, path = "/api/portal/session", tag = "portal", request_body = FollowedLink,
     responses((status = OK, body = PortalSession), (status = UNAUTHORIZED, body = Problem)))]
 async fn follow_sign_in_link(
@@ -156,6 +167,11 @@ async fn follow_sign_in_link(
     jar: CookieJar,
     Json(link): Json<FollowedLink>,
 ) -> Result<(CookieJar, Json<PortalSession>), ApiError> {
+    // Switching the e-mail link off voids the links sent before, also one being followed now; this
+    // refuses one the core was still sending as it went off.
+    if !email_link_on(&state).await? {
+        return Err(ApiError::Unauthorized);
+    }
     let token = portal::follow_link(
         &state.db,
         &link.token,

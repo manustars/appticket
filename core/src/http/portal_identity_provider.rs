@@ -37,6 +37,9 @@ const REFUSED: &str = "refused";
 /// How requesters can sign in to the portal, for its sign-in page.
 #[derive(Serialize, ToSchema)]
 struct PortalSignInOptions {
+    /// Whether they can ask for a link sent by e-mail: always, unless the installation switched it
+    /// off and an identity provider for requesters is configured.
+    email_link: bool,
     /// The identity provider for requesters' button, when one is configured.
     identity_provider: Option<IdentityProviderButton>,
 }
@@ -44,14 +47,17 @@ struct PortalSignInOptions {
 /// How requesters can sign in to the portal; asked before anyone is signed in.
 #[utoipa::path(get, path = "/api/portal/session/options", tag = "portal",
     responses((status = OK, body = PortalSignInOptions)))]
-async fn sign_in_options(State(state): State<AppState>) -> Json<PortalSignInOptions> {
-    Json(PortalSignInOptions {
+async fn sign_in_options(
+    State(state): State<AppState>,
+) -> Result<Json<PortalSignInOptions>, ApiError> {
+    Ok(Json(PortalSignInOptions {
+        email_link: super::portal::email_link_on(&state).await?,
         identity_provider: state.portal_identity_provider.as_ref().map(|provider| {
             IdentityProviderButton {
                 label: provider.label().to_owned(),
             }
         }),
-    })
+    }))
 }
 
 /// The language of the portal's page a sign-in sets out from.

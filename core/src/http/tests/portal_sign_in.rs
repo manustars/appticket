@@ -1308,3 +1308,122 @@ async fn a_new_link_voids_one_sent_to_an_address_before_it_became_the_requester_
     assert_eq!(status, StatusCode::OK);
     assert_eq!(session["name"], "Eli Marsh");
 }
+
+/// The core of `state` with an identity provider for requesters, which these tests never ask.
+fn with_a_provider(state: AppState) -> AppState {
+    super::portal_identity_provider::with_provider(
+        state,
+        "https://login.example.com/realms/customers",
+    )
+}
+
+/// The ways the portal's sign-in page offers.
+async fn sign_in_options(portal: &Client) -> Value {
+    portal.get("/api/portal/session/options").await
+}
+
+/// With the e-mail link switched off and an identity provider for requesters configured, the
+/// sign-in page offers only the provider; asking for a link is refused, saying so, and sends
+/// nothing; a link sent before opens nothing, and the sessions opened with one end, while those
+/// opened through the provider stay. Switched back on, links work again.
+#[sqlx::test]
+async fn with_the_e_mail_link_off_requesters_sign_in_through_the_provider_only(db: PgPool) {
+    ada(&db).await;
+    let state = with_a_provider(AppState::for_tests(&db));
+    let portal = Client::anonymous(state.clone());
+    assert_eq!(
+        sign_in_options(&portal).await,
+        json!({"email_link": true, "identity_provider": {"label": "Brightfield Accounts"}})
+    );
+    let followed = link_for(&state, "ada@brightfield.test").await;
+    let (_, cookie, _) = follow(&portal, &followed, "en").await;
+    let by_link = signed_in(&state, &cookie.unwrap());
+    let pending = link_for(&state, "ada@brightfield.test").await;
+    let ada_at_provider = crate::identities::Identity {
+        issuer: "https://login.example.com/realms/customers".to_owned(),
+        subject: "sub-ada".to_owned(),
+        email: Some("ada@brightfield.test".to_owned()),
+        email_verified: true,
+        name: None,
+        authorized_group: crate::identities::AuthorizedGroup::NotConfigured,
+        id_token: None,
+    };
+    let now = state.session_limits.now();
+    let token = crate::portal::sign_in_through_provider(
+        &db,
+        &ada_at_provider,
+        crate::portal::Language::En,
+        now,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let through_provider = Client::with_cookie(
+        state.clone(),
+        &format!("{}={token}", crate::portal::SESSION_COOKIE),
+    );
+
+    assert_eq!(crate::email_link::switch_off(&db, true).await.unwrap(), 1);
+    assert_eq!(
+        sign_in_options(&portal).await,
+        json!({"email_link": false, "identity_provider": {"label": "Brightfield Accounts"}})
+    );
+    let (status, body) = ask_link(&portal, "ada@brightfield.test", "en").await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["code"], "sign_in_links_off");
+    assert!(queued_mail(&db, "ada@brightfield.test").await.is_empty());
+    assert_eq!(
+        follow(&portal, &pending, "en").await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        by_link.call("GET", "/api/portal/session", None).await,
+        signed_out()
+    );
+    assert_eq!(
+        through_provider.get("/api/portal/session").await["address"],
+        "ada@brightfield.test"
+    );
+
+    crate::email_link::switch_on(&db).await.unwrap();
+    assert_eq!(sign_in_options(&portal).await["email_link"], true);
+    let link = link_for(&state, "ada@brightfield.test").await;
+    assert_eq!(follow(&portal, &link, "en").await.0, StatusCode::OK);
+}
+
+/// A link the core was still sending when the e-mail link was switched off opens nothing.
+#[sqlx::test]
+async fn a_link_sent_as_the_e_mail_link_goes_off_opens_nothing(db: PgPool) {
+    ada(&db).await;
+    crate::email_link::switch_off(&db, true).await.unwrap();
+    // Asked from a core that did not see the switch yet: no provider there, so links go out.
+    let late = AppState::for_tests(&db);
+    let link = link_for(&late, "ada@brightfield.test").await;
+    let portal = Client::anonymous(with_a_provider(late));
+    assert_eq!(
+        follow(&portal, &link, "en").await.0,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+/// With the e-mail link switched off but no identity provider for requesters configured any more,
+/// requesters sign in with links all the same, so that they always have a way in; the switch
+/// stays off, for when a provider is configured again.
+#[sqlx::test]
+async fn without_a_provider_the_e_mail_link_works_though_switched_off(db: PgPool) {
+    ada(&db).await;
+    crate::email_link::switch_off(&db, true).await.unwrap();
+    let state = AppState::for_tests(&db);
+    let portal = Client::anonymous(state.clone());
+    assert_eq!(
+        sign_in_options(&portal).await,
+        json!({"email_link": true, "identity_provider": null})
+    );
+    let (status, body) = ask_link(&portal, "ada@brightfield.test", "en").await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let link = queued_link(&db, "ada@brightfield.test").await;
+    assert_eq!(follow(&portal, &link, "en").await.0, StatusCode::OK);
+
+    let with = Client::anonymous(with_a_provider(state));
+    assert_eq!(sign_in_options(&with).await["email_link"], false);
+}
