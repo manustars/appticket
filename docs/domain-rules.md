@@ -271,7 +271,11 @@ Decided in [ADR 0017](adr/0017-requesters-sign-in-to-the-portal-with-an-e-mail-l
   and once, or through the identity provider for requesters: at most one OpenID Connect provider
   per installation, apart from the agents' one and configured with the deployment like it. The
   sign-in page offers both; the installation can switch the e-mail link off, but not while no
-  identity provider for requesters is configured.
+  identity provider for requesters is configured. Whether it is on is kept by the product and
+  changed with the command line, as whether local sign-in is on. Switching it off voids the links
+  not yet followed and ends the sessions opened with one; the sign-in page then offers only the
+  provider. Should the provider later be gone from the deployment, links work all the same, so
+  that requesters always have a way in, until a provider is configured again.
 - The person is recognised as an incoming message's sender is: an address of a requester leads to
   that requester, a domain registered on a customer creates a requester of that customer, anything
   else is refused. The page answers the same whether or not the address leads anywhere. From the

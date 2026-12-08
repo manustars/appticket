@@ -149,7 +149,10 @@ Its users, each with the password `<user>-dev-password`, are `ada` (`ada@brightf
 (`eli.brook@oakmont.test`), `una` (`una.voss@brightfield.test`, not verified) and `rafe`
 (`rafe.holt@example.com`). Give a customer the requester `ada@brightfield.test`, or register
 `oakmont.test` on one, and they sign in at `/portal/`; Una and Rafe are refused, as anyone the
-help desk does not recognise.
+help desk does not recognise. Add `HD_PORTAL_OIDC_AUTHORIZED_GROUP=portal-requesters`, and only
+Ada, who is in that group, signs in: Eli is refused. With these settings, `cargo run -p hd-core
+-- sign-in email-link off` leaves only the Keycloak button on the portal's sign-in page, and
+`sign-in email-link on` brings the link back.
 
 The first time the core reads a mailbox it leaves the mail already there alone and reads only what
 arrives afterwards; set `HD_IMAP_IMPORT_EXISTING=true` to turn the existing mail into tickets too.

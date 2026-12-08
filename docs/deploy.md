@@ -308,15 +308,26 @@ provider never says which customer someone belongs to and never changes a reques
 addresses; the accounts there are the help desk's to make, and the help desk neither creates nor
 syncs them. A requester linked to one account of the provider is not linked to another by their
 address. Merging requesters passes the account of the one merged away to the one that remains,
-unless that one has their own. A departed requester, one of an offboarded customer, an address the
-provider has not verified at the first sign-in and anyone else are refused, all with the same
-message on the portal's page; the core's log line "sign-in to the portal through the identity
-provider refused" names the rule (`reason`) and the provider's identifier, never the address.
+unless that one has their own. With an authorized group, only the provider's users in it sign in,
+checked at every sign-in, the first and the later ones; being in it makes nobody a requester the
+rules above would not make. A departed requester, one of an offboarded customer, someone not in
+the authorized group, an address the provider has not verified at the first sign-in and anyone
+else are refused, all with the same message on the portal's page; the core's log line "sign-in to
+the portal through the identity provider refused" names the rule (`reason`, such as
+`not_in_authorized_group`) and the provider's identifier, never the address.
+
+Signing out of the portal also ends the session at the provider, when it offers an end-session
+endpoint, as the [agents'](#signing-in-through-an-identity-provider) does: the portal sends the
+requester there with the sign-in's ID token, and the provider sends them back to the portal's
+sign-in page. A session opened with an e-mail link, or one that ended on its own, ends only the
+portal's.
 
 1. At the provider, register a confidential client for the portal (authorization code flow; the
    core uses PKCE with S256) with the redirect URI
    `<public URL>/api/portal/identity-provider/callback`, such as
-   `https://helpdesk.example.com/api/portal/identity-provider/callback`.
+   `https://helpdesk.example.com/api/portal/identity-provider/callback`, and the post-logout
+   redirect URI `<public URL>/portal/`, such as `https://helpdesk.example.com/portal/`, where the
+   provider sends the requester back after signing out.
 2. Put its secret in a Secret:
 
    ```sh
@@ -333,17 +344,53 @@ provider refused" names the rule (`reason`) and the provider's identifier, never
        clientId: helpdesk-portal
        existingSecret: hd-portal-oidc
        label: Northgate Accounts               # the button reads "Sign in with Northgate Accounts"
+       authorizedGroup: portal-requesters      # empty: everyone the provider signs in
+       groupClaim: groups
    ```
 
 Outside the chart the same settings are environment variables: `HD_PORTAL_OIDC_ISSUER`,
 `HD_PORTAL_OIDC_CLIENT_ID`, `HD_PORTAL_OIDC_CLIENT_SECRET` or `HD_PORTAL_OIDC_CLIENT_SECRET_FILE`,
-`HD_PUBLIC_URL` and `HD_PORTAL_OIDC_LABEL` (default `OpenID Connect`). They follow the agents'
-rules: `https://` addresses, `http://` only on the core's own machine; nothing changes without an
-issuer, client id and secret, and with only some of them the core does not start, saying which
-are missing; the provider is read when a requester signs in, not at startup. Sign-ins under way
-are limited per network address as for agents, counted apart from theirs. The e-mail link stays
-on the page and still needs `HD_PUBLIC_URL`, `HD_MAIL_FROM` and `HD_SMTP_URL`: without them it
-says that the help desk cannot send links.
+`HD_PUBLIC_URL`, `HD_PORTAL_OIDC_LABEL` (default `OpenID Connect`),
+`HD_PORTAL_OIDC_AUTHORIZED_GROUP` (none by default) and `HD_PORTAL_OIDC_GROUP_CLAIM` (default
+`groups`). They follow the agents' rules: `https://` addresses, `http://` only on the core's own
+machine; nothing changes without an issuer, client id and secret, and with only some of them, or
+with an authorized group alone, the core does not start, saying which are missing; the provider
+is read when a requester signs in, not at startup. The authorized group is looked for in the ID
+token as the [agents'](#the-authorized-group) is, and the core's log line "the ID token does not
+put the person in the authorized group" says what the claim held. Sign-ins under way are limited
+per network address as for agents, counted apart from theirs. The e-mail link stays on the page,
+unless [switched off](#switching-the-e-mail-link-off), and still needs `HD_PUBLIC_URL`,
+`HD_MAIL_FROM` and `HD_SMTP_URL`: without them it says that the help desk cannot send links.
+
+Administration's Mail tab shows, under "Signing in to the portal", whether the e-mail link is on
+and which identity provider for requesters is configured.
+
+#### Switching the e-mail link off
+
+Once requesters sign in through the identity provider for requesters, the e-mail link can be
+switched off for the whole installation, so that the provider decides who comes in. Whether it is
+on is kept in the database, not in the deployment, and changed with `hd`, as
+[local sign-in](#switching-local-sign-in-off) is. Switching it off is refused while no identity
+provider for requesters is configured: `hd` reads the provider's settings from its environment, so
+run it in the core's container, where the chart sets them.
+
+```sh
+kubectl -n helpdesk exec deploy/hd-core -- hd sign-in email-link off   # requesters sign in through the provider only
+kubectl -n helpdesk exec deploy/hd-core -- hd sign-in email-link       # says whether it is on or off
+kubectl -n helpdesk exec deploy/hd-core -- hd sign-in email-link on    # links work again
+```
+
+Switching it off voids the links sent and not yet followed and ends every portal session opened
+with one, at once; sessions opened through the provider go on. From then on the portal's sign-in
+page shows only the "Sign in with …" button, and the API refuses to send links (403, before
+counting the request). The command line can always switch it back on, such as when the provider
+cannot be reached.
+
+Should the identity provider for requesters later be removed from the deployment while the e-mail
+link is off, requesters sign in with links all the same, so that they always have a way in, and
+the core logs a warning at every start; the setting stays off, and applies again once a provider
+is configured. When the core starts with the e-mail link off and a provider configured, it ends
+any session opened with a link that is still there.
 
 ### Signing in through an identity provider
 

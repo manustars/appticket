@@ -84,6 +84,8 @@ services:
       - HD_PORTAL_OIDC_CLIENT_ID
       - HD_PORTAL_OIDC_CLIENT_SECRET_${HD_SECRET_PORTAL_OIDC_CLIENT_SECRET:+FILE=/run/secrets/portal_oidc_client_secret}
       - HD_PORTAL_OIDC_LABEL
+      - HD_PORTAL_OIDC_AUTHORIZED_GROUP
+      - HD_PORTAL_OIDC_GROUP_CLAIM
       - HD_LOG
     secrets: [db_password, imap_url, smtp_url, oidc_client_secret, portal_oidc_client_secret, database_ca, mail_ca]
     # Published on the host for the reverse proxy in front of it, which does HTTPS: on the

@@ -87,7 +87,9 @@
             "clientId": { "$ref": "#/definitions/name" },
             "existingSecret": { "type": "string" },
             "secretKey": { "type": "string" },
-            "label": { "type": "string" }
+            "label": { "type": "string" },
+            "authorizedGroup": { "$ref": "#/definitions/name" },
+            "groupClaim": { "type": "string" }
           }
         },
         "log": { "type": "string" },
