@@ -779,7 +779,10 @@
   "topics.retire": "Retire",
   "topics.retireNamed": "Retire {name}",
   "topics.confirmRetire": "Retire {name}? Tickets that have it keep it, but it is given to no other ticket.",
-  "topics.confirmRetireBranch": "Retire {name} and the topics under it? Tickets that have them keep them, but they are given to no other ticket. Bringing {name} back does not bring back the topics under it.",
+  "topics.confirmRetireBranch": {
+    "one": "Retire {name} and the topic under it?\n\n{topics}\n\nTickets that have them keep them, but they are given to no other ticket. Bringing {name} back does not bring back the topic under it.",
+    "other": "Retire {name} and the {count} topics under it?\n\n{topics}\n\nTickets that have them keep them, but they are given to no other ticket. Bringing {name} back does not bring back the topics under it."
+  },
   "topics.retired": "Retired topics",
   "topics.retiredHint": "They stay on the tickets that have them. A topic comes back where it is, without the topics under it, and only under a topic that is not retired: move it first to bring it back elsewhere.",
   "topics.retiredOn": "Retired {date}",

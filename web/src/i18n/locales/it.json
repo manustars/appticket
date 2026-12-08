@@ -799,7 +799,11 @@
   "topics.retire": "Dismetti",
   "topics.retireNamed": "Dismetti {name}",
   "topics.confirmRetire": "Dismettere {name}? I ticket che lo hanno lo conservano, ma non viene più dato ad altri ticket.",
-  "topics.confirmRetireBranch": "Dismettere {name} e gli argomenti sotto di esso? I ticket che li hanno li conservano, ma non vengono più dati ad altri ticket. Riattivare {name} non riattiva gli argomenti sotto di esso.",
+  "topics.confirmRetireBranch": {
+    "one": "Dismettere {name} e l'argomento sotto di esso?\n\n{topics}\n\nI ticket che li hanno li conservano, ma non vengono più dati ad altri ticket. Riattivare {name} non riattiva l'argomento sotto di esso.",
+    "many": "Dismettere {name} e i {count} argomenti sotto di esso?\n\n{topics}\n\nI ticket che li hanno li conservano, ma non vengono più dati ad altri ticket. Riattivare {name} non riattiva gli argomenti sotto di esso.",
+    "other": "Dismettere {name} e i {count} argomenti sotto di esso?\n\n{topics}\n\nI ticket che li hanno li conservano, ma non vengono più dati ad altri ticket. Riattivare {name} non riattiva gli argomenti sotto di esso."
+  },
   "topics.retired": "Argomenti dismessi",
   "topics.retiredHint": "Restano sui ticket che li hanno. Un argomento torna dove si trova, senza gli argomenti sotto di esso, e solo sotto un argomento non dismesso: spostalo prima per riattivarlo altrove.",
   "topics.retiredOn": "Dismesso il {date}",

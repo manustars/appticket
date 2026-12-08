@@ -68,6 +68,8 @@ export function AdminTopics({ onSignedOut }: { onSignedOut: () => void }) {
   const id = useId()
 
   const nameOf = (topic: Topic) => inLocale(topic.names, locale)
+  // A topic's path names its actions for screen readers, not its name: names repeat among topics
+  // under different parents.
   const pathOf = (topic: Topic) => inLocale(topic.path, locale)
   // The whole tree, retired topics included, as the core counts levels with them; the tree shown
   // leaves them out, and with them the topics under them, all retired too.
@@ -132,9 +134,17 @@ export function AdminTopics({ onSignedOut }: { onSignedOut: () => void }) {
     change(topic, () => moveTopic(topic.id, moving.parentId || null), () => setMoving(null))
   }
 
+  /** The topics retiring `topic` retires with it: those under it not retired yet, in the tree's order. */
+  const goingWith = (topic: Topic): Topic[] =>
+    shown(topic.children).flatMap((child) => [child, ...goingWith(child)])
+
   function retire(topic: Topic) {
-    const question = topic.children.some((child) => !child.retired_at)
-      ? t('topics.confirmRetireBranch', { name: pathOf(topic) })
+    // Each by its path, one to a line: names alone repeat among topics under different parents.
+    const going = goingWith(topic)
+    const question = going.length > 0
+      ? t('topics.confirmRetireBranch', {
+        name: pathOf(topic), count: going.length, topics: going.map(pathOf).join('\n'),
+      })
       : t('topics.confirmRetire', { name: pathOf(topic) })
     if (!window.confirm(question)) return
     // An open move field goes too, whichever topic it is on: the topic retired, or one retired
@@ -160,7 +170,7 @@ export function AdminTopics({ onSignedOut }: { onSignedOut: () => void }) {
     if (!editing) return null
     return (
       <>
-        <form className="inline-form" onSubmit={save} aria-label={t('topics.renameNamed', { name: nameOf(topic) })}>
+        <form className="inline-form" onSubmit={save} aria-label={t('topics.renameNamed', { name: pathOf(topic) })}>
           <NameFields names={editing.names} autoFocus onChange={(names) => setEditing({ ...editing, names })} />
           <span className="row-actions">
             <button type="submit" disabled={busy || !complete(editing.names)}>{t('action.save')}</button>
@@ -178,7 +188,7 @@ export function AdminTopics({ onSignedOut }: { onSignedOut: () => void }) {
     if (!moving) return null
     const current = topic.parent_id ?? ''
     return (
-      <form className="inline-form" onSubmit={(e) => move(e, topic)} aria-label={t('topics.moveNamed', { name: nameOf(topic) })}>
+      <form className="inline-form" onSubmit={(e) => move(e, topic)} aria-label={t('topics.moveNamed', { name: pathOf(topic) })}>
         <label>
           {t('topics.under')}
           <select autoFocus value={moving.parentId} onChange={(e) => setMoving({ ...moving, parentId: e.target.value })}>
@@ -203,7 +213,7 @@ export function AdminTopics({ onSignedOut }: { onSignedOut: () => void }) {
     if (!movable(topic)) return null
     return (
       <button type="button" className="link" disabled={busy}
-        aria-label={t('topics.moveNamed', { name: nameOf(topic) })}
+        aria-label={t('topics.moveNamed', { name: pathOf(topic) })}
         aria-expanded={moving?.id === topic.id}
         onClick={() => {
           changing.clear()
@@ -236,18 +246,18 @@ export function AdminTopics({ onSignedOut }: { onSignedOut: () => void }) {
                 {requesterMark(topic)}
                 <span className="topic-actions">
                   <button type="button" className="link" disabled={busy}
-                    aria-label={t('topics.renameNamed', { name: nameOf(topic) })}
+                    aria-label={t('topics.renameNamed', { name: pathOf(topic) })}
                     onClick={() => startRenaming(topic)}>
                     {t('topics.rename')}
                   </button>
                   {moveButton(topic)}
                   <button type="button" className="link" disabled={busy}
-                    aria-label={t(topic.seen_by_requesters ? 'topics.hideNamed' : 'topics.showNamed', { name: nameOf(topic) })}
+                    aria-label={t(topic.seen_by_requesters ? 'topics.hideNamed' : 'topics.showNamed', { name: pathOf(topic) })}
                     onClick={() => change(topic, () => markTopicForRequesters(topic.id, !topic.seen_by_requesters))}>
                     {t(topic.seen_by_requesters ? 'topics.hide' : 'topics.show')}
                   </button>
                   <button type="button" className="link" disabled={busy}
-                    aria-label={t('topics.retireNamed', { name: nameOf(topic) })}
+                    aria-label={t('topics.retireNamed', { name: pathOf(topic) })}
                     onClick={() => retire(topic)}>
                     {t('topics.retire')}
                   </button>
@@ -300,14 +310,14 @@ export function AdminTopics({ onSignedOut }: { onSignedOut: () => void }) {
                       )}
                       <span className="topic-actions">
                         <button type="button" className="link" disabled={busy}
-                          aria-label={t('topics.renameNamed', { name: nameOf(topic) })}
+                          aria-label={t('topics.renameNamed', { name: pathOf(topic) })}
                           onClick={() => startRenaming(topic)}>
                           {t('topics.rename')}
                         </button>
                         {moveButton(topic)}
                         {!parent?.retired_at && (
                           <button type="button" className="link" disabled={busy}
-                            aria-label={t('topics.bringBackNamed', { name: nameOf(topic) })}
+                            aria-label={t('topics.bringBackNamed', { name: pathOf(topic) })}
                             onClick={() => bringBack(topic)}>
                             {t('topics.bringBack')}
                           </button>
