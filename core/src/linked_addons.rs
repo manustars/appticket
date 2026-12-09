@@ -194,6 +194,11 @@ pub async fn link_into(db: &PgPool, id: Uuid, into: Uuid, agent: Uuid) -> Result
             asset.name
         ));
     };
+    // The add-on as agents read it, in the sentences to them.
+    let shown = asset
+        .source_addon_shown
+        .clone()
+        .unwrap_or_else(|| addon.clone());
     if asset.retired {
         return rule(format!(
             "the asset {} is retired: only an active asset is linked into another",
@@ -215,14 +220,14 @@ pub async fn link_into(db: &PgPool, id: Uuid, into: Uuid, agent: Uuid) -> Result
     }
     if chosen.source_addon.as_deref() == Some(addon.as_str()) {
         return rule(format!(
-            "the assets {} and {} both come from the add-on {addon}: two assets of one add-on \
+            "the assets {} and {} both come from the add-on {shown}: two assets of one add-on \
              are two assets",
             asset.name, chosen.name
         ));
     }
     if let Some(other) = reference_of(&mut tx, &addon, into).await? {
         return rule(format!(
-            "the add-on {addon} is linked to {} already, by the reference {other}: an add-on \
+            "the add-on {shown} is linked to {} already, by the reference {other}: an add-on \
              knows an asset by one reference",
             chosen.name
         ));

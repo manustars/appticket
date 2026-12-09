@@ -167,7 +167,7 @@ async fn an_addon_s_asset_linked_into_another_by_hand_gives_its_reference_to_tha
         ),
         (
             &Value::Null,
-            &json!([{"addon": "watchtower", "reference": "host-1042"}]),
+            &json!([{"addon": "watchtower", "addon_display_name": null, "reference": "host-1042"}]),
             &Value::Null,
             &Value::Null,
             &json!("WIN-3K2F8QJ1"),
