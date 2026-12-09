@@ -217,7 +217,8 @@ async fn a_topic_proposal_that_does_not_apply_is_refused(db: PgPool) {
         refusal(propose(&assistant, open, &fax).await),
         (
             StatusCode::CONFLICT,
-            "The topic Fax is retired and is given to no more tickets.".to_owned()
+            "The topic Fax is retired and is given to no more tickets: choose another one."
+                .to_owned()
         )
     );
     assert_eq!(

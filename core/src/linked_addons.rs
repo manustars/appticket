@@ -171,18 +171,27 @@ pub async fn link_into(db: &PgPool, id: Uuid, into: Uuid, agent: Uuid) -> Result
     let mut tx = db.begin().await?;
     // Locks are taken as by every change to a customer's assets, the customer first, then the
     // assets, then the tickets (see tickets::move_to_customer). Assets never change customer, so
-    // theirs is read before they are locked.
+    // theirs is read before they are locked, and two of different customers are refused before
+    // anything is: two agents linking such assets into each other would otherwise each lock their
+    // own customer and wait for each other at the assets.
     let customer_of = |asset: Uuid| {
-        sqlx::query_scalar::<_, Uuid>("SELECT customer_id FROM assets WHERE id = $1").bind(asset)
+        sqlx::query_as::<_, (Uuid, String)>("SELECT customer_id, name FROM assets WHERE id = $1")
+            .bind(asset)
     };
-    let customer = customer_of(id)
+    let (customer, name) = customer_of(id)
         .fetch_optional(&mut *tx)
         .await?
         .ok_or(Error::NotFound("asset"))?;
-    let other_customer = customer_of(into)
+    let (other_customer, other_name) = customer_of(into)
         .fetch_optional(&mut *tx)
         .await?
         .ok_or(Error::NotFound("asset"))?;
+    if other_customer != customer {
+        return rule(format!(
+            "the assets {name} and {other_name} belong to different customers: an asset is \
+             linked only into another asset of its customer"
+        ));
+    }
     crate::customers::lock_active(&mut tx, customer).await?;
     // Two agents linking the same two assets each way wait for each other at the customer.
     let asset = crate::catalog::lock_stored(&mut tx, id).await?;
@@ -203,13 +212,6 @@ pub async fn link_into(db: &PgPool, id: Uuid, into: Uuid, agent: Uuid) -> Result
         return rule(format!(
             "the asset {} is retired: only an active asset is linked into another",
             asset.name
-        ));
-    }
-    if other_customer != customer {
-        return rule(format!(
-            "the assets {} and {} belong to different customers: an asset is linked only into \
-             another asset of its customer",
-            asset.name, chosen.name
         ));
     }
     if chosen.retired {

@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use crate::customer_access::CustomerAccess;
 use crate::requesters::Recognised;
+use crate::tickets::TicketState;
 
 /// A received e-mail, reduced to what routing and display need.
 #[derive(Debug, Clone)]
@@ -166,7 +167,7 @@ pub(crate) async fn answered(
     if thread.is_empty() {
         return Ok(None);
     }
-    let found: Option<(Uuid, String)> = sqlx::query_as(
+    let found: Option<(Uuid, TicketState)> = sqlx::query_as(
         "SELECT t.id, t.state FROM messages m JOIN tickets t ON t.id = m.ticket_id
          WHERE m.rfc_message_id = ANY($1)
          ORDER BY m.created_at DESC LIMIT 1",
@@ -175,7 +176,7 @@ pub(crate) async fn answered(
     .fetch_optional(&mut **tx)
     .await?;
     Ok(found.map(|(ticket, state)| {
-        if state == "closed" {
+        if state == TicketState::Closed {
             Answered::Closed(ticket)
         } else {
             Answered::Open(ticket)

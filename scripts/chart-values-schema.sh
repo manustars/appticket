@@ -5,7 +5,9 @@
 # a value of another type than the templates expect is refused too, naming its key; and a key that
 # is gone, core.oidc.sessionHours, is refused naming the values that replaced it, core.session's,
 # which are rendered within the bounds the core keeps them in and refused out of them, as the limit
-# per domain on links to the portal, core.signIn.linksPerDomain, is. What stays
+# per domain on links to the portal, core.signIn.linksPerDomain, is; an upgrade with --reuse-values
+# from values that lack sign-in and session settings, those of 0.11 among them, renders each at the
+# chart's default. What stays
 # open is accepted: `global`, at the top level and with the chart as a dependency of another, whose
 # misspelt keys under the chart's name are refused as well, and `enabled`, for a parent's condition
 # hd.enabled; the free-form places, each with keys of its own: annotations, node selectors,
@@ -169,6 +171,53 @@ render --set core.signIn.linksPerDomain=1
 finish "core.signIn.linksPerDomain at its lower bound, 1: accepted"
 render --set core.signIn.linksPerDomain=10000
 finish "core.signIn.linksPerDomain at its upper bound, 10000: accepted"
+
+# An upgrade with --reuse-values: Helm renders this chart's templates with the values of the
+# release it upgrades, the defaults of that release's chart included, in place of this chart's
+# values.yaml, so a setting added since is missing from them. Each sign-in and session setting
+# then renders the default of values.yaml, which the core starts with, as with this chart's own
+# values; the same when the whole block is missing, as in a release from before it.
+
+# settings: the sign-in and session settings the core's container gets, each name followed by its
+# value, as rendered last.
+settings() {
+  template core.yaml | grep -A1 -E -- '- name: HD_(SIGN_IN|SESSION)_' | grep -v -- '^--$' || true
+}
+
+# reused FILE: renders a copy of the chart whose values.yaml is FILE, as an upgrade reusing the
+# values FILE holds, and checks that the settings are rendered as with the chart's defaults.
+reused() {
+  local saved=$chart
+  rm -rf "$work/reused"
+  cp -r "$chart" "$work/reused"
+  cp "$1" "$work/reused/values.yaml"
+  chart=$work/reused
+  render
+  chart=$saved
+  if ! settings | diff "$work/defaults.txt" - > "$work/diff.txt"; then
+    problem "not rendered at the chart's defaults: $(tr '\n' '|' < "$work/diff.txt")"
+  fi
+}
+
+render
+settings > "$work/defaults.txt"
+if [ "$(wc -l < "$work/defaults.txt")" != 10 ]; then
+  problem "the chart's defaults render $(wc -l < "$work/defaults.txt") lines of settings, not 10"
+fi
+finish "the sign-in and session settings, rendered from the chart's defaults"
+
+# The values of 0.11 are this chart's but for linksPerDomain, added since.
+grep -v '^    linksPerDomain:' "$chart/values.yaml" > "$work/values-0.11.yaml"
+reused "$work/values-0.11.yaml"
+expect_lines core.yaml Deployment hd-core '            - name: HD_SIGN_IN_LINKS_PER_DOMAIN
+              value: "30"'
+finish "an upgrade from 0.11 with --reuse-values, without core.signIn.linksPerDomain: rendered at the chart's defaults, HD_SIGN_IN_LINKS_PER_DOMAIN \"30\""
+
+# Without the blocks core.signIn and core.session: each ends at the next key or comment of core.
+awk '/^  (signIn|session):/ { skip = 1; next } skip && /^  [^ ]/ { skip = 0 } !skip' \
+  "$chart/values.yaml" > "$work/values-before.yaml"
+reused "$work/values-before.yaml"
+finish "an upgrade with --reuse-values from values without core.signIn and core.session: rendered at the chart's defaults"
 
 # ---------------------------------------------------------------------------------------------
 # What stays open
