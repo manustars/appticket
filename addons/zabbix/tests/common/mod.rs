@@ -991,7 +991,7 @@ pub async fn live_details(core: &Core, customer: Uuid) -> Vec<Option<Read>> {
                         (
                             label(f, "en"),
                             label(f, "it"),
-                            f["value"].as_str().unwrap().to_owned(),
+                            f["value"]["en"].as_str().unwrap().to_owned(),
                         )
                     })
                     .collect(),

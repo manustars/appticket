@@ -116,7 +116,8 @@ Apache-2.0, like the rest of `sdk/`.
   `Unit` (`Percent`, `Bytes`, `BitsPerSecond`, `Celsius`, `Rpm` or `Text`), and optional `max`,
   `state`, `standard_measure` and `as_of`; each `Time` with its label, instant and optional
   `standard_measure` and `as_of`. A `Field` takes an optional `state`, `standard_measure` and
-  `as_of` too. A `StandardMeasure` is `cpu`, `memory`, `volume(name)`, `boot` or `os`; a
+  `as_of` too, and its value as one text taken as English (`Field::new`) or as a `Label` per
+  language (`Field::new_in`), which is written as one text when it has only English, as before. A `StandardMeasure` is `cpu`, `memory`, `volume(name)`, `boot` or `os`; a
   volume's name is read as the core reads it, so `volume("C:\\")`, `volume("c:")` and
   `volume("C:")` are `volume:C:` and `volume("/Var/")` is `volume:/var`. `TypedDetails::answer`
   gives the JSON, or why the core would refuse it as a whole: a `ContractBreach` naming the limit

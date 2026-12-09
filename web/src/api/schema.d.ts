@@ -3684,7 +3684,8 @@ export interface components {
             /** @description The standard measure the value is, as a measure's. */
             measure?: string | null;
             state?: components["schemas"]["DetailState"] | null;
-            value: string;
+            /** @description Per language, as a label; agents read theirs, else English. It may have no text. */
+            value: components["schemas"]["BTreeMap"];
         };
         DetailLink: {
             /** @description Per language; agents read theirs, else English. */

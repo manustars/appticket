@@ -376,6 +376,10 @@ pub(crate) mod item {
     pub const IPMI: &str = "12";
     pub const JMX: &str = "16";
     pub const SNMP: &str = "20";
+    /// An item whose values the server gives itself, of its own state.
+    pub const INTERNAL: &str = "5";
+    /// An item whose values the server calculates from other items' values.
+    pub const CALCULATED: &str = "15";
     /// The types that poll through an interface.
     pub const POLLING: [&str; 4] = [AGENT, IPMI, JMX, SNMP];
 }
@@ -522,15 +526,17 @@ pub enum Availability {
 }
 
 impl Availability {
-    /// As Zabbix's frontend words it.
-    fn value(self) -> &'static str {
-        match self {
-            Availability::Available => "Available",
-            Availability::PartlyAvailable => "Partly available",
-            Availability::NotAvailable => "Not available",
-            Availability::Unknown => "Unknown",
-            Availability::Disabled => "Disabled",
-        }
+    /// In English and in Italian, as Zabbix's frontend words it in each (7.0), which has no words
+    /// of its own for a host partly available.
+    fn value(self) -> Label {
+        let (en, it) = match self {
+            Availability::Available => ("Available", "Disponibile"),
+            Availability::PartlyAvailable => ("Partly available", "Parzialmente disponibile"),
+            Availability::NotAvailable => ("Not available", "Non disponibile"),
+            Availability::Unknown => ("Unknown", "Sconosciuto"),
+            Availability::Disabled => ("Disabled", "Disabilitato"),
+        };
+        label(en, it)
     }
 }
 
@@ -743,7 +749,7 @@ fn describe(
     table: &ItemTable,
 ) -> TypedDetails {
     let health = Health::of(host, items, problems);
-    let mut details = TypedDetails::new(health.state()).field(Field::new(
+    let mut details = TypedDetails::new(health.state()).field(Field::new_in(
         label("Availability", "Disponibilità"),
         health.availability.value(),
     ));
@@ -960,7 +966,7 @@ mod tests {
                 (
                     f.label["en"].clone(),
                     f.label["it"].clone(),
-                    f.value.clone(),
+                    f.value["en"].clone(),
                 )
             })
             .collect()
@@ -1073,7 +1079,7 @@ mod tests {
         interfaces: &[Value],
         active: &str,
         enabled: &[(&str, &str)],
-    ) -> (String, DetailState) {
+    ) -> (Label, DetailState) {
         let host = host(
             json!({"hostid": "1", "status": "0", "active_available": active,
                                "interfaces": interfaces, "inventory": []}),
@@ -1105,7 +1111,8 @@ mod tests {
         active: &'static str,
         /// `(interface, item type)`.
         enabled: Vec<(&'static str, &'static str)>,
-        availability: &'static str,
+        /// In English and in Italian.
+        availability: (&'static str, &'static str),
         state: DetailState,
     }
 
@@ -1118,7 +1125,7 @@ mod tests {
                 interfaces: vec![],
                 active: "0",
                 enabled: vec![],
-                availability: "Unknown",
+                availability: ("Unknown", "Sconosciuto"),
                 state: Warning,
             },
             Case {
@@ -1126,7 +1133,7 @@ mod tests {
                 interfaces: vec![interface("1", "1", "1")],
                 active: "0",
                 enabled: vec![("1", "0")],
-                availability: "Available",
+                availability: ("Available", "Disponibile"),
                 state: Ok,
             },
             Case {
@@ -1134,7 +1141,7 @@ mod tests {
                 interfaces: vec![interface("1", "1", "1"), interface("2", "2", "0")],
                 active: "0",
                 enabled: vec![("1", "0")],
-                availability: "Available",
+                availability: ("Available", "Disponibile"),
                 state: Ok,
             },
             Case {
@@ -1142,7 +1149,7 @@ mod tests {
                 interfaces: vec![interface("1", "1", "2"), interface("2", "2", "0")],
                 active: "0",
                 enabled: vec![("1", "0")],
-                availability: "Not available",
+                availability: ("Not available", "Non disponibile"),
                 state: Problem,
             },
             Case {
@@ -1150,7 +1157,7 @@ mod tests {
                 interfaces: vec![interface("1", "1", "1"), interface("2", "2", "2")],
                 active: "0",
                 enabled: vec![("1", "0"), ("2", "20")],
-                availability: "Partly available",
+                availability: ("Partly available", "Parzialmente disponibile"),
                 state: Warning,
             },
             Case {
@@ -1158,7 +1165,7 @@ mod tests {
                 interfaces: vec![interface("1", "1", "2"), interface("2", "2", "0")],
                 active: "0",
                 enabled: vec![("1", "0"), ("2", "20")],
-                availability: "Partly available",
+                availability: ("Partly available", "Parzialmente disponibile"),
                 state: Warning,
             },
             Case {
@@ -1166,7 +1173,7 @@ mod tests {
                 interfaces: vec![interface("1", "1", "1"), interface("2", "4", "0")],
                 active: "0",
                 enabled: vec![],
-                availability: "Unknown",
+                availability: ("Unknown", "Sconosciuto"),
                 state: Warning,
             },
             Case {
@@ -1174,7 +1181,7 @@ mod tests {
                 interfaces: vec![interface("1", "1", "0")],
                 active: "0",
                 enabled: vec![("1", "0")],
-                availability: "Unknown",
+                availability: ("Unknown", "Sconosciuto"),
                 state: Warning,
             },
             Case {
@@ -1182,7 +1189,7 @@ mod tests {
                 interfaces: vec![],
                 active: "2",
                 enabled: vec![("0", "7")],
-                availability: "Not available",
+                availability: ("Not available", "Non disponibile"),
                 state: Problem,
             },
             Case {
@@ -1190,7 +1197,7 @@ mod tests {
                 interfaces: vec![interface("1", "1", "0")],
                 active: "1",
                 enabled: vec![("0", "7")],
-                availability: "Available",
+                availability: ("Available", "Disponibile"),
                 state: Ok,
             },
             Case {
@@ -1198,14 +1205,15 @@ mod tests {
                 interfaces: vec![interface("1", "1", "1")],
                 active: "2",
                 enabled: vec![("1", "0"), ("0", "2")],
-                availability: "Available",
+                availability: ("Available", "Disponibile"),
                 state: Ok,
             },
         ];
         for case in cases {
+            let (en, it) = case.availability;
             assert_eq!(
                 availability_of(&case.interfaces, case.active, &case.enabled),
-                (case.availability.to_owned(), case.state),
+                (label(en, it), case.state),
                 "{}",
                 case.what
             );
@@ -1220,8 +1228,8 @@ mod tests {
         );
         let details = describe("https://zabbix.example.com", &disabled, &[], &[], &[]);
         assert_eq!(
-            (details.state, details.fields[0].value.as_str()),
-            (DetailState::Warning, "Disabled")
+            (details.state, &details.fields[0].value),
+            (DetailState::Warning, &label("Disabled", "Disabilitato"))
         );
 
         let answering = host(
@@ -1482,6 +1490,7 @@ mod tests {
             measured["output"],
             json!([
                 "key_",
+                "type",
                 "status",
                 "state",
                 "lastvalue",
@@ -1499,7 +1508,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             measured["output"],
-            json!(["key_", "status", "state", "lastvalue", "lastclock"])
+            json!(["key_", "type", "status", "state", "lastvalue", "lastclock"])
         );
     }
 
@@ -1533,9 +1542,11 @@ mod tests {
             .unwrap()
             .iter()
             .map(|f| {
+                // The availability's value is in English and Italian, the others' as Zabbix has it.
+                let value = &f["value"];
                 (
                     f["label"]["en"].as_str().unwrap(),
-                    f["value"].as_str().unwrap(),
+                    value.get("en").unwrap_or(value).as_str().unwrap(),
                 )
             })
             .collect();
@@ -1779,10 +1790,133 @@ mod tests {
         );
         assert_eq!(measured.get("filter"), None);
         assert_eq!(measured["selectTriggers"], json!(["triggerid"]));
+        assert_eq!(measured["selectPreprocessing"], json!(["type", "params"]));
         let (_, problems) = calls.iter().find(|(m, _)| m == "problem.get").unwrap();
         assert_eq!(
             (&problems["suppressed"], &problems["symptom"]),
             (&json!(false), &json!(false))
+        );
+    }
+
+    /// An item as `item.get` answers it with its type and preprocessing, enabled and supported,
+    /// with the value `value` received `ago` seconds before 2026-12-04T01:56:30Z, and the step that
+    /// discards unchanged values with `heartbeat`, if any.
+    fn item_received(
+        key: &str,
+        kind: &str,
+        value: &str,
+        ago: i64,
+        heartbeat: Option<&str>,
+    ) -> Value {
+        let preprocessing = match heartbeat {
+            Some(heartbeat) => json!([{"type": "20", "params": heartbeat}]),
+            None => json!([{"type": "1", "params": "100"}]),
+        };
+        json!({"key_": key, "type": kind, "status": "0", "state": "0", "lastvalue": value,
+               "lastclock": (1_796_349_390 - ago).to_string(), "tags": [], "triggers": [],
+               "preprocessing": preprocessing})
+    }
+
+    /// A value Zabbix discards while unchanged, until its heartbeat has passed, is as of the
+    /// latest instant the add-on can vouch for: the newest of when it was received and when the
+    /// host's items last received a value, but never more than the heartbeat after it was
+    /// received. A heartbeat in a user macro, which `item.get` does not resolve, and a value
+    /// without such a step keep when they were received, and so does a host whose values no
+    /// longer arrive, but for a value the server calculates, which does not vouch for the host.
+    #[test]
+    fn a_value_discarded_unchanged_within_its_heartbeat_is_as_of_the_host_s_latest_data() {
+        const AGENT: &str = "0";
+        const CALCULATED: &str = "15";
+        let os = table(
+            r#"
+            [[live_details.items]]
+            key = "system.sw.os"
+            as = "text"
+            measure = "os"
+            label = "OS"
+            "#,
+        );
+        let minutes = |m: i64| m * 60;
+        let read = answered_with(
+            json!([
+                // The host's latest data, received at 01:56:30.
+                item_received("system.cpu.util", AGENT, "12.5", 0, None),
+                // Within its heartbeat: as of 01:56:30.
+                item_received(
+                    "system.boottime",
+                    AGENT,
+                    "1795744590",
+                    minutes(30),
+                    Some("1h")
+                ),
+                item_received("system.sw.os", AGENT, "Linux 6.1", minutes(180), Some("1d")),
+                // Past its heartbeat: as of 00:56:30, the heartbeat after it was received.
+                item_received("vfs.fs.size[/,pused]", AGENT, "61", 0, None),
+                item_received(
+                    "vfs.fs.size[/,total]",
+                    AGENT,
+                    "53687091200",
+                    minutes(120),
+                    Some("1h")
+                ),
+                // A heartbeat in a macro: as of 01:16:30, when it was received.
+                item_received("vfs.fs.size[/srv,pused]", AGENT, "20", 0, None),
+                item_received(
+                    "vfs.fs.size[/srv,total]",
+                    AGENT,
+                    "107374182400",
+                    minutes(40),
+                    Some("{$FS.HEARTBEAT}")
+                ),
+                // Without such a step: as of 01:41:30, when it was received.
+                item_received("vm.memory.util", AGENT, "40", minutes(15), None),
+            ]),
+            json!([]),
+            &os,
+        );
+        let as_of = |list: &str, measure: &str| {
+            read[list]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|value| value["measure"] == measure)
+                .unwrap_or_else(|| panic!("no {measure} in {read}"))["as_of"]
+                .clone()
+        };
+        assert_eq!(as_of("measures", "cpu"), json!("2026-12-04T01:56:30Z"));
+        assert_eq!(as_of("times", "boot"), json!("2026-12-04T01:56:30Z"));
+        assert_eq!(as_of("fields", "os"), json!("2026-12-04T01:56:30Z"));
+        assert_eq!(as_of("measures", "volume:/"), json!("2026-12-04T00:56:30Z"));
+        assert_eq!(
+            as_of("measures", "volume:/srv"),
+            json!("2026-12-04T01:16:30Z")
+        );
+        assert_eq!(as_of("measures", "memory"), json!("2026-12-04T01:41:30Z"));
+        assert_eq!(
+            read["times"][0]["at"],
+            json!("2026-11-27T01:56:30Z"),
+            "the boot time is the value"
+        );
+
+        // The host fell silent at 01:36:30; only the server still calculates its memory's use.
+        let silent = answered(
+            json!([
+                item_received("system.cpu.util", AGENT, "12.5", minutes(20), None),
+                item_received("vm.memory.util", CALCULATED, "40", 0, None),
+                item_received(
+                    "system.boottime",
+                    AGENT,
+                    "1795744590",
+                    minutes(40),
+                    Some("1h")
+                ),
+            ]),
+            json!([]),
+        );
+        assert_eq!(silent["times"][0]["as_of"], json!("2026-12-04T01:36:30Z"));
+        assert_eq!(
+            silent["measures"][1]["as_of"],
+            json!("2026-12-04T01:56:30Z")
         );
     }
 
@@ -2406,7 +2540,7 @@ mod tests {
             .fields
             .iter()
             .filter(|f| f.standard_measure == Some(StandardMeasure::os()))
-            .map(|f| f.value.as_str())
+            .map(|f| f.value["en"].as_str())
             .collect();
         assert_eq!(os, ["NASOS 5.2.3"]);
         assert_eq!(details.times.len(), 10);
@@ -2946,13 +3080,13 @@ mod tests {
                 "Type (Full details)"
             ]
         );
-        let cut = &details.fields[2].value;
+        let cut = &details.fields[2].value["en"];
         assert_eq!(cut.chars().count(), LONGEST_VALUE);
         assert!(
             cut.starts_with("Ledger Suite 4.2; ") && cut.ends_with('…'),
             "{cut}"
         );
-        assert_eq!(details.fields[3].value, "Type (Full details) value");
+        assert_eq!(details.fields[3].value["en"], "Type (Full details) value");
         details.answer().expect("within the contract");
     }
 
@@ -3184,7 +3318,7 @@ mod tests {
                 &[],
             );
             assert_eq!(entry.state, live.state, "{what}");
-            let availability = live.fields[0].value.to_lowercase();
+            let availability = live.fields[0].value["en"].to_lowercase();
             if read.problems.is_empty() || availability == "not available" {
                 assert!(en.contains(&availability), "{what}: {en:?}");
             }

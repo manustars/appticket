@@ -169,19 +169,22 @@ percent-encoded), in place of a body: check them before answering. The add-on an
 | Field | Meaning |
 |---|---|
 | `state` | `ok`, `warning` or `problem`: how the asset is doing in the add-on's system. |
-| `fields` | Up to 40 values (at most 500 characters each), each with its `label`. Optional. |
+| `fields` | Up to 40 values, each with its `label`. A value is written as a label is, `{ "en": "Off", "it": "Disattivato" }` or a single string taken as English, at most 500 characters in each language, and may be blank. Optional. |
 | `links` | Up to 10 `http` or `https` links (at most 2000 characters each) into the add-on's system, each with its `label`. Optional. |
 
 A `label` (at most 100 characters) is written in every language of the agents' UI, as a
 rationale is (`GET /api/addon/whoami` lists them); a single string is taken as English. Agents
 read the label in their language; when it is missing, in English; and only when both are
-missing, in the first language the add-on gave. They see the fields, state and links beside the
-asset.
+missing, in the first language the add-on gave. They read a field's value the same way, so give in
+every language a value that the add-on's system words in them, as an availability, and as a single
+string one that has no language, as a name or an address. They see the fields, state and links
+beside the asset. A core older than values per language (0.11.0 and earlier) takes an answer with
+one as unavailable as a whole: there, give every value as a single string.
 
 Beside its fields, an add-on may give typed values: the asset's open problems, measures such as
 CPU, memory and disks, and times such as when it started
 ([ADR 0018](../docs/adr/0018-live-details-carry-typed-values-and-one-add-on-speaks-for-each-standard-measure.md)).
-Values carry no language: the core formats numbers, units, sizes and times in each agent's
+Typed values carry no language: the core formats numbers, units, sizes and times in each agent's
 language. All of them are optional, and a key the core does not know is left out, so an older
 core reads the rest of the answer as before and an add-on that gives none of them is read as
 before; an older core reads at most 20 fields, though, and an answer with more is unavailable
@@ -207,8 +210,8 @@ there. An answer with all of them:
               "measure": "boot" }],
   "fields": [{ "label": { "en": "Operating system", "it": "Sistema operativo" },
                "value": "Windows Server 2022 Standard", "measure": "os" },
-             { "label": { "en": "Firewall" }, "value": "Off", "state": "warning",
-               "as_of": "2026-12-07T06:00:00Z" }],
+             { "label": { "en": "Firewall" }, "value": { "en": "Off", "it": "Disattivato" },
+               "state": "warning", "as_of": "2026-12-07T06:00:00Z" }],
   "links": [{ "label": { "en": "Open in Watchtower" },
               "url": "https://watchtower.example.com/hosts/1042" }] }
 ```
@@ -229,7 +232,7 @@ there. An answer with all of them:
 | `measures[].max` | The largest the value can be, as a disk's size, which makes the measure a bar; above 0. A `percent` is a bar out of 100 without it. Without it, other units show the value as a number. The value may be below 0 or above `max`. Optional. |
 | `measures[].state` | `ok`, `warning` or `problem`: how the add-on's system judges the value, which colours it. The core sets no thresholds of its own. Optional. |
 | `measures[].measure` | The standard measure the value is, below. Optional. |
-| `measures[].as_of` | When the value was read, if not now: agents see when once it is older than 15 minutes. Optional. |
+| `measures[].as_of` | When the value was read, if not now: agents see when once it is older than 15 minutes. When the add-on's system keeps a value that has not changed without reading it again, the latest instant the add-on knows the value still held. Optional. |
 | `times` | Up to 10 instants, as when the asset started, which agents see as how long ago. Optional. |
 | `times[].label` | As a field's label. |
 | `times[].at` | The instant. |
@@ -250,8 +253,8 @@ and the next one's only when the first does not answer or does not give it. A va
 is more than 15 minutes old by the core's clock yields to the first later add-on whose value of
 the same standard measure is current, with an `as_of` within 15 minutes or none; when no later
 one is, the first's shows however old it is. An add-on with one old value of a standard measure
-yields that measure as a whole, so give `as_of` as when the value was read, and leave it out only
-for a value read now.
+yields that measure as a whole, so give `as_of` as when the value was read, or the latest instant
+the add-on knows it still held, and leave it out only for a value read now.
 Volume names compare ignoring case, the spaces around them and trailing `/` and `\`, with any
 spaces between those, and a drive letter reads as the drive: `C:\`, `C: \`, `c:` and `C:` are the
 volume `C:`, `/var/` and `/Var /` are `/var`, and `/` stays `/`. A volume name has at most 200

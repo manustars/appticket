@@ -74,7 +74,8 @@ pub enum DetailState {
 pub struct DetailField {
     /// Per language; agents read theirs, else English.
     pub label: Label,
-    pub value: String,
+    /// Per language, as a label; agents read theirs, else English. It may have no text.
+    pub value: Label,
     /// Colours this field alone; the asset's state is the answer's `state`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub state: Option<DetailState>,
@@ -577,7 +578,7 @@ pub(crate) enum LabelInput {
 #[derive(Deserialize)]
 struct FieldInput {
     label: LabelInput,
-    value: String,
+    value: LabelInput,
     state: Option<DetailState>,
     measure: Option<String>,
     as_of: Option<String>,
@@ -716,13 +717,10 @@ fn each<I, T>(
 }
 
 fn field(field: FieldInput) -> std::result::Result<DetailField, String> {
-    let value = field.value.trim();
-    if value.chars().count() > MAX_VALUE {
-        return Err(format!("a value is longer than {MAX_VALUE} characters"));
-    }
     Ok(DetailField {
         label: clean_label(field.label, MAX_LABEL)?,
-        value: value.to_owned(),
+        // Read as a label is, but a value with no text is still a field, as it was before.
+        value: texts(field.value, MAX_VALUE, "a value")?,
         state: field.state,
         measure: field.measure.as_deref().map(standard_measure).transpose()?,
         as_of: field.as_of.as_deref().map(instant).transpose()?,
@@ -945,11 +943,11 @@ mod tests {
             .collect()
     }
 
-    /// A field with a label and a value alone.
+    /// A field with a label and a value in English alone.
     fn text(label: Label, value: &str) -> DetailField {
         DetailField {
             label,
-            value: value.into(),
+            value: Label::from([("en".to_owned(), value.to_owned())]),
             state: None,
             measure: None,
             as_of: None,
@@ -1440,7 +1438,7 @@ mod tests {
             {"label": {"en": " Disk ", "it": " "}, "value": " full "}]}))
         .unwrap();
         assert_eq!(trimmed.fields[0].label, label(&[("en", "Disk")]));
-        assert_eq!(trimmed.fields[0].value, "full");
+        assert_eq!(trimmed.fields[0].value, label(&[("en", "full")]));
 
         let field = json!({"label": "Disk", "value": "full"});
         let link = json!({"label": "Open", "url": "https://watchtower.example.com/h/1"});

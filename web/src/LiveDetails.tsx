@@ -153,9 +153,9 @@ function Measure({ measure: m, shared, now }: { measure: DetailMeasure; shared: 
 }
 
 /**
- * A text field. On the asset's page a field with a state has its label and value in the state's
- * colour, the shape before the value, without changing the asset state; and one read long ago says
- * when.
+ * A text field, its label and value in the agent's language, else in English. On the asset's page a
+ * field with a state has its label and value in the state's colour, the shape before the value,
+ * without changing the asset state; and one read long ago says when.
  */
 function Field({ field: f, typed, shared, now }: { field: DetailField; typed: boolean; shared: Shared; now: number }) {
   const { locale } = useI18n()
@@ -165,7 +165,7 @@ function Field({ field: f, typed, shared, now }: { field: DetailField; typed: bo
       <dt className={state ? `field-state state-${state}` : undefined}>{inLanguage(f.label, locale)}</dt>
       <dd className={state ? `field-state state-${state}` : undefined}>
         {state && <StateShape state={state} />}
-        {f.value}
+        {inLanguage(f.value, locale)}
         {typed && <Updated asOf={f.as_of} shared={shared} now={now} />}
       </dd>
     </div>

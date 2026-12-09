@@ -15,6 +15,7 @@ use hd_addon_sdk::live_details::{
     Unit,
 };
 use serde::Deserialize;
+use time::OffsetDateTime;
 
 use crate::details::{at_most, label, measure_state};
 use crate::inventory;
@@ -285,6 +286,7 @@ impl ItemTable {
         &self,
         items: &[RawMeasureItem],
         triggers: &HashMap<String, Severity>,
+        latest: Option<OffsetDateTime>,
     ) -> Given {
         let mut given = Given::default();
         let mut standard: HashSet<String> = HashSet::new();
@@ -308,7 +310,7 @@ impl ItemTable {
                 {
                     continue;
                 }
-                let Some(value) = row.value(&items[i], &params, items, triggers) else {
+                let Some(value) = row.value(&items[i], &params, items, triggers, latest) else {
                     continue;
                 };
                 if let Some(measure) = &measure {
@@ -402,6 +404,7 @@ impl Row {
         params: &[String],
         items: &[RawMeasureItem],
         triggers: &HashMap<String, Severity>,
+        latest: Option<OffsetDateTime>,
     ) -> Option<RowValue> {
         let shown = self.label(item, params);
         match &self.shown {
@@ -416,7 +419,7 @@ impl Row {
                         let max = items
                             .iter()
                             .filter(|m| max_key.matches_with(&m.key_, &wanted))
-                            .find_map(|m| measures::reading(m, triggers))
+                            .find_map(|m| measures::reading(m, triggers, latest))
                             .filter(|max| max.value > 0.0);
                         if *complement && max.is_none() {
                             return None;
@@ -425,9 +428,9 @@ impl Row {
                     }
                     None => None,
                 };
-                let mut read = measures::reading(item, triggers)?;
+                let mut read = measures::reading(item, triggers, latest)?;
                 if let Some(max) = max {
-                    read.at = read.at.min(max.at);
+                    read.as_of = read.as_of.min(max.as_of);
                     read.severity = read.severity.max(max.severity);
                 }
                 let mut value = read.value;
@@ -444,17 +447,17 @@ impl Row {
                 }
                 Some(RowValue::Measure(measures::measured(
                     measure,
-                    read.at,
+                    read.as_of,
                     read.severity,
                 )))
             }
             Shown::Time(clock) => {
-                let read = measures::reading(item, triggers)?;
+                let read = measures::reading(item, triggers, latest)?;
                 let at = measures::started(*clock, &read)?;
-                Some(RowValue::Time(Time::new(shown, at).as_of(read.at)))
+                Some(RowValue::Time(Time::new(shown, at).as_of(read.as_of)))
             }
             Shown::Text => {
-                let at = measures::received(item)?;
+                let at = measures::as_of(item, latest)?;
                 let value = item.lastvalue.trim();
                 if value.is_empty() {
                     return None;

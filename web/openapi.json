@@ -11055,7 +11055,8 @@
             ]
           },
           "value": {
-            "type": "string"
+            "$ref": "#/components/schemas/BTreeMap",
+            "description": "Per language, as a label; agents read theirs, else English. It may have no text."
           }
         }
       },

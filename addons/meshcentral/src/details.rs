@@ -1174,7 +1174,7 @@ mod tests {
                     (
                         f.label["en"].clone(),
                         f.label["it"].clone(),
-                        f.value.clone(),
+                        f.value["en"].clone(),
                     )
                 })
                 .collect(),
