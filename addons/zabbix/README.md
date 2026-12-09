@@ -171,9 +171,9 @@ which mapping a host matches.
 When agents look at the asset of a host, one it supplied or one it is linked to, the core asks the
 add-on for the asset's live details (`GET /assets/{reference}`, on `addon.listen`), and the add-on
 asks Zabbix then. They are the host's open problems, its measures (CPU, memory, file systems) and
-when it started, which the core formats in each agent's language, and text fields. Labels and
-problems' severities are in English and Italian; problems' names and text values are as Zabbix
-words them, since the contract has them in one language only.
+when it started, which the core formats in each agent's language, and text fields. Labels,
+problems' severities and the host's availability are in English and Italian, which agents read in
+their language; problems' names and the other text values are as Zabbix has them.
 
 **Problems.** The host's open problems, leaving out suppressed ones and symptoms, as Zabbix's
 problem view does by default, the worst first and, of one severity, the latest first: each by its
@@ -206,9 +206,10 @@ volume being `C:` and its problem's name reading `FS [C:\]: Space is low`. A dri
 volume `C:`, while a folder a volume is mounted in, as `C:\mnt\data\`, is a volume of its own. A
 measure is a **problem** when the trigger of an open High or Disaster problem uses one of its items,
 a **warning** when the trigger of another open problem does, and has no state of its own otherwise;
-its time is that of its item's latest value, of the oldest for the average of the CPUs and for a
-volume with its size, which agents see once it is older than 15 minutes. Disabled items, items
-Zabbix does not support, and items without a value or whose value is no number are left out. Up to
+its time is that of its item's latest value, or a later one for an item whose values Zabbix keeps
+only when they change (below), of the oldest for the average of the CPUs and for a volume with its
+size, which agents see once it is older than 15 minutes. Disabled items, items Zabbix does not
+support, and items without a value or whose value is no number are left out. Up to
 30 measures are sent, CPU, memory, the volumes by name, then those of the
 [table of items](#items-of-other-templates); when they do not all fit, those of open problems are
 kept first, a problem's before a warning's; of the others, the table's that are no standard measure
@@ -230,7 +231,7 @@ least bad, with how many are open.
 
 | Field | Value |
 |---|---|
-| Availability (*Disponibilità*) | `Available`, `Partly available`, `Not available`, `Unknown`, or `Disabled` for a host Zabbix does not monitor; see below. |
+| Availability (*Disponibilità*) | `Available`, `Partly available`, `Not available`, `Unknown`, or `Disabled` for a host Zabbix does not monitor (*Disponibile*, *Parzialmente disponibile*, *Non disponibile*, *Sconosciuto*, *Disabilitato*, the Italian as Zabbix's frontend words it, which has no words of its own for partly available); see below. |
 | Main interface (*Interfaccia principale*) | The IP or DNS name Zabbix connects through, of the default interface of the agent, else SNMP, JMX or IPMI, as Zabbix's host list picks it; none without interfaces. |
 | The table's text fields | Each item a [row](#items-of-other-templates) with `as = "text"` matches, in the rows' order, the one giving `os` first, before the inventory's fields. |
 | Inventory fields | Each field of the host's inventory that an enabled item fills (the item's *Populates host inventory field*), when the inventory is automatic, by the name Zabbix's frontend gives the field in English and in Italian and in Zabbix's order, such as OS, Hardware, Software or Vendor (*Fornitore*); see below. The OS is the standard measure `os`, and is left out when a row of the table gives `os`. |
@@ -251,6 +252,27 @@ when another add-on of the asset gives one of them too, such as MeshCentral, age
 of the add-on that comes first in the order of add-ons for live details (*Administration →
 Add-ons*), and the other's only when the first does not answer or does not give it, or when the
 first's was read more than 15 minutes ago and the other's within the last 15 minutes.
+
+**Values kept only when they change.** Zabbix dates an item's value by when it last kept one. An
+item whose preprocessing discards a value unchanged since the last one kept, until a heartbeat has
+passed (*Discard unchanged with heartbeat*), as templates do for a host's boot time, its operating
+system or a volume's size, keeps a value that does not change only once per heartbeat: it would
+look older than 15 minutes while it is still true, and give way to another add-on's value of the
+same standard measure. The add-on reads each item's preprocessing with its value, and gives such a
+value as of the latest instant it can vouch for it: when the host's items last received a value,
+but never more than the heartbeat after the value was kept, since by then an unchanged value would
+have been kept again. When the host's values stop coming, such a value ages from when the last one
+came. What tells when they last came is the newest value of the items the live details read, of
+any type but those whose values Zabbix's server makes itself, calculated and internal items, which
+may keep coming when the host's do not. A heartbeat given by a user macro, which Zabbix's API does
+not resolve, leaves the value as of when it was kept, as does *Discard unchanged* without a
+heartbeat, after which an unchanged value is never kept again.
+
+**Upgrading from 0.11.0 or earlier**, the availability comes in English and Italian, which a core
+of 0.11.0 or earlier does not read: it shows the host's live details as unavailable. Upgrade the
+core and the add-on together, as the chart and Compose do. Values kept only when they change, such
+as when the host started, no longer give way to another add-on's while Zabbix still vouches for
+them.
 
 **Upgrading from 0.10.0 or earlier**, the OS field was the inventory's OS whatever filled it, and no
 other field of the inventory was shown: a host whose inventory is manual, or whose OS no item
@@ -283,8 +305,8 @@ access, which is why the host link is not it.
 The core waits 2 seconds: the add-on asks Zabbix its five questions at once (`host.get`,
 `problem.get`, and `item.get` for the items that count for availability, for those that fill the
 inventory, and for those of the measures and of the table's rows, looked for by the beginnings of
-their keys with their tags and the triggers that use them, and with their names when the table has
-rows) and gives up after 1.5 seconds, answering with an error, so
+their keys with their types, preprocessing, tags and the triggers that use them, and with their
+names when the table has rows) and gives up after 1.5 seconds, answering with an error, so
 that the agents see the details as unavailable in time; so it does when Zabbix refuses any of them.
 Each read is answered on its own, beside the rounds of the catalog: one waiting for Zabbix holds up
 nothing else. A host Zabbix does not have, or that the add-on's user cannot read, has no live
@@ -359,8 +381,9 @@ when the row's item has a value; without one, the keys' is shown. The rows are r
 and the items of a row with `*` by their parameters, numbers by their value: of two rows giving one
 standard measure, the first's value is shown. A measure's or a time's item whose value is no finite
 number, such as `GOOD`, and an item without a value are left out; a text longer than 500 characters
-is cut. A value is as of when Zabbix received it, a bar as of the older of its two items, and is a
-problem or a warning when an open problem's trigger uses its item, or its maximum's, as the
+is cut. A value is as of when Zabbix received it, or later for an item whose values Zabbix keeps
+only when they change ([Live details](#live-details)), a bar as of the older of its two items, and
+is a problem or a warning when an open problem's trigger uses its item, or its maximum's, as the
 standard measures are. A row's items are asked of Zabbix with the others, by the beginnings of their
 keys, and so are the items of `max_key`. An item that fills one of the inventory's fields the
 live details leave out, a serial number, a MAC address or a person's details (its *Populates host

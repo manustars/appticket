@@ -5,8 +5,8 @@
 //! [`LiveDetails`] are a state, text fields and links. [`TypedDetails`] add typed values beside
 //! them (ADR 0018): the asset's open [`Problem`]s, [`Measure`]s with a [`Unit`], such as CPU,
 //! memory and disks, and [`Time`]s, such as when it started; a measure, a time or a field may name
-//! a [`StandardMeasure`] that other add-ons of the asset may give too. Values carry no language:
-//! the core formats them for each agent.
+//! a [`StandardMeasure`] that other add-ons of the asset may give too. Typed values carry no
+//! language: the core formats them for each agent.
 //!
 //! The core takes an answer only as a whole: one that breaks a limit of the contract
 //! (`sdk/README.md`, "Live details") is unavailable. [`TypedDetails::answer`] says why before the
@@ -15,7 +15,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use serde::{Deserialize, Serialize, Serializer};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
@@ -89,7 +89,13 @@ pub enum DetailState {
 #[non_exhaustive]
 pub struct Field {
     pub label: Label,
-    pub value: String,
+    /// Per language of the agents' UI, as a label is; agents read theirs, else English. Written
+    /// as one text when it has only English, as add-ons gave it before, and read from either.
+    #[serde(
+        serialize_with = "english_alone_as_one_text",
+        deserialize_with = "one_text_or_per_language"
+    )]
+    pub value: Label,
     /// Colours this field alone, as a firewall that is off; the asset's state is the answer's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<DetailState>,
@@ -114,10 +120,17 @@ pub struct Link {
 }
 
 impl Field {
+    /// A field with a value in one language, taken as English.
     pub fn new(label: Label, value: impl Into<String>) -> Self {
+        Field::new_in(label, in_english(value))
+    }
+
+    /// A field with a value in each language of the agents' UI, as a label: `{"en": "Available",
+    /// "it": "Disponibile"}`.
+    pub fn new_in(label: Label, value: Label) -> Self {
         Field {
             label,
-            value: value.into(),
+            value,
             state: None,
             standard_measure: None,
             as_of: None,
@@ -268,7 +281,7 @@ impl TypedDetails {
         })?;
         each("fields", &self.fields, |field| {
             within("label", check_label(&field.label, MAX_LABEL))?;
-            within("value", check_text(&field.value, MAX_VALUE))?;
+            within("value", check_texts(&field.value, MAX_VALUE))?;
             check_measure_and_as_of(&field.standard_measure, &field.as_of)
         })?;
         each("links", &self.links, |link| {
@@ -434,7 +447,7 @@ pub(crate) fn check_label(label: &Label, most: usize) -> Result<(), String> {
 
 /// Whether `texts` have language tags of 2 to 8 lowercase letters and texts of at most `most`
 /// characters once trimmed, as a label's; unlike a label, they may have no text, as a problem's
-/// severity, which is then none.
+/// severity, which is then none, or a field's value.
 fn check_texts(texts: &Label, most: usize) -> Result<(), String> {
     for (language, text) in texts {
         let tag =
@@ -778,18 +791,42 @@ fn optional_number<S: Serializer>(value: &Option<f64>, serializer: S) -> Result<
     }
 }
 
-/// A problem's severity as JSON: one text when it has only English, so that what an add-on giving
-/// one text answers is as it was before severities per language, else the label.
+/// A problem's severity as JSON, as [`english_alone_as_one_text`] writes it.
 fn severity_text<S: Serializer>(
     severity: &Option<Label>,
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
     match severity {
-        Some(label) if label.len() == 1 && label.contains_key("en") => {
-            serializer.serialize_str(&label["en"])
-        }
-        _ => severity.serialize(serializer),
+        Some(texts) => english_alone_as_one_text(texts, serializer),
+        None => serializer.serialize_none(),
     }
+}
+
+/// Texts per language as JSON: one text when they have only English, so that what an add-on
+/// giving one text answers is as it was before severities and values per language, else the
+/// texts by language.
+fn english_alone_as_one_text<S: Serializer>(
+    texts: &Label,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    match texts.get("en") {
+        Some(text) if texts.len() == 1 => serializer.serialize_str(text),
+        _ => texts.serialize(serializer),
+    }
+}
+
+/// Texts per language as JSON gives them: by language, or one text taken as English.
+fn one_text_or_per_language<'de, D: Deserializer<'de>>(given: D) -> Result<Label, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Given {
+        PerLanguage(Label),
+        English(String),
+    }
+    Ok(match Given::deserialize(given)? {
+        Given::PerLanguage(texts) => texts,
+        Given::English(text) => in_english(text),
+    })
 }
 
 #[cfg(test)]
@@ -915,9 +952,12 @@ mod tests {
                 .standard_measure(StandardMeasure::os()),
             )
             .field(
-                Field::new(in_english("Firewall"), "Off")
-                    .state(DetailState::Warning)
-                    .as_of(instant("2026-12-07T06:00:00Z")),
+                Field::new_in(
+                    in_english("Firewall"),
+                    label(&[("en", "Off"), ("it", "Disattivato")]),
+                )
+                .state(DetailState::Warning)
+                .as_of(instant("2026-12-07T06:00:00Z")),
             )
             .link(Link::new(
                 in_english("Open in Watchtower"),
@@ -966,6 +1006,41 @@ mod tests {
             json!({"it": "Bassa"})
         );
         assert_eq!(written(problem()), Value::Null, "none is left out");
+    }
+
+    /// A field's value is written per language, but as one text when it has only English, as
+    /// add-ons gave it before; it is read from either, one text taken as English.
+    #[test]
+    fn a_value_in_english_alone_is_written_as_one_text() {
+        let availability = || in_english("Availability");
+        let written = |field: Field| serde_json::to_value(field).unwrap()["value"].clone();
+        assert_eq!(
+            written(Field::new(availability(), "Available")),
+            json!("Available")
+        );
+        assert_eq!(
+            written(Field::new_in(availability(), in_english("Available"))),
+            json!("Available")
+        );
+        let both = label(&[("en", "Available"), ("it", "Disponibile")]);
+        assert_eq!(
+            written(Field::new_in(availability(), both.clone())),
+            json!({"en": "Available", "it": "Disponibile"})
+        );
+        assert_eq!(written(Field::new(availability(), "")), json!(""));
+
+        let read = |value: Value| {
+            serde_json::from_value::<Field>(
+                json!({"label": {"en": "Availability"}, "value": value}),
+            )
+            .map(|field| field.value)
+        };
+        assert_eq!(read(json!("Available")).unwrap(), in_english("Available"));
+        assert_eq!(
+            read(json!({"en": "Available", "it": "Disponibile"})).unwrap(),
+            both
+        );
+        assert!(read(json!(1)).is_err());
     }
 
     fn percent(value: f64) -> Measure {
@@ -1068,6 +1143,20 @@ mod tests {
             ),
             ("a value of 500 characters", ok().field(text(&at_most(500)))),
             ("an empty value", ok().field(text(""))),
+            (
+                "a value of 500 characters in each language",
+                ok().field(Field::new_in(
+                    in_english("Availability"),
+                    label(&[
+                        ("en", at_most(500).as_str()),
+                        ("it", format!(" {} ", at_most(500)).as_str()),
+                    ]),
+                )),
+            ),
+            (
+                "a value in no language",
+                ok().field(Field::new_in(in_english("Availability"), Label::new())),
+            ),
             (
                 "a value below 0",
                 ok().measure(Measure::new(in_english("Outside"), -12.5, Unit::Celsius)),
@@ -1286,7 +1375,23 @@ mod tests {
             (
                 "a value of 501 characters",
                 ok().field(text(&too_long(500))),
-                "fields[0].value: longer than 500 characters",
+                "fields[0].value: the text in \"en\" is longer than 500 characters",
+            ),
+            (
+                "a value of 501 characters in Italian",
+                ok().field(Field::new_in(
+                    in_english("Availability"),
+                    label(&[("en", "Available"), ("it", too_long(500).as_str())]),
+                )),
+                "fields[0].value: the text in \"it\" is longer than 500 characters",
+            ),
+            (
+                "a value's language tag in upper case",
+                ok().field(Field::new_in(
+                    in_english("Availability"),
+                    label(&[("EN", "Available")]),
+                )),
+                "fields[0].value: \"EN\" is not a language tag",
             ),
         ] {
             let refused = details.answer().expect_err(why).to_string();

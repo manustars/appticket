@@ -34,8 +34,9 @@ async fn agents_read_the_live_details_of_a_customer_s_assets(db: PgPool) {
             "details": {
                 "state": "warning",
                 "fields": [
-                    {"label": {"en": "Disk /var", "it": "Disco /var"}, "value": "91% full"},
-                    {"label": {"en": "Uptime"}, "value": "12 days"}
+                    {"label": {"en": "Disk /var", "it": "Disco /var"},
+                     "value": {"en": "91% full"}},
+                    {"label": {"en": "Uptime"}, "value": {"en": "12 days"}}
                 ],
                 "links": [{"label": {"en": "Open in Watchtower"},
                            "url": "https://watchtower.example.com/hosts/1042"}]
@@ -428,9 +429,9 @@ async fn agents_read_problems_measures_and_times_as_the_addon_gives_them(db: PgP
             ],
             "fields": [
                 {"label": {"en": "Operating system", "it": "Sistema operativo"},
-                 "value": "Windows Server 2022 Standard", "measure": "os"},
-                {"label": {"en": "Firewall"}, "value": "Off", "state": "warning",
-                 "as_of": "2026-12-07T06:00:00Z"}
+                 "value": {"en": "Windows Server 2022 Standard"}, "measure": "os"},
+                {"label": {"en": "Firewall"}, "value": {"en": "Off", "it": "Disattivato"},
+                 "state": "warning", "as_of": "2026-12-07T06:00:00Z"}
             ],
             "links": [{"label": {"en": "Open in Watchtower"},
                        "url": "https://watchtower.example.com/hosts/1042"}]
@@ -523,6 +524,50 @@ async fn a_problem_s_severity_is_read_in_each_language_the_addon_gave(db: PgPool
     );
 }
 
+/// A field's value is read as a label is, in each language the add-on gave it, so that agents read
+/// it in theirs: a single string, as add-ons gave it before, is taken as English, each text is
+/// trimmed and an empty one left out. Unlike a label, a value may be blank, as it could before.
+#[sqlx::test]
+async fn a_field_s_value_is_read_in_each_language_the_addon_gave(db: PgPool) {
+    let api = Client::new(&db).await;
+    let values = [
+        json!({"en": " Available ", "it": "Disponibile"}),
+        json!("Off"),
+        json!({"en": "On", "it": " "}),
+        json!({"it": "Acceso"}),
+        json!(" "),
+        json!({}),
+    ];
+    let (url, _) = fake_addon(move |_| {
+        Answer::Json(json!({"state": "ok", "fields": values.iter().map(|value| {
+                json!({"label": {"en": "Availability", "it": "Disponibilità"}, "value": value})
+            }).collect::<Vec<_>>()}))
+    })
+    .await;
+    addon_at(&db, "watchtower", &url).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    let srv = supplied_asset(&db, brightfield, "SRV-01", "watchtower", "host-1042").await;
+
+    let details = api.get(&format!("/api/assets/{srv}/live-details")).await;
+    let read: Vec<&serde_json::Value> = details[0]["details"]["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|field| &field["value"])
+        .collect();
+    assert_eq!(
+        read,
+        [
+            &json!({"en": "Available", "it": "Disponibile"}),
+            &json!({"en": "Off"}),
+            &json!({"en": "On"}),
+            &json!({"it": "Acceso"}),
+            &json!({}),
+            &json!({}),
+        ]
+    );
+}
+
 /// An answer that breaks one rule of problems, measures, times or fields is unavailable as a
 /// whole, and the core's log says why; one at each limit is read. Each answer below is an asset
 /// of its own, named by what it does.
@@ -543,6 +588,8 @@ async fn an_answer_breaking_a_rule_of_typed_values_is_unavailable_with_the_reaso
     let field = json!({"label": "Firewall", "value": "On"});
     let mut at_the_limits_problem = problem(&"x".repeat(300));
     at_the_limits_problem["severity"] = json!({"en": "x".repeat(50), "it": "x".repeat(50)});
+    let mut at_the_limits_fields = vec![field.clone(); 40];
+    at_the_limits_fields[0]["value"] = json!({"en": "x".repeat(500), "it": "x".repeat(500)});
     let at_the_limits = json!({
         "state": "ok",
         "problems": vec![at_the_limits_problem; 20],
@@ -554,7 +601,7 @@ async fn an_answer_breaking_a_rule_of_typed_values_is_unavailable_with_the_reaso
             measure(json!({"value": -12.5, "unit": "celsius"}))
         }).collect::<Vec<_>>(),
         "times": vec![time.clone(); 10],
-        "fields": vec![field.clone(); 40],
+        "fields": at_the_limits_fields,
     });
     let cases: Vec<(&str, serde_json::Value, &str)> = vec![
         (
@@ -604,6 +651,27 @@ async fn an_answer_breaking_a_rule_of_typed_values_is_unavailable_with_the_reaso
             "severity-as-number",
             json!({"state": "ok", "problems": [{"name": "Disk full", "state": "warning",
                    "severity": 2}]}),
+            "the answer is not live details",
+        ),
+        (
+            "long-value",
+            json!({"state": "ok", "fields": [{"label": "Firewall", "value": "x".repeat(501)}]}),
+            "a value is longer than 500 characters",
+        ),
+        (
+            "long-italian-value",
+            json!({"state": "ok", "fields": [{"label": "Firewall",
+                   "value": {"en": "On", "it": "x".repeat(501)}}]}),
+            "a value is longer than 500 characters",
+        ),
+        (
+            "value-language-tag",
+            json!({"state": "ok", "fields": [{"label": "Firewall", "value": {"EN": "On"}}]}),
+            "is not a language tag",
+        ),
+        (
+            "value-as-number",
+            json!({"state": "ok", "fields": [{"label": "Firewall", "value": 1}]}),
             "the answer is not live details",
         ),
         (

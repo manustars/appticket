@@ -56,3 +56,6 @@ field alone; the asset state is still the worst state the add-ons give the asset
   replaced by another add-on's.
 - Add-ons map their own tools' data to the standard measures and units; the core never reads a
   tool's item keys or field names.
+- When a value was read is, for the core, the latest instant the add-on can vouch for it: a tool
+  that keeps an unchanged value only once in a while, as Zabbix discarding it until a heartbeat,
+  would otherwise make a value still true look old, and yield to another add-on's.

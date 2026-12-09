@@ -583,7 +583,10 @@ mod tests {
         assert!(!reads.is_under_way(&read("node//x", Info::System)));
         let details = cache.details("node//x@y", now()).unwrap().unwrap();
         assert!(
-            details.fields.iter().any(|f| f.value == "Kestrel K3-2100"),
+            details
+                .fields
+                .iter()
+                .any(|f| f.value["en"] == "Kestrel K3-2100"),
             "{details:?}"
         );
     }

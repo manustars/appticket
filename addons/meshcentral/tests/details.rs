@@ -67,7 +67,7 @@ async fn live_details(core: &Core, customer: Uuid) -> Vec<Option<Read>> {
                         (
                             text(f, "en"),
                             text(f, "it"),
-                            f["value"].as_str().unwrap().to_owned(),
+                            f["value"]["en"].as_str().unwrap().to_owned(),
                         )
                     })
                     .collect(),
@@ -491,7 +491,7 @@ fn value_of<'a>(details: &'a Value, label: &str) -> Option<&'a str> {
     details["fields"]
         .as_array()?
         .iter()
-        .find(|f| f["label"]["en"] == label)?["value"]
+        .find(|f| f["label"]["en"] == label)?["value"]["en"]
         .as_str()
 }
 
