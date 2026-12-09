@@ -549,7 +549,7 @@ async fn the_asset_list_shows_how_long_a_device_is_online_and_its_remote_access_
         if asset["name"] == web {
             assert_eq!(
                 said,
-                &json!({"addon": common::ADDON, "state": "ok",
+                &json!({"addon": common::ADDON, "addon_display_name": "MeshCentral", "state": "ok",
                         "summary": {"en": "online for 3 days", "it": "online da 3 giorni"},
                         "remote_access": every_view_online()})
             );
@@ -628,9 +628,11 @@ async fn a_device_linked_to_an_asset_the_customer_had_is_in_the_bulk_read_as_one
         .collect();
     assert_eq!(
         from_meshcentral,
-        [&json!({"addon": common::ADDON, "state": "ok",
+        [
+            &json!({"addon": common::ADDON, "addon_display_name": "MeshCentral", "state": "ok",
                  "summary": {"en": "online for 2 hours", "it": "online da 2 ore"},
-                 "remote_access": every_view_online()})],
+                 "remote_access": every_view_online()})
+        ],
         "{asset}"
     );
     mc.clean_up().await;
