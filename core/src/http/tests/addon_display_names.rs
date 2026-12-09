@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use super::{Client, addon};
-use crate::addons::{CATALOG_WRITE, NAMES_WRITE, PROPOSALS_WRITE, TICKETS_WRITE};
+use crate::addons::{CATALOG_WRITE, NAMES_WRITE, PROPOSALS_WRITE, TICKETS_READ, TICKETS_WRITE};
 use crate::testing::{self, Answer};
 
 /// Gives `name` as the add-on's display name, expecting `status`; the body answered.
@@ -55,7 +55,13 @@ async fn agents_read_the_display_name_wherever_an_addon_is_named(db: PgPool) {
                                        {"reference": "srv-01", "state": "ok"}]}))
     })
     .await;
-    let scopes = [CATALOG_WRITE, TICKETS_WRITE, PROPOSALS_WRITE, NAMES_WRITE];
+    let scopes = [
+        CATALOG_WRITE,
+        TICKETS_READ,
+        TICKETS_WRITE,
+        PROPOSALS_WRITE,
+        NAMES_WRITE,
+    ];
     let watchtower = addon_at(&db, &api, "watchtower", &url, &scopes).await;
     let lookout = addon_at(&db, &api, "lookout", &url, &[CATALOG_WRITE]).await;
     give(&watchtower, json!(" WatchTower "), StatusCode::NO_CONTENT).await;
@@ -148,6 +154,12 @@ async fn agents_read_the_display_name_wherever_an_addon_is_named(db: PgPool) {
     let ticket = api.get(&format!("/api/tickets/{number}")).await;
     assert_eq!(ticket["opened_by_addon"], "watchtower");
     assert_eq!(ticket["opened_by_addon_display_name"], "WatchTower");
+    // Add-ons reading the ticket read it too (sdk/README.md, Tickets).
+    let read = watchtower
+        .get(&format!("/api/addon/tickets/{number}"))
+        .await;
+    assert_eq!(read["opened_by_addon"], "watchtower");
+    assert_eq!(read["opened_by_addon_display_name"], "WatchTower");
     assert_eq!(ticket["proposals"][0]["addon"], "watchtower");
     assert_eq!(ticket["proposals"][0]["addon_display_name"], "WatchTower");
     let note = ticket["timeline"]
@@ -206,8 +218,8 @@ async fn agents_read_the_display_name_wherever_an_addon_is_named(db: PgPool) {
 }
 
 /// A display name is trimmed, at most 50 characters and without control characters; an empty one,
-/// or none, means the add-on gives none. What does not fit is refused with a sentence, and the
-/// name given before stays. Only an add-on's token gives one.
+/// or null, means the add-on gives none, while a body without it is refused. What does not fit is
+/// refused with a sentence, and the name given before stays. Only an add-on's token gives one.
 #[sqlx::test]
 async fn a_display_name_is_trimmed_and_at_most_fifty_characters(db: PgPool) {
     let api = Client::new(&db).await;
@@ -235,6 +247,12 @@ async fn a_display_name_is_trimmed_and_at_most_fifty_characters(db: PgPool) {
     give(&watchtower, json!("  "), StatusCode::NO_CONTENT).await;
     assert_eq!(display_name(&api, "watchtower").await, Value::Null);
     give(&watchtower, json!("WatchTower"), StatusCode::NO_CONTENT).await;
+    // A body that forgets the name does not clear it: only null or an empty one does.
+    let (status, body) = watchtower
+        .call("PUT", "/api/addon/display-name", Some(json!({})))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(display_name(&api, "watchtower").await, json!("WatchTower"));
     give(&watchtower, Value::Null, StatusCode::NO_CONTENT).await;
     assert_eq!(display_name(&api, "watchtower").await, Value::Null);
 

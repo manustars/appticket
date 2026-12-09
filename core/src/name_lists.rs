@@ -353,8 +353,8 @@ pub(crate) async fn pick_listed(
     system: &str,
     name: &str,
 ) -> Result<Option<Picked>> {
-    let found: Option<(String, String, Option<String>)> = sqlx::query_as(
-        "SELECT coalesce(d.display_name, l.addon), l.system, n.name FROM name_lists l
+    let found: Option<(String, Option<String>, String, Option<String>)> = sqlx::query_as(
+        "SELECT l.addon, d.display_name, l.system, n.name FROM name_lists l
          JOIN addons d ON d.name = l.addon
          LEFT JOIN listed_names n
                 ON n.addon = l.addon AND lower(n.name) COLLATE \"C\" = lower($2) COLLATE \"C\"
@@ -366,9 +366,10 @@ pub(crate) async fn pick_listed(
     .await?;
     match found {
         None => Ok(None),
-        Some((_, system, Some(name))) => Ok(Some(Picked { system, name })),
-        Some((addon, system, None)) => rule(format!(
-            "the name {name:?} is not in the name list the add-on {addon} sends of {system}"
+        Some((_, _, system, Some(name))) => Ok(Some(Picked { system, name })),
+        Some((addon, display_name, system, None)) => rule(format!(
+            "the name {name:?} is not in the name list the add-on {} sends of {system}",
+            crate::addons::shown_name(&addon, display_name.as_deref())
         )),
     }
 }

@@ -3796,8 +3796,9 @@ export interface components {
             /**
              * @description As it is written, such as "MeshCentral": trimmed, at most 50 characters, without control
              *     characters. Empty or null for none: agents then read the add-on's registered name.
+             *     Required, so that a body that forgets it clears nothing.
              */
-            display_name?: string | null;
+            display_name: string | null;
         };
         Draft: {
             body: string;
@@ -4060,9 +4061,14 @@ export interface components {
             addons: string[];
             /**
              * @description The display name each of them gave, in the same order, null for one that gave none; read
-             *     only: setting the order ignores it.
+             *     only: setting the order does not take it.
              */
-            display_names?: (string | null)[];
+            display_names: (string | null)[];
+        };
+        /** @description The order of add-ons for live details to set, without the display names that reading it gives. */
+        LiveDetailsOrderSet: {
+            /** @description Every add-on's name, each once, the first to speak first. */
+            addons: string[];
         };
         MailState: {
             /** @description The address replies come from; null when agents cannot reply. */
@@ -6405,7 +6411,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["LiveDetailsOrder"];
+                "application/json": components["schemas"]["LiveDetailsOrderSet"];
             };
         };
         responses: {

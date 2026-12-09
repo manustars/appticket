@@ -425,9 +425,9 @@ Decided in [ADR 0017](adr/0017-requesters-sign-in-to-the-portal-with-an-e-mail-l
 - Agents read an add-on by its display name, the name of its system as it is written
   ("MeshCentral"), which the add-on gives the core itself at every start, wherever the add-on is
   named, the core's sentences to them included; one that gives none, such as one of an earlier
-  version, reads as its registered name with a capital letter. The registered name stays the
-  identifier of commands, configuration and the API, and Administration shows it beside a display
-  name that reads otherwise.
+  version, reads as its registered name: with a capital letter in the UI, as registered in the
+  core's sentences. The registered name stays the identifier of commands, configuration and the
+  API, and Administration shows it beside a display name that reads otherwise.
 - An add-on changes only what it is the source of: the assets it supplied (their name, kind,
   serial number, hardware UUID and site, and retiring them when they leave its system), never a
   holder, an asset entered by hand or one another add-on supplied. Customers and requesters
