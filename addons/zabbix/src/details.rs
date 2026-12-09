@@ -1491,6 +1491,7 @@ mod tests {
             json!([
                 "key_",
                 "type",
+                "delay",
                 "status",
                 "state",
                 "lastvalue",
@@ -1508,7 +1509,15 @@ mod tests {
             .unwrap();
         assert_eq!(
             measured["output"],
-            json!(["key_", "type", "status", "state", "lastvalue", "lastclock"])
+            json!([
+                "key_",
+                "type",
+                "delay",
+                "status",
+                "state",
+                "lastvalue",
+                "lastclock"
+            ])
         );
     }
 
@@ -1918,6 +1927,133 @@ mod tests {
             silent["measures"][1]["as_of"],
             json!("2026-12-04T01:56:30Z")
         );
+    }
+
+    /// `item` polled every `delay`, as `item.get` gives an item's update interval.
+    fn polled_every(mut item: Value, delay: &str) -> Value {
+        item["delay"] = json!(delay);
+        item
+    }
+
+    /// Zabbix keeps an unchanged value again only at the item's first poll after its heartbeat
+    /// has passed, so such a value is vouched for until the heartbeat plus the item's update
+    /// interval after it was kept: an item polled hourly with a heartbeat of an hour is still
+    /// current an hour and a half after its value was kept, and is as of two hours after it past
+    /// both. An interval the add-on cannot read, given by a user macro, flexible or scheduling,
+    /// or none for an item that does not poll, leaves the cap at the heartbeat.
+    #[test]
+    fn a_value_discarded_unchanged_stays_current_until_the_first_poll_after_its_heartbeat() {
+        const AGENT: &str = "0";
+        const DEPENDENT: &str = "18";
+        let os = table(
+            r#"
+            [[live_details.items]]
+            key = "system.sw.os"
+            as = "text"
+            measure = "os"
+            label = "OS"
+            "#,
+        );
+        let minutes = |m: i64| m * 60;
+        let read = answered_with(
+            json!([
+                // The host's latest data, received at 01:56:30.
+                item_received("system.cpu.util", AGENT, "12.5", 0, None),
+                // Past its heartbeat, within its interval: as of 01:56:30.
+                polled_every(
+                    item_received(
+                        "system.boottime",
+                        AGENT,
+                        "1795744590",
+                        minutes(90),
+                        Some("1h"),
+                    ),
+                    "1h",
+                ),
+                // Past both: as of 01:26:30, two hours after it was received at 23:26:30.
+                polled_every(
+                    item_received("system.sw.os", AGENT, "Linux 6.1", minutes(150), Some("1h")),
+                    "3600",
+                ),
+                // An interval in a macro: as of 01:26:30, the heartbeat after it was received.
+                item_received("vfs.fs.size[/,pused]", AGENT, "61", 0, None),
+                polled_every(
+                    item_received(
+                        "vfs.fs.size[/,total]",
+                        AGENT,
+                        "53687091200",
+                        minutes(60),
+                        Some("30m"),
+                    ),
+                    "{$VFS.FS.INTERVAL}",
+                ),
+                // A flexible interval: as of 01:26:30.
+                item_received("vfs.fs.size[/srv,pused]", AGENT, "20", 0, None),
+                polled_every(
+                    item_received(
+                        "vfs.fs.size[/srv,total]",
+                        AGENT,
+                        "107374182400",
+                        minutes(60),
+                        Some("30m"),
+                    ),
+                    "1h;10s/1-5,09:00-18:00",
+                ),
+                // An item that does not poll: as of 01:26:30.
+                item_received("vfs.fs.size[/data,pused]", AGENT, "30", 0, None),
+                polled_every(
+                    item_received(
+                        "vfs.fs.size[/data,total]",
+                        DEPENDENT,
+                        "214748364800",
+                        minutes(60),
+                        Some("30m"),
+                    ),
+                    "0",
+                ),
+            ]),
+            json!([]),
+            &os,
+        );
+        let as_of = |list: &str, measure: &str| {
+            read[list]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|value| value["measure"] == measure)
+                .unwrap_or_else(|| panic!("no {measure} in {read}"))["as_of"]
+                .clone()
+        };
+        assert_eq!(as_of("times", "boot"), json!("2026-12-04T01:56:30Z"));
+        assert_eq!(as_of("fields", "os"), json!("2026-12-04T01:26:30Z"));
+        assert_eq!(as_of("measures", "volume:/"), json!("2026-12-04T01:26:30Z"));
+        assert_eq!(
+            as_of("measures", "volume:/srv"),
+            json!("2026-12-04T01:26:30Z")
+        );
+        assert_eq!(
+            as_of("measures", "volume:/data"),
+            json!("2026-12-04T01:26:30Z")
+        );
+
+        // The host fell silent at 01:36:30: the value still ages from then.
+        let silent = answered(
+            json!([
+                item_received("system.cpu.util", AGENT, "12.5", minutes(20), None),
+                polled_every(
+                    item_received(
+                        "system.boottime",
+                        AGENT,
+                        "1795744590",
+                        minutes(90),
+                        Some("1h"),
+                    ),
+                    "1h",
+                ),
+            ]),
+            json!([]),
+        );
+        assert_eq!(silent["times"][0]["as_of"], json!("2026-12-04T01:36:30Z"));
     }
 
     /// An item of a standard measure as `item.get` answers it, enabled and supported, with the
