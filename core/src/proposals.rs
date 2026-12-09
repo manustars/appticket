@@ -214,10 +214,7 @@ pub async fn submit(
                     match retired {
                         None => return Err(Error::NotFound("topic")),
                         Some(true) => {
-                            return rule(format!(
-                                "the topic {} is retired and is given to no more tickets",
-                                crate::topics::path_of(db, Some(*topic_id)).await?
-                            ));
+                            return crate::tickets::retired_topic(db, Some(*topic_id)).await;
                         }
                         Some(false) => {}
                     }

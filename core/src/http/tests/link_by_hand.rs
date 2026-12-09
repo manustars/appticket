@@ -461,6 +461,84 @@ async fn linking_by_hand_refuses_what_is_not_the_same_asset_of_one_customer(db: 
     );
 }
 
+/// Two agents linking, at the same moment, an asset of Brightfield into one of Harbor Lane and that
+/// one into the first are both refused as one alone is, never failing: assets never change
+/// customer, so two of different customers are refused before anything is locked, and the two
+/// links never wait for each other. Both assets stay as they were.
+#[sqlx::test]
+async fn crossed_links_between_two_customers_assets_are_both_refused(db: PgPool) {
+    let api = Client::new(&db).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    let harbor = testing::customer(&db, "Harbor Lane").await;
+    testing::asset_kind(&db, "Laptop").await;
+    let watchtower = addon(&db, &api, "watchtower", &[CATALOG_WRITE]).await;
+    let ours = created(
+        &watchtower,
+        brightfield,
+        "host-1",
+        "PC-FRONTDESK",
+        json!({}),
+    )
+    .await;
+    let theirs = created(&watchtower, harbor, "host-2", "PC-HARBOR", json!({})).await;
+    let lena = agent_with(
+        &db,
+        "lena@northgate.test",
+        &[Permission::ManageCatalog],
+        &CustomerAccess::All,
+    )
+    .await;
+    let omar = agent_with(
+        &db,
+        "omar@northgate.test",
+        &[Permission::ManageCatalog],
+        &CustomerAccess::All,
+    )
+    .await;
+
+    // Holding both assets makes each link wait at the asset it would lock first, if it locked any:
+    // let go, each would hold one and wait for the other's.
+    let mut holder = db.begin().await.unwrap();
+    let both: Vec<Uuid> = [&ours, &theirs].map(|id| id.parse().unwrap()).into();
+    sqlx::query("SELECT 1 FROM assets WHERE id = ANY($1) FOR UPDATE")
+        .bind(&both)
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+    let crossed = async {
+        tokio::join!(
+            link_into(&lena, &ours, &theirs),
+            link_into(&omar, &theirs, &ours)
+        )
+    };
+    tokio::pin!(crossed);
+    let (one, other) = tokio::select! {
+        answers = &mut crossed => answers,
+        true = testing::statements_wait_for_locks(&db, 2) => {
+            holder.commit().await.unwrap();
+            crossed.await
+        }
+    };
+
+    for ((status, json), (asset, into)) in [
+        (one, ("PC-FRONTDESK", "PC-HARBOR")),
+        (other, ("PC-HARBOR", "PC-FRONTDESK")),
+    ] {
+        let refused = format!(
+            "The assets {asset} and {into} belong to different customers: an asset is linked \
+             only into another asset of its customer."
+        );
+        assert_eq!(
+            (status, json["error"].as_str()),
+            (StatusCode::CONFLICT, Some(refused.as_str())),
+            "{json}"
+        );
+    }
+    for asset in [&ours, &theirs] {
+        assert!(read(&api, asset).await["retired_at"].is_null());
+    }
+}
+
 /// Linking by hand needs managing the catalog, and stays within the agent's customer access: an
 /// agent limited to Brightfield finds neither an Oakmont asset to link nor one to link into, with
 /// the very answer given for an asset that does not exist, whether their role allows it or not,

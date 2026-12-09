@@ -278,6 +278,103 @@ async fn a_ticket_opened_from_an_inbox_message_on_a_closed_ticket_follows_it(db:
     );
 }
 
+/// Otto and Olga, who departed from Oakmont, answer Brightfield's closed ticket: both messages
+/// wait in the inbox, attributed to Oakmont. Nina, who sorts the inbox for Oakmont and Coldwater
+/// only, opens a ticket of Coldwater from Otto's by hand, and from Olga's by accepting the
+/// Assistant's proposal to: each follows the closed ticket, which she reads by its number only,
+/// and does not find itself.
+#[sqlx::test]
+async fn tickets_opened_from_the_inbox_by_a_limited_agent_follow_a_closed_ticket_outside_the_access(
+    db: PgPool,
+) {
+    let desk = desk(&db).await;
+    let closed = desk.closed;
+    let coldwater = testing::customer(&db, "Coldwater").await;
+    let olga = testing::requester(&db, desk.oakmont, "olga@oakmont.test").await;
+    for departed in [desk.otto, olga] {
+        crate::requesters::depart(&db, departed).await.unwrap();
+    }
+    let reply = format!("<{PRINTER_JAMS}>");
+    let by_hand = waiting(
+        &db,
+        &desk.agent,
+        "otto@oakmont.test",
+        "Re: Printer jams",
+        Some(&reply),
+    )
+    .await;
+    let by_proposal = waiting(
+        &db,
+        &desk.agent,
+        "olga@oakmont.test",
+        "Re: Printer jams again",
+        Some(&reply),
+    )
+    .await;
+    let assistant = addon(&db, &desk.agent, "assistant", &["proposals:write"]).await;
+    let (status, proposal) = assistant
+        .call(
+            "POST",
+            "/api/addon/proposals",
+            Some(
+                json!({"message_id": by_proposal, "rationale": "Coldwater's printer.",
+                        "content": {"kind": "triage", "action": "open_ticket",
+                                    "customer_id": coldwater}}),
+            ),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{proposal}");
+    let nina = agent_with(
+        &db,
+        "nina@northgate.test",
+        &[Permission::SortInbox, Permission::WorkTickets],
+        &CustomerAccess::Only(vec![desk.oakmont, coldwater]),
+    )
+    .await;
+
+    let (status, opened) = nina
+        .call(
+            "POST",
+            &format!("/api/inbox/{by_hand}/ticket"),
+            Some(json!({"customer_id": coldwater})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{opened}");
+    let (status, accepted) = nina
+        .call(
+            "POST",
+            &format!("/api/proposals/{}/accept", proposal["id"].as_str().unwrap()),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{accepted}");
+
+    for (way, number) in [
+        ("by hand", &opened["number"]),
+        ("by accepting the proposal", &accepted["ticket_number"]),
+    ] {
+        let seen = nina.get(&format!("/api/tickets/{number}")).await;
+        assert_eq!(seen["customer"]["id"], coldwater.to_string(), "{way}");
+        assert_eq!(
+            seen["follows"],
+            json!({"number": closed, "title": null}),
+            "{way}"
+        );
+    }
+    let (status, _) = nina
+        .call("GET", &format!("/api/tickets/{closed}"), None)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let read = desk.agent.get(&format!("/api/tickets/{closed}")).await;
+    assert_eq!(
+        read["followed_by"],
+        json!([
+            {"number": accepted["ticket_number"], "title": "Re: Printer jams again"},
+            {"number": opened["number"], "title": "Re: Printer jams"},
+        ])
+    );
+}
+
 /// Replies are recognised by their headers, not by the sender: Otto, of Oakmont, answering
 /// Brightfield's closed ticket opens a ticket of Oakmont's, which follows it. An agent with access
 /// to Oakmont only reads the closed ticket's number there, not its title, and does not find the

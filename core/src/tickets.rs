@@ -115,13 +115,20 @@ async fn topic_refused<T>(
         }
         sqlx::Error::Database(e) if e.constraint() == Some("tickets_topic_not_retired") => {
             tx.rollback().await?;
-            rule(format!(
-                "the topic {} is retired and is given to no more tickets: choose another one",
-                crate::topics::path_of(db, topic).await?
-            ))
+            retired_topic(db, topic).await
         }
         e => Err(e.into()),
     }
+}
+
+/// Refuses the retired topic `topic` by its path, in the one sentence every way of giving a ticket
+/// a topic answers: opening the ticket with it, giving it afterwards, by hand or by accepting a
+/// proposal, and proposing it.
+pub(crate) async fn retired_topic<T>(db: &PgPool, topic: Option<Uuid>) -> Result<T> {
+    rule(format!(
+        "the topic {} is retired and is given to no more tickets: choose another one",
+        crate::topics::path_of(db, topic).await?
+    ))
 }
 
 /// Records that a ticket was opened, for the add-ons registered for `ticket.opened`.

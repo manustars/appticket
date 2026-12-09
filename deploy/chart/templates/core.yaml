@@ -122,17 +122,22 @@ spec:
             - name: HD_MAIL_CA_FILE
               value: {{ printf "/etc/hd/mail-ca/%s" $core.mail.ca.secretKey | quote }}
             {{- end }}
+            {{- /* An upgrade with --reuse-values renders the values of the release it upgrades,
+                   which lack the settings added since: each renders the default of values.yaml
+                   when missing, and a value given, whatever it is, as given. */}}
+            {{- $signIn := $core.signIn | default dict }}
+            {{- $session := $core.session | default dict }}
             - name: HD_SIGN_IN_FAILURES
-              value: {{ $core.signIn.failures | quote }}
+              value: {{ dig "failures" 5 $signIn | quote }}
             - name: HD_SIGN_IN_WINDOW_SECONDS
-              value: {{ $core.signIn.windowSeconds | quote }}
+              value: {{ dig "windowSeconds" 900 $signIn | quote }}
             - name: HD_SIGN_IN_LINKS_PER_DOMAIN
-              value: {{ $core.signIn.linksPerDomain | quote }}
+              value: {{ dig "linksPerDomain" 30 $signIn | quote }}
             - name: HD_SESSION_IDLE_MINUTES
-              value: {{ $core.session.idleMinutes | quote }}
+              value: {{ dig "idleMinutes" 60 $session | quote }}
             - name: HD_SESSION_MAX_HOURS
-              value: {{ $core.session.maxHours | quote }}
-            {{- with $core.signIn.trustedProxies }}
+              value: {{ dig "maxHours" 10 $session | quote }}
+            {{- with $signIn.trustedProxies }}
             - name: HD_TRUSTED_PROXIES
               value: {{ join "," . | quote }}
             {{- end }}
