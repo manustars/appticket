@@ -343,8 +343,10 @@ async fn a_host_zabbix_cannot_reach_is_not_available_and_a_problem() {
             .await
             .into_values()
             .collect::<Vec<_>>(),
-        [json!({"addon": common::ADDON, "state": "problem",
-                "summary": {"en": "not available", "it": "non disponibile"}})]
+        [
+            json!({"addon": common::ADDON, "addon_display_name": "Zabbix", "state": "problem",
+                "summary": {"en": "not available", "it": "non disponibile"}})
+        ]
     );
     zabbix.clean_up().await;
 }
@@ -560,12 +562,12 @@ async fn the_asset_list_shows_each_host_s_state_and_summary_as_its_live_details(
     let supplied = listed.keys().find(|id| **id != by_hand).unwrap().clone();
     assert_eq!(
         listed[&supplied],
-        json!({"addon": common::ADDON, "state": "problem",
+        json!({"addon": common::ADDON, "addon_display_name": "Zabbix", "state": "problem",
                "summary": {"en": "2 problems, severity High", "it": "2 problemi, gravità Alta"}})
     );
     assert_eq!(
         listed[&by_hand],
-        json!({"addon": common::ADDON, "state": "warning",
+        json!({"addon": common::ADDON, "addon_display_name": "Zabbix", "state": "warning",
                "summary": {"en": "1 problem, severity Average",
                            "it": "1 problema, gravità Media"}})
     );
@@ -654,7 +656,10 @@ async fn when_zabbix_does_not_answer_the_asset_list_shows_no_answer_in_time() {
     let took = started.elapsed();
     assert_eq!(listed.len(), 2, "{listed:?}");
     for said in listed.values() {
-        assert_eq!(said, &json!({"addon": common::ADDON, "state": "no_answer"}));
+        assert_eq!(
+            said,
+            &json!({"addon": common::ADDON, "addon_display_name": null, "state": "no_answer"})
+        );
     }
     assert!(
         took < hd_addon_sdk::asset_states::TIMEOUT + Duration::from_millis(500),
