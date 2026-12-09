@@ -204,10 +204,8 @@ pub async fn link_into(db: &PgPool, id: Uuid, into: Uuid, agent: Uuid) -> Result
         ));
     };
     // The add-on as agents read it, in the sentences to them.
-    let shown = asset
-        .source_addon_shown
-        .clone()
-        .unwrap_or_else(|| addon.clone());
+    let shown =
+        crate::addons::shown_name(&addon, asset.source_addon_display_name.as_deref()).to_owned();
     if asset.retired {
         return rule(format!(
             "the asset {} is retired: only an active asset is linked into another",

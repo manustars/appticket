@@ -155,9 +155,9 @@ macro_rules! select_assets {
                     (SELECT ha.address FROM requester_addresses ha WHERE ha.requester_id = h.id
                      ORDER BY ha.created_at, ha.address LIMIT 1) AS holder_address,
                     w.site_id AS at_site_id, ws.name AS at_site_name,
-                    a.source_addon,
-                    (SELECT d.display_name FROM addons d WHERE d.name = a.source_addon)
-                        AS source_addon_display_name,
+                    a.source_addon, ",
+            crate::addons::display_name_of!("a.source_addon"),
+            " AS source_addon_display_name,
                     a.source_ref,
                     coalesce((SELECT json_agg(json_build_object('addon', l.addon,
                                                                 'addon_display_name', d.display_name,
@@ -412,8 +412,8 @@ pub(crate) struct StoredAsset {
     pub site_id: Option<Uuid>,
     pub holder_id: Option<Uuid>,
     pub source_addon: Option<String>,
-    /// That add-on as agents read it: the display name it gave, else its name.
-    pub source_addon_shown: Option<String>,
+    /// The display name that add-on gave, if any (see [`crate::addons::shown_name`]).
+    pub source_addon_display_name: Option<String>,
     pub retired: bool,
     /// The asset agents linked it into, if any: it is then retired.
     pub linked_into: Option<Uuid>,
@@ -437,9 +437,9 @@ macro_rules! stored_assets {
     ($($rest:literal),+) => {
         concat!(
             "SELECT id, kind_id, name, serial_number, hardware_uuid, site_id, holder_id,
-                    source_addon,
-                    coalesce((SELECT d.display_name FROM addons d WHERE d.name = assets.source_addon),
-                             source_addon) AS source_addon_shown,
+                    source_addon, ",
+            crate::addons::display_name_of!("assets.source_addon"),
+            " AS source_addon_display_name,
                     retired_at IS NOT NULL AS retired, linked_into
              FROM assets ",
             $($rest),+
@@ -581,7 +581,7 @@ pub(crate) async fn update_asset_in(
     {
         return only_its_source(
             &stored.name,
-            stored.source_addon_shown.as_deref().unwrap_or(addon),
+            crate::addons::shown_name(addon, stored.source_addon_display_name.as_deref()),
             "changes its kind, name, serial number and site, while agents give it a holder",
         );
     }
@@ -688,12 +688,12 @@ pub async fn retire_asset(db: &PgPool, id: Uuid) -> Result<()> {
         Some(StoredAsset {
             name,
             source_addon: Some(addon),
-            source_addon_shown,
+            source_addon_display_name,
             ..
         }) => {
             return only_its_source(
                 &name,
-                source_addon_shown.as_deref().unwrap_or(&addon),
+                crate::addons::shown_name(&addon, source_addon_display_name.as_deref()),
                 "retires it, when it leaves the add-on's system",
             );
         }

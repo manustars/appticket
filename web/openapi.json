@@ -1248,7 +1248,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/LiveDetailsOrder"
+                "$ref": "#/components/schemas/LiveDetailsOrderSet"
               }
             }
           },
@@ -11310,13 +11310,16 @@
       "DisplayName": {
         "type": "object",
         "description": "The name of the add-on's system as agents read it.",
+        "required": [
+          "display_name"
+        ],
         "properties": {
           "display_name": {
             "type": [
               "string",
               "null"
             ],
-            "description": "As it is written, such as \"MeshCentral\": trimmed, at most 50 characters, without control\ncharacters. Empty or null for none: agents then read the add-on's registered name."
+            "description": "As it is written, such as \"MeshCentral\": trimmed, at most 50 characters, without control\ncharacters. Empty or null for none: agents then read the add-on's registered name.\nRequired, so that a body that forgets it clears nothing."
           }
         }
       },
@@ -12010,7 +12013,8 @@
         "type": "object",
         "description": "The order of add-ons for live details: when two add-ons of an asset give the same standard\nmeasure, agents read the value of the one that comes first, and the next one's only when the\nfirst does not answer or does not give that measure, or when the first's was read more than 15\nminutes ago and the next one's within the last 15 minutes.",
         "required": [
-          "addons"
+          "addons",
+          "display_names"
         ],
         "properties": {
           "addons": {
@@ -12028,7 +12032,23 @@
                 "null"
               ]
             },
-            "description": "The display name each of them gave, in the same order, null for one that gave none; read\nonly: setting the order ignores it."
+            "description": "The display name each of them gave, in the same order, null for one that gave none; read\nonly: setting the order does not take it."
+          }
+        }
+      },
+      "LiveDetailsOrderSet": {
+        "type": "object",
+        "description": "The order of add-ons for live details to set, without the display names that reading it gives.",
+        "required": [
+          "addons"
+        ],
+        "properties": {
+          "addons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Every add-on's name, each once, the first to speak first."
           }
         }
       },

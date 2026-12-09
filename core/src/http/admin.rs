@@ -485,14 +485,20 @@ async fn set_addon_url(
 /// measure, agents read the value of the one that comes first, and the next one's only when the
 /// first does not answer or does not give that measure, or when the first's was read more than 15
 /// minutes ago and the next one's within the last 15 minutes.
-#[derive(Serialize, Deserialize, ToSchema)]
+#[derive(Serialize, ToSchema)]
 pub struct LiveDetailsOrder {
     /// Every add-on's name, each once, the first to speak first.
     addons: Vec<String>,
     /// The display name each of them gave, in the same order, null for one that gave none; read
-    /// only: setting the order ignores it.
-    #[serde(default)]
+    /// only: setting the order does not take it.
     display_names: Vec<Option<String>>,
+}
+
+/// The order of add-ons for live details to set, without the display names that reading it gives.
+#[derive(Deserialize, ToSchema)]
+pub struct LiveDetailsOrderSet {
+    /// Every add-on's name, each once, the first to speak first.
+    addons: Vec<String>,
 }
 
 /// The order of add-ons for live details: by default the order of registration, an add-on
@@ -518,13 +524,13 @@ async fn live_details_order(
 /// Sets the order of add-ons for live details, naming every add-on once; an order that names one
 /// that does not exist, names one twice or leaves one out is refused.
 #[utoipa::path(put, path = "/api/admin/addons/live-details-order", tag = "admin",
-    request_body = LiveDetailsOrder,
+    request_body = LiveDetailsOrderSet,
     responses((status = NO_CONTENT), (status = CONFLICT, body = Problem),
         (status = FORBIDDEN, body = Problem), (status = UNAUTHORIZED, body = Problem)))]
 async fn set_live_details_order(
     State(state): State<AppState>,
     agent: SignedIn,
-    Json(order): Json<LiveDetailsOrder>,
+    Json(order): Json<LiveDetailsOrderSet>,
 ) -> Result<StatusCode, ApiError> {
     agent.customer_access.require_all("manage add-ons")?;
     agent.grant.require(Permission::ManageAddons)?;

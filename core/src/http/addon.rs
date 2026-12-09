@@ -91,6 +91,9 @@ async fn whoami(caller: Caller) -> Json<AddonIdentity> {
 pub struct DisplayName {
     /// As it is written, such as "MeshCentral": trimmed, at most 50 characters, without control
     /// characters. Empty or null for none: agents then read the add-on's registered name.
+    /// Required, so that a body that forgets it clears nothing.
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[schema(required = true)]
     display_name: Option<String>,
 }
 

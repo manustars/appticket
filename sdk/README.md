@@ -520,9 +520,9 @@ core itself, so that nobody types it at registration:
   It is one name, not one per language: it is a product's name.
 - Trimmed, it is at most 50 characters, without control characters; one that does not fit is
   refused (409) with a sentence, and the one given before stays. An empty one, or `null`, gives
-  none.
-- An add-on that gives none, such as one of an earlier version, is read by its registered name,
-  with a capital letter.
+  none. The field is required: a body without it is refused (422) and changes nothing.
+- An add-on that gives none, such as one of an earlier version, is read by its registered name:
+  the UI writes it with a capital letter, the core's sentences as registered.
 - Give it at every start, where the add-on first calls the core, and again whenever the core did
   not take it, such as at every round or wherever the add-on calls `whoami` again: a running
   installation then reads it from the add-on's next start on. A call the core refuses, or a core
@@ -861,8 +861,9 @@ about it carry it as `reference`; other add-ons and agents never read it.
 
 `POST /api/addon/tickets/{number}/notes` with `{"body": "…"}` adds an internal note to any ticket,
 closed ones too. Agents see the add-on as the author of the ticket and of its notes; a ticket read
-with `tickets:read` names the add-on that opened it in `opened_by_addon`. Notes are still never
-given to add-ons, theirs included.
+with `tickets:read` names the add-on that opened it in `opened_by_addon`, and the display name it
+gave in `opened_by_addon_display_name`, null when it gave none (see [Display name](#display-name)).
+Notes are still never given to add-ons, theirs included.
 
 `POST /api/addon/tickets/{number}/resolve` resolves a ticket the add-on opened, open or waiting
 (204), such as when the problem it was opened for recovers; `ticket.state_changed` then names the

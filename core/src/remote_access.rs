@@ -160,8 +160,9 @@ macro_rules! remote_session_columns {
     ($now:literal, $waited:literal, $ticket_number:literal) => {
         concat!(
             "r.id, r.agent_id, ag.name AS agent_name, r.asset_id, a.name AS asset_name,
-             r.customer_id, c.name AS customer_name, r.view, r.addon,
-             (SELECT d.display_name FROM addons d WHERE d.name = r.addon) AS addon_display_name, ",
+             r.customer_id, c.name AS customer_name, r.view, r.addon, ",
+            crate::addons::display_name_of!("r.addon"),
+            " AS addon_display_name, ",
             $ticket_number,
             " AS ticket_number,
              r.started_at,
@@ -525,7 +526,7 @@ pub async fn open(db: &PgPool, client: &reqwest::Client, opening: &Opening<'_>) 
         return refuse(Refusal::NotOffered, not_offered(addon, opening.view, asset)).await;
     };
     // Agents read the add-on by the display name it gave, if any.
-    let shown = to_ask.display_name.as_deref().unwrap_or(addon).to_owned();
+    let shown = crate::addons::shown_name(addon, to_ask.display_name.as_deref()).to_owned();
     if !to_ask.enabled {
         return refuse(
             Refusal::AddonSwitchedOff,

@@ -924,12 +924,12 @@ export type OrderedAddon = { name: string; displayName: string | null }
 /** Every add-on, the one that speaks first for a standard measure of live details first. */
 export async function liveDetailsOrder(): Promise<OrderedAddon[]> {
   const order: Schemas['LiveDetailsOrder'] = await json('GET', '/api/admin/addons/live-details-order')
-  return order.addons.map((name, i) => ({ name, displayName: order.display_names?.[i] ?? null }))
+  return order.addons.map((name, i) => ({ name, displayName: order.display_names[i] ?? null }))
 }
 
 /** Sets the order of add-ons for live details, naming every add-on once. */
 export async function setLiveDetailsOrder(addons: string[]): Promise<void> {
-  const request: Schemas['LiveDetailsOrder'] = { addons }
+  const request: Schemas['LiveDetailsOrderSet'] = { addons }
   await call('PUT', '/api/admin/addons/live-details-order', request)
 }
 

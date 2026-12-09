@@ -218,8 +218,28 @@ pub async fn display_names(db: &PgPool) -> Result<std::collections::HashMap<Stri
     Ok(given.into_iter().collect())
 }
 
-/// The name agents read for the add-on `name`, in the core's sentences to them: the display name
-/// it gave, else `name`.
+/// The SQL sub-select of the display name the add-on whose name is in the column `$name` gave, null
+/// when it gave none; [`shown_name`] then gives what agents read. Its alias, `named_addon`, shadows
+/// none of the query it is put into. Expands to a literal, to put into `concat!`.
+macro_rules! display_name_of {
+    ($name:literal) => {
+        concat!(
+            "(SELECT named_addon.display_name FROM addons named_addon WHERE named_addon.name = ",
+            $name,
+            ")"
+        )
+    };
+}
+pub(crate) use display_name_of;
+
+/// The name agents read for the add-on `name`, in the core's sentences to them, when it gave
+/// `display_name`: that one, else `name` as registered. The UI writes the registered name with a
+/// capital letter instead.
+pub fn shown_name<'a>(name: &'a str, display_name: Option<&'a str>) -> &'a str {
+    display_name.unwrap_or(name)
+}
+
+/// [`shown_name`] for the add-on `name`, read from the database.
 pub async fn shown<'e>(db: impl sqlx::PgExecutor<'e>, name: &str) -> Result<String> {
     let given: Option<String> =
         sqlx::query_scalar("SELECT display_name FROM addons WHERE name = $1")
@@ -227,7 +247,7 @@ pub async fn shown<'e>(db: impl sqlx::PgExecutor<'e>, name: &str) -> Result<Stri
             .fetch_optional(db)
             .await?
             .flatten();
-    Ok(given.unwrap_or_else(|| name.to_owned()))
+    Ok(shown_name(name, given.as_deref()).to_owned())
 }
 
 /// Issues an add-on a new token and a new event secret, shown once: its old token is refused

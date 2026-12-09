@@ -76,9 +76,9 @@ pub struct AssetLinkProposal {
 macro_rules! select_proposals {
     ($rest:literal) => {
         concat!(
-            "SELECT p.id, p.addon,
-                    (SELECT d.display_name FROM addons d WHERE d.name = p.addon)
-                        AS addon_display_name,
+            "SELECT p.id, p.addon, ",
+            crate::addons::display_name_of!("p.addon"),
+            " AS addon_display_name,
                     p.reference, p.customer_id, p.name, p.serial_number,
                     p.hardware_uuid, p.matched_by, p.asset_id, a.name AS asset_name,
                     a.hardware_uuid AS asset_hardware_uuid, p.created_at
