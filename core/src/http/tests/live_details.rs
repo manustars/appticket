@@ -30,7 +30,7 @@ async fn agents_read_the_live_details_of_a_customer_s_assets(db: PgPool) {
         details,
         json!([{
             "asset_id": srv,
-            "addon": "watchtower",
+            "addon": "watchtower", "addon_display_name": null,
             "details": {
                 "state": "warning",
                 "fields": [
@@ -1411,7 +1411,8 @@ async fn those_who_manage_addons_read_and_set_the_order_of_addons(db: PgPool) {
     use crate::roles::Permission;
     let path = "/api/admin/addons/live-details-order";
     let admin = Client::new(&db).await;
-    let order = |names: &[&str]| json!({"addons": names});
+    // No add-on here gives a display name.
+    let order = |names: &[&str]| json!({"addons": names, "display_names": vec![serde_json::Value::Null; names.len()]});
     assert_eq!(admin.get(path).await, order(&[]));
     for name in ["watchtower", "deskreach", "alarms"] {
         addon_at(&db, name, "http://192.0.2.10:8080").await;

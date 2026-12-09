@@ -151,7 +151,7 @@ async fn a_second_addon_with_the_same_hardware_uuid_under_another_name_gets_a_pr
         [(
             &json!(pc),
             &json!("netscope"),
-            &json!([{"addon": "watchtower", "reference": "host-1042"}])
+            &json!([{"addon": "watchtower", "addon_display_name": null, "reference": "host-1042"}])
         )],
         "one asset, watchtower linked to it: {shown}"
     );

@@ -21,3 +21,6 @@ pub mod sync;
 pub mod text;
 pub mod webhook;
 pub mod zabbix;
+
+/// The name of its system the add-on gives the core, which agents read wherever it is named.
+pub const DISPLAY_NAME: &str = "Zabbix";

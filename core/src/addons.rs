@@ -185,6 +185,51 @@ pub async fn set_url(db: &PgPool, name: &str, url: &str) -> Result<()> {
     Ok(())
 }
 
+/// The longest display name an add-on gives, in characters once trimmed.
+pub const MAX_DISPLAY_NAME: usize = 50;
+
+/// Keeps the name of its system the add-on `addon` gives, as it is written, such as
+/// "MeshCentral", which agents read wherever it is named: trimmed, at most [`MAX_DISPLAY_NAME`]
+/// characters and without control characters. An empty one, or none, means it gives none, and
+/// agents read its registered name.
+pub async fn set_display_name(db: &PgPool, addon: Uuid, display_name: Option<&str>) -> Result<()> {
+    let display_name = match display_name.map(str::trim).filter(|n| !n.is_empty()) {
+        None => None,
+        Some(given) => Some(crate::name_lists::trimmed(given, MAX_DISPLAY_NAME, || {
+            format!("the display name {}", crate::live_details::shown(given))
+        })?),
+    };
+    sqlx::query(
+        "UPDATE addons SET display_name = $2 WHERE id = $1 AND display_name IS DISTINCT FROM $2",
+    )
+    .bind(addon)
+    .bind(display_name)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// The display names add-ons gave, by their names; an add-on that gave none is not there.
+pub async fn display_names(db: &PgPool) -> Result<std::collections::HashMap<String, String>> {
+    let given: Vec<(String, String)> =
+        sqlx::query_as("SELECT name, display_name FROM addons WHERE display_name IS NOT NULL")
+            .fetch_all(db)
+            .await?;
+    Ok(given.into_iter().collect())
+}
+
+/// The name agents read for the add-on `name`, in the core's sentences to them: the display name
+/// it gave, else `name`.
+pub async fn shown<'e>(db: impl sqlx::PgExecutor<'e>, name: &str) -> Result<String> {
+    let given: Option<String> =
+        sqlx::query_scalar("SELECT display_name FROM addons WHERE name = $1")
+            .bind(name)
+            .fetch_optional(db)
+            .await?
+            .flatten();
+    Ok(given.unwrap_or_else(|| name.to_owned()))
+}
+
 /// Issues an add-on a new token and a new event secret, shown once: its old token is refused
 /// from then on, and its undelivered events, retried at once, go out signed with the new event
 /// secret, as do the core's reads of its live details.
@@ -214,6 +259,9 @@ pub async fn new_token(db: &PgPool, name: &str) -> Result<Registered> {
 #[derive(Debug, serde::Serialize, utoipa::ToSchema, sqlx::FromRow)]
 pub struct AddonRow {
     pub name: String,
+    /// The name of its system it gave, as agents read it, such as "MeshCentral"; none until it
+    /// gives one, and agents then read its name.
+    pub display_name: Option<String>,
     pub url: String,
     /// Event kinds it receives.
     pub events: Vec<String>,
@@ -244,7 +292,7 @@ pub struct AddonState {
 /// Every add-on with its deliveries.
 pub async fn list(db: &PgPool) -> Result<Vec<AddonRow>> {
     Ok(sqlx::query_as(
-        "SELECT a.name, a.url, a.events, a.scopes, a.enabled,
+        "SELECT a.name, a.display_name, a.url, a.events, a.scopes, a.enabled,
                 (SELECT count(*) FROM event_deliveries d
                  WHERE d.addon_id = a.id AND d.delivered_at IS NULL) AS pending,
                 (SELECT count(*) FROM event_deliveries d
@@ -308,12 +356,14 @@ pub async fn set_live_details_order(db: &PgPool, order: &[String]) -> Result<()>
             ));
         }
         if !named.insert(name) {
+            let addon = shown(&mut *tx, name).await?;
             return rule(format!(
-                "the order names the add-on {name} twice: list each add-on once"
+                "the order names the add-on {addon} twice: list each add-on once"
             ));
         }
     }
     if let Some(left_out) = addons.iter().find(|name| !named.contains(name)) {
+        let left_out = shown(&mut *tx, left_out).await?;
         return rule(format!(
             "the order leaves out the add-on {left_out}: reload the add-ons, as one may have been \
              registered since, and list each of them once"
@@ -374,6 +424,8 @@ pub fn signature(secret: &str, timestamp: u64, body: &[u8]) -> String {
 pub struct ToAsk {
     pub asset_id: Uuid,
     pub addon: String,
+    /// The display name the add-on gave, if any, which agents read in place of its name.
+    pub display_name: Option<String>,
     pub url: String,
     pub event_secret: String,
     /// A switched-off add-on is not asked: its details are unavailable.

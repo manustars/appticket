@@ -17,3 +17,6 @@ pub mod serials;
 pub mod sync;
 pub mod system_info;
 pub mod watch;
+
+/// The name of its system the add-on gives the core, which agents read wherever it is named.
+pub const DISPLAY_NAME: &str = "MeshCentral";

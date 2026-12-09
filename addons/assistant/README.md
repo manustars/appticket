@@ -30,7 +30,8 @@ wrong one.
 
 Every proposal carries a rationale, a short sentence telling the agent why, in each language of
 the agents' UI, so that each agent reads it in their own. The Assistant reads those languages from
-the core (`GET /api/addon/whoami`) at startup and again every ten minutes, asks the model for one
+the core (`GET /api/addon/whoami`) at startup and again every ten minutes, when it also gives the
+core its display name, "Assistant", which agents read; it asks the model for one
 sentence per language in the same answer (written in each language, not translated word by word),
 and sends them all. A language the model left out or empty is dropped, and agents working in it
 read the English sentence; a proposal without an English sentence is not made. The draft reply is

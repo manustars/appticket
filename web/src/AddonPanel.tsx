@@ -1,7 +1,7 @@
 // What one add-on says of an asset now, on the asset's page and on a ticket's open assets.
 import { useId } from 'react'
 import type { AssetLiveDetails, AssetWithState } from './api/client'
-import { addonName, inLanguage } from './addon'
+import { addonName, displayNameOn, inLanguage } from './addon'
 import { useI18n } from './i18n/context'
 import { LiveProblems, LiveValues } from './LiveDetails'
 import { RemoteAccess } from './RemoteAccess'
@@ -39,7 +39,7 @@ export function AddonPanel({
   const { can } = useSession()
   const id = useId()
   const now = useNow(typed, answeredAt)
-  const name = addonName(addon)
+  const name = addonName(addon, displayNameOn(a, addon))
   const Heading = level === 3 ? 'h3' : 'h2'
   return (
     <section className="panel addon-panel" aria-labelledby={`${id}-title`}>

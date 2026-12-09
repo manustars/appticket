@@ -18,6 +18,9 @@ use crate::supplied_assets::reference_of_another_customer;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct LinkedAddon {
     pub addon: String,
+    /// The display name the add-on gave, if any: agents read it in place of its name.
+    #[serde(default)]
+    pub addon_display_name: Option<String>,
     /// The add-on's own reference for the asset, which is not an external reference.
     pub reference: String,
 }

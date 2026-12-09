@@ -49,7 +49,7 @@ function Entry({ session: s }: { session: AssetRemoteSession }) {
     <li>
       <p>
         <strong>{s.agent_name}</strong>, {t(`remoteAccess.${s.view}`)}
-        {s.addon && <span className="muted"> {t('asset.remoteSessionThrough', { addon: addonName(s.addon) })}</span>}
+        {s.addon && <span className="muted"> {t('asset.remoteSessionThrough', { addon: addonName(s.addon, s.addon_display_name) })}</span>}
         {ticket != null && (
           <>, {rich('asset.remoteSessionFrom', {
             number: ticket,

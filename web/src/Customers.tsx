@@ -434,7 +434,7 @@ function ExternalReferences({ customer: c, readOnly, onChanged, onSignedOut }: P
   const list = listOf(system)
   // What the hint under the form names: the add-on, as the rest of the UI names it, its system and
   // when it last sent the list.
-  const listed = list && { addon: addonName(list.addon), system: list.system, time: formatTime(list.updated_at) }
+  const listed = list && { addon: addonName(list.addon, list.addon_display_name), system: list.system, time: formatTime(list.updated_at) }
   const nesting = useMemo(() => (list ? depths(list) : new Map<string, number>()), [list])
   // With a list of customers no listed name can be picked: the names read are their customers',
   // and one that no customer has yet is given by an agent with access to all customers.

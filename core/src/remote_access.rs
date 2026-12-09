@@ -117,6 +117,8 @@ pub struct RemoteSession {
     pub view: View,
     /// The add-on asked; null when the add-on named does not reach the asset.
     pub addon: Option<String>,
+    /// The display name the add-on gave, if any: agents read it in place of its name.
+    pub addon_display_name: Option<String>,
     /// The ticket it was opened from.
     pub ticket_number: Option<i64>,
     #[serde(with = "time::serde::rfc3339")]
@@ -158,7 +160,8 @@ macro_rules! remote_session_columns {
     ($now:literal, $waited:literal, $ticket_number:literal) => {
         concat!(
             "r.id, r.agent_id, ag.name AS agent_name, r.asset_id, a.name AS asset_name,
-             r.customer_id, c.name AS customer_name, r.view, r.addon, ",
+             r.customer_id, c.name AS customer_name, r.view, r.addon,
+             (SELECT d.display_name FROM addons d WHERE d.name = r.addon) AS addon_display_name, ",
             $ticket_number,
             " AS ticket_number,
              r.started_at,
@@ -192,6 +195,8 @@ pub struct RemoteSessionEntry {
     pub asset_name: String,
     pub view: View,
     pub addon: String,
+    /// The display name the add-on gave, if any: agents read it in place of its name.
+    pub addon_display_name: Option<String>,
     #[serde(with = "time::serde::rfc3339")]
     pub started_at: OffsetDateTime,
     #[serde(with = "time::serde::rfc3339")]
@@ -238,6 +243,8 @@ pub struct AssetRemoteSession {
     pub view: View,
     /// The add-on asked; null when the add-on named does not reach the asset.
     pub addon: Option<String>,
+    /// The display name the add-on gave, if any: agents read it in place of its name.
+    pub addon_display_name: Option<String>,
     /// The ticket it was opened from, when that ticket's customer is within the agent's customer
     /// access: null as well for one outside it, such as a ticket moved since to another customer.
     pub ticket_number: Option<i64>,
@@ -517,10 +524,12 @@ pub async fn open(db: &PgPool, client: &reqwest::Client, opening: &Opening<'_>) 
         // Retired, offboarded or unlinked since it was read.
         return refuse(Refusal::NotOffered, not_offered(addon, opening.view, asset)).await;
     };
+    // Agents read the add-on by the display name it gave, if any.
+    let shown = to_ask.display_name.as_deref().unwrap_or(addon).to_owned();
     if !to_ask.enabled {
         return refuse(
             Refusal::AddonSwitchedOff,
-            format!("the add-on {addon} is switched off"),
+            format!("the add-on {shown} is switched off"),
         )
         .await;
     }
@@ -530,7 +539,7 @@ pub async fn open(db: &PgPool, client: &reqwest::Client, opening: &Opening<'_>) 
         return refuse(
             Refusal::AddonUnavailable,
             format!(
-                "the add-on {addon} did not say what it offers on {asset}: try again in a moment"
+                "the add-on {shown} did not say what it offers on {asset}: try again in a moment"
             ),
         )
         .await;
@@ -541,7 +550,13 @@ pub async fn open(db: &PgPool, client: &reqwest::Client, opening: &Opening<'_>) 
                 return refuse(Refusal::DeviceOffline, offline(asset)).await;
             }
         }
-        _ => return refuse(Refusal::NotOffered, not_offered(addon, opening.view, asset)).await,
+        _ => {
+            return refuse(
+                Refusal::NotOffered,
+                not_offered(&shown, opening.view, asset),
+            )
+            .await;
+        }
     }
 
     // Recorded before the add-on is asked: a session the agent may open is never left out.
@@ -583,13 +598,13 @@ pub async fn open(db: &PgPool, client: &reqwest::Client, opening: &Opening<'_>) 
     refuse_recorded(db, id, refusal, made.as_deref()).await?;
     Err(Error::Rule(match refusal {
         Refusal::DeviceOffline => offline(asset),
-        Refusal::NotOffered => not_offered(addon, opening.view, asset),
+        Refusal::NotOffered => not_offered(&shown, opening.view, asset),
         Refusal::AddonNoRights => format!(
-            "the add-on {addon} has no rights to open remote access to {asset} in its system: \
+            "the add-on {shown} has no rights to open remote access to {asset} in its system: \
              those who manage it there can give them"
         ),
         _ => format!(
-            "the add-on {addon} could not open remote access to {asset}: the core's log says why"
+            "the add-on {shown} could not open remote access to {asset}: the core's log says why"
         ),
     }))
 }

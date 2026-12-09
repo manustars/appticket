@@ -918,10 +918,13 @@ export async function setAddonUrl(name: string, url: string): Promise<void> {
   await call('PUT', `/api/admin/addons/${encodeURIComponent(name)}/url`, request)
 }
 
-/** Every add-on's name, the one that speaks first for a standard measure of live details first. */
-export async function liveDetailsOrder(): Promise<string[]> {
+/** An add-on in the order of add-ons for live details: its name and the display name it gave. */
+export type OrderedAddon = { name: string; displayName: string | null }
+
+/** Every add-on, the one that speaks first for a standard measure of live details first. */
+export async function liveDetailsOrder(): Promise<OrderedAddon[]> {
   const order: Schemas['LiveDetailsOrder'] = await json('GET', '/api/admin/addons/live-details-order')
-  return order.addons
+  return order.addons.map((name, i) => ({ name, displayName: order.display_names?.[i] ?? null }))
 }
 
 /** Sets the order of add-ons for live details, naming every add-on once. */

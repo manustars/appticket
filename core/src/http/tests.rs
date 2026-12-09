@@ -17,6 +17,7 @@ use crate::customer_access::CustomerAccess;
 use crate::testing;
 
 mod addon_catalog;
+mod addon_display_names;
 mod addon_state;
 mod asset_kind_icons;
 mod asset_list;
@@ -2902,6 +2903,7 @@ async fn an_addon_s_token_changes_nothing_but_its_own_calls(db: PgPool) {
             "POST /api/addon/tickets/{number}/resolve",
             "PUT /api/addon/assets/{id}",
             "PUT /api/addon/conflicts",
+            "PUT /api/addon/display-name",
             "PUT /api/addon/names",
         ]
     );

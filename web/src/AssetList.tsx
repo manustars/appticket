@@ -22,7 +22,7 @@ import {
   type OwnRefresh,
   Unauthorized,
 } from './api/client'
-import { addonName, inLanguage } from './addon'
+import { addonName, displayNameOn, inLanguage } from './addon'
 import { WhereItIs } from './Assets'
 import { AssetStateWord } from './AssetStateWord'
 import { useI18n } from './i18n/context'
@@ -519,7 +519,7 @@ function AddonLines({ asset: a, addons, offboarded, live }: {
         const details = live?.find((d) => d.addon === addon)?.details
         return (
           <li key={addon}>
-            <strong>{addonName(addon)}</strong>{' '}
+            <strong>{addonName(addon, displayNameOn(a, addon))}</strong>{' '}
             {!entry ? (
               <span className="muted">{t('assetList.addonNoState')}</span>
             ) : entry.state === 'no_answer' ? (
@@ -547,18 +547,20 @@ function AddonLines({ asset: a, addons, offboarded, live }: {
  */
 function RowRemoteAccess({ asset: a, opener }: { asset: AssetWithState; opener: RemoteAccessOpener }) {
   const { t } = useI18n()
-  const offers = offersByView(addonsOf(a), (addon) => a.state_by_addon.find((e) => e.addon === addon)?.remote_access)
+  const offers = offersByView(addonsOf(a), (addon) => a.state_by_addon.find((e) => e.addon === addon)?.remote_access,
+    (addon) => displayNameOn(a, addon))
     .map(({ view, offers: through }) => ({ view, ...(through.find((o) => o.online) ?? through[0]) }))
   if (offers.length === 0) return null
   const allOffline = offers.every((o) => !o.online)
   return (
     <div className="row-remote-access">
-      {offers.map(({ view, addon, online }) => {
-        const named = { view: t(`remoteAccess.${view}`), name: a.name, addon: addonName(addon) }
+      {offers.map(({ view, addon, displayName, online }) => {
+        const shown = addonName(addon, displayName)
+        const named = { view: t(`remoteAccess.${view}`), name: a.name, addon: shown }
         return (
           <button key={view} type="button" disabled={!online || opener.busy}
             aria-label={online ? t('assetList.openView', named) : t('assetList.viewOffline', named)}
-            title={t('asset.through', { addon: addonName(addon) })}
+            title={t('asset.through', { addon: shown })}
             onClick={() => void opener.open(a.id, addon, view)}>
             {t(`remoteAccess.${view}`)}
             {!online && !allOffline && <> · {t('remoteAccess.offline')}</>}
@@ -601,6 +603,9 @@ function AssetFilterBar({ filters, pageCustomer, listed, customers, onFilters, o
     ...(listed ?? []).flatMap(addonsOf),
     ...(filters.addon ? [filters.addon] : []),
   ])].sort()
+  // Each as the assets listed name it.
+  const displayNames = new Map((listed ?? []).flatMap((a) =>
+    addonsOf(a).map((addon) => [addon, displayNameOn(a, addon)] as const)))
 
   // The search box keeps what is typed; the address follows once typing pauses.
   const [text, setText] = useState(filters.q)
@@ -684,7 +689,9 @@ function AssetFilterBar({ filters, pageCustomer, listed, customers, onFilters, o
         {t('assetList.addon')}
         <select value={filters.addon} onChange={(e) => onFilters({ addon: e.target.value })}>
           <option value="">{t('assetList.allAddons')}</option>
-          {addons.map((addon) => <option key={addon} value={addon}>{addonName(addon)}</option>)}
+          {addons.map((addon) => (
+            <option key={addon} value={addon}>{addonName(addon, displayNames.get(addon) ?? null)}</option>
+          ))}
         </select>
       </label>
       <label className="check">

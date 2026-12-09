@@ -351,7 +351,7 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
               <dt>{t('ticket.opened')}</dt>
               <dd className="when">
                 {formatTime(ticket.created_at)}
-                {ticket.opened_by_addon && <> {t('ticket.openedByAddon', { addon: addonName(ticket.opened_by_addon) })}</>}
+                {ticket.opened_by_addon && <> {t('ticket.openedByAddon', { addon: addonName(ticket.opened_by_addon, ticket.opened_by_addon_display_name) })}</>}
               </dd>
             </div>
             {ticket.follows && (
@@ -424,7 +424,7 @@ function Entry({ entry }: { entry: TimelineEntry }) {
       <li className="entry note">
         <div className="entry-head">
           <span className="tag note-tag">{t('entry.note')}</span>
-          <span className="who">{entry.by_addon ? t('entry.byAddon', { addon: addonName(entry.author_name) }) : entry.author_name}</span>
+          <span className="who">{entry.by_addon ? t('entry.byAddon', { addon: addonName(entry.author_name, entry.addon_display_name) }) : entry.author_name}</span>
           <time className="when" dateTime={entry.created_at}>{formatTime(entry.created_at)}</time>
         </div>
         <p className="body">{entry.body}</p>
@@ -471,7 +471,7 @@ function Entry({ entry }: { entry: TimelineEntry }) {
         </div>
         <p className="body">
           {rich('entry.remoteSessionBody', {
-            view: t(`remoteAccess.${entry.view}`), asset: entry.asset_name, addon: addonName(entry.addon),
+            view: t(`remoteAccess.${entry.view}`), asset: entry.asset_name, addon: addonName(entry.addon, entry.addon_display_name),
             link: (inner) => <a href={assetHref(entry.asset_id)}>{inner}</a>,
           })}{' '}
           <span className="muted">{remoteSessionEnd({ t, formatTime }, entry, entry.link_ends_at)}</span>
@@ -558,7 +558,7 @@ function Composer({ ticket, allowed, body, chosen: picked, draftFrom, caretAsked
   body: string
   /** The mode the agent picked; null for the default. The poll never changes it. */
   chosen: Mode | null
-  /** The add-on whose accepted draft reply is in the composer, not sent yet. */
+  /** The add-on whose accepted draft reply is in the composer, not sent yet, as agents read it. */
   draftFrom: string | null
   /** A new request puts the caret after the text, and maybe brings the composer into view with the focus. */
   caretAsked: CaretRequest | null
@@ -683,7 +683,7 @@ function Composer({ ticket, allowed, body, chosen: picked, draftFrom, caretAsked
       )}
       {draftFrom && mode === 'reply' && (
         <p className="draft-notice" role="status">
-          {rich('proposals.draftReady', { addon: addonName(draftFrom), strong })}
+          {rich('proposals.draftReady', { addon: draftFrom, strong })}
         </p>
       )}
       <textarea ref={textarea} id={`${id}-body`} rows={5} value={body} aria-describedby={`${id}-hint`}

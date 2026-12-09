@@ -262,6 +262,8 @@ pub struct ProposalView {
     pub id: Uuid,
     /// The add-on that made it.
     pub addon: String,
+    /// The display name that add-on gave, if any: agents read it in place of its name.
+    pub addon_display_name: Option<String>,
     pub content: Content,
     /// Why it is proposed, by language; show the agent's language, else English.
     pub rationale: Rationale,
@@ -295,6 +297,7 @@ pub struct ProposedAsset {
 struct Row {
     id: Uuid,
     addon: String,
+    addon_display_name: Option<String>,
     content: sqlx::types::Json<Content>,
     rationale: sqlx::types::Json<Rationale>,
     created_at: OffsetDateTime,
@@ -351,6 +354,7 @@ async fn views(db: &PgPool, rows: Vec<Row>) -> Result<Vec<ProposalView>> {
         out.push(ProposalView {
             id: row.id,
             addon: row.addon,
+            addon_display_name: row.addon_display_name,
             content,
             rationale: row.rationale.0,
             created_at: row.created_at,
@@ -444,7 +448,8 @@ pub async fn open_on_ticket(
     access: &CustomerAccess,
 ) -> Result<Vec<ProposalView>> {
     let rows = sqlx::query_as(concat!(
-        "SELECT p.id, a.name AS addon, p.content, p.rationale, p.created_at
+        "SELECT p.id, a.name AS addon, a.display_name AS addon_display_name, p.content,
+                p.rationale, p.created_at
          FROM proposals p JOIN addons a ON a.id = p.addon_id
          WHERE p.ticket_id = $1 AND p.state = 'open' AND ",
         assets_within!(),
@@ -472,7 +477,8 @@ pub async fn open_on_messages(
         row: Row,
     }
     let rows: Vec<WithMessage> = sqlx::query_as(concat!(
-        "SELECT p.message_id, p.id, a.name AS addon, p.content, p.rationale, p.created_at
+        "SELECT p.message_id, p.id, a.name AS addon, a.display_name AS addon_display_name,
+                p.content, p.rationale, p.created_at
          FROM proposals p JOIN addons a ON a.id = p.addon_id
          WHERE p.message_id = ANY($1) AND p.state = 'open' AND ",
         triage_within!()

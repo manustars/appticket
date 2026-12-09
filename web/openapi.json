@@ -449,6 +449,46 @@
         }
       }
     },
+    "/api/addon/display-name": {
+      "put": {
+        "tags": [
+          "add-ons"
+        ],
+        "summary": "Gives the name of the add-on's system as it is written, such as \"MeshCentral\", which agents\nread wherever the add-on is named in place of its registered name; the core keeps the latest\none given. Give it at every start, and again until the core has answered. Needs no scope.",
+        "operationId": "give_display_name",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DisplayName"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/addon/external-references/offboarded": {
       "get": {
         "tags": [
@@ -9205,6 +9245,13 @@
             "type": "string",
             "description": "The add-on, the asset's source or linked to it."
           },
+          "addon_display_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The display name the add-on gave, if any: agents read it in place of its name."
+          },
           "remote_access": {
             "oneOf": [
               {
@@ -9387,6 +9434,13 @@
           "failing"
         ],
         "properties": {
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of its system it gave, as agents read it, such as \"MeshCentral\"; none until it\ngives one, and agents then read its name."
+          },
           "enabled": {
             "type": "boolean"
           },
@@ -9928,6 +9982,13 @@
               "null"
             ],
             "description": "The add-on it came from, when an add-on supplies it: only that add-on changes its kind,\nname, serial number and site, and retires it."
+          },
+          "source_addon_display_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The display name that add-on gave, if any: agents read it in place of its name."
           }
         }
       },
@@ -10061,6 +10122,13 @@
             "type": "string",
             "description": "The add-on that would supply the asset."
           },
+          "addon_display_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The display name that add-on gave, if any: agents read it in place of its name."
+          },
           "asset_hardware_uuid": {
             "type": [
               "string",
@@ -10131,6 +10199,13 @@
             "type": "string",
             "description": "The add-on asked."
           },
+          "addon_display_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The display name the add-on gave, if any: agents read it in place of its name."
+          },
           "asset_id": {
             "type": "string",
             "format": "uuid"
@@ -10181,6 +10256,13 @@
               "null"
             ],
             "description": "The add-on asked; null when the add-on named does not reach the asset."
+          },
+          "addon_display_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The display name the add-on gave, if any: agents read it in place of its name."
           },
           "agent_name": {
             "type": "string"
@@ -11225,6 +11307,19 @@
           "outbound"
         ]
       },
+      "DisplayName": {
+        "type": "object",
+        "description": "The name of the add-on's system as agents read it.",
+        "properties": {
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "As it is written, such as \"MeshCentral\": trimmed, at most 50 characters, without control\ncharacters. Empty or null for none: agents then read the add-on's registered name."
+          }
+        }
+      },
       "Draft": {
         "type": "object",
         "required": [
@@ -11765,6 +11860,13 @@
           "addon": {
             "type": "string"
           },
+          "addon_display_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The display name the add-on gave, if any: agents read it in place of its name."
+          },
           "reference": {
             "type": "string",
             "description": "The add-on's own reference for the asset, which is not an external reference."
@@ -11917,6 +12019,16 @@
               "type": "string"
             },
             "description": "Every add-on's name, each once, the first to speak first."
+          },
+          "display_names": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "description": "The display name each of them gave, in the same order, null for one that gave none; read\nonly: setting the order ignores it."
           }
         }
       },
@@ -12181,6 +12293,13 @@
           "addon": {
             "type": "string",
             "description": "The add-on that lists them."
+          },
+          "addon_display_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The display name that add-on gave, if any: agents read it in place of its name."
           },
           "names": {
             "type": "array",
@@ -12547,6 +12666,13 @@
           "created_at"
         ],
         "properties": {
+          "addon_display_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The display name the add-on that wrote it gave, if any: agents read it in place of\n`author_name`."
+          },
           "author_name": {
             "type": "string",
             "description": "The name of the agent who wrote it, or of the add-on."
@@ -13190,6 +13316,13 @@
             "type": "string",
             "description": "The add-on that made it."
           },
+          "addon_display_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The display name that add-on gave, if any: agents read it in place of its name."
+          },
           "assets": {
             "type": "array",
             "items": {
@@ -13472,6 +13605,13 @@
             ],
             "description": "The add-on asked; null when the add-on named does not reach the asset."
           },
+          "addon_display_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The display name the add-on gave, if any: agents read it in place of its name."
+          },
           "addon_session_id": {
             "type": [
               "string",
@@ -13574,6 +13714,13 @@
         "properties": {
           "addon": {
             "type": "string"
+          },
+          "addon_display_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The display name the add-on gave, if any: agents read it in place of its name."
           },
           "agent_name": {
             "type": "string"
@@ -14546,6 +14693,13 @@
               "null"
             ],
             "description": "The add-on that opened the ticket, by name, when an add-on did; empty for a ticket an agent\nor a message opened."
+          },
+          "opened_by_addon_display_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The display name that add-on gave, if any: agents read it in place of its name."
           },
           "parent": {
             "oneOf": [

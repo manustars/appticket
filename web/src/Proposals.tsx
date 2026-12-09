@@ -20,11 +20,11 @@ function needs(proposal: Proposal, accepting: boolean): Permission {
 }
 
 /** The quiet mark that says: an add-on suggests this, nothing has happened yet. */
-export function SuggestionTag({ addon }: { addon?: string }) {
+export function SuggestionTag({ by }: { by?: Pick<Proposal, 'addon' | 'addon_display_name'> }) {
   const { t } = useI18n()
   return (
     <span className="suggestion-tag">
-      {addon ? t('proposals.suggestedBy', { addon: addonName(addon) }) : t('proposals.suggestion')}
+      {by ? t('proposals.suggestedBy', { addon: addonName(by.addon, by.addon_display_name) }) : t('proposals.suggestion')}
     </span>
   )
 }
@@ -94,7 +94,7 @@ interface TicketProps {
   ticket: TicketDetail
   /** Whether the composer holds text the agent typed; accepting a draft reply asks before replacing it. */
   draftInUse: boolean
-  /** An accepted draft reply, for the composer. */
+  /** An accepted draft reply, for the composer, with the add-on that wrote it as agents read it. */
   onReplyDraft: (addon: string, body: string) => void
   /** Called after a change: reloads the ticket and the lists. */
   onChanged: () => Promise<void>
@@ -121,7 +121,7 @@ function AddonProposals({ addon, proposals, draftInUse, onReplyDraft, onChanged,
   const { t } = useI18n()
   const action = useAction(onSignedOut)
   const id = useId()
-  const name = addonName(addon)
+  const name = addonName(addon, proposals[0]?.addon_display_name ?? null)
 
   function accept(p: Proposal) {
     if (p.content.kind === 'reply' && draftInUse && !window.confirm(t('proposals.replaceDraft', { addon: name }))) return
@@ -129,7 +129,7 @@ function AddonProposals({ addon, proposals, draftInUse, onReplyDraft, onChanged,
     void action.run(async () => {
       body = (await acceptProposal(p.id)).reply_body ?? null
     }).then(async () => {
-      if (body !== null) onReplyDraft(addon, body)
+      if (body !== null) onReplyDraft(name, body)
       await onChanged()
     })
   }
@@ -196,7 +196,7 @@ export function InboxProposal({ proposal: p, sender, onDone, onDiscarded, onSign
 
   return (
     <div className="inbox-proposal">
-      <SuggestionTag addon={p.addon} />
+      <SuggestionTag by={p} />
       <ul className="proposal-list">
         <ProposalItem proposal={p} busy={action.busy} onAccept={accept} onDiscard={discard}
           extra={<Problem error={action.error} />} />

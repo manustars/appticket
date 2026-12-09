@@ -627,6 +627,9 @@ URL is where the core asks for live details, asset states and links, the add-on'
 `addon.listen`. The command prints the add-on's token, its `HD_MESHCENTRAL_TOKEN`, and its event
 secret, its `HD_MESHCENTRAL_EVENT_SECRET`, with which the core signs those reads.
 
+Whatever name it is registered under, agents read it as "MeshCentral": the add-on gives the core
+that name at every round, which needs no scope ([Display name](../../sdk/README.md#display-name)).
+
 ## Configuration
 
 A TOML file named by `HD_MESHCENTRAL_CONFIG` (`meshcentral.toml` in the working directory by

@@ -23,7 +23,7 @@ import {
   type CustomerDetail,
   type OwnRefresh,
 } from './api/client'
-import { addonName, detailsFrom, inLanguage, whyOf } from './addon'
+import { addonName, detailsFrom, displayNameOn, inLanguage, whyOf } from './addon'
 import { AddonPanel } from './AddonPanel'
 import { AssetRemoteSessions } from './AssetRemoteSessions'
 import { AssetTickets } from './AssetTickets'
@@ -171,7 +171,7 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
   const notAsked = asks && live.data?.length === 0
   const detailsOf = (addon: string) => detailsFrom(live, addon)
   const offers = active && can('assets.remote_control')
-    ? offersByView(addons, (addon) => detailsOf(addon)?.remote_access)
+    ? offersByView(addons, (addon) => detailsOf(addon)?.remote_access, (addon) => displayNameOn(a, addon))
     : []
   // An attempt is recorded whether it opens or is refused: the list shows it at once.
   const headOpener: RemoteAccessOpener = {
@@ -288,7 +288,7 @@ function StateBand({ asset: a, notAsked, onOpenTicket, openTicketRef }: {
       <p className="state-why">
         <span className="visually-hidden">{t('asset.stateLabel')} </span>
         <span className={`asset-state state-${state ?? 'none'}`}>{state ? t(`assetState.${state}`) : t('asset.noState')}</span>
-        {why && <span>{addonName(why.addon)}{summary && <>: {summary}</>}</span>}
+        {why && <span>{addonName(why.addon, why.addon_display_name)}{summary && <>: {summary}</>}</span>}
       </p>
       {!state && (
         <p className="hint">
@@ -527,7 +527,7 @@ function WhereItComesFrom({ asset: a, linksInto, onSignedOut }: {
         <li>
           {a.source_addon ? (
             <>
-              <strong>{addonName(a.source_addon)}</strong>
+              <strong>{addonName(a.source_addon, a.source_addon_display_name)}</strong>
               <span className="marker">{t('asset.source')}</span>
               {a.reference && <span className="muted reference">{t('asset.reference', { reference: a.reference })}</span>}
             </>
@@ -535,7 +535,7 @@ function WhereItComesFrom({ asset: a, linksInto, onSignedOut }: {
         </li>
         {a.linked_addons.map((l) => (
           <li key={l.addon}>
-            <strong>{addonName(l.addon)}</strong>
+            <strong>{addonName(l.addon, l.addon_display_name ?? null)}</strong>
             <span className="marker">{t('asset.linked')}</span>
             <span className="muted reference">{t('asset.reference', { reference: l.reference })}</span>
           </li>

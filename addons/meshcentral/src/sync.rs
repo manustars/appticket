@@ -202,6 +202,10 @@ impl Syncer {
             .whoami()
             .await
             .context("asking the core who the add-on is")?;
+        // At every round, so that the core has it however long it took to answer.
+        if let Err(e) = self.core.give_display_name(crate::DISPLAY_NAME).await {
+            tracing::warn!(error = %e, "the core did not take the add-on's display name");
+        }
         let customers = self
             .core
             .customers()

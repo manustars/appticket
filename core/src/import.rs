@@ -1567,7 +1567,7 @@ fn changeable(asset: &StoredAsset, look: Look) -> Result<()> {
         Look::Recognising => ("comes", "is"),
         Look::UnderTheLock => ("has just come", "has just been"),
     };
-    if let Some(addon) = &asset.source_addon {
+    if let Some(addon) = &asset.source_addon_shown {
         return rule(format!(
             "the asset {} {comes} from the add-on {addon}: only its source changes it, an import \
              does not",

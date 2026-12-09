@@ -25,6 +25,7 @@ use crate::tickets::{self, Priority, TicketDetail, TicketState};
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(whoami))
+        .routes(routes!(give_display_name))
         .routes(routes!(customers))
         .routes(routes!(offboarded_references))
         .routes(routes!(customer_assets))
@@ -83,6 +84,29 @@ async fn whoami(caller: Caller) -> Json<AddonIdentity> {
             .map(|l| (*l).to_owned())
             .collect(),
     })
+}
+
+/// The name of the add-on's system as agents read it.
+#[derive(Deserialize, ToSchema)]
+pub struct DisplayName {
+    /// As it is written, such as "MeshCentral": trimmed, at most 50 characters, without control
+    /// characters. Empty or null for none: agents then read the add-on's registered name.
+    display_name: Option<String>,
+}
+
+/// Gives the name of the add-on's system as it is written, such as "MeshCentral", which agents
+/// read wherever the add-on is named in place of its registered name; the core keeps the latest
+/// one given. Give it at every start, and again until the core has answered. Needs no scope.
+#[utoipa::path(put, path = "/api/addon/display-name", tag = "add-ons", request_body = DisplayName,
+    responses((status = NO_CONTENT), (status = CONFLICT, body = Problem),
+        (status = UNAUTHORIZED, body = Problem)))]
+async fn give_display_name(
+    State(state): State<AppState>,
+    caller: Caller,
+    Json(given): Json<DisplayName>,
+) -> Result<StatusCode, ApiError> {
+    addons::set_display_name(&state.db, caller.id, given.display_name.as_deref()).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Serialize, ToSchema, sqlx::FromRow)]

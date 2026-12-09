@@ -53,6 +53,8 @@ async fn the_device_groups_the_account_sees_become_the_name_list_in_the_core() {
         .collect();
     assert_eq!(uncovered, [p("Harbor Lane")]);
     assert_eq!(core.conflicts().await, Vec::<serde_json::Value>::new());
+    // The round gave the core the name agents read for the add-on.
+    assert_eq!(state["display_name"], "MeshCentral");
     mc.clean_up().await;
 }
 

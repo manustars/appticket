@@ -539,6 +539,9 @@ right away; the name, the event and the scopes cannot be changed, and a second
 and event secret, as [Registering](../../sdk/README.md#registering) says; below is what
 registering the add-on again under another name costs it.
 
+Whatever name it is registered under, agents read it as "Zabbix": the add-on gives the core that
+name at every round, which needs no scope ([Display name](../../sdk/README.md#display-name)).
+
 The scopes are those of the calls the add-on makes ([`sdk/README.md`](../../sdk/README.md)):
 `directory:read` reads the customers, their external references and their assets and services;
 `names:write` sends the host groups as the name list, `catalog:write` supplies, retires and

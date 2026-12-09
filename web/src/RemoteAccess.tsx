@@ -142,7 +142,7 @@ function ViewMenu({ view, offers, busy, onChoose }: {
             <li key={o.addon}>
               <button type="button" disabled={!o.online || busy}
                 onClick={() => { setOpen(false); button.current?.focus(); onChoose(o.addon) }}>
-                {t('asset.through', { addon: addonName(o.addon) })}
+                {t('asset.through', { addon: addonName(o.addon, o.displayName) })}
                 {!o.online && <span className="muted"> · {t('remoteAccess.offline')}</span>}
               </button>
             </li>

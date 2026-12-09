@@ -538,7 +538,7 @@ async fn a_link_proposal_is_accepted_and_the_linked_addon_unlinks_itself_through
         (&shown[0]["source_addon"], &shown[0]["linked_addons"]),
         (
             &json!("netscope"),
-            &json!([{"addon": "watchtower", "reference": "host-1042"}])
+            &json!([{"addon": "watchtower", "addon_display_name": null, "reference": "host-1042"}])
         ),
         "agents see its source and its linked add-ons"
     );

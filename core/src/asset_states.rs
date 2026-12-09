@@ -64,6 +64,8 @@ impl From<DetailState> for AssetState {
 pub struct AddonAssetState {
     /// The add-on, the asset's source or linked to it.
     pub addon: String,
+    /// The display name the add-on gave, if any: agents read it in place of its name.
+    pub addon_display_name: Option<String>,
     /// `ok`, `warning` or `problem` as the add-on says, or `no_answer`.
     pub state: AssetState,
     /// Why, in each language the add-on wrote it in; agents read theirs, else English. Left out
@@ -254,13 +256,14 @@ fn entries(
             Some(Read::Answered(said)) => match said.get(&one.reference) {
                 Some(said) => AddonAssetState {
                     addon: one.addon.clone(),
+                    addon_display_name: one.display_name.clone(),
                     state: said.state.into(),
                     summary: said.summary.clone(),
                     remote_access: said.remote_access.clone(),
                 },
-                None => no_answer(&one.addon),
+                None => no_answer(one),
             },
-            Some(Read::NoAnswer) => no_answer(&one.addon),
+            Some(Read::NoAnswer) => no_answer(one),
             Some(Read::NotOffered) | None => continue,
         };
         entries.entry(one.asset_id).or_default().push(entry);
@@ -268,9 +271,10 @@ fn entries(
     entries
 }
 
-fn no_answer(addon: &str) -> AddonAssetState {
+fn no_answer(one: &ToAsk) -> AddonAssetState {
     AddonAssetState {
-        addon: addon.to_owned(),
+        addon: one.addon.clone(),
+        addon_display_name: one.display_name.clone(),
         state: AssetState::NoAnswer,
         summary: None,
         remote_access: None,
@@ -527,6 +531,7 @@ mod tests {
                 .iter()
                 .map(|state| AddonAssetState {
                     addon: "watchtower".into(),
+                    addon_display_name: None,
                     state: *state,
                     summary: None,
                     remote_access: None,
