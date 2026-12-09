@@ -4,9 +4,9 @@
 //! an item tagged as another component is not taken for one, while an item without the tag is
 //! taken by its key. Only the latest value of an enabled, supported item counts, and each measure
 //! is as of when Zabbix received it, or, for an item whose preprocessing discards unchanged values
-//! until a heartbeat, of the latest instant the add-on can vouch for it ([`as_of`]). The items of
-//! other templates are read by the rows of the configuration's [`ItemTable`], which come before
-//! these keys.
+//! until a heartbeat, of the latest instant the add-on can vouch for it ([`as_of`]), which its
+//! update interval moves on. The items of other templates are read by the rows of the
+//! configuration's [`ItemTable`], which come before these keys.
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap};
@@ -42,12 +42,20 @@ const KEYS: [&str; 11] = [
 ];
 
 /// `item.get` of the items of the host with this id whose keys begin as one of [`KEYS`] or as the
-/// name of a key of `table`'s, with their types, latest values, preprocessing, tags and the
-/// triggers that use them, and, for the table's rows, their names and the inventory fields they
-/// fill. Disabled and unsupported items are left out by [`of`], since `searchByAny` would take a
-/// filter as one more way to match.
+/// name of a key of `table`'s, with their types, update intervals, latest values, preprocessing,
+/// tags and the triggers that use them, and, for the table's rows, their names and the inventory
+/// fields they fill. Disabled and unsupported items are left out by [`of`], since `searchByAny`
+/// would take a filter as one more way to match.
 pub fn item_params(host: &str, table: &ItemTable) -> Value {
-    let mut output = vec!["key_", "type", "status", "state", "lastvalue", "lastclock"];
+    let mut output = vec![
+        "key_",
+        "type",
+        "delay",
+        "status",
+        "state",
+        "lastvalue",
+        "lastclock",
+    ];
     let mut keys: Vec<&str> = KEYS.to_vec();
     if !table.is_empty() {
         output.extend(["name", "name_resolved", "inventory_link"]);
@@ -84,6 +92,10 @@ pub struct RawMeasureItem {
     /// One of the codes in [`item`](crate::details::item).
     #[serde(default, rename = "type")]
     kind: String,
+    /// Its update interval as written: `0` for an item that does not poll, such as a dependent
+    /// one, and with `;` and flexible or scheduling intervals after the first.
+    #[serde(default)]
+    delay: String,
     /// `0` enabled, `1` disabled.
     #[serde(default)]
     status: String,
@@ -341,8 +353,10 @@ const MADE_BY_THE_SERVER: [&str; 2] = [item::CALCULATED, item::INTERNAL];
 /// items having last received a value at `latest` ([`latest_received`]): when Zabbix received it,
 /// unless the item's preprocessing discards unchanged values until a heartbeat, so that an
 /// unchanged value is not received again; then the latest instant the add-on can vouch for it,
-/// the newest of when it was received and `latest`, but never more than the heartbeat after it
-/// was received, when an unchanged value would have been kept again.
+/// the newest of when it was received and `latest`, but never more than the heartbeat and the
+/// item's update interval after it was received, by when its first poll after the heartbeat
+/// would have kept an unchanged value again. An interval it cannot read ([`interval`]) leaves
+/// the heartbeat alone.
 pub(crate) fn as_of(
     item: &RawMeasureItem,
     latest: Option<OffsetDateTime>,
@@ -359,19 +373,35 @@ fn vouched(
     let Some(heartbeat) = heartbeat(item) else {
         return at;
     };
-    let until = at.checked_add(heartbeat).unwrap_or(at);
+    let vouched_for = interval(item)
+        .and_then(|interval| heartbeat.checked_add(interval))
+        .unwrap_or(heartbeat);
+    let until = at.checked_add(vouched_for).unwrap_or(at);
     latest.map_or(at, |latest| latest.max(at)).min(until)
 }
 
-/// The heartbeat of the step of `item`'s preprocessing that discards unchanged values, as Zabbix
-/// writes it: whole seconds, or a whole number with `s`, `m`, `h`, `d` or `w`. None without such
-/// a step, or when it is anything else, such as a user macro, which `item.get` does not resolve.
+/// The heartbeat of the step of `item`'s preprocessing that discards unchanged values, as
+/// [`duration`] reads it. None without such a step, or when it is anything else, such as a user
+/// macro, which `item.get` does not resolve.
 fn heartbeat(item: &RawMeasureItem) -> Option<time::Duration> {
     let step = item
         .preprocessing
         .iter()
         .find(|step| step.kind == DISCARD_UNCHANGED_WITH_HEARTBEAT)?;
-    let given = step.params.trim();
+    duration(&step.params)
+}
+
+/// The update interval of `item`, as [`duration`] reads it. None for an item that does not poll,
+/// and when it is anything else: a user macro, which `item.get` does not resolve, or an interval
+/// with flexible or scheduling ones after it, when the poll after the heartbeat may come later.
+fn interval(item: &RawMeasureItem) -> Option<time::Duration> {
+    duration(&item.delay)
+}
+
+/// A time as Zabbix writes it: whole seconds, or a whole number with `s`, `m`, `h`, `d` or `w`.
+/// None when it is anything else, or zero.
+fn duration(given: &str) -> Option<time::Duration> {
+    let given = given.trim();
     let (number, unit) = match given.strip_suffix(|c: char| c.is_ascii_alphabetic()) {
         Some(number) => (number, &given[number.len()..]),
         None => (given, "s"),
@@ -387,8 +417,8 @@ fn heartbeat(item: &RawMeasureItem) -> Option<time::Duration> {
         "w" => 604_800,
         _ => return None,
     };
-    let heartbeat = number.parse::<i64>().ok()?.checked_mul(seconds)?;
-    (heartbeat > 0).then(|| time::Duration::seconds(heartbeat))
+    let duration = number.parse::<i64>().ok()?.checked_mul(seconds)?;
+    (duration > 0).then(|| time::Duration::seconds(duration))
 }
 
 /// When Zabbix received the latest value of `item`, when it is enabled, supported and has one.

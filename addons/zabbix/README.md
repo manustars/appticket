@@ -260,15 +260,18 @@ item whose preprocessing discards a value unchanged since the last one kept, unt
 passed (*Discard unchanged with heartbeat*), as templates do for a host's boot time, its operating
 system or a volume's size, keeps a value that does not change only once per heartbeat: it would
 look older than 15 minutes while it is still true, and give way to another add-on's value of the
-same standard measure. The add-on reads each item's preprocessing with its value, and gives such a
-value as of the latest instant it can vouch for it: when the host's items last received a value,
-but never more than the heartbeat after the value was kept, since by then an unchanged value would
-have been kept again. When the host's values stop coming, such a value ages from when the last one
-came. What tells when they last came is the newest value of the items the live details read, of
-any type but those whose values Zabbix's server makes itself, calculated and internal items, which
-may keep coming when the host's do not. A heartbeat given by a user macro, which Zabbix's API does
-not resolve, leaves the value as of when it was kept, as does *Discard unchanged* without a
-heartbeat, after which an unchanged value is never kept again.
+same standard measure. The add-on reads each item's preprocessing and update interval with its
+value, and gives such a value as of the latest instant it can vouch for it: when the host's items
+last received a value, but never more than the heartbeat and the item's update interval after the
+value was kept, since Zabbix keeps an unchanged value again at the item's first poll after the
+heartbeat has passed, which comes within one interval. An interval given by a user macro, one with
+flexible or scheduling intervals, and an item that does not poll on its own, such as a dependent
+item, leave the cap at the heartbeat alone. When the host's values stop coming, such a value ages
+from when the last one came. What tells when they last came is the newest value of the items the
+live details read, of any type but those whose values Zabbix's server makes itself, calculated and
+internal items, which may keep coming when the host's do not. A heartbeat given by a user macro,
+which Zabbix's API does not resolve, leaves the value as of when it was kept, as does *Discard
+unchanged* without a heartbeat, after which an unchanged value is never kept again.
 
 **Upgrading from 0.11.0 or earlier**, the availability comes in English and Italian, which a core
 of 0.11.0 or earlier does not read: it shows the host's live details as unavailable. Upgrade the
