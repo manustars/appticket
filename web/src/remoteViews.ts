@@ -12,6 +12,8 @@ export const addonsOf = (a: Pick<Asset, 'source_addon' | 'linked_addons'>): stri
 /** An add-on that offers a view, and whether the asset can be reached through it now. */
 export interface Offer {
   addon: string
+  /** The display name the add-on gave; null for none. */
+  displayName: string | null
   online: boolean
 }
 
@@ -23,18 +25,20 @@ export interface ViewOffers {
 
 /**
  * The views offered on the asset, each with the add-ons of `addons` that offer it, as `offered`
- * says for each: the core reads them again when a view is opened, so only what they offer now is
- * shown. Views no add-on offers are left out.
+ * says for each, with the display name each gave, as `displayName` says: the core reads them
+ * again when a view is opened, so only what they offer now is shown. Views no add-on offers are
+ * left out.
  */
 export function offersByView(
   addons: readonly string[],
   offered: (addon: string) => RemoteAccessOffer | null | undefined,
+  displayName: (addon: string) => string | null,
 ): ViewOffers[] {
   return views.map((view) => ({
     view,
     offers: addons.flatMap((addon) => {
       const offer = offered(addon)
-      return offer?.views.includes(view) ? [{ addon, online: offer.online }] : []
+      return offer?.views.includes(view) ? [{ addon, displayName: displayName(addon), online: offer.online }] : []
     }),
   })).filter((v) => v.offers.length > 0)
 }

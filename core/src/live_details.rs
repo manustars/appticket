@@ -198,6 +198,8 @@ pub struct AssetLiveDetails {
     pub asset_id: Uuid,
     /// The add-on asked.
     pub addon: String,
+    /// The display name the add-on gave, if any: agents read it in place of its name.
+    pub addon_display_name: Option<String>,
     /// `null` when they are unavailable: the add-on did not answer in time, answered with an
     /// error or with something that is not live details, or is switched off.
     pub details: Option<LiveDetails>,
@@ -264,8 +266,8 @@ pub async fn addons_to_ask(db: &PgPool, assets: &[Uuid]) -> Result<Vec<ToAsk>> {
              SELECT asset_id, addon, reference, false FROM asset_linked_addons
              WHERE asset_id = ANY($1)
          )
-         SELECT a.id AS asset_id, d.name AS addon, d.url, d.event_secret, d.enabled,
-                k.reference
+         SELECT a.id AS asset_id, d.name AS addon, d.display_name, d.url, d.event_secret,
+                d.enabled, k.reference
          FROM asked k
          JOIN (SELECT id, min(position) AS position FROM listed GROUP BY id) l
            ON l.id = k.asset_id
@@ -355,6 +357,7 @@ async fn gather(
         .map(|(one, details)| AssetLiveDetails {
             asset_id: one.asset_id,
             addon: one.addon,
+            addon_display_name: one.display_name,
             details,
         })
         .collect();
@@ -987,6 +990,7 @@ mod tests {
             [AssetLiveDetails {
                 asset_id: srv,
                 addon: "watchtower".into(),
+                addon_display_name: None,
                 details: Some(plain(
                     DetailState::Warning,
                     vec![
@@ -1079,6 +1083,7 @@ mod tests {
                 AssetLiveDetails {
                     asset_id: srv,
                     addon: "watchtower".into(),
+                    addon_display_name: None,
                     details: Some(plain(
                         DetailState::Problem,
                         vec![text(label(&[("en", "Disk /var")]), "100% full")],
@@ -1091,6 +1096,7 @@ mod tests {
                 AssetLiveDetails {
                     asset_id: unknown,
                     addon: "watchtower".into(),
+                    addon_display_name: None,
                     details: None,
                 },
             ],

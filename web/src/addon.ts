@@ -1,8 +1,23 @@
-import type { AssetLiveDetails, AssetWithState } from './api/client'
+import type { Asset, AssetLiveDetails, AssetWithState } from './api/client'
 import type { Loaded } from './useAction'
 
-/** An add-on's name as a name: `assistant` reads as "Assistant". */
-export const addonName = (name: string) => name.charAt(0).toUpperCase() + name.slice(1)
+/**
+ * An add-on as agents read it, wherever it is named: the name of its system it gave the core, as
+ * it is written ("MeshCentral"), else its registered name with a capital letter (`assistant` reads
+ * as "Assistant"). Every place that names an add-on goes through it, with the display name the API
+ * gives beside the name.
+ */
+export const addonName = (name: string, displayName: string | null | undefined) =>
+  displayName?.trim() || name.charAt(0).toUpperCase() + name.slice(1)
+
+/** The display name `addon`, the asset's source or one linked to it, gave; null for none. */
+export function displayNameOn(
+  a: Pick<Asset, 'source_addon' | 'source_addon_display_name' | 'linked_addons'>,
+  addon: string,
+): string | null {
+  if (addon === a.source_addon) return a.source_addon_display_name ?? null
+  return a.linked_addons.find((l) => l.addon === addon)?.addon_display_name ?? null
+}
 
 /**
  * What an add-on wrote per language (a proposal's rationale, a label of live details) in the

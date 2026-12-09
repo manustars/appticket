@@ -150,8 +150,10 @@ async fn the_hosts_of_a_mapped_group_and_its_subgroups_become_assets_of_the_cust
     );
     // An offboarded customer's group, inside Brightfield's, is imported for neither.
     assert_eq!(core.assets(old_quay).await, []);
-    // The group no customer has shows in the add-on's state.
+    // The group no customer has shows in the add-on's state, and the round gave the core the name
+    // agents read for the add-on.
     let state = core.state().await;
+    assert_eq!(state["display_name"], "Zabbix");
     let uncovered: Vec<&Value> = state["names"]["uncovered"]
         .as_array()
         .unwrap()

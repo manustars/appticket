@@ -315,7 +315,7 @@ async fn the_asset_list_holds_the_assets_of_the_customers_within_the_access(db: 
     );
     assert_eq!(
         listed[1]["linked_addons"],
-        json!([{"addon": "lantern", "reference": "lantern-bf"}]),
+        json!([{"addon": "lantern", "addon_display_name": null, "reference": "lantern-bf"}]),
         "{listed}"
     );
 }

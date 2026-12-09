@@ -50,7 +50,7 @@ async fn an_addon_s_bulk_read_gives_its_assets_their_state_and_summary_in_the_li
     assert_eq!(
         listed(&list, "SRV-01")["state_by_addon"],
         json!([{
-            "addon": "watchtower",
+            "addon": "watchtower", "addon_display_name": null,
             "state": "problem",
             "summary": {"en": "2 problems, severity High", "it": "2 problemi, gravità Alta"},
             "remote_access": {"views": ["desktop", "terminal"], "online": true}
@@ -59,14 +59,14 @@ async fn an_addon_s_bulk_read_gives_its_assets_their_state_and_summary_in_the_li
     assert_eq!(listed(&list, "SRV-01")["state"], "problem");
     assert_eq!(
         listed(&list, "SRV-02")["state_by_addon"],
-        json!([{"addon": "watchtower", "state": "ok",
+        json!([{"addon": "watchtower", "addon_display_name": null, "state": "ok",
                 "summary": {"en": "online for 3 days"}}]),
         "a single string is the summary in English"
     );
     assert_eq!(listed(&list, "SRV-02")["state"], "ok");
     assert_eq!(
         listed(&list, "SRV-03")["state_by_addon"],
-        json!([{"addon": "watchtower", "state": "no_answer"}]),
+        json!([{"addon": "watchtower", "addon_display_name": null, "state": "no_answer"}]),
         "left out of the add-on's answer"
     );
     assert_eq!(listed(&list, "SRV-03")["state"], "no_answer");
@@ -162,7 +162,7 @@ async fn an_addon_that_does_not_offer_the_bulk_read_or_breaks_its_contract_gives
     }
     assert_eq!(
         listed(&list, "SRV-inventory")["state_by_addon"],
-        json!([{"addon": "watchtower", "state": "warning"}]),
+        json!([{"addon": "watchtower", "addon_display_name": null, "state": "warning"}]),
     );
     assert_eq!(listed(&list, "SRV-inventory")["state"], "warning");
     for (addon, bulk_asked) in &asked {
@@ -265,7 +265,7 @@ async fn an_addon_built_on_the_sdk_serves_the_bulk_read(db: PgPool) {
     assert_eq!(
         listed(&list, "SRV-01")["state_by_addon"],
         json!([{
-            "addon": "watchtower",
+            "addon": "watchtower", "addon_display_name": null,
             "state": "problem",
             "summary": {"en": "2 problems, severity High", "it": "2 problemi, gravità Alta"},
             "remote_access": {"views": ["desktop", "terminal"], "online": true}
@@ -273,7 +273,8 @@ async fn an_addon_built_on_the_sdk_serves_the_bulk_read(db: PgPool) {
     );
     assert_eq!(
         listed(&list, "SRV-02")["state_by_addon"],
-        json!([{"addon": "watchtower", "state": "ok", "summary": {"en": longest}}])
+        json!([{"addon": "watchtower", "addon_display_name": null, "state": "ok",
+                "summary": {"en": longest}}])
     );
     assert_eq!(listed(&list, "PRN-01")["state_by_addon"], json!([]));
     assert_eq!(listed(&list, "PRN-01")["state"], Value::Null);
@@ -346,7 +347,7 @@ async fn an_addon_that_does_not_answer_within_five_seconds_shows_as_no_answer(db
     }
     assert_eq!(
         listed(&list, "PC-01")["state_by_addon"],
-        json!([{"addon": "inventory", "state": "no_answer"}])
+        json!([{"addon": "inventory", "addon_display_name": null, "state": "no_answer"}])
     );
     for live_details in [in_time_live, too_late_live] {
         assert!(
@@ -588,16 +589,16 @@ async fn the_asset_state_is_the_worst_its_addons_give(db: PgPool) {
     assert_eq!(
         listed(&list, "SRV-a")["state_by_addon"],
         json!([
-            {"addon": "watchtower", "state": "ok"},
-            {"addon": "alarms", "state": "ok"},
-            {"addon": "inventory", "state": "warning"}
+            {"addon": "watchtower", "addon_display_name": null, "state": "ok"},
+            {"addon": "alarms", "addon_display_name": null, "state": "ok"},
+            {"addon": "inventory", "addon_display_name": null, "state": "warning"}
         ])
     );
     assert_eq!(
         listed(&list, "SRV-b")["state_by_addon"],
         json!([
-            {"addon": "watchtower", "state": "problem"},
-            {"addon": "inventory", "state": "no_answer"}
+            {"addon": "watchtower", "addon_display_name": null, "state": "problem"},
+            {"addon": "inventory", "addon_display_name": null, "state": "no_answer"}
         ])
     );
 }

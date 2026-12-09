@@ -17,7 +17,7 @@ import {
   type OwnRefresh,
   type TicketDetail,
 } from './api/client'
-import { addonName, detailsFrom, inLanguage, summaryOf } from './addon'
+import { addonName, detailsFrom, displayNameOn, inLanguage, summaryOf } from './addon'
 import { AddonPanel } from './AddonPanel'
 import { AssetStateWord } from './AssetStateWord'
 import { AssetTickets } from './AssetTickets'
@@ -166,7 +166,8 @@ function TicketAsset({ linked, asset: a, live, ticketNumber, open, onToggle, onC
   // customer's assets.
   const notAsked = asked && live.data?.length === 0
   const offers = open && asked && can('assets.remote_control')
-    ? offersByView(addons, (addon) => detailsFrom(live, addon)?.remote_access)
+    ? offersByView(addons, (addon) => detailsFrom(live, addon)?.remote_access,
+      (addon) => (a ? displayNameOn(a, addon) : null))
     : []
   // A compact row names the open problems each add-on's live details list. While they are asked,
   // and once the read failed, it reads as without them: they may have closed since.
@@ -198,14 +199,14 @@ function TicketAsset({ linked, asset: a, live, ticketNumber, open, onToggle, onC
           {a && <AssetStateWord asset={a} named />}
           <p className="ticket-asset-sub">
             {sub}
-            {!open && why && <> · {addonName(why.addon)}{summary && <>: {summary}</>}</>}
+            {!open && why && <> · {addonName(why.addon, why.addon_display_name)}{summary && <>: {summary}</>}</>}
           </p>
           {named.length > 0 && (
             <div className="ticket-asset-problems">
               {named.map(({ addon, details }) => (
                 <div key={addon}>
                   {/* The add-on the line above names needs no name again, unless another lists some too. */}
-                  {(named.length > 1 || addon !== why?.addon) && <strong>{addonName(addon)}</strong>}
+                  {(named.length > 1 || addon !== why?.addon) && <strong>{addonName(addon, a ? displayNameOn(a, addon) : null)}</strong>}
                   <LiveProblems details={details} brief />
                 </div>
               ))}
@@ -224,7 +225,7 @@ function TicketAsset({ linked, asset: a, live, ticketNumber, open, onToggle, onC
         <div id={`${id}-details`} className="ticket-asset-body">
           {why && (
             <p className="ticket-asset-why">
-              <strong>{addonName(why.addon)}</strong>{summary && <>: {summary}</>}
+              <strong>{addonName(why.addon, why.addon_display_name)}</strong>{summary && <>: {summary}</>}
             </p>
           )}
           <RemoteAccessProblem opener={opener} />

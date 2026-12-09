@@ -10,7 +10,10 @@ The part of the product that is always present and owns the help desk's own data
 
 **Add-on**:
 A separate program that extends the core and that the core can switch on and off; it may keep data
-of its own, and switching it off never makes the core's own data unusable.
+of its own, and switching it off never makes the core's own data unusable. It is registered under a
+name, an identifier for commands, configuration and the API (`meshcentral`), and gives the core its
+display name, the name of its system as it is written (`MeshCentral`), which agents read wherever
+the add-on is named; one that gives none is read by its registered name.
 _Avoid_: Plugin, extension, module
 
 ## Organizations and people

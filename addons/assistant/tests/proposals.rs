@@ -9,7 +9,7 @@ use axum::{
     Json, Router,
     extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
-    routing::{get, post},
+    routing::{get, post, put},
 };
 use hd_addon_sdk::api::Priority;
 use hd_addon_sdk::events::{HEADER_SIGNATURE, HEADER_TIMESTAMP};
@@ -168,8 +168,20 @@ async fn fake_core(core: SharedCore) -> String {
             "proposals:write"], "languages": ["en", "it"]}),
         )
     }
+    async fn give_display_name(
+        State(core): State<SharedCore>,
+        Json(body): Json<Value>,
+    ) -> StatusCode {
+        let given = body["display_name"].as_str().unwrap_or_default();
+        core.lock()
+            .unwrap()
+            .calls
+            .push(format!("display-name {given}"));
+        StatusCode::NO_CONTENT
+    }
     let app = Router::new()
         .route("/api/addon/whoami", get(whoami))
+        .route("/api/addon/display-name", put(give_display_name))
         .route("/api/addon/customers", get(customers))
         .route("/api/addon/customers/{id}/assets", get(assets))
         .route("/api/addon/customers/{id}/services", get(services))
@@ -975,6 +987,17 @@ async fn rationales_come_in_each_language_and_english_is_required() {
             .filter(|c| *c == "whoami")
             .count(),
         1
+    );
+    // The add-on gave its display name with them.
+    assert_eq!(
+        w.core
+            .lock()
+            .unwrap()
+            .calls
+            .iter()
+            .filter(|c| c.starts_with("display-name"))
+            .collect::<Vec<_>>(),
+        ["display-name Assistant"]
     );
     let body = &w.requests()[0].1;
     assert_eq!(

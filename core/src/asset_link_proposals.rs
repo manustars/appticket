@@ -45,6 +45,8 @@ pub struct AssetLinkProposal {
     pub id: Uuid,
     /// The add-on that would supply the asset.
     pub addon: String,
+    /// The display name that add-on gave, if any: agents read it in place of its name.
+    pub addon_display_name: Option<String>,
     /// The add-on's own reference for the asset it would supply.
     pub reference: String,
     pub customer_id: Uuid,
@@ -74,7 +76,10 @@ pub struct AssetLinkProposal {
 macro_rules! select_proposals {
     ($rest:literal) => {
         concat!(
-            "SELECT p.id, p.addon, p.reference, p.customer_id, p.name, p.serial_number,
+            "SELECT p.id, p.addon,
+                    (SELECT d.display_name FROM addons d WHERE d.name = p.addon)
+                        AS addon_display_name,
+                    p.reference, p.customer_id, p.name, p.serial_number,
                     p.hardware_uuid, p.matched_by, p.asset_id, a.name AS asset_name,
                     a.hardware_uuid AS asset_hardware_uuid, p.created_at
              FROM asset_link_proposals p
@@ -307,10 +312,11 @@ pub async fn accept(db: &PgPool, id: Uuid, agent: Uuid) -> Result<()> {
     if let Some(other) =
         crate::linked_addons::reference_of(&mut tx, &open.addon, open.asset).await?
     {
+        let addon = crate::addons::shown(&mut *tx, &open.addon).await?;
         return rule(format!(
-            "the add-on {} is linked to {} already, by the reference {other}: an add-on knows an \
-             asset by one reference",
-            open.addon, stored.name
+            "the add-on {addon} is linked to {} already, by the reference {other}: an add-on \
+             knows an asset by one reference",
+            stored.name
         ));
     }
     // Two hardware UUIDs differ only when both exist; then the add-on's asset and this one are two
@@ -318,10 +324,11 @@ pub async fn accept(db: &PgPool, id: Uuid, agent: Uuid) -> Result<()> {
     if let (Some(sent), Some(its)) = (open.hardware_uuid, stored.hardware_uuid)
         && sent != its
     {
+        let addon = crate::addons::shown(&mut *tx, &open.addon).await?;
         return rule(format!(
-            "the add-on {} sends the hardware UUID {sent} and {} has {its}: they are two \
+            "the add-on {addon} sends the hardware UUID {sent} and {} has {its}: they are two \
              machines, so the link proposal can only be discarded",
-            open.addon, stored.name
+            stored.name
         ));
     }
     // Accepted first: the database makes a link only for an accepted proposal.

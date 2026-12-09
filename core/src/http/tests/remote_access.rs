@@ -209,7 +209,7 @@ async fn an_agent_opens_a_view_of_an_asset_through_the_addon_that_offers_it(db: 
             "customer_id": brightfield,
             "customer_name": "Brightfield",
             "view": "terminal",
-            "addon": "meshcentral",
+            "addon": "meshcentral", "addon_display_name": null,
             "ticket_number": null,
             "started_at": record[0]["started_at"],
             "refused": null,
@@ -1032,7 +1032,7 @@ async fn a_remote_session_opened_from_a_ticket_shows_in_its_history(db: PgPool) 
             "asset_id": pc,
             "asset_name": "PC-0042",
             "view": "desktop",
-            "addon": "meshcentral",
+            "addon": "meshcentral", "addon_display_name": null,
             "started_at": history[0]["started_at"],
             "link_ends_at": ends_at.format(&Rfc3339).unwrap(),
             "ended_at": null,
@@ -1318,19 +1318,19 @@ async fn an_asset_s_page_reads_its_remote_sessions_and_refused_attempts(db: PgPo
             "remote_sessions": [
                 {
                     "id": entries[0]["id"], "agent_name": "rita", "view": "files",
-                    "addon": "meshcentral", "ticket_number": null,
+                    "addon": "meshcentral", "addon_display_name": null, "ticket_number": null,
                     "started_at": entries[0]["started_at"], "refused": "no_permission",
                     "link_ends_at": null, "ended_at": null, "ended_by": null,
                 },
                 {
                     "id": entries[1]["id"], "agent_name": "marco", "view": "terminal",
-                    "addon": "meshcentral", "ticket_number": null,
+                    "addon": "meshcentral", "addon_display_name": null, "ticket_number": null,
                     "started_at": entries[1]["started_at"], "refused": "not_offered",
                     "link_ends_at": null, "ended_at": null, "ended_by": null,
                 },
                 {
                     "id": entries[2]["id"], "agent_name": "marco", "view": "desktop",
-                    "addon": "meshcentral", "ticket_number": number,
+                    "addon": "meshcentral", "addon_display_name": null, "ticket_number": number,
                     "started_at": entries[2]["started_at"], "refused": null,
                     "link_ends_at": ends_at, "ended_at": null, "ended_by": null,
                 },
@@ -1643,4 +1643,81 @@ async fn an_asset_s_page_reads_how_each_remote_session_went(db: PgPool) {
         ]
     );
     assert_eq!(later[3]["view"], "files");
+}
+
+/// The add-on that offers remote access is named to agents by the display name it gave: in the
+/// record, on the asset's page, in the ticket's history and in the core's refusals.
+#[sqlx::test]
+async fn remote_access_names_the_addon_by_its_display_name(db: PgPool) {
+    let admin = Client::new(&db).await;
+    let ends_at = in_an_hour();
+    let stub = stub(
+        |_| Answer::Json(offering(&["desktop"], true)),
+        move |_| LinkAnswer::Opened {
+            id: "share-1".into(),
+            ends_at,
+        },
+    )
+    .await;
+    let meshcentral = addon_at(&db, "meshcentral", &stub.url).await;
+    let meshcentral = Client::new_with_token(&db, &meshcentral.token, admin.agent);
+    let (status, body) = meshcentral
+        .call(
+            "PUT",
+            "/api/addon/display-name",
+            Some(json!({"display_name": "MeshCentral"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    let pc = supplied_asset(&db, brightfield, "PC-0042", "meshcentral", "pc").await;
+    let number = testing::ticket(&db, brightfield, None, "<pc@brightfield.test>").await;
+    let (status, body) = admin
+        .call("PUT", &format!("/api/tickets/{number}/assets/{pc}"), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+
+    let (status, error) = open(&admin, pc, "meshcentral", "desktop", Some(number)).await;
+    assert_eq!(status, StatusCode::CREATED, "{error}");
+    let (status, error) = open(&admin, pc, "meshcentral", "terminal", None).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(
+        error,
+        "The add-on MeshCentral offers no terminal on PC-0042."
+    );
+
+    let record = record(&admin, "").await;
+    assert_eq!(
+        record
+            .iter()
+            .map(|r| (r["addon"].clone(), r["addon_display_name"].clone()))
+            .collect::<Vec<_>>(),
+        [
+            (json!("meshcentral"), json!("MeshCentral")),
+            (json!("meshcentral"), json!("MeshCentral"))
+        ]
+    );
+    let (status, page) = of_asset(&admin, pc, None).await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert_eq!(
+        page["remote_sessions"][0]["addon_display_name"],
+        "MeshCentral"
+    );
+    let ticket = admin.get(&format!("/api/tickets/{number}")).await;
+    let opened = ticket["timeline"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["kind"] == "remote_session")
+        .unwrap_or_else(|| panic!("no remote session in {ticket}"));
+    assert_eq!(opened["addon"], "meshcentral");
+    assert_eq!(opened["addon_display_name"], "MeshCentral");
+
+    // Switched off, it is still named so.
+    crate::addons::set_enabled(&db, "meshcentral", false)
+        .await
+        .unwrap();
+    let (status, error) = open(&admin, pc, "meshcentral", "desktop", None).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error, "The add-on MeshCentral is switched off.");
 }

@@ -489,6 +489,10 @@ async fn set_addon_url(
 pub struct LiveDetailsOrder {
     /// Every add-on's name, each once, the first to speak first.
     addons: Vec<String>,
+    /// The display name each of them gave, in the same order, null for one that gave none; read
+    /// only: setting the order ignores it.
+    #[serde(default)]
+    display_names: Vec<Option<String>>,
 }
 
 /// The order of add-ons for live details: by default the order of registration, an add-on
@@ -502,8 +506,12 @@ async fn live_details_order(
 ) -> Result<Json<LiveDetailsOrder>, ApiError> {
     agent.customer_access.require_all("manage add-ons")?;
     agent.grant.require(Permission::ManageAddons)?;
+    let addons = crate::addons::live_details_order(&state.db).await?;
+    let mut given = crate::addons::display_names(&state.db).await?;
+    let display_names = addons.iter().map(|name| given.remove(name)).collect();
     Ok(Json(LiveDetailsOrder {
-        addons: crate::addons::live_details_order(&state.db).await?,
+        addons,
+        display_names,
     }))
 }
 

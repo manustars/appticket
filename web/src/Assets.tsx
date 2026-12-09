@@ -65,7 +65,7 @@ export function AssetSource({ asset: a }: { asset: Asset }) {
         <>
           {' '}
           <span className="marker source" title={a.reference ?? undefined}>
-            {t('assets.fromAddon', { addon: addonName(a.source_addon) })}
+            {t('assets.fromAddon', { addon: addonName(a.source_addon, a.source_addon_display_name) })}
           </span>
         </>
       )}
@@ -73,7 +73,7 @@ export function AssetSource({ asset: a }: { asset: Asset }) {
         <span key={l.addon}>
           {' '}
           <span className="marker linked" title={l.reference}>
-            {t('assets.linkedAddon', { addon: addonName(l.addon) })}
+            {t('assets.linkedAddon', { addon: addonName(l.addon, l.addon_display_name ?? null) })}
           </span>
         </span>
       ))}
@@ -158,7 +158,7 @@ function LinkProposals({ proposals, readOnly, busy, onAccept, onDiscard }: {
             && p.hardware_uuid !== p.asset_hardware_uuid
             ? { sent: p.hardware_uuid, current: p.asset_hardware_uuid }
             : null
-          const addon = addonName(p.addon)
+          const addon = addonName(p.addon, p.addon_display_name)
           return (
             <li key={p.id} className="proposal">
               <span>
@@ -224,12 +224,12 @@ export function DecidedLinkProposals({ proposals, readOnly, onAccepted, onDiscar
   const action = useAction(onSignedOut)
 
   function accept(p: AssetLinkProposal) {
-    if (!window.confirm(t('assets.confirmAcceptLink', { addon: addonName(p.addon), asset: p.asset_name, reference: p.reference }))) return
+    if (!window.confirm(t('assets.confirmAcceptLink', { addon: addonName(p.addon, p.addon_display_name), asset: p.asset_name, reference: p.reference }))) return
     void action.run(() => acceptAssetLinkProposal(p.id)).then(async (ok) => { if (ok) await onAccepted() })
   }
 
   function discard(p: AssetLinkProposal) {
-    if (!window.confirm(t('assets.confirmDiscardLink', { addon: addonName(p.addon), name: p.name, asset: p.asset_name }))) return
+    if (!window.confirm(t('assets.confirmDiscardLink', { addon: addonName(p.addon, p.addon_display_name), name: p.name, asset: p.asset_name }))) return
     void action.run(() => discardAssetLinkProposal(p.id)).then(async (ok) => { if (ok) await onDiscarded() })
   }
 

@@ -23,6 +23,8 @@ for links:
   [Changing the URL or the secrets](#changing-the-url-or-the-secrets) says.
 - The name, the events and the scopes cannot be changed, and nothing removes an add-on. A second
   `hd addon add` with the same name is refused (`there is already an add-on called assistant`).
+- The name is an identifier: agents read the name of the add-on's system as it is written, which
+  the add-on gives the core itself (see [Display name](#display-name)).
 
 `hd addon disable <name>` switches it off: its token is refused and its events wait;
 `hd addon enable <name>` delivers them.
@@ -447,6 +449,7 @@ sentence saying which scope is missing.
 | Call | Scope | What it does |
 |---|---|---|
 | `GET /api/addon/whoami` | none | The add-on's name, scopes and the languages of the agents' UI. |
+| `PUT /api/addon/display-name` | none | Gives the name of the add-on's system as it is written, which agents read (see [Display name](#display-name)). |
 | `GET /api/addon/customers` | `directory:read` | Customers that can get tickets, with their mail domains and external references. |
 | `GET /api/addon/external-references/offboarded` | `directory:read` | The external references of offboarded customers, without the customers. |
 | `GET /api/addon/customers/{id}/assets` | `directory:read` | A customer's active assets. |
@@ -500,6 +503,36 @@ The full request and response shapes are in the core's OpenAPI specification
 (`hd openapi`, or `/api/openapi.json` on a running core), which also describes the body of
 `ticket.state_changed`, the read of live details (`live_details`) and the request for a link
 (`remote_access`) among its `webhooks`.
+
+### Display name
+
+The name an add-on is registered with is an identifier, for commands, configuration and the API.
+What agents read is the name of the add-on's system as it is written, which the add-on gives the
+core itself, so that nobody types it at registration:
+
+```json
+{ "display_name": "Watchtower" }
+```
+
+- `PUT /api/addon/display-name` gives it (204); it needs no scope. The core keeps the latest one
+  given, and agents read it wherever the add-on is named: the asset page and list, a ticket's
+  assets, live details, remote access, proposals, Administration and the core's sentences to them.
+  It is one name, not one per language: it is a product's name.
+- Trimmed, it is at most 50 characters, without control characters; one that does not fit is
+  refused (409) with a sentence, and the one given before stays. An empty one, or `null`, gives
+  none.
+- An add-on that gives none, such as one of an earlier version, is read by its registered name,
+  with a capital letter.
+- Give it at every start, where the add-on first calls the core, and again whenever the core did
+  not take it, such as at every round or wherever the add-on calls `whoami` again: a running
+  installation then reads it from the add-on's next start on. A call the core refuses, or a core
+  older than the call (404), should not stop the add-on.
+- It is not the `system` of the add-on's name list (see
+  [Names of the add-on's system](#names-of-the-add-ons-system)), which names where external
+  references are and which an installation may set.
+
+The Rust SDK gives it with `Client::give_display_name`; the Zabbix, MeshCentral and Assistant
+add-ons give "Zabbix", "MeshCentral" and "Assistant" at every round, or with the agents' languages.
 
 ### Supplying assets
 

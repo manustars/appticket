@@ -6,7 +6,7 @@ use axum::{
     Json, Router,
     extract::{Path, Query},
     http::{HeaderMap, StatusCode},
-    routing::{get, post},
+    routing::{get, post, put},
 };
 use hd_addon_sdk::api::{Direction, FollowedTicket, Priority, TicketState, TimelineEntry};
 use hd_addon_sdk::proposals::in_english;
@@ -195,6 +195,28 @@ async fn fake_core() -> (String, Posted) {
                         ));
                     }
                     posted.lock().unwrap().push(json!({"resolved": number}));
+                    Ok(StatusCode::NO_CONTENT)
+                }
+            }),
+        )
+        .route(
+            "/api/addon/display-name",
+            put({
+                let posted = posted.clone();
+                move |headers: HeaderMap, Json(body): Json<Value>| async move {
+                    if !authorized(&headers) {
+                        return Err(problem(StatusCode::UNAUTHORIZED, "Not signed in."));
+                    }
+                    if body["display_name"]
+                        .as_str()
+                        .is_some_and(|n| n.chars().count() > 50)
+                    {
+                        return Err(problem(
+                            StatusCode::CONFLICT,
+                            "The display name is longer than 50 characters.",
+                        ));
+                    }
+                    posted.lock().unwrap().push(body);
                     Ok(StatusCode::NO_CONTENT)
                 }
             }),
@@ -508,5 +530,26 @@ async fn an_addon_says_that_a_remote_session_ended() {
     assert_eq!(
         posted.lock().unwrap()[..],
         [json!({"ended": {"id": "share-a1b2c3"}})]
+    );
+}
+
+/// The add-on gives the name of its system as it is written, in one call; the core's refusal
+/// carries its sentence.
+#[tokio::test]
+async fn an_addon_gives_its_display_name() {
+    let (url, posted) = fake_core().await;
+    let client = Client::new(&url, TOKEN).unwrap();
+
+    client.give_display_name("Watchtower").await.unwrap();
+    let refused = client.give_display_name(&"W".repeat(51)).await.unwrap_err();
+    assert_eq!(refused.status(), Some(409));
+    assert_eq!(
+        refused.to_string(),
+        "the core answered 409: The display name is longer than 50 characters."
+    );
+
+    assert_eq!(
+        posted.lock().unwrap()[..],
+        [json!({"display_name": "Watchtower"})]
     );
 }

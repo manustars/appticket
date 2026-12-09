@@ -183,6 +183,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/addon/display-name": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Gives the name of the add-on's system as it is written, such as "MeshCentral", which agents
+         *     read wherever the add-on is named in place of its registered name; the core keeps the latest
+         *     one given. Give it at every start, and again until the core has answered. Needs no scope.
+         */
+        put: operations["give_display_name"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/addon/external-references/offboarded": {
         parameters: {
             query?: never;
@@ -3042,6 +3063,8 @@ export interface components {
         AddonAssetState: {
             /** @description The add-on, the asset's source or linked to it. */
             addon: string;
+            /** @description The display name the add-on gave, if any: agents read it in place of its name. */
+            addon_display_name?: string | null;
             remote_access?: components["schemas"]["RemoteAccess"] | null;
             /** @description `ok`, `warning` or `problem` as the add-on says, or `no_answer`. */
             state: components["schemas"]["AssetState"];
@@ -3099,6 +3122,11 @@ export interface components {
         AddonRefusal: "offline" | "no_rights" | "not_offered";
         /** @description An add-on as the command line and those who manage add-ons see it; never its secrets. */
         AddonRow: {
+            /**
+             * @description The name of its system it gave, as agents read it, such as "MeshCentral"; none until it
+             *     gives one, and agents then read its name.
+             */
+            display_name?: string | null;
             enabled: boolean;
             /** @description Event kinds it receives. */
             events: string[];
@@ -3303,6 +3331,8 @@ export interface components {
              *     name, serial number and site, and retires it.
              */
             source_addon?: string | null;
+            /** @description The display name that add-on gave, if any: agents read it in place of its name. */
+            source_addon_display_name?: string | null;
         };
         /** @description What agents who manage the catalog set on an asset. */
         AssetFields: {
@@ -3349,6 +3379,8 @@ export interface components {
         AssetLinkProposal: {
             /** @description The add-on that would supply the asset. */
             addon: string;
+            /** @description The display name that add-on gave, if any: agents read it in place of its name. */
+            addon_display_name?: string | null;
             /**
              * Format: uuid
              * @description That asset's hardware UUID as it is now, if any: when both it and `hardware_uuid` exist and
@@ -3390,6 +3422,8 @@ export interface components {
         AssetLiveDetails: {
             /** @description The add-on asked. */
             addon: string;
+            /** @description The display name the add-on gave, if any: agents read it in place of its name. */
+            addon_display_name?: string | null;
             /** Format: uuid */
             asset_id: string;
             details?: components["schemas"]["LiveDetails"] | null;
@@ -3408,6 +3442,8 @@ export interface components {
         AssetRemoteSession: {
             /** @description The add-on asked; null when the add-on named does not reach the asset. */
             addon?: string | null;
+            /** @description The display name the add-on gave, if any: agents read it in place of its name. */
+            addon_display_name?: string | null;
             agent_name: string;
             /**
              * Format: date-time
@@ -3755,6 +3791,14 @@ export interface components {
          * @enum {string}
          */
         Direction: "inbound" | "outbound";
+        /** @description The name of the add-on's system as agents read it. */
+        DisplayName: {
+            /**
+             * @description As it is written, such as "MeshCentral": trimmed, at most 50 characters, without control
+             *     characters. Empty or null for none: agents then read the add-on's registered name.
+             */
+            display_name?: string | null;
+        };
         Draft: {
             body: string;
             mode: components["schemas"]["DraftMode"];
@@ -3961,6 +4005,8 @@ export interface components {
         /** @description An add-on linked to an asset, which is not its source, with the reference it knows it by. */
         LinkedAddon: {
             addon: string;
+            /** @description The display name the add-on gave, if any: agents read it in place of its name. */
+            addon_display_name?: string | null;
             /** @description The add-on's own reference for the asset, which is not an external reference. */
             reference: string;
         };
@@ -4012,6 +4058,11 @@ export interface components {
         LiveDetailsOrder: {
             /** @description Every add-on's name, each once, the first to speak first. */
             addons: string[];
+            /**
+             * @description The display name each of them gave, in the same order, null for one that gave none; read
+             *     only: setting the order ignores it.
+             */
+            display_names?: (string | null)[];
         };
         MailState: {
             /** @description The address replies come from; null when agents cannot reply. */
@@ -4104,6 +4155,8 @@ export interface components {
         NameList: {
             /** @description The add-on that lists them. */
             addon: string;
+            /** @description The display name that add-on gave, if any: agents read it in place of its name. */
+            addon_display_name?: string | null;
             /**
              * @description Every name followed by those nested in it; the names of one level by name, ignoring case
              *     and accents.
@@ -4265,6 +4318,11 @@ export interface components {
             parent_id?: string | null;
         };
         NoteEntry: {
+            /**
+             * @description The display name the add-on that wrote it gave, if any: agents read it in place of
+             *     `author_name`.
+             */
+            addon_display_name?: string | null;
             /** @description The name of the agent who wrote it, or of the add-on. */
             author_name: string;
             body: string;
@@ -4505,6 +4563,8 @@ export interface components {
         ProposalView: {
             /** @description The add-on that made it. */
             addon: string;
+            /** @description The display name that add-on gave, if any: agents read it in place of its name. */
+            addon_display_name?: string | null;
             /** @description For an assets proposal: the assets' names. */
             assets: components["schemas"]["ProposedAsset"][];
             content: components["schemas"]["Content"];
@@ -4616,6 +4676,8 @@ export interface components {
         RemoteSession: {
             /** @description The add-on asked; null when the add-on named does not reach the asset. */
             addon?: string | null;
+            /** @description The display name the add-on gave, if any: agents read it in place of its name. */
+            addon_display_name?: string | null;
             /**
              * @description The add-on's identifier for the session, as its system's log names it (with MeshCentral,
              *     the share); null unless it opened, or was refused as the add-on's failure after the add-on
@@ -4657,6 +4719,8 @@ export interface components {
         /** @description A remote session opened from a ticket, as the ticket's history shows it. It holds no link. */
         RemoteSessionEntry: {
             addon: string;
+            /** @description The display name the add-on gave, if any: agents read it in place of its name. */
+            addon_display_name?: string | null;
             agent_name: string;
             /** Format: uuid */
             asset_id: string;
@@ -5055,6 +5119,8 @@ export interface components {
              *     or a message opened.
              */
             opened_by_addon?: string | null;
+            /** @description The display name that add-on gave, if any: agents read it in place of its name. */
+            opened_by_addon_display_name?: string | null;
             parent?: components["schemas"]["ParentTicket"] | null;
             priority: components["schemas"]["Priority"];
             /** @description Open proposals of add-ons such as the Assistant. */
@@ -5644,6 +5710,43 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Service"][];
                 };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    give_display_name: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DisplayName"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             401: {
                 headers: {

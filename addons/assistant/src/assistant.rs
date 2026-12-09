@@ -143,9 +143,14 @@ impl Assistant {
         self.languages.read().unwrap().tags.clone()
     }
 
-    /// Asks the core for the agents' languages (`whoami`); on failure the previous ones stay.
+    /// Asks the core for the agents' languages (`whoami`); on failure the previous ones stay. It
+    /// gives the core the add-on's display name too, as often, so that the core has it however
+    /// long it took to answer.
     pub async fn refresh_languages(&self) -> Result<Vec<String>, hd_addon_sdk::Error> {
         let me = self.core.whoami().await?;
+        if let Err(e) = self.core.give_display_name(crate::DISPLAY_NAME).await {
+            tracing::warn!(error = %e, "the core did not take the add-on's display name");
+        }
         let tags = usable_languages(&me.languages);
         *self.languages.write().unwrap() = Languages {
             tags: tags.clone(),

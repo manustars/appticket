@@ -8,3 +8,6 @@ pub mod prompts;
 pub mod server;
 
 pub use assistant::{Assistant, Failure, Proposed};
+
+/// The name the add-on gives the core, which agents read wherever it is named.
+pub const DISPLAY_NAME: &str = "Assistant";

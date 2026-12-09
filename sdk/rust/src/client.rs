@@ -216,6 +216,27 @@ impl Client {
         self.get("/whoami", &[]).await
     }
 
+    /// Gives the name of the add-on's system as it is written, such as "MeshCentral", which
+    /// agents read wherever the add-on is named, in place of the name it was registered with: at
+    /// most 50 characters once trimmed, without control characters (the core refuses it with
+    /// 409), and an empty one for none. The core keeps the latest one given, so give it at every
+    /// start, and again whenever the core did not take it, as where the add-on calls
+    /// [`Client::whoami`]; a core older than the call answers 404. Needs no scope.
+    pub async fn give_display_name(&self, name: &str) -> Result<(), Error> {
+        #[derive(Serialize)]
+        struct DisplayName<'a> {
+            display_name: &'a str,
+        }
+        let response = self
+            .http
+            .put(self.url("/display-name"))
+            .bearer_auth(&self.token)
+            .json(&DisplayName { display_name: name })
+            .send()
+            .await?;
+        Self::read_nothing(response).await
+    }
+
     /// Customers that can get tickets, with their mail domains and external references. Scope
     /// `directory:read`.
     pub async fn customers(&self) -> Result<Vec<Customer>, Error> {

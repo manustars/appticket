@@ -6,7 +6,7 @@ import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { addonName, inLanguage } from './addon'
 import {
   listAddons, liveDetailsOrder, setAddonEnabled, setAddonUrl, setLiveDetailsOrder, type AddonState,
-  type ConflictList, type NameListState,
+  type ConflictList, type NameListState, type OrderedAddon,
 } from './api/client'
 import { useI18n } from './i18n/context'
 import { Problem } from './Problem'
@@ -90,19 +90,19 @@ export function AdminAddons({ onSignedOut }: { onSignedOut: () => void }) {
  * of the list and while a move is saved, so that the keyboard stays on the add-on just moved.
  */
 function LiveDetailsOrder({ order, action, switchedOff }: {
-  order: Loaded<string[]>
+  order: Loaded<OrderedAddon[]>
   action: Action
   /** The add-ons switched off, by name. */
   switchedOff: ReadonlySet<string>
 }) {
   const { t } = useI18n()
   const id = useId()
-  const names = order.data
-  if (!order.error && (!names || names.length < 2)) return null
+  const addons = order.data
+  if (!order.error && (!addons || addons.length < 2)) return null
 
   function move(from: number, to: number) {
-    if (!names || action.busy || to < 0 || to >= names.length) return
-    const moved = [...names]
+    if (!addons || action.busy || to < 0 || to >= addons.length) return
+    const moved = addons.map((a) => a.name)
     ;[moved[from], moved[to]] = [moved[to], moved[from]]
     // Busy until the order is read again, after a refusal too: a move made before would swap from
     // the list as it was and undo this one.
@@ -119,17 +119,18 @@ function LiveDetailsOrder({ order, action, switchedOff }: {
     <section className="panel" aria-labelledby={`${id}-title`}>
       <h2 id={`${id}-title`}>{t('addons.order.title')}</h2>
       <Problem error={order.error} />
-      {names && names.length >= 2 && (
+      {addons && addons.length >= 2 && (
         <>
           <p className="hint">{t('addons.order.hint')}</p>
           <ol className="addon-order">
-            {names.map((name, i) => {
-              const up = t('addons.order.up', { name: addonName(name) })
-              const down = t('addons.order.down', { name: addonName(name) })
+            {addons.map(({ name, displayName }, i) => {
+              const shown = addonName(name, displayName)
+              const up = t('addons.order.up', { name: shown })
+              const down = t('addons.order.down', { name: shown })
               return (
                 <li key={name}>
                   <span className="addon-order-name">
-                    {addonName(name)}
+                    {shown}
                     {switchedOff.has(name) && <span className="muted"> ({t('addons.order.off')})</span>}
                   </span>
                   <button type="button" className={i === 0 ? 'end' : undefined}
@@ -137,8 +138,8 @@ function LiveDetailsOrder({ order, action, switchedOff }: {
                     onClick={() => move(i, i - 1)}>
                     <Arrow pointing="up" />
                   </button>
-                  <button type="button" className={i === names.length - 1 ? 'end' : undefined}
-                    aria-disabled={action.busy || i === names.length - 1} aria-label={down} title={down}
+                  <button type="button" className={i === addons.length - 1 ? 'end' : undefined}
+                    aria-disabled={action.busy || i === addons.length - 1} aria-label={down} title={down}
                     onClick={() => move(i, i + 1)}>
                     <Arrow pointing="down" />
                   </button>
@@ -180,11 +181,14 @@ function AddonRows({ addon: a, busy, list, onToggle, url, onEdit, onUrlChange, o
   onCancel: () => void
 }) {
   const { t, formatNumber } = useI18n()
+  const shown = addonName(a.name, a.display_name)
   return (
     <>
       <tr className={a.enabled ? '' : 'retired'}>
         <td>
-          <strong>{addonName(a.name)}</strong>
+          <strong>{shown}</strong>
+          {/* The name commands and configuration know it by, when it reads otherwise. */}
+          {shown.toLowerCase() !== a.name && <> <code className="muted small">{a.name}</code></>}
           {url === null ? (
             <div className="muted small">
               {a.url}{' '}
@@ -194,7 +198,7 @@ function AddonRows({ addon: a, busy, list, onToggle, url, onEdit, onUrlChange, o
             </div>
           ) : (
             <form className="inline-form" onSubmit={onSave}>
-              <input type="url" required value={url} aria-label={t('addons.urlNamed', { name: addonName(a.name) })}
+              <input type="url" required value={url} aria-label={t('addons.urlNamed', { name: shown })}
                 onChange={(e) => onUrlChange(e.target.value)} />
               <button type="submit" disabled={busy || !url.trim()}>{t('action.save')}</button>
               <button type="button" className="quiet" disabled={busy} onClick={onCancel}>{t('action.cancel')}</button>
@@ -209,7 +213,7 @@ function AddonRows({ addon: a, busy, list, onToggle, url, onEdit, onUrlChange, o
         <td>
           <label className="switch">
             <input type="checkbox" role="switch" checked={a.enabled} disabled={busy} onChange={onToggle}
-              aria-label={t('addons.switchNamed', { name: addonName(a.name) })} />
+              aria-label={t('addons.switchNamed', { name: shown })} />
             <span>{a.enabled ? t('addons.on') : t('addons.off')}</span>
           </label>
         </td>

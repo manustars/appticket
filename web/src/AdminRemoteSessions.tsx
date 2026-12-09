@@ -162,7 +162,7 @@ function Row({ session: s }: { session: RemoteSession }) {
       </td>
       <td>
         {t(`remoteAccess.${s.view}`)}
-        {s.addon && <> <span className="muted">{addonName(s.addon)}</span></>}
+        {s.addon && <> <span className="muted">{addonName(s.addon, s.addon_display_name)}</span></>}
       </td>
       <td>{s.ticket_number ? <a href={ticketHref(s.ticket_number)}>#{s.ticket_number}</a> : none}</td>
       <td><Outcome session={s} /></td>
