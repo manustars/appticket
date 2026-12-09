@@ -271,7 +271,7 @@ function StateBand({ asset: a, notAsked, onOpenTicket, openTicketRef }: {
         {into && a.source_addon && (
           <p>{rich('asset.linkedInto', {
             asset: into.name,
-            addon: addonName(a.source_addon),
+            addon: addonName(a.source_addon, a.source_addon_display_name),
             link: (inner) => <a href={assetHref(into.id)}>{inner}</a>,
           })}</p>
         )}
@@ -586,7 +586,7 @@ function LinkInto({ asset: a, onLinked, onSignedOut }: {
     if (wasOpen.current && !open) openButton.current?.focus()
     wasOpen.current = open
   }, [open])
-  const addon = addonName(a.source_addon ?? '')
+  const addon = addonName(a.source_addon ?? '', a.source_addon_display_name)
   const candidates = assets.data?.filter((other) => linkableInto(a, other)) ?? []
 
   function link(event: FormEvent) {

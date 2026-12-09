@@ -284,7 +284,7 @@ async fn a_device_agents_linked_by_hand_into_an_asset_the_customer_had_is_left_a
     let reference = format!("{pc}@{brightfield}");
     assert_eq!(
         core.get(&computer_path).await["linked_addons"],
-        json!([{"addon": common::ADDON, "reference": reference}])
+        json!([{"addon": common::ADDON, "addon_display_name": "MeshCentral", "reference": reference}])
     );
 
     // Its next rounds leave the computer as it is under its other name, create no second asset,
