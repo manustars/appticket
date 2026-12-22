@@ -485,6 +485,16 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "A body without `display_name`",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       }

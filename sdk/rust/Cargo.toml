@@ -10,7 +10,7 @@ publish.workspace = true
 [features]
 default = []
 # An axum router that turns a handler into a verified `/events` endpoint.
-axum = ["dep:axum", "dep:tracing"]
+axum = ["dep:axum"]
 
 [dependencies]
 axum = { version = "0.8.9", optional = true }
@@ -22,7 +22,7 @@ serde_json = "1.0.154"
 sha2 = "0.11.1"
 time = { version = "0.3.55", features = ["serde", "serde-well-known"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12", "logging"] }
-tracing = { version = "0.1.44", optional = true }
+tracing = "0.1.44"
 uuid = { version = "1.29.3", features = ["serde"] }
 webpki-roots = "1.0.12"
 

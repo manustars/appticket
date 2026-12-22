@@ -56,6 +56,24 @@ pub(crate) async fn reference_of(
     .await?)
 }
 
+/// Refuses, in a sentence to agents, to link `addon` to the asset, called `name`, when it is linked
+/// to it already.
+pub(crate) async fn ensure_not_linked(
+    tx: &mut Transaction<'_, Postgres>,
+    addon: &str,
+    asset: Uuid,
+    name: &str,
+) -> Result<()> {
+    let Some(reference) = reference_of(tx, addon, asset).await? else {
+        return Ok(());
+    };
+    let addon = crate::addons::read_shown_name(&mut **tx, addon).await?;
+    rule(format!(
+        "the add-on {addon} is linked to {name} already, by the reference {reference}: an add-on \
+         knows an asset by one reference"
+    ))
+}
+
 /// Links `addon` to the asset with `reference`, as the `proposal`, accepted in this transaction,
 /// proposed. The caller has locked the asset's customer and the asset, and checked it; what the
 /// database still refuses, such as an asset given that add-on as its source meanwhile, is refused
@@ -225,13 +243,7 @@ pub async fn link_into(db: &PgPool, id: Uuid, into: Uuid, agent: Uuid) -> Result
             asset.name, chosen.name
         ));
     }
-    if let Some(other) = reference_of(&mut tx, &addon, into).await? {
-        return rule(format!(
-            "the add-on {shown} is linked to {} already, by the reference {other}: an add-on \
-             knows an asset by one reference",
-            chosen.name
-        ));
-    }
+    ensure_not_linked(&mut tx, &addon, into, &chosen.name).await?;
     // Two hardware UUIDs differ only when both exist; then the two assets are two machines.
     if let (Some(its), Some(theirs)) = (asset.hardware_uuid, chosen.hardware_uuid)
         && its != theirs
@@ -247,15 +259,25 @@ pub async fn link_into(db: &PgPool, id: Uuid, into: Uuid, agent: Uuid) -> Result
         .await?;
 
     // The tickets that are not closed, locked so that one being closed meanwhile is seen closed
-    // and keeps the asset.
+    // and keeps the asset; by number, as every change to several tickets takes them.
     let open_tickets: Vec<Uuid> = sqlx::query_scalar(
         "SELECT t.id FROM tickets t
          WHERE t.state <> 'closed'
            AND EXISTS (SELECT 1 FROM ticket_assets ta WHERE ta.ticket_id = t.id AND ta.asset_id = $1)
-         ORDER BY t.id
+         ORDER BY t.number
          FOR UPDATE",
     )
     .bind(id)
+    .fetch_all(&mut *tx)
+    .await?;
+    // Those that still link it now that they are locked: one that dropped it while this waited, or
+    // moved to another customer, which drops it too, gets nothing in its place.
+    let relinked: Vec<Uuid> = sqlx::query_scalar(
+        "DELETE FROM ticket_assets WHERE asset_id = $1 AND ticket_id = ANY($2)
+         RETURNING ticket_id",
+    )
+    .bind(id)
+    .bind(&open_tickets)
     .fetch_all(&mut *tx)
     .await?;
     // Those that link both keep the chosen one once.
@@ -263,16 +285,11 @@ pub async fn link_into(db: &PgPool, id: Uuid, into: Uuid, agent: Uuid) -> Result
         "INSERT INTO ticket_assets (ticket_id, customer_id, asset_id)
          SELECT unnest($1::uuid[]), $2, $3 ON CONFLICT DO NOTHING",
     )
-    .bind(&open_tickets)
+    .bind(&relinked)
     .bind(customer)
     .bind(into)
     .execute(&mut *tx)
     .await?;
-    sqlx::query("DELETE FROM ticket_assets WHERE asset_id = $1 AND ticket_id = ANY($2)")
-        .bind(id)
-        .bind(&open_tickets)
-        .execute(&mut *tx)
-        .await?;
 
     // Retired first, giving up its reference: the database links a reference to one asset only.
     sqlx::query(

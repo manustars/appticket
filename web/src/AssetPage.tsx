@@ -520,9 +520,10 @@ function WhereItComesFrom({ asset: a, linksInto, onSignedOut }: {
 }) {
   const { t } = useI18n()
   const id = useId()
+  const heading = useRef<HTMLHeadingElement>(null)
   return (
     <section className="panel" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>{t('asset.whereFrom')}</h2>
+      <h2 id={`${id}-title`} ref={heading} tabIndex={-1}>{t('asset.whereFrom')}</h2>
       <ul className="items where-from">
         <li>
           {a.source_addon ? (
@@ -541,7 +542,14 @@ function WhereItComesFrom({ asset: a, linksInto, onSignedOut }: {
           </li>
         ))}
       </ul>
-      {linksInto && <LinkInto asset={a} onLinked={linksInto.onLinked} onSignedOut={onSignedOut} />}
+      {linksInto && (
+        <LinkInto asset={a} onSignedOut={onSignedOut} onLinked={async () => {
+          await linksInto.onLinked()
+          // The asset, retired by now, is linked into no other: the focus goes from the button,
+          // which is gone, to the heading above it.
+          heading.current?.focus()
+        }} />
+      )}
     </section>
   )
 }
@@ -588,10 +596,11 @@ function LinkInto({ asset: a, onLinked, onSignedOut }: {
   }, [open])
   const addon = addonName(a.source_addon ?? '', a.source_addon_display_name)
   const candidates = assets.data?.filter((other) => linkableInto(a, other)) ?? []
+  // None once the asset chosen is no longer among those to choose from.
+  const into = candidates.find((other) => other.id === chosen)
 
   function link(event: FormEvent) {
     event.preventDefault()
-    const into = candidates.find((other) => other.id === chosen)
     if (!into || !a.reference) return
     const names = { name: a.name, asset: into.name, addon, reference: a.reference }
     const question = a.holder
@@ -599,7 +608,12 @@ function LinkInto({ asset: a, onLinked, onSignedOut }: {
       : t('asset.confirmLinkInto', names)
     if (!window.confirm(question)) return
     void action.run(() => linkAssetInto(a.id, into.id)).then(async (ok) => {
-      if (!ok) return
+      if (!ok) {
+        // A refusal may come from assets changed since they were read, one retired meanwhile:
+        // read them again, so that the form offers what the core takes.
+        void assets.reload()
+        return
+      }
       setOpen(false)
       setChosen('')
       await onLinked()
@@ -608,7 +622,7 @@ function LinkInto({ asset: a, onLinked, onSignedOut }: {
 
   if (!open) {
     return (
-      <button ref={openButton} type="button" className="link" aria-label={t('asset.linkIntoNamed', { name: a.name })}
+      <button ref={openButton} type="button" className="link"
         onClick={() => { setOpen(true); action.clear() }}>
         {t('asset.linkInto')}
       </button>
@@ -620,10 +634,10 @@ function LinkInto({ asset: a, onLinked, onSignedOut }: {
       <p className="hint">{t('asset.linkIntoHint', { name: a.name, addon })}</p>
       <label>
         {t('asset.linkIntoChoose')}
-        <select value={chosen} disabled={!assets.data || candidates.length === 0}
+        <select value={into?.id ?? ''} disabled={!assets.data || candidates.length === 0}
           onChange={(e) => setChosen(e.target.value)}>
           <option value="">
-            {!assets.data ? t('links.loading')
+            {!assets.data ? (assets.error === null ? t('links.loading') : t('asset.choose'))
               : candidates.length === 0 ? t('asset.linkIntoNone', { addon }) : t('asset.choose')}
           </option>
           {candidates.map((other) => (
@@ -636,7 +650,7 @@ function LinkInto({ asset: a, onLinked, onSignedOut }: {
       <Problem error={assets.error ?? action.error} />
       <div className="move-foot">
         <button type="button" onClick={() => { setOpen(false); setChosen(''); action.clear() }}>{t('action.cancel')}</button>
-        <button type="submit" disabled={action.busy || !chosen}>{t('action.link')}</button>
+        <button type="submit" disabled={action.busy || !into}>{t('action.link')}</button>
       </div>
     </form>
   )

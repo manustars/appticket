@@ -102,6 +102,8 @@ pub struct DisplayName {
 /// one given. Give it at every start, and again until the core has answered. Needs no scope.
 #[utoipa::path(put, path = "/api/addon/display-name", tag = "add-ons", request_body = DisplayName,
     responses((status = NO_CONTENT), (status = CONFLICT, body = Problem),
+        (status = UNPROCESSABLE_ENTITY, description = "A body without `display_name`",
+            body = String, content_type = "text/plain"),
         (status = UNAUTHORIZED, body = Problem)))]
 async fn give_display_name(
     State(state): State<AppState>,

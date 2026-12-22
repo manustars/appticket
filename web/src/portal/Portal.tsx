@@ -25,7 +25,7 @@ import { useSessionEnd, type Deadlines, type EndReason } from '../sessionEnd'
 import { SessionWarnings } from '../SessionWarnings'
 import { ThemeSwitcher } from '../ThemeSwitcher'
 import { NewPortalTicket } from './NewPortalTicket'
-import { TicketList, TicketPage, type ListFilter } from './PortalTickets'
+import { TicketList, TicketPage, type ListFilter, type OfCustomer } from './PortalTickets'
 import { newTicketInAddress, portalNewTicketHref, ticketInAddress } from './route'
 
 const linkRoute = '#/sign-in/'
@@ -383,7 +383,7 @@ function Home({ requester, ticket, newTicket, onSignedOut, onLeft, onDeadlines }
   const [filter, setFilter] = useState<ListFilter>('notClosed')
   // Whether the list is a key requester's, as it last said: kept so that its heading stays, and
   // so that a ticket and the form of a new one speak of the list as it does.
-  const [ofCustomer, setOfCustomer] = useState<string | null | undefined>(undefined)
+  const [ofCustomer, setOfCustomer] = useState<OfCustomer>(undefined)
   // A ticket or the form opened before the list, from a link or on a reload, asks the list once.
   // A list that cannot be read names neither as a key requester's; the page's own read says what
   // went wrong.

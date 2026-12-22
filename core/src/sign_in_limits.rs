@@ -12,6 +12,7 @@ use sqlx::{PgConnection, PgExecutor, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use crate::advisory_locks;
 use crate::clock::Clock;
 
 /// The limits, with the clock they are measured by.
@@ -139,7 +140,7 @@ impl SignInLimits {
     ) -> anyhow::Result<bool> {
         let now = self.clock.now();
         sqlx::query("SELECT pg_advisory_xact_lock($1, hashtext($2))")
-            .bind(DOMAIN_LOCK_CLASS)
+            .bind(advisory_locks::PORTAL_LINKS_TO_DOMAIN)
             .bind(domain)
             .execute(&mut *tx)
             .await?;
@@ -267,13 +268,27 @@ impl SignInLimits {
         counted: Counted,
         counted_for: CountedFor<'_>,
     ) -> anyhow::Result<Vec<OffsetDateTime>> {
-        // Advisory lock classes no other lock of the core takes (oidc uses 3, identities 4,
-        // portal 5), so that requests for links never wait for agents' sign-ins nor the reverse.
+        // Classes of their own, so that requests for links never wait for agents' sign-ins nor the
+        // reverse.
         let (lock_class, key, query) = match (counted_for, counted) {
-            (CountedFor::Account(account), Counted::Password) => (1, &account.0, BY_ACCOUNT),
-            (CountedFor::Address(address), Counted::Password) => (2, &address.0, BY_ADDRESS),
-            (CountedFor::Account(account), Counted::LinkRequest) => (6, &account.0, BY_ACCOUNT),
-            (CountedFor::Address(address), Counted::LinkRequest) => (7, &address.0, BY_ADDRESS),
+            (CountedFor::Account(account), Counted::Password) => {
+                (advisory_locks::SIGN_INS_OF_ACCOUNT, &account.0, BY_ACCOUNT)
+            }
+            (CountedFor::Address(address), Counted::Password) => (
+                advisory_locks::SIGN_INS_FROM_ADDRESS,
+                &address.0,
+                BY_ADDRESS,
+            ),
+            (CountedFor::Account(account), Counted::LinkRequest) => (
+                advisory_locks::LINK_REQUESTS_OF_ACCOUNT,
+                &account.0,
+                BY_ACCOUNT,
+            ),
+            (CountedFor::Address(address), Counted::LinkRequest) => (
+                advisory_locks::LINK_REQUESTS_FROM_ADDRESS,
+                &address.0,
+                BY_ADDRESS,
+            ),
         };
         sqlx::query("SELECT pg_advisory_xact_lock($1, hashtext($2))")
             .bind(lock_class)
@@ -329,10 +344,6 @@ const BY_ACCOUNT: &str = "SELECT failed_at FROM sign_in_failures
 /// The newest attempts counted as $1 from the address $2, at most $3.
 const BY_ADDRESS: &str = "SELECT failed_at FROM sign_in_failures
      WHERE counted_as = $1 AND address = $2 ORDER BY failed_at DESC LIMIT $3";
-
-/// The advisory lock class of links to addresses of one domain, which no other lock of the core
-/// takes (oidc uses 3, identities 4, portal 5, sign-ins and requests for links 1, 2, 6 and 7).
-const DOMAIN_LOCK_CLASS: i32 = 8;
 
 /// How many attempts past the limit are slowed before attempts are refused.
 const SLOWED_ATTEMPTS: u32 = 4;

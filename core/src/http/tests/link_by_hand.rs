@@ -595,3 +595,113 @@ async fn linking_by_hand_needs_managing_the_catalog_within_the_customer_access(d
     let (status, json) = link_into(&limited, &host, &computer).await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
 }
+
+/// While an agent links watchtower's asset into the computer, another links the computer to a
+/// ticket that links watchtower's: linking to a ticket takes the asset before the ticket, as
+/// linking by hand does, so the two never wait for each other and both are done.
+#[sqlx::test]
+async fn linking_by_hand_and_linking_the_chosen_asset_to_a_ticket_are_both_done(db: PgPool) {
+    let api = Client::new(&db).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    testing::asset_kind(&db, "Laptop").await;
+    let watchtower = addon(&db, &api, "watchtower", &[CATALOG_WRITE]).await;
+    let computer = by_hand(&api, brightfield, "WIN-3K2F8QJ1").await;
+    let host = created(
+        &watchtower,
+        brightfield,
+        "host-1",
+        "PC-FRONTDESK",
+        json!({}),
+    )
+    .await;
+    let ticket = testing::ticket(&db, brightfield, None, "a1@brightfield.test").await;
+    link_ticket(&api, ticket, &host).await;
+
+    // Holding the computer makes both wait at it, the link by hand first, which has taken
+    // watchtower's asset: let go, it takes the computer and then the ticket.
+    let mut holder = db.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM assets WHERE id = $1 FOR UPDATE")
+        .bind(computer.parse::<Uuid>().unwrap())
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+    let let_go = async {
+        assert!(testing::statements_wait_for_locks(&db, 2).await);
+        holder.commit().await.unwrap();
+    };
+    let second = async {
+        assert!(testing::some_statement_waits_for_a_lock(&db).await);
+        let path = format!("/api/tickets/{ticket}/assets/{computer}");
+        api.call("PUT", &path, None).await
+    };
+    let (by_hand, to_ticket, ()) = tokio::join!(link_into(&api, &host, &computer), second, let_go);
+
+    assert_eq!(by_hand.0, StatusCode::NO_CONTENT, "{}", by_hand.1);
+    assert_eq!(to_ticket.0, StatusCode::NO_CONTENT, "{}", to_ticket.1);
+    assert_eq!(linked_by_ticket(&api, ticket).await, ["WIN-3K2F8QJ1"]);
+}
+
+/// Of the tickets that link watchtower's asset when an agent links it into the computer, one drops
+/// it and one moves to another customer while the link by hand waits for them: neither gets the
+/// computer, and the ticket that still links the asset does.
+#[sqlx::test]
+async fn a_ticket_that_drops_the_asset_meanwhile_does_not_get_the_chosen_one(db: PgPool) {
+    let api = Client::new(&db).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    let harbor = testing::customer(&db, "Harbor Lane").await;
+    testing::asset_kind(&db, "Laptop").await;
+    let watchtower = addon(&db, &api, "watchtower", &[CATALOG_WRITE]).await;
+    let computer = by_hand(&api, brightfield, "WIN-3K2F8QJ1").await;
+    let host = created(
+        &watchtower,
+        brightfield,
+        "host-1",
+        "PC-FRONTDESK",
+        json!({}),
+    )
+    .await;
+    let mut tickets = Vec::new();
+    for message in [
+        "a1@brightfield.test",
+        "a2@brightfield.test",
+        "a3@brightfield.test",
+    ] {
+        let ticket = testing::ticket(&db, brightfield, None, message).await;
+        link_ticket(&api, ticket, &host).await;
+        tickets.push(ticket);
+    }
+    let [dropped, moved, kept] = tickets[..] else {
+        unreachable!()
+    };
+
+    let mut meanwhile = db.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM tickets WHERE number = ANY($1) FOR UPDATE")
+        .bind(vec![dropped, moved])
+        .execute(&mut *meanwhile)
+        .await
+        .unwrap();
+    let change = async {
+        assert!(testing::some_statement_waits_for_a_lock(&db).await);
+        sqlx::query(
+            "DELETE FROM ticket_assets
+             WHERE ticket_id IN (SELECT id FROM tickets WHERE number = ANY($1))",
+        )
+        .bind(vec![dropped, moved])
+        .execute(&mut *meanwhile)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE tickets SET customer_id = $2 WHERE number = $1")
+            .bind(moved)
+            .bind(harbor)
+            .execute(&mut *meanwhile)
+            .await
+            .unwrap();
+        meanwhile.commit().await.unwrap();
+    };
+    let ((status, json), ()) = tokio::join!(link_into(&api, &host, &computer), change);
+
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    assert!(linked_by_ticket(&api, dropped).await.is_empty());
+    assert!(linked_by_ticket(&api, moved).await.is_empty());
+    assert_eq!(linked_by_ticket(&api, kept).await, ["WIN-3K2F8QJ1"]);
+}
