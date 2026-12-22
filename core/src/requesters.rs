@@ -708,9 +708,9 @@ pub async fn move_to_customer(
 /// Locks what moving `requester` to `customer` changes, in the order every change to requesters
 /// and tickets follows (customers, then requesters, then key requesters, then tickets): both
 /// customers, by id, which must exist and not be offboarded, then the requester, then their row as
-/// a key requester, if any, then the assets they hold, before any ticket. The assets are locked
-/// only against changes (`FOR NO KEY UPDATE`): linking an asset to a ticket holds the ticket and
-/// then refers to the asset, which such a lock lets it do. Then the assignees of their tickets that
+/// a key requester, if any, then the assets they hold, before any ticket, as linking an asset to a
+/// ticket takes them. The assets are locked only against changes (`FOR NO KEY UPDATE`), which still
+/// lets what is written meanwhile refer to them. Then the assignees of their tickets that
 /// are not closed, against changes of their customer access ([`crate::tickets::lock_assignees`]).
 /// The requester's customer, read here and again once the requester is locked, must be within
 /// `access`, the mover's, or `what` is not found before any refusal: the requester, or the ticket
@@ -1369,22 +1369,12 @@ mod tests {
         assert_eq!(held(&db, ada).await, ["PC-0042", "PC-0043", "Phone 12"]);
     }
 
-    /// Moving a holder takes the assets they hold before their tickets, while linking an asset to a
-    /// ticket holds the ticket and then refers to the asset. Moving takes the assets without
-    /// keeping them from being referred to, so the two never wait for each other: the link is
-    /// made, then the move unlinks it.
+    /// Moving a holder takes the assets they hold before their tickets, and so does linking an asset
+    /// to a ticket: crossing on one asset and one ticket, the two never wait for each other. The
+    /// move is done, and the link that waited for it is refused, the ticket being the other
+    /// customer's by then.
     #[sqlx::test]
     async fn moving_a_holder_and_linking_their_asset_do_not_wait_for_each_other(db: PgPool) {
-        // Waits on locks: it fails rather than hang when they do not go as planned.
-        tokio::time::timeout(
-            std::time::Duration::from_secs(30),
-            move_a_holder_while_linking_their_asset(db),
-        )
-        .await
-        .expect("the move and the link did not end in time");
-    }
-
-    async fn move_a_holder_while_linking_their_asset(db: PgPool) {
         use crate::tickets::{self, RequesterMove};
         let brightfield = testing::customer(&db, "Brightfield").await;
         let harbor = testing::customer(&db, "Harbor Lane").await;
@@ -1392,52 +1382,30 @@ mod tests {
         let pc = testing::held_asset(&db, brightfield, "Laptop", "PC-0042", ada).await;
         let hers = testing::ticket(&db, brightfield, Some(ada), "a1@brightfield.test").await;
 
-        // As linking an asset does: the ticket first, then the link that refers to the asset.
-        let mut linking = db.begin().await.unwrap();
-        let ticket: Uuid =
-            sqlx::query_scalar("SELECT id FROM tickets WHERE number = $1 FOR UPDATE")
-                .bind(hers)
-                .fetch_one(&mut *linking)
-                .await
-                .unwrap();
-        let moving = tokio::spawn({
-            let db = db.clone();
-            async move {
-                tickets::move_to_customer(
-                    &db,
-                    hers,
-                    harbor,
-                    RequesterMove::Move,
-                    &CustomerAccess::All,
-                )
-                .await
-            }
-        });
-        // The move has taken the asset and waits for the ticket.
-        assert!(
-            testing::some_statement_waits_for_a_lock(&db).await,
-            "the move did not wait for the ticket being linked"
-        );
-        assert!(!moving.is_finished(), "moved a ticket being linked");
-        sqlx::query("SET LOCAL lock_timeout = '3s'")
-            .execute(&mut *linking)
+        // Holding the asset makes both wait at it, the move first: let go, it takes the asset and
+        // then the ticket.
+        let mut holder = db.begin().await.unwrap();
+        sqlx::query("SELECT 1 FROM assets WHERE id = $1 FOR UPDATE")
+            .bind(pc)
+            .execute(&mut *holder)
             .await
             .unwrap();
-        sqlx::query(
-            "INSERT INTO ticket_assets (ticket_id, customer_id, asset_id) VALUES ($1, $2, $3)",
-        )
-        .bind(ticket)
-        .bind(brightfield)
-        .bind(pc)
-        .execute(&mut *linking)
-        .await
-        .expect("the asset was locked by the move, which waits for the ticket");
-        linking.commit().await.unwrap();
-        let moved = moving.await.unwrap().unwrap();
-        assert_eq!(
-            (moved.moved, moved.unlinked),
-            (1, 1),
-            "the new link removed"
+        let moving =
+            tickets::move_to_customer(&db, hers, harbor, RequesterMove::Move, &CustomerAccess::All);
+        let linking = async {
+            assert!(testing::some_statement_waits_for_a_lock(&db).await);
+            crate::catalog::link_asset(&db, hers, pc, true).await
+        };
+        let let_go = async {
+            assert!(testing::statements_wait_for_locks(&db, 2).await);
+            holder.commit().await.unwrap();
+        };
+        let (moved, linked, ()) = tokio::join!(moving, linking, let_go);
+
+        assert_eq!(moved.unwrap().moved, 1);
+        assert!(
+            matches!(&linked, Err(Error::Rule(why)) if why.contains("belongs to another customer")),
+            "{linked:?}"
         );
         assert!(held(&db, ada).await.is_empty());
     }

@@ -668,7 +668,7 @@ impl RemoteAccessInput {
 /// Live details out of an add-on's answer, or why it is not live details: it breaks the
 /// contract (sdk/README.md) as a whole, never in part.
 pub fn parse(body: &[u8]) -> std::result::Result<LiveDetails, String> {
-    // Serde's reason repeats what the add-on gave, as an unknown state: cut, as [`shown`] is.
+    // Serde's reason repeats what the add-on gave, as an unknown state: cut, as [`quoted`] is.
     let answer: AnswerInput = serde_json::from_slice(body).map_err(|e| {
         format!(
             "the answer is not live details: {}",
@@ -791,8 +791,8 @@ fn link_url(given: &str) -> std::result::Result<String, String> {
     match web_url(url, MAX_URL) {
         Ok(_) => Ok(url.to_owned()),
         Err(NotWebUrl::TooLong) => Err(format!("a link is longer than {MAX_URL} characters")),
-        Err(NotWebUrl::NotUrl) => Err(format!("{} is not a URL", shown(url))),
-        Err(NotWebUrl::NotHttp) => Err(format!("the link {} is not http or https", shown(url))),
+        Err(NotWebUrl::NotUrl) => Err(format!("{} is not a URL", quoted(url))),
+        Err(NotWebUrl::NotHttp) => Err(format!("the link {} is not http or https", quoted(url))),
     }
 }
 
@@ -805,7 +805,7 @@ fn unit(given: &serde_json::Value) -> std::result::Result<MeasureUnit, String> {
             .map_err(|_| {
                 format!(
                     "{} is not a unit: one of those sdk/README.md names, or {{\"text\": ...}}",
-                    shown(name)
+                    quoted(name)
                 )
             }),
         Value::Object(unit) => match unit.get("text") {
@@ -825,14 +825,14 @@ fn unit(given: &serde_json::Value) -> std::result::Result<MeasureUnit, String> {
             }
             _ => Err("a unit given as an object has no text".into()),
         },
-        _ => Err(format!("{} is not a unit", shown(&given.to_string()))),
+        _ => Err(format!("{} is not a unit", quoted(&given.to_string()))),
     }
 }
 
 /// An RFC 3339 instant, with its offset.
 fn instant(given: &str) -> std::result::Result<OffsetDateTime, String> {
     OffsetDateTime::parse(given, &time::format_description::well_known::Rfc3339)
-        .map_err(|_| format!("{} is not an RFC 3339 instant", shown(given)))
+        .map_err(|_| format!("{} is not an RFC 3339 instant", quoted(given)))
 }
 
 /// `given` as a standard measure (ADR 0018), a volume's name read as one name for one volume:
@@ -847,7 +847,7 @@ fn standard_measure(given: &str) -> std::result::Result<String, String> {
     let Some(name) = given.strip_prefix("volume:") else {
         return Err(format!(
             "{} is not a standard measure: cpu, memory, volume:<name>, boot or os",
-            shown(given)
+            quoted(given)
         ));
     };
     let name = name.trim();
@@ -880,7 +880,7 @@ const SHOWN: usize = 40;
 
 /// `given` as a reason in the log or a refusal repeats it: quoted, and cut after [`SHOWN`]
 /// characters, since an add-on's answer or a request may carry a lot of it.
-pub(crate) fn shown(given: &str) -> String {
+pub(crate) fn quoted(given: &str) -> String {
     format!("{:?}", cut(given, SHOWN))
 }
 
@@ -916,7 +916,7 @@ fn texts(given: LabelInput, max: usize, what: &str) -> std::result::Result<Label
         let valid_tag =
             (2..=8).contains(&language.len()) && language.chars().all(|c| c.is_ascii_lowercase());
         if !valid_tag {
-            return Err(format!("{} is not a language tag", shown(&language)));
+            return Err(format!("{} is not a language tag", quoted(&language)));
         }
         let text = text.trim();
         if text.chars().count() > max {

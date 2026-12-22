@@ -9,7 +9,7 @@ import { go } from '../route'
 import { chainTo, type PickableTopic } from '../topicTree'
 import { TopicPicker } from '../TopicPicker'
 import { useAction, useLoad } from '../useAction'
-import { BackToList } from './PortalTickets'
+import { BackToList, type OfCustomer } from './PortalTickets'
 import { portalHomeHref, portalTicketHref } from './route'
 
 const loadTopics = () => listOfferedTopics()
@@ -19,7 +19,7 @@ export function NewPortalTicket({ address, ofCustomer, onSignedOut }: {
   /** The address the requester signed in with, where the replies go. */
   address: string
   /** Their customer's name for a key requester, as the list last said it; undefined until known. */
-  ofCustomer: string | null | undefined
+  ofCustomer: OfCustomer
   onSignedOut: () => void
 }) {
   const { t, errorText } = useI18n()

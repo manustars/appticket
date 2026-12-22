@@ -61,10 +61,16 @@ function Whose({ requester }: { requester: PortalTicketRequester }) {
 }
 
 /**
+ * Whose tickets the requester's list holds, as the core last said it: a key requester's customer, by
+ * name; null for the requester's own; undefined while it is not known yet.
+ */
+export type OfCustomer = string | null | undefined
+
+/**
  * The way back to the list, from a ticket or the form of a new one, named as the list is: a key
  * requester's by their customer (`ofCustomer`); nothing while it is not known yet.
  */
-export function BackToList({ ofCustomer }: { ofCustomer: string | null | undefined }) {
+export function BackToList({ ofCustomer }: { ofCustomer: OfCustomer }) {
   const { t } = useI18n()
   if (ofCustomer === undefined) return null
   return (
@@ -85,7 +91,7 @@ export function BackToList({ ofCustomer }: { ofCustomer: string | null | undefin
 export function TicketList({ filter, onFilter, ofCustomer, onOfCustomer, onSignedOut }: {
   filter: ListFilter
   onFilter: (filter: ListFilter) => void
-  ofCustomer: string | null | undefined
+  ofCustomer: OfCustomer
   onOfCustomer: (customer: string | null) => void
   onSignedOut: () => void
 }) {
@@ -158,7 +164,7 @@ export function TicketList({ filter, onFilter, ofCustomer, onOfCustomer, onSigne
  */
 export function TicketPage({ numberInAddress, ofCustomer, onSignedOut }: {
   numberInAddress: string
-  ofCustomer: string | null | undefined
+  ofCustomer: OfCustomer
   onSignedOut: () => void
 }) {
   // A ticket opens at its top, wherever the list was scrolled to.
@@ -175,7 +181,7 @@ export function TicketPage({ numberInAddress, ofCustomer, onSignedOut }: {
  */
 function NumberOnly({ numberInAddress, ofCustomer, children }: {
   numberInAddress: string
-  ofCustomer: string | null | undefined
+  ofCustomer: OfCustomer
   children?: ReactNode
 }) {
   const { t } = useI18n()
@@ -192,7 +198,7 @@ function NumberOnly({ numberInAddress, ofCustomer, children }: {
  * A ticket that is not among the requester's, whether it exists or not; for a key requester, not
  * among their customer's.
  */
-function NotFound({ numberInAddress, ofCustomer }: { numberInAddress: string; ofCustomer: string | null | undefined }) {
+function NotFound({ numberInAddress, ofCustomer }: { numberInAddress: string; ofCustomer: OfCustomer }) {
   const { t } = useI18n()
   return (
     <NumberOnly numberInAddress={numberInAddress} ofCustomer={ofCustomer}>
@@ -211,7 +217,7 @@ function NotFound({ numberInAddress, ofCustomer }: { numberInAddress: string; of
 function Ticket({ number, numberInAddress, ofCustomer, onSignedOut }: {
   number: number
   numberInAddress: string
-  ofCustomer: string | null | undefined
+  ofCustomer: OfCustomer
   onSignedOut: () => void
 }) {
   const { t, formatTime, errorText } = useI18n()
@@ -282,7 +288,7 @@ function Ticket({ number, numberInAddress, ofCustomer, onSignedOut }: {
 function WriteMessage({ number, closed, ofCustomer, onWritten, onSignedOut }: {
   number: number
   closed: boolean
-  ofCustomer: string | null | undefined
+  ofCustomer: OfCustomer
   onWritten: () => Promise<void>
   onSignedOut: () => void
 }) {

@@ -83,7 +83,7 @@ async fn write_topic(
                 .fetch_one(&mut *tx)
                 .await?;
         if has_one {
-            return rule("the ticket already has a topic");
+            return already_has_a_topic();
         }
     }
     let updated = sqlx::query("UPDATE tickets SET topic_id = $2, updated_at = now() WHERE id = $1")
@@ -97,6 +97,11 @@ async fn write_topic(
     worked_on(&mut tx, ticket_id).await?;
     tx.commit().await?;
     Ok(())
+}
+
+/// Refuses a topic, proposed or accepted, for a ticket that has one.
+pub(crate) fn already_has_a_topic<T>() -> Result<T> {
+    rule("the ticket already has a topic")
 }
 
 /// Puts into words the database's refusal `e` of the topic `topic` written on a ticket in `tx`,

@@ -63,10 +63,6 @@ pub enum Refusal {
     EmailOfAnotherAgent,
 }
 
-/// The advisory lock class of first sign-ins through an identity provider (sign_in_limits uses 1,
-/// 2, 6 and 7, oidc 3).
-const FIRST_SIGN_IN_LOCK_CLASS: i32 = 4;
-
 /// The constraint that keeps agents' addresses apart.
 const AGENTS_EMAIL_CONSTRAINT: &str = "agents_email_key";
 
@@ -110,7 +106,7 @@ async fn sign_in_transaction(
         // First sign-ins one at a time, so that two at once neither link nor make two agents:
         // the later one finds what the earlier one did.
         sqlx::query("SELECT pg_advisory_xact_lock($1, 0)")
-            .bind(FIRST_SIGN_IN_LOCK_CLASS)
+            .bind(crate::advisory_locks::FIRST_SIGN_INS)
             .execute(&mut *tx)
             .await?;
         linked = linked_agent(&mut tx, identity).await?;

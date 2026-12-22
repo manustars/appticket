@@ -14,8 +14,9 @@ Apache-2.0, like the rest of `sdk/`.
   constant time and refuses timestamps more than five minutes off; its clock can be replaced in
   tests. `sign` computes the header, for testing an add-on.
 - `Client`: the add-on API (`whoami`, `give_display_name` for the name of the add-on's system
-  agents read, given at every start, `customers`, `offboarded_references` for the external
-  references of offboarded customers, without the customers, `customer_assets`, `customer_services`,
+  agents read, given at every start, or `offer_display_name`, which only logs a refusal,
+  `topics` for the topics agents can give a ticket, `customers`, `offboarded_references` for the
+  external references of offboarded customers, without the customers, `customer_assets`, `customer_services`,
   `open_tickets_of_requester`, `open_tickets_of_customer`, `ticket`, `propose`, `open_ticket`,
   `ticket_by_reference`, `opened_tickets`, `add_note` and `resolve_ticket` for the tickets the
   add-on opens, `supply_asset`,

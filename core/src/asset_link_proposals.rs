@@ -309,22 +309,13 @@ pub async fn accept(db: &PgPool, id: Uuid, agent: Uuid) -> Result<()> {
             stored.name
         ));
     }
-    if let Some(other) =
-        crate::linked_addons::reference_of(&mut tx, &open.addon, open.asset).await?
-    {
-        let addon = crate::addons::shown(&mut *tx, &open.addon).await?;
-        return rule(format!(
-            "the add-on {addon} is linked to {} already, by the reference {other}: an add-on \
-             knows an asset by one reference",
-            stored.name
-        ));
-    }
+    crate::linked_addons::ensure_not_linked(&mut tx, &open.addon, open.asset, &stored.name).await?;
     // Two hardware UUIDs differ only when both exist; then the add-on's asset and this one are two
     // machines, and the add-on, once linked, would be refused every supply for sending another.
     if let (Some(sent), Some(its)) = (open.hardware_uuid, stored.hardware_uuid)
         && sent != its
     {
-        let addon = crate::addons::shown(&mut *tx, &open.addon).await?;
+        let addon = crate::addons::read_shown_name(&mut *tx, &open.addon).await?;
         return rule(format!(
             "the add-on {addon} sends the hardware UUID {sent} and {} has {its}: they are two \
              machines, so the link proposal can only be discarded",

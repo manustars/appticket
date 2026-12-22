@@ -237,6 +237,14 @@ impl Client {
         Self::read_nothing(response).await
     }
 
+    /// [`Client::give_display_name`] where the add-on goes on whether the core takes the name or
+    /// not, as at every start and round: a refusal, or a core older than the call, is only logged.
+    pub async fn offer_display_name(&self, name: &str) {
+        if let Err(e) = self.give_display_name(name).await {
+            tracing::warn!(error = %e, "the core did not take the add-on's display name");
+        }
+    }
+
     /// Customers that can get tickets, with their mail domains and external references. Scope
     /// `directory:read`.
     pub async fn customers(&self) -> Result<Vec<Customer>, Error> {

@@ -9,6 +9,7 @@ use tracing_subscriber::EnvFilter;
 
 mod addon_tickets;
 mod addons;
+mod advisory_locks;
 mod agents;
 mod announcements;
 mod asset_kinds;

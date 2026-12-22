@@ -1127,6 +1127,15 @@ pub async fn require_asset_within(db: &PgPool, asset: Uuid, access: &CustomerAcc
 /// Links an asset of the ticket's customer to the ticket, or unlinks it.
 pub async fn link_asset(db: &PgPool, number: i64, asset: Uuid, linked: bool) -> Result<()> {
     let mut tx = db.begin().await?;
+    if linked {
+        // Taken before the ticket, as by every change that locks both: linking an asset into
+        // another by hand and moving its holder hold the asset while they wait for the ticket.
+        // Whether it exists and fits is checked once the ticket is known (`ensure_asset_fits`).
+        sqlx::query("SELECT 1 FROM assets WHERE id = $1 FOR SHARE")
+            .bind(asset)
+            .execute(&mut *tx)
+            .await?;
+    }
     let (ticket, customer) = open_ticket(&mut tx, number).await?;
     if linked {
         ensure_asset_fits(&mut tx, asset, customer).await?;

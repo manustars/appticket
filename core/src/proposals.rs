@@ -203,7 +203,7 @@ pub async fn submit(
                 }
                 Content::Topic { topic_id } => {
                     if has_topic {
-                        return rule("the ticket already has a topic");
+                        return crate::tickets::already_has_a_topic();
                     }
                     let retired: Option<bool> = sqlx::query_scalar(
                         "SELECT retired_at IS NOT NULL FROM topics WHERE id = $1",

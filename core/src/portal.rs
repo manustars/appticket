@@ -29,10 +29,6 @@ pub const API_PATH: &str = "/api/portal";
 /// How long a sign-in link works after it was asked for.
 pub const LINK_LIFETIME: Duration = Duration::minutes(15);
 
-/// The class of the advisory locks that requests for links take their turn under: one that no other
-/// `pg_advisory_xact_lock` of the core takes, so that they wait for nothing else.
-const LINKS_LOCK_CLASS: i32 = 5;
-
 /// The languages the portal speaks to requesters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, sqlx::Type)]
 #[serde(rename_all = "lowercase")]
@@ -183,7 +179,7 @@ pub async fn send_link(
 /// requester's id, until `tx` ends.
 async fn take_turn(tx: &mut Transaction<'_, Postgres>, key: &str) -> Result<()> {
     sqlx::query("SELECT pg_advisory_xact_lock($1, hashtext($2))")
-        .bind(LINKS_LOCK_CLASS)
+        .bind(crate::advisory_locks::PORTAL_LINKS_TO_ONE)
         .bind(key)
         .execute(&mut **tx)
         .await?;

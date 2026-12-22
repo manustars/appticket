@@ -196,7 +196,7 @@ pub async fn set_display_name(db: &PgPool, addon: Uuid, display_name: Option<&st
     let display_name = match display_name.map(str::trim).filter(|n| !n.is_empty()) {
         None => None,
         Some(given) => Some(crate::name_lists::trimmed(given, MAX_DISPLAY_NAME, || {
-            format!("the display name {}", crate::live_details::shown(given))
+            format!("the display name {}", crate::live_details::quoted(given))
         })?),
     };
     sqlx::query(
@@ -240,7 +240,7 @@ pub fn shown_name<'a>(name: &'a str, display_name: Option<&'a str>) -> &'a str {
 }
 
 /// [`shown_name`] for the add-on `name`, read from the database.
-pub async fn shown<'e>(db: impl sqlx::PgExecutor<'e>, name: &str) -> Result<String> {
+pub async fn read_shown_name<'e>(db: impl sqlx::PgExecutor<'e>, name: &str) -> Result<String> {
     let given: Option<String> =
         sqlx::query_scalar("SELECT display_name FROM addons WHERE name = $1")
             .bind(name)
@@ -372,18 +372,18 @@ pub async fn set_live_details_order(db: &PgPool, order: &[String]) -> Result<()>
             return rule(format!(
                 "the order names {}, which is no add-on: reload the add-ons and list each of them \
                  once",
-                crate::live_details::shown(name)
+                crate::live_details::quoted(name)
             ));
         }
         if !named.insert(name) {
-            let addon = shown(&mut *tx, name).await?;
+            let addon = read_shown_name(&mut *tx, name).await?;
             return rule(format!(
                 "the order names the add-on {addon} twice: list each add-on once"
             ));
         }
     }
     if let Some(left_out) = addons.iter().find(|name| !named.contains(name)) {
-        let left_out = shown(&mut *tx, left_out).await?;
+        let left_out = read_shown_name(&mut *tx, left_out).await?;
         return rule(format!(
             "the order leaves out the add-on {left_out}: reload the add-ons, as one may have been \
              registered since, and list each of them once"
