@@ -80,11 +80,14 @@ Rules agreed with the maintainer that the ticket schema must respect. Terms are 
   assets and services, parent and child tickets, taking a ticket for oneself), reply to
   requesters, open tickets by hand (linking at once the customer's assets the ticket is about and
   giving it its topic), assign tickets to others, move tickets to another customer, sort the
-  inbox, manage customers, manage the catalog (assets and services), manage topics, manage agents,
-  manage roles, manage add-ons, view the state of the mail and of signing in, and control assets
-  remotely. The help desk defines the roles.
-- Managing customers covers their sites, external references, requesters and key requesters;
-  managing the catalog covers asset kinds and every detail of an asset, its holder included.
+  inbox, manage customers, manage the catalog (assets and services), manage topics, manage SLAs,
+  manage agents, manage roles, manage add-ons, view the state of the mail and of signing in,
+  control assets remotely, and see the figures of other agents (see Statistics). The help desk
+  defines the roles.
+- Managing customers covers their sites, external references, requesters and key requesters, and
+  which SLA a customer has; managing the catalog covers asset kinds and every detail of an asset,
+  its holder included. Managing SLAs covers the SLAs, the standard values that go with them and
+  the inbox time limit (see SLAs).
 - Permissions apply to every customer of the agent's customer access.
 - The Administrator role exists exactly once and allows everything, including permissions later
   versions add; it is never changed or removed.
@@ -98,6 +101,9 @@ Rules agreed with the maintainer that the ticket schema must respect. Terms are 
   to them, so only an agent who holds every permission it has does it. The first agent of an
   installation gets the Administrator role.
 - A role that some agent has cannot be removed, nor can the default role.
+- An installation gets a ready-made role, Supervisor, which holds the permission to see the
+  figures of other agents. It is a role like any other: the help desk changes it, renames it or
+  removes it.
 - Changes to a role or to an agent apply from the agent's next request, without signing in again.
 - A deactivated agent cannot sign in, their sessions end at once and the tickets assigned to them
   that are not closed lose their assignee. No ticket can be assigned to a deactivated agent. A
@@ -125,7 +131,8 @@ Decided in [ADR 0012](adr/0012-customer-access-is-on-the-agent-apart-from-the-ro
   caused by it never names it.
 - Needs access to all customers, whatever the role allows: managing agents and roles, add-ons,
   viewing the state of the mail and of signing in, reading the record of remote sessions,
-  importing, asset kinds, topics, creating, changing and removing services, creating, offboarding and
+  importing, asset kinds, topics, SLAs and the inbox time limit, turning the figures per agent on,
+  creating, changing and removing services, creating, offboarding and
   bringing back customers, mapping a name of an add-on's system that no customer has yet,
   registering a customer's mail domain, sending an announcement from a parent ticket and resolving
   its children.
@@ -240,13 +247,17 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
 
 - A ticket has a priority: low, normal (the default), high or urgent. Agents change it, except on
   a closed ticket.
+- A ticket has an origin, set as it is opened and never changed: mail, the portal, an add-on, or
+  an agent who opened it by hand. A ticket an agent opens from a message in the inbox comes from
+  mail ([ADR 0020](adr/0020-waiting-needs-a-reason-and-the-core-keeps-each-ticket-s-history.md)).
 
 - Every ticket belongs to exactly one customer; the requester is optional (planned work, monitoring
   alerts) and, when present, belongs to that customer.
 - A reply on a ticket with a requester goes to the requester; on a ticket without one, it goes to
   every key requester of the ticket's customer, and the ticket stays without a requester. A ticket
   with neither cannot be replied to. A reply goes through the outbox and moves the ticket to the
-  state the agent picks: waiting, unless the agent says otherwise.
+  state the agent picks: waiting, unless the agent says otherwise. A reply that leaves the ticket
+  waiting gives it the reason waiting for the customer.
 - What an agent writes on a ticket and has not sent yet is kept as their draft, one per agent and
   ticket, until they send it as a reply or a note; it survives leaving the page.
 - A closed ticket changes no more: no state change, no assignee change, no reply, no message
@@ -270,6 +281,24 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
   answers is not closed. Agents see on the new ticket which ticket it follows, and on the closed one
   every ticket that follows it, newest first; the closed ticket changes in nothing else, and the
   sender sees nothing of it. Tickets opened any other way follow none.
+- A ticket is waiting only with a waiting reason, and has one only while it waits. The reasons
+  are a fixed list of the product, not the help desk's to extend: waiting for the customer,
+  waiting for a supplier or another third party, an intervention agreed for a date. The last has
+  its date, which is required and not in the past; the others have none. A requester's message
+  reopens a waiting ticket whatever the reason
+  ([ADR 0020](adr/0020-waiting-needs-a-reason-and-the-core-keeps-each-ticket-s-history.md)).
+- A ticket waiting for an intervention agreed for a date returns to Open by itself on that day,
+  in the installation's time zone: at the start of that day's coverage of the ticket's SLA, of the
+  default SLA for a ticket without one, and at the start of the day when the SLA has no coverage
+  that day or no SLA exists. Nobody makes this change: the history and the add-ons told of it say
+  that the product did. A ticket that left Waiting before that day does not return anywhere.
+- A ticket that is waiting when an installation upgrades is waiting for the customer.
+- The core keeps the history of every ticket: each change of its state and of its priority, with
+  its time and who or what made it (an agent, a received message, an add-on or the product
+  itself), and, for a change to Waiting, the reason. It lasts as long as the ticket, and nobody
+  changes or deletes it. It is apart from the events stored for add-ons, and is filled at the
+  upgrade from the changes of state they recorded; changes of priority made before the upgrade
+  are not known.
 - A ticket that is not closed can be moved to another customer. Linked assets and services that do
   not fit the new customer are unlinked after a warning, and the agent either moves the requester
   too or removes the requester from the ticket. Moving the requester means the requester was
@@ -320,6 +349,103 @@ Decided in [ADR 0016](adr/0016-a-ticket-has-one-topic-from-one-translated-list-t
   Installation, Problem; Hardware › Failure; Network › Connection; Mail; Printing, in English and
   Italian, all seen by requesters, and can rename and change them; a help desk whose database was
   already there starts with none.
+
+## SLAs
+
+Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-when-the-priority-changes.md).
+
+- The help desk makes any number of SLAs, each with a name. While any exists, exactly one that is
+  not retired is the default. SLAs are retired, never deleted: a retired SLA stays on the tickets
+  that have it and is chosen for no customer.
+- Every customer has one SLA by name, the default, whichever SLA that is at the time, or none.
+  Several customers can have the same one. A customer has the default until another choice is
+  made for it. There is no contract in the product: an agent who manages customers chooses.
+- An SLA gives each priority a first response time and a solution time; either can be missing,
+  and a ticket whose priority has no time has no deadline of that kind.
+- Times go by priority only. Nothing else about a ticket, its topic included, changes them.
+- An SLA has its own coverage: the days of the week and the hours of each in which its times
+  count. It can count a priority at all hours of every day, closed days included. It says whether
+  the national holidays of the installation's country are closed days, and lists any other closed
+  day by hand.
+- An installation has one country, of the list the product knows (only Italy for now), and one
+  time zone. The product computes the national holidays of the country; nobody enters them.
+- A ticket takes the SLA its customer has when it is opened, and which deadlines it has goes by
+  its origin. From mail or from the portal: first response and solution. Opened by an agent by
+  hand: only the solution. Opened by an add-on: no SLA, ever, also when its customer has one and
+  when it moves to another customer. A ticket of a customer without an SLA has none.
+- A child ticket has the SLA of its own customer, whatever its parent has. A ticket that follows
+  a closed one is a new ticket, with an SLA and deadlines of its own.
+- Both times count from when the ticket is opened, within the coverage, never from when a message
+  arrived: the time a message waited in the inbox is not part of them.
+- The first response time ends with the first reply an agent writes on the ticket. Waiting does
+  not stop it.
+- The solution time ends when the ticket is resolved. It stops while the ticket is waiting,
+  whatever the waiting reason, and runs on when the ticket returns to Open.
+- When a resolved ticket is reopened the solution time runs on, the time it spent resolved not
+  counted, and the ticket is judged at its last solution. Reopened tickets are counted apart.
+- When the priority of a ticket changes, its solution time starts again from the change, with the
+  time its SLA gives the new priority as the SLA reads at that moment; its first response time
+  starts again too, if no reply was written yet. Every change is in the ticket's history, and
+  tickets whose priority changed are counted.
+- When a ticket moves to another customer it takes that customer's SLA as it reads at that
+  moment, and its times start again from the move as on a change of priority; moved to a customer
+  without an SLA, it has none from then on.
+- A deadline that was missed stays missed, whatever happens to the ticket afterwards: a change of
+  priority, a move, a reopening.
+- Closing a ticket without resolving it stops its times. A deadline missed by then is missed; one
+  not missed counts neither as met nor as missed.
+- Apart from a change of priority and a move, a ticket keeps the SLA it was opened with, as it
+  read then: editing an SLA, retiring it, giving a customer another one or making another one the
+  default applies to the tickets opened afterwards.
+- The installation has two standard values: the share of deadlines to respect, which statistics
+  show the share met against, and the threshold under which a ticket with a deadline not yet
+  missed is at risk. Each can be replaced on a single customer, for that customer's tickets.
+- A deadline missed, or at risk, is shown to agents and counted. It changes nothing by itself:
+  not the ticket's state, priority or assignee. No notification is sent and no event goes to
+  add-ons for now. Requesters never see a deadline, in the portal or in a message.
+- The inbox has a time limit of its own, one for the installation and part of no SLA: the time
+  within which a message that waits there should be sorted, counted from when it arrived, in the
+  coverage of the default SLA, and in clock hours while no SLA exists. It is set where the mail
+  is administered. A message past the limit is shown and counted, and nothing else happens to it.
+- Managing SLAs needs its permission and access to all customers; it covers the SLAs, the two
+  standard values and the inbox time limit. Choosing a customer's SLA, and replacing the standard
+  values on it, needs managing customers and access to that customer.
+- After an upgrade no SLA exists and no inbox time limit is set, and the tickets open then stay
+  without an SLA.
+
+## Statistics
+
+Decided in [ADR 0021](adr/0021-figures-per-agent-are-off-until-the-help-desk-turns-them-on.md).
+
+- Every agent reads statistics, with no permission. They count only the customers of the agent's
+  customer access: a customer outside it changes no figure, and appears in no list, filter or
+  export. So too for the inbox: an agent's figures count the messages that agent sees there.
+- Statistics count from what the core keeps: the tickets, their origin and their history, the
+  deadlines met and missed, and the messages of the inbox sorted within its time limit or not.
+  They count apart the tickets that were reopened and those whose priority changed, and the time
+  tickets waited by waiting reason.
+- A ticket's times are counted in the coverage of its SLA, and of the default SLA for a ticket
+  without one; they can be read in clock hours instead.
+- The share of deadlines met is shown against the share to respect: the installation's standard
+  value over several customers, the customer's own over one customer.
+- Figures that single out a requester, such as those with the most tickets, are no figures per
+  agent and are shown as any other.
+- Figures per agent are the ones that single out an agent: a table by agent, a filter by agent,
+  the assignee in an export. They are off in a new installation and after an upgrade.
+- An agent who manages roles and has access to all customers turns them on, with a step that says
+  that laws on monitoring workers may apply (in Italy, article 4 of law 300/1970) and that the
+  help desk must check its own obligations; the product keeps who turned them on and when. The
+  same agents turn them off again, which is kept too.
+- While they are on, the statistics page says so to every agent, and every agent sees their own
+  figures. The figures of other agents need the permission to see them, within the agent's
+  customer access. While they are off nobody sees any, whatever their role.
+- Agents are never ranked: no figure orders them from best to worst.
+- An export is made by the core, one row per ticket, under the same rules as the page it comes
+  from: the customers of the agent's customer access, and the assignee only for an agent who may
+  see the figures of other agents while figures per agent are on.
+- A report for one customer has only that customer's SLA, times and volumes, and no agent's name,
+  whatever is turned on.
+- Requesters see no statistics.
 
 ## Portal
 
@@ -385,7 +511,8 @@ Decided in [ADR 0017](adr/0017-requesters-sign-in-to-the-portal-with-an-e-mail-l
 - A requester opens a ticket of their own, for their customer, with a title, a message and a topic
   seen by requesters, and optionally an active asset they hold; no priority, and no ticket for
   someone else. It does not pass through the inbox, and no e-mail confirms it.
-- A requester reads the conversation of the tickets they see, with the state of each, and writes
+- A requester reads the conversation of the tickets they see, with the state of each and, of a
+  waiting one, its waiting reason, never its deadlines, and writes
   messages on them, as a key requester on their colleagues' tickets too; a message written in the
   portal counts as one received by e-mail: it reopens a resolved ticket, and on a closed one opens
   a new ticket, the writer's own, with the closed one's title and no topic, whose replies go as on
@@ -624,8 +751,9 @@ Decided in [ADR 0017](adr/0017-requesters-sign-in-to-the-portal-with-an-e-mail-l
   add-ons do not.
 - Add-ons registered for `ticket.state_changed` are told of every change of a ticket's state,
   once, with the state it left, the state it reached and who changed it: an agent, a received
-  message that reopened it, or the add-on that resolved a ticket it opened. A move to the state
-  the ticket is already in is no change.
+  message that reopened it, the add-on that resolved a ticket it opened, or the product itself,
+  when a ticket waiting for an agreed date returns to Open. A move to the state the ticket is
+  already in is no change.
 - An alert opens a ticket of the customer of the asset it is about, only when the monitoring
   add-on's rules say so, and at most one ticket per problem of the monitoring system: the add-on
   gives the ticket the problem's id as its ticket reference. When the problem recovers, the add-on
@@ -665,5 +793,6 @@ Decided in [ADR 0017](adr/0017-requesters-sign-in-to-the-portal-with-an-e-mail-l
 
 ## Out of scope for now
 
-SLAs, contracts and billing; an API for requesters' own programs; identity providers of single
-customers for the portal; attachments; custom ticket states.
+Contracts and billing; notifications about deadlines and SLA events for add-ons; an API for
+requesters' own programs; identity providers of single customers for the portal; attachments;
+custom ticket states.

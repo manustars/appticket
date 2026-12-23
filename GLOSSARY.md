@@ -116,8 +116,16 @@ it is open, waiting, resolved or closed.
 _Avoid_: Request, case, issue
 
 **Open** / **Waiting** / **Resolved** / **Closed**:
-The states of a ticket: someone has to act on it; the help desk awaits the requester; an agent
-considers the work done, though a reply from the requester reopens it; finished for good.
+The states of a ticket: someone at the help desk has to act on it; the next step is not the help
+desk's, for a stated waiting reason; an agent considers the work done, though a reply from the
+requester reopens it; finished for good.
+_Avoid_: On hold, pending, paused, suspended (for Waiting)
+
+**Waiting reason**:
+Why a ticket is waiting, from a list the product defines: for the customer, for a supplier or
+another third party, or for an intervention agreed for a date, on which the ticket returns to Open
+by itself.
+_Avoid_: Sub-state, custom state, hold reason, pause
 
 **Parent ticket** / **Child ticket**:
 A ticket of the help desk's own organization that tracks one failure affecting several customers,
@@ -130,6 +138,16 @@ opens it from such a message waiting in the inbox, which says so beforehand: age
 the new one follows, and on the closed ticket, which stays as it was otherwise, which tickets
 follow it ("Followed by").
 _Avoid_: Reopens, continues, related ticket
+
+**Ticket origin**:
+How a ticket came to be: from mail, from the portal, from an add-on, or opened by an agent by
+hand; one an agent opens from a message in the inbox is from mail. Not the Source of an asset.
+_Avoid_: Channel, source, entry point
+
+**Ticket history**:
+The record the core keeps of every change of a ticket's state and priority, each with its time and
+who or what made it.
+_Avoid_: Audit log, activity, timeline, event log
 
 **Ticket reference**:
 The add-on's own name for a ticket it opens, such as the id of the alert's problem in the
@@ -176,9 +194,51 @@ _Avoid_: Queue, spool
 Where incoming messages that no ticket has claimed wait for an agent to decide what to do with them.
 _Avoid_: Queue, triage
 
+**Inbox time limit**:
+The time within which a message waiting in the inbox should be sorted; one for the whole help
+desk, and part of no SLA.
+_Avoid_: Triage time, inbox SLA, queue time
+
 **Note**:
 An internal remark on a ticket, seen only by agents and never sent outside the help desk.
 _Avoid_: Comment, internal message
+
+## SLAs and statistics
+
+**SLA**:
+A named set of times the help desk commits to with its customers: for each priority, a first
+response time and a solution time, counted in its coverage. A customer has one, the help desk's
+default one or none, and a ticket takes its customer's.
+_Avoid_: Service target, service level, OLA, contract, policy
+
+**First response time** / **Solution time**:
+The time an SLA gives a ticket of a priority until an agent's first reply, and until the ticket
+is resolved.
+_Avoid_: Reaction time, time to first answer, resolution time, time to fix
+
+**Deadline**:
+The moment a ticket's first reply or its solution is due under its SLA; it is met or missed, and
+one that was missed stays missed.
+_Avoid_: Due date, target, expiry, breach (say "missed deadline")
+
+**Coverage**:
+The days and hours in which an SLA's times count, such as Monday to Friday from 9 to 18, less its
+closed days; an SLA can count a priority at all hours instead.
+_Avoid_: Business hours, calendar, schedule, support hours
+
+**At risk**:
+Said of a ticket with a deadline that is near and not yet missed.
+_Avoid_: Expiring, warning, due soon
+
+**Statistics**:
+The figures the product draws from tickets and from the inbox, such as volumes, times and
+deadlines met; each agent reads them for the customers of their customer access.
+_Avoid_: Reports, analytics, dashboard, KPI
+
+**Figures per agent**:
+Statistics that single out an agent, such as the tickets each one resolved; they are off until
+the help desk turns them on.
+_Avoid_: Agent performance, productivity, ranking, leaderboard
 
 ## What tickets refer to
 
