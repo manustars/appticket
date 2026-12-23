@@ -1,9 +1,9 @@
 //! What belongs to the whole installation needs access to all customers, whatever the role allows
 //! (ADR 0012): add-ons and their conflicts, the state of the mail and of signing in, the record of
 //! remote sessions, imports, asset kinds, topics, creating, changing and retiring services,
-//! creating, offboarding and bringing back customers, and sending announcements from a parent
-//! ticket and resolving its children. Managing agents and roles, which need it too, are walked in
-//! `customer_access`.
+//! creating, offboarding and bringing back customers, registering their mail domains, and sending
+//! announcements from a parent ticket and resolving its children. Managing agents and roles, which
+//! need it too, are walked in `customer_access`.
 
 use axum::http::StatusCode;
 use serde_json::{Value, json};
@@ -36,6 +36,7 @@ fn refusal(method: &str, path: &str) -> Option<&'static str> {
         ("POST", "/api/customers/all") => Some("add customers"),
         ("POST", "/api/customers/{id}/offboard") => Some("offboard customers"),
         ("POST", "/api/customers/{id}/bring-back") => Some("bring offboarded customers back"),
+        ("POST", "/api/customers/{id}/domains") => Some("register mail domains"),
         ("POST", "/api/tickets/{number}/announcements") => {
             Some("send announcements from a parent ticket")
         }
@@ -45,7 +46,9 @@ fn refusal(method: &str, path: &str) -> Option<&'static str> {
         // Adding an external reference needs access to all customers only in a system an add-on
         // lists the names of, which the body says, not the path: tested in
         // `references_within_access`. Writing an internal note needs it only on a parent ticket,
-        // which the ticket says, not the path: tested in `parents_within_access`.
+        // which the ticket says, not the path: tested in `parents_within_access`. Registering an
+        // address needs it only outside the customer's mail domains: tested in
+        // `requesters_within_access`.
         _ => None,
     }
 }
@@ -191,6 +194,7 @@ async fn a_limited_agent_is_refused_on_every_installation_wide_function(db: PgPo
             "POST /api/asset-kinds",
             "POST /api/customers/all",
             "POST /api/customers/{id}/bring-back",
+            "POST /api/customers/{id}/domains",
             "POST /api/customers/{id}/offboard",
             "POST /api/imports",
             "POST /api/imports/preview",

@@ -160,7 +160,7 @@ async fn lock_waiting(
 
 /// Opens a ticket of `customer` for the message, as an agent with `access`, which holds both the
 /// message and the customer, or neither is found. The sender becomes the ticket's requester,
-/// registered with that customer if new; a message without a readable sender gets no requester.
+/// registered with that customer if new, by the rule of `requesters::source_of`; a message without a readable sender gets no requester.
 /// A departed requester gets no ticket, but an address of one who departed from another customer
 /// passes to a new requester of `customer`. A message answering a closed ticket by its mail
 /// headers, as a routed reply does, opens a ticket that follows that closed ticket, whatever

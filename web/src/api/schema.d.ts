@@ -1271,7 +1271,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Registers a mail domain: mail from it opens tickets for this customer. */
+        /**
+         * Registers a mail domain: mail from it opens tickets for this customer. Needs access to all
+         *     customers.
+         */
         post: operations["add_domain"];
         delete?: never;
         options?: never;
@@ -1348,7 +1351,8 @@ export interface paths {
         put?: never;
         /**
          * Registers a requester with the customer. An address of a requester who departed from another
-         *     customer within the agent's customer access passes to the new requester.
+         *     customer within the agent's customer access passes to the new requester. An address nobody has
+         *     must be at one of the customer's mail domains, unless the agent has access to all customers.
          */
         post: operations["add_requester"];
         delete?: never;
@@ -1579,7 +1583,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Opens a ticket for an inbox message; its sender becomes the ticket's requester. */
+        /**
+         * Opens a ticket for an inbox message; its sender becomes the ticket's requester. A sender nobody
+         *     knows is registered with the customer, by an agent without access to all customers only at one of
+         *     the customer's mail domains.
+         */
         post: operations["open_ticket"];
         delete?: never;
         options?: never;
@@ -1872,7 +1880,9 @@ export interface paths {
         /**
          * Accepts a proposal: it is applied as if the agent did it. A draft reply comes back to be put
          *     in the composer; nothing is sent. A proposal whose content is null cannot be accepted. A
-         *     proposal not shown to the agent is not found.
+         *     proposal not shown to the agent is not found. One that opens a ticket for an inbox message
+         *     registers a sender nobody knows with the customer, whose address must be at one of the
+         *     customer's mail domains, unless the agent has access to all customers.
          */
         post: operations["accept_proposal"];
         delete?: never;
@@ -1931,7 +1941,9 @@ export interface paths {
         put?: never;
         /**
          * Gives a requester one more e-mail address; mail from it identifies them too. An address that
-         *     already belongs to a requester is refused.
+         *     already belongs to a requester is refused, unless that requester departed from another customer
+         *     within the agent's customer access: then it passes to this one. An address nobody has must be at
+         *     one of the customer's mail domains, unless the agent has access to all customers.
          */
         post: operations["add_address"];
         delete?: never;
@@ -2371,7 +2383,8 @@ export interface paths {
         put?: never;
         /**
          * Opens a ticket by hand for a customer within the agent's customer access, with the assets it is
-         *     about linked; an asset outside that access is not found.
+         *     about linked; an asset outside that access is not found. A new requester's address must be at
+         *     one of the customer's mail domains, unless the agent has access to all customers.
          */
         post: operations["open_ticket"];
         delete?: never;
@@ -4317,7 +4330,8 @@ export interface components {
             /**
              * @description The requester's address; a new one is registered with the customer, and one of a requester
              *     who departed from another customer passes to a new requester. A departed requester of
-             *     this customer is refused. Omit it for planned work without a requester.
+             *     this customer is refused, and so is a new address outside the customer's mail domains, unless
+             *     the agent has access to all customers. Omit it for planned work without a requester.
              */
             requester_email?: string | null;
             title: string;
@@ -4565,7 +4579,7 @@ export interface components {
          * @description A refusal the UI recognises, whatever the wording of `error`.
          * @enum {string}
          */
-        ProblemCode: "local_sign_in_off" | "sign_in_links_unavailable" | "sign_in_links_off";
+        ProblemCode: "address_outside_domains" | "local_sign_in_off" | "sign_in_links_unavailable" | "sign_in_links_off";
         /** @description The number of assets with a problem. */
         ProblemCount: {
             /** @description The active assets within the agent's customer access whose asset state is `problem`. */
@@ -8634,6 +8648,14 @@ export interface operations {
                     "application/json": components["schemas"]["Problem"];
                 };
             };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -8809,6 +8831,14 @@ export interface operations {
                 };
             };
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9297,6 +9327,14 @@ export interface operations {
                 };
             };
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9863,6 +9901,14 @@ export interface operations {
                     "application/json": components["schemas"]["Problem"];
                 };
             };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -10034,6 +10080,14 @@ export interface operations {
                 content?: never;
             };
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -11248,6 +11302,14 @@ export interface operations {
                 };
             };
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -18,9 +18,13 @@ MeshCentral's device groups, the help desk keeps the two lists in step itself.
 What belongs to the whole installation needs access to all customers, whatever the role allows:
 managing agents and roles, add-ons and their conflicts, the state of the mail, CSV imports, asset
 kinds, creating and changing services, creating and offboarding customers, mapping a name of an
-add-on's system that no customer has yet, and what a parent ticket does to every child at once
-(announcements, resolving the children). This keeps an agent from widening their own access, or
-anyone else's, without a rule of its own. The Administrator always has access to all customers.
+add-on's system that no customer has yet, registering a customer's mail domain, giving a requester
+an address nobody has outside the customer's mail domains, and what a parent ticket does to every
+child at once (announcements, resolving the children). This keeps an agent from widening their own
+access, or anyone else's, without a rule of its own. A mail domain and an address are in the list
+because they say whose the messages of senders nobody knew are from then on: those senders are for
+agents with access to all customers, so deciding to whom they belong is too. The Administrator
+always has access to all customers.
 
 Agents who exist when an installation upgrades keep access to all customers. New agents, whether
 created by hand or at their first sign-in through an identity provider, get the installation's
@@ -54,8 +58,13 @@ customers on the role.
 - The inbox, whose messages have no customer until they are sorted, shows a limited agent only those
   whose sender leads to one of their customers for certain: a departed requester, or an address or
   domain of an offboarded customer. Messages from unidentified senders wait for agents with access
-  to all customers; registering the customer's domain makes its new messages tickets of the
-  customer instead.
+  to all customers; when one of them registers the customer's domain, its new messages become
+  tickets of the customer instead.
+- A limited agent registers a requester, or one more address, at a mail domain already registered on
+  the customer, or passes to them the address of a requester who departed from another customer
+  within the agent's access. This holds wherever an agent gives an address: on the customer's and
+  the requester's pages, on a ticket opened by hand and on one opened from the inbox. Any other
+  address is refused with one sentence, whichever customer its domain is registered on, if any.
 - A ticket is assigned only to an agent with access to its customer. When the ticket moves to a
   customer its assignee has no access to, or the assignee loses access to the customer, the tickets
   of that customer that are not closed lose their assignee, as when an agent is deactivated.

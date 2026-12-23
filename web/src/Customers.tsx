@@ -349,6 +349,9 @@ function Domains({ customer: c, readOnly, onChanged, onSignedOut }: PartProps) {
   const action = useAction(onSignedOut)
   const [domain, setDomain] = useState('')
   const id = useId()
+  // Whose a domain's unknown senders are is for agents with access to all customers to say;
+  // removing one is not.
+  const { allCustomers } = useSession()
 
   function add(event: FormEvent) {
     event.preventDefault()
@@ -385,7 +388,8 @@ function Domains({ customer: c, readOnly, onChanged, onSignedOut }: PartProps) {
           ))}
         </ul>
       )}
-      {!readOnly && (
+      {!readOnly && !allCustomers && <p className="hint">{t('customer.domainsForAllCustomers')}</p>}
+      {!readOnly && allCustomers && (
         <form className="inline-form" onSubmit={add}>
           <label>
             {t('customer.domain')}

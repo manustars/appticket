@@ -150,26 +150,24 @@ pub fn clean_domain(domain: &str) -> Result<String> {
     Ok(domain)
 }
 
-/// Registers `domain` on `customer`; a domain already registered is refused, naming its customer
-/// as `access` lets the agent see it.
+/// Registers `domain` on `customer`; a domain already registered is refused, naming its customer:
+/// only those with access to all customers register domains.
 async fn add_domain_in(
     tx: &mut Transaction<'_, Postgres>,
     customer: Uuid,
     domain: &str,
-    access: &CustomerAccess,
 ) -> Result<()> {
     let domain = clean_domain(domain)?;
-    let owner: Option<(Uuid, String)> = sqlx::query_as(
-        "SELECT c.id, c.name FROM customer_domains d JOIN customers c ON c.id = d.customer_id
+    let owner: Option<String> = sqlx::query_scalar(
+        "SELECT c.name FROM customer_domains d JOIN customers c ON c.id = d.customer_id
          WHERE d.domain = $1",
     )
     .bind(&domain)
     .fetch_optional(&mut **tx)
     .await?;
-    if let Some((owner, name)) = owner {
+    if let Some(owner) = owner {
         return rule(format!(
-            "the domain {domain} is already registered on {}",
-            access.name_in_refusal(owner, &name)
+            "the domain {domain} is already registered on {owner}"
         ));
     }
     sqlx::query("INSERT INTO customer_domains (domain, customer_id) VALUES ($1, $2)")
@@ -217,10 +215,10 @@ pub(crate) async fn create_in(
         .bind(name)
         .execute(&mut **tx)
         .await?;
-    // Creating customers and importing need access to all customers (ADR 0012), as the command
-    // line has: the customer a domain is registered on is named.
+    // Creating customers and importing need access to all customers (ADR 0012), which the command
+    // line has, as registering a domain does.
     for domain in domains {
-        add_domain_in(tx, id, domain, &CustomerAccess::All).await?;
+        add_domain_in(tx, id, domain).await?;
     }
     Ok(id)
 }
@@ -353,17 +351,20 @@ pub(crate) fn cleaned(details: &CustomerDetails) -> Result<CustomerDetails> {
     })
 }
 
-/// Registers a mail domain on the customer; one already registered is refused, naming its customer
-/// as `access` lets the agent see it.
+/// Registers a mail domain on the customer, which needs `access` to all customers: whose the
+/// messages of unknown senders are from then on is not for a limited agent to decide (ADR 0012),
+/// and is refused before the domain is looked at. One already registered is refused, naming its
+/// customer.
 pub async fn add_domain(
     db: &PgPool,
     id: Uuid,
     domain: &str,
     access: &CustomerAccess,
 ) -> Result<()> {
+    access.require_all("register mail domains")?;
     let mut tx = db.begin().await?;
     lock_active(&mut tx, id).await?;
-    add_domain_in(&mut tx, id, domain, access).await?;
+    add_domain_in(&mut tx, id, domain).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -385,7 +386,8 @@ pub async fn remove_domain(db: &PgPool, id: Uuid, domain: &str) -> Result<()> {
 /// Registers a requester with the customer, so that their mail opens tickets directly. An
 /// address already belonging to a requester is refused, unless that requester departed from
 /// another customer within `access`: then it passes to the new requester. The refusal names the
-/// customer the address belongs to as `access` lets the agent see it.
+/// customer the address belongs to as `access` lets the agent see it. An address of nobody
+/// follows the rule of `requesters::source_of`.
 pub async fn add_requester(
     db: &PgPool,
     id: Uuid,

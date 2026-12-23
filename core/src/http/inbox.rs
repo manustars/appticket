@@ -99,12 +99,15 @@ pub struct OpenedTicket {
     number: i64,
 }
 
-/// Opens a ticket for an inbox message; its sender becomes the ticket's requester.
+/// Opens a ticket for an inbox message; its sender becomes the ticket's requester. A sender nobody
+/// knows is registered with the customer, by an agent without access to all customers only at one of
+/// the customer's mail domains.
 #[utoipa::path(post, path = "/api/inbox/{id}/ticket", tag = "inbox",
     params(("id" = Uuid, Path, description = "The inbox message")),
     request_body = OpenTicket,
     responses((status = CREATED, body = OpenedTicket), (status = NOT_FOUND, body = Problem),
-        (status = CONFLICT, body = Problem), (status = UNAUTHORIZED, body = Problem)))]
+        (status = CONFLICT, body = Problem), (status = FORBIDDEN, body = Problem),
+        (status = UNAUTHORIZED, body = Problem)))]
 async fn open_ticket(
     State(state): State<AppState>,
     agent: SignedIn,
