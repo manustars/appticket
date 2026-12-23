@@ -55,28 +55,45 @@ pub async fn set_priority(db: &PgPool, number: i64, priority: Priority) -> Resul
 
 /// Gives the ticket the topic `topic`, at any level of the list, or none. A retired topic is
 /// refused, while the one the ticket already has, retired or not, is written again; either way it
-/// is the agent's work on the ticket, as changing its priority is.
+/// is the agent's work on the ticket, as changing its priority is. A topic given closes the open
+/// topic proposal on the ticket.
 pub async fn set_topic(db: &PgPool, number: i64, topic: Option<Uuid>) -> Result<()> {
-    write_topic(db, number, topic, false).await
+    write_topic(db, number, topic, None).await
 }
 
-/// Gives the ticket the topic `topic` as [`set_topic`] does, but only while it has none, as
-/// accepting a proposed topic does: a ticket that got a topic meanwhile keeps it.
-pub async fn give_topic_to_one_without(db: &PgPool, number: i64, topic: Uuid) -> Result<()> {
-    write_topic(db, number, Some(topic), true).await
+/// An agent's acceptance of a topic proposal.
+pub struct Accepting {
+    pub proposal: Uuid,
+    pub agent: Uuid,
 }
 
-/// Writes the ticket's topic; refused when `only_without` and the ticket has one.
+/// Gives the ticket the topic `topic` as [`set_topic`] does, by accepting a proposal, recorded as
+/// accepted with it; only while the ticket has none: one that got a topic meanwhile keeps it.
+pub async fn accept_topic(
+    db: &PgPool,
+    number: i64,
+    topic: Uuid,
+    accepting: Accepting,
+) -> Result<()> {
+    write_topic(db, number, Some(topic), Some(accepting)).await
+}
+
+/// Writes the ticket's topic, by hand or by accepting a proposal, which is refused when the ticket
+/// has one.
 async fn write_topic(
     db: &PgPool,
     number: i64,
     topic: Option<Uuid>,
-    only_without: bool,
+    accepting: Option<Accepting>,
 ) -> Result<()> {
     let mut tx = db.begin().await?;
+    if let Some(Accepting { agent, .. }) = &accepting {
+        // Recording who accepts locks them: before the ticket, as deactivating them does.
+        lock_agents(&mut tx, &[*agent]).await?;
+    }
     let (ticket_id, state) = lock(&mut tx, number).await?;
     not_closed(state)?;
-    if only_without {
+    if accepting.is_some() {
         let has_one: bool =
             sqlx::query_scalar("SELECT topic_id IS NOT NULL FROM tickets WHERE id = $1")
                 .bind(ticket_id)
@@ -95,6 +112,15 @@ async fn write_topic(
         return topic_refused(db, tx, e, topic).await;
     }
     worked_on(&mut tx, ticket_id).await?;
+    // After the ticket, as proposing a topic locks them. At most one topic proposal is open on a
+    // ticket, so the one accepted leaves no other.
+    match accepting {
+        Some(Accepting { proposal, agent }) => {
+            crate::proposals::topic_accepted(&mut tx, proposal, agent).await?;
+        }
+        None if topic.is_some() => crate::proposals::close_topic(&mut tx, ticket_id).await?,
+        None => {}
+    }
     tx.commit().await?;
     Ok(())
 }

@@ -439,6 +439,9 @@ pub struct ProposalCreated {
 #[utoipa::path(post, path = "/api/addon/proposals", tag = "add-ons", request_body = NewProposal,
     responses((status = CREATED, body = ProposalCreated), (status = NOT_FOUND, body = Problem),
         (status = CONFLICT, body = Problem), (status = BAD_REQUEST, body = Problem),
+        (status = UNPROCESSABLE_ENTITY, description = "A body that cannot be read, such as a \
+            `content` of a kind the core does not know", body = String,
+            content_type = "text/plain"),
         (status = UNAUTHORIZED, body = Problem)))]
 async fn propose(
     State(state): State<AppState>,

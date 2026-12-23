@@ -1,8 +1,10 @@
 //! Proposals: what an add-on such as the Assistant suggests on an inbox message or a ticket. A
 //! proposal takes effect only when an agent accepts it (ADR 0006, docs/domain-rules.md).
 
+use std::collections::HashSet;
+
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
+use sqlx::{PgExecutor, PgPool, Postgres, Transaction};
 use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -63,11 +65,27 @@ impl Content {
     }
 }
 
+/// The content of a stored proposal, on the inbox message `message` or on a ticket, when this
+/// version knows it: none when it is of another kind, has a content this version cannot read, or is
+/// on another target. Only reading is tolerant: an add-on proposing such a content is refused.
+fn known(content: sqlx::types::Json<serde_json::Value>, message: Option<Uuid>) -> Option<Content> {
+    let content = serde_json::from_value(content.0).ok()?;
+    (matches!(content, Content::Triage(_)) == message.is_some()).then_some(content)
+}
+
 /// Where a proposal applies.
 #[derive(Debug, Clone, Copy)]
 pub enum Target {
     Message(Uuid),
     Ticket(i64),
+}
+
+/// The query of the ticket `$1` a proposal is made on, with what the proposal is checked against.
+macro_rules! target_ticket {
+    () => {
+        "SELECT id, customer_id, state, requester_id IS NOT NULL, topic_id IS NOT NULL
+         FROM tickets WHERE number = $1"
+    };
 }
 
 /// Records an add-on's proposal, replacing the open one of the same kind on the same target.
@@ -139,13 +157,16 @@ pub async fn submit(
             return rule("only triage is proposed on an inbox message");
         }
         (Target::Ticket(number), content) => {
-            let row: Option<(Uuid, Uuid, TicketState, bool, bool)> = sqlx::query_as(
-                "SELECT id, customer_id, state, requester_id IS NOT NULL, topic_id IS NOT NULL
-                 FROM tickets WHERE number = $1",
-            )
-            .bind(number)
-            .fetch_optional(&mut *tx)
-            .await?;
+            let row: Option<(Uuid, Uuid, TicketState, bool, bool)> =
+                sqlx::query_as(match content {
+                    // Locked, so that a topic given by hand meanwhile is seen here, or sees and
+                    // closes the proposal: none stays open on a ticket that has a topic.
+                    Content::Topic { .. } => concat!(target_ticket!(), " FOR NO KEY UPDATE"),
+                    _ => target_ticket!(),
+                })
+                .bind(number)
+                .fetch_optional(&mut *tx)
+                .await?;
             let (ticket, customer, state, has_requester, has_topic) =
                 row.ok_or(Error::NotFound("ticket"))?;
             if state == TicketState::Closed {
@@ -261,7 +282,9 @@ pub struct ProposalView {
     pub addon: String,
     /// The display name that add-on gave, if any: agents read it in place of its name.
     pub addon_display_name: Option<String>,
-    pub content: Content,
+    /// What is proposed; null when this version does not know it, a proposal of another kind or
+    /// with a content it cannot read: it can only be discarded.
+    pub content: Option<Content>,
     /// Why it is proposed, by language; show the agent's language, else English.
     pub rationale: Rationale,
     #[serde(with = "time::serde::rfc3339")]
@@ -295,19 +318,33 @@ struct Row {
     id: Uuid,
     addon: String,
     addon_display_name: Option<String>,
-    content: sqlx::types::Json<Content>,
+    /// The inbox message it is on; none on a ticket.
+    message_id: Option<Uuid>,
+    content: sqlx::types::Json<serde_json::Value>,
     rationale: sqlx::types::Json<Rationale>,
     created_at: OffsetDateTime,
 }
 
-async fn views(db: &PgPool, rows: Vec<Row>) -> Result<Vec<ProposalView>> {
+/// The query of the [`Row`]s of open proposals, with `$rest` after its `WHERE`.
+macro_rules! select_open {
+    ($rest:literal) => {
+        concat!(
+            "SELECT p.id, a.name AS addon, a.display_name AS addon_display_name, p.message_id,
+                    p.content, p.rationale, p.created_at
+             FROM proposals p JOIN addons a ON a.id = p.addon_id
+             WHERE p.state = 'open' AND ",
+            $rest
+        )
+    };
+}
+
+async fn views(db: &PgPool, rows: Vec<(Row, Option<Content>)>) -> Result<Vec<ProposalView>> {
     let mut out = Vec::with_capacity(rows.len());
     // The list of topics, read once and only for a topic proposal.
     let mut topics = None;
-    for row in rows {
-        let content = row.content.0;
+    for (row, content) in rows {
         let topic = match &content {
-            Content::Topic { topic_id } => {
+            Some(Content::Topic { topic_id }) => {
                 if topics.is_none() {
                     topics = Some(crate::topics::by_id(db).await?);
                 }
@@ -318,7 +355,7 @@ async fn views(db: &PgPool, rows: Vec<Row>) -> Result<Vec<ProposalView>> {
             _ => None,
         };
         let customer_name = match &content {
-            Content::Triage(Triage::OpenTicket { customer_id }) => {
+            Some(Content::Triage(Triage::OpenTicket { customer_id })) => {
                 sqlx::query_scalar("SELECT name FROM customers WHERE id = $1")
                     .bind(customer_id)
                     .fetch_optional(db)
@@ -327,7 +364,7 @@ async fn views(db: &PgPool, rows: Vec<Row>) -> Result<Vec<ProposalView>> {
             _ => None,
         };
         let assets = match &content {
-            Content::Assets { asset_ids } => {
+            Some(Content::Assets { asset_ids }) => {
                 sqlx::query_as(
                     "SELECT a.id, k.name AS kind, a.name FROM assets a
                      JOIN asset_kinds k ON k.id = a.kind_id
@@ -340,7 +377,7 @@ async fn views(db: &PgPool, rows: Vec<Row>) -> Result<Vec<ProposalView>> {
             _ => Vec::new(),
         };
         let services = match &content {
-            Content::Services { service_ids } => {
+            Some(Content::Services { service_ids }) => {
                 sqlx::query_as("SELECT id, name FROM services WHERE id = ANY($1) ORDER BY name")
                     .bind(service_ids)
                     .fetch_all(db)
@@ -364,129 +401,144 @@ async fn views(db: &PgPool, rows: Vec<Row>) -> Result<Vec<ProposalView>> {
     Ok(out)
 }
 
-/// The SQL condition that the proposal `p` on a ticket names no asset outside the customer access
-/// bound as `$2`, as [`CustomerAccess::narrowing`] gives it. An assets proposal names assets of
-/// the ticket's customer when it is made, but one made before the ticket moved to another
-/// customer names assets of the customer it came from, which a limited agent who sees the ticket
-/// now may not see. Expands to a literal, to put into `concat!`.
-macro_rules! assets_within {
-    () => {
-        "($2::uuid[] IS NULL
-          OR p.kind <> 'assets'
-          OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(p.content->'asset_ids')
-                                       AS proposed(asset_id)
-                         LEFT JOIN assets proposed_asset
-                                ON proposed_asset.id = proposed.asset_id::uuid
-                         WHERE proposed_asset.customer_id IS NULL
-                            OR NOT proposed_asset.customer_id = ANY($2)))"
-    };
+/// Whether a proposal of `content` names nothing outside `access`, so that it does not reveal
+/// another customer (ADR 0012); it is on a ticket or a message shown to the agent. Triage opens a
+/// ticket for a customer, attaches the message to a ticket of one, or discards the message, which
+/// names none. An assets proposal names assets of the ticket's customer when it is made, but one
+/// made before the ticket moved to another customer names assets of the customer it came from.
+/// What a proposal not known here names cannot be told, and its rationale may tell it: only access
+/// to all customers holds it.
+async fn names_only_within(
+    db: &PgPool,
+    content: Option<&Content>,
+    access: &CustomerAccess,
+) -> Result<bool> {
+    if access.is_all() {
+        return Ok(true);
+    }
+    Ok(match content {
+        None => false,
+        Some(Content::Triage(Triage::OpenTicket { customer_id })) => access.includes(*customer_id),
+        Some(Content::Triage(Triage::Attach { ticket_number })) => {
+            let customer: Option<Uuid> =
+                sqlx::query_scalar("SELECT customer_id FROM tickets WHERE number = $1")
+                    .bind(ticket_number)
+                    .fetch_optional(db)
+                    .await?;
+            customer.is_some_and(|customer| access.includes(customer))
+        }
+        Some(Content::Assets { asset_ids }) => {
+            sqlx::query_scalar(
+                "SELECT NOT EXISTS (SELECT 1 FROM unnest($1::uuid[]) AS proposed(asset_id)
+                                    LEFT JOIN assets a ON a.id = proposed.asset_id
+                                    WHERE a.customer_id IS NULL OR NOT a.customer_id = ANY($2))",
+            )
+            .bind(asset_ids)
+            .bind(access.narrowing())
+            .fetch_one(db)
+            .await?
+        }
+        Some(
+            Content::Triage(Triage::Discard)
+            | Content::Priority { .. }
+            | Content::Services { .. }
+            | Content::Reply { .. }
+            | Content::Topic { .. },
+        ) => true,
+    })
 }
 
-/// The SQL condition that the triage proposal `p` names nothing outside the customer access bound
-/// as `$2`, as [`CustomerAccess::narrowing`] gives it: it opens a ticket for one of the customers,
-/// attaches the message to a ticket of one of them, or discards the message, which names none.
-/// For a proposal on a message shown to the agent, so that a proposal does not reveal another
-/// customer (ADR 0012); an action not known here is shown to nobody limited. Expands to a
-/// literal, to put into `concat!`.
-macro_rules! triage_within {
-    () => {
-        "($2::uuid[] IS NULL
-          OR CASE p.content->>'action'
-                 WHEN 'open_ticket' THEN (p.content->>'customer_id')::uuid = ANY($2)
-                 WHEN 'attach' THEN EXISTS (
-                     SELECT 1 FROM tickets proposed_ticket
-                     WHERE proposed_ticket.number = (p.content->>'ticket_number')::bigint
-                       AND proposed_ticket.customer_id = ANY($2))
-                 ELSE p.content->>'action' = 'discard'
-             END)"
-    };
+/// Of the open proposals `rows`, on tickets or messages shown to an agent with `access`, those
+/// shown to them, each with its content when it is known here.
+async fn shown_within(
+    db: &PgPool,
+    rows: Vec<Row>,
+    access: &CustomerAccess,
+) -> Result<Vec<(Row, Option<Content>)>> {
+    let mut shown = Vec::with_capacity(rows.len());
+    for mut row in rows {
+        let content = known(std::mem::take(&mut row.content), row.message_id);
+        if names_only_within(db, content.as_ref(), access).await? {
+            shown.push((row, content));
+        }
+    }
+    Ok(shown)
 }
 
 /// Fails as the proposal not found unless it exists and is shown to an agent with `access`: one
-/// on a ticket when the ticket's customer and the assets it names are within the access, one on
-/// an inbox message when the message is shown to them and the proposal names nothing
-/// outside the access. Checked before anything is done on the proposal for them. Nothing is read
-/// for access to all customers, so that what is done answers as before, a refusal of the role
-/// first.
+/// on a ticket when the ticket's customer is within the access, one on an inbox message when the
+/// message is shown to them, and either when it names nothing outside the access. Checked before
+/// anything is done on the proposal for them. Nothing is read for access to all customers, so
+/// that what is done answers as before, a refusal of the role first.
 pub async fn require_within(db: &PgPool, id: Uuid, access: &CustomerAccess) -> Result<()> {
     if access.is_all() {
         return Ok(());
     }
-    let shown: Option<bool> = sqlx::query_scalar(concat!(
-        "SELECT coalesce(CASE WHEN p.ticket_id IS NOT NULL
-                              THEN t.customer_id = ANY($2) AND ",
-        assets_within!(),
-        "                     ELSE ",
+    let row: Option<(
+        sqlx::types::Json<serde_json::Value>,
+        Option<Uuid>,
+        Option<Uuid>,
+    )> = sqlx::query_as(concat!(
+        "SELECT p.content, p.message_id,
+                CASE WHEN p.ticket_id IS NOT NULL THEN t.customer_id ELSE ",
         crate::triage::attributed_customer!(),
-        " = ANY($2) AND ",
-        triage_within!(),
-        "                END, false)
+        " END
          FROM proposals p
          LEFT JOIN tickets t ON t.id = p.ticket_id
          LEFT JOIN messages m ON m.id = p.message_id
          WHERE p.id = $1"
     ))
     .bind(id)
-    .bind(access.narrowing())
     .fetch_optional(db)
     .await?;
-    if shown == Some(true) {
+    let not_found = Error::NotFound("proposal");
+    let Some((content, message, Some(customer))) = row else {
+        return Err(not_found);
+    };
+    if access.includes(customer)
+        && names_only_within(db, known(content, message).as_ref(), access).await?
+    {
         Ok(())
     } else {
-        Err(Error::NotFound("proposal"))
+        Err(not_found)
     }
 }
 
 /// The open proposals on a ticket, for an agent with `access` that holds the ticket's customer: a
-/// proposal naming an asset outside the access is left out.
+/// proposal that names an asset outside the access, or is not known here, is left out for a
+/// limited agent.
 pub async fn open_on_ticket(
     db: &PgPool,
     ticket: Uuid,
     access: &CustomerAccess,
 ) -> Result<Vec<ProposalView>> {
-    let rows = sqlx::query_as(concat!(
-        "SELECT p.id, a.name AS addon, a.display_name AS addon_display_name, p.content,
-                p.rationale, p.created_at
-         FROM proposals p JOIN addons a ON a.id = p.addon_id
-         WHERE p.ticket_id = $1 AND p.state = 'open' AND ",
-        assets_within!(),
-        " ORDER BY p.kind"
-    ))
-    .bind(ticket)
-    .bind(access.narrowing())
-    .fetch_all(db)
-    .await?;
-    views(db, rows).await
+    let rows = sqlx::query_as(select_open!("p.ticket_id = $1 ORDER BY p.kind"))
+        .bind(ticket)
+        .fetch_all(db)
+        .await?;
+    views(db, shown_within(db, rows, access).await?).await
 }
 
-/// The open triage proposal on each of `messages`, by message, for an agent with `access` to whom
-/// the messages are shown: a proposal that names something outside the access is left out, the
-/// message being shown without it.
+/// The open proposal on each of `messages`, by message, for an agent with `access` to whom the
+/// messages are shown: the triage, or, on a message without one, a proposal not known here. A
+/// proposal that names something outside the access, or is not known here, is left out for a
+/// limited agent, the message being shown without it.
 pub async fn open_on_messages(
     db: &PgPool,
     messages: &[Uuid],
     access: &CustomerAccess,
 ) -> Result<Vec<(Uuid, ProposalView)>> {
-    #[derive(sqlx::FromRow)]
-    struct WithMessage {
-        message_id: Uuid,
-        #[sqlx(flatten)]
-        row: Row,
-    }
-    let rows: Vec<WithMessage> = sqlx::query_as(concat!(
-        "SELECT p.message_id, p.id, a.name AS addon, a.display_name AS addon_display_name,
-                p.content, p.rationale, p.created_at
-         FROM proposals p JOIN addons a ON a.id = p.addon_id
-         WHERE p.message_id = ANY($1) AND p.state = 'open' AND ",
-        triage_within!()
-    ))
-    .bind(messages)
-    .bind(access.narrowing())
-    .fetch_all(db)
-    .await?;
-    let ids: Vec<Uuid> = rows.iter().map(|r| r.message_id).collect();
-    let views = views(db, rows.into_iter().map(|r| r.row).collect()).await?;
-    Ok(ids.into_iter().zip(views).collect())
+    let rows = sqlx::query_as(select_open!("p.message_id = ANY($1) ORDER BY p.kind"))
+        .bind(messages)
+        .fetch_all(db)
+        .await?;
+    let mut shown = shown_within(db, rows, access).await?;
+    // The triage first, then one proposal for each message.
+    shown.sort_by_key(|(_, content)| content.is_none());
+    let mut with_one = HashSet::new();
+    shown.retain(|(row, _)| with_one.insert(row.message_id));
+    let ids: Vec<Uuid> = shown.iter().filter_map(|(row, _)| row.message_id).collect();
+    Ok(ids.into_iter().zip(views(db, shown).await?).collect())
 }
 
 /// What accepting a proposal did.
@@ -500,15 +552,16 @@ pub struct Accepted {
 
 /// A stored proposal: its content, message, ticket number and state.
 type StoredProposal = (
-    sqlx::types::Json<Content>,
+    sqlx::types::Json<serde_json::Value>,
     Option<Uuid>,
     Option<i64>,
     String,
 );
 
 /// Applies an open proposal through the same operations an agent would use, and records who
-/// accepted it. When the operation is refused (the situation changed), the proposal stays open.
-/// Sorting an inbox message goes through the customer access of the agent, `access`.
+/// accepted it. When the operation is refused (the situation changed), the proposal stays open, as
+/// does one not known here. Sorting an inbox message goes through the customer access of the
+/// agent, `access`.
 pub async fn accept(
     db: &PgPool,
     id: Uuid,
@@ -527,8 +580,14 @@ pub async fn accept(
     if state != "open" {
         return rule("the proposal is no longer open");
     }
+    let Some(content) = known(content, message) else {
+        return rule(
+            "this version of the help desk does not know what the proposal does: discard it, or \
+             accept it once a version that knows it is installed",
+        );
+    };
     let mut accepted = Accepted::default();
-    match (content.0, message, number) {
+    match (content, message, number) {
         (Content::Triage(triage), Some(message), _) => match triage {
             Triage::OpenTicket { customer_id } => {
                 accepted.ticket_number =
@@ -563,8 +622,14 @@ pub async fn accept(
             accepted.reply_body = Some(body);
         }
         (Content::Topic { topic_id }, _, Some(number)) => {
-            crate::tickets::give_topic_to_one_without(db, number, topic_id).await?;
+            // Recorded as accepted with the topic it gives.
+            let accepting = crate::tickets::Accepting {
+                proposal: id,
+                agent,
+            };
+            crate::tickets::accept_topic(db, number, topic_id, accepting).await?;
             accepted.ticket_number = Some(number);
+            return Ok(accepted);
         }
         _ => {
             return Err(Error::Internal(anyhow::anyhow!(
@@ -577,16 +642,20 @@ pub async fn accept(
 }
 
 /// The permission deciding on the proposal needs (docs/domain-rules.md, "Agents, roles and
-/// permissions"): sorting the inbox for triage, replying for a draft reply when accepting it,
-/// working tickets otherwise.
+/// permissions"): sorting the inbox for one on an inbox message, replying for a draft reply when
+/// accepting it, working tickets otherwise.
 pub async fn needs(db: &PgPool, id: Uuid, accepting: bool) -> Result<crate::roles::Permission> {
     use crate::roles::Permission;
-    let kind: Option<String> = sqlx::query_scalar("SELECT kind FROM proposals WHERE id = $1")
-        .bind(id)
-        .fetch_optional(db)
-        .await?;
-    Ok(match kind.ok_or(Error::NotFound("proposal"))?.as_str() {
-        "triage" => Permission::SortInbox,
+    let row: Option<(String, bool)> =
+        sqlx::query_as("SELECT kind, message_id IS NOT NULL FROM proposals WHERE id = $1")
+            .bind(id)
+            .fetch_optional(db)
+            .await?;
+    let (kind, on_message) = row.ok_or(Error::NotFound("proposal"))?;
+    if on_message {
+        return Ok(Permission::SortInbox);
+    }
+    Ok(match kind.as_str() {
         "reply" if accepting => Permission::Reply,
         _ => Permission::WorkTickets,
     })
@@ -599,13 +668,41 @@ pub async fn discard(db: &PgPool, id: Uuid, agent: Uuid) -> Result<()> {
         .await?;
     match state.as_deref() {
         None => Err(Error::NotFound("proposal")),
-        Some("open") => decide(db, id, agent, "discarded").await,
+        Some("open") => decide(db, id, agent, "discarded").await.map(|_| ()),
         Some(_) => rule("the proposal is no longer open"),
     }
 }
 
-async fn decide(db: &PgPool, id: Uuid, agent: Uuid, state: &str) -> Result<()> {
+/// Records in `tx` that `agent` accepted the topic proposal `id`, with the topic it gives; refused
+/// when it is no longer open, as when the add-on replaced it meanwhile.
+pub(crate) async fn topic_accepted(
+    tx: &mut Transaction<'_, Postgres>,
+    id: Uuid,
+    agent: Uuid,
+) -> Result<()> {
+    if decide(&mut **tx, id, agent, "accepted").await? {
+        Ok(())
+    } else {
+        rule("the proposal is no longer open")
+    }
+}
+
+/// Closes in `tx` the open topic proposal on a ticket that is given a topic by hand: superseded, as
+/// by a newer proposal, since no agent decided on it. The ticket is locked.
+pub(crate) async fn close_topic(tx: &mut Transaction<'_, Postgres>, ticket: Uuid) -> Result<()> {
     sqlx::query(
+        "UPDATE proposals SET state = 'superseded', decided_at = now()
+         WHERE ticket_id = $1 AND kind = 'topic' AND state = 'open'",
+    )
+    .bind(ticket)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Records the agent's decision on a proposal, if it is still open; whether it was.
+async fn decide(db: impl PgExecutor<'_>, id: Uuid, agent: Uuid, state: &str) -> Result<bool> {
+    let decided = sqlx::query(
         "UPDATE proposals SET state = $3, decided_at = now(), decided_by = $2
          WHERE id = $1 AND state = 'open'",
     )
@@ -614,7 +711,7 @@ async fn decide(db: &PgPool, id: Uuid, agent: Uuid, state: &str) -> Result<()> {
     .bind(state)
     .execute(db)
     .await?;
-    Ok(())
+    Ok(decided.rows_affected() > 0)
 }
 
 #[cfg(test)]

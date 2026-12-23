@@ -59,6 +59,7 @@ mod tickets_opened_on_an_asset;
 mod tickets_within_access;
 mod topic_proposals;
 mod topics;
+mod unknown_proposals;
 
 /// What the core logs on this thread while the guard [`Logs::capture`] returns is kept.
 #[derive(Clone, Default)]

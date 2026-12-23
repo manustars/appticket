@@ -26,9 +26,9 @@ pub fn routes() -> OpenApiRouter<AppState> {
 #[derive(Serialize, ToSchema, sqlx::FromRow)]
 pub struct InboxMessage {
     id: Uuid,
-    /// The open triage proposal of an add-on, if any. An agent limited to some customers gets it
-    /// only when it opens a ticket for one of them, attaches the message to a ticket of one of
-    /// them, or discards the message.
+    /// The open triage proposal of an add-on, if any, or else one this version does not know, whose
+    /// content is null. An agent limited to some customers gets it only when it opens a ticket for
+    /// one of them, attaches the message to a ticket of one of them, or discards the message.
     #[sqlx(skip)]
     proposal: Option<crate::proposals::ProposalView>,
     from_address: String,

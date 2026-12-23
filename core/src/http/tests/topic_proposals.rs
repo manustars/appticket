@@ -241,9 +241,9 @@ async fn a_topic_proposal_that_does_not_apply_is_refused(db: PgPool) {
     }
 }
 
-/// A topic proposal whose topic was retired since, or on a ticket that got a topic or was closed
-/// since, cannot be accepted: the ticket stays as it is and the proposal stays for the agent to
-/// discard.
+/// A topic proposal whose topic was retired since, or on a ticket that was closed since or has a
+/// topic, as one given before an upgrade to a version that closes the proposal then, cannot be
+/// accepted: the ticket stays as it is and the proposal stays for the agent to discard.
 #[sqlx::test]
 async fn a_topic_proposal_that_no_longer_applies_is_not_accepted_but_discarded(db: PgPool) {
     let admin = Client::new(&db).await;
@@ -259,7 +259,12 @@ async fn a_topic_proposal_that_no_longer_applies_is_not_accepted_but_discarded(d
     let on_closed = proposed(&assistant, closed, &mail).await;
 
     retire(&admin, &printing).await;
-    set_topic(&admin, given, &mail).await;
+    sqlx::query("UPDATE tickets SET topic_id = $2 WHERE number = $1")
+        .bind(given)
+        .bind(mail.parse::<uuid::Uuid>().unwrap())
+        .execute(&db)
+        .await
+        .unwrap();
     testing::set_state(&db, closed, TicketState::Closed)
         .await
         .unwrap();
@@ -341,4 +346,238 @@ async fn a_topic_proposal_needs_the_permission_to_work_tickets(db: PgPool) {
     let ticket = admin.get(&format!("/api/tickets/{number}")).await;
     assert_eq!(ticket["topic"], Value::Null);
     assert_eq!(ticket["proposals"][0]["id"], json!(id));
+}
+
+/// Gives the ticket `number` the topic `id`, or none, by hand; the status and the answer.
+async fn change_topic(api: &Client, number: i64, id: Option<&str>) -> (StatusCode, Value) {
+    api.call(
+        "PUT",
+        &format!("/api/tickets/{number}/topic"),
+        Some(json!({"topic_id": id})),
+    )
+    .await
+}
+
+/// Giving a ticket a topic by hand closes its open topic proposal and leaves its other proposals;
+/// clearing the topic brings it back no more than it closes one, and a refused change closes none.
+#[sqlx::test]
+async fn giving_a_topic_by_hand_closes_the_proposed_one(db: PgPool) {
+    let admin = Client::new(&db).await;
+    let mail = topic(&admin, None, "Mail", "Posta").await;
+    let printing = topic(&admin, None, "Printing", "Stampa").await;
+    let fax = topic(&admin, None, "Fax", "Fax").await;
+    retire(&admin, &fax).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    let number = testing::ticket(&db, brightfield, None, "<one@brightfield.test>").await;
+    let other = testing::ticket(&db, brightfield, None, "<two@brightfield.test>").await;
+    let assistant = assistant(&db, &admin).await;
+    let closed = proposed(&assistant, number, &printing).await;
+    let on_other = proposed(&assistant, other, &printing).await;
+    let (status, json) = assistant
+        .call(
+            "POST",
+            "/api/addon/proposals",
+            Some(json!({"ticket_number": number,
+                        "content": {"kind": "priority", "priority": "high"}})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{json}");
+    let kinds = |shown: Vec<Value>| -> Vec<Value> {
+        shown.iter().map(|p| p["content"]["kind"].clone()).collect()
+    };
+
+    let (status, json) = change_topic(&admin, number, Some(&fax)).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{json}");
+    let (status, json) = change_topic(&admin, number, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    assert_eq!(
+        kinds(proposals(&admin, number).await),
+        ["priority", "topic"],
+        "a refused topic and none at all close nothing"
+    );
+
+    set_topic(&admin, number, &mail).await;
+    assert_eq!(kinds(proposals(&admin, number).await), ["priority"]);
+    for decision in ["accept", "discard"] {
+        assert_eq!(
+            refusal(decide(&admin, &closed, decision).await),
+            (
+                StatusCode::CONFLICT,
+                "The proposal is no longer open.".to_owned()
+            )
+        );
+    }
+    assert_eq!(
+        proposals(&admin, other).await[0]["id"],
+        json!(on_other),
+        "another ticket's"
+    );
+
+    let (status, json) = change_topic(&admin, number, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    assert_eq!(kinds(proposals(&admin, number).await), ["priority"]);
+    proposed(&assistant, number, &printing).await;
+    assert_eq!(
+        kinds(proposals(&admin, number).await),
+        ["priority", "topic"],
+        "without a topic, a new one is proposed as before"
+    );
+}
+
+/// A proposal the agent accepted is recorded as accepted by them, though the ticket gets its topic
+/// there too, and one closed by a topic given by hand as superseded, decided by nobody. No route
+/// tells them apart, so the record is read.
+#[sqlx::test]
+async fn an_accepted_topic_and_one_closed_by_hand_are_recorded_apart(db: PgPool) {
+    let admin = Client::new(&db).await;
+    let mail = topic(&admin, None, "Mail", "Posta").await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    let one = testing::ticket(&db, brightfield, None, "<one@brightfield.test>").await;
+    let two = testing::ticket(&db, brightfield, None, "<two@brightfield.test>").await;
+    let assistant = assistant(&db, &admin).await;
+    let accepted = proposed(&assistant, one, &mail).await;
+    let closed = proposed(&assistant, two, &mail).await;
+
+    let (status, json) = decide(&admin, &accepted, "accept").await;
+    assert_eq!(status, StatusCode::OK, "{json}");
+    set_topic(&admin, two, &mail).await;
+
+    for (id, state, by) in [
+        (accepted, "accepted", Some(admin.agent)),
+        (closed, "superseded", None),
+    ] {
+        let recorded: (String, Option<uuid::Uuid>, bool) = sqlx::query_as(
+            "SELECT state, decided_by, decided_at IS NOT NULL FROM proposals WHERE id = $1",
+        )
+        .bind(id.parse::<uuid::Uuid>().unwrap())
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        assert_eq!(recorded, (state.to_owned(), by, true));
+    }
+}
+
+/// Runs `first`, which waits for the ticket `number`, and then `second`, which waits for it or for
+/// `first`; the ticket is held until both do.
+async fn one_after_the_other<A, B>(
+    db: &PgPool,
+    number: i64,
+    first: impl Future<Output = A>,
+    second: impl Future<Output = B>,
+) -> (A, B) {
+    let mut holder = db.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM tickets WHERE number = $1 FOR UPDATE")
+        .bind(number)
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+    let let_go = async {
+        assert!(testing::statements_wait_for_locks(db, 2).await);
+        holder.commit().await.unwrap();
+    };
+    let second = async {
+        assert!(testing::some_statement_waits_for_a_lock(db).await);
+        second.await
+    };
+    let (first, second, ()) = tokio::join!(first, second, let_go);
+    (first, second)
+}
+
+/// The Assistant proposes a topic while an agent gives the ticket one: the proposal waits for the
+/// ticket and is refused, so that none is left open on a ticket that has a topic.
+#[sqlx::test]
+async fn a_topic_proposed_while_one_is_given_by_hand_is_refused(db: PgPool) {
+    let admin = Client::new(&db).await;
+    let mail = topic(&admin, None, "Mail", "Posta").await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    let number = testing::ticket(&db, brightfield, None, "<one@brightfield.test>").await;
+    let assistant = assistant(&db, &admin).await;
+
+    let ((), late) = one_after_the_other(
+        &db,
+        number,
+        set_topic(&admin, number, &mail),
+        propose(&assistant, number, &mail),
+    )
+    .await;
+
+    assert_eq!(
+        refusal(late),
+        (
+            StatusCode::CONFLICT,
+            "The ticket already has a topic.".to_owned()
+        )
+    );
+    assert_eq!(proposals(&admin, number).await, Vec::<Value>::new());
+}
+
+/// The Assistant replaces its topic proposal while an agent accepts the one they read: the agent is
+/// refused, as the proposal is no longer open, and the ticket gets no topic, its new proposal
+/// waiting for them.
+#[sqlx::test]
+async fn a_topic_proposal_replaced_while_it_is_accepted_is_not_accepted(db: PgPool) {
+    let admin = Client::new(&db).await;
+    let mail = topic(&admin, None, "Mail", "Posta").await;
+    let printing = topic(&admin, None, "Printing", "Stampa").await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    let number = testing::ticket(&db, brightfield, None, "<one@brightfield.test>").await;
+    let assistant = assistant(&db, &admin).await;
+    let read = proposed(&assistant, number, &mail).await;
+
+    let (replacing, accepting) = one_after_the_other(
+        &db,
+        number,
+        proposed(&assistant, number, &printing),
+        decide(&admin, &read, "accept"),
+    )
+    .await;
+
+    assert_eq!(
+        refusal(accepting),
+        (
+            StatusCode::CONFLICT,
+            "The proposal is no longer open.".to_owned()
+        )
+    );
+    let ticket = admin.get(&format!("/api/tickets/{number}")).await;
+    assert_eq!(ticket["topic"], Value::Null);
+    assert_eq!(ticket["proposals"][0]["id"], json!(replacing));
+}
+
+/// An agent accepts a topic on a ticket assigned to them while an administrator deactivates them:
+/// accepting takes the agent before the ticket, as deactivating does, so the two never wait for
+/// each other and both are done.
+#[sqlx::test]
+async fn accepting_a_topic_and_deactivating_the_agent_are_both_done(db: PgPool) {
+    let admin = Client::new(&db).await;
+    let mail = topic(&admin, None, "Mail", "Posta").await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    let number = testing::ticket(&db, brightfield, None, "<one@brightfield.test>").await;
+    let assistant = assistant(&db, &admin).await;
+    let id = proposed(&assistant, number, &mail).await;
+    let lena = agent_with(
+        &db,
+        "lena@northgate.test",
+        &[Permission::WorkTickets],
+        &CustomerAccess::All,
+    )
+    .await;
+    crate::tickets::assign(&db, number, Some(lena.agent))
+        .await
+        .unwrap();
+    let deactivate = format!("/api/admin/agents/{}/deactivate", lena.agent);
+
+    let (accepted, deactivated) = one_after_the_other(
+        &db,
+        number,
+        decide(&lena, &id, "accept"),
+        admin.call("POST", &deactivate, None),
+    )
+    .await;
+
+    assert_eq!(accepted.0, StatusCode::OK, "{}", accepted.1);
+    assert!(deactivated.0.is_success(), "{}", deactivated.1);
+    let ticket = admin.get(&format!("/api/tickets/{number}")).await;
+    assert_eq!(ticket["topic"]["id"], json!(mail));
+    assert_eq!(ticket["assignee"], Value::Null);
 }

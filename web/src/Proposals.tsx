@@ -10,12 +10,12 @@ import { TopicPath } from './TopicPicker'
 import { useAction } from './useAction'
 
 /**
- * The permission deciding on a proposal needs, as the core checks it: sorting the inbox for
- * triage, replying to accept a draft reply, working tickets otherwise.
+ * The permission deciding on a proposal needs, as the core checks it: sorting the inbox for one on
+ * an inbox message, replying to accept a draft reply, working tickets otherwise.
  */
-function needs(proposal: Proposal, accepting: boolean): Permission {
-  if (proposal.content.kind === 'triage') return 'inbox.triage'
-  if (proposal.content.kind === 'reply' && accepting) return 'tickets.reply'
+function needs(proposal: Proposal, onMessage: boolean, accepting: boolean): Permission {
+  if (onMessage) return 'inbox.triage'
+  if (proposal.content?.kind === 'reply' && accepting) return 'tickets.reply'
   return 'tickets.work'
 }
 
@@ -33,6 +33,7 @@ export function SuggestionTag({ by }: { by?: Pick<Proposal, 'addon' | 'addon_dis
 export function ProposalWhat({ proposal: p }: { proposal: Proposal }) {
   const { t, rich } = useI18n()
   const c = p.content
+  if (!c) return <>{t('proposals.unknown')}</>
   switch (c.kind) {
     case 'triage':
       if (c.action === 'open_ticket') {
@@ -59,9 +60,14 @@ export function ProposalWhat({ proposal: p }: { proposal: Proposal }) {
   }
 }
 
-/** One proposal with its reason and the choices the agent's role allows. */
-function ProposalItem({ proposal, busy, onAccept, onDiscard, extra }: {
+/**
+ * One proposal with its reason and the choices the agent's role allows; one this version does not
+ * know can only be discarded.
+ */
+function ProposalItem({ proposal, onMessage = false, busy, onAccept, onDiscard, extra }: {
   proposal: Proposal
+  /** Whether it is on an inbox message, and not on a ticket. */
+  onMessage?: boolean
   busy: boolean
   onAccept: () => void
   onDiscard: () => void
@@ -69,8 +75,8 @@ function ProposalItem({ proposal, busy, onAccept, onDiscard, extra }: {
 }) {
   const { t, locale } = useI18n()
   const { can } = useSession()
-  const canAccept = can(needs(proposal, true))
-  const canDiscard = can(needs(proposal, false))
+  const canAccept = !!proposal.content && can(needs(proposal, onMessage, true))
+  const canDiscard = can(needs(proposal, onMessage, false))
   // Follows the language the agent picks, as the add-on wrote it for that language.
   const rationale = inLanguage(proposal.rationale, locale)
   return (
@@ -124,7 +130,7 @@ function AddonProposals({ addon, proposals, draftInUse, onReplyDraft, onChanged,
   const name = addonName(addon, proposals[0]?.addon_display_name ?? null)
 
   function accept(p: Proposal) {
-    if (p.content.kind === 'reply' && draftInUse && !window.confirm(t('proposals.replaceDraft', { addon: name }))) return
+    if (p.content?.kind === 'reply' && draftInUse && !window.confirm(t('proposals.replaceDraft', { addon: name }))) return
     let body: string | null = null
     void action.run(async () => {
       body = (await acceptProposal(p.id)).reply_body ?? null
@@ -162,7 +168,7 @@ export type TriageDone =
   | { kind: 'attached'; ticket: number }
   | { kind: 'discarded' }
 
-/** The open triage proposal on an inbox message. */
+/** The open proposal on an inbox message: triage, or one this version does not know. */
 export function InboxProposal({ proposal: p, sender, onDone, onDiscarded, onSignedOut }: {
   proposal: Proposal
   /** The message's sender, for the confirmation before a discard. */
@@ -177,7 +183,7 @@ export function InboxProposal({ proposal: p, sender, onDone, onDiscarded, onSign
   const c = p.content
 
   function accept() {
-    if (c.kind !== 'triage') return
+    if (c?.kind !== 'triage') return
     // Discarding a message is confirmed whoever suggests it.
     if (c.action === 'discard' && !window.confirm(t('inbox.confirmDiscard', { sender }))) return
     let number: number | null = null
@@ -198,7 +204,7 @@ export function InboxProposal({ proposal: p, sender, onDone, onDiscarded, onSign
     <div className="inbox-proposal">
       <SuggestionTag by={p} />
       <ul className="proposal-list">
-        <ProposalItem proposal={p} busy={action.busy} onAccept={accept} onDiscard={discard}
+        <ProposalItem proposal={p} onMessage busy={action.busy} onAccept={accept} onDiscard={discard}
           extra={<Problem error={action.error} />} />
       </ul>
     </div>

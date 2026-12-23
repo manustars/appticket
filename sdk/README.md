@@ -814,8 +814,14 @@ A new proposal replaces the open one of the same kind on the same message or tic
 refuses (409) a proposal that does not apply any more: a message already out of the inbox, a closed
 ticket, an asset of another customer, a retired topic, a topic for a ticket that has one; a topic
 that does not exist is not found (404). Nothing takes effect until an agent accepts it, and a
-proposal that stopped applying since it was made, such as a topic retired or a ticket given a topic
-meanwhile, cannot be accepted: the agent discards it.
+proposal that stopped applying since it was made, such as a topic retired or a ticket closed
+meanwhile, cannot be accepted: the agent discards it. A topic proposal is closed by itself when an
+agent gives the ticket a topic by hand.
+
+A ticket read with `GET /api/addon/tickets/{number}` or by its ticket reference carries its open
+`proposals`. The `content` of one is null when this version of the core does not know it: a stored
+proposal of another kind, or of a known kind with a content it cannot read. Agents can only discard
+it. Proposing something the core does not know is refused (422).
 
 ### Tickets
 

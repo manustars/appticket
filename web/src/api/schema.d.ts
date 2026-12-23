@@ -1871,7 +1871,8 @@ export interface paths {
         put?: never;
         /**
          * Accepts a proposal: it is applied as if the agent did it. A draft reply comes back to be put
-         *     in the composer; nothing is sent. A proposal not shown to the agent is not found.
+         *     in the composer; nothing is sent. A proposal whose content is null cannot be accepted. A
+         *     proposal not shown to the agent is not found.
          */
         post: operations["accept_proposal"];
         delete?: never;
@@ -2667,7 +2668,11 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Gives the ticket a topic, changes it or removes it, except on a closed ticket. */
+        /**
+         * Gives the ticket a topic, changes it or removes it, except on a closed ticket. A topic given
+         *     closes the open topic proposal on the ticket; removing the topic closes none and brings none
+         *     back.
+         */
         put: operations["set_topic"];
         post?: never;
         delete?: never;
@@ -4580,7 +4585,7 @@ export interface components {
             addon_display_name?: string | null;
             /** @description For an assets proposal: the assets' names. */
             assets: components["schemas"]["ProposedAsset"][];
-            content: components["schemas"]["Content"];
+            content?: components["schemas"]["Content"] | null;
             /** Format: date-time */
             created_at: string;
             /** @description For triage that opens a ticket: the customer's name. */
@@ -5918,6 +5923,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A body that cannot be read, such as a `content` of a kind the core does not know */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
                 };
             };
         };

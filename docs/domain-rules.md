@@ -141,7 +141,8 @@ Decided in [ADR 0012](adr/0012-customer-access-is-on-the-agent-apart-from-the-ro
   to: on a ticket of one of their customers, any but one of assets of another customer, made
   before the ticket moved; on an inbox message they see, one that opens a ticket for one of their
   customers, attaches the message to one of their tickets or discards it, the message being shown
-  without any other. A proposal not shown is not found, to accept and to discard alike.
+  without any other. One this version does not know (see "Assistant") may name anyone, so they see
+  none. A proposal not shown is not found, to accept and to discard alike.
 - Add-ons and the command line are not limited by any customer access.
 
 ## Signing in
@@ -281,9 +282,11 @@ Decided in [ADR 0016](adr/0016-a-ticket-has-one-topic-from-one-translated-list-t
 - Managing topics needs its permission and access to all customers.
 - The Assistant proposes a topic for a ticket that is not closed and has none, among the topics
   agents can give, at any level of the list. An agent who works tickets accepts it, which gives
-  the ticket that topic as giving it by hand does, or discards it. A proposal whose topic was
-  retired since, or on a ticket that got a topic or was closed since, cannot be accepted: the ticket
-  stays as it is and the agent discards the proposal, as one whose asset was retired since.
+  the ticket that topic as giving it by hand does, or discards it. Giving the ticket a topic by
+  hand closes the open proposal of one, superseded as by a newer proposal; removing the topic
+  neither closes a proposal nor brings one back. A proposal whose topic was retired since, or on a
+  ticket that was closed since, cannot be accepted: the ticket stays as it is and the agent discards
+  the proposal, as one whose asset was retired since.
 - A new help desk starts with Account › Unlock, Password reset, New account; Software ›
   Installation, Problem; Hardware › Failure; Network › Connection; Mail; Printing, in English and
   Italian, all seen by requesters, and can rename and change them; a help desk whose database was
@@ -608,6 +611,10 @@ Decided in [ADR 0017](adr/0017-requesters-sign-in-to-the-portal-with-an-e-mail-l
 - A message or ticket has at most one open proposal of each kind; a newer one replaces it. A
   proposal that no longer applies (the message left the inbox, the ticket was closed) cannot be
   accepted.
+- A stored proposal this version does not know, of another kind or of a known kind with a content it
+  cannot read, keeps no ticket and no message from opening: it is shown without its content, only
+  with its rationale, and an agent discards it but cannot accept it. On an inbox message the triage
+  is shown before it. An add-on that proposes such a thing is refused.
 - Its language model is a setting: an external service by default, or one on the help desk's own
   servers. Sending customers' mail to an external service is each help desk's data-protection
   decision, and the configuration says so.
