@@ -18,13 +18,15 @@ before. The reasons are no states of their own: a ticket still has four states, 
 stay out of scope.
 
 Times that stop, run on and start again cannot be judged from what a ticket is now, nor counted
-again later for statistics: they need to know when the ticket changed state and priority. The
-core therefore keeps a history of each ticket: every change of its state and of its priority,
-with its time and who or what made it (an agent, a received message, an add-on or the product
-itself), and with the waiting reason when the ticket starts to wait. It is the core's own record
-and lasts as long as the ticket, apart from the events stored for add-ons, which exist to be
-delivered. At the upgrade it is filled from the changes of state those events already recorded;
-changes of priority were never recorded, so those made before the upgrade stay unknown.
+again later for statistics: they need to know when the ticket changed state and priority, and
+when it moved to another customer, as a move starts the times again (ADR 0019). The core
+therefore keeps a history of each ticket: every change of its state and of its priority and
+every move to another customer, with its time and who or what made it (an agent, a received
+message, an add-on or the product itself), and with the waiting reason when the ticket starts to
+wait. It is the core's own record and lasts as long as the ticket, apart from the events stored
+for add-ons, which exist to be delivered. At the upgrade it is filled from the changes of state
+those events already recorded; changes of priority and moves were never recorded, so those made
+before the upgrade stay unknown.
 
 The core also records on each ticket its origin: mail, the portal, an add-on, or an agent who
 opened it by hand. A ticket an agent opens from a message in the inbox comes from mail. An SLA
@@ -53,4 +55,5 @@ could only be guessed from the ticket's first message.
   to say so before the automatic return to Open is released.
 - A ticket that is waiting when an installation upgrades is waiting for the customer, which is
   what Waiting meant until then.
-- For the time before the upgrade, the history knows a ticket's states but not its priorities.
+- For the time before the upgrade, the history knows a ticket's states but neither its
+  priorities nor its moves.

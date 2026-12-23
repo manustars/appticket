@@ -101,9 +101,12 @@ Rules agreed with the maintainer that the ticket schema must respect. Terms are 
   to them, so only an agent who holds every permission it has does it. The first agent of an
   installation gets the Administrator role.
 - A role that some agent has cannot be removed, nor can the default role.
-- The upgrade that adds the permission to see the figures of other agents puts it in a ready-made
-  role, Supervisor. It is a role like any other: the help desk changes it, renames it or removes
-  it.
+- The product makes a ready-made role, Supervisor, in a new installation and at the upgrade that
+  adds the permission to see the figures of other agents. It holds that permission and those the
+  ready-made Agent role starts with: working on tickets, replying, opening, assigning and moving
+  them, and triaging the inbox. Where a role of that name exists already, the upgrade leaves it as
+  it is and makes none. It is a role like any other: the help desk changes it, renames it or
+  removes it.
 - Changes to a role or to an agent apply from the agent's next request, without signing in again.
 - A deactivated agent cannot sign in, their sessions end at once and the tickets assigned to them
   that are not closed lose their assignee. No ticket can be assigned to a deactivated agent. A
@@ -293,12 +296,12 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
   that day or no SLA exists. Nobody makes this change: the history and the add-ons told of it say
   that the product did. A ticket that left Waiting before that day does not return anywhere.
 - A ticket that is waiting when an installation upgrades is waiting for the customer.
-- The core keeps the history of every ticket: each change of its state and of its priority, with
-  its time and who or what made it (an agent, a received message, an add-on or the product
-  itself), and, for a change to Waiting, the reason. It lasts as long as the ticket, and nobody
-  changes or deletes it. It is apart from the events stored for add-ons, and is filled at the
-  upgrade from the changes of state they recorded; changes of priority made before the upgrade
-  are not known.
+- The core keeps the history of every ticket: each change of its state and of its priority, and
+  each move to another customer, with its time and who or what made it (an agent, a received
+  message, an add-on or the product itself), and, for a change to Waiting, the reason. It lasts
+  as long as the ticket, and nobody changes or deletes it. It is apart from the events stored for
+  add-ons, and is filled at the upgrade from the changes of state they recorded; changes of
+  priority and moves made before the upgrade are not known.
 - A ticket that is not closed can be moved to another customer. Linked assets and services that do
   not fit the new customer are unlinked after a warning, and the agent either moves the requester
   too or removes the requester from the ticket. Moving the requester means the requester was

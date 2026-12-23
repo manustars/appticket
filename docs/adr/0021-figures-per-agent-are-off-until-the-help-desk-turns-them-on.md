@@ -18,8 +18,11 @@ answerable chose them.
 
 Once they are on, nothing is hidden from the people measured. Every agent is told so on the
 statistics page and sees their own figures. The figures of other agents need a new permission,
-which the upgrade puts in a ready-made role, Supervisor; the help desk can change that role as
-any other, since the product defines the permissions and the help desk the roles (ADR 0007).
+which the product puts in a ready-made role, Supervisor, made in a new installation and at the
+upgrade. The role holds what the ready-made Agent role starts with and that permission, and
+nothing that manages the installation; where a role of that name exists already the upgrade
+leaves it alone and makes none. The help desk can change the role as any other, since the
+product defines the permissions and the help desk the roles (ADR 0007).
 Access to all customers stays on the agent: an agent with that role who is limited to some
 customers sees the figures of agents on those customers only. Figures per agent never rank
 agents: there is no order from best to worst.
