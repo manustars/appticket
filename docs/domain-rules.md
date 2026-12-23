@@ -14,7 +14,10 @@ Rules agreed with the maintainer that the ticket schema must respect. Terms are 
   subject and other headers, by which it joins its ticket, opens one or waits in the inbox as any
   other, and its text says that it was too large and how large it was. So is one the mail server
   does not give whole; without a sender it waits in the inbox. The text kept of an e-mail
-  is at most 1 MiB, and one that was cut says so in its last line.
+  is at most 1 MiB, and one that was cut says so in its last line. Its subject is kept up to 500
+  characters and its sender's name up to 200, the ellipsis that ends a cut one included; a ticket
+  opened from the message is titled with the subject as kept. Of the messages it says it refers to
+  (References) the last 100 count, besides those it says it answers (In-Reply-To).
 - The sender is identified first by address (a registered requester), then by domain (a domain
   registered on a customer, which creates a new requester of that customer); otherwise the sender
   is unidentified.

@@ -244,6 +244,10 @@ How much of a message it takes is bounded:
   asks for the message again at the next read.
 - Of the headers read alone, only whole ones within the first 256 KiB count.
 - The text kept of a message is at most 1 MiB. A longer one is cut there, and its last line says so.
+- The subject is kept up to 500 characters and the sender's name up to 200, a longer one cut with an
+  ellipsis as the last of them. A ticket opened from the message has the kept subject as its title.
+- Of the messages one refers to (its `References` header) the last 100 are read, with all of its
+  `In-Reply-To`: by these a reply finds its ticket.
 
 A mail server that stops answering is given up: after 30 seconds to connect and 30 more to agree on
 TLS, and then once it has said nothing for 60 seconds. A step, such as logging in or listing the new
