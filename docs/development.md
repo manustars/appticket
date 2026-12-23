@@ -89,6 +89,8 @@ HD_SMTP_URL=smtp://127.0.0.1:55025
 Other variables: `HD_LISTEN` (default `127.0.0.1:8080`), `HD_MAIL_FROM_NAME` (default `Help desk`),
 `HD_LOG` (a `tracing` filter, default `info,sqlx=warn`) and `HD_WEB_DIR` (the built UI, `web/dist`,
 for the core to serve itself, as the container image does; in development Vite serves the UI).
+`HD_MAIL_MAX_MESSAGE_BYTES` (default 26214400, 25 MiB) is the largest message read whole
+([`deploy.md`](deploy.md#reading-the-mail)).
 `HD_SIGN_IN_FAILURES` (default 5), `HD_SIGN_IN_WINDOW_SECONDS` (default 900),
 `HD_SIGN_IN_LINKS_PER_DOMAIN` (default 30) and `HD_TRUSTED_PROXIES` (none by default) set the
 limits on failed sign-ins and on the portal's links per domain, and the reverse proxies

@@ -759,6 +759,10 @@ export interface Messages {
   "inbox.readOnly": { plural: false; placeholders: never; tags: never }
   "inbox.noSubject": { plural: false; placeholders: never; tags: never }
   "inbox.answersClosed": { plural: false; placeholders: "ticket"; tags: never }
+  "inbox.showWhole": { plural: false; placeholders: never; tags: never }
+  "inbox.showPreview": { plural: false; placeholders: never; tags: never }
+  "inbox.loadingWhole": { plural: false; placeholders: never; tags: never }
+  "inbox.wholeText": { plural: false; placeholders: "sender"; tags: never }
   "inbox.goToTicket": { plural: false; placeholders: "number"; tags: never }
   "inbox.opened": { plural: false; placeholders: "number" | "subject"; tags: never }
   "inbox.attached": { plural: false; placeholders: "number"; tags: never }

@@ -300,6 +300,7 @@ The most common settings:
 | `core.publicUrl`, `core.oidc.*` | Signing in through an OpenID Connect identity provider (see [Signing in through an identity provider](deploy.md#signing-in-through-an-identity-provider)). |
 | `core.portalOidc.*` | Requesters signing in to the portal through an OpenID Connect identity provider for requesters (see [Requesters signing in through an identity provider](deploy.md#requesters-signing-in-through-an-identity-provider)). |
 | `core.mail.imap/smtp.existingSecret` | The mail Secrets above. |
+| `core.mail.maxMessageBytes` | The largest message read whole (see [Reading the mail](deploy.md#reading-the-mail)). |
 | `ingress.*` | Host, class, annotations and TLS (see [HTTPS](#https)). |
 | `core.signIn.*` | Failed sign-in limits, the limit per domain on links to the portal, and trusted proxies (see [Failed sign-ins](#failed-sign-ins)). |
 | `core.session.*` | How long an agent's session lasts without activity and at most (see [Sessions](deploy.md#sessions)). |

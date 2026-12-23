@@ -38,6 +38,7 @@ export type ImportKind = Schemas['ImportKind']
 export type ImportReport = Schemas['ImportReport']
 export type ImportRow = Schemas['ImportRow']
 export type InboxMessage = Schemas['InboxMessage']
+export type WholeInboxMessage = Schemas['WholeInboxMessage']
 export type MailState = Schemas['MailState']
 export type Moved = Schemas['Moved']
 export type MovePreview = Schemas['MovePreview']
@@ -238,6 +239,11 @@ function withQuery(path: string, query: Readonly<Record<string, string | undefin
 
 export function listInbox(ownRefresh: OwnRefresh = false): Promise<InboxMessage[]> {
   return json('GET', '/api/inbox', undefined, { ownRefresh })
+}
+
+/** A message waiting in the inbox with its whole text, of which the list has only a preview. */
+export function getInboxMessage(id: string): Promise<WholeInboxMessage> {
+  return json('GET', inboxPath(id))
 }
 
 /** Every active agent, whatever their customer access: for the filter "assigned to". */

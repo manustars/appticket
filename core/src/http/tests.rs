@@ -28,6 +28,7 @@ mod customer_access;
 mod customers_narrowed;
 mod default_role;
 mod hardware_uuid;
+mod inbound_mail_limits;
 mod inbox_within_access;
 mod installation_wide;
 mod link_by_hand;

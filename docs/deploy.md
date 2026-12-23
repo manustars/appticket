@@ -225,6 +225,32 @@ A ticket is assigned only to an agent with access to its customer: taking a cust
 agent unassigns the tickets of that customer assigned to them that are not closed, as deactivating
 them does, and the UI says how many.
 
+### Reading the mail
+
+The core reads the new messages of the mailbox in `HD_IMAP_URL` every `HD_IMAP_POLL_SECONDS` (30
+by default; `core.mail.pollSeconds` in the chart), one at a time, and leaves them there as they are.
+How much of a message it takes is bounded:
+
+- `HD_MAIL_MAX_MESSAGE_BYTES` (`core.mail.maxMessageBytes` in the chart) is the largest message
+  read whole, attachments included, in bytes: 26214400, 25 MiB, by default. Of a larger one the core
+  reads only the headers. It joins its ticket, opens one or waits in the inbox as any other, and its
+  text says, in place of the body, that it was too large to read and how large it was; the message
+  itself is in the mailbox, for as long as the mailbox keeps it. The value is a positive number, at
+  most 268435456 (256 MiB): with any other the core does not start, and says so. A message is held
+  in memory while it is stored, so give the core more memory with a higher limit.
+- A message the mail server does not give whole, or gives without its size, is kept with its headers
+  in the same way, and its text says so; one whose headers it does not give either waits in the
+  inbox without them. When the server says that this is only for now (`[UNAVAILABLE]`), the core
+  asks for the message again at the next read.
+- Of the headers read alone, only whole ones within the first 256 KiB count.
+- The text kept of a message is at most 1 MiB. A longer one is cut there, and its last line says so.
+
+A mail server that stops answering is given up: after 30 seconds to connect and 30 more to agree on
+TLS, and then once it has said nothing for 60 seconds. A step, such as logging in or listing the new
+messages, has 10 minutes in all, and fetching a message also the time its size takes at 8 KiB a
+second, so that a slow server that keeps sending gets it through. The core tries again at the next read, and Administration's Mail
+tab shows at which step it stopped.
+
 ### Sessions
 
 An agent's session ends at the first of these, the same whether they signed in with a local

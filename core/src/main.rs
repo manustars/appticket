@@ -99,6 +99,12 @@ enum Command {
         /// Seconds between two reads of the mailbox.
         #[arg(long, env = "HD_IMAP_POLL_SECONDS", default_value_t = 30)]
         imap_poll_seconds: u64,
+        /// The largest message read whole, in bytes. A larger one is kept with its sender, its
+        /// subject and a line saying that it was too large, without its body being downloaded.
+        #[arg(long, env = "HD_MAIL_MAX_MESSAGE_BYTES",
+            default_value_t = imap::DEFAULT_MAX_MESSAGE_BYTES,
+            value_parser = imap::parse_max_message_bytes, allow_negative_numbers = true)]
+        mail_max_message_bytes: u64,
         /// The built UI (`web/dist`) to serve next to the API. Without it only the API is
         /// served, as in development, where Vite serves the UI.
         #[arg(long, env = "HD_WEB_DIR")]
@@ -228,6 +234,7 @@ async fn main() -> anyhow::Result<()> {
             mail_from_name,
             imap_import_existing,
             imap_poll_seconds,
+            mail_max_message_bytes,
             web_dir,
             sign_in_failures,
             sign_in_window_seconds,
@@ -292,6 +299,7 @@ async fn main() -> anyhow::Result<()> {
                 Some(url) => {
                     let mut config = imap::MailboxConfig::from_url(&url, mail_ca_file.clone())?;
                     config.import_existing = imap_import_existing;
+                    config.max_message_bytes = mail_max_message_bytes;
                     tracing::info!(host = %config.host, tls = config.tls, mailbox = %config.mailbox, "reading mail");
                     let tracker = mail_status::Tracker::new(
                         format!("{}:{} ({})", config.host, config.port, config.mailbox),
@@ -418,7 +426,7 @@ fn refuse_removed_settings(
 
 #[cfg(test)]
 mod tests {
-    use clap::{CommandFactory, FromArgMatches};
+    use clap::{CommandFactory, FromArgMatches, Parser};
 
     use super::{Cli, Command};
     use crate::cli::{AddonCommand, AgentCommand, CustomerCommand, RoleCommand};
@@ -744,6 +752,43 @@ mod tests {
     #[test]
     fn the_command_line_is_well_formed() {
         Cli::command().debug_assert();
+    }
+
+    /// `hd serve` with `value` as the largest message read whole: what it is taken for, or how
+    /// it is refused.
+    fn max_message_bytes(value: Option<&str>) -> Result<u64, String> {
+        let given = value.map(|v| format!("--mail-max-message-bytes={v}"));
+        let command = ["hd", "serve"].into_iter().map(str::to_owned).chain(given);
+        match Cli::try_parse_from(command)
+            .map_err(|e| e.to_string())?
+            .command
+        {
+            Command::Serve {
+                mail_max_message_bytes,
+                ..
+            } => Ok(mail_max_message_bytes),
+            _ => unreachable!("not `hd serve`"),
+        }
+    }
+
+    /// The limit is 25 MiB by default; a value that is no positive number, empty as Compose
+    /// passes a line without a value, or more than the core reads, stops the start with a sentence
+    /// naming the variable.
+    #[test]
+    fn a_message_limit_that_is_not_a_positive_number_stops_the_core() {
+        assert_eq!(max_message_bytes(None), Ok(26_214_400));
+        assert_eq!(max_message_bytes(Some("1")), Ok(1));
+        assert_eq!(max_message_bytes(Some("268435456")), Ok(268_435_456));
+        for refused in ["0", "-1", "25MB", "2.5", "", "268435457"] {
+            let error = max_message_bytes(Some(refused)).unwrap_err();
+            assert!(
+                error.contains(
+                    "HD_MAIL_MAX_MESSAGE_BYTES must be a positive number of bytes, at most \
+                     268435456, such as 26214400"
+                ),
+                "{refused:?}: {error}"
+            );
+        }
     }
 
     #[test]
