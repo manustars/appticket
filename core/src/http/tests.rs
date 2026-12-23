@@ -45,6 +45,7 @@ mod portal_sessions_end;
 mod portal_sign_in;
 mod portal_tickets;
 mod proposals_within_access;
+mod provider_sign_ins_under_way;
 mod references_within_access;
 mod remote_access;
 mod requesters_within_access;

@@ -833,7 +833,7 @@ pub(super) fn with_provider(state: AppState, issuer: &str) -> AppState {
 }
 
 /// An issuer on this machine where nothing listens any more.
-fn unreachable_issuer() -> String {
+pub(super) fn unreachable_issuer() -> String {
     let closed = std::net::TcpListener::bind("127.0.0.1:0")
         .unwrap()
         .local_addr()

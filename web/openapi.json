@@ -4909,7 +4909,7 @@
         "tags": [
           "portal"
         ],
-        "summary": "Sends the browser to the identity provider for requesters to sign in to the portal; it comes\nback to the callback.",
+        "summary": "Sends the browser to the identity provider for requesters to sign in to the portal; it comes\nback to the callback. A browser that starts again replaces the sign-in it had under way.",
         "operationId": "begin",
         "parameters": [
           {
@@ -4925,6 +4925,16 @@
         "responses": {
           "303": {
             "description": "To the identity provider, or back to the portal's sign-in page with `sign_in_error=failed` when it cannot be reached"
+          },
+          "403": {
+            "description": "The browser marks the request as something other than a navigation (`Sec-Fetch-Dest`, `Sec-Fetch-Mode`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "404": {
             "description": "No identity provider for requesters is configured",
@@ -6808,11 +6818,21 @@
         "tags": [
           "session"
         ],
-        "summary": "Sends the browser to the identity provider to sign in; it comes back to the callback.",
+        "summary": "Sends the browser to the identity provider to sign in; it comes back to the callback. A browser\nthat starts again replaces the sign-in it had under way.",
         "operationId": "begin",
         "responses": {
           "303": {
             "description": "To the identity provider, or back to the sign-in page with `sign_in_error=failed` when it cannot be reached"
+          },
+          "403": {
+            "description": "The browser marks the request as something other than a navigation (`Sec-Fetch-Dest`, `Sec-Fetch-Mode`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "404": {
             "description": "No identity provider is configured",

@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use axum::{
     extract::{Query, State},
+    http::HeaderMap,
     response::Redirect,
 };
 use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
@@ -53,18 +54,47 @@ pub(super) fn sign_in_error(side: Side, reason: &str) -> Redirect {
     Redirect::to(&format!("{}?sign_in_error={reason}", side.sign_in_page))
 }
 
-/// Sets a sign-in out at `provider` from `address`: the browser goes there, keeping the sign-in's
-/// state in the side's cookie; or back to the side's sign-in page with `failed` when the provider
-/// cannot be reached.
+/// Whether the browser says that the request is anything but a person's navigation, such as a
+/// page loading an image, a script or a frame, or fetching: `Sec-Fetch-Dest` other than
+/// `document` or `Sec-Fetch-Mode` other than `navigate`, which a page cannot write. A client that
+/// does not send them says nothing.
+fn marked_as_no_navigation(headers: &HeaderMap) -> bool {
+    [
+        ("sec-fetch-dest", "document"),
+        ("sec-fetch-mode", "navigate"),
+    ]
+    .into_iter()
+    .any(|(name, navigation)| {
+        headers
+            .get_all(name)
+            .iter()
+            .any(|value| value.as_bytes() != navigation.as_bytes())
+    })
+}
+
+/// Sets a sign-in out at `provider` from `address`, for a request with `headers`: the browser
+/// goes there, keeping the sign-in's state in the side's cookie, in place of the one it had under
+/// way; or back to the side's sign-in page with `failed` when the provider cannot be reached.
+/// Only a navigation sets one out: anything else is refused before it takes a place among the
+/// address's sign-ins under way or the provider is asked.
 pub(super) async fn set_out(
     db: &PgPool,
     provider: &Provider,
     activity: Option<&Tracker>,
     address: IpAddr,
+    headers: &HeaderMap,
     jar: CookieJar,
 ) -> Result<(CookieJar, Redirect), ApiError> {
+    if marked_as_no_navigation(headers) {
+        return Err(ApiError::Forbidden(
+            "signing in through the identity provider starts only by opening its page in the \
+             browser"
+                .into(),
+        ));
+    }
     let side = provider.side();
-    match provider.begin(db, address).await {
+    let replaced = jar.get(side.state_cookie).map(Cookie::value);
+    match provider.begin(db, address, replaced).await {
         Ok(Begin::TooMany { retry_after }) => {
             tracing::warn!(side = side.name, %address, "too many sign-ins through the identity provider under way");
             Err(ApiError::TooManySignInsUnderWay { retry_after })
@@ -145,10 +175,13 @@ pub(super) async fn end_provider_session(
     }
 }
 
-/// Sends the browser to the identity provider to sign in; it comes back to the callback.
+/// Sends the browser to the identity provider to sign in; it comes back to the callback. A browser
+/// that starts again replaces the sign-in it had under way.
 #[utoipa::path(get, path = "/api/session/identity-provider", tag = "session",
     responses((status = SEE_OTHER, description = "To the identity provider, or back to the \
         sign-in page with `sign_in_error=failed` when it cannot be reached"),
+        (status = FORBIDDEN, body = super::Problem, description = "The browser marks the request \
+        as something other than a navigation (`Sec-Fetch-Dest`, `Sec-Fetch-Mode`)"),
         (status = NOT_FOUND, body = super::Problem, description = "No identity provider is \
         configured"),
         (status = TOO_MANY_REQUESTS, body = super::Problem, description = "Too many sign-ins \
@@ -156,6 +189,7 @@ pub(super) async fn end_provider_session(
 async fn begin(
     State(state): State<AppState>,
     ClientAddress(address): ClientAddress,
+    headers: HeaderMap,
     jar: CookieJar,
 ) -> Result<(CookieJar, Redirect), ApiError> {
     let provider = state
@@ -163,7 +197,7 @@ async fn begin(
         .as_ref()
         .ok_or(ApiError::NotFound("identity provider"))?;
     let activity = state.identity_provider_activity.as_ref();
-    set_out(&state.db, provider, activity, address, jar).await
+    set_out(&state.db, provider, activity, address, &headers, jar).await
 }
 
 /// Where the identity provider sends the browser back: opens the product's session and goes to
@@ -259,7 +293,7 @@ pub(super) mod tests {
         state_with_issuer(db, ISSUER)
     }
 
-    fn state_with_issuer(db: &PgPool, issuer: &str) -> AppState {
+    pub(in crate::http) fn state_with_issuer(db: &PgPool, issuer: &str) -> AppState {
         state_with(db, issuer, None, "groups")
     }
 
@@ -1323,10 +1357,16 @@ pub(super) mod tests {
         let (provider, activity) = super::connect(other).unwrap();
         let address = "203.0.113.9".parse().unwrap();
 
-        let (jar, failed) =
-            super::set_out(&db, &provider, Some(&activity), address, CookieJar::new())
-                .await
-                .unwrap();
+        let (jar, failed) = super::set_out(
+            &db,
+            &provider,
+            Some(&activity),
+            address,
+            &axum::http::HeaderMap::new(),
+            CookieJar::new(),
+        )
+        .await
+        .unwrap();
         let (cookies, location) = answered(jar, failed);
         assert_eq!(location, "/other/?sign_in_error=failed");
         assert!(cookies.is_empty(), "{cookies:?}");
@@ -1373,6 +1413,7 @@ pub(super) mod tests {
             &provider,
             Some(&activity),
             address,
+            &axum::http::HeaderMap::new(),
             axum_extra::extract::cookie::CookieJar::new(),
         )
         .await
