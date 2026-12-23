@@ -7,7 +7,7 @@ Rules agreed with the maintainer that the ticket schema must respect. Terms are 
 
 - A reply to an existing ticket attaches to that ticket, whoever sends it: replies are recognised
   by their mail headers, not by the sender.
-- A new message from a known requester opens a new ticket.
+- A new message from a known requester opens a new ticket, unless it is automatic (see below).
 - A message from an unidentified sender waits in the inbox, where an agent opens a ticket for it,
   attaches it to an existing ticket or discards it.
 - An e-mail over the size limit of the install is not read whole: it is kept with its sender,
@@ -18,6 +18,15 @@ Rules agreed with the maintainer that the ticket schema must respect. Terms are 
   characters and its sender's name up to 200, the ellipsis that ends a cut one included; a ticket
   opened from the message is titled with the subject as kept. Of the messages it says it refers to
   (References) the last 100 count, besides those it says it answers (In-Reply-To).
+- An automatic message is one a mail system wrote by itself, such as an out-of-office reply, and
+  its headers say so: `Auto-Submitted` with any value but `no` or, without one, `Precedence` with
+  `auto_reply`, `bulk` or `junk`. It is marked as automatic wherever agents read it, and in the
+  portal. One that answers a ticket joins it and changes nothing else: not the ticket's state, not
+  when it last changed, not the address replies go to; an agent's next reply answers what the
+  requester wrote. One that answers no ticket, or a closed one, waits in the inbox, whoever sends
+  it: it opens no ticket and registers no requester. There agents sort it as any other message;
+  attached to a ticket, it reopens it. A delivery report (a `multipart/report` of type
+  `delivery-status`) is treated as any other message, and is not marked.
 - The sender is identified first by address (a registered requester), then by domain (a domain
   registered on a customer, which creates a new requester of that customer); otherwise the sender
   is unidentified.
@@ -130,7 +139,8 @@ Decided in [ADR 0012](adr/0012-customer-access-is-on-the-agent-apart-from-the-ro
 - A limited agent sees in the inbox only the messages whose sender leads to one of their customers
   for certain (a departed requester, an address or domain of an offboarded customer, with nothing
   about the sender leading to another customer), and sorts them only towards their customers.
-  Messages from unidentified senders are for agents with access to all customers.
+  Messages from unidentified senders are for agents with access to all customers, and so are the
+  automatic messages that wait there from any other requester or customer's domain.
 - A ticket is assigned only to an agent with access to its customer, and the choice of assignee
   offers only them. When a ticket moves to a customer its assignee has no access to, or an agent
   loses access to a customer, the tickets of that customer assigned to them that are not closed
@@ -249,17 +259,17 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
   requester opens the ticket in the portal. Agents who work tickets set and change it, except on
   a closed ticket, and agents who open tickets by hand may give it as they open one; add-ons do
   not set it for now.
-- A ticket's states are open, waiting, resolved (a reply from the requester reopens it) and closed
-  (final; a new message opens a new ticket). A message on a closed ticket, by e-mail or written in
-  the portal, opens a ticket of its sender's that follows the closed one. A message on a closed
-  ticket that waits in the inbox instead (its sender unidentified, or a requester who departed)
-  makes the ticket an agent opens from it follow the closed one too, for whichever customer the
-  agent opens it. The closed ticket is the one the message's mail headers lead to, as for a reply,
-  judged as the new ticket is opened; the inbox says beforehand which one it is, judged as the
-  inbox is read, and nothing when the ticket the message answers is not closed. Agents see on the
-  new ticket which ticket it follows, and on the closed one every ticket that follows it, newest
-  first; the closed ticket changes in nothing else, and the sender sees nothing of it. Tickets
-  opened any other way follow none.
+- A ticket's states are open, waiting, resolved (a reply from the requester reopens it, an automatic
+  message does not) and closed (final; a new message opens a new ticket). A message on a closed
+  ticket, by e-mail or written in the portal, opens a ticket of its sender's that follows the closed
+  one. A message on a closed ticket that waits in the inbox instead (automatic, its sender
+  unidentified, or a requester who departed) makes the ticket an agent opens from it follow the
+  closed one too, for whichever customer the agent opens it. The closed ticket is the one the
+  message's mail headers lead to, as for a reply, judged as the new ticket is opened; the inbox says
+  beforehand which one it is, judged as the inbox is read, and nothing when the ticket the message
+  answers is not closed. Agents see on the new ticket which ticket it follows, and on the closed one
+  every ticket that follows it, newest first; the closed ticket changes in nothing else, and the
+  sender sees nothing of it. Tickets opened any other way follow none.
 - A ticket that is not closed can be moved to another customer. Linked assets and services that do
   not fit the new customer are unlinked after a warning, and the agent either moves the requester
   too or removes the requester from the ticket. Moving the requester means the requester was
@@ -339,6 +349,8 @@ Decided in [ADR 0017](adr/0017-requesters-sign-in-to-the-portal-with-an-e-mail-l
   the help desk's to make there: the product neither creates nor syncs them. A departed requester,
   or one of an offboarded customer, does not sign in, and is never created or brought back by
   signing in.
+- The e-mail with the link says that it is automatic (`Auto-Submitted: auto-generated`), so that
+  other systems do not answer it. Replies and announcements are agents' words and do not.
 - Requests for e-mail links are slowed and refused like failed sign-ins, per address and per
   network address, with the same settings, but counted apart from agents' failed sign-ins: link
   requests count only against link requests, and wrong passwords only against wrong passwords, so
@@ -635,7 +647,8 @@ Decided in [ADR 0017](adr/0017-requesters-sign-in-to-the-portal-with-an-e-mail-l
   tickets (priority, assets and services involved, a draft reply, and a topic for a ticket without
   one).
 - It never acts alone: every proposal waits for an agent to accept, edit or discard it. An
-  accepted draft reply goes into the composer; the agent sends it.
+  accepted draft reply goes into the composer; the agent sends it. An automatic message that joins
+  a ticket leads to no proposal there, and is no answer of the requester's to draft a reply to.
 - A proposal's rationale is written in every language of the agents' UI, and each agent reads it in
   the language they chose (English when theirs is missing). A draft reply is in the requester's
   language.

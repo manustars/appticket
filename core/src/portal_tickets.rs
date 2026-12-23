@@ -97,6 +97,9 @@ pub struct PortalMessage {
     pub author: Option<String>,
     /// The requester wrote it, from one of their addresses.
     pub yours: bool,
+    /// A mail system wrote it by itself, such as an out-of-office reply, from the address of its
+    /// author.
+    pub automatic: bool,
     pub body: String,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
@@ -306,7 +309,7 @@ pub async fn detail(
     // their author, body and time, created_at taking the transaction's now() by default, which two
     // replies written apart never do.
     let conversation: Vec<PortalMessage> = sqlx::query_as(
-        "SELECT id, direction, author, yours, body, created_at FROM (
+        "SELECT id, direction, author, yours, automatic, body, created_at FROM (
              SELECT DISTINCT ON (m.created_at,
                                  CASE WHEN m.direction = 'inbound' THEN m.id END,
                                  m.author_id, m.body_text)
@@ -318,7 +321,7 @@ pub async fn detail(
                         AND EXISTS (SELECT 1 FROM requester_addresses a
                                     WHERE a.address = m.from_address
                                       AND a.requester_id = $2) AS yours,
-                    m.body_text AS body, m.created_at
+                    m.automatic, m.body_text AS body, m.created_at
              FROM messages m
              LEFT JOIN requester_addresses a
                     ON m.direction = 'outbound' AND a.address = m.to_address
@@ -530,12 +533,15 @@ async fn insert_portal_message(
     .await?;
     crate::mail::emit_received(
         tx,
-        id,
-        Some(written.number),
-        address,
-        written.name,
-        written.subject,
-        written.body,
+        crate::mail::Received {
+            id,
+            ticket_number: Some(written.number),
+            from_address: address,
+            from_name: written.name,
+            subject: written.subject,
+            body_text: written.body,
+            automatic: false,
+        },
     )
     .await?;
     Ok(id)

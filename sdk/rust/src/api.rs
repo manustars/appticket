@@ -380,6 +380,10 @@ pub struct TimelineMessage {
     pub subject: String,
     #[serde(default)]
     pub body_text: String,
+    /// A mail system wrote it by itself, as an out-of-office reply: it is no answer of the
+    /// requester's. False from a core older than this field.
+    #[serde(default)]
+    pub automatic: bool,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
 }

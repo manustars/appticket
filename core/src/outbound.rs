@@ -5,7 +5,10 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use anyhow::{Context, bail};
-use lettre::message::{Mailbox, header::ContentType};
+use lettre::message::{
+    Mailbox,
+    header::{ContentType, HeaderName, HeaderValue},
+};
 use lettre::transport::smtp::authentication::Credentials;
 use lettre::transport::smtp::client::{Certificate, Tls, TlsParameters};
 use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
@@ -390,6 +393,14 @@ fn build(queued: &Queued) -> anyhow::Result<Message> {
             .map(|id| format!("<{id}>"))
             .collect();
         builder = builder.references(chain.join(" "));
+    }
+    // The core writes the e-mail with a sign-in link by itself, and says so (RFC 3834), so that
+    // other systems do not answer it. The tickets' messages are agents' words.
+    if queued.link_token_hash.is_some() {
+        builder = builder.raw_header(HeaderValue::new(
+            HeaderName::new_from_ascii_str("Auto-Submitted"),
+            "auto-generated".to_owned(),
+        ));
     }
     builder
         .body(queued.body_text.clone())

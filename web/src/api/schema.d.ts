@@ -4007,6 +4007,11 @@ export interface components {
         InboxMessage: {
             answers_closed?: components["schemas"]["FollowedTicket"] | null;
             /**
+             * @description A mail system wrote it by itself, such as an out-of-office reply: it waits here rather than
+             *     open a ticket, whoever its sender is.
+             */
+            automatic: boolean;
+            /**
              * @description When the sender is a departed requester, the customer they left: their messages wait here
              *     and no ticket is opened for them there.
              */
@@ -4156,6 +4161,11 @@ export interface components {
         MessageEntry: {
             /** @description The agent who wrote an outbound message. */
             author_name?: string | null;
+            /**
+             * @description A mail system wrote it by itself, such as an out-of-office reply. One that joined the ticket
+             *     it answers changed nothing else there; one an agent attached reopened it as any other.
+             */
+            automatic: boolean;
             body_text: string;
             /** Format: date-time */
             created_at: string;
@@ -4487,6 +4497,11 @@ export interface components {
              *     their address; for a reply, the help desk's name, if it has one.
              */
             author?: string | null;
+            /**
+             * @description A mail system wrote it by itself, such as an out-of-office reply, from the address of its
+             *     author.
+             */
+            automatic: boolean;
             body: string;
             /** Format: date-time */
             created_at: string;

@@ -670,6 +670,7 @@ mod tests {
             from_name: Some("Ada Ferrini".into()),
             subject: format!("Re: {}", sent.subject),
             body_text: "Our office has no mail either.".into(),
+            automatic: false,
             raw: Vec::new(),
         };
         let mut tx = db.begin().await.unwrap();

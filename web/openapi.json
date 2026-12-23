@@ -11898,6 +11898,7 @@
         "required": [
           "id",
           "from_address",
+          "automatic",
           "subject",
           "preview",
           "preview_is_cut",
@@ -11914,6 +11915,10 @@
                 "type": "null"
               }
             ]
+          },
+          "automatic": {
+            "type": "boolean",
+            "description": "A mail system wrote it by itself, such as an out-of-office reply: it waits here rather than\nopen a ticket, whoever its sender is."
           },
           "departed_from": {
             "type": [
@@ -12335,7 +12340,8 @@
           "body_text",
           "created_at",
           "gave_up",
-          "written_in_portal"
+          "written_in_portal",
+          "automatic"
         ],
         "properties": {
           "author_name": {
@@ -12344,6 +12350,10 @@
               "null"
             ],
             "description": "The agent who wrote an outbound message."
+          },
+          "automatic": {
+            "type": "boolean",
+            "description": "A mail system wrote it by itself, such as an out-of-office reply. One that joined the ticket\nit answers changed nothing else there; one an agent attached reopened it as any other."
           },
           "body_text": {
             "type": "string"
@@ -13126,6 +13136,7 @@
           "id",
           "direction",
           "yours",
+          "automatic",
           "body",
           "created_at"
         ],
@@ -13136,6 +13147,10 @@
               "null"
             ],
             "description": "Who wrote it, as its e-mail named them: for a message received, its sender's name, else\ntheir address; for a reply, the help desk's name, if it has one."
+          },
+          "automatic": {
+            "type": "boolean",
+            "description": "A mail system wrote it by itself, such as an out-of-office reply, from the address of its\nauthor."
           },
           "body": {
             "type": "string"

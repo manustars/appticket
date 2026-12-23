@@ -811,6 +811,65 @@ async fn only_valid_and_useful_parts_are_proposed() {
     assert!(w.posted().is_empty());
 }
 
+/// The out-of-office reply of the ticket's requester, as the core gives it on a ticket.
+fn out_of_office() -> Value {
+    json!({
+        "kind": "message", "id": Uuid::new_v4(), "direction": "inbound",
+        "from_address": "ada@brightfield.test", "from_name": "Ada Ferrini", "to_address": null,
+        "author_name": null, "subject": "Automatic reply", "body_text": "Torno lunedì.",
+        "created_at": "2026-11-21T09:03:00Z", "sent_at": null, "last_error": null,
+        "gave_up": false, "automatic": true
+    })
+}
+
+/// An automatic message that joins a ticket says nothing new of it: nothing is proposed, so that a
+/// draft waiting there is not superseded by one that answers a mail system.
+#[tokio::test]
+async fn an_automatic_message_on_a_ticket_leads_to_no_proposal() {
+    let w = world(Provider::Anthropic).await;
+    let mut ticket = ticket_json(8, "waiting", true, &[], "requester");
+    ticket["timeline"]
+        .as_array_mut()
+        .unwrap()
+        .push(out_of_office());
+    w.core.lock().unwrap().tickets.insert(8, ticket);
+    w.answer(claude(ticket_answer(Some("high"), &[], Some(DRAFT))));
+    let mut data = inbox_message("ada@brightfield.test", "Automatic reply", "Torno lunedì.");
+    data["ticket_number"] = json!(8);
+    data["automatic"] = json!(true);
+    assert!(w.process("message.received", data).await.is_empty());
+    assert!(w.posted().is_empty());
+    assert!(w.requests().is_empty(), "the model is not asked");
+}
+
+/// Whether the requester wrote last is judged without the automatic messages: one after the help
+/// desk's reply is no answer, nor is one a ticket was opened from, and one after what the requester
+/// wrote leaves that to be answered. The model is shown which messages are automatic.
+#[tokio::test]
+async fn an_automatic_message_does_not_count_as_the_requester_s_answer() {
+    let w = world(Provider::Anthropic).await;
+    let after = |last_from: &str| {
+        let mut ticket = ticket_json(14, "open", true, &[], last_from);
+        let timeline = ticket["timeline"].as_array_mut().unwrap();
+        timeline.push(out_of_office());
+        ticket
+    };
+    let mut alone = after("requester");
+    alone["timeline"] = json!([out_of_office()]);
+    for (ticket, drafts) in [(after("help desk"), 0), (alone, 0), (after("requester"), 1)] {
+        w.core.lock().unwrap().tickets.insert(14, ticket);
+        w.answer(claude(ticket_answer(None, &[], Some(DRAFT))));
+        let opened = json!({"ticket_number": 14});
+        let made = w.process("ticket.opened", opened).await;
+        assert_eq!(made.len(), drafts, "{made:?}");
+    }
+    let requests = w.requests();
+    let body = &requests[2].1;
+    let input = body["messages"][0]["content"].as_str().unwrap();
+    assert!(input.contains("<message from=\"requester side, ada@brightfield.test\">"));
+    assert!(input.contains("<message from=\"automatic, ada@brightfield.test\">"));
+}
+
 #[tokio::test]
 async fn a_closed_ticket_is_left_alone_and_late_refusals_are_not_errors() {
     let w = world(Provider::Anthropic).await;

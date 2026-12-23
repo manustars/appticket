@@ -157,6 +157,11 @@ What a requester or an agent writes in a ticket's conversation, received or sent
 written in the portal; an e-mail no ticket has claimed yet waits in the inbox.
 _Avoid_: Mail, e-mail, post
 
+**Automatic message**:
+A message a mail system wrote by itself, such as an out-of-office reply, as its headers say; it is
+marked, joins the ticket it answers without changing it, and opens none.
+_Avoid_: Auto-reply, system message
+
 **Reply**:
 A message an agent writes to the requester of a ticket, or to the key requesters of its customer
 on a ticket without one; it is sent through the outbox.

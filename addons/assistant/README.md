@@ -10,7 +10,7 @@ the agent sends it.
 | Event | What it reads | What it may propose |
 |---|---|---|
 | `message.received`, message in the inbox | the sender, the customers with their mail domains, the sender's open tickets | **triage**: open a ticket for a customer, attach the message to one of the sender's tickets, or discard it (spam, newsletter, automatic reply) |
-| `message.received` on a ticket, and `ticket.opened` | the ticket's messages (not its internal notes), the customer's active assets and the services it uses, and for a ticket without a topic the topics agents can give, by their path in English | **priority**, **assets** and **services** involved, a **draft reply** in the language of the requester's latest message, and for a ticket without a topic a **topic**, at any level of the list |
+| `message.received` on a ticket, unless the message is automatic, and `ticket.opened` | the ticket's messages (not its internal notes), the customer's active assets and the services it uses, and for a ticket without a topic the topics agents can give, by their path in English | **priority**, **assets** and **services** involved, a **draft reply** in the language of the requester's latest message, and for a ticket without a topic a **topic**, at any level of the list |
 
 The model's answer is checked before anything is proposed, and whatever does not pass is dropped:
 
@@ -23,7 +23,8 @@ The model's answer is checked before anything is proposed, and whatever does not
 - an answer that is not the JSON asked for, that was cut off, or that the model declined to give;
 - anything that would change nothing: the priority the ticket already has, assets or services already
   linked, a topic for a ticket that has one;
-- a draft reply when the ticket has no requester, or when the help desk wrote last.
+- a draft reply when the ticket has no requester, or when the help desk wrote last, an automatic
+  message (such as an out-of-office reply) counting for neither side.
 
 When the model is unsure it is asked to propose nothing, which is the answer agents prefer to a
 wrong one.

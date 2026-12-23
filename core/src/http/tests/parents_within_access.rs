@@ -494,6 +494,7 @@ async fn on_a_parent_a_limited_agent_sees_only_the_messages_of_their_customers_r
             from_name: None,
             subject: format!("Re: Mail is down [#{}]", o.parent),
             body_text: "Here too.".into(),
+            automatic: false,
             raw: Vec::new(),
         };
         let mut tx = db.begin().await.unwrap();

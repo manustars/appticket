@@ -333,6 +333,10 @@ How much of a message it takes is bounded:
   ellipsis as the last of them. A ticket opened from the message has the kept subject as its title.
 - Of the messages one refers to (its `References` header) the last 100 are read, with all of its
   `In-Reply-To`: by these a reply finds its ticket.
+- A message that says it was written by a mail system (`Auto-Submitted` with any value but `no`, or
+  else `Precedence: auto_reply`, `bulk` or `junk`), such as an out-of-office reply, neither reopens
+  nor opens a ticket: it joins the one it answers, or waits in the inbox. So does the e-mail of a
+  device or a monitoring system that sends these headers.
 
 A mail server that stops answering is given up: after 30 seconds to connect and 30 more to agree on
 TLS, and then once it has said nothing for 60 seconds. A step, such as logging in or listing the new
