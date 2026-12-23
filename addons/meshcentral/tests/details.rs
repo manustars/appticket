@@ -34,10 +34,10 @@ use uuid::Uuid;
 const PUBLIC: &str = "https://remote.example.com/";
 
 /// Live details as the agents' page reads them: the state, the fields as `(English label,
-/// Italian label, value)` and the links as `(English label, Italian label, URL)`.
+/// Italian label, value per language)` and the links as `(English label, Italian label, URL)`.
 type Read = (
     String,
-    Vec<(String, String, String)>,
+    Vec<(String, String, Value)>,
     Vec<(String, String, String)>,
 );
 
@@ -63,13 +63,7 @@ async fn live_details(core: &Core, customer: Uuid) -> Vec<Option<Read>> {
                     .as_array()
                     .unwrap()
                     .iter()
-                    .map(|f| {
-                        (
-                            text(f, "en"),
-                            text(f, "it"),
-                            f["value"]["en"].as_str().unwrap().to_owned(),
-                        )
-                    })
+                    .map(|f| (text(f, "en"), text(f, "it"), f["value"].clone()))
                     .collect(),
                 details["links"]
                     .as_array()
@@ -173,11 +167,11 @@ fn hex(node: &str) -> String {
 }
 
 /// A local device's only value: MeshCentral never connects to it, and gives no time.
-fn offline() -> Vec<(String, String, String)> {
+fn offline() -> Vec<(String, String, Value)> {
     vec![(
         "Connection".to_owned(),
         "Connessione".to_owned(),
-        "Offline".to_owned(),
+        json!({"en": "Offline", "it": "Offline"}),
     )]
 }
 
