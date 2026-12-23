@@ -91,6 +91,10 @@ Other variables: `HD_LISTEN` (default `127.0.0.1:8080`), `HD_MAIL_FROM_NAME` (de
 for the core to serve itself, as the container image does; in development Vite serves the UI).
 `HD_MAIL_MAX_MESSAGE_BYTES` (default 26214400, 25 MiB) is the largest message read whole
 ([`deploy.md`](deploy.md#reading-the-mail)).
+`HD_FRAME_ANCESTORS` (none by default) names the sites that may show the help desk in a frame
+([`deploy.md`](deploy.md#showing-the-help-desk-inside-another-site)). The pages carry their content
+security policy only when the core serves them: check a change to what they load with `npm run build`
+and `HD_WEB_DIR`, not with Vite's development server.
 `HD_SIGN_IN_FAILURES` (default 5), `HD_SIGN_IN_WINDOW_SECONDS` (default 900),
 `HD_SIGN_IN_LINKS_PER_DOMAIN` (default 30) and `HD_TRUSTED_PROXIES` (none by default) set the
 limits on failed sign-ins and on the portal's links per domain, and the reverse proxies

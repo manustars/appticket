@@ -83,6 +83,52 @@ the host has with Compose, or Caddy of the Compose install
   ingress-nginx accept 1 MiB unless told otherwise (`client_max_body_size`, the annotation
   `nginx.ingress.kubernetes.io/proxy-body-size`).
 
+### Headers for the browser
+
+Every answer of the core, errors and redirects included, tells the browser what it may do with it.
+The proxy passes these headers on as they are, and adds only the last one of the table:
+
+| Header | What it does |
+|---|---|
+| `X-Content-Type-Options: nosniff` | The browser takes each file for what the core says it is and does not guess. |
+| `Referrer-Policy: same-origin` | A site opened from the help desk, by a link or in the window of a remote session, is not told the address it was opened from. The help desk's own requests to itself keep it. |
+| `Content-Security-Policy`, on the pages | The agents' UI and the portal load scripts, styles, fonts and images from the installation alone and connect to it alone; nothing else loads, a script written inside a page does not run, and no form is sent anywhere by the browser itself. `frame-ancestors` in it names the sites that may show the page in a frame: none, unless [set otherwise](#showing-the-help-desk-inside-another-site). |
+| `Content-Security-Policy`, on everything else | In an answer of the API or a file opened by itself nothing runs and nothing loads, and no site shows it in a frame. |
+| `X-Frame-Options: DENY` | The same as `frame-ancestors 'none'`, for what does not know that. It cannot name a site, so the pages do not carry it once one is allowed. |
+| `Strict-Transport-Security` | **Not sent by the core**, which speaks plain HTTP and cannot know whether the whole host name is on HTTPS for good. It belongs to whatever ends TLS in front of the core: set it there, once HTTPS works. |
+
+A proxy that adds something to the help desk's pages, such as a script or a banner from another
+address, finds it stopped by the policy.
+
+### Showing the help desk inside another site
+
+No other site shows the help desk in a frame. For one that is to, such as an intranet, name it in
+`HD_FRAME_ANCESTORS`, or in the chart:
+
+```yaml
+core:
+  frameAncestors:
+    - https://intranet.example.com
+```
+
+`HD_FRAME_ANCESTORS` separates several with commas. Each is an origin: `https://` or `http://`, the
+host name and, if it is not the usual one, the port, with no path and no `*`. The core does not
+start with anything else, and says which entry is wrong. When a frame is inside another frame, every
+site around the help desk must be named. The setting holds for the agents' UI and the portal alike.
+
+What works in the frame depends on where the site is, because the browser keeps the help desk's
+session cookies (`SameSite=Lax`) from the pages of other sites:
+
+- **On the same site as the help desk**, that is with the same scheme and the same registered
+  domain, such as `https://intranet.example.com` around `https://helpdesk.example.com`, agents sign
+  in with their password inside the frame and work there, and whoever is already signed in, in a
+  tab of the same browser, is signed in in the frame too. Signing in through the identity provider
+  does not start inside a frame: the core refuses it, and the frame shows the browser's own sign of
+  a page it may not show, without a reason. Sign in in a tab of the same browser, then reload the
+  page around the frame.
+- **On any other site**, the frame shows the sign-in page and nobody can sign in there, nor is
+  whoever is signed in elsewhere: link to the help desk instead.
+
 ### Trusted proxies
 
 A failed sign-in counts under the address of the connection it comes on, which behind a proxy is

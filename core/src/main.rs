@@ -81,7 +81,7 @@ enum Command {
         #[command(flatten)]
         imap_url: secret::ImapUrl,
         #[command(flatten)]
-        smtp_url: secret::SmtpUrl,
+        smtp_url: Box<secret::SmtpUrl>,
         /// PEM file of extra certificate authorities to trust for the mail servers.
         #[arg(long, env = "HD_MAIL_CA_FILE")]
         mail_ca_file: Option<std::path::PathBuf>,
@@ -109,6 +109,11 @@ enum Command {
         /// served, as in development, where Vite serves the UI.
         #[arg(long, env = "HD_WEB_DIR")]
         web_dir: Option<PathBuf>,
+        /// Other web sites that may show the help desk in a frame, as origins separated by commas
+        /// (https://intranet.example.com). Without them none can.
+        #[arg(long, env = "HD_FRAME_ANCESTORS", default_value = "", hide_default_value = true,
+            value_parser = http::parse_frame_ancestors)]
+        frame_ancestors: http::FrameAncestors,
         /// Failed sign-ins within the window, for an account or from an address, after which
         /// attempts are slowed: the next four wait 1, 2, 4 and 8 seconds, and attempts after
         /// those are refused until a window has passed since the last failure.
@@ -236,6 +241,7 @@ async fn main() -> anyhow::Result<()> {
             imap_poll_seconds,
             mail_max_message_bytes,
             web_dir,
+            frame_ancestors,
             sign_in_failures,
             sign_in_window_seconds,
             sign_in_links_per_domain,
@@ -363,7 +369,7 @@ async fn main() -> anyhow::Result<()> {
                 portal_links,
                 after_answer: tokio_util::task::TaskTracker::new(),
             };
-            http::serve(state, listen, web_dir).await
+            http::serve(state, listen, web_dir, frame_ancestors).await
         }
     }
 }
@@ -786,6 +792,60 @@ mod tests {
                     "HD_MAIL_MAX_MESSAGE_BYTES must be a positive number of bytes, at most \
                      268435456, such as 26214400"
                 ),
+                "{refused:?}: {error}"
+            );
+        }
+    }
+
+    /// `hd serve` with `value` as the sites that may show the help desk in a frame: accepted, or
+    /// how it is refused.
+    fn frame_ancestors(value: &str) -> Result<(), String> {
+        let given = format!("--frame-ancestors={value}");
+        Cli::try_parse_from(["hd", "serve", &given])
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    /// No site, as Compose passes a line without a value, or a list of origins; anything else
+    /// stops the start with a sentence naming the variable and the entry.
+    #[test]
+    fn sites_to_be_framed_by_that_are_not_origins_stop_the_core() {
+        for accepted in [
+            "",
+            " ",
+            "https://intranet.example.com",
+            "https://intranet.example.com, http://192.0.2.10:8080,",
+        ] {
+            assert_eq!(frame_ancestors(accepted), Ok(()), "{accepted:?}");
+        }
+        for refused in [
+            "intranet.example.com",
+            "*",
+            "https://*.example.com",
+            "https:",
+            "https://",
+            "ftp://intranet.example.com",
+            "https://intranet.example.com/",
+            "https://intranet.example.com/wiki",
+            "https://intranet.example.com?a=b",
+            "https://ada@intranet.example.com",
+            "https://intranet.example.com:",
+            "https://intranet.example.com:0",
+            "https://intranet.example.com:+443",
+            "https://intranet.example.com:65536",
+            "https://intranet..example.com",
+            "https://[2001:db8::1]",
+            "https://b\u{fc}ro.example.com",
+            "'self'",
+            "https://intranet.example.com https://wiki.example.com",
+            "https://intranet.example.com; script-src *",
+            "https://intranet.example.com\r\nX-Test: 1",
+        ] {
+            let error =
+                frame_ancestors(&format!("https://wiki.example.com,{refused}")).unwrap_err();
+            assert!(
+                error.contains("HD_FRAME_ANCESTORS must be a list of origins separated by commas")
+                    && error.contains(&format!("{refused:?} is not one")),
                 "{refused:?}: {error}"
             );
         }

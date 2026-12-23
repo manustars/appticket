@@ -112,6 +112,12 @@ core:
   # is enabled; required with an identity provider otherwise, and for the portal's links.
   publicUrl: ""
 
+  # HD_FRAME_ANCESTORS: the other web sites that may show the help desk in a frame, each as its
+  # origin: https:// or http://, the host name and, if needed, the port, such as
+  # https://intranet.example.com. Empty: none. docs/deploy.md, "Showing the help desk inside
+  # another site", says what works in a frame.
+  frameAncestors: []
+
   # Signing in through an OpenID Connect identity provider (docs/deploy.md). Off while the issuer
   # is empty; agents then sign in with their local password only.
   oidc:

@@ -1,7 +1,7 @@
 //! The HTTP API the agents' UI uses. Its OpenAPI specification is served at /api/openapi.json.
 
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::Context;
@@ -30,6 +30,7 @@ mod addon_catalog;
 mod addon_conflicts;
 mod addon_names;
 mod admin;
+mod browser_headers;
 mod catalog;
 mod client_address;
 mod customers;
@@ -44,9 +45,9 @@ mod tickets;
 mod topics;
 mod web;
 
+pub use browser_headers::{FrameAncestors, parse_frame_ancestors};
 pub use client_address::{TrustedProxies, parse_proxies};
 pub use identity_provider::connect as connect_identity_provider;
-pub use web::with_web;
 
 #[derive(OpenApi)]
 #[openapi(
@@ -385,23 +386,33 @@ impl AppState {
     }
 }
 
-/// Serves the API on `listen`, and the built UI from `web_dir` when given.
+/// All that the core serves: the API, and the built UI from `web_dir` when given, which the sites
+/// of `frame_ancestors` may show in a frame.
+fn app(state: AppState, web_dir: Option<&Path>, frame_ancestors: &FrameAncestors) -> Router {
+    let app = match web_dir {
+        Some(dir) => web::with_web(router(state), dir),
+        None => router(state),
+    };
+    // Outermost, so that no answer leaves without them.
+    browser_headers::on_every_answer(app, frame_ancestors)
+}
+
+/// Serves the API on `listen`, and the built UI from `web_dir` when given, which the sites of
+/// `frame_ancestors` may show in a frame.
 pub async fn serve(
     state: AppState,
     listen: SocketAddr,
     web_dir: Option<PathBuf>,
+    frame_ancestors: FrameAncestors,
 ) -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(listen)
         .await
         .with_context(|| format!("binding {listen}"))?;
     let after_answer = state.after_answer.clone();
-    let app = match &web_dir {
-        Some(dir) => {
-            tracing::info!(dir = %dir.display(), "serving the UI");
-            with_web(router(state), dir)
-        }
-        None => router(state),
-    };
+    if let Some(dir) = &web_dir {
+        tracing::info!(dir = %dir.display(), "serving the UI");
+    }
+    let app = app(state, web_dir.as_deref(), &frame_ancestors);
     tracing::info!(%listen, "serving the HTTP API");
     // Each request carries its connection's address, which failed sign-ins are counted under.
     axum::serve(
