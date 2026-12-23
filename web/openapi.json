@@ -16,7 +16,7 @@
           "add-ons"
         ],
         "summary": "Creates an asset of a customer known by the add-on's reference, or updates the one the add-on\nalready supplied with that reference (bringing it back if it retired it), so that the add-on\ncan send its whole inventory again safely: 201 when created, 200 when updated. Its kind and its\nsite are named; what is left out is cleared, and its holder, whom agents choose, stays.",
-        "description": "When the add-on would create the asset and its customer already has an active one with the same\nhardware UUID, else the same serial number, else the same name, serial numbers and names\ncompared ignoring case, that the add-on is not the source of, nothing is created: the answer is\n202 with the link proposal recorded for the agents, which says which asset matched and by what.\nAn asset whose hardware UUID differs from the one sent never matches, whatever its serial number\nor name; a hardware UUID missing on either side blocks nothing. Sending the asset again while\nthe proposal is open answers the same proposal, with the name, serial number and hardware UUID\njust sent, even when the asset it matched was renamed or retired since; once agents discard it,\nthe next attempt creates the asset.\n\nOnce agents accept it, the add-on is linked to that asset and the reference reaches it: sending\nwhat the asset has answers it with 200 and changes nothing, while any change to its kind, name,\nserial number or site is refused, since only its source changes them, and so is a hardware UUID\nother than the asset's; one left out, or sent for an asset that has none, is not compared.\nScope `catalog:write`.",
+        "description": "When the add-on would create the asset and its customer already has an active one with the same\nhardware UUID, else the same serial number, else the same name, serial numbers and names\ncompared ignoring case, that the add-on is not the source of, nothing is created: the answer is\n202 with the link proposal recorded for the agents, which says which asset matched and by what.\nAn asset whose hardware UUID differs from the one sent never matches, whatever its serial number\nor name; a hardware UUID missing on either side blocks nothing. Sending the asset again while\nthe proposal is open answers the same proposal, with the name, serial number and hardware UUID\njust sent, even when the asset it matched was renamed or retired since; when agents linked that\nasset into another by hand, the proposal is about that one. Once agents discard it, the next\nattempt creates the asset.\n\nOnce agents accept it, the add-on is linked to that asset and the reference reaches it: sending\nwhat the asset has answers it with 200 and changes nothing, while any change to its kind, name,\nserial number or site is refused, since only its source changes them, and so is a hardware UUID\nother than the asset's; one left out, or sent for an asset that has none, is not compared.\nScope `catalog:write`.",
         "operationId": "supply_asset",
         "requestBody": {
           "content": {
@@ -212,7 +212,7 @@
         "tags": [
           "add-ons"
         ],
-        "summary": "Unlinks the add-on from an asset it is linked to, when the asset leaves the add-on's system:\nthe asset stays as it was, retired or not, and the add-on's reference no longer reaches it.\nUnlinking again changes nothing; an add-on that never was linked to the asset is refused, its\nsource included, which retires it instead, as is an asset of an offboarded customer. Scope\n`catalog:write`.",
+        "summary": "Unlinks the add-on from an asset it is linked to, when the asset leaves the add-on's system:\nthe asset stays as it was, retired or not, and the add-on's reference no longer reaches it.\nUnlinking again changes nothing; an add-on that never was linked to the asset, nor to one agents\nlinked into it by hand, is refused, its source included, which retires it instead, as is an asset\nof an offboarded customer. Scope `catalog:write`.",
         "operationId": "unlink_asset",
         "parameters": [
           {
@@ -2802,7 +2802,7 @@
         "tags": [
           "catalog"
         ],
-        "summary": "Accepts an open link proposal: the add-on is linked to the asset it matched, with its\nreference, which from then on reaches that asset without changing anything of it. Refused when\nthe asset was retired meanwhile, when the add-on is linked to it already by another reference,\nor when the hardware UUID the add-on sent last and the asset's both exist and differ by now:\nthey are two machines, and the proposal can only be discarded. Needs managing the catalog; an\noffboarded customer's proposals are not accepted.",
+        "summary": "Accepts an open link proposal: the add-on is linked to the asset it is about, with its\nreference, which from then on reaches that asset without changing anything of it. Refused when\nthe asset was retired meanwhile, when the add-on is linked to it already by another reference,\nor when the hardware UUID the add-on sent last and the asset's both exist and differ by now:\nthey are two machines, and the proposal can only be discarded. Needs managing the catalog; an\noffboarded customer's proposals are not accepted.",
         "operationId": "accept_asset_link_proposal",
         "parameters": [
           {
@@ -3167,7 +3167,7 @@
         "tags": [
           "catalog"
         ],
-        "summary": "Links an asset an add-on supplied into another active asset of its customer that it is, for the\npair no link proposal matched: the add-on that is its source is linked to the chosen asset with\nits reference, as when a link proposal is accepted, and the asset is retired, with no reference\nany more. Its tickets that are not closed link the chosen asset in its place; closed ones keep\nit. Refused for an asset entered by hand, a retired asset on either side, two assets of\ndifferent customers or of the same add-on, a chosen asset that add-on is linked to already, and\ntwo assets whose hardware UUIDs both exist and differ. Needs managing the catalog; either asset\nof a customer outside the agent's customer access is not found, as one that does not exist.\nNot undone by hand: the add-on unlinks itself when the asset leaves its system.",
+        "summary": "Links an asset an add-on supplied into another active asset of its customer that it is, for the\npair no link proposal matched: the add-on that is its source is linked to the chosen asset with\nits reference, as when a link proposal is accepted, and the asset is retired, with no reference\nany more. Its tickets that are not closed link the chosen asset in its place; closed ones keep\nit. The other add-ons linked to it become linked to the chosen asset with their references, its\nopen link proposals are about the chosen asset from then on, those that could not be accepted\nthere being discarded, and the chosen asset takes its holder unless it has one. Refused for an\nasset entered by hand, a retired asset on either side, two assets of different customers or of\nthe same add-on, a chosen asset that add-on is linked to already or that another add-on linked\nto the asset is the source of or linked to, and two assets whose hardware UUIDs both exist and\ndiffer. Needs managing the catalog; either asset of a customer outside the agent's customer\naccess is not found, as one that does not exist. Not undone by hand: each add-on unlinks itself\nwhen the asset leaves its system.",
         "operationId": "link_asset_into",
         "parameters": [
           {
@@ -3704,7 +3704,7 @@
         "tags": [
           "catalog"
         ],
-        "summary": "The open link proposals on the customer's assets, oldest first: an add-on would supply an asset\nthat has the same hardware UUID, serial number or name as one of them.",
+        "summary": "The open link proposals on the customer's assets, oldest first: an add-on would supply an asset\nthat has the same hardware UUID, serial number or name as one of them, or as one that agents\nlinked into it by hand since.",
         "operationId": "customer_asset_link_proposals",
         "parameters": [
           {
@@ -10095,7 +10095,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/AssetRef",
-                "description": "The asset of its customer that agents linked it into, when they found that it is that one:\nits source is linked to that asset with the reference it knew this one by, which this one no\nlonger has, and this one is retired."
+                "description": "The asset of its customer that agents linked it into, when they found that it is that one:\nthis one is retired, and its source is linked to that asset with the reference it knew this\none by, which this one no longer has. Its other linked add-ons, its open link proposals and,\nif that asset had none, its holder passed to it too, except on assets linked before the core\ndid so."
               },
               {
                 "type": "null"
@@ -10304,7 +10304,7 @@
           "asset_id": {
             "type": "string",
             "format": "uuid",
-            "description": "The asset it matched, of the same customer."
+            "description": "The asset it is about, of the same customer: the one it matched or, once agents linked that\none into another by hand, the one they chose."
           },
           "asset_name": {
             "type": "string",
@@ -10329,6 +10329,17 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "matched_asset": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AssetRef",
+                "description": "The asset it matched, which `matched_by` is about, when agents linked it into another by\nhand since; none while it is `asset_id`."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "matched_by": {
             "$ref": "#/components/schemas/MatchedBy",

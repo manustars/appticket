@@ -629,7 +629,7 @@ that the add-on's asset is that existing one, and answers 202 with it:
   "name": "PC-FRONTDESK", "serial_number": null,
   "hardware_uuid": "7d3a9c1e-5b2f-4e8a-9c61-0f2b8d4e6a13", "matched_by": "hardware_uuid",
   "asset_id": "…", "asset_name": "WIN-3K2F8QJ1",
-  "asset_hardware_uuid": "7d3a9c1e-5b2f-4e8a-9c61-0f2b8d4e6a13",
+  "asset_hardware_uuid": "7d3a9c1e-5b2f-4e8a-9c61-0f2b8d4e6a13", "matched_asset": null,
   "created_at": "2026-11-27T09:00:00Z" }
 ```
 
@@ -652,7 +652,11 @@ that the add-on's asset is that existing one, and answers 202 with it:
   the same proposal, still 202, now with the `name`, `serial_number` and `hardware_uuid` just
   sent, so that agents compare what the add-on sends now. It stays open, proposing the same asset
   for the same reason, even when that asset was renamed or retired meanwhile, or what the add-on
-  sends now would match another asset or none: an agent decides. When `hardware_uuid` and
+  sends now would match another asset or none: an agent decides. Only when agents link that asset
+  into another by hand (see [Linked add-ons](#linked-add-ons)) is the proposal about another asset:
+  `asset_id`, `asset_name` and `asset_hardware_uuid` are then of the one they chose, while
+  `matched_asset` (`id` and `name`), null until then, is the one that matched. If agents could not
+  accept it on the chosen asset, it is discarded instead. When `hardware_uuid` and
   `asset_hardware_uuid` both exist and differ by then, the two are two machines: agents are told
   so, and can only discard the proposal. The reference stays with its customer meanwhile: sending
   it for another customer is refused (409).
@@ -689,8 +693,8 @@ linked add-on changes nothing of the asset: it only supplies live details and li
 - `POST /api/addon/assets/{id}/retire` is refused (409) to a linked add-on. When the asset leaves
   its system it unlinks itself with `POST /api/addon/assets/{id}/unlink` (204, also when it has
   already unlinked itself): the asset stays as it was, and the reference no longer reaches it. An
-  add-on that never was linked to the asset is refused (409), its source included, and so is an
-  asset of an offboarded customer.
+  add-on that never was linked to the asset, nor to one agents linked into it by hand, is refused
+  (409), its source included, and so is an asset of an offboarded customer.
 - After unlinking, the add-on's next attempt with that reference is treated as new: when the asset
   still matches, the core records a new link proposal for the agents.
 - Agents who manage the catalog may also link by hand, for the pair no link proposal matched, such
@@ -704,7 +708,9 @@ linked add-on changes nothing of the asset: it only supplies live details and li
   asset, never the retired one. The add-on needs to do nothing: its next round leaves the asset as
   it is, as any asset it is linked to, whatever name it has for it, and it unlinks itself when the
   asset leaves its system. Its old asset, by its id, is refused (409) by `PUT` and retired already.
-  Agents cannot undo it.
+  The other add-ons linked to the retired asset become linked to the chosen one, each with its own
+  reference, and need to do nothing either; an add-on that knows both assets, by two references,
+  keeps agents from linking them until it unlinks itself from the first. Agents cannot undo it.
 
 ### Names of the add-on's system
 

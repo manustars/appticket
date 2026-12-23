@@ -705,3 +705,1176 @@ async fn a_ticket_that_drops_the_asset_meanwhile_does_not_get_the_chosen_one(db:
     assert!(linked_by_ticket(&api, moved).await.is_empty());
     assert_eq!(linked_by_ticket(&api, kept).await, ["WIN-3K2F8QJ1"]);
 }
+
+/// Supplies, as `addon`, an asset that gets a link proposal instead; returns the proposal.
+async fn proposed(
+    addon: &Client,
+    customer: Uuid,
+    reference: &str,
+    name: &str,
+    extra: Value,
+) -> Value {
+    let (status, json) = supply(addon, customer, reference, name, extra).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{name}: {json}");
+    json
+}
+
+/// Accepts or discards, as `api`, the proposal; returns the status and the answer.
+async fn decide(api: &Client, proposal: &Value, decision: &str) -> (StatusCode, Value) {
+    let id = proposal["id"].as_str().unwrap();
+    api.call(
+        "POST",
+        &format!("/api/asset-link-proposals/{id}/{decision}"),
+        None,
+    )
+    .await
+}
+
+/// Links `addon` with `reference` to the customer's asset called `name`, by the link proposal the
+/// name gives, which an agent accepts.
+async fn linked_by_proposal(
+    api: &Client,
+    addon: &Client,
+    customer: Uuid,
+    reference: &str,
+    name: &str,
+) {
+    let proposal = proposed(addon, customer, reference, name, json!({})).await;
+    let (status, json) = decide(api, &proposal, "accept").await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+}
+
+/// The add-ons linked to the asset, each with its reference, by name.
+async fn linked_addons(api: &Client, asset: &str) -> Vec<(String, String)> {
+    read(api, asset).await["linked_addons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| {
+            let text = |field: &str| l[field].as_str().unwrap().to_owned();
+            (text("addon"), text("reference"))
+        })
+        .collect()
+}
+
+/// `(add-on, reference)` pairs as [`linked_addons`] gives them.
+fn links(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+    pairs
+        .iter()
+        .map(|(addon, reference)| ((*addon).to_owned(), (*reference).to_owned()))
+        .collect()
+}
+
+/// The customer's open link proposals: the add-on's reference and the name of the asset each is
+/// about, oldest first.
+async fn open_proposals(api: &Client, customer: Uuid) -> Vec<(String, String)> {
+    api.get(&format!("/api/customers/{customer}/asset-link-proposals"))
+        .await
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| {
+            let text = |field: &str| p[field].as_str().unwrap().to_owned();
+            (text("reference"), text("asset_name"))
+        })
+        .collect()
+}
+
+/// Unlinks, as `addon`, itself from the asset; returns the status and the answer.
+async fn unlink(addon: &Client, asset: &str) -> (StatusCode, Value) {
+    addon
+        .call("POST", &format!("/api/addon/assets/{asset}/unlink"), None)
+        .await
+}
+
+/// Gives the asset to `holder`, or to nobody, changing nothing else of it; returns the status and
+/// the answer.
+async fn give(api: &Client, asset: &str, holder: Option<Uuid>) -> (StatusCode, Value) {
+    let now = read(api, asset).await;
+    api.call(
+        "PUT",
+        &format!("/api/assets/{asset}"),
+        Some(json!({"kind_id": now["kind_id"], "name": now["name"], "holder_id": holder})),
+    )
+    .await
+}
+
+/// The address of the asset's holder, null without one.
+async fn holder(api: &Client, asset: &str) -> Value {
+    read(api, asset).await["holder"]["address"].clone()
+}
+
+/// The add-ons linked to the asset linked into another by hand, whether by a link proposal or by
+/// hand, become linked to the chosen one with their references, and pass again when that one is
+/// linked into another in turn. Each reference then reaches the chosen asset, a switched-off
+/// add-on's too, and each add-on unlinks itself from it, again too; one never linked is refused.
+#[sqlx::test]
+async fn the_other_addons_of_an_asset_linked_by_hand_pass_to_the_chosen_one(db: PgPool) {
+    let api = Client::new(&db).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    testing::asset_kind(&db, "Laptop").await;
+    let scopes = &[CATALOG_WRITE, DIRECTORY_READ];
+    let watchtower = addon(&db, &api, "watchtower", scopes).await;
+    let netscope = addon(&db, &api, "netscope", scopes).await;
+    let rackmon = addon(&db, &api, "rackmon", scopes).await;
+    let labscan = addon(&db, &api, "labscan", scopes).await;
+    let stranger = addon(&db, &api, "stranger", scopes).await;
+    // PC-FRONTDESK is watchtower's; netscope is linked to it by a proposal, rackmon by hand.
+    let host = created(
+        &watchtower,
+        brightfield,
+        "host-1",
+        "PC-FRONTDESK",
+        json!({}),
+    )
+    .await;
+    linked_by_proposal(&api, &netscope, brightfield, "n-1", "PC-FRONTDESK").await;
+    let rack = created(&rackmon, brightfield, "r-1", "FD-01", json!({})).await;
+    let (status, json) = link_into(&api, &rack, &host).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    let seen = created(&labscan, brightfield, "l-1", "WIN-3K2F8QJ1", json!({})).await;
+    let closed = testing::ticket(&db, brightfield, None, "<closed@brightfield.test>").await;
+    link_ticket(&api, closed, &host).await;
+    testing::set_state(&db, closed, TicketState::Closed)
+        .await
+        .unwrap();
+    crate::addons::set_enabled(&db, "rackmon", false)
+        .await
+        .unwrap();
+
+    let (status, json) = link_into(&api, &host, &seen).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    assert_eq!(
+        linked_addons(&api, &seen).await,
+        links(&[
+            ("netscope", "n-1"),
+            ("rackmon", "r-1"),
+            ("watchtower", "host-1")
+        ])
+    );
+    assert!(linked_addons(&api, &host).await.is_empty());
+    assert_eq!(linked_by_ticket(&api, closed).await, ["PC-FRONTDESK"]);
+
+    // They pass once more with labscan's asset.
+    let computer = by_hand(&api, brightfield, "COMPUTER-7").await;
+    let (status, json) = link_into(&api, &seen, &computer).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    assert_eq!(
+        linked_addons(&api, &computer).await,
+        links(&[
+            ("labscan", "l-1"),
+            ("netscope", "n-1"),
+            ("rackmon", "r-1"),
+            ("watchtower", "host-1")
+        ])
+    );
+    crate::addons::set_enabled(&db, "rackmon", true)
+        .await
+        .unwrap();
+    for (addon, reference) in [
+        (&labscan, "l-1"),
+        (&netscope, "n-1"),
+        (&rackmon, "r-1"),
+        (&watchtower, "host-1"),
+    ] {
+        let listed = addon
+            .get(&format!("/api/addon/customers/{brightfield}/assets"))
+            .await;
+        assert_eq!(
+            listed
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|a| (&a["id"], &a["reference"]))
+                .collect::<Vec<_>>(),
+            [(&json!(computer), &json!(reference))],
+            "{listed}"
+        );
+        let (status, reached) =
+            supply(addon, brightfield, reference, "computer-7", json!({})).await;
+        assert_eq!(
+            (status, &reached["id"]),
+            (StatusCode::OK, &json!(computer)),
+            "{reached}"
+        );
+        for _ in 0..2 {
+            let (status, json) = unlink(addon, &computer).await;
+            assert_eq!(status, StatusCode::NO_CONTENT, "{reference}: {json}");
+        }
+    }
+    assert!(linked_addons(&api, &computer).await.is_empty());
+    let (status, json) = unlink(&stranger, &computer).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{json}");
+}
+
+/// An add-on linked to the asset that knows the chosen one too, as its source or linked to it,
+/// refuses the link with a sentence that names it and says what to do, and nothing changes, the
+/// other add-ons, the proposals and the holder included. Once the add-on unlinked itself from the
+/// first asset, the link is made.
+#[sqlx::test]
+async fn an_addon_that_knows_both_assets_refuses_linking_them_by_hand(db: PgPool) {
+    let api = Client::new(&db).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    testing::asset_kind(&db, "Laptop").await;
+    let ada = testing::requester(&db, brightfield, "ada@brightfield.test").await;
+    let watchtower = addon(&db, &api, "watchtower", &[CATALOG_WRITE]).await;
+    let netscope = addon(&db, &api, "netscope", &[CATALOG_WRITE]).await;
+    let labscan = addon(&db, &api, "labscan", &[CATALOG_WRITE]).await;
+    let atlas = addon(&db, &api, "atlas", &[CATALOG_WRITE]).await;
+    let host = created(
+        &watchtower,
+        brightfield,
+        "host-1",
+        "PC-FRONTDESK",
+        json!({}),
+    )
+    .await;
+    linked_by_proposal(&api, &netscope, brightfield, "n-1", "PC-FRONTDESK").await;
+    linked_by_proposal(&api, &atlas, brightfield, "a-1", "PC-FRONTDESK").await;
+    proposed(&labscan, brightfield, "l-1", "PC-FRONTDESK", json!({})).await;
+    let (status, json) = give(&api, &host, Some(ada)).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    let ticket = testing::ticket(&db, brightfield, None, "<open@brightfield.test>").await;
+    link_ticket(&api, ticket, &host).await;
+    let its_own = created(&netscope, brightfield, "n-2", "WIN-3K2F8QJ1", json!({})).await;
+    let computer = by_hand(&api, brightfield, "COMPUTER-7").await;
+    linked_by_proposal(&api, &netscope, brightfield, "n-3", "COMPUTER-7").await;
+    let (status, json) = netscope
+        .call(
+            "PUT",
+            "/api/addon/display-name",
+            Some(json!({"display_name": "NetScope"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+
+    let assets = format!("/api/customers/{brightfield}/assets");
+    let before = api.get(&assets).await;
+    for (into, name, reference) in [
+        (&its_own, "WIN-3K2F8QJ1", "n-2"),
+        (&computer, "COMPUTER-7", "n-3"),
+    ] {
+        let (status, json) = link_into(&api, &host, into).await;
+        assert_eq!(
+            (status, json["error"].as_str()),
+            (
+                StatusCode::CONFLICT,
+                Some(
+                    format!(
+                        "The add-on NetScope knows PC-FRONTDESK by the reference n-1 and {name} \
+                         by {reference}: an add-on knows an asset by one reference. If they are \
+                         one asset, remove n-1 from its system first: the add-on then unlinks itself from \
+                         PC-FRONTDESK, which can be linked."
+                    )
+                    .as_str()
+                )
+            ),
+            "{json}"
+        );
+    }
+    assert_eq!(api.get(&assets).await, before, "nothing changed");
+    assert_eq!(
+        open_proposals(&api, brightfield).await,
+        links(&[("l-1", "PC-FRONTDESK")])
+    );
+    assert_eq!(linked_by_ticket(&api, ticket).await, ["PC-FRONTDESK"]);
+
+    let (status, json) = unlink(&netscope, &host).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    let (status, json) = link_into(&api, &host, &computer).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    assert_eq!(
+        linked_addons(&api, &computer).await,
+        links(&[
+            ("atlas", "a-1"),
+            ("netscope", "n-3"),
+            ("watchtower", "host-1")
+        ])
+    );
+}
+
+/// An open link proposal about the asset linked into another by hand is about the chosen one from
+/// then on, and says which asset it matched, also once that one is linked into another in turn.
+/// The add-on sending the asset again gets the same proposal, and accepting it links the add-on to
+/// the chosen asset.
+#[sqlx::test]
+async fn open_link_proposals_pass_to_the_chosen_asset(db: PgPool) {
+    let api = Client::new(&db).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    testing::asset_kind(&db, "Laptop").await;
+    let watchtower = addon(&db, &api, "watchtower", &[CATALOG_WRITE]).await;
+    let netscope = addon(&db, &api, "netscope", &[CATALOG_WRITE]).await;
+    let labscan = addon(&db, &api, "labscan", &[CATALOG_WRITE]).await;
+    let host = created(
+        &watchtower,
+        brightfield,
+        "host-1",
+        "PC-FRONTDESK",
+        json!({}),
+    )
+    .await;
+    let seen = created(&netscope, brightfield, "n-1", "WIN-3K2F8QJ1", json!({})).await;
+    let computer = by_hand(&api, brightfield, "COMPUTER-7").await;
+    let proposal = proposed(&labscan, brightfield, "l-1", "pc-frontdesk", json!({})).await;
+    assert_eq!(proposal["matched_asset"], Value::Null, "{proposal}");
+
+    for (asset, into, name) in [
+        (&host, &seen, "WIN-3K2F8QJ1"),
+        (&seen, &computer, "COMPUTER-7"),
+    ] {
+        let (status, json) = link_into(&api, asset, into).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+        let again = proposed(&labscan, brightfield, "l-1", "FRONTDESK", json!({})).await;
+        assert_eq!(
+            (
+                &again["id"],
+                &again["asset_id"],
+                &again["asset_name"],
+                &again["name"],
+                &again["matched_by"],
+                &again["matched_asset"],
+            ),
+            (
+                &proposal["id"],
+                &json!(into),
+                &json!(name),
+                &json!("FRONTDESK"),
+                &json!("name"),
+                &json!({"id": host, "name": "PC-FRONTDESK"}),
+            ),
+            "{again}"
+        );
+        assert_eq!(
+            open_proposals(&api, brightfield).await,
+            links(&[("l-1", name)])
+        );
+    }
+    let (status, json) = decide(&api, &proposal, "accept").await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    assert_eq!(
+        linked_addons(&api, &computer).await,
+        links(&[
+            ("labscan", "l-1"),
+            ("netscope", "n-1"),
+            ("watchtower", "host-1")
+        ])
+    );
+    let (status, reached) = supply(&labscan, brightfield, "l-1", "computer-7", json!({})).await;
+    assert_eq!(
+        (status, &reached["id"]),
+        (StatusCode::OK, &json!(computer)),
+        "{reached}"
+    );
+}
+
+/// The open link proposals agents could not accept on the chosen asset are discarded with the link
+/// by hand: of the add-on that is its source, of one linked to it, before or by this very link, and
+/// one whose hardware UUID differs from the chosen asset's or the retired one's. Each of those
+/// add-ons creates its own asset at its next attempt, as after any discard.
+#[sqlx::test]
+async fn link_proposals_that_make_no_sense_on_the_chosen_asset_are_discarded(db: PgPool) {
+    let api = Client::new(&db).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    testing::asset_kind(&db, "Laptop").await;
+    let watchtower = addon(&db, &api, "watchtower", &[CATALOG_WRITE]).await;
+    let netscope = addon(&db, &api, "netscope", &[CATALOG_WRITE]).await;
+    let rackmon = addon(&db, &api, "rackmon", &[CATALOG_WRITE]).await;
+    let labscan = addon(&db, &api, "labscan", &[CATALOG_WRITE]).await;
+    let atlas = addon(&db, &api, "atlas", &[CATALOG_WRITE]).await;
+    let uuid = |uuid: &str| json!({"hardware_uuid": uuid});
+    let host = created(
+        &watchtower,
+        brightfield,
+        "host-1",
+        "PC-FRONTDESK",
+        json!({}),
+    )
+    .await;
+    // The chosen asset is netscope's, and rackmon is linked to it.
+    let seen = created(
+        &netscope,
+        brightfield,
+        "n-1",
+        "WIN-3K2F8QJ1",
+        uuid(FRONT_DESK_UUID),
+    )
+    .await;
+    linked_by_proposal(&api, &rackmon, brightfield, "r-1", "WIN-3K2F8QJ1").await;
+    // labscan's two hosts are both proposed as PC-FRONTDESK, and the first is accepted.
+    let first = proposed(&labscan, brightfield, "l-1", "PC-FRONTDESK", json!({})).await;
+    proposed(&labscan, brightfield, "l-2", "PC-FRONTDESK", json!({})).await;
+    let (status, json) = decide(&api, &first, "accept").await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    let other_machine = uuid(OTHER_MACHINE_UUID);
+    let same_machine = uuid(FRONT_DESK_UUID);
+    proposed(&netscope, brightfield, "n-2", "PC-FRONTDESK", json!({})).await;
+    proposed(&rackmon, brightfield, "r-2", "PC-FRONTDESK", json!({})).await;
+    proposed(&atlas, brightfield, "a-1", "PC-FRONTDESK", other_machine).await;
+    // Proposed by its name, it sends the chosen asset's hardware UUID by now.
+    proposed(&atlas, brightfield, "a-2", "PC-FRONTDESK", json!({})).await;
+    proposed(&atlas, brightfield, "a-2", "PC-FRONTDESK", same_machine).await;
+
+    let (status, json) = link_into(&api, &host, &seen).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    assert_eq!(
+        open_proposals(&api, brightfield).await,
+        links(&[("a-2", "WIN-3K2F8QJ1")]),
+        "only the one agents can accept passes"
+    );
+    for (addon, reference) in [
+        (&labscan, "l-2"),
+        (&netscope, "n-2"),
+        (&rackmon, "r-2"),
+        (&atlas, "a-1"),
+    ] {
+        created(addon, brightfield, reference, "WIN-3K2F8QJ1", json!({})).await;
+    }
+
+    // A proposal whose hardware UUID came to differ from the retired asset's does not become one
+    // agents can accept on a chosen asset that has none.
+    let back = created(
+        &watchtower,
+        brightfield,
+        "host-2",
+        "PC-BACKDESK",
+        uuid(FRONT_DESK_UUID),
+    )
+    .await;
+    proposed(&atlas, brightfield, "a-3", "PC-BACKDESK", json!({})).await;
+    proposed(
+        &atlas,
+        brightfield,
+        "a-3",
+        "PC-BACKDESK",
+        uuid(OTHER_MACHINE_UUID),
+    )
+    .await;
+    let computer = by_hand(&api, brightfield, "COMPUTER-7").await;
+    let (status, json) = link_into(&api, &back, &computer).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    assert_eq!(
+        open_proposals(&api, brightfield).await,
+        links(&[("a-2", "WIN-3K2F8QJ1")])
+    );
+}
+
+/// The chosen asset keeps its holder; without one, it takes the retired asset's. The retired asset
+/// has none either way.
+#[sqlx::test]
+async fn the_chosen_asset_keeps_its_holder_or_takes_the_retired_one_s(db: PgPool) {
+    let api = Client::new(&db).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    testing::asset_kind(&db, "Laptop").await;
+    let ada = testing::requester(&db, brightfield, "ada@brightfield.test").await;
+    let ivo = testing::requester(&db, brightfield, "ivo@brightfield.test").await;
+    let watchtower = addon(&db, &api, "watchtower", &[CATALOG_WRITE]).await;
+    for (reference, its, chosen_s, after) in [
+        ("host-1", Some(ada), None, json!("ada@brightfield.test")),
+        (
+            "host-2",
+            Some(ada),
+            Some(ivo),
+            json!("ivo@brightfield.test"),
+        ),
+        ("host-3", None, Some(ivo), json!("ivo@brightfield.test")),
+        ("host-4", None, None, Value::Null),
+    ] {
+        let name = format!("PC-{reference}");
+        let host = created(&watchtower, brightfield, reference, &name, json!({})).await;
+        let computer = by_hand(&api, brightfield, &format!("COMPUTER of {reference}")).await;
+        for (asset, holder) in [(&host, its), (&computer, chosen_s)] {
+            let (status, json) = give(&api, asset, holder).await;
+            assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+        }
+
+        let (status, json) = link_into(&api, &host, &computer).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+        assert_eq!(holder(&api, &computer).await, after, "{reference}");
+        assert_eq!(holder(&api, &host).await, Value::Null, "{reference}");
+    }
+}
+
+/// Runs the link by hand and `other` at the same moment, one waiting for the other: the row that
+/// `take` locks by its `id`, which both take, is held until both wait for it, the one `link_first`
+/// says before the other. Returns the answers of the link and of the other.
+async fn crossed(
+    db: &PgPool,
+    (take, id): (&'static str, Uuid),
+    link_first: bool,
+    link: impl Future<Output = (StatusCode, Value)>,
+    other: impl Future<Output = (StatusCode, Value)>,
+) -> ((StatusCode, Value), (StatusCode, Value)) {
+    let mut holder = db.begin().await.unwrap();
+    sqlx::query(take)
+        .bind(id)
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+    let after_the_first = async |second: bool| {
+        if second {
+            assert!(testing::some_statement_waits_for_a_lock(db).await);
+        }
+    };
+    let link = async {
+        after_the_first(!link_first).await;
+        link.await
+    };
+    let other = async {
+        after_the_first(link_first).await;
+        other.await
+    };
+    let let_go = async {
+        assert!(testing::statements_wait_for_locks(db, 2).await);
+        holder.commit().await.unwrap();
+    };
+    let (link, other, ()) = tokio::join!(link, other, let_go);
+    (link, other)
+}
+
+/// The changes that cross a link by hand on the retired asset, the chosen one, their add-ons, link
+/// proposals and holder wait for it, or it for them, and both are done, whichever comes first:
+/// what the first did is what the second finds.
+#[sqlx::test]
+async fn changes_crossing_a_link_by_hand_are_all_done(db: PgPool) {
+    let api = Client::new(&db).await;
+    testing::asset_kind(&db, "Laptop").await;
+    let harbor = testing::customer(&db, "Harbor Lane").await;
+    let watchtower = addon(&db, &api, "watchtower", &[CATALOG_WRITE]).await;
+    let netscope = addon(&db, &api, "netscope", &[CATALOG_WRITE]).await;
+    let labscan = addon(&db, &api, "labscan", &[CATALOG_WRITE]).await;
+
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum Other {
+        Supply,
+        Unlink,
+        Accept,
+        Discard,
+        Give,
+        Depart,
+        Move,
+        Merge,
+        Retire,
+    }
+    use Other::*;
+    for (n, (change, link_first)) in [
+        Supply, Unlink, Accept, Discard, Give, Depart, Move, Merge, Retire,
+    ]
+    .into_iter()
+    .flat_map(|change| [(change, true), (change, false)])
+    .enumerate()
+    {
+        let what = format!("{change:?}, the link first: {link_first}");
+        // Ada holds watchtower's asset, which netscope is linked to and labscan has an open
+        // proposal on; the computer has nobody.
+        let customer = testing::customer(&db, &format!("Office {n}")).await;
+        let ada = testing::requester(&db, customer, &format!("ada@office{n}.test")).await;
+        let ivo = testing::requester(&db, customer, &format!("ivo@office{n}.test")).await;
+        let refs = ["host", "n", "l"].map(|of| format!("{of}-{n}"));
+        let [host_ref, net_ref, lab_ref] = &refs;
+        let host = created(&watchtower, customer, host_ref, "PC-FRONTDESK", json!({})).await;
+        linked_by_proposal(&api, &netscope, customer, net_ref, "PC-FRONTDESK").await;
+        let proposal = proposed(&labscan, customer, lab_ref, "PC-FRONTDESK", json!({})).await;
+        let computer = by_hand(&api, customer, "COMPUTER-7").await;
+        let (status, json) = give(&api, &host, Some(ada)).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+        let kind = read(&api, &computer).await["kind_id"].clone();
+
+        // Every change takes the customer first; retiring an asset only the asset.
+        let held = match change {
+            Retire => (
+                "SELECT 1 FROM assets WHERE id = $1 FOR UPDATE",
+                computer.parse().unwrap(),
+            ),
+            _ => ("SELECT 1 FROM customers WHERE id = $1 FOR UPDATE", customer),
+        };
+        let post = |path: String, body: Option<Value>| {
+            let api = &api;
+            async move { api.call("POST", &path, body).await }
+        };
+        let other = async {
+            match change {
+                Supply => supply(&labscan, customer, lab_ref, "FRONTDESK", json!({})).await,
+                Unlink => unlink(&netscope, &host).await,
+                Accept => decide(&api, &proposal, "accept").await,
+                Discard => decide(&api, &proposal, "discard").await,
+                Give => {
+                    let body = json!({"kind_id": kind, "name": "COMPUTER-7", "holder_id": ivo});
+                    api.call("PUT", &format!("/api/assets/{computer}"), Some(body))
+                        .await
+                }
+                Depart => post(format!("/api/requesters/{ada}/depart"), None).await,
+                Move => {
+                    let to = json!({"customer_id": harbor});
+                    post(format!("/api/requesters/{ada}/move"), Some(to)).await
+                }
+                Merge => {
+                    let merged = json!({"requester_id": ada});
+                    post(format!("/api/requesters/{ivo}/merge"), Some(merged)).await
+                }
+                Retire => post(format!("/api/assets/{computer}/retire"), None).await,
+            }
+        };
+        let link = link_into(&api, &host, &computer);
+        let (link, other) = crossed(&db, held, link_first, link, other).await;
+
+        let done = match change {
+            Supply => StatusCode::ACCEPTED,
+            Move => StatusCode::OK,
+            _ => StatusCode::NO_CONTENT,
+        };
+        assert_eq!(other.0, done, "{what}: {}", other.1);
+        if (change, link_first) == (Retire, false) {
+            assert_eq!(
+                (link.0, link.1["error"].as_str()),
+                (
+                    StatusCode::CONFLICT,
+                    Some(
+                        "The asset COMPUTER-7 is retired: an asset is linked only into an active \
+                         one."
+                    )
+                ),
+                "{what}"
+            );
+            assert_eq!(
+                linked_addons(&api, &host).await,
+                links(&[("netscope", net_ref)])
+            );
+            continue;
+        }
+        assert_eq!(link.0, StatusCode::NO_CONTENT, "{what}: {}", link.1);
+        let mut linked = vec![("netscope", net_ref.as_str()), ("watchtower", host_ref)];
+        match change {
+            // An add-on that unlinked itself from the asset just before passes no more; one that
+            // asks it for the asset just retired stays linked to the chosen one until it unlinks
+            // itself from that, which it finds at its next round.
+            Unlink if !link_first => drop(linked.remove(0)),
+            Accept => linked.insert(0, ("labscan", lab_ref)),
+            _ => {}
+        }
+        assert_eq!(
+            linked_addons(&api, &computer).await,
+            links(&linked),
+            "{what}"
+        );
+        let proposals = match change {
+            Accept | Discard => vec![],
+            _ => links(&[(lab_ref, "COMPUTER-7")]),
+        };
+        assert_eq!(open_proposals(&api, customer).await, proposals, "{what}");
+        let holder_after = match change {
+            Give | Merge => json!(format!("ivo@office{n}.test")),
+            Depart | Move | Retire => Value::Null,
+            _ => json!(format!("ada@office{n}.test")),
+        };
+        assert_eq!(holder(&api, &computer).await, holder_after, "{what}");
+    }
+}
+
+/// An attempt to open remote access is recorded on the asset while an agent links it into another
+/// by hand: the record takes the customer first too, so neither waits for the other in turn, and
+/// both are done. The attempt stays on the retired asset.
+#[sqlx::test]
+async fn linking_by_hand_and_opening_remote_access_are_both_done(db: PgPool) {
+    let api = Client::new(&db).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    testing::asset_kind(&db, "Laptop").await;
+    let watchtower = addon(&db, &api, "watchtower", &[CATALOG_WRITE]).await;
+    let computer = by_hand(&api, brightfield, "COMPUTER-7").await;
+    let host = created(
+        &watchtower,
+        brightfield,
+        "host-1",
+        "PC-FRONTDESK",
+        json!({}),
+    )
+    .await;
+    let ticket = testing::ticket(&db, brightfield, None, "<open@brightfield.test>").await;
+    link_ticket(&api, ticket, &host).await;
+
+    // Holding the ticket makes the link by hand wait at it, with the customer and the assets
+    // taken, while the attempt is recorded.
+    let mut holder = db.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM tickets WHERE number = $1 FOR UPDATE")
+        .bind(ticket)
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+    let opening = async {
+        assert!(testing::some_statement_waits_for_a_lock(&db).await);
+        // Refused, and recorded, as netscope does not reach the asset.
+        let body = json!({"addon": "netscope", "view": "desktop", "ticket_number": null});
+        api.call(
+            "POST",
+            &format!("/api/assets/{host}/remote-sessions"),
+            Some(body),
+        )
+        .await
+    };
+    let let_go = async {
+        assert!(testing::statements_wait_for_locks(&db, 2).await);
+        holder.commit().await.unwrap();
+    };
+    let (link, opened, ()) = tokio::join!(link_into(&api, &host, &computer), opening, let_go);
+
+    assert_eq!(link.0, StatusCode::NO_CONTENT, "{}", link.1);
+    assert_eq!(opened.0, StatusCode::CONFLICT, "{}", opened.1);
+    let recorded = api
+        .get(&format!("/api/assets/{host}/remote-sessions"))
+        .await;
+    assert_eq!(
+        recorded["remote_sessions"].as_array().unwrap().len(),
+        1,
+        "{recorded}"
+    );
+    assert_eq!(
+        api.get(&format!("/api/assets/{computer}/remote-sessions"))
+            .await["remote_sessions"],
+        json!([])
+    );
+}
+
+/// While an agent links Ada's asset into one without a holder, another opens a ticket from her
+/// message in the inbox: opening it takes the customer before her, as passing the asset to her
+/// does, so the two never wait for each other and both are done.
+#[sqlx::test]
+async fn linking_by_hand_and_opening_a_ticket_from_the_holder_s_message_are_both_done(db: PgPool) {
+    let api = Client::new(&db).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    testing::asset_kind(&db, "Laptop").await;
+    let ada = testing::requester(&db, brightfield, "ada@brightfield.test").await;
+    let message = testing::inbox_message(&db, "ada@brightfield.test").await;
+    let watchtower = addon(&db, &api, "watchtower", &[CATALOG_WRITE]).await;
+    let computer = by_hand(&api, brightfield, "COMPUTER-7").await;
+    let host = created(
+        &watchtower,
+        brightfield,
+        "host-1",
+        "PC-FRONTDESK",
+        json!({}),
+    )
+    .await;
+    let (status, json) = give(&api, &host, Some(ada)).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+
+    // Holding the computer makes the link by hand wait at it, with the customer taken, while the
+    // ticket is opened.
+    let mut holding = db.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM assets WHERE id = $1 FOR UPDATE")
+        .bind(computer.parse::<Uuid>().unwrap())
+        .execute(&mut *holding)
+        .await
+        .unwrap();
+    let opening = async {
+        assert!(testing::some_statement_waits_for_a_lock(&db).await);
+        api.call(
+            "POST",
+            &format!("/api/inbox/{message}/ticket"),
+            Some(json!({"customer_id": brightfield})),
+        )
+        .await
+    };
+    let let_go = async {
+        assert!(testing::statements_wait_for_locks(&db, 2).await);
+        holding.commit().await.unwrap();
+    };
+    let (link, opened, ()) = tokio::join!(link_into(&api, &host, &computer), opening, let_go);
+
+    assert_eq!(link.0, StatusCode::NO_CONTENT, "{}", link.1);
+    assert_eq!(opened.0, StatusCode::CREATED, "{}", opened.1);
+    assert_eq!(holder(&api, &computer).await, "ada@brightfield.test");
+}
+
+/// Switching an add-on off while an agent links the asset it is linked to into another by hand
+/// waits for nothing, and its link passes all the same.
+#[sqlx::test]
+async fn switching_an_addon_off_does_not_wait_for_a_link_by_hand(db: PgPool) {
+    let api = Client::new(&db).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    testing::asset_kind(&db, "Laptop").await;
+    let watchtower = addon(&db, &api, "watchtower", &[CATALOG_WRITE]).await;
+    let netscope = addon(&db, &api, "netscope", &[CATALOG_WRITE]).await;
+    let computer = by_hand(&api, brightfield, "COMPUTER-7").await;
+    let host = created(
+        &watchtower,
+        brightfield,
+        "host-1",
+        "PC-FRONTDESK",
+        json!({}),
+    )
+    .await;
+    linked_by_proposal(&api, &netscope, brightfield, "n-1", "PC-FRONTDESK").await;
+
+    let mut holding = db.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM assets WHERE id = $1 FOR UPDATE")
+        .bind(computer.parse::<Uuid>().unwrap())
+        .execute(&mut *holding)
+        .await
+        .unwrap();
+    let switching = async {
+        assert!(testing::some_statement_waits_for_a_lock(&db).await);
+        crate::addons::set_enabled(&db, "netscope", false)
+            .await
+            .unwrap();
+        holding.commit().await.unwrap();
+    };
+    let ((status, json), ()) = tokio::join!(link_into(&api, &host, &computer), switching);
+
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    assert_eq!(
+        linked_addons(&api, &computer).await,
+        links(&[("netscope", "n-1"), ("watchtower", "host-1")])
+    );
+}
+
+/// The id of the ticket with that number.
+async fn ticket_id(db: &PgPool, number: i64) -> Uuid {
+    sqlx::query_scalar("SELECT id FROM tickets WHERE number = $1")
+        .bind(number)
+        .fetch_one(db)
+        .await
+        .unwrap()
+}
+
+/// Deactivating the agent who links by hand, or changing their customer access, waits for the link
+/// or the link for it, never each for the other. The link that comes first is done, and the agent's
+/// ticket loses them after it; the one that comes second is refused, and nothing changes: an agent
+/// deactivated meanwhile is signed out, and for one who lost the customer the asset does not exist.
+#[sqlx::test]
+async fn an_agent_who_links_by_hand_and_a_change_of_that_agent_wait_for_each_other_in_turn(
+    db: PgPool,
+) {
+    let admin = Client::new(&db).await;
+    testing::asset_kind(&db, "Laptop").await;
+    let harbor = testing::customer(&db, "Harbor Lane").await;
+    let watchtower = addon(&db, &admin, "watchtower", &[CATALOG_WRITE]).await;
+
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum Change {
+        Deactivate,
+        Narrow,
+        // A list that keeps the customer refers to it, which the link holds.
+        KeepTheCustomer,
+    }
+    use Change::*;
+    for (n, (change, link_first)) in [Deactivate, Narrow, KeepTheCustomer]
+        .into_iter()
+        .flat_map(|change| [(change, true), (change, false)])
+        .enumerate()
+    {
+        let what = format!("{change:?}, the link first: {link_first}");
+        let customer = testing::customer(&db, &format!("Office {n}")).await;
+        let host_ref = format!("host-{n}");
+        let host = created(&watchtower, customer, &host_ref, "PC-FRONTDESK", json!({})).await;
+        let computer = by_hand(&admin, customer, "COMPUTER-7").await;
+        let message = format!("<one@office{n}.test>");
+        let number = testing::ticket(&db, customer, None, &message).await;
+        link_ticket(&admin, number, &host).await;
+        let lena = agent_with(
+            &db,
+            &format!("lena{n}@northgate.test"),
+            &[Permission::ManageCatalog, Permission::WorkTickets],
+            &CustomerAccess::All,
+        )
+        .await;
+        crate::tickets::assign(&db, number, Some(lena.agent))
+            .await
+            .unwrap();
+
+        let of_lena = format!("/api/admin/agents/{}", lena.agent);
+        let list = |customer: Uuid| Some(json!({"kind": "list", "customer_ids": [customer]}));
+        let (method, path, body) = match change {
+            Deactivate => ("POST", format!("{of_lena}/deactivate"), None),
+            Narrow => ("PUT", format!("{of_lena}/customer-access"), list(harbor)),
+            KeepTheCustomer => ("PUT", format!("{of_lena}/customer-access"), list(customer)),
+        };
+        // The link waits at the ticket, or, before it takes the agent, at the asset.
+        let held = match change {
+            Deactivate | Narrow => (
+                "SELECT 1 FROM tickets WHERE id = $1 FOR UPDATE",
+                ticket_id(&db, number).await,
+            ),
+            KeepTheCustomer if link_first => (
+                "SELECT 1 FROM assets WHERE id = $1 FOR UPDATE",
+                computer.parse().unwrap(),
+            ),
+            KeepTheCustomer => ("SELECT 1 FROM agents WHERE id = $1 FOR UPDATE", lena.agent),
+        };
+        let (link, changed) = crossed(
+            &db,
+            held,
+            link_first,
+            link_into(&lena, &host, &computer),
+            admin.call(method, &path, body),
+        )
+        .await;
+
+        assert!(changed.0.is_success(), "{what}: {}", changed.1);
+        let done = match change {
+            Deactivate if !link_first => StatusCode::UNAUTHORIZED,
+            Narrow if !link_first => StatusCode::NOT_FOUND,
+            _ => StatusCode::NO_CONTENT,
+        };
+        assert_eq!(link.0, done, "{what}: {}", link.1);
+        let linked = if done == StatusCode::NO_CONTENT {
+            "COMPUTER-7"
+        } else {
+            "PC-FRONTDESK"
+        };
+        assert_eq!(
+            linked_by_ticket(&admin, number).await,
+            vec![linked],
+            "{what}"
+        );
+        let ticket = admin.get(&format!("/api/tickets/{number}")).await;
+        assert_eq!(
+            ticket["assignee"].is_null(),
+            change != KeepTheCustomer,
+            "{what}"
+        );
+    }
+}
+
+/// An agent deactivated, or who lost the customer, while their link by hand waits is told only that:
+/// signed out, or that the asset does not exist, before any refusal that says what became of the
+/// customer or its assets meanwhile. One who still may link reads that refusal.
+#[sqlx::test]
+async fn an_agent_who_may_no_longer_link_by_hand_reads_nothing_of_the_customer(db: PgPool) {
+    let admin = Client::new(&db).await;
+    testing::asset_kind(&db, "Laptop").await;
+    let harbor = testing::customer(&db, "Harbor Lane").await;
+    let watchtower = addon(&db, &admin, "watchtower", &[CATALOG_WRITE]).await;
+
+    let signed_out = (StatusCode::UNAUTHORIZED, None);
+    let not_found = (StatusCode::NOT_FOUND, None);
+    let retired = "The asset COMPUTER-7 is retired: an asset is linked only into an active one.";
+    let offboarded = "The customer is offboarded.";
+    #[derive(Debug, Clone, Copy)]
+    enum Change {
+        Deactivate,
+        Narrow,
+        Nothing,
+    }
+    use Change::*;
+    for (n, (change, offboard, expected)) in [
+        (Deactivate, false, signed_out),
+        (Deactivate, true, signed_out),
+        (Narrow, false, not_found),
+        (Narrow, true, not_found),
+        (Nothing, false, (StatusCode::CONFLICT, Some(retired))),
+        (Nothing, true, (StatusCode::CONFLICT, Some(offboarded))),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let what = format!("{change:?}, the customer offboarded: {offboard}");
+        let customer = testing::customer(&db, &format!("Office {n}")).await;
+        let host_ref = format!("host-{n}");
+        let host = created(&watchtower, customer, &host_ref, "PC-FRONTDESK", json!({})).await;
+        let computer = by_hand(&admin, customer, "COMPUTER-7").await;
+        let lena = agent_with(
+            &db,
+            &format!("lena{n}@northgate.test"),
+            &[Permission::ManageCatalog],
+            &CustomerAccess::All,
+        )
+        .await;
+
+        // The link waits at the customer, its agent signed in and within their access, while the
+        // agent changes and is done changing.
+        let mut holding = db.begin().await.unwrap();
+        sqlx::query(
+            "UPDATE customers SET offboarded_at = CASE WHEN $2 THEN now() END WHERE id = $1",
+        )
+        .bind(customer)
+        .bind(offboard)
+        .execute(&mut *holding)
+        .await
+        .unwrap();
+        let meanwhile = async {
+            assert!(testing::some_statement_waits_for_a_lock(&db).await);
+            let of_lena = format!("/api/admin/agents/{}", lena.agent);
+            let access = json!({"kind": "list", "customer_ids": [harbor]});
+            let changes = [
+                match change {
+                    Deactivate => Some(("POST", format!("{of_lena}/deactivate"), None)),
+                    Narrow => Some(("PUT", format!("{of_lena}/customer-access"), Some(access))),
+                    Nothing => None,
+                },
+                (!offboard).then(|| ("POST", format!("/api/assets/{computer}/retire"), None)),
+            ];
+            for (method, path, body) in changes.into_iter().flatten() {
+                let (status, json) = admin.call(method, &path, body).await;
+                assert!(status.is_success(), "{what}: {json}");
+            }
+            holding.commit().await.unwrap();
+        };
+        let ((status, json), ()) = tokio::join!(link_into(&lena, &host, &computer), meanwhile);
+
+        assert_eq!(status, expected.0, "{what}: {json}");
+        if let Some(sentence) = expected.1 {
+            assert_eq!(json["error"], sentence, "{what}");
+        }
+        let told = json.to_string();
+        assert!(
+            expected.1.is_some() || !told.contains("COMPUTER-7") && !told.contains("offboarded"),
+            "{what}: {told}"
+        );
+        assert_eq!(linked_addons(&admin, &computer).await, links(&[]), "{what}");
+    }
+}
+
+/// Discarding a link proposal, which also takes the customer and then the agent who decides, and
+/// giving that agent a list with the customer are both done.
+#[sqlx::test]
+async fn discarding_a_link_proposal_and_changing_the_agent_s_access_are_both_done(db: PgPool) {
+    let admin = Client::new(&db).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    testing::asset_kind(&db, "Laptop").await;
+    let labscan = addon(&db, &admin, "labscan", &[CATALOG_WRITE]).await;
+    by_hand(&admin, brightfield, "COMPUTER-7").await;
+    let proposal = proposed(&labscan, brightfield, "l-1", "COMPUTER-7", json!({})).await;
+    let lena = agent_with(
+        &db,
+        "lena@northgate.test",
+        &[Permission::ManageCatalog],
+        &CustomerAccess::All,
+    )
+    .await;
+
+    let (discarded, changed) = crossed(
+        &db,
+        (
+            "SELECT 1 FROM asset_link_proposals WHERE id = $1 FOR UPDATE",
+            proposal["id"].as_str().unwrap().parse().unwrap(),
+        ),
+        true,
+        decide(&lena, &proposal, "discard"),
+        admin.call(
+            "PUT",
+            &format!("/api/admin/agents/{}/customer-access", lena.agent),
+            Some(json!({"kind": "list", "customer_ids": [brightfield]})),
+        ),
+    )
+    .await;
+
+    assert_eq!(discarded.0, StatusCode::NO_CONTENT, "{}", discarded.1);
+    assert!(changed.0.is_success(), "{}", changed.1);
+}
+
+/// Deactivating the assignee of several tickets takes them by number, as a link by hand does, so
+/// that the two never each hold a ticket the other waits for.
+#[sqlx::test]
+async fn linking_by_hand_and_deactivating_the_assignee_of_its_tickets_are_both_done(db: PgPool) {
+    let api = Client::new(&db).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    testing::asset_kind(&db, "Laptop").await;
+    let watchtower = addon(&db, &api, "watchtower", &[CATALOG_WRITE]).await;
+    let computer = by_hand(&api, brightfield, "COMPUTER-7").await;
+    let host = created(
+        &watchtower,
+        brightfield,
+        "host-1",
+        "PC-FRONTDESK",
+        json!({}),
+    )
+    .await;
+    let first = testing::ticket(&db, brightfield, None, "<one@brightfield.test>").await;
+    let second = testing::ticket(&db, brightfield, None, "<two@brightfield.test>").await;
+    let ivo = agent_with(
+        &db,
+        "ivo@northgate.test",
+        &[Permission::WorkTickets],
+        &CustomerAccess::All,
+    )
+    .await;
+    // Assigned last, the first ticket is the last one the database comes across.
+    for number in [second, first] {
+        link_ticket(&api, number, &host).await;
+        crate::tickets::assign(&db, number, Some(ivo.agent))
+            .await
+            .unwrap();
+    }
+
+    let deactivate = format!("/api/admin/agents/{}/deactivate", ivo.agent);
+    let (link, deactivated) = crossed(
+        &db,
+        (
+            "SELECT 1 FROM tickets WHERE id = $1 FOR UPDATE",
+            ticket_id(&db, first).await,
+        ),
+        true,
+        link_into(&api, &host, &computer),
+        api.call("POST", &deactivate, None),
+    )
+    .await;
+
+    assert_eq!(link.0, StatusCode::NO_CONTENT, "{}", link.1);
+    assert!(deactivated.0.is_success(), "{}", deactivated.1);
+    for number in [first, second] {
+        assert_eq!(linked_by_ticket(&api, number).await, vec!["COMPUTER-7"]);
+        let ticket = api.get(&format!("/api/tickets/{number}")).await;
+        assert!(ticket["assignee"].is_null(), "{ticket}");
+    }
+}
+
+/// The database keeps what passes with a link by hand within the rules even when the code is
+/// bypassed: an add-on's link passes only from an asset linked into the one it is on and has one
+/// reason, and the asset a proposal matched is told only when it is not the one it is about.
+#[sqlx::test]
+async fn the_database_passes_links_only_from_an_asset_linked_into_the_other(db: PgPool) {
+    let api = Client::new(&db).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    testing::asset_kind(&db, "Laptop").await;
+    let watchtower = addon(&db, &api, "watchtower", &[CATALOG_WRITE]).await;
+    let netscope = addon(&db, &api, "netscope", &[CATALOG_WRITE]).await;
+    let computer = by_hand(&api, brightfield, "COMPUTER-7").await;
+    let other = by_hand(&api, brightfield, "PC-SPARE").await;
+    let host = created(
+        &watchtower,
+        brightfield,
+        "host-1",
+        "PC-FRONTDESK",
+        json!({}),
+    )
+    .await;
+    let (status, json) = link_into(&api, &host, &computer).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    proposed(&netscope, brightfield, "n-1", "PC-SPARE", json!({})).await;
+
+    let id = |asset: &str| asset.parse::<Uuid>().unwrap();
+    let insert = async |on: &str, linked_from: Option<Uuid>, carried_from: Option<Uuid>| {
+        sqlx::query(
+            "INSERT INTO asset_linked_addons (asset_id, addon, reference, linked_from, carried_from)
+             VALUES ($1, 'netscope', 'n-9', $2, $3)",
+        )
+        .bind(id(on))
+        .bind(linked_from)
+        .bind(carried_from)
+        .execute(&db)
+        .await
+        .map_err(|e| {
+            let constraint = e.as_database_error().and_then(|d| d.constraint());
+            constraint.unwrap_or_default().to_owned()
+        })
+        .map(|_| ())
+    };
+    let from = Some(id(&host));
+    let one_reason = Err("asset_linked_addons_one_reason".to_owned());
+    assert_eq!(insert(&computer, None, None).await, one_reason);
+    assert_eq!(insert(&computer, from, from).await, one_reason);
+    assert_eq!(
+        insert(&other, None, from).await,
+        Err("asset_linked_addons_carried".to_owned())
+    );
+    assert_eq!(insert(&computer, None, from).await, Ok(()));
+    let matched_itself = sqlx::query("UPDATE asset_link_proposals SET matched_asset_id = asset_id")
+        .execute(&db)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        matched_itself
+            .as_database_error()
+            .and_then(|d| d.constraint()),
+        Some("asset_link_proposals_matched_another")
+    );
+}

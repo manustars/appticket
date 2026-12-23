@@ -179,16 +179,7 @@ pub async fn open_ticket(
     } = lock_waiting(&mut tx, message, access).await?;
     access.require_customer(customer, "customer")?;
 
-    let offboarded: Option<bool> =
-        sqlx::query_scalar("SELECT offboarded_at IS NOT NULL FROM customers WHERE id = $1")
-            .bind(customer)
-            .fetch_optional(&mut *tx)
-            .await?;
-    match offboarded {
-        None => return Err(Error::NotFound("customer")),
-        Some(true) => return rule("the customer is offboarded and gets no new tickets"),
-        Some(false) => {}
-    }
+    crate::customers::share_for_ticket(&mut tx, customer).await?;
 
     let requester = if from.contains('@') {
         // A known requester learns their name from the message when it was not known yet.

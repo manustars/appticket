@@ -353,7 +353,8 @@ async fn ticket_asset_live_details(
 }
 
 /// The open link proposals on the customer's assets, oldest first: an add-on would supply an asset
-/// that has the same hardware UUID, serial number or name as one of them.
+/// that has the same hardware UUID, serial number or name as one of them, or as one that agents
+/// linked into it by hand since.
 #[utoipa::path(get, path = "/api/customers/{id}/asset-link-proposals", tag = "catalog",
     params(("id" = Uuid, Path, description = "The customer")),
     responses((status = OK, body = Vec<AssetLinkProposal>), (status = NOT_FOUND, body = Problem),
@@ -367,7 +368,7 @@ async fn customer_asset_link_proposals(
     Ok(Json(asset_link_proposals::open_of(&state.db, id).await?))
 }
 
-/// Accepts an open link proposal: the add-on is linked to the asset it matched, with its
+/// Accepts an open link proposal: the add-on is linked to the asset it is about, with its
 /// reference, which from then on reaches that asset without changing anything of it. Refused when
 /// the asset was retired meanwhile, when the add-on is linked to it already by another reference,
 /// or when the hardware UUID the add-on sent last and the asset's both exist and differ by now:
@@ -470,11 +471,15 @@ pub struct LinkInto {
 /// pair no link proposal matched: the add-on that is its source is linked to the chosen asset with
 /// its reference, as when a link proposal is accepted, and the asset is retired, with no reference
 /// any more. Its tickets that are not closed link the chosen asset in its place; closed ones keep
-/// it. Refused for an asset entered by hand, a retired asset on either side, two assets of
-/// different customers or of the same add-on, a chosen asset that add-on is linked to already, and
-/// two assets whose hardware UUIDs both exist and differ. Needs managing the catalog; either asset
-/// of a customer outside the agent's customer access is not found, as one that does not exist.
-/// Not undone by hand: the add-on unlinks itself when the asset leaves its system.
+/// it. The other add-ons linked to it become linked to the chosen asset with their references, its
+/// open link proposals are about the chosen asset from then on, those that could not be accepted
+/// there being discarded, and the chosen asset takes its holder unless it has one. Refused for an
+/// asset entered by hand, a retired asset on either side, two assets of different customers or of
+/// the same add-on, a chosen asset that add-on is linked to already or that another add-on linked
+/// to the asset is the source of or linked to, and two assets whose hardware UUIDs both exist and
+/// differ. Needs managing the catalog; either asset of a customer outside the agent's customer
+/// access is not found, as one that does not exist. Not undone by hand: each add-on unlinks itself
+/// when the asset leaves its system.
 #[utoipa::path(post, path = "/api/assets/{id}/link-into", tag = "catalog",
     params(("id" = Uuid, Path, description = "The asset an add-on supplied")), request_body = LinkInto,
     responses((status = NO_CONTENT), (status = NOT_FOUND, body = Problem),

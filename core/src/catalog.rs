@@ -50,8 +50,10 @@ pub struct Asset {
     #[serde(with = "time::serde::rfc3339::option")]
     pub retired_at: Option<OffsetDateTime>,
     /// The asset of its customer that agents linked it into, when they found that it is that one:
-    /// its source is linked to that asset with the reference it knew this one by, which this one no
-    /// longer has, and this one is retired.
+    /// this one is retired, and its source is linked to that asset with the reference it knew this
+    /// one by, which this one no longer has. Its other linked add-ons, its open link proposals and,
+    /// if that asset had none, its holder passed to it too, except on assets linked before the core
+    /// did so.
     pub linked_into: Option<AssetRef>,
     /// How many of the tickets linking it are not closed. They are all of its customer's, so that
     /// whoever reads the asset may read them.
@@ -59,7 +61,7 @@ pub struct Asset {
 }
 
 /// An asset, by name.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
 pub struct AssetRef {
     pub id: Uuid,
     pub name: String,

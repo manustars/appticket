@@ -5,7 +5,8 @@
 //! instead of creating a second. Two hardware UUIDs that both exist and differ are two machines,
 //! never proposed as one. Agents who manage the catalog accept it, linking the add-on to that asset
 //! with its reference (see linked_addons), or discard it, and the add-on's next attempt with that
-//! reference then creates its own asset.
+//! reference then creates its own asset. When agents link the asset it matched into another by hand,
+//! an open proposal is about that one from then on, or is discarded when they could not accept it.
 
 use serde::Serialize;
 use sqlx::{PgPool, Postgres, Transaction};
@@ -13,6 +14,7 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::catalog::AssetRef;
 use crate::customer_access::CustomerAccess;
 use crate::error::{Error, Result, rule};
 use crate::supplied_assets::reference_of_another_customer;
@@ -59,7 +61,8 @@ pub struct AssetLinkProposal {
     /// What the two assets had in common when the proposal was recorded: a hardware UUID decides
     /// over a serial number, which decides over a name.
     pub matched_by: MatchedBy,
-    /// The asset it matched, of the same customer.
+    /// The asset it is about, of the same customer: the one it matched or, once agents linked that
+    /// one into another by hand, the one they chose.
     pub asset_id: Uuid,
     /// That asset's name as it is now.
     pub asset_name: String,
@@ -67,12 +70,16 @@ pub struct AssetLinkProposal {
     /// differ, as they may once either changed after the proposal was recorded, the two assets are
     /// two machines.
     pub asset_hardware_uuid: Option<Uuid>,
+    /// The asset it matched, which `matched_by` is about, when agents linked it into another by
+    /// hand since; none while it is `asset_id`.
+    #[sqlx(json(nullable))]
+    pub matched_asset: Option<AssetRef>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
 }
 
 /// The proposals picked by the end of the query (on `asset_link_proposals p`), with the name of the
-/// asset each matched.
+/// asset each is about, and the one it matched when agents linked that into another since.
 macro_rules! select_proposals {
     ($rest:literal) => {
         concat!(
@@ -81,9 +88,12 @@ macro_rules! select_proposals {
             " AS addon_display_name,
                     p.reference, p.customer_id, p.name, p.serial_number,
                     p.hardware_uuid, p.matched_by, p.asset_id, a.name AS asset_name,
-                    a.hardware_uuid AS asset_hardware_uuid, p.created_at
+                    a.hardware_uuid AS asset_hardware_uuid, p.created_at,
+                    CASE WHEN m.id IS NOT NULL
+                         THEN json_build_object('id', m.id, 'name', m.name) END AS matched_asset
              FROM asset_link_proposals p
              JOIN assets a ON a.id = p.asset_id
+             LEFT JOIN assets m ON m.id = p.matched_asset_id
              ",
             $rest
         )
@@ -95,7 +105,8 @@ macro_rules! select_proposals {
 /// `name`, `serial_number` and `hardware_uuid` the add-on sends, or a new one when the customer
 /// has an active asset that matches (see [`matching`]). An open proposal stays open, proposing the
 /// same asset for the same reason, even when the asset it matched was renamed or retired since, or
-/// what the add-on sends now would match another or none: an agent decides. None when there is no
+/// what the add-on sends now would match another or none: an agent decides; only linking that asset
+/// into another by hand changes the asset it is about (see [`carry_over`]). None when there is no
 /// match, or when agents discarded a proposal for that reference: the add-on then creates its own
 /// asset. The caller has locked the customer, so that two attempts at once do not both find no
 /// proposal.
@@ -294,7 +305,7 @@ pub async fn require_within(db: &PgPool, id: Uuid, access: &CustomerAccess) -> R
     access.require_customer(customer, "link proposal")
 }
 
-/// Accepts an open link proposal, for `agent`: the add-on is linked to the asset it matched, with
+/// Accepts an open link proposal, for `agent`: the add-on is linked to the asset it is about, with
 /// its reference, and from then on finds that asset by it, changing nothing of it. Refused when the
 /// asset was retired meanwhile, when the add-on is linked to it already by another reference, or
 /// when the hardware UUID the add-on sent last and the asset's both exist and differ by now;
@@ -339,8 +350,52 @@ pub async fn discard(db: &PgPool, id: Uuid, agent: Uuid) -> Result<()> {
     Ok(())
 }
 
+/// Passes the open link proposals about `from` to `into`, the asset `agent` links it into by hand,
+/// in that link's transaction, once the add-ons of `from` are linked to `into`: each still says which
+/// asset it matched, and by what. Those agents could not accept there are discarded for `agent`,
+/// rather than left for them to discard one by one: those of an add-on that is the source of `into`
+/// or linked to it, whose other reference is another asset of its system, and those whose hardware
+/// UUID differs from that of `into` or of `from`, which are one machine, and not the add-on's. The
+/// caller has locked the customer, as accepting and discarding do, and both assets.
+pub(crate) async fn carry_over(
+    tx: &mut Transaction<'_, Postgres>,
+    from: Uuid,
+    into: Uuid,
+    agent: Uuid,
+) -> Result<()> {
+    sqlx::query(
+        "UPDATE asset_link_proposals p
+         SET state = $4, decided_at = now(), decided_by = $3
+         FROM assets i, assets f
+         WHERE p.asset_id = $1 AND p.state = $5 AND i.id = $2 AND f.id = $1
+           AND (p.addon = i.source_addon
+                OR EXISTS (SELECT 1 FROM asset_linked_addons l
+                           WHERE l.asset_id = i.id AND l.addon = p.addon)
+                OR p.hardware_uuid <> i.hardware_uuid
+                OR p.hardware_uuid <> f.hardware_uuid)",
+    )
+    .bind(from)
+    .bind(into)
+    .bind(agent)
+    .bind(State::Discarded)
+    .bind(State::Open)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        "UPDATE asset_link_proposals
+         SET asset_id = $2, matched_asset_id = coalesce(matched_asset_id, asset_id)
+         WHERE asset_id = $1 AND state = $3",
+    )
+    .bind(from)
+    .bind(into)
+    .bind(State::Open)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 /// An open proposal, locked: its add-on, the reference it would supply an asset with, the asset it
-/// matched and the hardware UUID the add-on sent last.
+/// is about and the hardware UUID the add-on sent last.
 #[derive(sqlx::FromRow)]
 struct OpenProposal {
     state: State,
