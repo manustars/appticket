@@ -3677,7 +3677,10 @@ mod tests {
             async move { run(&db, &Grant::command_line(), vec![file], Mode::Apply).await }
         });
         // The import waits on the other session's new site, then finds the name taken.
-        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        assert!(
+            crate::testing::some_statement_waits_for_a_lock(&db).await,
+            "the import never waited for the other session"
+        );
         other.commit().await.unwrap();
         match importing.await.unwrap() {
             Err(Error::Rule(why)) => assert!(why.contains("try again"), "{why}"),

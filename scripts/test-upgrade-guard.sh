@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Checks the chart's upgrade guard (ADR 0009) in a throwaway kind cluster with the CloudNativePG
 # operator: the chart refuses a postgresql.mode that is not the mode of the database the release
-# already has, so that no upgrade starts the core on another, empty database.
+# already has, so that no upgrade starts the core on another, empty database. And, in the same
+# cluster, an upgrade from the latest release with --reuse-values (step 6).
 #
 #   1. the released chart, whose default was a CloudNativePG cluster, installs with its default
 #      values, and a row is written into the cluster's database;
@@ -17,21 +18,36 @@
 #      release, the database and its row are as they were; with a CloudNativePG cluster of the
 #      release's name beside it, every mode is refused;
 #   5. once the StatefulSet of the chart's own PostgreSQL is deleted, as the message says, the
-#      guard lets another mode through, and the volume is still there.
+#      guard lets another mode through, and the volume is still there;
+#   6. the chart of the latest release (or of OLD_VERSION) installs with its default values, in a
+#      namespace of its own, and is upgraded to this chart with --reuse-values: the values are then
+#      the released chart's, which lack every setting added since. The rollout ends, the only core
+#      left is a new pod with the image built here, and it answers on the database.
+#
+# Step 6 catches a setting added since the release that the templates render without a default of
+# their own, when that stops Helm or the core with the chart's default values. It does not catch
+# one the core accepts empty, one that only another workload reads (such as the dumps' CronJob),
+# or one rendered only with an add-on, an identity provider or the Ingress.
+# A key removed from the chart since the release stops step 6 as well: the reused values still hold
+# it, and the schema refuses it. When the removal is meant, docs/kubernetes.md tells users to
+# upgrade once with the whole values file and without --reuse-values, as for core.oidc.sessionHours
+# (Upgrading from 0.9). Here, give the upgrade of step 6a the key as null, which takes it out of the
+# reused values (--set core.oidc.sessionHours=null), until a release has the chart without it.
 #
 # Usage:
 #   bash scripts/test-upgrade-guard.sh CORE_IMAGE
 #
 # CORE_IMAGE is the core's image as the local Docker holds it, such as hd-core:ci, built with
 #   docker build -f deploy/Dockerfile --target core -t hd-core:ci .
-# It is loaded into the cluster for this chart's core. The released chart runs its own default
-# image, which the cluster pulls. Needs kind, kubectl, helm, docker, curl and git, and a clone
-# that can fetch the released tag from `origin`.
+# It is loaded into the cluster for this chart's core. The released charts run their own default
+# images, which the cluster pulls. Needs kind, kubectl, helm, docker, curl and git, GitHub, and a
+# clone that can fetch the released tags from `origin`.
 # It prints a line per step and exits with 1 at the first check that fails, after printing the
 # state of the cluster.
 #
 # Environment: CHART (the chart's directory, deploy/chart), CLUSTER (the kind cluster's name,
-# hd-upgrade-guard), PORT (a free local port for reaching the core, 55468), KEEP_CLUSTER (set to
+# hd-upgrade-guard), PORT (a free local port for reaching the core, 55468), OLD_VERSION (the
+# release step 6 upgrades from, such as 0.12.0, the latest one by default), KEEP_CLUSTER (set to
 # keep the cluster afterwards; it is deleted otherwise).
 set -euo pipefail
 
@@ -40,11 +56,13 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 chart=${CHART:-$root/deploy/chart}
 kind_cluster=${CLUSTER:-hd-upgrade-guard}
 port=${PORT:-55468}
+old_version=${OLD_VERSION:-}
+repository=https://github.com/manustars/appticket
 context="kind-$kind_cluster"
 
 # The last release whose chart had the CloudNativePG cluster as its default: the one this test
-# upgrades from. Pinned, and not "the latest tag": every later release defaults to standalone,
-# and an upgrade from it would meet no guard.
+# upgrades from, but for step 6. Pinned, and not "the latest tag": every later release defaults to
+# standalone, and an upgrade from it would meet no guard.
 released=v0.3.1
 
 # The CloudNativePG operator, pinned: the manifest its documentation gives for this version
@@ -52,7 +70,7 @@ released=v0.3.1
 operator_manifest=https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/release-1.30/releases/cnpg-1.30.2.yaml
 
 # The namespace of the release that `k` and `h` work on: the release on the CloudNativePG
-# cluster first, the standalone one afterwards.
+# cluster first, then the standalone one, and last the one that step 6 upgrades.
 namespace=helpdesk
 
 work=$(mktemp -d)
@@ -81,7 +99,7 @@ diagnose() {
   echo "---- the state of the cluster ----"
   kubectl --context "$context" get pods -A -o wide || true
   local each
-  for each in helpdesk helpdesk-standalone; do
+  for each in helpdesk helpdesk-standalone helpdesk-reuse; do
     echo "---- namespace $each ----"
     helm --kube-context "$context" -n "$each" list || true
     kubectl --context "$context" -n "$each" get all,persistentvolumeclaims,secrets -o wide || true
@@ -220,18 +238,27 @@ kind version
 helm version --short
 kubectl version --client
 
+# fetch_chart TAG DIRECTORY: puts deploy/chart as the tag has it into DIRECTORY, and checks that it
+# is the chart of that version.
+fetch_chart() {
+  local tag=$1 directory=$2 found
+  # A checkout in CI has neither the history nor the tags.
+  if ! git -C "$root" rev-parse -q --verify "refs/tags/$tag^{commit}" > /dev/null; then
+    git -C "$root" fetch --depth 1 origin "refs/tags/$tag:refs/tags/$tag" \
+      || fail "the released chart cannot be fetched: git could not get the tag $tag from origin"
+  fi
+  mkdir "$directory"
+  git -C "$root" archive "$tag" deploy/chart | tar -x -C "$directory" \
+    || fail "the released chart cannot be read: no deploy/chart at the tag $tag"
+  found=$(chart_field "$directory/deploy/chart" version)
+  [ "v$found" = "$tag" ] || fail "the chart at $tag says version $found"
+}
+
 step "The released chart: deploy/chart at the tag $released"
-# A checkout in CI has neither the history nor the tags.
-if ! git -C "$root" rev-parse -q --verify "refs/tags/$released^{commit}" > /dev/null; then
-  git -C "$root" fetch --depth 1 origin "refs/tags/$released:refs/tags/$released"
-fi
-mkdir "$work/released"
-git -C "$root" archive "$released" deploy/chart | tar -x -C "$work/released"
+fetch_chart "$released" "$work/released"
 released_chart=$work/released/deploy/chart
 released_version=$(chart_field "$released_chart" version)
 this_version=$(chart_field "$chart" version)
-[ "v$released_version" = "$released" ] \
-  || fail "the chart at $released says version $released_version"
 ok "the released chart is hd-$released_version, at commit $(git -C "$root" rev-parse --short "$released^{commit}"); this chart is hd-$this_version"
 
 # What makes the upgrade dangerous: the same default values, another database.
@@ -245,6 +272,21 @@ if grep -q '^kind: Cluster$' "$work/this.yaml"; then
   fail "this chart renders a CloudNativePG cluster with its default values"
 fi
 ok "default values: the released chart renders a CloudNativePG cluster, this chart its own PostgreSQL and no cluster"
+
+step "The release step 6 upgrades from: ${old_version:-the latest}"
+# The latest is the one GitHub's page of the latest release leads to, as scripts/test-compose.sh
+# finds it. A release is created once its images are published, so a version this chart already
+# has but no release yet is not taken; right after a release both charts have the same version,
+# and the upgrade is made all the same.
+if [ -z "$old_version" ]; then
+  old_version=$(curl -fsSI --retry 3 --retry-all-errors "$repository/releases/latest" \
+    | tr -d '\r' | sed -n 's|^[Ll]ocation: .*/releases/tag/v||p') \
+    || fail "the latest release cannot be found: $repository/releases/latest could not be read; OLD_VERSION names one without asking"
+  [ -n "$old_version" ] || fail "$repository/releases/latest leads to no release's tag"
+fi
+fetch_chart "v$old_version" "$work/latest"
+latest_chart=$work/latest/deploy/chart
+ok "the chart of the release $old_version, at commit $(git -C "$root" rev-parse --short "v$old_version^{commit}")"
 
 step "Create the kind cluster $kind_cluster and load the core's image $core_image"
 kind create cluster --name "$kind_cluster" --wait 180s
@@ -520,5 +562,34 @@ ok "the guard lets postgresql.mode=external through once the StatefulSet is gone
 [ -n "$(k get secret hd-postgresql -o jsonpath='{.data.password}')" ] || fail "the password's Secret went with the StatefulSet"
 ok "the database's volume claim data-hd-postgresql-0 and the password's Secret are still there"
 
+# ---------------------------------------------------------------------------------------------
+namespace=helpdesk-reuse
+
+step "6. Install the chart of the release $old_version with its default values, in the namespace $namespace"
+h install hd "$latest_chart" --create-namespace
+k rollout status statefulset/hd-postgresql --timeout=300s
+k rollout status deployment/hd-core --timeout=600s
+release_is 1 "hd-$old_version"
+latest_image=$(k get deployment hd-core -o jsonpath='{.spec.template.spec.containers[0].image}')
+[ "$latest_image" != "$core_image" ] || fail "the released core runs $core_image, the image built here"
+core_before=$(core_pod_uid)
+ok "the released core ($latest_image) is ready"
+
+step "6a. Upgrade it to this chart hd-$this_version with --reuse-values"
+# Of the values, only the core's image is given: reused, it would be the released chart's.
+hint="either a template renders a setting that hd-$old_version does not have without a default of its own (see the settings rendered with dig in deploy/chart/templates/core.yaml), or the chart no longer has a key that hd-$old_version has (see the header of this script)"
+h upgrade hd "$chart" --reuse-values "${image[@]}" \
+  || fail "the upgrade from hd-$old_version with --reuse-values does not go through: $hint"
+k rollout status deployment/hd-core --timeout=180s \
+  || fail "the core does not start after the upgrade from hd-$old_version with --reuse-values: $hint"
+release_is 2 "hd-$this_version"
+# Every pod of the core, so that one of the released core still there would show.
+upgraded_images=$(k get pods -l app.kubernetes.io/component=core -o jsonpath='{.items[*].spec.containers[*].image}')
+[ "$upgraded_images" = "$core_image" ] || fail "the core's pods run '$upgraded_images', not one $core_image"
+core_after=$(core_pod_uid)
+[ "$core_after" != "$core_before" ] || fail "the upgrade did not start a new core"
+health
+ok "UPGRADED WITH --reuse-values from hd-$old_version: the new core ($upgraded_images) is the only one, and answers"
+
 echo
-echo "The upgrade guard passed: the released chart's cluster kept through the upgrade, and both refusals."
+echo "The upgrade guard passed: the released chart's cluster kept through the upgrade, both refusals, and the upgrade from hd-$old_version with --reuse-values."
