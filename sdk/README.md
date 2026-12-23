@@ -102,8 +102,8 @@ ticket, it opens a new one, as an e-mail answering it does).
 |---|---|
 | `message_id` | The message's id in the core. |
 | `ticket_number` | The ticket it joined or opened, or `null` when it waits in the inbox. |
-| `from_address`, `from_name` | The sender. |
-| `subject`, `body_text` | The subject and the plain-text body. An e-mail's body is at most 1 MiB: a longer one is cut, and its last line says so. Of an e-mail over the core's size limit, or that the mail server does not give whole, at most the headers are read: its `body_text` says so in place of the body. |
+| `from_address`, `from_name` | The sender. An e-mail's sender name is at most 200 characters: a longer one is cut, and ends with an ellipsis. |
+| `subject`, `body_text` | The subject and the plain-text body. An e-mail's subject is at most 500 characters, cut as the name is. Its body is at most 1 MiB: a longer one is cut, and its last line says so. Of an e-mail over the core's size limit, or that the mail server does not give whole, at most the headers are read: its `body_text` says so in place of the body. |
 
 ### `ticket.opened`
 

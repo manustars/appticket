@@ -29,6 +29,25 @@ fn kept_text(mut text: String) -> String {
     text
 }
 
+/// The most characters kept of a message's subject, the ellipsis of a cut one included.
+const MAX_SUBJECT_CHARS: usize = 500;
+
+/// The most characters kept of a sender's name, the ellipsis of a cut one included.
+const MAX_NAME_CHARS: usize = 200;
+
+/// How many of the messages listed in References are read: the last, the nearest to the answer.
+const MAX_REFERENCES: usize = 100;
+
+/// A decoded header `text` as it is kept: trimmed, and one longer than `max` characters cut, with
+/// an ellipsis as the last of them.
+fn kept_header(text: &str, max: usize) -> String {
+    let text = text.trim();
+    if text.chars().nth(max).is_none() {
+        return text.to_owned();
+    }
+    text.chars().take(max - 1).chain(['…']).collect()
+}
+
 /// Why at most the headers of a message are kept.
 #[derive(Debug, Clone, Copy)]
 pub enum HeadersOnly {
@@ -75,9 +94,12 @@ fn readable_size(bytes: u64) -> String {
 pub struct Incoming {
     pub rfc_message_id: Option<String>,
     pub in_reply_to: Vec<String>,
+    /// At most the last 100.
     pub references: Vec<String>,
     pub from_address: String,
+    /// At most 200 characters: a longer name is cut, and ends with an ellipsis.
     pub from_name: Option<String>,
+    /// At most 500 characters, cut as the name is.
     pub subject: String,
     /// At most 1 MiB: a longer text is cut, and says so in its last line.
     pub body_text: String,
@@ -100,13 +122,18 @@ impl Incoming {
             l.map(|l| l.iter().map(|s| s.replace('\0', "")).collect())
                 .unwrap_or_default()
         };
+        let mut references = list(message.references());
+        references.drain(..references.len().saturating_sub(MAX_REFERENCES));
         Some(Incoming {
             rfc_message_id: message.message_id().map(clean),
             in_reply_to: list(message.in_reply_to()),
-            references: list(message.references()),
-            from_name: from.name().map(clean),
+            references,
+            from_name: from.name().map(|n| kept_header(&clean(n), MAX_NAME_CHARS)),
             from_address: clean(&from_address),
-            subject: clean(message.subject().unwrap_or_default().trim()),
+            subject: kept_header(
+                &clean(message.subject().unwrap_or_default()),
+                MAX_SUBJECT_CHARS,
+            ),
             body_text: kept_text(message.body_text(0).map(|b| clean(&b)).unwrap_or_default()),
             raw: raw.to_vec(),
         })
@@ -315,6 +342,13 @@ async fn insert_message(
     ticket_id: Option<Uuid>,
 ) -> anyhow::Result<Uuid> {
     let id = Uuid::new_v4();
+    // `in_reply_to` holds one id: the others go with the references, so that a message sorted from
+    // the inbox is known to answer the same messages as a routed one.
+    let others_answered = incoming.in_reply_to.iter().skip(1);
+    let references: Vec<&String> = others_answered
+        .filter(|id| !incoming.references.contains(id))
+        .chain(&incoming.references)
+        .collect();
     sqlx::query(
         "INSERT INTO messages (id, ticket_id, direction, rfc_message_id, in_reply_to, \"references\",
                                from_address, from_name, subject, body_text, raw)
@@ -324,7 +358,7 @@ async fn insert_message(
     .bind(ticket_id)
     .bind(&incoming.rfc_message_id)
     .bind(incoming.in_reply_to.first())
-    .bind(&incoming.references)
+    .bind(references)
     .bind(&incoming.from_address)
     .bind(&incoming.from_name)
     .bind(&incoming.subject)

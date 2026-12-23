@@ -1,7 +1,7 @@
 //! The limits on inbound mail: a message over HD_MAIL_MAX_MESSAGE_BYTES is kept without its body
-//! being fetched, a text over 1 MiB is kept cut, the inbox lists previews, and a mail server that
-//! stops answering is given up. The mail server is a scripted one that records what it is asked;
-//! the test mail server (GreenMail) reads the same at the end.
+//! being fetched, a text over 1 MiB is kept cut, as are a long subject and sender name, the inbox
+//! lists previews, and a mail server that stops answering is given up. The mail server is a scripted
+//! one that records what it is asked; the test mail server (GreenMail) reads the same at the end.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -473,6 +473,306 @@ async fn a_message_over_the_limit_is_routed_as_any_other(db: PgPool) {
     assert_eq!(
         inbox_texts(&api).await,
         [entry("(unreadable)", "(unreadable message)", TOO_LARGE)]
+    );
+}
+
+/// A message from `name` at `address` with the lines of `headers` besides, and a body of
+/// `body_bytes`.
+fn with_headers(name: &str, address: &str, id: &str, headers: &str, body_bytes: usize) -> String {
+    let start = format!("From: {name} <{address}>\r\nMessage-ID: <{id}>\r\n{headers}\r\n");
+    format!("{start}{}", "x".repeat(body_bytes))
+}
+
+/// `text` as encoded words of five characters each, on a line of their own.
+fn encoded_words(text: &str) -> String {
+    let characters: Vec<char> = text.chars().collect();
+    let words: Vec<String> = characters
+        .chunks(5)
+        .map(|word| {
+            let word: String = word.iter().collect();
+            let bytes: String = word.bytes().map(|b| format!("={b:02X}")).collect();
+            format!("=?utf-8?Q?{bytes}?=")
+        })
+        .collect();
+    words.join("\r\n ")
+}
+
+/// The subject and the sender's name of the events of received messages, in the order they came.
+async fn events_received(db: &PgPool) -> Vec<(String, String)> {
+    sqlx::query_as(
+        "SELECT data->>'subject', data->>'from_name' FROM events
+         WHERE kind = 'message.received' ORDER BY created_at",
+    )
+    .fetch_all(db)
+    .await
+    .unwrap()
+}
+
+/// A subject of 500 characters and a sender's name of 200 are kept whole, counted as characters
+/// once decoded; longer ones are cut within an encoded word, with the ellipsis as the last of as
+/// many characters. So are those of a message over the size limit, whose headers alone are read.
+/// The inbox and the event to add-ons give the kept ones.
+#[sqlx::test]
+async fn a_long_subject_and_sender_s_name_are_kept_cut_in_the_inbox(db: PgPool) {
+    let api = Client::new(&db).await;
+    let events = [crate::addons::MESSAGE_RECEIVED.into()];
+    crate::addons::register(&db, "assistant", "http://127.0.0.1:9", &events, &[])
+        .await
+        .unwrap();
+    // Two, three and four bytes each, so that a limit in bytes would show.
+    let mail = |character: &str, subject_chars: usize, name_chars: usize, body_bytes: usize| {
+        let subject = encoded_words(&character.repeat(subject_chars));
+        let name = encoded_words(&character.repeat(name_chars));
+        let headers = format!("Subject: {subject}\r\n");
+        let id = format!("{}@elsewhere.test", Uuid::new_v4());
+        with_headers(&name, "someone@elsewhere.test", &id, &headers, body_bytes)
+    };
+    let server = ScriptedServer::start(
+        vec![
+            mail("è", 500, 200, 10),
+            mail("語", 501, 201, 10),
+            mail("😀", 5000, 5000, 200 * 1024),
+        ],
+        None,
+    )
+    .await;
+    let mut config = server.mailbox();
+    config.max_message_bytes = 100 * 1024;
+    assert_eq!(read_once(&db, config).await.last_error, None);
+
+    let kept = [
+        ("è".repeat(500), "è".repeat(200)),
+        (
+            format!("{}…", "語".repeat(499)),
+            format!("{}…", "語".repeat(199)),
+        ),
+        (
+            format!("{}…", "😀".repeat(499)),
+            format!("{}…", "😀".repeat(199)),
+        ),
+    ];
+    let inbox = api.get("/api/inbox").await;
+    assert_eq!(inbox.as_array().unwrap().len(), 3, "{inbox}");
+    for (listed, (subject, name)) in inbox.as_array().unwrap().iter().zip(&kept) {
+        let whole = api
+            .get(&format!("/api/inbox/{}", listed["id"].as_str().unwrap()))
+            .await;
+        for message in [listed, &whole] {
+            assert_eq!(message["subject"], *subject);
+            assert_eq!(message["from_name"], *name);
+        }
+    }
+    let large = inbox[2]["preview"].as_str().unwrap();
+    assert!(large.contains("was too large to read"), "{large}");
+    assert_eq!(events_received(&db).await, kept);
+}
+
+/// A ticket opened from a message, by its sender or by an agent from the inbox, has the kept
+/// subject as its title, and the requester registered with it the kept name.
+#[sqlx::test]
+async fn a_ticket_opened_from_a_message_has_the_kept_subject_and_name(db: PgPool) {
+    let api = Client::new(&db).await;
+    let events = [crate::addons::MESSAGE_RECEIVED.into()];
+    crate::addons::register(&db, "assistant", "http://127.0.0.1:9", &events, &[])
+        .await
+        .unwrap();
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    crate::customers::add_domain(&db, brightfield, "brightfield.test", &CustomerAccess::All)
+        .await
+        .unwrap();
+    let headers = format!("Subject: {}\r\n", "s".repeat(600));
+    let name = "n".repeat(300);
+    let server = ScriptedServer::start(
+        vec![
+            with_headers(
+                &name,
+                "ada@brightfield.test",
+                "1@brightfield.test",
+                &headers,
+                10,
+            ),
+            with_headers(
+                &name,
+                "someone@elsewhere.test",
+                "2@elsewhere.test",
+                &headers,
+                10,
+            ),
+        ],
+        None,
+    )
+    .await;
+    assert_eq!(read_once(&db, server.mailbox()).await.last_error, None);
+    let (listed, _) = only_message(&api).await;
+    let (status, _) = api
+        .call(
+            "POST",
+            &format!("/api/inbox/{}/ticket", listed["id"].as_str().unwrap()),
+            Some(json!({"customer_id": brightfield})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    let subject = format!("{}…", "s".repeat(499));
+    let name = format!("{}…", "n".repeat(199));
+    let tickets = api.get("/api/tickets").await;
+    assert_eq!(tickets.as_array().unwrap().len(), 2, "{tickets}");
+    for listed in tickets.as_array().unwrap() {
+        assert_eq!(listed["title"], subject);
+        let ticket = api.get(&format!("/api/tickets/{}", listed["number"])).await;
+        assert_eq!(ticket["title"], subject);
+        assert_eq!(ticket["requester"]["name"], name);
+        assert_eq!(ticket["timeline"][0]["subject"], subject);
+        assert_eq!(ticket["timeline"][0]["from_name"], name);
+    }
+    let kept = (subject, name);
+    assert_eq!(events_received(&db).await, [kept.clone(), kept]);
+}
+
+/// The Message-ID of the message that the answers below name, as a header writes it.
+const OURS: &str = "<1@brightfield.test>";
+
+/// An In-Reply-To that names our message second.
+const IN_REPLY_TO: &str =
+    "In-Reply-To: <other-1@elsewhere.test> <1@brightfield.test> <other-2@elsewhere.test>\r\n";
+
+/// References of 151 messages, ours the last but `after`.
+fn references_with_ours_before(after: usize) -> String {
+    let mut ids: Vec<String> = (0..150)
+        .map(|n| format!("<other-{n}@elsewhere.test>"))
+        .collect();
+    ids.insert(150 - after, OURS.to_owned());
+    format!("References: {}\r\n", ids.join("\r\n "))
+}
+
+/// An answer from `address` with `subject`, the lines of `thread` that say what it answers, and a
+/// body of `body_bytes`.
+fn answer(address: &str, subject: &str, thread: &str, body_bytes: usize) -> String {
+    let headers = format!("Subject: {subject}\r\n{thread}");
+    let id = format!("{}@mail.test", Uuid::new_v4());
+    with_headers("Ada Ferrini", address, &id, &headers, body_bytes)
+}
+
+/// Of a long References the last 100 are read, and In-Reply-To whole: an answer joins its ticket by
+/// either, and one that names it only further back opens a ticket of its own. So does one over the
+/// size limit, whose headers alone are read.
+#[sqlx::test]
+async fn an_answer_with_many_references_joins_its_ticket_by_the_last_or_in_reply_to(db: PgPool) {
+    let api = Client::new(&db).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    crate::customers::add_domain(&db, brightfield, "brightfield.test", &CustomerAccess::All)
+        .await
+        .unwrap();
+    let ada = "ada@brightfield.test";
+    let first_read = references_with_ours_before(99);
+    let too_far = references_with_ours_before(100);
+    let in_reply_to = format!("{too_far}{IN_REPLY_TO}");
+    let large = 40 * 1024;
+    let server = ScriptedServer::start(
+        vec![
+            message(ada, "1@brightfield.test", "Scans", "They are blank."),
+            answer(ada, "By In-Reply-To", &in_reply_to, 10),
+            answer(ada, "By the first read", &first_read, 10),
+            answer(ada, "Too far back", &too_far, 10),
+            answer(ada, "Large, by In-Reply-To", &in_reply_to, large),
+            answer(ada, "Large, by the first read", &first_read, large),
+            answer(ada, "Large, too far back", &too_far, large),
+        ],
+        None,
+    )
+    .await;
+    let mut config = server.mailbox();
+    config.max_message_bytes = 20 * 1024;
+    assert_eq!(read_once(&db, config).await.last_error, None);
+
+    let mut threads = Vec::new();
+    for listed in api.get("/api/tickets").await.as_array().unwrap() {
+        let ticket = api.get(&format!("/api/tickets/{}", listed["number"])).await;
+        let messages = ticket["timeline"].as_array().unwrap();
+        for message in messages {
+            let large = message["subject"].as_str().unwrap().starts_with("Large");
+            let text = message["body_text"].as_str().unwrap();
+            assert_eq!(text.contains("was too large to read"), large, "{message}");
+        }
+        let subjects: Vec<String> = messages
+            .iter()
+            .map(|m| m["subject"].as_str().unwrap().to_owned())
+            .collect();
+        threads.push(subjects);
+    }
+    threads.sort();
+    assert_eq!(
+        threads,
+        [
+            vec!["Large, too far back"],
+            vec![
+                "Scans",
+                "By In-Reply-To",
+                "By the first read",
+                "Large, by In-Reply-To",
+                "Large, by the first read",
+            ],
+            vec!["Too far back"],
+        ]
+    );
+}
+
+/// An answer to a closed ticket that waits in the inbox is known as one by the same references: by
+/// any of its In-Reply-To or the last 100 of its References, and the ticket an agent opens from it
+/// follows the closed one. One that names it only further back answers none.
+#[sqlx::test]
+async fn an_answer_waiting_in_the_inbox_follows_its_closed_ticket_by_the_same_references(
+    db: PgPool,
+) {
+    let api = Client::new(&db).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    let closed = testing::ticket(&db, brightfield, None, "1@brightfield.test").await;
+    sqlx::query("UPDATE tickets SET state = 'closed' WHERE number = $1")
+        .bind(closed)
+        .execute(&db)
+        .await
+        .unwrap();
+    let guest = "guest@elsewhere.test";
+    let first_read = references_with_ours_before(99);
+    let too_far = references_with_ours_before(100);
+    let server = ScriptedServer::start(
+        vec![
+            answer(guest, "In-Reply-To", &format!("{too_far}{IN_REPLY_TO}"), 10),
+            answer(guest, "In-Reply-To alone", IN_REPLY_TO, 10),
+            answer(guest, "First read", &first_read, 10),
+            answer(guest, "Too far back", &too_far, 10),
+        ],
+        None,
+    )
+    .await;
+    assert_eq!(read_once(&db, server.mailbox()).await.last_error, None);
+
+    let mut follows = Vec::new();
+    for message in api.get("/api/inbox").await.as_array().unwrap() {
+        let (status, opened) = api
+            .call(
+                "POST",
+                &format!("/api/inbox/{}/ticket", message["id"].as_str().unwrap()),
+                Some(json!({"customer_id": brightfield})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{opened}");
+        let ticket = api.get(&format!("/api/tickets/{}", opened["number"])).await;
+        follows.push((
+            message["subject"].as_str().unwrap().to_owned(),
+            message["answers_closed"]["number"].as_i64(),
+            ticket["follows"]["number"].as_i64(),
+        ));
+    }
+    let closed = Some(closed);
+    assert_eq!(
+        follows,
+        [
+            ("In-Reply-To".to_owned(), closed, closed),
+            ("In-Reply-To alone".to_owned(), closed, closed),
+            ("First read".to_owned(), closed, closed),
+            ("Too far back".to_owned(), None, None),
+        ]
     );
 }
 
