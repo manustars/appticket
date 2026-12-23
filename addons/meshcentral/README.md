@@ -106,7 +106,7 @@ answers that it has none ([research](../../docs/research/meshcentral.md#2-least-
 | What | Shows |
 |---|---|
 | State | *ok* when the device is online, *warning* when it is offline; never *problem*: MeshCentral is not monitoring. A local device, which MeshCentral never connects to, is always a warning. A security center that is not OK colours its own line, never the state. |
-| Online since / Offline since | When its agent (or Intel AMT) connected, or since when it is offline, as `2026-11-27 17:45:16 UTC`. When MeshCentral gives no time, as for a local device, *Connection* says *Online* or *Offline* alone. |
+| Online since / Offline since | When its agent (or Intel AMT) connected, or since when it is offline, as `2026-11-27 17:45:16 UTC`. When MeshCentral gives no time, as for a local device, *Connection* (*Connessione*) says *Online* or *Offline* alone, in Italian too. |
 | Started (*Avviato*) | When the device last started, as its agent says (`lastbootuptime`), which agents see as how long ago, while its agent is connected; the standard measure `boot`. |
 | Address of the last connection | The address its agent last connected from, as MeshCentral saw it (`ip`), without the port. |
 | OS | What its agent says of its OS (`osdesc`), such as *Debian GNU/Linux 12 (bookworm)*; the standard measure `os`. |
@@ -151,11 +151,23 @@ when another add-on of the asset gives one of them too, such as Zabbix, agents s
 add-on that comes first in the order of add-ons for live details (*Administration → Add-ons*), and
 the other's only when the first does not answer or does not give it, or when the first's was read
 more than 15 minutes ago and the other's within the last 15 minutes, as a device's volumes are once
-its agent sent its system information that long ago. A core older than typed live details shows neither when the device
-started nor its volumes, and the other lines without their colour or date:
-upgrade the core and the add-on together, as the chart and Compose do.
+its agent sent its system information that long ago.
 
-Each label is in English and Italian. The **links** open the device in MeshCentral at
+Each label is in English and Italian, and so is each value the add-on words itself, which agents
+read in their language: *Online* and *Offline*, and a time too far ahead to be a date, which it
+gives as milliseconds after 1970. Every other field's value is a single text, the same in every
+language: names, versions, addresses and the words of MeshCentral or the device are as they come,
+and the dates and the memory installed are figures. When the device started and its volumes are
+typed values, which the core formats in each agent's language.
+
+**The core must be 0.12.0 or later.** A core of 0.11.0 or earlier does not read a value in English
+and Italian: it shows as unavailable the live details of a device that MeshCentral gives no time
+for, such as every local device, or a time too far ahead to be a date. Of the other devices, a core
+older than typed live details (0.10.0 or earlier) shows neither when the device started nor its
+volumes, and the other lines without their colour or date. Upgrade the core and the add-on
+together, as the chart and Compose do.
+
+The **links** open the device in MeshCentral at
 `meshcentral.public_url`, the address of the domain as agents' browsers reach it, given apart from
 `meshcentral.url`, which the add-on connects to and which may be an address only it reaches:
 

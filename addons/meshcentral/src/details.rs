@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 use hd_addon_sdk::asset_states::Entry;
 use hd_addon_sdk::live_details::{
     Label, MAX_ANSWER_BYTES, MAX_LABEL, MAX_MEASURES, MAX_VALUE, MAX_VOLUME_NAME, Measure,
-    StandardMeasure, Time, TypedDetails, Unit,
+    StandardMeasure, Time, TypedDetails, Unit, in_english,
 };
 use hd_addon_sdk::remote_access::{Refusal, RemoteAccess, View};
 use hd_addon_sdk::{DetailState, Field, Link, Verifier};
@@ -245,14 +245,22 @@ pub fn states_of(reply: &Value) -> Result<HashMap<String, DeviceState>, String> 
         .collect())
 }
 
-/// A time as the live details show it, such as `2026-11-27 17:45:16 UTC`.
-pub fn utc(ms: i64) -> String {
+/// The value of a time: as `2026-11-27 17:45:16 UTC`, a single text that reads the same in every
+/// language, or in words, in English and Italian, when it is no date `time` can write, as after
+/// the year 9999.
+fn utc(ms: i64) -> Label {
     let format =
         time::macros::format_description!("[year]-[month]-[day] [hour]:[minute]:[second] UTC");
-    time::OffsetDateTime::from_unix_timestamp(ms.div_euclid(1000))
+    match OffsetDateTime::from_unix_timestamp(ms.div_euclid(1000))
         .ok()
         .and_then(|t| t.format(format).ok())
-        .unwrap_or_else(|| format!("{ms} milliseconds after 1970-01-01 00:00:00 UTC"))
+    {
+        Some(at) => in_english(at),
+        None => label(
+            &format!("{ms} milliseconds after 1970-01-01 00:00:00 UTC"),
+            &format!("{ms} millisecondi dopo il 1970-01-01 00:00:00 UTC"),
+        ),
+    }
 }
 
 /// The live details of the device `node` in `state`, with what its agent `reported` of its system
@@ -263,6 +271,9 @@ pub fn utc(ms: i64) -> String {
 /// agent's version, its CPU and the memory installed, its local IPv4 addresses, who is signed in
 /// to it, what its security center says of its antivirus, firewall and automatic updates, and why
 /// it waits for a reboot, each when known; and its local volumes as bars of the bytes used.
+///
+/// The values the add-on words itself are in English and Italian, as every label is. What
+/// MeshCentral or the device says, and figures, are a single text.
 ///
 /// When it started, its addresses, who is signed in and its security center are what its agent
 /// reports, current only while the agent is connected. Of a device offline, its addresses and
@@ -281,11 +292,12 @@ pub fn describe(
     now: i64,
 ) -> TypedDetails {
     let mut fields = vec![match (state.since, state.online) {
-        (Some(since), true) => Field::new(label("Online since", "Online da"), utc(since)),
-        (Some(since), false) => Field::new(label("Offline since", "Offline da"), utc(since)),
-        // Italian says online and offline too.
-        (None, true) => Field::new(label("Connection", "Connessione"), "Online"),
-        (None, false) => Field::new(label("Connection", "Connessione"), "Offline"),
+        (Some(since), true) => Field::new_in(label("Online since", "Online da"), utc(since)),
+        (Some(since), false) => Field::new_in(label("Offline since", "Offline da"), utc(since)),
+        (None, online) => Field::new_in(
+            label("Connection", "Connessione"),
+            online_or_offline(online),
+        ),
     }];
     if let Some(address) = &state.address {
         fields.push(Field::new(
@@ -537,9 +549,16 @@ fn summary(state: &DeviceState, now: i64) -> Label {
                 &format!("{it} {it_how_long}"),
             )
         }
-        // Italian says online and offline too.
-        None if state.online => label("Online", "Online"),
-        None => label("Offline", "Offline"),
+        None => online_or_offline(state.online),
+    }
+}
+
+/// Whether a device is online, alone; Italian says online and offline too.
+fn online_or_offline(online: bool) -> Label {
+    if online {
+        label("Online", "Online")
+    } else {
+        label("Offline", "Offline")
     }
 }
 
@@ -1160,7 +1179,7 @@ mod tests {
 
     type Shown = (
         DetailState,
-        Vec<(String, String, String)>,
+        Vec<(String, String, Label)>,
         Vec<(String, String)>,
     );
 
@@ -1174,7 +1193,7 @@ mod tests {
                     (
                         f.label["en"].clone(),
                         f.label["it"].clone(),
-                        f.value["en"].clone(),
+                        f.value.clone(),
                     )
                 })
                 .collect(),
@@ -1186,8 +1205,14 @@ mod tests {
         )
     }
 
-    fn field(en: &str, it: &str, value: &str) -> (String, String, String) {
-        (en.into(), it.into(), value.into())
+    /// A field whose value is a single text, which the contract takes as English.
+    fn field(en: &str, it: &str, value: &str) -> (String, String, Label) {
+        (en.into(), it.into(), in_english(value))
+    }
+
+    /// Whether a device without a time is online, in the add-on's `word`, the same in Italian.
+    fn connection(word: &str) -> (String, String, Label) {
+        ("Connection".into(), "Connessione".into(), label(word, word))
     }
 
     fn agent_links() -> Vec<(String, String)> {
@@ -1240,7 +1265,7 @@ mod tests {
             (
                 DetailState::Warning,
                 vec![
-                    field("Connection", "Connessione", "Offline"),
+                    connection("Offline"),
                     field(
                         "Address of the last connection",
                         "Indirizzo dell'ultima connessione",
@@ -1265,7 +1290,7 @@ mod tests {
             seen(&describe(PUBLIC, NODE, &state, &NOTHING_REPORTED, LATER)),
             (
                 DetailState::Warning,
-                vec![field("Connection", "Connessione", "Offline")],
+                vec![connection("Offline")],
                 vec![(
                     "Open in MeshCentral".to_owned(),
                     format!("{PUBLIC}?gotonode={HEX}&viewmode=10")
@@ -1280,7 +1305,79 @@ mod tests {
         state.since = None;
         assert_eq!(
             seen(&describe(PUBLIC, NODE, &state, &NOTHING_REPORTED, LATER)).1[0],
-            field("Connection", "Connessione", "Online")
+            connection("Online")
+        );
+    }
+
+    /// The value of each field of `node` in `state` as the core reads it, by its English label.
+    fn values_answered(node: &str, state: &DeviceState, reported: &Reported) -> Value {
+        let details = describe(PUBLIC, node, state, reported, LATER);
+        let read: Value = serde_json::from_slice(&details.answer().unwrap()).unwrap();
+        let fields = read["fields"].as_array().unwrap().iter();
+        fields
+            .map(|f| {
+                let label = f["label"]["en"].as_str().unwrap();
+                (label.to_owned(), f["value"].clone())
+            })
+            .collect::<serde_json::Map<_, _>>()
+            .into()
+    }
+
+    #[test]
+    fn what_the_add_on_words_itself_is_answered_in_english_and_italian() {
+        let state = |online, since| DeviceState {
+            online,
+            since,
+            ..DeviceState::default()
+        };
+        // The first instant of the year 10000, which the add-on cannot write as a date.
+        let beyond = Some(253_402_300_800_000);
+        let after = json!({
+            "en": "253402300800000 milliseconds after 1970-01-01 00:00:00 UTC",
+            "it": "253402300800000 millisecondi dopo il 1970-01-01 00:00:00 UTC",
+        });
+        for (state, expected) in [
+            (
+                state(true, None),
+                json!({"Connection": {"en": "Online", "it": "Online"}}),
+            ),
+            (
+                state(false, None),
+                json!({"Connection": {"en": "Offline", "it": "Offline"}}),
+            ),
+            (state(true, beyond), json!({"Online since": after})),
+            (state(false, beyond), json!({"Offline since": after})),
+        ] {
+            assert_eq!(values_answered(NODE, &state, &NOTHING_REPORTED), expected);
+        }
+    }
+
+    #[test]
+    fn names_versions_addresses_and_what_the_device_says_stay_a_single_text() {
+        let state = DeviceState {
+            agent_version: Some("2.5".into()),
+            ..recorded()[WINDOWS].clone()
+        };
+        let reported = Reported {
+            system: SystemInfo::of(&fixture(WINDOWS_SYSTEM)),
+            network: NetworkInfo::of(&fixture(WINDOWS_NETWORK)),
+        };
+        assert_eq!(
+            values_answered(WINDOWS, &state, &reported),
+            json!({
+                "Online since": "2026-11-27 17:45:16 UTC",
+                "Address of the last connection": "198.51.100.84",
+                "OS": "Microsoft Windows 11 Pro - 23H2/22631",
+                "Agent version": "2.5",
+                "Processor": "Kestrel K5-1145 @ 2.60GHz",
+                "Installed memory": "16 GB",
+                "Local IPv4 addresses": "192.0.2.114, 192.0.2.129",
+                "Logged-in users": "OAK-PC-014\\ada.lindqvist",
+                "Antivirus": "Larchwood Antivirus (OK)",
+                "Firewall": "OK",
+                "Automatic updates": "WARNING",
+                "Pending reboot": "File Rename",
+            })
         );
     }
 
@@ -2927,9 +3024,6 @@ mod tests {
         cache.down();
         cache.states(states_of(&nodes()).unwrap());
         cache.up();
-        assert_eq!(
-            details(&cache, "node//offline").1[0],
-            field("Connection", "Connessione", "Offline")
-        );
+        assert_eq!(details(&cache, "node//offline").1[0], connection("Offline"));
     }
 }
