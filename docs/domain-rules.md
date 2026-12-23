@@ -148,9 +148,14 @@ Decided in [ADR 0012](adr/0012-customer-access-is-on-the-agent-apart-from-the-ro
   limited agent still removes the domains and addresses of their customers.
 - A limited agent sees in the inbox only the messages whose sender leads to one of their customers
   for certain (a departed requester, an address or domain of an offboarded customer, with nothing
-  about the sender leading to another customer), and sorts them only towards their customers.
-  Messages from unidentified senders are for agents with access to all customers, and so are the
-  automatic messages that wait there from any other requester or customer's domain.
+  about the sender leading to another customer), and sorts them only towards their customers. They
+  are not offered to open a ticket, by hand or by accepting a proposal, from the message of a sender
+  nobody knows whose address they may register with none of the customers they can open tickets for,
+  as one at the domain of an offboarded customer: the inbox says that only an agent with access to
+  all customers can, and they still attach or discard it. Every other message is offered, and a
+  refusal gives its own reason, such as a departed requester to bring back first. Messages from
+  unidentified senders are for agents with access to all customers, and so are the automatic
+  messages that wait there from any other requester or customer's domain.
 - A ticket is assigned only to an agent with access to its customer, and the choice of assignee
   offers only them. When a ticket moves to a customer its assignee has no access to, or an agent
   loses access to a customer, the tickets of that customer assigned to them that are not closed

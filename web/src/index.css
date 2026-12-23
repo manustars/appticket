@@ -363,6 +363,7 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
 .tickets tr:is(.resolved, .closed) span.priority.urgent { border-color: var(--muted); }
 
 .done { margin: 0 0 0.6rem; }
+.inbox .hint { margin-top: 0.75rem; }
 .inbox .actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.75rem; }
 .inbox .actions button.current { border-color: var(--accent); color: var(--accent); }
 .inbox .action-form {

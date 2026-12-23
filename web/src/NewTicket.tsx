@@ -3,6 +3,7 @@ import { listCustomers, openTicket } from './api/client'
 import { useI18n } from './i18n/context'
 import { Problem } from './Problem'
 import { go, ticketHref } from './route'
+import { useSession } from './session'
 import { TopicPicker } from './TopicPicker'
 import { useAction, useLoad } from './useAction'
 
@@ -84,6 +85,7 @@ function TicketForm({ customerId, assetIds = [], holder = '', fixed, chooser, lo
   loadError?: unknown
 }) {
   const { t } = useI18n()
+  const { allCustomers } = useSession()
   const action = useAction(onSignedOut)
   const [title, setTitle] = useState('')
   const [email, setEmail] = useState(holder)
@@ -139,7 +141,7 @@ function TicketForm({ customerId, assetIds = [], holder = '', fixed, chooser, lo
             onChange={(e) => setEmail(e.target.value)} />
         </label>
         <p className="hint" id={`${id}-requester`}>
-          {holder ? t('newTicket.holderHint') : t('newTicket.requesterHint')}
+          {t(holder ? 'newTicket.holderHint' : allCustomers ? 'newTicket.requesterHint' : 'newTicket.requesterHintLimited')}
         </p>
         <label>
           {t('newTicket.note')}

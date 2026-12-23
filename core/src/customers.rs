@@ -85,6 +85,27 @@ pub async fn list(db: &PgPool, access: &CustomerAccess) -> Result<Vec<CustomerSu
         .await?)
 }
 
+/// A customer that can get new tickets.
+#[derive(Serialize, ToSchema, sqlx::FromRow)]
+pub struct CustomerEntry {
+    pub id: Uuid,
+    pub name: String,
+    /// Whether this is the help desk's own organization.
+    pub is_help_desk: bool,
+}
+
+/// The customers within `access` that can get new tickets (offboarded ones are left out), by name.
+pub async fn getting_tickets(db: &PgPool, access: &CustomerAccess) -> Result<Vec<CustomerEntry>> {
+    Ok(sqlx::query_as(
+        "SELECT id, name, is_help_desk FROM customers
+         WHERE offboarded_at IS NULL AND ($1::uuid[] IS NULL OR id = ANY($1))
+         ORDER BY name",
+    )
+    .bind(access.narrowing())
+    .fetch_all(db)
+    .await?)
+}
+
 pub async fn detail(db: &PgPool, id: Uuid) -> Result<CustomerDetail> {
     let summary: CustomerSummary = sqlx::query_as(SUMMARIES)
         .bind(id)

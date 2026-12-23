@@ -3718,6 +3718,7 @@ export interface components {
             /** @description An `http` or `https` address; one without a scheme gets `https://`. */
             website?: string | null;
         };
+        /** @description A customer that can get new tickets. */
         CustomerEntry: {
             /** Format: uuid */
             id: string;
@@ -4023,6 +4024,14 @@ export interface components {
             from_name?: string | null;
             /** Format: uuid */
             id: string;
+            /**
+             * @description Only an agent with access to all customers can open a ticket from the message, by hand or by
+             *     accepting a proposal: nobody knows its sender, whose address the signed-in agent may register
+             *     with none of the customers they can open tickets for. Do not offer it then. Never set for an
+             *     agent with access to all customers. When it is not set, opening may still be refused for
+             *     another reason, which the refusal says.
+             */
+            opening_needs_all_customers: boolean;
             /** @description The first 300 characters of the message's text; the whole text comes with the message alone. */
             preview: string;
             /** @description Whether the text goes on after the preview. */

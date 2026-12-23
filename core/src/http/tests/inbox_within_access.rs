@@ -125,7 +125,7 @@ async fn senders(api: &Client) -> Vec<String> {
 
 /// A limited agent's inbox, and so its count, holds only the messages of a departed requester of
 /// their customers; an agent with access to all customers sees every message, with the same
-/// fields as before. Reading needs no permission, sorting does.
+/// fields. Reading needs no permission, sorting does.
 #[sqlx::test]
 async fn a_limited_agent_s_inbox_holds_only_the_messages_attributed_to_their_customers(db: PgPool) {
     let desk = desk(&db).await;
@@ -577,4 +577,165 @@ async fn a_ticket_from_the_inbox_registers_a_new_address_only_at_the_customer_s_
 
     let (status, json) = opening.take(&desk.omar, from_new).await;
     assert_eq!(status, StatusCode::CREATED, "{json}");
+}
+
+/// Whether `api` is offered to open a ticket from `message`, which the inbox and the message read
+/// alone say alike.
+async fn offered(api: &Client, message: Uuid) -> bool {
+    let alone = api.get(&format!("/api/inbox/{message}")).await;
+    let inbox = api.get("/api/inbox").await;
+    let listed = inbox
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["id"] == json!(message))
+        .unwrap();
+    let field = "opening_needs_all_customers";
+    assert_eq!(listed[field], alone[field]);
+    !alone[field].as_bool().unwrap()
+}
+
+/// Opens a ticket of `customer` from `message` as `api`; returns the answer.
+async fn open(api: &Client, message: Uuid, customer: Uuid) -> (StatusCode, Value) {
+    Sorting::OpenTicket { customer }.take(api, message).await
+}
+
+/// The refusal, by a rule, that starts with `why`, which is not the one of the address.
+fn assert_refused_for(answer: &(StatusCode, Value), why: &str) {
+    let (status, json) = answer;
+    assert_eq!(*status, StatusCode::CONFLICT, "{json}");
+    assert!(json["error"].as_str().unwrap().starts_with(why), "{json}");
+    assert!(json["code"].is_null(), "{json}");
+}
+
+/// A sender nobody knows, at the domain of an offboarded customer: Ines, limited to it and to
+/// Brightfield, and Lena, once no customer is left to her to open tickets for, are not offered to
+/// open a ticket, which is refused; Omar, with access to all customers, is, and opens it.
+#[sqlx::test]
+async fn a_ticket_only_agents_with_access_to_all_customers_open_is_offered_only_to_them(
+    db: PgPool,
+) {
+    let desk = desk(&db).await;
+    let from_new = testing::inbox_message(&db, "new@oakmont.test").await;
+    crate::customers::offboard(&db, desk.oakmont).await.unwrap();
+    assert!(!offered(&desk.ines, from_new).await);
+    let refused = open(&desk.ines, from_new, desk.brightfield).await;
+    assert_eq!(refused, address_refused());
+    assert!(offered(&desk.omar, from_new).await);
+    let (status, json) = open(&desk.omar, from_new, desk.brightfield).await;
+    assert_eq!(status, StatusCode::CREATED, "{json}");
+
+    let from_newer = testing::inbox_message(&db, "newer@brightfield.test").await;
+    crate::customers::offboard(&db, desk.brightfield)
+        .await
+        .unwrap();
+    assert!(!offered(&desk.lena, from_newer).await);
+    assert_refused_for(
+        &open(&desk.lena, from_newer, desk.brightfield).await,
+        "The customer is offboarded",
+    );
+    let harbor = testing::customer(&db, "Harbor Lane").await;
+    assert!(offered(&desk.omar, from_newer).await);
+    let (status, json) = open(&desk.omar, from_newer, harbor).await;
+    assert_eq!(status, StatusCode::CREATED, "{json}");
+}
+
+/// A sender somebody knows is offered to everyone who sees the message. A departed requester's
+/// address passes to another customer: Ines opens the ticket, as Omar does. Where the ticket has
+/// to wait for something else, the refusal says what, the same to Omar: for the customer the
+/// requester left, the only one Lena has, and for a requester of an offboarded customer, also when
+/// Lena has no customer left to open tickets for.
+#[sqlx::test]
+async fn a_ticket_from_a_known_sender_is_offered_and_refused_with_its_own_reason(db: PgPool) {
+    let desk = desk(&db).await;
+    for api in [&desk.lena, &desk.omar] {
+        assert!(offered(api, desk.from_ada).await);
+        assert_refused_for(
+            &open(api, desk.from_ada, desk.brightfield).await,
+            "The address ada@brightfield.test belongs to a requester who has departed",
+        );
+    }
+    for (api, message, customer) in [
+        (&desk.ines, desk.from_ada, desk.oakmont),
+        (&desk.omar, desk.from_otto, desk.brightfield),
+    ] {
+        assert!(offered(api, message).await);
+        let (status, json) = open(api, message, customer).await;
+        assert_eq!(status, StatusCode::CREATED, "{json}");
+    }
+
+    testing::requester(&db, desk.oakmont, "olga@oakmont.test").await;
+    let from_olga = testing::inbox_message(&db, "olga@oakmont.test").await;
+    crate::customers::offboard(&db, desk.oakmont).await.unwrap();
+    for api in [&desk.ines, &desk.omar] {
+        assert!(offered(api, from_olga).await);
+        assert_refused_for(
+            &open(api, from_olga, desk.brightfield).await,
+            "The address olga@oakmont.test already belongs to a requester of Oakmont",
+        );
+        assert_refused_for(
+            &open(api, from_olga, desk.oakmont).await,
+            "The customer is offboarded",
+        );
+    }
+
+    crate::customers::offboard(&db, desk.brightfield)
+        .await
+        .unwrap();
+    assert!(offered(&desk.lena, desk.from_bea).await);
+    assert_refused_for(
+        &open(&desk.lena, desk.from_bea, desk.brightfield).await,
+        "The customer is offboarded",
+    );
+}
+
+/// A new sender at a mail domain of a customer who is not offboarded, whose message waits when it
+/// is automatic, and a message without a readable sender are for agents with access to all
+/// customers, who are offered to open a ticket and open it: a limited agent is not shown them.
+#[sqlx::test]
+async fn messages_only_agents_with_access_to_all_customers_see_are_offered_to_them(db: PgPool) {
+    let desk = desk(&db).await;
+    let from_new = testing::inbox_message(&db, "new@brightfield.test").await;
+    let limited = senders(&desk.ines).await;
+    assert!(!limited.contains(&"new@brightfield.test".to_owned()));
+    for message in [from_new, desk.unreadable, desk.from_someone, desk.from_cleo] {
+        assert!(offered(&desk.omar, message).await);
+        let (status, json) = open(&desk.omar, message, desk.oakmont).await;
+        assert_eq!(status, StatusCode::CREATED, "{json}");
+    }
+}
+
+/// On a message Ines is not offered to open a ticket from, a proposal that opens one is refused,
+/// and one that attaches the message to a ticket is accepted; so are attaching and discarding by
+/// hand.
+#[sqlx::test]
+async fn a_message_not_offered_is_still_attached_and_discarded(db: PgPool) {
+    let desk = desk(&db).await;
+    let mut messages = Vec::new();
+    for sender in ["one", "two", "three"] {
+        messages.push(testing::inbox_message(&db, &format!("{sender}@oakmont.test")).await);
+    }
+    crate::customers::offboard(&db, desk.oakmont).await.unwrap();
+    for &message in &messages {
+        assert!(!offered(&desk.ines, message).await);
+    }
+    let assistant = testing::addon(&db, "assistant").await.id;
+    let accept = |proposal: Uuid| format!("/api/proposals/{proposal}/accept");
+
+    let opening = json!({"action": "open_ticket", "customer_id": desk.brightfield});
+    let opening = triage_proposal(&db, assistant, messages[0], opening).await;
+    let refused = desk.ines.call("POST", &accept(opening), None).await;
+    assert_eq!(refused, address_refused());
+    let attaching = json!({"action": "attach", "ticket_number": desk.brightfield_ticket});
+    let attaching = triage_proposal(&db, assistant, messages[1], attaching).await;
+    let (status, json) = desk.ines.call("POST", &accept(attaching), None).await;
+    assert_eq!(status, StatusCode::OK, "{json}");
+
+    let attach = Sorting::Attach {
+        number: desk.brightfield_ticket,
+    };
+    for (sorting, message) in [(attach, messages[0]), (Sorting::Discard, messages[2])] {
+        let (status, json) = sorting.take(&desk.ines, message).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{sorting:?}: {json}");
+    }
 }

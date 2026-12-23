@@ -293,19 +293,22 @@ customers' assets among those it runs on, with a count made of their customers. 
 list they see only the names their customers have, and they give a customer none of its names,
 which an agent with access to all customers does; they still type external references in systems no
 add-on lists. In the inbox they see, and sort towards their customers and their tickets, only the
-messages of a departed requester of their customers, or from an address or domain of their
-customers once offboarded, with nothing about the sender leading to another customer; the other
-messages wait for an agent with access to all customers. Of the Assistant's proposals on those
-messages they see only the ones that open a ticket for one of their customers, attach the message
-to one of their tickets or discard it. On a child ticket of their customer whose parent belongs to
-a customer outside their access, usually the help desk's own organization, they see the parent's
-number and title only, without opening it; on a parent they see only their customers' children,
-the announcements that reached their customers with only their customers' key requesters, and the
-messages received from their customers' requesters, such as answers to an announcement, not those
-of senders who are nobody's requester. Every agent sees on a child the announcements its
-customer's key requesters received, with those recipients only. Sending an announcement, resolving
-the children of a parent, and reading and writing internal notes on a parent need access to all
-customers.
+messages of a departed requester of their customers, or from an address or domain of their customers
+once offboarded, with nothing about the sender leading to another customer. When nobody knows the
+sender, as one at the domain of an offboarded customer, and the agent may register the address with
+none of the customers they open tickets for, the inbox does not offer to open a ticket, nor to
+accept a proposal that opens one, and says that only an agent with access to all customers can; they
+still attach or discard the message. The other messages wait for an agent with access to all
+customers. Of the Assistant's proposals on those messages they see only the ones that open a ticket
+for one of their customers, attach the message to one of their tickets or discard it. On a child
+ticket of their customer whose parent belongs to a customer outside their access, usually the help
+desk's own organization, they see the parent's number and title only, without opening it; on a
+parent they see only their customers' children, the announcements that reached their customers with
+only their customers' key requesters, and the messages received from their customers' requesters,
+such as answers to an announcement, not those of senders who are nobody's requester. Every agent
+sees on a child the announcements its customer's key requesters received, with those recipients
+only. Sending an announcement, resolving the children of a parent, and reading and writing internal
+notes on a parent need access to all customers.
 A ticket is assigned only to an agent with access to its customer: taking a customer away from an
 agent unassigns the tickets of that customer assigned to them that are not closed, as deactivating
 them does, and the UI says how many.

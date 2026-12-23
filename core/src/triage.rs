@@ -1,6 +1,8 @@
 //! What agents do with a message waiting in the inbox: open a ticket for it, attach it to an
 //! existing ticket, or discard it.
 
+use std::collections::HashSet;
+
 use sqlx::{PgExecutor, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
@@ -156,6 +158,29 @@ async fn lock_waiting(
         from_name: from_name.filter(|n| !n.trim().is_empty()),
         subject,
     })
+}
+
+/// Of `senders`, those of messages waiting in the inbox, the ones from whose messages only an
+/// agent with access to all customers can open a ticket: they belong to nobody, and [`open_ticket`]
+/// would refuse an agent with `access` to register them with any customer they can choose. Any
+/// other refusal gives its own reason: the requester departed from the customer chosen, the address
+/// belongs to a requester of another customer, or the customer is offboarded. A message without a
+/// readable sender, which registers no address, is never shown to a limited agent.
+pub async fn senders_needing_all_customers(
+    db: &PgPool,
+    senders: Vec<String>,
+    access: &CustomerAccess,
+) -> Result<HashSet<String>> {
+    // The rule refuses them nothing: reading for it is spared.
+    if access.is_all() {
+        return Ok(HashSet::new());
+    }
+    let customers: Vec<Uuid> = crate::customers::getting_tickets(db, access)
+        .await?
+        .into_iter()
+        .map(|customer| customer.id)
+        .collect();
+    crate::requesters::outside_domains(db, &senders, &customers, access).await
 }
 
 /// Opens a ticket of `customer` for the message, as an agent with `access`, which holds both the

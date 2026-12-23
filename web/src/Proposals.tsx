@@ -64,10 +64,12 @@ export function ProposalWhat({ proposal: p }: { proposal: Proposal }) {
  * One proposal with its reason and the choices the agent's role allows; one this version does not
  * know can only be discarded.
  */
-function ProposalItem({ proposal, onMessage = false, busy, onAccept, onDiscard, extra }: {
+function ProposalItem({ proposal, onMessage = false, acceptable = true, busy, onAccept, onDiscard, extra }: {
   proposal: Proposal
   /** Whether it is on an inbox message, and not on a ticket. */
   onMessage?: boolean
+  /** False when accepting it is not offered: it opens a ticket the agent cannot open from the message. */
+  acceptable?: boolean
   busy: boolean
   onAccept: () => void
   onDiscard: () => void
@@ -75,7 +77,7 @@ function ProposalItem({ proposal, onMessage = false, busy, onAccept, onDiscard, 
 }) {
   const { t, locale } = useI18n()
   const { can } = useSession()
-  const canAccept = !!proposal.content && can(needs(proposal, onMessage, true))
+  const canAccept = acceptable && !!proposal.content && can(needs(proposal, onMessage, true))
   const canDiscard = can(needs(proposal, onMessage, false))
   // Follows the language the agent picks, as the add-on wrote it for that language.
   const rationale = inLanguage(proposal.rationale, locale)
@@ -169,8 +171,10 @@ export type TriageDone =
   | { kind: 'discarded' }
 
 /** The open proposal on an inbox message: triage, or one this version does not know. */
-export function InboxProposal({ proposal: p, sender, onDone, onDiscarded, onSignedOut }: {
+export function InboxProposal({ proposal: p, canOpenTicket, sender, onDone, onDiscarded, onSignedOut }: {
   proposal: Proposal
+  /** False when only an agent with access to all customers can open a ticket from the message; the inbox says so. */
+  canOpenTicket: boolean
   /** The message's sender, for the confirmation before a discard. */
   sender: string
   onDone: (done: TriageDone) => void
@@ -205,6 +209,7 @@ export function InboxProposal({ proposal: p, sender, onDone, onDiscarded, onSign
       <SuggestionTag by={p} />
       <ul className="proposal-list">
         <ProposalItem proposal={p} onMessage busy={action.busy} onAccept={accept} onDiscard={discard}
+          acceptable={canOpenTicket || c?.kind !== 'triage' || c.action !== 'open_ticket'}
           extra={<Problem error={action.error} />} />
       </ul>
     </div>

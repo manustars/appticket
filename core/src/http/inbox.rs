@@ -47,6 +47,13 @@ pub struct InboxMessage {
     /// A mail system wrote it by itself, such as an out-of-office reply: it waits here rather than
     /// open a ticket, whoever its sender is.
     automatic: bool,
+    /// Only an agent with access to all customers can open a ticket from the message, by hand or by
+    /// accepting a proposal: nobody knows its sender, whose address the signed-in agent may register
+    /// with none of the customers they can open tickets for. Do not offer it then. Never set for an
+    /// agent with access to all customers. When it is not set, opening may still be refused for
+    /// another reason, which the refusal says.
+    #[sqlx(skip)]
+    opening_needs_all_customers: bool,
     subject: String,
     /// The first 300 characters of the message's text; the whole text comes with the message alone.
     preview: String,
@@ -139,6 +146,11 @@ async fn waiting(
         if let Some(m) = messages.iter_mut().find(|m| m.id == closed.message) {
             m.answers_closed = Some(closed.ticket);
         }
+    }
+    let senders = messages.iter().map(|m| m.from_address.clone()).collect();
+    let needing = triage::senders_needing_all_customers(db, senders, access).await?;
+    for message in &mut messages {
+        message.opening_needs_all_customers = needing.contains(&message.from_address);
     }
     Ok(messages)
 }
