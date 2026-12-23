@@ -1,7 +1,9 @@
 // An instant shown in short, with its exact date and time within reach of a mouse, a finger and the
-// keyboard alike: live details' "2 hours ago" and the ticket lists' "14:05".
+// keyboard alike: live details' "2 hours ago" and the lists' "14:05".
 import { useState, type MouseEvent } from 'react'
+import { shortTime } from './dates'
 import { useI18n } from './i18n/context'
+import { useNow } from './useNow'
 
 /**
  * An instant shown as `children`, in short, that shows its exact date and time instead when it is
@@ -22,4 +24,14 @@ export function Instant({ at, children }: { at: string; children: string }) {
       <time dateTime={at}>{exact ? full : children}</time>
     </button>
   )
+}
+
+/**
+ * An instant as lists show it, by shortTime. Kept current, so that a list left open overnight no
+ * longer reads yesterday's times as today's.
+ */
+export function ShortInstant({ at }: { at: string }) {
+  const { locale } = useI18n()
+  const now = useNow(true)
+  return <Instant at={at}>{shortTime(at, now, locale)}</Instant>
 }

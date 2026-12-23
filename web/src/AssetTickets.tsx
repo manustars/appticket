@@ -4,13 +4,15 @@
 import { useId } from 'react'
 import type { TicketSummary } from './api/client'
 import { useI18n } from './i18n/context'
+import { ShortInstant } from './Instant'
 import { Problem } from './Problem'
 import { allStates, defaultFilters, ticketHref, ticketsHref } from './route'
 import type { Loaded } from './useAction'
 
 /**
- * The panel of the asset's tickets, each a link to it, and "All tickets of this asset", under the
- * caller's title and with its words for none: on a ticket they are the asset's other tickets.
+ * The panel of the asset's tickets, each a link to it and, beside the link, when it was updated in
+ * short, its exact time when pressed; then "All tickets of this asset". Under the caller's title and
+ * with its words for none: on a ticket they are the asset's other tickets.
  */
 export function AssetTickets({ assetId, tickets, title, empty, level = 2 }: {
   assetId: string
@@ -20,7 +22,7 @@ export function AssetTickets({ assetId, tickets, title, empty, level = 2 }: {
   /** Its title's heading level: 3 under the asset's own heading on a ticket. */
   level?: 2 | 3
 }) {
-  const { t, formatTime } = useI18n()
+  const { t } = useI18n()
   const id = useId()
   const list = tickets.data
   const Heading = level === 3 ? 'h3' : 'h2'
@@ -37,7 +39,7 @@ export function AssetTickets({ assetId, tickets, title, empty, level = 2 }: {
                 <a href={ticketHref(ticket.number)}>
                   <span className="number">#{ticket.number}</span> {ticket.title}
                 </a>
-                <time className="when" dateTime={ticket.updated_at}>{formatTime(ticket.updated_at)}</time>
+                <span className="when"><ShortInstant at={ticket.updated_at} /></span>
                 <p>
                   <span className={`state ${ticket.state}`}>{t(`state.${ticket.state}`)}</span>
                   <span className="muted">{ticket.assignee_name ?? t('asset.ticketUnassigned')}</span>
