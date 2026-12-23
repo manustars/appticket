@@ -366,7 +366,8 @@ pub async fn update(
     Ok(())
 }
 
-/// Makes the role the one new agents get when none is named.
+/// Makes the role the one new agents get when none is named, which gives it to them: `by` must hold
+/// every permission it has.
 pub async fn make_default(db: &PgPool, by: &Grant, id: Uuid) -> Result<()> {
     by.require(Permission::ManageRoles)?;
     let mut tx = db.begin().await?;
@@ -374,6 +375,7 @@ pub async fn make_default(db: &PgPool, by: &Grant, id: Uuid) -> Result<()> {
     if grant.administrator {
         return rule("the Administrator role cannot be the default for new agents");
     }
+    by.require_covers(&grant, "choose a default role")?;
     sqlx::query("UPDATE roles SET is_default = false WHERE is_default AND id <> $1")
         .bind(id)
         .execute(&mut *tx)

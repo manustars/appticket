@@ -897,7 +897,7 @@ export async function removeRole(id: string): Promise<void> {
   await call('DELETE', rolePath(id))
 }
 
-/** New agents get this role when none is named. */
+/** New agents get this role when none is named. Refused when it has a permission the agent's own role lacks. */
 export async function makeDefaultRole(id: string): Promise<void> {
   await call('POST', `${rolePath(id)}/default`)
 }

@@ -77,7 +77,8 @@ Rules agreed with the maintainer that the ticket schema must respect. Terms are 
   only by an agent who holds every permission it has (before and after the change), and an agent's
   role can be changed, their password reset or the agent deactivated only by an agent who holds
   every permission of that agent's role. Only an Administrator acts on Administrators.
-- One role, not the Administrator, is the default for new agents. The first agent of an
+- One role, not the Administrator, is the default for new agents. Making a role the default gives it
+  to them, so only an agent who holds every permission it has does it. The first agent of an
   installation gets the Administrator role.
 - A role that some agent has cannot be removed, nor can the default role.
 - Changes to a role or to an agent apply from the agent's next request, without signing in again.

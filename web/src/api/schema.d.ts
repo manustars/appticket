@@ -835,7 +835,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Makes the role the one new agents get when none is named. */
+        /**
+         * Makes the role the one new agents get when none is named. Refused when it has a permission the
+         *     agent's own role lacks.
+         */
         post: operations["make_default"];
         delete?: never;
         options?: never;
