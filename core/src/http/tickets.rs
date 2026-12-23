@@ -628,7 +628,9 @@ pub struct TopicChange {
     topic_id: Option<Uuid>,
 }
 
-/// Gives the ticket a topic, changes it or removes it, except on a closed ticket.
+/// Gives the ticket a topic, changes it or removes it, except on a closed ticket. A topic given
+/// closes the open topic proposal on the ticket; removing the topic closes none and brings none
+/// back.
 #[utoipa::path(put, path = "/api/tickets/{number}/topic", tag = "tickets",
     params(("number" = i64, Path, description = "The ticket's number")),
     request_body = TopicChange,
@@ -648,7 +650,8 @@ async fn set_topic(
 }
 
 /// Accepts a proposal: it is applied as if the agent did it. A draft reply comes back to be put
-/// in the composer; nothing is sent. A proposal not shown to the agent is not found.
+/// in the composer; nothing is sent. A proposal whose content is null cannot be accepted. A
+/// proposal not shown to the agent is not found.
 #[utoipa::path(post, path = "/api/proposals/{id}/accept", tag = "proposals",
     params(("id" = Uuid, Path, description = "The proposal")),
     responses((status = OK, body = crate::proposals::Accepted), (status = NOT_FOUND, body = Problem),

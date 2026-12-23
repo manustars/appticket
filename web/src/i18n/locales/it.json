@@ -908,6 +908,7 @@
   "proposals.services": "Collegare i servizi: {services}",
   "proposals.topic": "Impostare l'argomento {topic}",
   "proposals.someTopic": "un argomento",
+  "proposals.unknown": "Un suggerimento di un tipo che questa versione non conosce: si può solo scartare.",
   "proposals.reply": "Una bozza di risposta al richiedente:",
   "proposals.replaceDraft": "Sostituire il testo già scritto nella risposta con la bozza dell'add-on {addon}?",
   "proposals.draftReady": "La bozza dell'add-on {addon} è qui sotto. <strong>Non è stato ancora inviato nulla</strong>: leggila, modificala se serve e poi inviala tu.",
