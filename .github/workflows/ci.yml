@@ -226,7 +226,8 @@ jobs:
   # MeshCentral add-ons, and refuses a key it does not know, the four images build (nothing is
   # pushed; publishing happens in release.yml on version tags), and the chart installs with its
   # own PostgreSQL and the core's image built here, in a kind cluster, and in another one is
-  # upgraded from the released chart on a CloudNativePG cluster.
+  # upgraded from the released chart on a CloudNativePG cluster, and from the latest release's
+  # with --reuse-values.
   deploy:
     runs-on: ubuntu-latest
     steps:
@@ -297,9 +298,12 @@ jobs:
       # The upgrade guard in a kind cluster with the CloudNativePG operator: the released chart,
       # whose default was a CloudNativePG cluster, is installed and then upgraded to this one. With
       # the default values the upgrade is refused; with postgresql.mode=cloudnativepg it keeps the
-      # data; and a standalone release is refused another mode. The script fetches the released
-      # tag, which the checkout above does not hold.
-      - name: Upgrade from the released chart, and the guard's refusals
+      # data; and a standalone release is refused another mode. Then the chart of the latest release
+      # is installed beside them with its default values and upgraded to this one with
+      # --reuse-values: a setting added since, without a default in the templates, fails it when
+      # that stops Helm or the core (the script's header says what it does not catch). The script
+      # fetches the released tags, which the checkout above does not hold.
+      - name: Upgrade from the released charts, with --reuse-values too, and the guard's refusals
         run: bash scripts/test-upgrade-guard.sh hd-core:ci
 
   # The values schema with Helm 3, which users may still run: the deploy job's Helm is the latest,
