@@ -714,19 +714,7 @@ pub async fn open(
         return rule("a ticket needs a title");
     }
     let mut tx = db.begin().await?;
-    // Shared-locked until the ticket is written, as an add-on's ticket holds it: offboarding the
-    // customer at the same time waits, and a ticket that waited for it reads it offboarded.
-    let offboarded: Option<bool> = sqlx::query_scalar(
-        "SELECT offboarded_at IS NOT NULL FROM customers WHERE id = $1 FOR SHARE",
-    )
-    .bind(customer)
-    .fetch_optional(&mut *tx)
-    .await?;
-    match offboarded {
-        None => return Err(Error::NotFound("customer")),
-        Some(true) => return rule("the customer is offboarded and gets no new tickets"),
-        Some(false) => {}
-    }
+    crate::customers::share_for_ticket(&mut tx, customer).await?;
     let requester = match new
         .requester_email
         .as_deref()
@@ -909,7 +897,7 @@ pub(crate) async fn unassign_without_access(
 /// them before their tickets (`agents::set_customer_access`, `agents::deactivate`), until the end
 /// of the transaction, so that what is read of them stays true until it is acted on. Taken before
 /// the tickets, in the same order.
-async fn lock_agents(tx: &mut Transaction<'_, Postgres>, agents: &[Uuid]) -> Result<()> {
+pub(crate) async fn lock_agents(tx: &mut Transaction<'_, Postgres>, agents: &[Uuid]) -> Result<()> {
     sqlx::query("SELECT 1 FROM agents WHERE id = ANY($1) ORDER BY id FOR SHARE")
         .bind(agents)
         .execute(&mut **tx)

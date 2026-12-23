@@ -501,10 +501,22 @@ Decided in [ADR 0017](adr/0017-requesters-sign-in-to-the-portal-with-an-e-mail-l
   add-on is already linked to, for assets of different customers, for a retired asset on either
   side, and for two assets whose hardware UUIDs both exist and differ. Tickets that are not closed
   and link the first asset link the chosen one in its place; closed tickets keep the first asset,
-  as a closed ticket changes no more, and so do the remote sessions recorded on it. Other add-ons
-  linked to the first asset unlink themselves, as from any retired asset, and open link proposals
-  on it can only be discarded. It is not undone by hand: the add-on unlinks itself when the asset
-  leaves its system, as from any asset it is linked to.
+  as a closed ticket changes no more, and so do the remote sessions recorded on it. It is not
+  undone by hand: each add-on unlinks itself when the asset leaves its system, as from any asset it
+  is linked to.
+- When an asset is linked by hand, this passes to the chosen asset too, while the services that run on
+  the first asset stay on it:
+  - The other add-ons linked to it become linked to the chosen asset, each with its reference. One
+    that already knows the chosen asset by another reference, as its source or linked to it,
+    refuses the whole link: an add-on knows an asset by one reference. When the two are one asset,
+    the first reference is removed from the add-on's system, and the add-on unlinks itself from the
+    first asset.
+  - The open link proposals about it are about the chosen asset from then on, and still say which
+    asset matched, and by what. Those agents could not accept there are discarded, by the agent who
+    links: those of an add-on that is the chosen asset's source or linked to it, and those whose
+    hardware UUID differs from either asset's. As after any discard, the add-on's next attempt with
+    that reference creates its own asset. The proposals already on the chosen asset stay.
+  - Its holder, when the chosen asset has none; the chosen asset otherwise keeps its own.
 - Agents who manage customers set a customer's external references in an add-on's system,
   choosing from the add-on's name list; the add-on only reads them. The add-on replaces its whole
   name list, with the nesting of its names (each name once ignoring case, nested in another of

@@ -626,6 +626,14 @@ async fn record(
     refused: Option<Refusal>,
 ) -> Result<Uuid> {
     let id = Uuid::new_v4();
+    let mut tx = db.begin().await?;
+    // The record refers to the customer and the asset: the customer is taken first, as by the
+    // changes that take both, such as linking the asset into another by hand, so that one under way
+    // never waits for this record while it waits for that change.
+    sqlx::query("SELECT 1 FROM customers WHERE id = $1 FOR KEY SHARE")
+        .bind(target.customer_id)
+        .execute(&mut *tx)
+        .await?;
     sqlx::query(
         "INSERT INTO remote_sessions
              (id, agent_id, asset_id, customer_id, view, addon, ticket_id, refused, started_at)
@@ -640,8 +648,9 @@ async fn record(
     .bind(target.ticket_id)
     .bind(refused)
     .bind(opening.clock.now())
-    .execute(db)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
     Ok(id)
 }
 

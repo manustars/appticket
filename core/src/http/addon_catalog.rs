@@ -97,8 +97,9 @@ async fn written(
 /// An asset whose hardware UUID differs from the one sent never matches, whatever its serial number
 /// or name; a hardware UUID missing on either side blocks nothing. Sending the asset again while
 /// the proposal is open answers the same proposal, with the name, serial number and hardware UUID
-/// just sent, even when the asset it matched was renamed or retired since; once agents discard it,
-/// the next attempt creates the asset.
+/// just sent, even when the asset it matched was renamed or retired since; when agents linked that
+/// asset into another by hand, the proposal is about that one. Once agents discard it, the next
+/// attempt creates the asset.
 ///
 /// Once agents accept it, the add-on is linked to that asset and the reference reaches it: sending
 /// what the asset has answers it with 200 and changes nothing, while any change to its kind, name,
@@ -180,9 +181,9 @@ async fn retire_supplied_asset(
 
 /// Unlinks the add-on from an asset it is linked to, when the asset leaves the add-on's system:
 /// the asset stays as it was, retired or not, and the add-on's reference no longer reaches it.
-/// Unlinking again changes nothing; an add-on that never was linked to the asset is refused, its
-/// source included, which retires it instead, as is an asset of an offboarded customer. Scope
-/// `catalog:write`.
+/// Unlinking again changes nothing; an add-on that never was linked to the asset, nor to one agents
+/// linked into it by hand, is refused, its source included, which retires it instead, as is an asset
+/// of an offboarded customer. Scope `catalog:write`.
 #[utoipa::path(post, path = "/api/addon/assets/{id}/unlink", tag = "add-ons",
     params(("id" = Uuid, Path, description = "The asset")),
     responses((status = NO_CONTENT), (status = NOT_FOUND, body = Problem),

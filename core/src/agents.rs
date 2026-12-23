@@ -366,6 +366,14 @@ pub async fn set_customer_access(
         );
     }
     let mut tx = db.begin().await?;
+    if let CustomerAccessChange::List { customer_ids } = access {
+        // The list refers to its customers: they are taken before the agent, as by every change to
+        // a customer that then records the agent who makes it.
+        sqlx::query("SELECT 1 FROM customers WHERE id = ANY($1) ORDER BY id FOR KEY SHARE")
+            .bind(customer_ids)
+            .execute(&mut *tx)
+            .await?;
+    }
     let role = lock_for_change(
         &mut tx,
         by,
@@ -426,15 +434,48 @@ pub async fn set_customer_access(
 /// Takes the agent off the tickets assigned to them that are not closed, but those of the
 /// customers in `keep`: every one of them when `keep` is empty. Returns how many.
 async fn unassign(tx: &mut Transaction<'_, Postgres>, agent: Uuid, keep: &[Uuid]) -> Result<u64> {
-    Ok(sqlx::query(
-        "UPDATE tickets SET assignee_id = NULL, updated_at = now()
-         WHERE assignee_id = $1 AND state <> 'closed' AND NOT customer_id = ANY($2)",
+    // By number, as linking an asset into another by hand takes the ones it changes.
+    let tickets: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM tickets
+         WHERE assignee_id = $1 AND state <> 'closed' AND NOT customer_id = ANY($2)
+         ORDER BY number
+         FOR NO KEY UPDATE",
     )
     .bind(agent)
     .bind(keep)
-    .execute(&mut **tx)
-    .await?
-    .rows_affected())
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(
+        sqlx::query("UPDATE tickets SET assignee_id = NULL, updated_at = now() WHERE id = ANY($1)")
+            .bind(&tickets)
+            .execute(&mut **tx)
+            .await?
+            .rows_affected(),
+    )
+}
+
+/// Locks the agent making a change to the customer, before its tickets, and checks that they still
+/// may: their session has ended when they were deactivated meanwhile, and `what` is not found when
+/// the customer is no longer within their access.
+pub(crate) async fn lock_acting(
+    tx: &mut Transaction<'_, Postgres>,
+    agent: Uuid,
+    customer: Uuid,
+    what: &'static str,
+) -> Result<()> {
+    crate::tickets::lock_agents(tx, &[agent]).await?;
+    let (active, all, list): (bool, bool, Vec<Uuid>) = sqlx::query_as(
+        "SELECT deactivated_at IS NULL, all_customers,
+                ARRAY(SELECT customer_id FROM agent_customers WHERE agent_id = agents.id)
+         FROM agents WHERE id = $1",
+    )
+    .bind(agent)
+    .fetch_one(&mut **tx)
+    .await?;
+    if !active {
+        return Err(Error::SessionEnded);
+    }
+    crate::customer_access::CustomerAccess::from_stored(all, list).require_customer(customer, what)
 }
 
 /// Sets another agent's password, the given one or a generated one (returned), and ends all of

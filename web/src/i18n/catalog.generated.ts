@@ -353,7 +353,11 @@ export interface Messages {
   "asset.linkIntoChoose": { plural: false; placeholders: never; tags: never }
   "asset.linkIntoNone": { plural: false; placeholders: "addon"; tags: never }
   "asset.confirmLinkInto": { plural: false; placeholders: "addon" | "asset" | "name" | "reference"; tags: never }
-  "asset.confirmLinkIntoHeld": { plural: false; placeholders: "addon" | "asset" | "holder" | "name" | "reference"; tags: never }
+  "asset.confirmLinkIntoAddons": { plural: false; placeholders: "addons" | "asset" | "name"; tags: never }
+  "asset.confirmLinkIntoProposals": { plural: false; placeholders: "asset" | "name"; tags: never }
+  "asset.confirmLinkIntoHolder": { plural: false; placeholders: "asset" | "holder" | "name"; tags: never }
+  "asset.confirmLinkIntoHolderStays": { plural: false; placeholders: "asset" | "holder" | "name" | "previous"; tags: never }
+  "asset.confirmLinkIntoForGood": { plural: false; placeholders: never; tags: never }
   "asset.noRemoteSessions": { plural: false; placeholders: never; tags: never }
   "asset.remoteSessionThrough": { plural: false; placeholders: "addon"; tags: never }
   "asset.remoteSessionFrom": { plural: false; placeholders: "number"; tags: "link" }
@@ -647,6 +651,7 @@ export interface Messages {
   "assets.sameHardwareUuid": { plural: false; placeholders: never; tags: never }
   "assets.sameSerialNumber": { plural: false; placeholders: "serialNumber"; tags: never }
   "assets.sameName": { plural: false; placeholders: never; tags: never }
+  "assets.sameAsMatched": { plural: false; placeholders: "asset" | "same"; tags: never }
   "assets.hardwareUuidsDiffer": { plural: false; placeholders: "addon" | "asset" | "current" | "sent"; tags: never }
   "assets.acceptLink": { plural: false; placeholders: never; tags: never }
   "assets.acceptLinkNamed": { plural: false; placeholders: "name"; tags: never }

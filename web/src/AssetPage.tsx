@@ -228,7 +228,11 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
             onSignedOut={onSignedOut} />
           <WhereItComesFrom asset={a}
             linksInto={manages && changeable && a.source_addon
-              ? { onLinked: () => Promise.all([reloadAsset(), reloadTickets(), reloadProposals()]) }
+              ? {
+                  // Said also when the proposals could not be read: there may be some.
+                  hasProposals: proposals.data?.some((p) => p.asset_id === a.id) ?? true,
+                  onLinked: () => Promise.all([reloadAsset(), reloadTickets(), reloadProposals()]),
+                }
               : null}
             onSignedOut={onSignedOut} />
           <Problem error={proposals.error} />
@@ -514,8 +518,11 @@ function AssetData({ asset: a, editWith, onChanged, onSignedOut }: {
  */
 function WhereItComesFrom({ asset: a, linksInto, onSignedOut }: {
   asset: AssetWithState
-  /** Offered when the agent may link the asset into another: what to do once it is. */
-  linksInto: { onLinked: () => Promise<unknown> } | null
+  /**
+   * Offered when the agent may link the asset into another: whether it has open link proposals,
+   * and what to do once it is linked.
+   */
+  linksInto: { hasProposals: boolean; onLinked: () => Promise<unknown> } | null
   onSignedOut: () => void
 }) {
   const { t } = useI18n()
@@ -543,7 +550,7 @@ function WhereItComesFrom({ asset: a, linksInto, onSignedOut }: {
         ))}
       </ul>
       {linksInto && (
-        <LinkInto asset={a} onSignedOut={onSignedOut} onLinked={async () => {
+        <LinkInto asset={a} hasProposals={linksInto.hasProposals} onSignedOut={onSignedOut} onLinked={async () => {
           await linksInto.onLinked()
           // The asset, retired by now, is linked into no other: the focus goes from the button,
           // which is gone, to the heading above it.
@@ -554,7 +561,11 @@ function WhereItComesFrom({ asset: a, linksInto, onSignedOut }: {
   )
 }
 
-/** Whether the asset an add-on supplied may be linked into `other`, as the core allows. */
+/**
+ * Whether the asset an add-on supplied may be linked into `other`, as the core allows. One that
+ * another add-on of the asset knows too is offered all the same: the core refuses it saying what to
+ * do in that add-on's system, which the agent would not learn from an asset missing from the list.
+ */
 function linkableInto(a: AssetWithState, other: Asset): boolean {
   const addon = a.source_addon
   return other.id !== a.id
@@ -569,10 +580,12 @@ function linkableInto(a: AssetWithState, other: Asset): boolean {
  * "Link to another asset…": for the pair no link proposal matched, the agent picks among the
  * customer's other active assets, by name, kind and site, the one this asset an add-on supplied is,
  * and confirms what follows: the add-on is linked to it with its reference, this asset is retired,
- * and the tickets that are not closed refer to the chosen one instead.
+ * the tickets that are not closed refer to the chosen one instead, and what else this one has
+ * passes to it: its linked add-ons, its open link proposals and, unless that one has one, its holder.
  */
-function LinkInto({ asset: a, onLinked, onSignedOut }: {
+function LinkInto({ asset: a, hasProposals, onLinked, onSignedOut }: {
   asset: AssetWithState
+  hasProposals: boolean
   onLinked: () => Promise<unknown>
   onSignedOut: () => void
 }) {
@@ -602,10 +615,24 @@ function LinkInto({ asset: a, onLinked, onSignedOut }: {
   function link(event: FormEvent) {
     event.preventDefault()
     if (!into || !a.reference) return
-    const names = { name: a.name, asset: into.name, addon, reference: a.reference }
-    const question = a.holder
-      ? t('asset.confirmLinkIntoHeld', { ...names, holder: requesterLabel(t, a.holder.name, a.holder.address) })
-      : t('asset.confirmLinkInto', names)
+    const names = { name: a.name, asset: into.name }
+    const holder = a.holder && requesterLabel(t, a.holder.name, a.holder.address)
+    const question = [
+      t('asset.confirmLinkInto', { ...names, addon, reference: a.reference }),
+      a.linked_addons.length > 0 && t('asset.confirmLinkIntoAddons', {
+        ...names,
+        addons: a.linked_addons.map((l) => addonName(l.addon, l.addon_display_name ?? null)).join(', '),
+      }),
+      hasProposals && t('asset.confirmLinkIntoProposals', names),
+      holder && (into.holder
+        ? t('asset.confirmLinkIntoHolderStays', {
+            ...names,
+            holder: requesterLabel(t, into.holder.name, into.holder.address),
+            previous: holder,
+          })
+        : t('asset.confirmLinkIntoHolder', { ...names, holder })),
+      t('asset.confirmLinkIntoForGood'),
+    ].filter(Boolean).join('\n\n')
     if (!window.confirm(question)) return
     void action.run(() => linkAssetInto(a.id, into.id)).then(async (ok) => {
       if (!ok) {

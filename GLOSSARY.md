@@ -226,7 +226,8 @@ has, with the same hardware UUID, else serial number, else name; two assets whos
 differ are never proposed as one. Agents who manage the catalog accept it, linking the add-on to
 that asset, or discard it. For a pair no key matches, they link by hand instead: they link the
 add-on's asset into the one it is, which links the add-on to that asset as accepting a proposal
-would, and retires the add-on's asset.
+would, passes to it the other linked add-ons, the open link proposals (discarding those that could
+not be accepted there) and, if it has none, the holder, and retires the add-on's asset.
 _Avoid_: Match, duplicate, merge request
 
 **Alert**:

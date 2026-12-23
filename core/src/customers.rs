@@ -193,6 +193,24 @@ pub(crate) async fn lock_active(tx: &mut Transaction<'_, Postgres>, id: Uuid) ->
     }
 }
 
+/// Shared-locks the customer an agent opens a ticket of, refused when offboarded, until the ticket
+/// is written: offboarding the customer waits, and a ticket that waited for it reads it offboarded.
+/// Taken before the requester and the assets, as a change to the customer's assets, which holds it,
+/// may wait for either.
+pub(crate) async fn share_for_ticket(tx: &mut Transaction<'_, Postgres>, id: Uuid) -> Result<()> {
+    let offboarded: Option<bool> = sqlx::query_scalar(
+        "SELECT offboarded_at IS NOT NULL FROM customers WHERE id = $1 FOR SHARE",
+    )
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    match offboarded {
+        None => Err(Error::NotFound("customer")),
+        Some(true) => rule("the customer is offboarded and gets no new tickets"),
+        Some(false) => Ok(()),
+    }
+}
+
 /// Adds a customer with the mail domains of its requesters. The help desk's own organization is
 /// created once, at setup, from the command line.
 pub async fn create(db: &PgPool, name: &str, domains: &[String]) -> Result<Uuid> {

@@ -143,9 +143,10 @@ pub struct LinkProposal {
     /// Empty when the add-on sent none, or from a core that predates hardware UUIDs.
     #[serde(default)]
     pub hardware_uuid: Option<String>,
-    /// What the two assets have in common.
+    /// What the two assets had in common when the core recorded the proposal.
     pub matched_by: MatchedBy,
-    /// The asset it matched, and that asset's name.
+    /// The asset it is about, and that asset's name: the one it matched or, once agents linked that
+    /// one into another by hand, the one they chose.
     pub asset_id: Uuid,
     pub asset_name: String,
 }

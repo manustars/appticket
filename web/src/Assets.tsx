@@ -131,7 +131,8 @@ const sameAs: Record<
 /**
  * The open link proposals on the customer's assets, or on one asset on its page: an add-on would
  * create an asset with the same hardware UUID, serial number or name as one the customer has, and
- * the core asked the agents instead. Every agent sees them; those who manage the catalog accept
+ * the core asked the agents instead; one passed on by linking the asset it matched into another by
+ * hand says which asset that was. Every agent sees them; those who manage the catalog accept
  * them, linking the add-on to that asset, or discard them, and the add-on then creates its own
  * asset. A proposal whose hardware UUIDs differ by now, as either changed since it was recorded,
  * says so and is only discarded: those are two machines.
@@ -171,7 +172,9 @@ function LinkProposals({ proposals, readOnly, busy, onAccept, onDiscard }: {
                 })}
                 {' '}
                 <span className="muted">
-                  · {sameAs[p.matched_by](t, p)}
+                  · {p.matched_asset
+                    ? t('assets.sameAsMatched', { same: sameAs[p.matched_by](t, p), asset: p.matched_asset.name })
+                    : sameAs[p.matched_by](t, p)}
                 </span>
               </span>
               {twoMachines && (
