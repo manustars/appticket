@@ -33,7 +33,7 @@ as missed, and otherwise the ticket counts neither as met nor as missed.
 
 When the priority changes, the solution time starts again from the change, with the time the
 ticket's SLA gives the new priority as the SLA reads at that moment; the first response time
-starts again too, unless the first reply was already sent. The same happens when the ticket moves
+starts again too, unless the first reply was already written. The same happens when the ticket moves
 to another customer, with that customer's SLA. Service desk tools commonly count from the opening
 instead. Here the time an SLA gives a priority is promised from when the ticket has that priority:
 a ticket that became urgent on Wednesday was not urgent on Monday, and counting from Monday would

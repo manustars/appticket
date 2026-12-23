@@ -4,8 +4,8 @@ Waiting meant one thing: the help desk awaits the requester. With SLAs (ADR 0019
 time stops while a ticket waits, so waiting has to say what for, or any slow ticket could be left
 there. A ticket is now put in Waiting only with a waiting reason, one of a fixed list the product
 defines: waiting for the customer, waiting for a supplier or another third party, or an
-intervention agreed for a date. Each of them says that the next step is not the help desk's, and
-each stops the solution time.
+intervention agreed for a date. Each of them says why the help desk cannot go on with the ticket
+for now, and each stops the solution time.
 
 An intervention agreed for a date needs the date, and on that day, at the start of the coverage
 of the ticket's SLA, the ticket returns to Open by itself, so that it is among the tickets to act
