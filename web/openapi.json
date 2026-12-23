@@ -2543,7 +2543,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Makes the role the one new agents get when none is named.",
+        "summary": "Makes the role the one new agents get when none is named. Refused when it has a permission the\nagent's own role lacks.",
         "operationId": "make_default",
         "parameters": [
           {

@@ -398,7 +398,8 @@ async fn remove_role(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Makes the role the one new agents get when none is named.
+/// Makes the role the one new agents get when none is named. Refused when it has a permission the
+/// agent's own role lacks.
 #[utoipa::path(post, path = "/api/admin/roles/{id}/default", tag = "admin",
     params(("id" = Uuid, Path, description = "The role")),
     responses((status = NO_CONTENT), (status = NOT_FOUND, body = Problem),
