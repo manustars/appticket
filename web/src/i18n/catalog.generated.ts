@@ -801,6 +801,7 @@ export interface Messages {
   "account.tooShort": { plural: true; placeholders: "count"; tags: never }
   "account.mismatch": { plural: false; placeholders: never; tags: never }
   "account.wrongCurrent": { plural: false; placeholders: never; tags: never }
+  "account.tooManyFailures": { plural: true; placeholders: "count"; tags: never }
   "account.changed": { plural: false; placeholders: never; tags: never }
   "account.submit": { plural: false; placeholders: never; tags: never }
   "account.noLocalPassword": { plural: false; placeholders: never; tags: never }

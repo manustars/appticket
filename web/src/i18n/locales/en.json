@@ -908,6 +908,10 @@
   },
   "account.mismatch": "The two new passwords are not the same.",
   "account.wrongCurrent": "The current password is wrong.",
+  "account.tooManyFailures": {
+    "one": "Too many failed sign-ins. Try again in {count} minute.",
+    "other": "Too many failed sign-ins. Try again in {count} minutes."
+  },
   "account.changed": "Password changed. Your other sessions have ended.",
   "account.submit": "Change password",
   "account.noLocalPassword": "You sign in through the identity provider and have no local password. An administrator can give you one.",

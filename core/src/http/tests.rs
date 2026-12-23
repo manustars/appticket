@@ -35,6 +35,7 @@ mod link_proposals_by_hardware_uuid;
 mod live_details;
 mod moves_within_access;
 mod name_lists;
+mod own_password;
 mod parents_within_access;
 mod portal_identity_provider;
 mod portal_messages;

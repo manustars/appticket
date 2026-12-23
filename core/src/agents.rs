@@ -466,31 +466,50 @@ pub async fn reset_password(
     Ok(generated)
 }
 
-/// An agent changes their own password; every session but `keep_session` ends. An agent without
-/// a local password has none to change.
+/// The refusal of changing one's own password by an agent who has no local password.
+pub fn no_local_password() -> Error {
+    Error::Rule(
+        "you have no local password: you sign in through the identity provider, and an \
+         administrator can give you a password"
+            .into(),
+    )
+}
+
+/// An agent changes their own password; every session but `keep_session`, the one they ask from,
+/// ends. `None`, and nothing changes, when `current` is not their password. An agent without a
+/// local password has none to change. Refused when `keep_session` has ended, as it does when
+/// another agent resets the password or deactivates the agent: judged with the agent locked, so
+/// that the change never undoes theirs.
 pub async fn change_own_password(
     db: &PgPool,
     agent: Uuid,
     keep_session: &str,
     current: &str,
     new: &str,
-) -> Result<()> {
-    let hash: Option<String> = sqlx::query_scalar("SELECT password_hash FROM agents WHERE id = $1")
-        .bind(agent)
-        .fetch_optional(db)
-        .await?
-        .ok_or(Error::NotFound("agent"))?;
-    let Some(hash) = hash else {
-        return rule(
-            "you have no local password: you sign in through the identity provider, and an \
-             administrator can give you a password",
-        );
-    };
+) -> Result<Option<()>> {
+    let mut tx = db.begin().await?;
+    let hash: Option<String> =
+        sqlx::query_scalar("SELECT password_hash FROM agents WHERE id = $1 FOR UPDATE")
+            .bind(agent)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(Error::NotFound("agent"))?;
+    // A statement of its own, which sees what whoever had the agent locked has done.
+    let signed_in: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM agent_sessions WHERE agent_id = $1 AND token_hash = $2)",
+    )
+    .bind(agent)
+    .bind(auth::token_hash(keep_session))
+    .fetch_one(&mut *tx)
+    .await?;
+    if !signed_in {
+        return Err(Error::SessionEnded);
+    }
+    let hash = hash.ok_or_else(no_local_password)?;
     if !auth::verify_password(current, &hash) {
-        return Err(Error::Forbidden("the current password is wrong".into()));
+        return Ok(None);
     }
     check_password(new)?;
-    let mut tx = db.begin().await?;
     sqlx::query("UPDATE agents SET password_hash = $2 WHERE id = $1")
         .bind(agent)
         .bind(auth::hash_password(new)?)
@@ -502,7 +521,7 @@ pub async fn change_own_password(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    Ok(())
+    Ok(Some(()))
 }
 
 /// Deactivates an agent, who leaves the help desk: their sessions end and the tickets assigned to
@@ -859,17 +878,22 @@ mod tests {
         .await
         .unwrap()
         .unwrap();
-        assert!(matches!(
-            change_own_password(&db, ada, &here, "wrong password", "second password").await,
-            Err(Error::Forbidden(_))
-        ));
+        assert!(
+            change_own_password(&db, ada, &here, "wrong password", "second password")
+                .await
+                .unwrap()
+                .is_none()
+        );
         assert!(matches!(
             change_own_password(&db, ada, &here, "first password", "short").await,
             Err(Error::Rule(_))
         ));
-        change_own_password(&db, ada, &here, "first password", "second password")
-            .await
-            .unwrap();
+        assert!(
+            change_own_password(&db, ada, &here, "first password", "second password")
+                .await
+                .unwrap()
+                .is_some()
+        );
         assert!(auth::tests::works(&db, &here).await);
         assert!(!auth::tests::works(&db, &elsewhere).await);
         assert!(

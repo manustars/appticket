@@ -491,8 +491,9 @@ directory once agents sign in through it. After `core.signIn.failures` failures
 (`HD_SIGN_IN_WINDOW_SECONDS`, default 900, that is 15 minutes), the next four attempts wait 1, 2,
 4 and 8 seconds before the password is checked, and attempts after those are refused without
 checking it until a window has passed since the last failure. The sign-in page then says to try
-again later. At most `failures` + 4 passwords are checked per account within a window: keep that
-below the directory's own lockout threshold.
+again later. An agent who changes their own password gives the current one within the same limits,
+and a wrong one counts as a failed sign-in. At most `failures` + 4 passwords are checked per
+account within a window: keep that below the directory's own lockout threshold.
 
 A sign-in counts under the address of the connection it comes on. Behind the chart's Ingress
 every connection comes from the ingress controller, which passes the browser's address on in

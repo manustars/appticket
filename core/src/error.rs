@@ -14,6 +14,8 @@ pub enum Error {
     /// The agent's role does not allow it, or it needs access to all customers, which the agent
     /// does not have; the text says what, starting with a word as `Rule`'s does.
     Forbidden(String),
+    /// The session the agent asked from has ended since: they are no longer signed in.
+    SessionEnded,
     Internal(anyhow::Error),
 }
 
@@ -54,6 +56,7 @@ impl fmt::Display for Error {
         match self {
             Error::NotFound(what) => write!(f, "{what} not found"),
             Error::Rule(why) | Error::Forbidden(why) => f.write_str(why),
+            Error::SessionEnded => f.write_str("the session has ended"),
             Error::Internal(error) => write!(f, "{error:#}"),
         }
     }

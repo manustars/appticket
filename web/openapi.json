@@ -6904,6 +6904,7 @@
           "session"
         ],
         "summary": "Changes the signed-in agent's password; their other sessions end. Refused (409) for an agent\nwithout a local password.",
+        "description": "A wrong current password (403) counts as a failed sign-in of the agent's account and from the\naddress, and failed sign-ins count here: past the limits the change is slowed, then refused for\na while (`Retry-After` says how long) without the password being checked.",
         "operationId": "change_password",
         "requestBody": {
           "content": {
@@ -6936,6 +6937,25 @@
             }
           },
           "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "Seconds until attempts are accepted again"
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {

@@ -65,8 +65,9 @@ impl SignInLimits {
         }
     }
 
-    /// Runs `check`, the password check of a sign-in as `account` from `address`, within the
-    /// limits. `check` gives `None` when the password is wrong or the account unknown.
+    /// Runs `check`, the password check of a sign-in as `account` from `address` or of a change of
+    /// the account's own password, within the limits. `check` gives `None` when the password is
+    /// wrong or the account unknown.
     pub async fn guard<T>(
         &self,
         db: &PgPool,
