@@ -35,6 +35,16 @@
 - **Agents have one role each;** the product defines the permissions, the help desk the roles,
   and every request that changes something checks its permission
   ([ADR 0007](docs/adr/0007-roles-and-permissions.md)).
+- **A customer has an SLA,** made by the help desk, with a first response time and a solution
+  time per priority counted in the SLA's coverage; the timer starts again when the priority
+  changes
+  ([ADR 0019](docs/adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-when-the-priority-changes.md)).
+  A ticket waits only for a stated reason, which is what stops the timer, and the core keeps each
+  ticket's history
+  ([ADR 0020](docs/adr/0020-waiting-needs-a-reason-and-the-core-keeps-each-ticket-s-history.md)).
+- **Every agent reads statistics** within their customer access; figures per agent are off until
+  the help desk turns them on
+  ([ADR 0021](docs/adr/0021-figures-per-agent-are-off-until-the-help-desk-turns-them-on.md)).
 - **Installs** use the Helm chart or Compose, with the database standalone (the default),
   through CloudNativePG (chart only) or external
   ([ADR 0009](docs/adr/0009-two-ways-to-install-three-ways-to-get-the-database.md)).
