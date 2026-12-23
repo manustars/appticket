@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 use super::{ApiError, AppState, Problem};
 use crate::auth::SignedIn;
+use crate::customers::CustomerEntry;
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -40,14 +41,6 @@ async fn list_agents(
     ))
 }
 
-#[derive(Serialize, ToSchema, sqlx::FromRow)]
-pub struct CustomerEntry {
-    id: Uuid,
-    name: String,
-    /// Whether this is the help desk's own organization.
-    is_help_desk: bool,
-}
-
 /// Customers within the agent's customer access that can get new tickets (offboarded ones are
 /// left out), by name.
 #[utoipa::path(get, path = "/api/customers", tag = "directory",
@@ -57,13 +50,6 @@ async fn list_customers(
     agent: SignedIn,
 ) -> Result<Json<Vec<CustomerEntry>>, ApiError> {
     Ok(Json(
-        sqlx::query_as(
-            "SELECT id, name, is_help_desk FROM customers
-             WHERE offboarded_at IS NULL AND ($1::uuid[] IS NULL OR id = ANY($1))
-             ORDER BY name",
-        )
-        .bind(agent.customer_access.narrowing())
-        .fetch_all(&state.db)
-        .await?,
+        crate::customers::getting_tickets(&state.db, &agent.customer_access).await?,
     ))
 }

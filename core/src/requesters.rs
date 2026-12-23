@@ -2,6 +2,8 @@
 //! exactly one requester, and a reply goes to the address the requester last wrote from on the
 //! ticket. Rules are in docs/domain-rules.md ("People").
 
+use std::collections::HashSet;
+
 use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Postgres, Transaction};
 use time::OffsetDateTime;
@@ -120,7 +122,7 @@ pub(crate) async fn recognise(
         Some((_, _, true)) => return Ok(Recognised::Excluded),
         None => {}
     }
-    let Some((_, domain)) = address.rsplit_once('@') else {
+    let Some(domain) = domain_of(address) else {
         return Ok(Recognised::Unknown);
     };
     let customer: Option<Uuid> = sqlx::query_scalar(
@@ -173,8 +175,15 @@ async fn source_of(
     access: &CustomerAccess,
 ) -> Result<Source> {
     match owner_of(tx, address).await? {
-        None if access.is_all() || at_a_domain_of(tx, customer, address).await? => Ok(Source::Free),
-        None => Err(Error::AddressOutsideDomains),
+        None => {
+            // Read, and so locked, only when the answer depends on it.
+            let at_their_domain = !access.is_all() && at_a_domain_of(tx, customer, address).await?;
+            if may_register_new(at_their_domain, access) {
+                Ok(Source::Free)
+            } else {
+                Err(Error::AddressOutsideDomains)
+            }
+        }
         Some(owner) if Some(owner.requester_id) == requester => rule(format!(
             "the address {address} already belongs to this requester"
         )),
@@ -196,6 +205,13 @@ async fn source_of(
     }
 }
 
+/// Whether an agent with `access` may give a requester an address that belongs to nobody, by the
+/// rule of [`source_of`]: `at_their_domain`, whether its domain is registered on the customer,
+/// counts only for a limited agent.
+fn may_register_new(at_their_domain: bool, access: &CustomerAccess) -> bool {
+    access.is_all() || at_their_domain
+}
+
 /// Whether the domain of `address`, which is clean, is registered on `customer`; it stays so until
 /// the transaction ends, a removal at the same time waiting for it. Only this customer's domains
 /// are read, so that the answer depends on no other's.
@@ -204,15 +220,19 @@ async fn at_a_domain_of(
     customer: Uuid,
     address: &str,
 ) -> Result<bool> {
-    let domain = address.rsplit_once('@').map(|(_, domain)| domain);
     let registered: Option<i32> = sqlx::query_scalar(
         "SELECT 1 FROM customer_domains WHERE domain = $1 AND customer_id = $2 FOR KEY SHARE",
     )
-    .bind(domain)
+    .bind(domain_of(address))
     .bind(customer)
     .fetch_optional(&mut **tx)
     .await?;
     Ok(registered.is_some())
+}
+
+/// The mail domain of a clean address; none when it has no `@`, as a sender that cannot be read.
+fn domain_of(address: &str) -> Option<&str> {
+    address.rsplit_once('@').map(|(_, domain)| domain)
 }
 
 /// Gives `requester` the address from its [`source_of`], registered after the ones they have: one
@@ -367,6 +387,39 @@ pub async fn find_or_create(
         }
         _ => create(tx, customer, address, name, access).await,
     }
+}
+
+/// Of `addresses`, which are clean, those that belong to nobody and that an agent with `access`
+/// gives to a requester of none of `customers`, by the rule of [`source_of`]. For a limited agent
+/// with no customers, that is every address of nobody. Everything is read once for all the
+/// addresses, with nothing locked.
+pub(crate) async fn outside_domains(
+    db: &PgPool,
+    addresses: &[String],
+    customers: &[Uuid],
+    access: &CustomerAccess,
+) -> Result<HashSet<String>> {
+    let owned: HashSet<String> = owners(db, addresses)
+        .await?
+        .into_iter()
+        .map(|owner| owner.address)
+        .collect();
+    let domains: Vec<&str> = addresses.iter().filter_map(|a| domain_of(a)).collect();
+    let registered: Vec<String> = sqlx::query_scalar(
+        "SELECT domain FROM customer_domains WHERE domain = ANY($1) AND customer_id = ANY($2)",
+    )
+    .bind(domains)
+    .bind(customers)
+    .fetch_all(db)
+    .await?;
+    Ok(addresses
+        .iter()
+        .filter(|address| {
+            let at_a_domain = domain_of(address).is_some_and(|d| registered.iter().any(|r| r == d));
+            !owned.contains(*address) && !may_register_new(at_a_domain, access)
+        })
+        .cloned()
+        .collect())
 }
 
 /// The requester's addresses, the first registered first.

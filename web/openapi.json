@@ -11142,6 +11142,7 @@
       },
       "CustomerEntry": {
         "type": "object",
+        "description": "A customer that can get new tickets.",
         "required": [
           "id",
           "name",
@@ -11899,6 +11900,7 @@
           "id",
           "from_address",
           "automatic",
+          "opening_needs_all_customers",
           "subject",
           "preview",
           "preview_is_cut",
@@ -11939,6 +11941,10 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "opening_needs_all_customers": {
+            "type": "boolean",
+            "description": "Only an agent with access to all customers can open a ticket from the message, by hand or by\naccepting a proposal: nobody knows its sender, whose address the signed-in agent may register\nwith none of the customers they can open tickets for. Do not offer it then. Never set for an\nagent with access to all customers. When it is not set, opening may still be refused for\nanother reason, which the refusal says."
           },
           "preview": {
             "type": "string",

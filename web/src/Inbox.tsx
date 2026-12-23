@@ -108,6 +108,7 @@ function InboxItem({ message: m, customers, canSort, onDone, onChanged, onSigned
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const id = useId()
+  const canOpen = !m.opening_needs_all_customers
   const sender = m.from_name ? `${m.from_name} <${m.from_address}>` : m.from_address
 
   async function run(work: () => Promise<Done>) {
@@ -189,22 +190,25 @@ function InboxItem({ message: m, customers, canSort, onDone, onChanged, onSigned
       <MessageText message={m} sender={sender} onSignedOut={onSignedOut} />
 
       {m.proposal && (
-        <InboxProposal proposal={m.proposal} sender={sender} onSignedOut={onSignedOut}
-          onDiscarded={onChanged}
+        <InboxProposal proposal={m.proposal} canOpenTicket={canOpen} sender={sender}
+          onSignedOut={onSignedOut} onDiscarded={onChanged}
           onDone={(done) => onDone(triageDone(done))} />
       )}
 
+      {canSort && !canOpen && <p className="hint">{t('inbox.cannotOpen')}</p>}
       {canSort && (
         <div className="actions">
-          <button type="button" className={action === 'open' ? 'current' : ''} aria-expanded={action === 'open'}
-            disabled={busy} onClick={() => choose(action === 'open' ? null : 'open')}>{t('inbox.open')}</button>
+          {canOpen && (
+            <button type="button" className={action === 'open' ? 'current' : ''} aria-expanded={action === 'open'}
+              disabled={busy} onClick={() => choose(action === 'open' ? null : 'open')}>{t('inbox.open')}</button>
+          )}
           <button type="button" className={action === 'attach' ? 'current' : ''} aria-expanded={action === 'attach'}
             disabled={busy} onClick={() => choose(action === 'attach' ? null : 'attach')}>{t('inbox.attach')}</button>
           <button type="button" className="danger" disabled={busy} onClick={discard}>{t('inbox.discard')}</button>
         </div>
       )}
 
-      {canSort && action === 'open' && (
+      {canSort && canOpen && action === 'open' && (
         <form className="action-form" onSubmit={open}>
           <label htmlFor={`${id}-customer`}>{t('inbox.customer')}</label>
           <select id={`${id}-customer`} required value={customerId} disabled={!customers}

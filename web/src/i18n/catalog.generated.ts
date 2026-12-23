@@ -198,6 +198,7 @@ export interface Messages {
   "newTicket.topic": { plural: false; placeholders: never; tags: never }
   "newTicket.requester": { plural: false; placeholders: never; tags: never }
   "newTicket.requesterHint": { plural: false; placeholders: never; tags: never }
+  "newTicket.requesterHintLimited": { plural: false; placeholders: never; tags: never }
   "newTicket.holderHint": { plural: false; placeholders: never; tags: never }
   "newTicket.note": { plural: false; placeholders: never; tags: never }
   "newTicket.notePlaceholder": { plural: false; placeholders: never; tags: never }
@@ -779,6 +780,7 @@ export interface Messages {
   "inbox.confirmDiscard": { plural: false; placeholders: "sender"; tags: never }
   "inbox.notATicket": { plural: false; placeholders: never; tags: never }
   "inbox.open": { plural: false; placeholders: never; tags: never }
+  "inbox.cannotOpen": { plural: false; placeholders: never; tags: never }
   "inbox.attach": { plural: false; placeholders: never; tags: never }
   "inbox.discard": { plural: false; placeholders: never; tags: never }
   "inbox.customer": { plural: false; placeholders: never; tags: never }
