@@ -4610,7 +4610,7 @@ export interface components {
          * @description A refusal the UI recognises, whatever the wording of `error`.
          * @enum {string}
          */
-        ProblemCode: "address_outside_domains" | "local_sign_in_off" | "sign_in_links_unavailable" | "sign_in_links_off";
+        ProblemCode: "address_outside_domains" | "not_from_own_pages" | "local_sign_in_off" | "sign_in_links_unavailable" | "sign_in_links_off";
         /** @description The number of assets with a problem. */
         ProblemCount: {
             /** @description The active assets within the agent's customer access whose asset state is `problem`. */

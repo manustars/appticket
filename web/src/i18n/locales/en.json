@@ -7,6 +7,7 @@
   "theme.dark": "Dark",
   "error.unreachable": "The core is not reachable.",
   "error.addressOutsideDomains": "Only an agent with access to all customers can register an address outside the customer's mail domains.",
+  "error.notFromOwnPages": "Nothing was changed: your browser says that the request does not come from the help desk's own pages. Open the help desk at its usual address and try again; if it happens there too, tell its administrator.",
   "error.loadFailed": "Could not load from the core.",
   "signIn.email": "E-mail",
   "signIn.password": "Password",

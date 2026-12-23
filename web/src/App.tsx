@@ -8,6 +8,7 @@ import {
   identityProviderSignIn,
   listInbox,
   listTickets,
+  notFromOwnPages,
   Refused,
   signIn,
   signInOptions,
@@ -49,6 +50,7 @@ import { RequesterPage } from './Requester'
 import { TicketView } from './TicketView'
 import { useLoad } from './useAction'
 import { usePoll } from './usePoll'
+import { useSignOut } from './useSignOut'
 
 function App() {
   // undefined: still asking the core; null: nobody signed in.
@@ -160,7 +162,7 @@ function SignIn({ ended, onSignedIn }: { ended: EndReason | null; onSignedIn: (a
   const { t } = useI18n()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [failed, setFailed] = useState<'wrong' | 'tooManyFailures' | 'localSignInOff' | 'unreachable' | null>(null)
+  const [failed, setFailed] = useState<'wrong' | 'tooManyFailures' | 'localSignInOff' | 'notFromOwnPages' | 'unreachable' | null>(null)
   const [busy, setBusy] = useState(false)
   // Read while the address still has it: React may call this twice, which reads the same.
   const [providerError] = useState(providerErrorInAddress)
@@ -192,8 +194,8 @@ function SignIn({ ended, onSignedIn }: { ended: EndReason | null; onSignedIn: (a
         // Switched off since the page asked: it now offers what is left.
         if (outcome === 'localSignInOff') askOptions()
       }
-    } catch {
-      setFailed('unreachable')
+    } catch (error) {
+      setFailed(notFromOwnPages(error) ? 'notFromOwnPages' : 'unreachable')
     } finally {
       setBusy(false)
     }
@@ -235,7 +237,8 @@ function SignIn({ ended, onSignedIn }: { ended: EndReason | null; onSignedIn: (a
             {failed === 'wrong' ? t('signIn.wrong')
               : failed === 'tooManyFailures' ? t('signIn.tooManyFailures')
                 : failed === 'localSignInOff' ? t('signIn.localSignInOff')
-                  : t('error.unreachable')}
+                  : failed === 'notFromOwnPages' ? t('error.notFromOwnPages')
+                    : t('error.unreachable')}
           </p>
         )}
         {localSignIn && <button type="submit" disabled={busy}>{t('signIn.submit')}</button>}
@@ -285,6 +288,7 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
   const [ticketsError, setTicketsError] = useState<unknown>(null)
   const [inbox, setInbox] = useState<InboxMessage[] | null>(null)
   const [inboxFailed, setInboxFailed] = useState(false)
+  const { leave, refused: signOutRefused } = useSignOut(signOut, onLeft)
   // Only the latest list may be shown: an answer for filters changed since must not overwrite it.
   const latest = useRef(0)
 
@@ -333,13 +337,6 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
   // Mail is read every few seconds, so the lists follow it.
   usePoll(refresh)
 
-  async function leave() {
-    // The session may be gone already: the sign-in page follows all the same.
-    const atProvider = await signOut().catch(() => null)
-    // The provider ends its session too, then sends the browser back to the sign-in page.
-    if (atProvider) window.location.assign(atProvider)
-    else onLeft()
-  }
   const changed = useCallback(() => void refresh(), [refresh])
   // Held in state, not a ref: pages draw their head once the shell's element is on the page.
   const [headSlot, setHeadSlot] = useState<HTMLElement | null>(null)
@@ -393,6 +390,7 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
             <div className="page-head" ref={setHeadSlot} />
             <div className="page-body">
               <SessionWarnings getTimeLeft={getTimeLeft} onDeadlines={onDeadlines} onSignedOut={onSignedOut} />
+              {signOutRefused && <p className="error" role="alert">{t('error.notFromOwnPages')}</p>}
               {inboxFailed && <p className="error" role="alert">{t('error.loadFailed')}</p>}
               {route.view === 'ticket' ? (
                 <TicketView key={route.number} number={route.number} backHref={listHref} onChanged={changed}

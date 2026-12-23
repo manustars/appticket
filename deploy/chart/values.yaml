@@ -108,8 +108,10 @@ core:
 
   # HD_PUBLIC_URL: the address agents open the help desk at, such as
   # https://helpdesk.example.com; the identity provider sends them back to it, and requesters'
-  # sign-in links lead to the portal under it. Empty: https:// and ingress.host when the Ingress
-  # is enabled; required with an identity provider otherwise, and for the portal's links.
+  # sign-in links lead to the portal under it. Older browsers can change something only at this
+  # address (docs/deploy.md, "Requests from other sites"). Empty: https:// and ingress.host when
+  # the Ingress is enabled; required with an identity provider otherwise, and for the portal's
+  # links.
   publicUrl: ""
 
   # HD_FRAME_ANCESTORS: the other web sites that may show the help desk in a frame, each as its

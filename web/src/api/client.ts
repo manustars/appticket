@@ -85,6 +85,13 @@ export class Refused extends Error {
 }
 
 /**
+ * Whether the core refused a change because the browser says that it does not come from the help
+ * desk's own pages. The session, if there was one, is still open.
+ */
+export const notFromOwnPages = (error: unknown): boolean =>
+  error instanceof Refused && error.code === 'not_from_own_pages'
+
+/**
  * Whether a request is one of the UI's own refreshes, which it makes on a timer whatever the agent
  * does: true sends the header `hd-refresh`, and the core then needs a live session but takes the
  * request for no activity of the agent, so that a help desk left open in a tab still ends

@@ -11,6 +11,7 @@ import {
   followSignInLink,
   getPortalTimeLeft,
   listPortalTickets,
+  notFromOwnPages,
   portalIdentityProviderSignIn,
   portalSignInOptions,
   portalSignOut,
@@ -24,6 +25,7 @@ import { go, notClosed, useHash } from '../route'
 import { useSessionEnd, type Deadlines, type EndReason } from '../sessionEnd'
 import { SessionWarnings } from '../SessionWarnings'
 import { ThemeSwitcher } from '../ThemeSwitcher'
+import { useSignOut } from '../useSignOut'
 import { NewPortalTicket } from './NewPortalTicket'
 import { TicketList, TicketPage, type ListFilter, type OfCustomer } from './PortalTickets'
 import { newTicketInAddress, portalNewTicketHref, ticketInAddress } from './route'
@@ -309,7 +311,7 @@ function FollowLink({ token, onSignedIn, onAskAgain }: {
   onAskAgain: () => void
 }) {
   const { t, locale } = useI18n()
-  const [outcome, setOutcome] = useState<'refused' | 'unreachable' | null>(null)
+  const [outcome, setOutcome] = useState<'refused' | 'notFromOwnPages' | 'unreachable' | null>(null)
   const [busy, setBusy] = useState(false)
   // The identity provider's label when the e-mail link is off, so the only way in, as the core
   // says it once the link is refused; null otherwise.
@@ -329,8 +331,8 @@ function FollowLink({ token, onSignedIn, onAskAgain }: {
         setOnlyProvider(options && !options.email_link ? label : null)
         setOutcome('refused')
       }
-    } catch {
-      setOutcome('unreachable')
+    } catch (error) {
+      setOutcome(notFromOwnPages(error) ? 'notFromOwnPages' : 'unreachable')
     } finally {
       setBusy(false)
     }
@@ -355,6 +357,7 @@ function FollowLink({ token, onSignedIn, onAskAgain }: {
   return (
     <SignInPanel onSubmit={submit}>
       <p className="intro">{t('portal.follow.intro')}</p>
+      {outcome === 'notFromOwnPages' && <p className="error" role="alert">{t('error.notFromOwnPages')}</p>}
       {outcome === 'unreachable' && <p className="error" role="alert">{t('error.unreachable')}</p>}
       <button type="submit" disabled={busy}>{t('portal.follow.submit')}</button>
     </SignInPanel>
@@ -384,6 +387,7 @@ function Home({ requester, ticket, newTicket, onSignedOut, onLeft, onDeadlines }
   // Whether the list is a key requester's, as it last said: kept so that its heading stays, and
   // so that a ticket and the form of a new one speak of the list as it does.
   const [ofCustomer, setOfCustomer] = useState<OfCustomer>(undefined)
+  const { leave, refused: signOutRefused } = useSignOut(portalSignOut, onLeft)
   // A ticket or the form opened before the list, from a link or on a reload, asks the list once.
   // A list that cannot be read names neither as a key requester's; the page's own read says what
   // went wrong.
@@ -396,14 +400,6 @@ function Home({ requester, ticket, newTicket, onSignedOut, onLeft, onDeadlines }
       () => { if (!gone) setOfCustomer(null) })
     return () => { gone = true }
   }, [onList, ofCustomer])
-
-  async function leave() {
-    // The session may be gone already: the sign-in page follows all the same.
-    const atProvider = await portalSignOut().catch(() => null)
-    // The provider ends its session too, then sends the browser back to the sign-in page.
-    if (atProvider) window.location.assign(atProvider)
-    else onLeft()
-  }
 
   return (
     <div className="portal">
@@ -425,6 +421,7 @@ function Home({ requester, ticket, newTicket, onSignedOut, onLeft, onDeadlines }
       <main>
         <div className="portal-page">
           <SessionWarnings getTimeLeft={getPortalTimeLeft} onDeadlines={onDeadlines} onSignedOut={onSignedOut} />
+          {signOutRefused && <p className="error" role="alert">{t('error.notFromOwnPages')}</p>}
           {newTicket ? <NewPortalTicket address={requester.address} ofCustomer={ofCustomer} onSignedOut={onSignedOut} />
             : ticket === null ? (
               <>

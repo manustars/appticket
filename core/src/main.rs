@@ -146,7 +146,8 @@ enum Command {
         session_max_hours: u32,
         /// The address agents open the help desk at, such as https://helpdesk.example.com:
         /// https:// unless on this machine. The identity providers send agents and requesters
-        /// back to it after they sign in; needed with an identity provider.
+        /// back to it after they sign in; needed with an identity provider. A browser that names
+        /// only the address of the page a change starts from (Origin) must name this one.
         #[arg(long, env = "HD_PUBLIC_URL")]
         public_url: Option<String>,
         #[command(flatten)]
@@ -360,6 +361,7 @@ async fn main() -> anyhow::Result<()> {
                 ),
                 session_limits,
                 trusted_proxies,
+                own_origin: http::OwnOrigin::of(public_url.as_deref()),
                 identity_provider,
                 identity_provider_activity,
                 portal_identity_provider,

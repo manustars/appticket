@@ -9,6 +9,7 @@ use axum::{
     Json, Router,
     extract::{FromRequestParts, State},
     http::{HeaderValue, StatusCode, header, request::Parts},
+    middleware::from_fn_with_state,
     response::{IntoResponse, Response},
     routing::get,
 };
@@ -38,6 +39,7 @@ mod directory;
 mod identity_provider;
 mod imports;
 mod inbox;
+mod own_pages;
 mod portal;
 mod portal_identity_provider;
 mod remote_access;
@@ -48,6 +50,7 @@ mod web;
 pub use browser_headers::{FrameAncestors, parse_frame_ancestors};
 pub use client_address::{TrustedProxies, parse_proxies};
 pub use identity_provider::connect as connect_identity_provider;
+pub use own_pages::OwnOrigin;
 
 #[derive(OpenApi)]
 #[openapi(
@@ -60,7 +63,12 @@ pub use identity_provider::connect as connect_identity_provider;
             session open (ADR 0013).\n\nA requester's requests to the portal's API, under \
             `/api/portal`, carry the session cookie `hd_portal_session` instead, which the \
             browser sends there only; each cookie opens its own API and not the other. The \
-            header `hd-refresh` means the same there."
+            header `hd-refresh` means the same there.\n\nA request with either cookie that changes \
+            something (any method but GET, HEAD and OPTIONS) is taken only from the \
+            installation's own pages, on every route: one that the browser says another site \
+            started, in `Sec-Fetch-Site` or, without it, in `Origin`, is refused (403) with the \
+            `code` `not_from_own_pages` before anything is read or changed. A request with \
+            neither header, or without the cookies, such as an add-on's, is not checked."
     ),
     components(schemas(
         TicketStateChangedEvent,
@@ -333,6 +341,8 @@ pub struct AppState {
     pub session_limits: SessionLimits,
     /// The reverse proxies whose forwarded client addresses are believed.
     pub trusted_proxies: TrustedProxies,
+    /// Where the installation's own pages are, which changes with a session are taken from.
+    pub own_origin: OwnOrigin,
     /// The OpenID Connect identity provider agents may sign in through, when configured.
     pub identity_provider: Option<Arc<crate::oidc::Provider>>,
     /// What signing in through the identity provider last did, when one is configured.
@@ -365,6 +375,7 @@ impl AppState {
             sign_in_limits: SignInLimits::for_tests(5, std::time::Duration::from_secs(15 * 60)),
             session_limits: SessionLimits::for_tests(),
             trusted_proxies: TrustedProxies::default(),
+            own_origin: OwnOrigin::default(),
             identity_provider: None,
             identity_provider_activity: None,
             portal_identity_provider: None,
@@ -498,8 +509,11 @@ fn api_router() -> OpenApiRouter<AppState> {
 
 pub fn router(state: AppState) -> Router {
     let (router, spec) = api_router().split_for_parts();
+    let own_origin = state.own_origin.clone();
     router
         .route("/api/openapi.json", get(move || async move { Json(spec) }))
+        // Last, so that it is in front of every route.
+        .layer(from_fn_with_state(own_origin, own_pages::required))
         .with_state(state)
 }
 
@@ -519,6 +533,8 @@ pub enum ApiError {
     /// An address outside the customer's mail domains, which an agent with access to all customers
     /// registers.
     AddressOutsideDomains,
+    /// A change with a session that the browser says another site started.
+    NotFromOwnPages,
     /// Too many failed sign-ins: attempts are refused for `retry_after`.
     TooManySignIns {
         retry_after: std::time::Duration,
@@ -559,6 +575,16 @@ impl IntoResponse for ApiError {
                 (
                     StatusCode::FORBIDDEN,
                     crate::error::Error::AddressOutsideDomains.to_string(),
+                )
+            }
+            ApiError::NotFromOwnPages => {
+                code = Some(ProblemCode::NotFromOwnPages);
+                (
+                    StatusCode::FORBIDDEN,
+                    "nothing was changed, as the browser says that the request does not come from \
+                     the help desk's own pages: open the help desk at its usual address and try \
+                     again"
+                        .to_owned(),
                 )
             }
             ApiError::TooManySignIns { retry_after: wait } => {
@@ -674,6 +700,9 @@ pub enum ProblemCode {
     /// A new address, outside the customer's mail domains, given to a requester by an agent
     /// without access to all customers.
     AddressOutsideDomains,
+    /// A change with a session that, as the browser says, does not come from the installation's
+    /// own pages; on any route.
+    NotFromOwnPages,
     /// A local password while local sign-in is off.
     LocalSignInOff,
     /// A sign-in link to the portal asked for while the help desk cannot send them.

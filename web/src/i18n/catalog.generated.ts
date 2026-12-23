@@ -11,6 +11,7 @@ export interface Messages {
   "theme.dark": { plural: false; placeholders: never; tags: never }
   "error.unreachable": { plural: false; placeholders: never; tags: never }
   "error.addressOutsideDomains": { plural: false; placeholders: never; tags: never }
+  "error.notFromOwnPages": { plural: false; placeholders: never; tags: never }
   "error.loadFailed": { plural: false; placeholders: never; tags: never }
   "signIn.email": { plural: false; placeholders: never; tags: never }
   "signIn.password": { plural: false; placeholders: never; tags: never }

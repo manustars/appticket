@@ -4,7 +4,7 @@ use std::net::SocketAddr;
 
 use axum::body::Body;
 use axum::extract::ConnectInfo;
-use axum::http::{Request, StatusCode, header};
+use axum::http::{HeaderMap, HeaderName, Request, StatusCode, header};
 use http_body_util::BodyExt;
 use serde_json::Value;
 use sqlx::PgPool;
@@ -37,6 +37,7 @@ mod link_proposals_by_hardware_uuid;
 mod live_details;
 mod moves_within_access;
 mod name_lists;
+mod own_pages;
 mod own_password;
 mod parents_within_access;
 mod portal_identity_provider;
@@ -244,7 +245,7 @@ impl Client {
         uri: &str,
         body: Option<Value>,
     ) -> (StatusCode, axum::http::HeaderMap, Value) {
-        self.send(method, uri, body, None).await
+        self.send(method, uri, body, &HeaderMap::new()).await
     }
 
     /// As [`Client::call`] without a body, with the request header `name: value`.
@@ -255,7 +256,9 @@ impl Client {
         name: &str,
         value: &str,
     ) -> (StatusCode, Value) {
-        let (status, _, json) = self.send(method, uri, None, Some((name, value))).await;
+        let mut headers = HeaderMap::new();
+        headers.insert(HeaderName::try_from(name).unwrap(), value.parse().unwrap());
+        let (status, _, json) = self.send(method, uri, None, &headers).await;
         (status, json)
     }
 
@@ -264,14 +267,14 @@ impl Client {
         method: &str,
         uri: &str,
         body: Option<Value>,
-        extra_header: Option<(&str, &str)>,
-    ) -> (StatusCode, axum::http::HeaderMap, Value) {
+        extra_headers: &HeaderMap,
+    ) -> (StatusCode, HeaderMap, Value) {
         let mut request = Request::builder()
             .method(method)
             .uri(uri)
             .header(header::COOKIE, &self.cookie)
             .extension(connection_from("192.0.2.1"));
-        if let Some((name, value)) = extra_header {
+        for (name, value) in extra_headers {
             request = request.header(name, value);
         }
         if let Some(token) = &self.bearer {

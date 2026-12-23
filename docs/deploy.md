@@ -77,8 +77,11 @@ the host has with Compose, or Caddy of the Compose install
   marked `Secure`, so browsers keep them only over HTTPS (Chrome and Firefox also for
   `http://localhost`, which Safari may not).
 - It adds the browser's address on the right of `X-Forwarded-For`. That is the only header the
-  core reads from a proxy: it reads neither `Host` nor `X-Forwarded-Proto`, `X-Forwarded-Host` or
-  `Forwarded`, does not check `Origin`, and uses no WebSocket.
+  core reads from a proxy: it reads neither `X-Forwarded-Proto`, `X-Forwarded-Host` nor
+  `Forwarded`, and uses no WebSocket.
+- It passes on the browser's `Sec-Fetch-Site` and `Origin` as they are, as proxies do unless told
+  otherwise: the core [checks them](#requests-from-other-sites). It may name the core in `Host`,
+  as nginx does by default, once `HD_PUBLIC_URL` is set.
 - It accepts requests of up to 10 MiB, the size of an [import](importing.md). nginx and
   ingress-nginx accept 1 MiB unless told otherwise (`client_max_body_size`, the annotation
   `nginx.ingress.kubernetes.io/proxy-body-size`).
@@ -99,6 +102,42 @@ The proxy passes these headers on as they are, and adds only the last one of the
 
 A proxy that adds something to the help desk's pages, such as a script or a banner from another
 address, finds it stopped by the policy.
+
+### Requests from other sites
+
+A request that comes with a session, an agent's or a requester's, and changes something is taken
+only when it starts from the help desk's own pages. The core checks it on every route, signing out
+included, before it reads or changes anything, beside the browser's own rule for the session
+cookies (`SameSite=Lax`):
+
+| What the browser sends | The core |
+|---|---|
+| `Sec-Fetch-Site: same-origin`, or `none` (the person's own doing, which no page started) | takes the request |
+| any other `Sec-Fetch-Site`: `cross-site`, and `same-site`, another host of the same domain | refuses it |
+| no `Sec-Fetch-Site`, and an `Origin` that is the origin of `HD_PUBLIC_URL` | takes it |
+| no `Sec-Fetch-Site`, and any other `Origin`, `null` included | refuses it |
+| neither, as command-line clients do | takes it |
+
+What it refuses is answered 403 with the `code` `not_from_own_pages`, and the log has a warning with
+the two headers. The UI and the portal say so where the person asked for the change, but for the
+language a requester chooses, which the portal then speaks in that browser without keeping it for
+the next. Reads, among them the returns from an identity
+provider and opening a sign-in link, are not checked, nor are add-ons, which come with a token and
+no session.
+
+**Set `HD_PUBLIC_URL` to the address the help desk is opened at**, scheme and port included, such
+as `https://helpdesk.example.com`: in Compose it is a line of `.env`; in the chart it is
+`core.publicUrl`, or `https://` and `ingress.host` when that is empty and the Ingress is on.
+Only its scheme, host and port count here. Current browsers send `Sec-Fetch-Site` over HTTPS and
+to `localhost`, and work whatever the setting says, also at a second address or through a
+port-forward. Older ones (Safari before 16.4) send `Origin` alone, and with those the help desk
+can be read but not changed at an address other than that of `HD_PUBLIC_URL`. Without the setting,
+or when it is not an `https://` or `http://` address, which the core says in the log at start, the
+core compares `Origin` with the `Host` of the request: then the proxy must pass on the browser's
+`Host`.
+
+Over plain HTTP, but for `localhost`, browsers send no `Sec-Fetch-Site`; they do not keep the
+session cookies there either, so nobody is signed in and there is nothing to check.
 
 ### Showing the help desk inside another site
 

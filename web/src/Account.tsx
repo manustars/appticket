@@ -1,7 +1,7 @@
 // The signed-in agent's own account: who they are, their role, and changing their password if
 // they have a local one.
 import { useId, useState, type FormEvent } from 'react'
-import { changeOwnPassword, Refused } from './api/client'
+import { changeOwnPassword, notFromOwnPages, Refused } from './api/client'
 import { useI18n } from './i18n/context'
 import { PageHead } from './PageHead'
 import { Problem } from './Problem'
@@ -103,11 +103,12 @@ function ChangePassword({ onSignedOut }: { onSignedOut: () => void }) {
 
 /**
  * Why the core did not change the password, in the agent's language where the status says it: 403
- * for a wrong current password, 429 for too many failed sign-ins, which wrong ones count as.
+ * for a wrong current password, unless it is the refusal of a request that does not come from the
+ * help desk's own pages; 429 for too many failed sign-ins, which wrong ones count as.
  */
 function NotChanged({ error }: { error: unknown }) {
   const { t } = useI18n()
-  if (error instanceof Refused && error.status === 403) {
+  if (error instanceof Refused && error.status === 403 && !notFromOwnPages(error)) {
     return <p className="error" role="alert">{t('account.wrongCurrent')}</p>
   }
   if (error instanceof Refused && error.status === 429) {
