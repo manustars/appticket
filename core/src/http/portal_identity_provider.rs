@@ -6,6 +6,7 @@
 use axum::{
     Json,
     extract::{Query, State},
+    http::HeaderMap,
     response::Redirect,
 };
 use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
@@ -78,10 +79,12 @@ fn provider(state: &AppState) -> Result<&Provider, ApiError> {
 }
 
 /// Sends the browser to the identity provider for requesters to sign in to the portal; it comes
-/// back to the callback.
+/// back to the callback. A browser that starts again replaces the sign-in it had under way.
 #[utoipa::path(get, path = "/api/portal/identity-provider", tag = "portal", params(SettingOut),
     responses((status = SEE_OTHER, description = "To the identity provider, or back to the \
         portal's sign-in page with `sign_in_error=failed` when it cannot be reached"),
+        (status = FORBIDDEN, body = super::Problem, description = "The browser marks the request \
+        as something other than a navigation (`Sec-Fetch-Dest`, `Sec-Fetch-Mode`)"),
         (status = NOT_FOUND, body = super::Problem, description = "No identity provider for \
         requesters is configured"),
         (status = TOO_MANY_REQUESTS, body = super::Problem, description = "Too many sign-ins \
@@ -90,10 +93,11 @@ async fn begin(
     State(state): State<AppState>,
     ClientAddress(address): ClientAddress,
     Query(setting_out): Query<SettingOut>,
+    headers: HeaderMap,
     jar: CookieJar,
 ) -> Result<(CookieJar, Redirect), ApiError> {
     let provider = provider(&state)?;
-    let (jar, redirect) = set_out(&state.db, provider, None, address, jar).await?;
+    let (jar, redirect) = set_out(&state.db, provider, None, address, &headers, jar).await?;
     let language = setting_out.language.unwrap_or(Language::En);
     // Beside the state, under the same path, for as long.
     let cookie = Cookie::build((LANGUAGE_COOKIE, language_code(language)))

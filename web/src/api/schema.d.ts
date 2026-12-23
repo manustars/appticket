@@ -1616,7 +1616,7 @@ export interface paths {
         };
         /**
          * Sends the browser to the identity provider for requesters to sign in to the portal; it comes
-         *     back to the callback.
+         *     back to the callback. A browser that starts again replaces the sign-in it had under way.
          */
         get: operations["begin"];
         put?: never;
@@ -2225,7 +2225,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Sends the browser to the identity provider to sign in; it comes back to the callback. */
+        /**
+         * Sends the browser to the identity provider to sign in; it comes back to the callback. A browser
+         *     that starts again replaces the sign-in it had under way.
+         */
         get: operations["begin"];
         put?: never;
         post?: never;
@@ -9368,6 +9371,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The browser marks the request as something other than a navigation (`Sec-Fetch-Dest`, `Sec-Fetch-Mode`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
             /** @description No identity provider for requesters is configured */
             404: {
                 headers: {
@@ -10893,6 +10905,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description The browser marks the request as something other than a navigation (`Sec-Fetch-Dest`, `Sec-Fetch-Mode`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
             };
             /** @description No identity provider is configured */
             404: {
