@@ -193,6 +193,9 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
   are not. The UI warns before either limit, and the warning before the inactivity limit lets the
   agent stay signed in; the maximum cannot be extended. After either the agent signs in again and
   comes back to the page they were on.
+- A request with a session, an agent's or a requester's, that changes something is taken only from
+  the installation's own pages: one that the browser says another site started is refused before
+  anything is read or changed. A client that says nothing, as a command-line one, is taken.
 - Signing out ends the product's session and, for a session opened through an identity provider
   that offers it, the provider's session too. A session that ends on its own ends only the
   product's.

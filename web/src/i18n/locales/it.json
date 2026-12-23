@@ -7,6 +7,7 @@
   "theme.dark": "Scuro",
   "error.unreachable": "Il core non è raggiungibile.",
   "error.addressOutsideDomains": "Solo un operatore con accesso a tutti i clienti può registrare un indirizzo fuori dai domini di posta del cliente.",
+  "error.notFromOwnPages": "Non è stato modificato nulla: il browser dice che la richiesta non viene dalle pagine dell'help desk. Apri l'help desk al suo indirizzo abituale e riprova; se succede anche lì, avvisa chi lo amministra.",
   "error.loadFailed": "Impossibile caricare i dati dal core.",
   "signIn.email": "E-mail",
   "signIn.password": "Password",
