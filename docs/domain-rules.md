@@ -192,6 +192,13 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
   password that could not be checked is no failure. Signing in clears the account's failures,
   not the address's. The account is what was typed in, trimmed and in lower case, whether or not
   an agent has it; an IPv6 address counts by its /64 network.
+- An agent who changes their own password gives the current one, under the same limits and the same
+  count as signing in with it: a wrong one is a failed sign-in of the agent's account, failed
+  sign-ins hold back the change too, and past the limit the change is refused, also with the right
+  one, for as long as a sign-in is. The right one changes the password, clears the account's
+  failures and ends the agent's other sessions. A change refused for another reason (no local
+  password, a new password the product does not accept, a session that has ended meanwhile) is no
+  failure.
 - Unlinking an agent's identity or removing their local password follows the rules for acting on
   an agent above, and is done by another agent: nobody changes how they sign in themselves.
   Neither leaves an agent without a sure way to sign in: an identity is unlinked only from an

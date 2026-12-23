@@ -826,23 +826,52 @@ struct PasswordChange {
 
 /// Changes the signed-in agent's password; their other sessions end. Refused (409) for an agent
 /// without a local password.
+///
+/// A wrong current password (403) counts as a failed sign-in of the agent's account and from the
+/// address, and failed sign-ins count here: past the limits the change is slowed, then refused for
+/// a while (`Retry-After` says how long) without the password being checked.
 #[utoipa::path(put, path = "/api/session/password", tag = "session", request_body = PasswordChange,
     responses((status = NO_CONTENT), (status = CONFLICT, body = Problem),
-        (status = FORBIDDEN, body = Problem), (status = UNAUTHORIZED, body = Problem)))]
+        (status = FORBIDDEN, body = Problem), (status = UNAUTHORIZED, body = Problem),
+        (status = TOO_MANY_REQUESTS, body = Problem,
+            headers(("Retry-After" = u64, description = "Seconds until attempts are accepted again")))))]
 async fn change_password(
     State(state): State<AppState>,
+    ClientAddress(address): ClientAddress,
     agent: SignedIn,
     Json(change): Json<PasswordChange>,
 ) -> Result<StatusCode, ApiError> {
-    crate::agents::change_own_password(
-        &state.db,
-        agent.id,
-        &agent.token,
-        &change.current_password,
-        &change.new_password,
-    )
-    .await?;
-    Ok(StatusCode::NO_CONTENT)
+    // Before the limits: there is no password to guess, so nothing is counted.
+    if !agent.has_local_password {
+        return Err(crate::agents::no_local_password().into());
+    }
+    let check = async {
+        crate::agents::change_own_password(
+            &state.db,
+            agent.id,
+            &agent.token,
+            &change.current_password,
+            &change.new_password,
+        )
+        .await
+        // Not `into_anyhow`, which keeps a refusal's text only: which refusal it is decides the
+        // answer below.
+        .map_err(anyhow::Error::msg)
+    };
+    match state
+        .sign_in_limits
+        .guard(&state.db, &agent.email, address, check)
+        .await
+    {
+        Ok(Guarded::Passed(())) => Ok(StatusCode::NO_CONTENT),
+        Ok(Guarded::Failed) => Err(ApiError::Forbidden("the current password is wrong".into())),
+        Ok(Guarded::Refused { retry_after }) => Err(ApiError::TooManySignIns { retry_after }),
+        // Refused for something else than the current password, which is no failure.
+        Err(error) => Err(match error.downcast::<crate::error::Error>() {
+            Ok(refused) => refused.into(),
+            Err(error) => ApiError::Internal(error),
+        }),
+    }
 }
 
 /// Signs an agent in and sets the session cookie.
@@ -938,6 +967,7 @@ impl From<crate::error::Error> for ApiError {
             crate::error::Error::NotFound(what) => ApiError::NotFound(what),
             crate::error::Error::Rule(why) => ApiError::Conflict(why),
             crate::error::Error::Forbidden(why) => ApiError::Forbidden(why),
+            crate::error::Error::SessionEnded => ApiError::Unauthorized,
             crate::error::Error::Internal(error) => ApiError::Internal(error),
         }
     }

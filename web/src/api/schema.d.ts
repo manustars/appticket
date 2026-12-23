@@ -2285,6 +2285,9 @@ export interface paths {
         /**
          * Changes the signed-in agent's password; their other sessions end. Refused (409) for an agent
          *     without a local password.
+         * @description A wrong current password (403) counts as a failed sign-in of the agent's account and from the
+         *     address, and failed sign-ins count here: past the limits the change is slowed, then refused for
+         *     a while (`Retry-After` says how long) without the password being checked.
          */
         put: operations["change_password"];
         post?: never;
@@ -10985,6 +10988,16 @@ export interface operations {
             };
             409: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            429: {
+                headers: {
+                    /** @description Seconds until attempts are accepted again */
+                    "Retry-After"?: number;
                     [name: string]: unknown;
                 };
                 content: {

@@ -67,16 +67,19 @@ export class Unauthorized extends Error {}
 
 /**
  * A request the core refused; `message` is the core's own explanation when it gave one, `code`
- * what went wrong when the core names it.
+ * what went wrong when the core names it, `retryAfter` the seconds to wait before trying again when
+ * it says so.
  */
 export class Refused extends Error {
   readonly status: number
   readonly code: Schemas['ProblemCode'] | null
+  readonly retryAfter: number | null
 
-  constructor(status: number, message: string, code: Schemas['ProblemCode'] | null = null) {
+  constructor(status: number, message: string, code: Schemas['ProblemCode'] | null = null, retryAfter: number | null = null) {
     super(message)
     this.status = status
     this.code = code
+    this.retryAfter = retryAfter
   }
 }
 
@@ -109,7 +112,9 @@ async function call(method: string, path: string, body?: unknown, { keepalive = 
   if (response.status === 401) throw new Unauthorized()
   if (!response.ok) {
     const { message, code } = await problem(response, method, path)
-    throw new Refused(response.status, message, code)
+    // The core gives seconds; absent, or a date from something in between, it is no number.
+    const retryAfter = Number.parseInt(response.headers.get('retry-after') ?? '', 10)
+    throw new Refused(response.status, message, code, Number.isNaN(retryAfter) ? null : retryAfter)
   }
   return response
 }
@@ -192,8 +197,9 @@ export function getTimeLeft(ownRefresh: OwnRefresh): Promise<TimeLeft> {
 
 /**
  * Changes the signed-in agent's own password; their other sessions end. Refused (403) when the
- * current password is wrong, and (409) when the new one is too short or the agent has no local
- * password.
+ * current password is wrong, (409) when the new one is too short or the agent has no local
+ * password, and (429, with `retryAfter`) when too many sign-ins or changes with a wrong password
+ * failed.
  */
 export async function changeOwnPassword(currentPassword: string, newPassword: string): Promise<void> {
   const request: Schemas['PasswordChange'] = { current_password: currentPassword, new_password: newPassword }

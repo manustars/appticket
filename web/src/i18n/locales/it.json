@@ -929,6 +929,10 @@
   },
   "account.mismatch": "Le due nuove password non coincidono.",
   "account.wrongCurrent": "La password attuale è errata.",
+  "account.tooManyFailures": {
+    "one": "Troppi accessi non riusciti. Riprova tra {count} minuto.",
+    "other": "Troppi accessi non riusciti. Riprova tra {count} minuti."
+  },
   "account.changed": "Password cambiata. Le altre sessioni sono state chiuse.",
   "account.submit": "Cambia la password",
   "account.noLocalPassword": "Accedi tramite il provider di identità e non hai una password locale. Un amministratore può assegnartene una.",
