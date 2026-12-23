@@ -26,7 +26,7 @@ use std::future::Future;
 use axum::{
     Json, Router,
     body::Bytes,
-    extract::Path,
+    extract::{DefaultBodyLimit, Path},
     http::{HeaderMap, StatusCode, header::CONTENT_TYPE},
     response::{IntoResponse, Response},
     routing::{MethodRouter, get, post},
@@ -430,12 +430,17 @@ fn verify(verifier: &Verifier, headers: &HeaderMap, signed: &[u8]) -> Result<(),
     verifier.verify(header(HEADER_TIMESTAMP), header(HEADER_SIGNATURE), signed)
 }
 
+/// The largest event the events router takes, 8 MiB. The core keeps at most 1 MiB of an e-mail's
+/// text, and a character of it takes at most six bytes in JSON.
+const MAX_EVENT_BYTES: usize = 8 * 1024 * 1024;
+
 /// A router with `POST /events`. Each event reaches `handler` only after its signature and
 /// timestamp check out, so its body can be trusted. Answers:
 ///
 /// - 204 when the handler took the event;
 /// - 401 when the signature or the timestamp is wrong;
 /// - 400 when the body is not an envelope;
+/// - 413 when it is over 8 MiB;
 /// - 503 when the handler failed, so that the core retries.
 pub fn events_router<H, F>(verifier: Verifier, handler: H) -> Router
 where
@@ -468,7 +473,8 @@ where
                     }
                 }
             }
-        }),
+        })
+        .layer(DefaultBodyLimit::max(MAX_EVENT_BYTES)),
     )
 }
 

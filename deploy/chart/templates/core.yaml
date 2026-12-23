@@ -114,6 +114,10 @@ spec:
               value: {{ $core.mail.fromName | quote }}
             - name: HD_IMAP_POLL_SECONDS
               value: {{ $core.mail.pollSeconds | quote }}
+            {{- /* The default of values.yaml when missing, as for the sign-in settings below; as an
+                   integer, since Helm writes a large number of a values file with an exponent. */}}
+            - name: HD_MAIL_MAX_MESSAGE_BYTES
+              value: {{ dig "maxMessageBytes" 26214400 $core.mail | int64 | quote }}
             {{- if $core.mail.importExisting }}
             - name: HD_IMAP_IMPORT_EXISTING
               value: "true"

@@ -41,7 +41,8 @@
             "smtp": { "$ref": "#/definitions/secret" },
             "ca": { "$ref": "#/definitions/secret" },
             "pollSeconds": { "type": "integer" },
-            "importExisting": { "type": "boolean" }
+            "importExisting": { "type": "boolean" },
+            "maxMessageBytes": { "type": "integer", "minimum": 1, "maximum": 268435456 }
           }
         },
         "signIn": {

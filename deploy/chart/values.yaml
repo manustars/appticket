@@ -67,6 +67,11 @@ core:
     pollSeconds: 30
     # Import the mail already in the mailbox on the very first read (normally left alone).
     importExisting: false
+    # HD_MAIL_MAX_MESSAGE_BYTES (1 to 268435456): the largest message read whole, in bytes, 25 MiB.
+    # A larger one is kept with its sender, its subject and a line saying that it was too large.
+    # A message is held in memory while it is stored: a limit near the core's memory limit
+    # (core.resources) needs more memory.
+    maxMessageBytes: 26214400
 
   # Limits on failed sign-ins, per account and per address (docs/kubernetes.md, "Failed
   # sign-ins"). After `failures` failures within `windowSeconds`, the next four attempts wait 1,

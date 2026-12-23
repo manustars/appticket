@@ -87,8 +87,9 @@ Answer quickly and do the work in the background: the core waits at most 10 seco
 to add-ons one event at a time. Once the core has a 2xx answer it does not send that event again,
 so an add-on that fails later must retry the work itself. Any 2xx answer counts as delivered;
 anything else, or no answer within 10 seconds, is retried after 30 seconds, then with a doubling
-delay up to an hour, twelve times in all. Events may arrive more than once and, across retries, out
-of order.
+delay up to an hour, twelve times in all. Take bodies of up to 8 MiB, as the SDK's events router
+does: an e-mail's text is at most 1 MiB, but JSON can write a character in six bytes. Events may
+arrive more than once and, across retries, out of order.
 
 ### `message.received`
 
@@ -102,7 +103,7 @@ ticket, it opens a new one, as an e-mail answering it does).
 | `message_id` | The message's id in the core. |
 | `ticket_number` | The ticket it joined or opened, or `null` when it waits in the inbox. |
 | `from_address`, `from_name` | The sender. |
-| `subject`, `body_text` | The subject and the plain-text body. |
+| `subject`, `body_text` | The subject and the plain-text body. An e-mail's body is at most 1 MiB: a longer one is cut, and its last line says so. Of an e-mail over the core's size limit, or that the mail server does not give whole, at most the headers are read: its `body_text` says so in place of the body. |
 
 ### `ticket.opened`
 

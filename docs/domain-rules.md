@@ -10,6 +10,11 @@ Rules agreed with the maintainer that the ticket schema must respect. Terms are 
 - A new message from a known requester opens a new ticket.
 - A message from an unidentified sender waits in the inbox, where an agent opens a ticket for it,
   attaches it to an existing ticket or discards it.
+- An e-mail over the size limit of the install is not read whole: it is kept with its sender,
+  subject and other headers, by which it joins its ticket, opens one or waits in the inbox as any
+  other, and its text says that it was too large and how large it was. So is one the mail server
+  does not give whole; without a sender it waits in the inbox. The text kept of an e-mail
+  is at most 1 MiB, and one that was cut says so in its last line.
 - The sender is identified first by address (a registered requester), then by domain (a domain
   registered on a customer, which creates a new requester of that customer); otherwise the sender
   is unidentified.

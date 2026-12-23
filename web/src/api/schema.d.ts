@@ -1540,6 +1540,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/inbox/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A message waiting in the inbox, with its whole text, for the agents the inbox shows it to. One
+         *     that left the inbox, on a ticket or discarded, is not found.
+         */
+        get: operations["inbox_message"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/inbox/{id}/attach": {
         parameters: {
             query?: never;
@@ -3978,7 +3998,6 @@ export interface components {
         };
         InboxMessage: {
             answers_closed?: components["schemas"]["FollowedTicket"] | null;
-            body_text: string;
             /**
              * @description When the sender is a departed requester, the customer they left: their messages wait here
              *     and no ticket is opened for them there.
@@ -3988,6 +4007,10 @@ export interface components {
             from_name?: string | null;
             /** Format: uuid */
             id: string;
+            /** @description The first 300 characters of the message's text; the whole text comes with the message alone. */
+            preview: string;
+            /** @description Whether the text goes on after the preview. */
+            preview_is_cut: boolean;
             proposal?: components["schemas"]["ProposalView"] | null;
             /** Format: date-time */
             received_at: string;
@@ -5389,6 +5412,10 @@ export interface components {
          * @enum {string}
          */
         View: "desktop" | "terminal" | "files";
+        /** @description A message waiting in the inbox, with its whole text. */
+        WholeInboxMessage: components["schemas"]["InboxMessage"] & {
+            body_text: string;
+        };
         /** @description The ticket the requester's message is on. */
         WrittenPortalMessage: {
             /**
@@ -9201,6 +9228,44 @@ export interface operations {
                 };
             };
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    inbox_message: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The inbox message */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WholeInboxMessage"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

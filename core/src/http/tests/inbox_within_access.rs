@@ -233,6 +233,84 @@ impl Sorting {
     }
 }
 
+/// A message read alone, with its whole text, is for the agents whose inbox lists it, whether
+/// their role sorts the inbox or not; any other is not found, as one that does not exist.
+#[sqlx::test]
+async fn a_message_is_read_alone_by_the_agents_whose_inbox_lists_it(db: PgPool) {
+    let desk = desk(&db).await;
+    let every_message = [
+        desk.from_ada,
+        desk.from_otto,
+        desk.from_cleo,
+        desk.from_bea,
+        desk.from_someone,
+        desk.unreadable,
+    ];
+    for (api, shown) in [
+        (&desk.lena, &every_message[..1]),
+        (&desk.rita, &every_message[..1]),
+        (&desk.ines, &every_message[..2]),
+        (&desk.nadia, &[]),
+        (&desk.omar, &every_message[..]),
+    ] {
+        let read = async |message: Uuid| {
+            api.call("GET", &format!("/api/inbox/{message}"), None)
+                .await
+        };
+        let missing = read(Uuid::new_v4()).await;
+        assert_eq!(missing.0, StatusCode::NOT_FOUND);
+        for message in every_message {
+            if shown.contains(&message) {
+                let (status, whole) = read(message).await;
+                assert_eq!(status, StatusCode::OK);
+                assert_eq!(whole["id"], json!(message));
+                assert_eq!(whole["body_text"], "Hello.");
+            } else {
+                assert_eq!(read(message).await, missing);
+            }
+        }
+    }
+}
+
+/// Only a message waiting in the inbox is read there: not one that left it, on a ticket or
+/// discarded, nor one the help desk sent, whatever the agent's access.
+#[sqlx::test]
+async fn a_message_that_left_the_inbox_is_not_read_there(db: PgPool) {
+    let desk = desk(&db).await;
+    let dora = testing::requester(&db, desk.brightfield, "dora@brightfield.test").await;
+    let ticket = testing::ticket(&db, desk.brightfield, Some(dora), "<d@brightfield.test>").await;
+    crate::tickets::reply(
+        &db,
+        &testing::sender(),
+        ticket,
+        desk.omar.agent,
+        "We are on it.",
+        Some("dora@brightfield.test"),
+        crate::tickets::TicketState::Waiting,
+    )
+    .await
+    .unwrap();
+    let sent: Uuid = sqlx::query_scalar("SELECT id FROM messages WHERE direction = 'outbound'")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    let attach = Sorting::Attach {
+        number: desk.brightfield_ticket,
+    };
+    let attached = attach.take(&desk.omar, desk.from_ada).await;
+    assert_eq!(attached.0, StatusCode::NO_CONTENT);
+    let discarded = Sorting::Discard.take(&desk.omar, desk.from_otto).await;
+    assert_eq!(discarded.0, StatusCode::NO_CONTENT);
+    for message in [sent, desk.from_ada, desk.from_otto] {
+        for api in [&desk.omar, &desk.ines] {
+            let (status, _) = api
+                .call("GET", &format!("/api/inbox/{message}"), None)
+                .await;
+            assert_eq!(status, StatusCode::NOT_FOUND);
+        }
+    }
+}
+
 /// A message not shown to a limited agent, whether Oakmont's or from a sender that leads to no
 /// customer for certain, is not found on every way of sorting it, with the very answer given for
 /// a message that does not exist, whether their role sorts the inbox or not; it stays waiting.

@@ -13,6 +13,63 @@ use crate::customer_access::CustomerAccess;
 use crate::requesters::Recognised;
 use crate::tickets::TicketState;
 
+/// The most text kept of a message, in bytes, the line saying that it was cut included.
+const MAX_TEXT_BYTES: usize = 1024 * 1024;
+
+/// The last line of a text that was cut.
+const CUT_NOTICE: &str = "\n[The text was cut here: at most 1 MiB of a message's text is kept.]";
+
+/// `text` as it is kept: whole up to [`MAX_TEXT_BYTES`], a longer one cut at a character boundary
+/// with [`CUT_NOTICE`] as its last line.
+fn kept_text(mut text: String) -> String {
+    if text.len() > MAX_TEXT_BYTES {
+        text.truncate(text.floor_char_boundary(MAX_TEXT_BYTES - CUT_NOTICE.len()));
+        text.push_str(CUT_NOTICE);
+    }
+    text
+}
+
+/// Why at most the headers of a message are kept.
+#[derive(Debug, Clone, Copy)]
+pub enum HeadersOnly {
+    /// It has `size` bytes, more than the limit.
+    TooLarge { size: u64 },
+    /// The mail server did not give the whole message, or not its size.
+    NotGiven,
+}
+
+impl HeadersOnly {
+    /// The text kept in place of the message's body, whose `headers` are empty when the server did
+    /// not give them either.
+    fn notice(self, headers: &[u8]) -> String {
+        let why = match self {
+            HeadersOnly::TooLarge { size } => {
+                format!("was too large to read ({})", readable_size(size))
+            }
+            HeadersOnly::NotGiven => {
+                "could not be read: the mail server did not give it".to_owned()
+            }
+        };
+        let kept = if headers.is_empty() {
+            ""
+        } else {
+            " Only its headers were kept."
+        };
+        format!("[This message {why}.{kept}]")
+    }
+}
+
+/// `bytes` as a person reads a size, such as "31.4 MiB".
+fn readable_size(bytes: u64) -> String {
+    const KIB: u64 = 1024;
+    const MIB: u64 = 1024 * KIB;
+    match bytes {
+        ..KIB => format!("{bytes} bytes"),
+        KIB..MIB => format!("{:.1} KiB", bytes as f64 / KIB as f64),
+        MIB.. => format!("{:.1} MiB", bytes as f64 / MIB as f64),
+    }
+}
+
 /// A received e-mail, reduced to what routing and display need.
 #[derive(Debug, Clone)]
 pub struct Incoming {
@@ -22,6 +79,7 @@ pub struct Incoming {
     pub from_address: String,
     pub from_name: Option<String>,
     pub subject: String,
+    /// At most 1 MiB: a longer text is cut, and says so in its last line.
     pub body_text: String,
     pub raw: Vec<u8>,
 }
@@ -49,7 +107,7 @@ impl Incoming {
             from_name: from.name().map(clean),
             from_address: clean(&from_address),
             subject: clean(message.subject().unwrap_or_default().trim()),
-            body_text: message.body_text(0).map(|b| clean(&b)).unwrap_or_default(),
+            body_text: kept_text(message.body_text(0).map(|b| clean(&b)).unwrap_or_default()),
             raw: raw.to_vec(),
         })
     }
@@ -326,7 +384,35 @@ pub(crate) async fn emit_received(
 /// Routes one fetched message. A message that cannot be parsed or routed is parked in the inbox
 /// as it is, so that one bad message never stops the ones after it.
 pub async fn store(tx: &mut Transaction<'_, Postgres>, uid: i64, raw: &[u8]) -> anyhow::Result<()> {
-    if let Some(incoming) = Incoming::parse(raw) {
+    route_or_park(tx, uid, Incoming::parse(raw), raw, "").await
+}
+
+/// Routes, or parks, a message of which at most the `headers` were fetched, as [`store`] does the
+/// others: its text says why in place of the body.
+pub async fn store_headers(
+    tx: &mut Transaction<'_, Postgres>,
+    uid: i64,
+    headers: &[u8],
+    why: HeadersOnly,
+) -> anyhow::Result<()> {
+    let notice = why.notice(headers);
+    let incoming = Incoming::parse(headers).map(|incoming| Incoming {
+        body_text: notice.clone(),
+        ..incoming
+    });
+    route_or_park(tx, uid, incoming, headers, &notice).await
+}
+
+/// Routes `incoming`, or parks what was fetched of it, `raw`, with the text `parked_text`: when
+/// it has no usable sender, `None`, or cannot be routed.
+async fn route_or_park(
+    tx: &mut Transaction<'_, Postgres>,
+    uid: i64,
+    incoming: Option<Incoming>,
+    raw: &[u8],
+    parked_text: &str,
+) -> anyhow::Result<()> {
+    if let Some(incoming) = incoming {
         let mut attempt = sqlx::Connection::begin(&mut **tx).await?;
         match route(&mut attempt, &incoming).await {
             Ok(routed) => {
@@ -349,16 +435,22 @@ pub async fn store(tx: &mut Transaction<'_, Postgres>, uid: i64, raw: &[u8]) -> 
             "a message without a usable sender; parked in the inbox"
         );
     }
-    park(tx, raw).await
+    park(tx, raw, parked_text).await
 }
 
-/// Puts an unreadable message in the inbox with only its raw bytes.
-async fn park(tx: &mut Transaction<'_, Postgres>, raw: &[u8]) -> anyhow::Result<()> {
+/// Puts an unreadable message in the inbox with its raw bytes and `body_text`, empty unless there
+/// is something to say of it.
+async fn park(
+    tx: &mut Transaction<'_, Postgres>,
+    raw: &[u8],
+    body_text: &str,
+) -> anyhow::Result<()> {
     sqlx::query(
-        "INSERT INTO messages (id, direction, from_address, subject, raw)
-         VALUES ($1, 'inbound', '(unreadable)', '(unreadable message)', $2)",
+        "INSERT INTO messages (id, direction, from_address, subject, body_text, raw)
+         VALUES ($1, 'inbound', '(unreadable)', '(unreadable message)', $2, $3)",
     )
     .bind(Uuid::new_v4())
+    .bind(body_text)
     .bind(raw)
     .execute(&mut **tx)
     .await?;

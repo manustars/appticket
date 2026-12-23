@@ -2,6 +2,7 @@ import { useEffect, useId, useState, type FormEvent } from 'react'
 import {
   attachInboxMessage,
   discardInboxMessage,
+  getInboxMessage,
   listCustomers,
   openTicketFromInbox,
   Unauthorized,
@@ -184,7 +185,7 @@ function InboxItem({ message: m, customers, canSort, onDone, onChanged, onSigned
           {rich('inbox.answersClosed', { ticket: <FollowedTicket followed={m.answers_closed} /> })}
         </p>
       )}
-      <p className="body">{m.body_text}</p>
+      <MessageText message={m} sender={sender} onSignedOut={onSignedOut} />
 
       {m.proposal && (
         <InboxProposal proposal={m.proposal} sender={sender} onSignedOut={onSignedOut}
@@ -229,5 +230,62 @@ function InboxItem({ message: m, customers, canSort, onDone, onChanged, onSigned
         <p className="error" role="alert">{error === notATicket ? t('inbox.notATicket') : errorText(error)}</p>
       )}
     </li>
+  )
+}
+
+/**
+ * The message's text: the preview the list has and, when there is more, a button that opens the
+ * whole of it below. It is read once, when the agent first opens it: a message's text never
+ * changes, so the list's refreshes neither close it nor read it again.
+ */
+function MessageText({ message: m, sender, onSignedOut }: {
+  message: InboxMessage
+  sender: string
+  onSignedOut: () => void
+}) {
+  const { t, errorText } = useI18n()
+  const [whole, setWhole] = useState<string | null>(null)
+  const [open, setOpen] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<unknown>(null)
+  const id = useId()
+
+  if (!m.preview_is_cut) return <p className="body">{m.preview}</p>
+
+  async function toggle() {
+    if (loading) return
+    setError(null)
+    if (open || whole !== null) {
+      setOpen(!open)
+      return
+    }
+    setLoading(true)
+    try {
+      setWhole((await getInboxMessage(m.id)).body_text)
+      setOpen(true)
+    } catch (e) {
+      if (e instanceof Unauthorized) onSignedOut()
+      else setError(e)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <>
+      {open ? (
+        // It scrolls when long, so it takes the focus for the keyboard to scroll it.
+        <div id={id} className="body whole" role="region" tabIndex={0}
+          aria-label={t('inbox.wholeText', { sender })}>{whole}</div>
+      ) : (
+        <p className="body">{m.preview}…</p>
+      )}
+      <p className="read-whole">
+        <button type="button" className="link" aria-expanded={open} aria-controls={open ? id : undefined}
+          onClick={() => void toggle()}>{t(open ? 'inbox.showPreview' : 'inbox.showWhole')}</button>
+        <span role="status">{loading && t('inbox.loadingWhole')}</span>
+      </p>
+      {error !== null && <p className="error" role="alert">{errorText(error)}</p>}
+    </>
   )
 }

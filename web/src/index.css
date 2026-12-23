@@ -340,6 +340,9 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
 .inbox .subject { font-weight: 600; margin-top: 0.3rem; }
 .inbox .answers { margin: 0.3rem 0 0; font-size: 0.8667rem; overflow-wrap: anywhere; }
 .inbox .body { margin: 0.4rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* A whole message can be long: it scrolls in place, so that what the agent can do with it stays near. */
+.inbox .body.whole { max-height: 60vh; overflow-y: auto; }
+.inbox .read-whole { display: flex; flex-wrap: wrap; gap: 0.3rem 0.8rem; margin: 0.4rem 0 0; color: var(--muted); font-size: 0.8667rem; }
 
 .tickets tbody tr { cursor: pointer; }
 .tickets tbody tr:hover { background: var(--bg); }

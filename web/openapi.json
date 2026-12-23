@@ -4709,6 +4709,56 @@
         }
       }
     },
+    "/api/inbox/{id}": {
+      "get": {
+        "tags": [
+          "inbox"
+        ],
+        "summary": "A message waiting in the inbox, with its whole text, for the agents the inbox shows it to. One\nthat left the inbox, on a ticket or discarded, is not found.",
+        "operationId": "inbox_message",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The inbox message",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WholeInboxMessage"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/inbox/{id}/attach": {
       "post": {
         "tags": [
@@ -11838,7 +11888,8 @@
           "id",
           "from_address",
           "subject",
-          "body_text",
+          "preview",
+          "preview_is_cut",
           "received_at"
         ],
         "properties": {
@@ -11852,9 +11903,6 @@
                 "type": "null"
               }
             ]
-          },
-          "body_text": {
-            "type": "string"
           },
           "departed_from": {
             "type": [
@@ -11875,6 +11923,14 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "preview": {
+            "type": "string",
+            "description": "The first 300 characters of the message's text; the whole text comes with the message alone."
+          },
+          "preview_is_cut": {
+            "type": "boolean",
+            "description": "Whether the text goes on after the preview."
           },
           "proposal": {
             "oneOf": [
@@ -15434,6 +15490,25 @@
           "terminal",
           "files"
         ]
+      },
+      "WholeInboxMessage": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/InboxMessage"
+          },
+          {
+            "type": "object",
+            "required": [
+              "body_text"
+            ],
+            "properties": {
+              "body_text": {
+                "type": "string"
+              }
+            }
+          }
+        ],
+        "description": "A message waiting in the inbox, with its whole text."
       },
       "WrittenPortalMessage": {
         "type": "object",
