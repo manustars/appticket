@@ -14,6 +14,7 @@ import {
 } from '../api/client'
 import { useI18n } from '../i18n/context'
 import { inLocale } from '../i18n/locale'
+import { ShortInstant } from '../Instant'
 import { Pill, Pills } from '../Pills'
 import { allStates, go, notClosed } from '../route'
 import { useAction, useLoad } from '../useAction'
@@ -83,10 +84,11 @@ export function BackToList({ ofCustomer }: { ofCustomer: OfCustomer }) {
 /**
  * The tickets the requester sees, in the states picked, the last changed first. A key requester's
  * list holds every ticket of their customer: its heading names the customer, and each ticket says
- * whose it is. Whether the list is a key requester's, as the core last said it (`ofCustomer`:
- * their customer's name, null for another requester, undefined before the first answer), is kept
- * by the caller, so that the heading does not change while another filter or the list after a
- * ticket loads.
+ * whose it is. A ticket's row is one link to it, but for its last change, in short: the button that
+ * shows its exact time stands beside the link, not in it. Whether the list is a key requester's,
+ * as the core last said it (`ofCustomer`: their customer's name, null for another requester,
+ * undefined before the first answer), is kept by the caller, so that the heading does not change
+ * while another filter or the list after a ticket loads.
  */
 export function TicketList({ filter, onFilter, ofCustomer, onOfCustomer, onSignedOut }: {
   filter: ListFilter
@@ -95,7 +97,7 @@ export function TicketList({ filter, onFilter, ofCustomer, onOfCustomer, onSigne
   onOfCustomer: (customer: string | null) => void
   onSignedOut: () => void
 }) {
-  const { t, formatTime, errorText } = useI18n()
+  const { t, rich, errorText } = useI18n()
   const heading = useId()
   const load = useCallback((ownRefresh: boolean) => listPortalTickets(filterStates[filter], ownRefresh), [filter])
   const { data: list, error, reload } = useLoad(load, onSignedOut)
@@ -140,13 +142,11 @@ export function TicketList({ filter, onFilter, ofCustomer, onOfCustomer, onSigne
                   )}
                 </span>
                 {answered && <Whose requester={ticket.requester} />}
-                <span className="meta">
-                  <span className={`state ${ticket.state}`}>{t(`state.${ticket.state}`)}</span>
-                  <time className="when" dateTime={ticket.updated_at}>
-                    {t('portal.ticket.changed', { time: formatTime(ticket.updated_at) })}
-                  </time>
-                </span>
+                <span className={`state ${ticket.state}`}>{t(`state.${ticket.state}`)}</span>
               </a>
+              <span className="when">
+                {rich('portal.ticket.changed', { time: <ShortInstant at={ticket.updated_at} /> })}
+              </span>
             </li>
           ))}
         </ul>

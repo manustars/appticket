@@ -1,9 +1,10 @@
-// How an instant reads in short where many stand together, as in the ticket lists' column of when
-// each ticket was updated; its exact date and time stay one press away (Instant.tsx).
+// How an instant reads in short where many stand together, as when each ticket of a list was
+// updated or each message of the inbox came; its exact date and time stay one press away
+// (ShortInstant in Instant.tsx).
 import { formattingLocale, type Locale } from './i18n/locale'
 
 /**
- * An instant in short, in the agent's language and by the calendar of the agent's browser: today
+ * An instant in short, in the reader's language and by the calendar of their browser: today
  * its time ("14:05"), earlier this year its day and month ("8 Dec"), before then its date in
  * short ("14/06/2025"). An instant later than now, from a clock running ahead, reads the same way.
  */

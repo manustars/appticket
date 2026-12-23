@@ -11,6 +11,7 @@ import {
 import { DepartedMarker } from './DepartedMarker'
 import { FollowedTicket } from './FollowedTicket'
 import { useI18n } from './i18n/context'
+import { ShortInstant } from './Instant'
 import { PageHead } from './PageHead'
 import { InboxProposal, type TriageDone } from './Proposals'
 import { ticketHref } from './route'
@@ -99,7 +100,7 @@ function InboxItem({ message: m, customers, canSort, onDone, onChanged, onSigned
   onChanged: () => void
   onSignedOut: () => void
 }) {
-  const { t, rich, formatTime, errorText } = useI18n()
+  const { t, rich, errorText } = useI18n()
   const [action, setAction] = useState<Action>(null)
   const [customerId, setCustomerId] = useState('')
   const [ticketNumber, setTicketNumber] = useState('')
@@ -175,7 +176,7 @@ function InboxItem({ message: m, customers, canSort, onDone, onChanged, onSigned
           {sender}
           {m.departed_from && <DepartedMarker from={m.departed_from} />}
         </span>
-        <span className="when">{formatTime(m.received_at)}</span>
+        <span className="when"><ShortInstant at={m.received_at} /></span>
       </div>
       <div className="subject">{m.subject || t('inbox.noSubject')}</div>
       {m.answers_closed && (

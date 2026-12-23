@@ -1,4 +1,4 @@
-// How the ticket lists say in short when each ticket was updated, in English and in Italian.
+// How lists say in short when something happened, in English and in Italian.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { shortTime } from './dates'
 
