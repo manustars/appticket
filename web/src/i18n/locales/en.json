@@ -857,6 +857,7 @@
   "inbox.empty": "The inbox is empty.",
   "inbox.readOnly": "Your role allows reading the inbox, not sorting it.",
   "inbox.noSubject": "(no subject)",
+  "inbox.answersClosed": "Answers closed ticket {ticket}. A ticket opened from this message will follow it.",
   "inbox.goToTicket": "Go to ticket #{number}",
   "inbox.opened": "Ticket #{number} opened from “{subject}”.",
   "inbox.attached": "Message attached to ticket #{number}.",

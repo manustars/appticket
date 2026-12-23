@@ -130,8 +130,8 @@ Decided in [ADR 0012](adr/0012-customer-access-is-on-the-agent-apart-from-the-ro
 - On a ticket that follows a closed one of a customer outside their access, because the closed
   ticket moved since, its sender was another customer's or an agent opened it from the inbox for
   another customer, a limited agent sees the closed ticket's number only, and cannot open it. So
-  too, on a closed ticket, for the tickets following it that are of a customer outside their
-  access.
+  too, in the inbox, on a message answering such a closed ticket and, on a closed ticket, for the
+  tickets following it that are of a customer outside their access.
 - A limited agent sees and changes only the external references of their customers, of an add-on's
   name list only the names their customers have. Every name of an add-on's list being either some
   customer's or one that no customer has yet, a limited agent maps none, all refused alike, so that
@@ -227,9 +227,11 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
   ticket that waits in the inbox instead (its sender unidentified, or a requester who departed)
   makes the ticket an agent opens from it follow the closed one too, for whichever customer the
   agent opens it. The closed ticket is the one the message's mail headers lead to, as for a reply,
-  judged as the new ticket is opened. Agents see on the new ticket which ticket it follows, and on
-  the closed one every ticket that follows it, newest first; the closed ticket changes in nothing
-  else, and the sender sees nothing of it. Tickets opened any other way follow none.
+  judged as the new ticket is opened; the inbox says beforehand which one it is, judged as the
+  inbox is read, and nothing when the ticket the message answers is not closed. Agents see on the
+  new ticket which ticket it follows, and on the closed one every ticket that follows it, newest
+  first; the closed ticket changes in nothing else, and the sender sees nothing of it. Tickets
+  opened any other way follow none.
 - A ticket that is not closed can be moved to another customer. Linked assets and services that do
   not fit the new customer are unlinked after a warning, and the agent either moves the requester
   too or removes the requester from the ticket. Moving the requester means the requester was

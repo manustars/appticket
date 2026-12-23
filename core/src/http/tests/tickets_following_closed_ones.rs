@@ -278,11 +278,99 @@ async fn a_ticket_opened_from_an_inbox_message_on_a_closed_ticket_follows_it(db:
     );
 }
 
+/// The closed ticket each message in `api`'s inbox answers, by the message's subject, in the
+/// inbox's order.
+async fn answers_closed(api: &Client) -> Vec<(String, Value)> {
+    let inbox = api.get("/api/inbox").await;
+    inbox
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| {
+            let subject = m["subject"].as_str().unwrap().to_owned();
+            (subject, m["answers_closed"].clone())
+        })
+        .collect()
+}
+
+/// A message waiting in the inbox gives the closed ticket it answers, before an agent opens a
+/// ticket from it: that of the latest message among those it answers, as for the ticket opened,
+/// also when the ticket was closed after the message came. One answering a ticket that is not
+/// closed, whatever older closed ticket it names too, or no ticket gives none. The ticket opened
+/// follows the one the inbox gave, or none.
+#[sqlx::test]
+async fn an_inbox_message_gives_the_closed_ticket_that_a_ticket_opened_from_it_follows(db: PgPool) {
+    let desk = desk(&db).await;
+    let agent = &desk.agent;
+    let printer = format!("<{PRINTER_JAMS}>");
+    let ticket =
+        async |message_id: &str| testing::ticket(&db, desk.brightfield, None, message_id).await;
+    ticket("open@brightfield.test").await;
+    let closed_later = ticket("later@brightfield.test").await;
+    // Everything from a departed requester waits in the inbox, answers to an open ticket too.
+    crate::requesters::depart(&db, desk.ada).await.unwrap();
+
+    // Of the tickets named, the last has the latest message.
+    let closed_then_open = format!("{printer}\r\nReferences: {printer} <open@brightfield.test>");
+    let open_then_later =
+        "<open@brightfield.test>\r\nReferences: <open@brightfield.test> <later@brightfield.test>";
+    let closed_then_later = format!("{printer}\r\nReferences: {printer} <later@brightfield.test>");
+    let messages: [(&str, Option<&str>); 8] = [
+        ("On a closed one", Some(printer.as_str())),
+        ("On an open one", Some("<open@brightfield.test>")),
+        ("On a closed, then an open one", Some(&closed_then_open)),
+        ("On no ticket", Some("<unknown@brightfield.test>")),
+        ("On nothing", None),
+        ("On one closed later", Some("<later@brightfield.test>")),
+        ("On an open, then one closed later", Some(open_then_later)),
+        (
+            "On a closed, then one closed later",
+            Some(&closed_then_later),
+        ),
+    ];
+    let mut waiting_messages = Vec::new();
+    for (subject, answering) in messages {
+        waiting_messages
+            .push(waiting(&db, agent, "ada@brightfield.test", subject, answering).await);
+    }
+    let printer_jams = json!({"number": desk.closed, "title": "Printer jams"});
+    // What the inbox gives, `later` for each message whose latest ticket is closed afterwards.
+    let expected = |later: &Value| {
+        let none = &Value::Null;
+        let given = [&printer_jams, none, none, none, none, later, later, later];
+        let subjects = messages.iter().map(|(subject, _)| subject.to_string());
+        subjects.zip(given.into_iter().cloned()).collect::<Vec<_>>()
+    };
+    assert_eq!(answers_closed(agent).await, expected(&Value::Null));
+
+    testing::set_state(&db, closed_later, crate::tickets::TicketState::Closed)
+        .await
+        .unwrap();
+    let now = answers_closed(agent).await;
+    let later = json!({"number": closed_later, "title": "Printer jams"});
+    assert_eq!(now, expected(&later));
+    for (message, (subject, answered)) in waiting_messages.into_iter().zip(now) {
+        let (status, opened) = agent
+            .call(
+                "POST",
+                &format!("/api/inbox/{message}/ticket"),
+                Some(json!({"customer_id": desk.oakmont})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{subject}: {opened}");
+        let ticket = agent
+            .get(&format!("/api/tickets/{}", opened["number"]))
+            .await;
+        assert_eq!(ticket["follows"], answered, "{subject}");
+    }
+}
+
 /// Otto and Olga, who departed from Oakmont, answer Brightfield's closed ticket: both messages
 /// wait in the inbox, attributed to Oakmont. Nina, who sorts the inbox for Oakmont and Coldwater
 /// only, opens a ticket of Coldwater from Otto's by hand, and from Olga's by accepting the
-/// Assistant's proposal to: each follows the closed ticket, which she reads by its number only,
-/// and does not find itself.
+/// Assistant's proposal to: each follows the closed ticket, which she reads by its number only, in
+/// the inbox as on the tickets, and does not find itself. A message from an unidentified sender
+/// answering it is not in her inbox at all.
 #[sqlx::test]
 async fn tickets_opened_from_the_inbox_by_a_limited_agent_follow_a_closed_ticket_outside_the_access(
     db: PgPool,
@@ -311,6 +399,14 @@ async fn tickets_opened_from_the_inbox_by_a_limited_agent_follow_a_closed_ticket
         Some(&reply),
     )
     .await;
+    waiting(
+        &db,
+        &desk.agent,
+        "guest@elsewhere.test",
+        "Fwd: Printer jams",
+        Some(&reply),
+    )
+    .await;
     let assistant = addon(&db, &desk.agent, "assistant", &["proposals:write"]).await;
     let (status, proposal) = assistant
         .call(
@@ -331,6 +427,25 @@ async fn tickets_opened_from_the_inbox_by_a_limited_agent_follow_a_closed_ticket
         &CustomerAccess::Only(vec![desk.oakmont, coldwater]),
     )
     .await;
+
+    // The inbox gives her the same number, before; an agent with access to Brightfield too reads the
+    // title.
+    let gives = |ticket: Value| {
+        ["Re: Printer jams", "Re: Printer jams again"].map(|s| (s.to_owned(), ticket.clone()))
+    };
+    assert_eq!(
+        answers_closed(&nina).await,
+        gives(json!({"number": closed, "title": null}))
+    );
+    let bruno = agent_with(
+        &db,
+        "bruno@northgate.test",
+        &[],
+        &CustomerAccess::Only(vec![desk.brightfield, desk.oakmont]),
+    )
+    .await;
+    let read = gives(json!({"number": closed, "title": "Printer jams"}));
+    assert_eq!(answers_closed(&bruno).await, read);
 
     let (status, opened) = nina
         .call(

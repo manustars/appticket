@@ -126,8 +126,9 @@ _Avoid_: Major incident, problem, master ticket
 
 **Follows**:
 What a ticket opened by a message on a closed ticket does to that closed ticket, also when an agent
-opens it from such a message waiting in the inbox: agents see which ticket the new one follows, and
-on the closed ticket, which stays as it was otherwise, which tickets follow it ("Followed by").
+opens it from such a message waiting in the inbox, which says so beforehand: agents see which ticket
+the new one follows, and on the closed ticket, which stays as it was otherwise, which tickets
+follow it ("Followed by").
 _Avoid_: Reopens, continues, related ticket
 
 **Ticket reference**:

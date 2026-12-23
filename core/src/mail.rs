@@ -148,30 +148,45 @@ pub async fn route(
     Ok(Routed::NewTicket { ticket_id })
 }
 
+/// The SQL expression for the id of the ticket a message answers, recognised by its mail headers,
+/// not by its sender: that of the latest message on a ticket among those whose Message-ID is in
+/// `$thread`, an SQL array of the message's In-Reply-To and References; null when no message there
+/// is on a ticket. Closed or not is for the query it is put into to judge, of this ticket only:
+/// an older closed one in the thread does not count. Expands to a literal, to put into `concat!`.
+macro_rules! answered_ticket {
+    ($thread:literal) => {
+        concat!(
+            "(SELECT answered.ticket_id FROM messages answered
+              WHERE answered.rfc_message_id = ANY(",
+            $thread,
+            ") AND answered.ticket_id IS NOT NULL
+              ORDER BY answered.created_at DESC LIMIT 1)"
+        )
+    };
+}
+pub(crate) use answered_ticket;
+
 /// The ticket a message answers, by its mail headers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Answered {
+enum Answered {
     /// A ticket that is not closed, which the message joins.
     Open(Uuid),
     /// A closed ticket, which the ticket the message opens follows.
     Closed(Uuid),
 }
 
-/// The ticket a message answers, recognised by its mail headers, not by its sender: that of the
-/// latest message on a ticket among those whose Message-ID is in `thread` (the message's
-/// In-Reply-To and References); none when no message there is on a ticket.
-pub(crate) async fn answered(
+/// The ticket answered by a message whose In-Reply-To and References are `thread`, as
+/// `answered_ticket!` finds it.
+async fn answered(
     tx: &mut Transaction<'_, Postgres>,
     thread: &[&str],
 ) -> sqlx::Result<Option<Answered>> {
     if thread.is_empty() {
         return Ok(None);
     }
-    let found: Option<(Uuid, TicketState)> = sqlx::query_as(
-        "SELECT t.id, t.state FROM messages m JOIN tickets t ON t.id = m.ticket_id
-         WHERE m.rfc_message_id = ANY($1)
-         ORDER BY m.created_at DESC LIMIT 1",
-    )
+    let found: Option<(Uuid, TicketState)> = sqlx::query_as(concat!(
+        "SELECT t.id, t.state FROM tickets t WHERE t.id = ",
+        answered_ticket!("$1")
+    ))
     .bind(thread)
     .fetch_optional(&mut **tx)
     .await?;

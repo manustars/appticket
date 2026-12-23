@@ -12,6 +12,7 @@ use uuid::Uuid;
 use super::{ApiError, AppState, Problem};
 use crate::auth::SignedIn;
 use crate::roles::Permission;
+use crate::tickets::FollowedTicket;
 use crate::triage;
 
 pub fn routes() -> OpenApiRouter<AppState> {
@@ -35,6 +36,10 @@ pub struct InboxMessage {
     /// When the sender is a departed requester, the customer they left: their messages wait here
     /// and no ticket is opened for them there.
     departed_from: Option<String>,
+    /// The closed ticket the message answers, which a ticket opened from the message follows;
+    /// empty when it answers a ticket that is not closed, or none.
+    #[sqlx(skip)]
+    answers_closed: Option<FollowedTicket>,
     subject: String,
     body_text: String,
     #[serde(with = "time::serde::rfc3339")]
@@ -73,6 +78,11 @@ async fn list_inbox(
     {
         if let Some(m) = messages.iter_mut().find(|m| m.id == message) {
             m.proposal = Some(proposal);
+        }
+    }
+    for closed in triage::answered_closed(&state.db, &ids, &agent.customer_access).await? {
+        if let Some(m) = messages.iter_mut().find(|m| m.id == closed.message) {
+            m.answers_closed = Some(closed.ticket);
         }
     }
     Ok(Json(messages))

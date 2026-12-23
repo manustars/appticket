@@ -30,9 +30,10 @@ import { useDraftKeeper, type SaveState } from './drafts'
 import { PageHead } from './PageHead'
 import { TicketProposals } from './Proposals'
 import { DepartedMarker } from './DepartedMarker'
+import { FollowedTicket } from './FollowedTicket'
 import { breakAfterAt, requesterLabel } from './people'
 import { remoteSessionEnd } from './remoteSession'
-import { assetHref, requesterHref, ticketHref } from './route'
+import { assetHref, requesterHref } from './route'
 import { useSession } from './session'
 import { TicketAssets, TicketFamily, TicketServices } from './TicketLinks'
 import { TopicPath, TopicPicker } from './TopicPicker'
@@ -402,18 +403,6 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
       </div>
     </div>
   )
-}
-
-/**
- * The closed ticket a message was on when it opened this one, or a ticket that follows this one:
- * a link to it, or its number alone when its customer is outside the agent's customer access, for
- * which it does not exist.
- */
-function FollowedTicket({ followed }: { followed: NonNullable<TicketDetail['follows']> }) {
-  const { t } = useI18n()
-  return followed.title != null
-    ? <a href={ticketHref(followed.number)}><span className="number">#{followed.number}</span> {followed.title}</a>
-    : <span><span className="number">#{followed.number}</span> <span className="muted">{t('ticket.followsOutsideAccess')}</span></span>
 }
 
 function Entry({ entry }: { entry: TimelineEntry }) {

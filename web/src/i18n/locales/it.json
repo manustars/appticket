@@ -878,6 +878,7 @@
   "inbox.empty": "La posta in arrivo è vuota.",
   "inbox.readOnly": "Il tuo ruolo permette di leggere la posta in arrivo, non di smistarla.",
   "inbox.noSubject": "(senza oggetto)",
+  "inbox.answersClosed": "Risponde al ticket chiuso {ticket}. Un ticket aperto da questo messaggio gli farà seguito.",
   "inbox.goToTicket": "Vai al ticket #{number}",
   "inbox.opened": "Ticket #{number} aperto da “{subject}”.",
   "inbox.attached": "Messaggio agganciato al ticket #{number}.",

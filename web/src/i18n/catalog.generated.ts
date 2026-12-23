@@ -756,6 +756,7 @@ export interface Messages {
   "inbox.empty": { plural: false; placeholders: never; tags: never }
   "inbox.readOnly": { plural: false; placeholders: never; tags: never }
   "inbox.noSubject": { plural: false; placeholders: never; tags: never }
+  "inbox.answersClosed": { plural: false; placeholders: "ticket"; tags: never }
   "inbox.goToTicket": { plural: false; placeholders: "number"; tags: never }
   "inbox.opened": { plural: false; placeholders: "number" | "subject"; tags: never }
   "inbox.attached": { plural: false; placeholders: "number"; tags: never }

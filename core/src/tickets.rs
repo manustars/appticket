@@ -1041,9 +1041,26 @@ pub struct TicketDetail {
     pub timeline: Vec<TimelineEntry>,
 }
 
-/// The closed ticket a ticket follows, or a ticket that follows a closed one. An agent without
-/// access to its customer, such as when it was moved since or is another customer's, sees its
-/// number only, and cannot open it.
+/// The SQL expression for the title of the ticket `$ticket` (its alias in the query) as an agent
+/// reads it on another ticket or in the inbox: null when the customer it has now, which may have
+/// changed since, is outside the agent's customer access, whose `narrowing` is `$2`. Expands to a
+/// literal, to put into `concat!`.
+macro_rules! title_within_access {
+    ($ticket:literal) => {
+        concat!(
+            "CASE WHEN $2::uuid[] IS NULL OR ",
+            $ticket,
+            ".customer_id = ANY($2) THEN ",
+            $ticket,
+            ".title END"
+        )
+    };
+}
+pub(crate) use title_within_access;
+
+/// The closed ticket a ticket follows, or that a message waiting in the inbox answers, or a ticket
+/// that follows a closed one. An agent without access to its customer, such as when it was moved
+/// since or is another customer's, sees its number only, and cannot open it.
 #[derive(Serialize, ToSchema, sqlx::FromRow)]
 pub struct FollowedTicket {
     pub number: i64,
@@ -1207,7 +1224,7 @@ async fn detail_of(
     }
     // The ticket followed is judged by the customer it has now, which may since have moved out of
     // the agent's access, or never been within it.
-    let row: Row = sqlx::query_as(
+    let row: Row = sqlx::query_as(concat!(
         "SELECT t.id, t.title, t.state, t.priority, t.topic_id, c.id AS customer_id,
                 c.name AS customer_name, c.is_help_desk AS customer_is_help_desk,
                 r.id AS requester_id, ticket_requester_address(t.id) AS requester_address,
@@ -1216,9 +1233,9 @@ async fn detail_of(
                 r.departed_at IS NOT NULL AS requester_departed,
                 a.id AS assignee_id, a.name AS assignee_name, ad.name AS opened_by_addon,
                 ad.display_name AS opened_by_addon_display_name, t.worked_on_by_agent,
-                f.number AS follows_number,
-                CASE WHEN $2::uuid[] IS NULL OR f.customer_id = ANY($2) THEN f.title END
-                    AS follows_title,
+                f.number AS follows_number, ",
+        title_within_access!("f"),
+        " AS follows_title,
                 t.created_at, t.updated_at
          FROM tickets t
          JOIN customers c ON c.id = t.customer_id
@@ -1227,7 +1244,7 @@ async fn detail_of(
          LEFT JOIN addons ad ON ad.id = t.opened_by_addon_id
          LEFT JOIN tickets f ON f.id = t.follows_id
          WHERE t.number = $1",
-    )
+    ))
     .bind(number)
     .bind(access.narrowing())
     .fetch_optional(db)
@@ -1235,12 +1252,13 @@ async fn detail_of(
     .ok_or(Error::NotFound("ticket"))?;
 
     // Judged as the ticket followed is: by the customer each has now.
-    let followed_by: Vec<FollowedTicket> = sqlx::query_as(
-        "SELECT number, CASE WHEN $2::uuid[] IS NULL OR customer_id = ANY($2) THEN title END
-                    AS title
-         FROM tickets WHERE follows_id = $1
-         ORDER BY created_at DESC, number DESC",
-    )
+    let followed_by: Vec<FollowedTicket> = sqlx::query_as(concat!(
+        "SELECT t.number, ",
+        title_within_access!("t"),
+        " AS title
+         FROM tickets t WHERE t.follows_id = $1
+         ORDER BY t.created_at DESC, t.number DESC",
+    ))
     .bind(row.id)
     .bind(access.narrowing())
     .fetch_all(db)
