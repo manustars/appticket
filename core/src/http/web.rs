@@ -4,19 +4,20 @@
 //! there) and `index.html` for any other path.
 
 use std::convert::Infallible;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use axum::{
     Router,
     body::Body,
     extract::Request,
     http::{HeaderValue, header},
-    response::{IntoResponse, Response},
+    response::{IntoResponse, Redirect, Response},
 };
-use tower::{ServiceExt, service_fn};
+use tower::{Service, ServiceExt, service_fn};
 use tower_http::services::{ServeDir, ServeFile};
 
 use super::ApiError;
+use super::browser_headers::Page;
 
 /// Build assets carry a content hash in their name: they never change under the same name.
 const LONG_CACHE: &str = "public, max-age=31536000, immutable";
@@ -33,6 +34,27 @@ fn with_cache(response: Response, value: &'static str) -> Response {
     response
 }
 
+/// To the portal's page, with what was asked of it.
+fn to_portal(query: Option<&str>) -> Response {
+    let query = query.map(|query| format!("?{query}")).unwrap_or_default();
+    Redirect::temporary(&format!("/portal/{query}")).into_response()
+}
+
+/// `file`, one of the two pages, for any path, with its mark for the headers it gets.
+fn page(
+    file: PathBuf,
+) -> impl Service<Request, Response = Response, Error = Infallible, Future: Send> + Clone {
+    let file = ServeFile::new(file);
+    service_fn(move |request: Request| {
+        let file = file.clone();
+        async move {
+            let mut response = file.oneshot(request).await?.map(Body::new);
+            response.extensions_mut().insert(Page);
+            Ok(response)
+        }
+    })
+}
+
 /// `api` plus the UI built into `dir`: hashed files under `/assets/` (404 when missing), other
 /// files of `dir`, `portal/index.html` for any other path under `/portal/`, and `index.html` for
 /// any other path. Unknown `/api` paths stay JSON errors.
@@ -45,22 +67,31 @@ pub fn with_web(api: Router, dir: &Path) -> Router {
             Ok::<_, Infallible>(with_cache(response.map(Body::new), LONG_CACHE))
         }
     });
-    let files = ServeDir::new(dir).fallback(ServeFile::new(dir.join("index.html")));
-    let portal_files = ServeDir::new(dir).fallback(ServeFile::new(dir.join("portal/index.html")));
+    let ui = page(dir.join("index.html"));
+    let portal = page(dir.join("portal/index.html"));
+    // A folder of `dir` has no page of its own but the two above.
+    let files = ServeDir::new(dir).append_index_html_on_directories(false);
+    let ui_files = files.clone().fallback(ui.clone());
+    let portal_files = files.fallback(portal.clone());
     let fallback = service_fn(move |request: Request| {
-        let files = files.clone();
-        let portal_files = portal_files.clone();
+        let (ui, portal) = (ui.clone(), portal.clone());
+        let (ui_files, portal_files) = (ui_files.clone(), portal_files.clone());
         async move {
             let path = request.uri().path();
             if path == "/api" || path.starts_with("/api/") {
                 return Ok::<_, Infallible>(ApiError::NotFound("API route").into_response());
             }
-            let response = if path.starts_with("/portal/") {
-                portal_files.oneshot(request).await?
-            } else {
-                files.oneshot(request).await?
+            let response = match path {
+                "/portal" => return Ok(to_portal(request.uri().query())),
+                // The pages by their files' names, which are pages all the same.
+                "/index.html" => ui.oneshot(request).await?,
+                "/portal/index.html" => portal.oneshot(request).await?,
+                _ if path.starts_with("/portal/") => {
+                    portal_files.oneshot(request).await?.map(Body::new)
+                }
+                _ => ui_files.oneshot(request).await?.map(Body::new),
             };
-            Ok(with_cache(response.map(Body::new), NO_CACHE))
+            Ok(with_cache(response, NO_CACHE))
         }
     });
     api.nest_service("/assets", assets)
@@ -68,15 +99,16 @@ pub fn with_web(api: Router, dir: &Path) -> Router {
 }
 
 #[cfg(test)]
-mod tests {
+pub(in crate::http) mod tests {
     use super::*;
-    use crate::http::{AppState, router};
+    use crate::http::{AppState, FrameAncestors, app};
     use axum::http::StatusCode;
     use http_body_util::BodyExt;
     use sqlx::PgPool;
 
-    /// A built UI in a fresh directory: `index.html` and one hashed asset.
-    fn built_ui() -> std::path::PathBuf {
+    /// A built UI in a fresh directory: the two pages, one hashed asset, the script both pages
+    /// run first and a font's licence.
+    pub(in crate::http) fn built_ui() -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("hd-web-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(dir.join("assets")).unwrap();
         std::fs::write(
@@ -91,6 +123,9 @@ mod tests {
             "<!doctype html><title>Portal</title>",
         )
         .unwrap();
+        std::fs::write(dir.join("theme.js"), "// the theme").unwrap();
+        std::fs::create_dir_all(dir.join("font-licences")).unwrap();
+        std::fs::write(dir.join("font-licences/example.txt"), "the licence").unwrap();
         dir
     }
 
@@ -112,13 +147,11 @@ mod tests {
     #[sqlx::test]
     async fn the_ui_is_served_next_to_the_api(db: PgPool) {
         let dir = built_ui();
-        let app = with_web(
-            router(AppState {
-                sender: None,
-                ..AppState::for_tests(&db)
-            }),
-            &dir,
-        );
+        let state = AppState {
+            sender: None,
+            ..AppState::for_tests(&db)
+        };
+        let app = app(state, Some(&dir), &FrameAncestors::default());
 
         let (status, cache, body) = get(&app, "/").await;
         assert_eq!(status, StatusCode::OK);
@@ -129,6 +162,13 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(cache.as_deref(), Some(LONG_CACHE));
         assert_eq!(body, "console.log('ui')");
+
+        // The script both pages run before the first paint keeps its name from one version to the
+        // next, so the browser asks for it again, as for the pages.
+        let (status, cache, body) = get(&app, "/theme.js").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(cache.as_deref(), Some(NO_CACHE));
+        assert_eq!(body, "// the theme");
 
         // A path the UI does not have still opens the UI.
         let (status, cache, body) = get(&app, "/tickets/12").await;

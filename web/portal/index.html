@@ -4,16 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Help desk portal</title>
-    <script>
-      // The Light or Dark choice made in this browser (src/theme.ts), applied before the first paint
-      // as in the agents' index.html. Without one, the stylesheet follows the system.
-      try {
-        const theme = localStorage.getItem('hd.theme')
-        if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme
-      } catch {
-        // Storage refused: the system's theme.
-      }
-    </script>
+    <script src="/theme.js"></script>
   </head>
   <body>
     <div id="root"></div>

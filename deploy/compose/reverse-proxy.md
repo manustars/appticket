@@ -65,6 +65,37 @@ certificate.
 Traefik and Caddy add `X-Forwarded-For` and accept requests of any size by themselves; nginx is
 told both.
 
+### Strict-Transport-Security
+
+`Strict-Transport-Security` tells browsers to reach the host name over HTTPS only. It belongs to
+the proxy, which ends TLS: the core never sends it, and neither do these examples nor Caddy of the
+profile `https`, because a browser that has seen it refuses the host name in plain HTTP, or with a
+certificate it does not trust, for as long as the header says. Add it once HTTPS works, for a year
+(31536000 seconds) or, to begin with, for less:
+
+- **nginx**, in the `server` that listens on 443:
+  `add_header Strict-Transport-Security "max-age=31536000" always;`
+- **Caddy**, inside the braces of the help desk's address:
+  `header Strict-Transport-Security "max-age=31536000"`. For the profile `https` that is the
+  [`Caddyfile`](Caddyfile) beside `compose.yaml`: add the line again after an upgrade, which brings
+  a `Caddyfile` of its own.
+- **Traefik**, in the file of the example: a middleware under `http:`, and its name in the router
+  `helpdesk`:
+
+  ```yaml
+  http:
+    middlewares:
+      hsts:
+        headers:
+          stsSeconds: 31536000
+    routers:
+      helpdesk:
+        middlewares: [hsts]
+  ```
+
+The other headers a browser needs come from the core, and the proxy only passes them on
+([Headers for the browser](../../docs/deploy.md#headers-for-the-browser)).
+
 ## The Zabbix add-on's webhook
 
 With the profile `zabbix`, Zabbix's media type sends its alerts to the add-on's webhook, which

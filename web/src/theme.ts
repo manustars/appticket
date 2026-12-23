@@ -1,11 +1,11 @@
 // Which theme the UI shows: the agent's choice of Light or Dark for this browser, else the system's.
-// The script in index.html applies the stored choice before the first paint, as the root's
-// data-theme; this module reads and changes it afterwards. index.css holds both themes' colours.
+// public/theme.js applies the stored choice before the first paint, as the root's data-theme; this
+// module reads and changes it afterwards. index.css holds both themes' colours.
 
 export const themes = ['system', 'light', 'dark'] as const
 export type Theme = (typeof themes)[number]
 
-/** The same key as index.html's script, which runs before any module. */
+/** The same key as public/theme.js, which runs before any module. */
 const storageKey = 'hd.theme'
 
 /** The theme shown now; read from the page, which holds a choice even when storage refused it. */

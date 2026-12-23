@@ -336,6 +336,15 @@ must do (serve `HD_PUBLIC_URL`, add `X-Forwarded-For`, accept requests of 10 MiB
   [The profile `https`](../deploy/compose/reverse-proxy.md#caddy-the-profile-https) says what
   each needs.
 
+The core sends the headers that tell a browser what a page may do: the type of a file is not
+guessed, other sites are not told the help desk's addresses, pages load from the installation
+alone, nothing runs in the API's answers, and no other site shows the help desk in a frame unless
+`HD_FRAME_ANCESTORS` in `.env` names it
+([Headers for the browser](deploy.md#headers-for-the-browser)). It does not send
+`Strict-Transport-Security`, which belongs to the proxy, since that is what ends TLS: the
+[examples](../deploy/compose/reverse-proxy.md#strict-transport-security) say how to add it, and
+neither they nor Caddy of the profile `https` send it by themselves.
+
 ## First steps
 
 The `hd` command runs inside the core's container, with the core's database settings. The help
@@ -772,6 +781,7 @@ comes along: it is all in the database. In this order:
    | `.env` | `my-values.yaml` |
    |---|---|
    | `HD_PUBLIC_URL` | `core.publicUrl`, or nothing when it is `https://` and `ingress.host` |
+   | `HD_FRAME_ANCESTORS` | `core.frameAncestors`, a list with one site per entry |
    | `HD_MAIL_FROM`, `HD_MAIL_FROM_NAME` | `core.mail.from`, `core.mail.fromName` |
    | `HD_IMAP_POLL_SECONDS`, `HD_IMAP_IMPORT_EXISTING` | `core.mail.pollSeconds`, `core.mail.importExisting` |
    | `HD_MAIL_MAX_MESSAGE_BYTES` | `core.mail.maxMessageBytes` |

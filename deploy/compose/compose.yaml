@@ -53,6 +53,7 @@ services:
       # as the optional secrets below are, only when .env names its file (HD_DATABASE_CA).
       - HD_DATABASE_CA_${HD_DATABASE_CA:+FILE=/run/secrets/database_ca}
       - HD_PUBLIC_URL
+      - HD_FRAME_ANCESTORS
       # The optional secrets: each _FILE variable is passed only when .env names the secret's
       # file (HD_SECRET_*). Otherwise the line is a name with nothing after HD_IMAP_URL_, which no
       # one sets, so Compose passes nothing: the core refuses an empty _FILE variable.

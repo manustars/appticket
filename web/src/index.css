@@ -1,6 +1,6 @@
 /* The theme: every colour once, as light-dark(<light>, <dark>). The root's color-scheme picks one:
-   the system's unless the agent chose Light or Dark (data-theme, set in index.html before the first
-   paint and by the theme switch). Forms, scrollbars and pop-ups follow it too. scripts/contrast.mjs
+   the system's unless the agent chose Light or Dark (data-theme, set in public/theme.js before the
+   first paint and by the theme switch). Forms, scrollbars and pop-ups follow it too. scripts/contrast.mjs
    checks the pairs in both themes. */
 :root {
   --bg: light-dark(#f6f4fa, #161026);

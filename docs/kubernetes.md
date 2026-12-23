@@ -302,6 +302,7 @@ The most common settings:
 | `core.mail.imap/smtp.existingSecret` | The mail Secrets above. |
 | `core.mail.maxMessageBytes` | The largest message read whole (see [Reading the mail](deploy.md#reading-the-mail)). |
 | `ingress.*` | Host, class, annotations and TLS (see [HTTPS](#https)). |
+| `core.frameAncestors` | The sites that may show the help desk in a frame, none by default (see [Showing the help desk inside another site](deploy.md#showing-the-help-desk-inside-another-site)). |
 | `core.signIn.*` | Failed sign-in limits, the limit per domain on links to the portal, and trusted proxies (see [Failed sign-ins](#failed-sign-ins)). |
 | `core.session.*` | How long an agent's session lasts without activity and at most (see [Sessions](deploy.md#sessions)). |
 | `dumps.*` | Scheduled database dumps to a volume (see [Backups](#backups)). |
@@ -462,6 +463,15 @@ To send plain HTTP to HTTPS with ingress-nginx, add the annotation
 `nginx.ingress.kubernetes.io/force-ssl-redirect: "true"`. What the controller must pass on, and
 the size of the requests it must accept, are in
 [Behind a reverse proxy](deploy.md#behind-a-reverse-proxy).
+
+The core sends the headers that tell a browser what a page may do: the type of a file is not
+guessed, other sites are not told the help desk's addresses, pages load from the installation
+alone, nothing runs in the API's answers, and no other site shows the help desk in a frame unless
+`core.frameAncestors` names it
+([Headers for the browser](deploy.md#headers-for-the-browser)). It does not send
+`Strict-Transport-Security`, which belongs to the ingress controller, since that is what ends TLS.
+ingress-nginx sends it by itself on hosts with TLS, for the subdomains too (`hsts` and
+`hsts-include-subdomains` in its ConfigMap); with another controller, look for its own setting.
 
 ### TLS to the database
 

@@ -80,8 +80,9 @@
 #      the session cookie, which a request needing it then takes. A failed sign-in counts under
 #      the address nginx saw it from, not the one the client made up, also with
 #      HD_TRUSTED_PROXIES set to the gateway in .env, and under nginx's address with it set
-#      empty. Caddy is not started. With the profile zabbix, nginx passes /webhook on to the
-#      Zabbix add-on, as the example says;
+#      empty. The page's policy comes through nginx: no site may show it in a frame, or the one
+#      that HD_FRAME_ANCESTORS in .env names. Caddy is not started. With the profile zabbix, nginx
+#      passes /webhook on to the Zabbix add-on, as the example says;
 #  10. with the profile https and the certificate internal: Caddy's root certificate is read as
 #      reverse-proxy.md gives it, /api/health answers over HTTPS through Caddy verified against
 #      it, plain HTTP is sent to HTTPS, and an agent signs in through Caddy, a failed sign-in
@@ -1829,11 +1830,27 @@ address=$(through_nginx_address through-nginx@example.com)
 ok "a failed sign-in through nginx counts under the address nginx saw it from (127.0.0.1)," \
   "not under nginx's ($gateway) nor the one the client made up"
 
-# HD_TRUSTED_PROXIES set in .env: the gateway alone, then empty, which trusts no proxy. Only the
-# core is recreated.
+# Who may show the help desk in a frame, as the page behind nginx says it: with HD_FRAME_ANCESTORS
+# unset, as shipped, no site, and once .env names one (below), that one.
+frame_ancestors() {
+  "${through_nginx[@]}" -D "$work/headers.txt" -o /dev/null "$base/"
+  tr -d '\r' < "$work/headers.txt" \
+    | sed -n "s/^content-security-policy: .*frame-ancestors \([^;]*\).*/\1/Ip"
+}
+sites=$(frame_ancestors)
+[ "$sites" = "'none'" ] || fail "the page may be framed by '$sites', not by 'none'"
+ok "nginx passes the page's policy on: no site shows the help desk in a frame"
+
+# HD_FRAME_ANCESTORS set in .env, and HD_TRUSTED_PROXIES: the gateway alone, then empty, which
+# trusts no proxy. Only the core is recreated.
 setting HD_TRUSTED_PROXIES "$gateway"
+setting HD_FRAME_ANCESTORS https://intranet.example.com
 hd_compose up -d
 health
+sites=$(frame_ancestors)
+[ "$sites" = https://intranet.example.com ] \
+  || fail "with HD_FRAME_ANCESTORS in .env the page may be framed by '$sites'"
+ok "with HD_FRAME_ANCESTORS in .env, the site it names may show the help desk in a frame"
 address=$(through_nginx_address trusting-the-gateway@example.com)
 [ "$address" = 127.0.0.1 ] \
   || fail "with HD_TRUSTED_PROXIES=$gateway a sign-in through nginx counted under '$address'"
