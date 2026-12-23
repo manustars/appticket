@@ -175,6 +175,7 @@ function InboxItem({ message: m, customers, canSort, onDone, onChanged, onSigned
       <div className="from">
         <span className="who">
           {sender}
+          {m.automatic && <> <span className="marker">{t('inbox.automatic')}</span></>}
           {m.departed_from && <DepartedMarker from={m.departed_from} />}
         </span>
         <span className="when"><ShortInstant at={m.received_at} /></span>

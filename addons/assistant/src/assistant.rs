@@ -180,6 +180,9 @@ impl Assistant {
         let candidates = match event {
             Event::MessageReceived(m) => match m.ticket_number {
                 None => self.triage(&m).await?,
+                // It says nothing new of the ticket, and a draft made now would supersede the one
+                // that answers the requester.
+                Some(_) if m.automatic => Vec::new(),
                 Some(number) => self.on_ticket(number).await?,
             },
             Event::TicketOpened(opened) => self.on_ticket(opened.ticket_number).await?,
@@ -525,7 +528,8 @@ fn decide_ticket(
         }
     }
 
-    // A draft only answers a requester who wrote last; an agent may already have replied. It is
+    // A draft only answers a requester who wrote last; an agent may already have replied. An
+    // automatic message is not something the requester wrote, and counts for neither. The draft is
     // written in the requester's language, so a ticket without a requester gets none: its replies
     // go to the customer's key requesters, whose language the Assistant does not know.
     let requester_wrote_last = ticket
@@ -533,7 +537,7 @@ fn decide_ticket(
         .iter()
         .rev()
         .find_map(|e| match e {
-            TimelineEntry::Message(m) => Some(m.direction == Direction::Inbound),
+            TimelineEntry::Message(m) if !m.automatic => Some(m.direction == Direction::Inbound),
             _ => None,
         })
         .unwrap_or(false);

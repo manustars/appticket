@@ -179,7 +179,7 @@ async fn an_add_on_takes_the_event_of_the_longest_text(db: PgPool) {
 
 /// What the scripted mail server does at one of its commands instead of answering it.
 #[derive(Clone, Copy, PartialEq)]
-enum Fault {
+pub(super) enum Fault {
     /// Greets, and stops answering at a command.
     SilentAt(&'static str),
     /// Keeps saying that it is there, and never answers.
@@ -202,13 +202,13 @@ enum Fault {
 
 /// A mail server on this machine whose mailbox holds `messages`, with UIDs from 1; it records the
 /// commands it is given.
-struct ScriptedServer {
+pub(super) struct ScriptedServer {
     port: u16,
     commands: Arc<Mutex<Vec<String>>>,
 }
 
 impl ScriptedServer {
-    async fn start(messages: Vec<String>, fault: Option<Fault>) -> ScriptedServer {
+    pub(super) async fn start(messages: Vec<String>, fault: Option<Fault>) -> ScriptedServer {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let commands = Arc::new(Mutex::new(Vec::new()));
@@ -225,7 +225,7 @@ impl ScriptedServer {
         ScriptedServer { port, commands }
     }
 
-    fn mailbox(&self) -> MailboxConfig {
+    pub(super) fn mailbox(&self) -> MailboxConfig {
         let url = format!("imap://helpdesk:helpdesk@127.0.0.1:{}/INBOX", self.port);
         let mut config = MailboxConfig::from_url(&url, None).unwrap();
         config.import_existing = true;
@@ -334,7 +334,7 @@ async fn serve(
 
 /// Reads the mailbox once, as the core does at every interval: what an agent who views the state
 /// of the mail is shown of it.
-async fn read_once(db: &PgPool, config: MailboxConfig) -> Activity {
+pub(super) async fn read_once(db: &PgPool, config: MailboxConfig) -> Activity {
     let tracker = Tracker::new("mail".into(), vec![config.password.clone()]);
     let interval = Duration::from_secs(3600);
     let reader = tokio::spawn(imap::poll(db.clone(), config, interval, tracker.clone()));

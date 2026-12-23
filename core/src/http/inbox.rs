@@ -44,6 +44,9 @@ pub struct InboxMessage {
     /// empty when it answers a ticket that is not closed, or none.
     #[sqlx(skip)]
     answers_closed: Option<FollowedTicket>,
+    /// A mail system wrote it by itself, such as an out-of-office reply: it waits here rather than
+    /// open a ticket, whoever its sender is.
+    automatic: bool,
     subject: String,
     /// The first 300 characters of the message's text; the whole text comes with the message alone.
     preview: String,
@@ -106,7 +109,8 @@ async fn waiting(
     access: &CustomerAccess,
 ) -> Result<Vec<InboxMessage>, ApiError> {
     let mut messages: Vec<InboxMessage> = sqlx::query_as(concat!(
-        "SELECT m.id, m.from_address, m.from_name, m.subject, left(m.body_text, 300) AS preview,
+        "SELECT m.id, m.from_address, m.from_name, m.automatic, m.subject,
+                left(m.body_text, 300) AS preview,
                 char_length(left(m.body_text, 301)) > 300 AS preview_is_cut,
                 m.created_at AS received_at, c.name AS departed_from
          FROM messages m

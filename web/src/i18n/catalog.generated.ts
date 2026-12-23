@@ -97,6 +97,7 @@ export interface Messages {
   "portal.ticket.notFound": { plural: false; placeholders: "number"; tags: never }
   "portal.ticket.notFoundOfCustomer": { plural: false; placeholders: "customer" | "number"; tags: never }
   "portal.message.message": { plural: false; placeholders: never; tags: never }
+  "portal.message.automatic": { plural: false; placeholders: never; tags: never }
   "portal.message.reply": { plural: false; placeholders: never; tags: never }
   "portal.message.you": { plural: false; placeholders: never; tags: never }
   "portal.message.helpDesk": { plural: false; placeholders: never; tags: never }
@@ -256,6 +257,7 @@ export interface Messages {
   "entry.outgoing": { plural: false; placeholders: never; tags: never }
   "entry.incoming": { plural: false; placeholders: never; tags: never }
   "entry.writtenInPortal": { plural: false; placeholders: never; tags: never }
+  "entry.automatic": { plural: false; placeholders: never; tags: never }
   "entry.to": { plural: false; placeholders: "address"; tags: never }
   "entry.sent": { plural: false; placeholders: "time"; tags: never }
   "entry.notSent": { plural: false; placeholders: never; tags: never }
@@ -764,6 +766,7 @@ export interface Messages {
   "inbox.empty": { plural: false; placeholders: never; tags: never }
   "inbox.readOnly": { plural: false; placeholders: never; tags: never }
   "inbox.noSubject": { plural: false; placeholders: never; tags: never }
+  "inbox.automatic": { plural: false; placeholders: never; tags: never }
   "inbox.answersClosed": { plural: false; placeholders: "ticket"; tags: never }
   "inbox.showWhole": { plural: false; placeholders: never; tags: never }
   "inbox.showPreview": { plural: false; placeholders: never; tags: never }

@@ -702,6 +702,7 @@ async fn add_ons_hear_of_the_message_received(db: PgPool) {
                 "from_name": "Ada Fenwright",
                 "subject": "Cannot sign in",
                 "body_text": "The screen says the account is locked.",
+                "automatic": false,
             })
         )]
     );

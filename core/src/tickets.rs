@@ -546,8 +546,9 @@ pub(crate) async fn send(
 }
 
 /// A message an agent sends on a ticket, before it has a recipient: it threads with the
-/// conversation so far, answering the last message received (else the last one); or, sent in an
-/// announcement from the ticket, it starts a conversation of its own.
+/// conversation so far, answering the last message received (else the last one), an automatic one
+/// only when there is no other; or, sent in an announcement from the ticket, it starts a
+/// conversation of its own.
 pub(crate) struct Outgoing<'a> {
     ticket: Uuid,
     author: Uuid,
@@ -591,29 +592,37 @@ impl<'a> Outgoing<'a> {
                 .fetch_one(&mut **tx)
                 .await?;
         // The conversation so far, newest last; announcements sent from the ticket are not part of
-        // it.
-        let mut messages: Vec<(String, String)> = sqlx::query_as(
-            "SELECT rfc_message_id, direction FROM messages
+        // it. Automatic messages are taken only while there is room, so that however many there
+        // are, what people wrote is there.
+        #[derive(sqlx::FromRow)]
+        struct Earlier {
+            rfc_message_id: String,
+            direction: Direction,
+            automatic: bool,
+            created_at: OffsetDateTime,
+        }
+        let mut messages: Vec<Earlier> = sqlx::query_as(
+            "SELECT rfc_message_id, direction, automatic, created_at FROM messages
              WHERE ticket_id = $1 AND rfc_message_id IS NOT NULL AND announcement_id IS NULL
-             ORDER BY created_at DESC LIMIT 20",
+             ORDER BY automatic, created_at DESC LIMIT 20",
         )
         .bind(ticket)
         .fetch_all(&mut **tx)
         .await?;
-        messages.reverse();
-        let in_reply_to = messages
-            .iter()
-            .rev()
-            .find(|(_, direction)| direction == "inbound")
+        messages.sort_by_key(|m| m.created_at);
+        let written = || messages.iter().rev().filter(|m| !m.automatic);
+        let in_reply_to = written()
+            .find(|m| m.direction == Direction::Inbound)
+            .or_else(|| written().next())
             .or(messages.last())
-            .map(|(id, _)| id.clone());
+            .map(|m| m.rfc_message_id.clone());
         Ok(Outgoing {
             ticket,
             author,
             body,
             subject: reply_subject(&title, number),
             in_reply_to,
-            references: messages.into_iter().map(|(id, _)| id).collect(),
+            references: messages.into_iter().map(|m| m.rfc_message_id).collect(),
             announcement: None,
         })
     }
@@ -1170,6 +1179,9 @@ pub struct MessageEntry {
     pub gave_up: bool,
     /// The requester wrote it in the portal, signed in with `from_address`, rather than by e-mail.
     pub written_in_portal: bool,
+    /// A mail system wrote it by itself, such as an out-of-office reply. One that joined the ticket
+    /// it answers changed nothing else there; one an agent attached reopened it as any other.
+    pub automatic: bool,
 }
 
 #[derive(Serialize, ToSchema, sqlx::FromRow)]
@@ -1288,7 +1300,7 @@ async fn detail_of(
     let messages: Vec<MessageEntry> = sqlx::query_as(
         "SELECT m.id, m.direction, m.from_address, m.from_name, m.to_address,
                 a.name AS author_name, m.subject, m.body_text, m.created_at, m.sent_at, m.last_error,
-                message_gave_up(m, $2) AS gave_up, m.written_in_portal
+                message_gave_up(m, $2) AS gave_up, m.written_in_portal, m.automatic
          FROM messages m LEFT JOIN agents a ON a.id = m.author_id
          WHERE m.ticket_id = $1 AND m.announcement_id IS NULL
            AND ($3::uuid[] IS NULL OR m.direction = 'outbound' OR NOT $4

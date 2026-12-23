@@ -474,7 +474,9 @@ function Entry({ entry }: { entry: TimelineEntry }) {
     <li className={`entry message ${outbound ? 'outbound' : 'inbound'}`}>
       <div className="entry-head">
         <span className="tag">
-          {outbound ? t('entry.outgoing') : entry.written_in_portal ? t('entry.writtenInPortal') : t('entry.incoming')}
+          {outbound ? t('entry.outgoing')
+            : entry.written_in_portal ? t('entry.writtenInPortal')
+              : entry.automatic ? t('entry.automatic') : t('entry.incoming')}
         </span>
         <span className="who">
           {outbound ? <>{entry.author_name ?? sender} <span className="muted">{t('entry.to', { address: entry.to_address ?? '—' })}</span></> : sender}

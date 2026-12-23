@@ -3,9 +3,10 @@
 //! Routing follows docs/domain-rules.md ("Incoming messages"):
 //! a reply joins its ticket, a new message from a known requester opens a ticket, and anything
 //! else waits in the inbox, as does everything from a departed requester or an offboarded
-//! customer ("People", "Customers, assets and services").
+//! customer ("People", "Customers, assets and services"). A message a mail system wrote by itself
+//! joins the ticket it answers without changing it, and waits in the inbox rather than open one.
 
-use mail_parser::MessageParser;
+use mail_parser::{Message, MessageParser};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
@@ -46,6 +47,58 @@ fn kept_header(text: &str, max: usize) -> String {
         return text.to_owned();
     }
     text.chars().take(max - 1).chain(['…']).collect()
+}
+
+/// The first word of a header's value as written, in lower case, without the comments and what
+/// follows a `;`, which are for people and parameters; none when nothing is left.
+fn first_word(value: &[u8]) -> Option<String> {
+    let mut words = String::new();
+    let mut comments = 0_u32;
+    let mut bytes = value.iter();
+    while let Some(&byte) = bytes.next() {
+        match byte {
+            // Within a comment a backslash takes the next character as it is.
+            b'\\' if comments > 0 => drop(bytes.next()),
+            b'(' => {
+                comments += 1;
+                words.push(' ');
+            }
+            b')' if comments > 0 => comments -= 1,
+            b';' if comments == 0 => break,
+            _ if comments == 0 => words.push(char::from(byte)),
+            _ => {}
+        }
+    }
+    let word = words.split_ascii_whitespace().next()?;
+    Some(word.to_ascii_lowercase())
+}
+
+/// Whether a mail system wrote the message by itself, as an out-of-office reply, by its headers:
+/// `Auto-Submitted` (RFC 3834) with any value but `no` or, when the message has none,
+/// `Precedence` with a value that mail systems give their automatic replies. `list` is not one of
+/// them: people write through mailing lists. A delivery report (RFC 3464) is none either, whatever
+/// it says of itself: it is treated as any other message.
+fn is_automatic(message: &Message) -> bool {
+    let delivery_report = message.is_content_type("multipart", "report")
+        && message
+            .content_type()
+            .and_then(|c| c.attribute("report-type"))
+            .is_some_and(|report| report.eq_ignore_ascii_case("delivery-status"));
+    if delivery_report {
+        return false;
+    }
+    let words = |name: &'static str| -> Vec<String> {
+        let headers = message.headers().all(name);
+        headers.filter_map(|h| first_word(h.raw_value())).collect()
+    };
+    let submitted = words("Auto-Submitted");
+    if submitted.is_empty() {
+        let automatic = ["auto_reply", "bulk", "junk"];
+        return words("Precedence")
+            .iter()
+            .any(|word| automatic.contains(&word.as_str()));
+    }
+    submitted.iter().any(|word| word != "no")
 }
 
 /// Why at most the headers of a message are kept.
@@ -103,6 +156,8 @@ pub struct Incoming {
     pub subject: String,
     /// At most 1 MiB: a longer text is cut, and says so in its last line.
     pub body_text: String,
+    /// A mail system wrote it by itself ([`is_automatic`]).
+    pub automatic: bool,
     pub raw: Vec<u8>,
 }
 
@@ -135,6 +190,7 @@ impl Incoming {
                 MAX_SUBJECT_CHARS,
             ),
             body_text: kept_text(message.body_text(0).map(|b| clean(&b)).unwrap_or_default()),
+            automatic: is_automatic(&message),
             raw: raw.to_vec(),
         })
     }
@@ -188,6 +244,10 @@ pub async fn route(
     match answered(tx, &thread).await? {
         Some(Answered::Open(ticket_id)) => {
             let message = insert_message(tx, incoming, Some(ticket_id)).await?;
+            // An automatic one changes nothing on the ticket, not even when it last changed.
+            if incoming.automatic {
+                return Ok(Routed::Reply { ticket_id });
+            }
             // A reply reopens a waiting or resolved ticket, and always counts as an update.
             crate::tickets::reopen(
                 tx,
@@ -202,7 +262,13 @@ pub async fn route(
         None => {}
     }
 
-    // 3. Identify the sender: a registered requester, or a domain registered on a customer.
+    // 3. An automatic message opens no ticket and registers no requester.
+    if incoming.automatic {
+        insert_message(tx, incoming, None).await?;
+        return Ok(Routed::Inbox);
+    }
+
+    // 4. Identify the sender: a registered requester, or a domain registered on a customer.
     let Some((requester_id, customer_id)) =
         identify_sender(tx, &incoming.from_address, incoming.from_name.as_deref()).await?
     else {
@@ -210,7 +276,7 @@ pub async fn route(
         return Ok(Routed::Inbox);
     };
 
-    // 4. A new message from a known requester opens a ticket, one answering a closed ticket too:
+    // 5. A new message from a known requester opens a ticket, one answering a closed ticket too:
     //    the sender's, which may be another customer's than the closed ticket's.
     let ticket_id = Uuid::new_v4();
     let title = if incoming.subject.is_empty() {
@@ -351,8 +417,8 @@ async fn insert_message(
         .collect();
     sqlx::query(
         "INSERT INTO messages (id, ticket_id, direction, rfc_message_id, in_reply_to, \"references\",
-                               from_address, from_name, subject, body_text, raw)
-         VALUES ($1, $2, 'inbound', $3, $4, $5, $6, $7, $8, $9, $10)",
+                               from_address, from_name, subject, body_text, automatic, raw)
+         VALUES ($1, $2, 'inbound', $3, $4, $5, $6, $7, $8, $9, $10, $11)",
     )
     .bind(id)
     .bind(ticket_id)
@@ -363,6 +429,7 @@ async fn insert_message(
     .bind(&incoming.from_name)
     .bind(&incoming.subject)
     .bind(&incoming.body_text)
+    .bind(incoming.automatic)
     .bind(&incoming.raw)
     .execute(&mut **tx)
     .await?;
@@ -377,39 +444,49 @@ async fn insert_message(
     };
     emit_received(
         tx,
-        id,
-        ticket_number,
-        &incoming.from_address,
-        incoming.from_name.as_deref(),
-        &incoming.subject,
-        &incoming.body_text,
+        Received {
+            id,
+            ticket_number,
+            from_address: &incoming.from_address,
+            from_name: incoming.from_name.as_deref(),
+            subject: &incoming.subject,
+            body_text: &incoming.body_text,
+            automatic: incoming.automatic,
+        },
     )
     .await
     .map_err(|e| anyhow::anyhow!("{e}"))?;
     Ok(id)
 }
 
-/// Records that the message `id` was received, on the ticket numbered `ticket_number` or in the
-/// inbox, for the add-ons registered for `message.received`: by e-mail, or written in the portal.
+/// A message received by e-mail or written in the portal, as add-ons hear of it.
+pub(crate) struct Received<'a> {
+    pub id: Uuid,
+    /// The ticket it is on; none in the inbox.
+    pub ticket_number: Option<i64>,
+    pub from_address: &'a str,
+    pub from_name: Option<&'a str>,
+    pub subject: &'a str,
+    pub body_text: &'a str,
+    pub automatic: bool,
+}
+
+/// Records that `message` was received, for the add-ons registered for `message.received`.
 pub(crate) async fn emit_received(
     tx: &mut Transaction<'_, Postgres>,
-    id: Uuid,
-    ticket_number: Option<i64>,
-    from_address: &str,
-    from_name: Option<&str>,
-    subject: &str,
-    body_text: &str,
+    message: Received<'_>,
 ) -> crate::error::Result<()> {
     crate::addons::emit(
         tx,
         crate::addons::MESSAGE_RECEIVED,
         serde_json::json!({
-            "message_id": id,
-            "ticket_number": ticket_number,
-            "from_address": from_address,
-            "from_name": from_name,
-            "subject": subject,
-            "body_text": body_text,
+            "message_id": message.id,
+            "ticket_number": message.ticket_number,
+            "from_address": message.from_address,
+            "from_name": message.from_name,
+            "subject": message.subject,
+            "body_text": message.body_text,
+            "automatic": message.automatic,
         }),
     )
     .await
@@ -473,18 +550,22 @@ async fn route_or_park(
 }
 
 /// Puts an unreadable message in the inbox with its raw bytes and `body_text`, empty unless there
-/// is something to say of it.
+/// is something to say of it. It is marked as automatic when its headers say so, as any other.
 async fn park(
     tx: &mut Transaction<'_, Postgres>,
     raw: &[u8],
     body_text: &str,
 ) -> anyhow::Result<()> {
+    let automatic = MessageParser::default()
+        .parse(raw)
+        .is_some_and(|message| is_automatic(&message));
     sqlx::query(
-        "INSERT INTO messages (id, direction, from_address, subject, body_text, raw)
-         VALUES ($1, 'inbound', '(unreadable)', '(unreadable message)', $2, $3)",
+        "INSERT INTO messages (id, direction, from_address, subject, body_text, automatic, raw)
+         VALUES ($1, 'inbound', '(unreadable)', '(unreadable message)', $2, $3, $4)",
     )
     .bind(Uuid::new_v4())
     .bind(body_text)
+    .bind(automatic)
     .bind(raw)
     .execute(&mut **tx)
     .await?;

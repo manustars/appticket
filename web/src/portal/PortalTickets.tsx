@@ -353,7 +353,10 @@ function Message({ message }: { message: PortalMessage }) {
   return (
     <li className={`entry message ${reply ? 'outbound' : 'inbound'}`}>
       <div className="entry-head">
-        <span className="tag">{reply ? t('portal.message.reply') : t('portal.message.message')}</span>
+        <span className="tag">
+          {reply ? t('portal.message.reply')
+            : message.automatic ? t('portal.message.automatic') : t('portal.message.message')}
+        </span>
         <span className="who">{who}</span>
         <time className="when" dateTime={message.created_at}>{formatTime(message.created_at)}</time>
       </div>

@@ -24,6 +24,7 @@ mod asset_list;
 mod asset_states;
 mod assets_within_access;
 mod assignees_within_access;
+mod automatic_messages;
 mod browser_headers;
 mod customer_access;
 mod customers_narrowed;

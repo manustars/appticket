@@ -472,13 +472,17 @@ async fn the_conversation_is_the_messages_received_and_the_replies_sent(db: PgPo
             "updated_at": ticket["updated_at"],
             "conversation": [
                 {"id": id(0), "direction": "inbound", "author": "someone@brightfield.test",
-                    "yours": false, "body": "It jams.", "created_at": at(0)},
+                    "yours": false, "automatic": false, "body": "It jams.",
+                    "created_at": at(0)},
                 {"id": id(1), "direction": "inbound", "author": "Ada Fenwright",
-                    "yours": true, "body": "It jams on every page.", "created_at": at(1)},
+                    "yours": true, "automatic": false, "body": "It jams on every page.",
+                    "created_at": at(1)},
                 {"id": id(2), "direction": "outbound", "author": "Help desk",
-                    "yours": false, "body": "Please open tray 2.", "created_at": at(2)},
+                    "yours": false, "automatic": false, "body": "Please open tray 2.",
+                    "created_at": at(2)},
                 {"id": id(3), "direction": "inbound", "author": "kim@brightfield.test",
-                    "yours": false, "body": "Same here.", "created_at": at(3)},
+                    "yours": false, "automatic": false, "body": "Same here.",
+                    "created_at": at(3)},
             ],
         })
     );
