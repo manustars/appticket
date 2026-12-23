@@ -10,6 +10,7 @@ export interface Messages {
   "theme.light": { plural: false; placeholders: never; tags: never }
   "theme.dark": { plural: false; placeholders: never; tags: never }
   "error.unreachable": { plural: false; placeholders: never; tags: never }
+  "error.addressOutsideDomains": { plural: false; placeholders: never; tags: never }
   "error.loadFailed": { plural: false; placeholders: never; tags: never }
   "signIn.email": { plural: false; placeholders: never; tags: never }
   "signIn.password": { plural: false; placeholders: never; tags: never }
@@ -497,6 +498,7 @@ export interface Messages {
   "customer.requesters": { plural: false; placeholders: never; tags: never }
   "customer.domains": { plural: false; placeholders: never; tags: never }
   "customer.domainsHint": { plural: false; placeholders: never; tags: never }
+  "customer.domainsForAllCustomers": { plural: false; placeholders: never; tags: never }
   "customer.noDomains": { plural: false; placeholders: never; tags: never }
   "customer.domain": { plural: false; placeholders: never; tags: never }
   "customer.domainPlaceholder": { plural: false; placeholders: never; tags: never }

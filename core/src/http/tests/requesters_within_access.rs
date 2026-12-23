@@ -1,13 +1,15 @@
 //! Requesters, sites and customers' details within the customer access (ADR 0012): for an agent
 //! limited to Brightfield, Oakmont's requesters and sites do not exist, nothing of Oakmont changes
-//! through them, and a refusal caused by an address or domain of Oakmont names "another customer".
+//! through them, and a refusal caused by an address of Oakmont names "another customer". Mail
+//! domains, and addresses nobody has outside the customer's mail domains, are registered by agents
+//! with access to all customers.
 
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{Client, agent_with};
+use super::{Client, address_refused, agent_with};
 use crate::customer_access::CustomerAccess;
 use crate::roles::Permission;
 use crate::testing;
@@ -264,7 +266,8 @@ async fn requesters_sites_and_customers_outside_the_access_are_not_found(db: PgP
 }
 
 /// Within the access, a limited agent looks after their customer as an agent with access to all
-/// customers looks after any: every read and change succeeds.
+/// customers looks after any: every read and change succeeds, but registering a mail domain, which
+/// is left to the one with access to all customers.
 #[sqlx::test]
 async fn customers_within_the_access_are_looked_after_as_before(db: PgPool) {
     let customers = two_customers(&db).await;
@@ -282,63 +285,86 @@ async fn customers_within_the_access_are_looked_after_as_before(db: PgPool) {
         (&all_customers, &customers.oakmont),
     ] {
         for (method, uri, body) in requests_on(customer) {
+            let registers_a_domain = method == "POST" && uri.ends_with("/domains");
+            let agent = if registers_a_domain {
+                &all_customers
+            } else {
+                agent
+            };
             let (status, json) = agent.call(method, &uri, body).await;
             assert!(status.is_success(), "{method} {uri}: {status} {json}");
         }
     }
 }
 
-/// The refusals of a domain or an address already registered: what an agent adding Oakmont's
-/// domain to Brightfield, Otto's address as a requester of Brightfield and as an address of Ada
-/// is told, in that order.
-async fn refusals(agent: &Client, customers: &TwoCustomers) -> [(StatusCode, Value); 3] {
-    let (brightfield, ada) = (customers.brightfield.id, customers.brightfield.requester);
+/// What `agent` is answered when adding a requester with `address` to Brightfield.
+async fn add_requester(
+    agent: &Client,
+    customers: &TwoCustomers,
+    address: &str,
+) -> (StatusCode, Value) {
+    agent
+        .call(
+            "POST",
+            &format!("/api/customers/{}/requesters", customers.brightfield.id),
+            Some(json!({ "email": address })),
+        )
+        .await
+}
+
+/// What `agent` is answered when giving Ada of Brightfield `address` too.
+async fn add_address(
+    agent: &Client,
+    customers: &TwoCustomers,
+    address: &str,
+) -> (StatusCode, Value) {
+    let ada = customers.brightfield.requester;
+    agent
+        .call(
+            "POST",
+            &format!("/api/requesters/{ada}/addresses"),
+            Some(json!({ "address": address })),
+        )
+        .await
+}
+
+/// What `agent` is answered for `address`, as a new requester's and as one more of Ada's.
+async fn add_as_requester_and_to_ada(
+    agent: &Client,
+    customers: &TwoCustomers,
+    address: &str,
+) -> [(StatusCode, Value); 2] {
     [
-        agent
-            .call(
-                "POST",
-                &format!("/api/customers/{brightfield}/domains"),
-                Some(json!({"domain": "oakmont.test"})),
-            )
-            .await,
-        agent
-            .call(
-                "POST",
-                &format!("/api/customers/{brightfield}/requesters"),
-                Some(json!({"email": "otto@oakmont.test"})),
-            )
-            .await,
-        agent
-            .call(
-                "POST",
-                &format!("/api/requesters/{ada}/addresses"),
-                Some(json!({"address": "otto@oakmont.test"})),
-            )
-            .await,
+        add_requester(agent, customers, address).await,
+        add_address(agent, customers, address).await,
     ]
 }
 
-/// A domain or an address of a customer outside the access is refused as registered on "another
-/// customer"; agents who see that customer, with access to all customers or to a list holding
-/// it, are told its name. The whole answer is compared, so that nothing else in it names it.
+/// What `agent` is answered when registering `domain` on Brightfield.
+async fn register_domain(
+    agent: &Client,
+    customers: &TwoCustomers,
+    domain: &str,
+) -> (StatusCode, Value) {
+    agent
+        .call(
+            "POST",
+            &format!("/api/customers/{}/domains", customers.brightfield.id),
+            Some(json!({ "domain": domain })),
+        )
+        .await
+}
+
+/// An address of a customer outside the access is refused as belonging to "another customer";
+/// agents who see that customer, with access to all customers or to a list holding it, are told its
+/// name. The whole answer is compared, so that nothing else in it names it. A domain already
+/// registered is refused naming its customer to the agents who register domains.
 #[sqlx::test]
 async fn a_refusal_names_another_customer_only_within_the_access(db: PgPool) {
     let customers = two_customers(&db).await;
     let manage = [Permission::ManageCustomers];
     let (brightfield, oakmont) = (customers.brightfield.id, customers.oakmont.id);
-    let refused = |owner: &str| {
-        let address = format!(
-            "The address otto@oakmont.test already belongs to a requester of {owner}, and an \
-             address belongs to one requester."
-        );
-        [
-            format!("The domain oakmont.test is already registered on {owner}."),
-            address.clone(),
-            address,
-        ]
-        .map(|error| (StatusCode::CONFLICT, json!({ "error": error })))
-    };
-    for (email, access, owner_told) in [
+    for (email, access, owner) in [
         ("omar@northgate.test", CustomerAccess::All, "Oakmont"),
         (
             "ines@northgate.test",
@@ -352,11 +378,233 @@ async fn a_refusal_names_another_customer_only_within_the_access(db: PgPool) {
         ),
     ] {
         let agent = agent_with(&db, email, &manage, &access).await;
+        let refused = (
+            StatusCode::CONFLICT,
+            json!({ "error": format!(
+                "The address otto@oakmont.test already belongs to a requester of {owner}, and an \
+                 address belongs to one requester."
+            ) }),
+        );
         assert_eq!(
-            refusals(&agent, &customers).await,
-            refused(owner_told),
+            add_as_requester_and_to_ada(&agent, &customers, "otto@oakmont.test").await,
+            [refused.clone(), refused],
             "{email}"
         );
+    }
+    let omar = agent_with(&db, "omar.b@northgate.test", &manage, &CustomerAccess::All).await;
+    assert_eq!(
+        register_domain(&omar, &customers, "oakmont.test").await,
+        (
+            StatusCode::CONFLICT,
+            json!({"error": "The domain oakmont.test is already registered on Oakmont."})
+        )
+    );
+}
+
+/// Registering a mail domain needs access to all customers, besides the permission to manage
+/// customers: a limited agent is refused with the very same answer whether the domain is
+/// registered nowhere, on a customer outside their access or within it, or is no domain at all,
+/// and nothing changes. They still remove one. Omar, with access to all customers, registers it.
+#[sqlx::test]
+async fn a_mail_domain_is_registered_only_with_access_to_all_customers(db: PgPool) {
+    let customers = two_customers(&db).await;
+    let manage = [Permission::ManageCustomers];
+    let (brightfield, oakmont) = (customers.brightfield.id, customers.oakmont.id);
+    let omar = agent_with(&db, "omar@northgate.test", &manage, &CustomerAccess::All).await;
+    let page = format!("/api/customers/{brightfield}");
+    let lena = agent_with(
+        &db,
+        "lena@northgate.test",
+        &manage,
+        &CustomerAccess::Only(vec![brightfield]),
+    )
+    .await;
+    let ines = agent_with(
+        &db,
+        "ines@northgate.test",
+        &manage,
+        &CustomerAccess::Only(vec![brightfield, oakmont]),
+    )
+    .await;
+    for agent in [&lena, &ines] {
+        for domain in [
+            "elsewhere.test",
+            "oakmont.test",
+            "brightfield.test",
+            "nowhere",
+        ] {
+            assert_eq!(
+                register_domain(agent, &customers, domain).await,
+                (
+                    StatusCode::FORBIDDEN,
+                    json!({"error": "Only an agent with access to all customers can register \
+                                     mail domains."})
+                ),
+                "{domain}"
+            );
+        }
+    }
+    assert_eq!(
+        omar.get(&page).await["domains"],
+        json!(["brightfield.test"])
+    );
+
+    let (status, json) = register_domain(&omar, &customers, "elsewhere.test").await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    let (status, json) = lena
+        .call("DELETE", &format!("{page}/domains/brightfield.test"), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    assert_eq!(omar.get(&page).await["domains"], json!(["elsewhere.test"]));
+}
+
+/// A limited agent gives the requesters of their customers no address nobody has outside the
+/// customer's mail domains: the answer is the very same whether the domain is registered nowhere,
+/// on a customer outside their access or within it, or is only a subdomain of the customer's, and
+/// nothing changes. Omar, with access to all customers, registers each.
+#[sqlx::test]
+async fn an_address_outside_the_customer_s_domains_needs_access_to_all_customers(db: PgPool) {
+    let customers = two_customers(&db).await;
+    let manage = [Permission::ManageCustomers];
+    let (brightfield, oakmont) = (customers.brightfield.id, customers.oakmont.id);
+    let omar = agent_with(&db, "omar@northgate.test", &manage, &CustomerAccess::All).await;
+    let before = seen(&omar, &customers.brightfield).await;
+    let outside = [
+        "zoe@elsewhere.test",
+        "zoe@oakmont.test",
+        "zoe@mail.brightfield.test",
+    ];
+    for (email, access) in [
+        ("lena@northgate.test", vec![brightfield]),
+        ("ines@northgate.test", vec![brightfield, oakmont]),
+    ] {
+        let agent = agent_with(&db, email, &manage, &CustomerAccess::Only(access)).await;
+        for address in outside {
+            assert_eq!(
+                add_as_requester_and_to_ada(&agent, &customers, address).await,
+                [address_refused(), address_refused()],
+                "{address} by {email}"
+            );
+        }
+    }
+    assert_eq!(seen(&omar, &customers.brightfield).await, before);
+
+    for address in outside {
+        let (status, json) = add_requester(&omar, &customers, address).await;
+        assert_eq!(status, StatusCode::CREATED, "{address}: {json}");
+        let (status, json) = add_address(&omar, &customers, &format!("ada.{address}")).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{address}: {json}");
+    }
+}
+
+/// At one of the customer's mail domains, whatever the case it is typed in, a limited agent adds a
+/// requester and an address, until the domain is removed from the customer.
+#[sqlx::test]
+async fn a_limited_agent_adds_addresses_at_the_customer_s_domains(db: PgPool) {
+    let customers = two_customers(&db).await;
+    let brightfield = customers.brightfield.id;
+    let lena = agent_with(
+        &db,
+        "lena@northgate.test",
+        &[Permission::ManageCustomers],
+        &CustomerAccess::Only(vec![brightfield]),
+    )
+    .await;
+    let (status, json) = add_requester(&lena, &customers, "Zoe@Brightfield.TEST").await;
+    assert_eq!(status, StatusCode::CREATED, "{json}");
+    let zoe = lena
+        .get(&format!("/api/requesters/{}", json["id"].as_str().unwrap()))
+        .await;
+    assert_eq!(zoe["addresses"], json!(["zoe@brightfield.test"]));
+    let (status, json) = add_address(&lena, &customers, "ada.b@brightfield.test").await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    let ada = lena
+        .get(&format!(
+            "/api/requesters/{}",
+            customers.brightfield.requester
+        ))
+        .await;
+    assert_eq!(
+        ada["addresses"],
+        json!(["ada@brightfield.test", "ada.b@brightfield.test"])
+    );
+
+    let (status, json) = lena
+        .call(
+            "DELETE",
+            &format!("/api/customers/{brightfield}/domains/brightfield.test"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    assert_eq!(
+        add_as_requester_and_to_ada(&lena, &customers, "late@brightfield.test").await,
+        [address_refused(), address_refused()]
+    );
+}
+
+/// A limited agent's requester at a domain being removed from the customer waits for the removal
+/// and is refused, as after it.
+#[sqlx::test]
+async fn an_address_at_a_domain_being_removed_waits_and_is_refused(db: PgPool) {
+    let customers = two_customers(&db).await;
+    let brightfield = customers.brightfield.id;
+    let lena = agent_with(
+        &db,
+        "lena@northgate.test",
+        &[Permission::ManageCustomers],
+        &CustomerAccess::Only(vec![brightfield]),
+    )
+    .await;
+    let mut removing = db.begin().await.unwrap();
+    sqlx::query("DELETE FROM customer_domains WHERE domain = 'brightfield.test'")
+        .execute(&mut *removing)
+        .await
+        .unwrap();
+    let requesters = format!("/api/customers/{brightfield}/requesters");
+    let (answer, ()) = tokio::join!(
+        lena.call(
+            "POST",
+            &requesters,
+            Some(json!({"email": "zoe@brightfield.test"}))
+        ),
+        async {
+            assert!(testing::some_statement_waits_for_a_lock(&db).await);
+            removing.commit().await.unwrap();
+        }
+    );
+    assert_eq!(answer, address_refused());
+}
+
+/// The address of a requester who departed from another customer within the access passes to the
+/// customer's requester for a limited agent, at whatever domain it is.
+#[sqlx::test]
+async fn a_departed_requester_s_address_passes_within_the_access_at_any_domain(db: PgPool) {
+    let customers = two_customers(&db).await;
+    let oakmont = customers.oakmont.id;
+    let gone = testing::requester(&db, oakmont, "gone@elsewhere.test").await;
+    for departed in [gone, customers.oakmont.twin] {
+        crate::requesters::depart(&db, departed).await.unwrap();
+    }
+    let ines = agent_with(
+        &db,
+        "ines@northgate.test",
+        &[Permission::ManageCustomers],
+        &CustomerAccess::Only(vec![customers.brightfield.id, oakmont]),
+    )
+    .await;
+    let (status, json) = add_requester(&ines, &customers, "gone@elsewhere.test").await;
+    assert_eq!(status, StatusCode::CREATED, "{json}");
+    let ada = format!("/api/requesters/{}", customers.brightfield.requester);
+    let (status, json) = add_address(&ines, &customers, "twin.otto@oakmont.test").await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    assert_eq!(
+        ines.get(&ada).await["addresses"],
+        json!(["ada@brightfield.test", "twin.otto@oakmont.test"])
+    );
+    for departed in [gone, customers.oakmont.twin] {
+        let page = ines.get(&format!("/api/requesters/{departed}")).await;
+        assert_eq!(page["addresses"], json!([]));
     }
 }
 

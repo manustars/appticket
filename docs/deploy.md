@@ -198,8 +198,11 @@ it whatever the default, and giving an agent the Administrator role, in the UI o
 `hd agent set-role`, gives it to them too. What belongs to the whole installation needs access to
 all customers, whatever the role allows: an agent with a list of customers has no administration
 (agents, roles, asset kinds, topics, add-ons, the state of the mail and of signing in, the record
-of remote sessions), does not add, import, offboard or bring back customers, and does not add,
-change or retire services. They see
+of remote sessions), does not add, import, offboard or bring back customers, does not register
+mail domains, and does not add, change or retire services. They give a requester of their customers
+a new address only at a mail domain registered on that customer, also when opening a ticket by hand
+or from the inbox, and pass to one the address of a requester who departed from another of their
+customers; an agent with access to all customers registers any other address. They see
 every service, but on a service's page only their customers among those that use it and their
 customers' assets among those it runs on, with a count made of their customers. Of an add-on's name
 list they see only the names their customers have, and they give a customer none of its names,

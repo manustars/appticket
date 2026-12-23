@@ -109,8 +109,16 @@ Decided in [ADR 0012](adr/0012-customer-access-is-on-the-agent-apart-from-the-ro
 - Needs access to all customers, whatever the role allows: managing agents and roles, add-ons,
   viewing the state of the mail and of signing in, reading the record of remote sessions,
   importing, asset kinds, topics, creating, changing and removing services, creating, offboarding and
-  bringing back customers, mapping a name of an add-on's system that no customer has yet, sending
-  an announcement from a parent ticket and resolving its children.
+  bringing back customers, mapping a name of an add-on's system that no customer has yet,
+  registering a customer's mail domain, sending an announcement from a parent ticket and resolving
+  its children.
+- A limited agent gives a requester of their customers, new or already there, an address nobody has
+  only at a mail domain registered on that customer (a subdomain is another domain); any other needs
+  an agent with access to all customers. So on every way an agent registers an address: on the
+  customer's and the requester's pages, opening a ticket by hand or from the inbox. The refusal is
+  the same whether the address's domain is registered on another customer or on none. The address of
+  a requester who departed from another customer within the agent's access passes at any domain. A
+  limited agent still removes the domains and addresses of their customers.
 - A limited agent sees in the inbox only the messages whose sender leads to one of their customers
   for certain (a departed requester, an address or domain of an offboarded customer, with nothing
   about the sender leading to another customer), and sorts them only towards their customers.

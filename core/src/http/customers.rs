@@ -5,7 +5,8 @@
 //! checked before what the agent's role allows, so that reads and changes answer for them as for
 //! something that does not exist (ADR 0012). Creating, offboarding and bringing back customers
 //! belong to the whole installation and need access to all customers, checked before anything is
-//! looked up.
+//! looked up. So do registering a mail domain and giving a requester an address nobody has outside
+//! the customer's mail domains, on a customer within the access.
 
 use axum::{
     Json,
@@ -134,11 +135,13 @@ pub struct NewDomain {
     domain: String,
 }
 
-/// Registers a mail domain: mail from it opens tickets for this customer.
+/// Registers a mail domain: mail from it opens tickets for this customer. Needs access to all
+/// customers.
 #[utoipa::path(post, path = "/api/customers/{id}/domains", tag = "customers",
     params(("id" = Uuid, Path, description = "The customer")), request_body = NewDomain,
     responses((status = NO_CONTENT), (status = NOT_FOUND, body = Problem),
-        (status = CONFLICT, body = Problem), (status = UNAUTHORIZED, body = Problem)))]
+        (status = CONFLICT, body = Problem), (status = FORBIDDEN, body = Problem),
+        (status = UNAUTHORIZED, body = Problem)))]
 async fn add_domain(
     State(state): State<AppState>,
     agent: SignedIn,
@@ -180,11 +183,13 @@ pub struct CreatedRequester {
 }
 
 /// Registers a requester with the customer. An address of a requester who departed from another
-/// customer within the agent's customer access passes to the new requester.
+/// customer within the agent's customer access passes to the new requester. An address nobody has
+/// must be at one of the customer's mail domains, unless the agent has access to all customers.
 #[utoipa::path(post, path = "/api/customers/{id}/requesters", tag = "customers",
     params(("id" = Uuid, Path, description = "The customer")), request_body = NewRequester,
     responses((status = CREATED, body = CreatedRequester), (status = NOT_FOUND, body = Problem),
-        (status = CONFLICT, body = Problem), (status = UNAUTHORIZED, body = Problem)))]
+        (status = CONFLICT, body = Problem), (status = FORBIDDEN, body = Problem),
+        (status = UNAUTHORIZED, body = Problem)))]
 async fn add_requester(
     State(state): State<AppState>,
     agent: SignedIn,
@@ -405,11 +410,14 @@ pub struct NewAddress {
 }
 
 /// Gives a requester one more e-mail address; mail from it identifies them too. An address that
-/// already belongs to a requester is refused.
+/// already belongs to a requester is refused, unless that requester departed from another customer
+/// within the agent's customer access: then it passes to this one. An address nobody has must be at
+/// one of the customer's mail domains, unless the agent has access to all customers.
 #[utoipa::path(post, path = "/api/requesters/{id}/addresses", tag = "customers",
     params(("id" = Uuid, Path, description = "The requester")), request_body = NewAddress,
     responses((status = NO_CONTENT), (status = NOT_FOUND, body = Problem),
-        (status = CONFLICT, body = Problem), (status = UNAUTHORIZED, body = Problem)))]
+        (status = CONFLICT, body = Problem), (status = FORBIDDEN, body = Problem),
+        (status = UNAUTHORIZED, body = Problem)))]
 async fn add_address(
     State(state): State<AppState>,
     agent: SignedIn,

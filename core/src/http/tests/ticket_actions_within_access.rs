@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{Client, role_with};
+use super::{Client, address_refused, role_with};
 use crate::customer_access::CustomerAccess;
 use crate::roles::Permission;
 use crate::testing;
@@ -538,4 +538,53 @@ async fn a_ticket_is_opened_by_hand_only_for_a_customer_within_the_access(db: Pg
     opened(&d.limited_agent, d.brightfield).await;
     opened(&d.all_customers_agent, d.oakmont).await;
     assert_eq!(oakmont_tickets().await, 2);
+}
+
+/// A ticket opened by hand registers a new requester under the rule of the customer's page: a
+/// limited agent names a requester there already, or a new one at one of the customer's mail
+/// domains, and is refused any other new address, with no ticket opened. An agent with access to
+/// all customers opens it.
+#[sqlx::test]
+async fn a_ticket_by_hand_registers_a_new_address_only_at_the_customer_s_domains(db: PgPool) {
+    let d = desk(&db).await;
+    crate::customers::add_domain(&db, d.brightfield, "brightfield.test", &CustomerAccess::All)
+        .await
+        .unwrap();
+    let open = async |agent: &Client, requester: &str| {
+        agent
+            .call(
+                "POST",
+                "/api/tickets",
+                Some(json!({
+                    "customer_id": d.brightfield,
+                    "title": "Printer jammed",
+                    "requester_email": requester,
+                })),
+            )
+            .await
+    };
+    let brightfield_tickets = async || {
+        d.all_customers_agent
+            .get(&format!("/api/tickets?customer={}", d.brightfield))
+            .await
+            .as_array()
+            .unwrap()
+            .len()
+    };
+    for requester in ["zoe@elsewhere.test", "zoe@oakmont.test"] {
+        assert_eq!(open(&d.limited_agent, requester).await, address_refused());
+    }
+    assert_eq!(brightfield_tickets().await, 1, "none opened");
+
+    for (agent, requester) in [
+        (&d.limited_agent, "ada@brightfield.test"),
+        (&d.limited_agent, "zoe@brightfield.test"),
+        (&d.all_customers_agent, "zoe@elsewhere.test"),
+        // A requester of the customer by now, whatever the address.
+        (&d.limited_agent, "zoe@elsewhere.test"),
+    ] {
+        let (status, json) = open(agent, requester).await;
+        assert_eq!(status, StatusCode::CREATED, "{requester}: {json}");
+    }
+    assert_eq!(brightfield_tickets().await, 5);
 }

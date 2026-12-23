@@ -33,7 +33,8 @@ does not write it and fails if it is out of date.
   infinitive ("Dismettere {name}?", "Scegliere un asset"). "Suo/sua" stays where it means the
   "its" or "his/her" of a thing or of another person: the rule is only about the agent's own.
 - The core's error texts (`{error}` in its responses) are shown as the core sends them and are not
-  in these files.
+  in these files. A refusal the UI words itself carries a `code` (`ProblemCode` in the core), which
+  the screen or `errorText` in `translate.ts` turns into a message.
 
 ## Adding a message
 

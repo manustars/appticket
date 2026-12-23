@@ -505,6 +505,9 @@ pub enum ApiError {
     /// agent does not have, or the request is not one to answer, whoever sends it; the text says
     /// what.
     Forbidden(String),
+    /// An address outside the customer's mail domains, which an agent with access to all customers
+    /// registers.
+    AddressOutsideDomains,
     /// Too many failed sign-ins: attempts are refused for `retry_after`.
     TooManySignIns {
         retry_after: std::time::Duration,
@@ -540,6 +543,13 @@ impl IntoResponse for ApiError {
             ApiError::NotFound(what) => (StatusCode::NOT_FOUND, format!("{what} not found")),
             ApiError::Conflict(why) => (StatusCode::CONFLICT, why),
             ApiError::Forbidden(why) => (StatusCode::FORBIDDEN, why),
+            ApiError::AddressOutsideDomains => {
+                code = Some(ProblemCode::AddressOutsideDomains);
+                (
+                    StatusCode::FORBIDDEN,
+                    crate::error::Error::AddressOutsideDomains.to_string(),
+                )
+            }
             ApiError::TooManySignIns { retry_after: wait } => {
                 retry_after = Some(whole_seconds(wait));
                 (
@@ -650,6 +660,9 @@ pub struct Problem {
 #[derive(Serialize, ToSchema, Debug, Clone, Copy)]
 #[serde(rename_all = "snake_case")]
 pub enum ProblemCode {
+    /// A new address, outside the customer's mail domains, given to a requester by an agent
+    /// without access to all customers.
+    AddressOutsideDomains,
     /// A local password while local sign-in is off.
     LocalSignInOff,
     /// A sign-in link to the portal asked for while the help desk cannot send them.
@@ -968,6 +981,7 @@ impl From<crate::error::Error> for ApiError {
             crate::error::Error::NotFound(what) => ApiError::NotFound(what),
             crate::error::Error::Rule(why) => ApiError::Conflict(why),
             crate::error::Error::Forbidden(why) => ApiError::Forbidden(why),
+            crate::error::Error::AddressOutsideDomains => ApiError::AddressOutsideDomains,
             crate::error::Error::SessionEnded => ApiError::Unauthorized,
             crate::error::Error::Internal(error) => ApiError::Internal(error),
         }

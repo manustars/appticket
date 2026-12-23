@@ -1411,6 +1411,19 @@ async fn agent_with(
     Client::with_access(db, email, role, access).await
 }
 
+/// How a limited agent is refused an address nobody has outside the mail domains registered on the
+/// customer, on every way of giving one: nothing in the answer depends on the address.
+fn address_refused() -> (StatusCode, Value) {
+    (
+        StatusCode::FORBIDDEN,
+        serde_json::json!({
+            "error": "Only an agent with access to all customers can register an address outside \
+                      the customer's mail domains.",
+            "code": "address_outside_domains",
+        }),
+    )
+}
+
 /// Every request that changes something needs a permission: an agent whose role has none is
 /// refused all of them. A new route without a check fails here.
 #[sqlx::test]

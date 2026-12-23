@@ -675,7 +675,8 @@ pub struct NewTicket {
     pub title: String,
     /// The requester's address; a new one is registered with the customer, and one of a requester
     /// who departed from another customer passes to a new requester. A departed requester of
-    /// this customer is refused. Omit it for planned work without a requester.
+    /// this customer is refused, and so is a new address outside the customer's mail domains, unless
+    /// the agent has access to all customers. Omit it for planned work without a requester.
     pub requester_email: Option<String>,
     /// An internal note recording what was said, e.g. on the phone.
     pub note: Option<String>,
@@ -696,7 +697,8 @@ pub struct NewTicket {
 /// the customer; a departed requester, and an address that is a requester of another customer, are
 /// refused, unless that requester departed from a customer within `access`: then the address
 /// passes to the new requester. A refusal names the customer the address belongs to as `access`
-/// lets the agent see it. The optional note records what was said. The ticket, its topic and the
+/// lets the agent see it. A new address follows the rule of
+/// `requesters::source_of`. The optional note records what was said. The ticket, its topic and the
 /// assets it links are written together or not at all: an asset of another customer, or a retired
 /// one, refuses the whole ticket, with a sentence naming it, and so does a retired topic; a topic
 /// that does not exist is not found. Returns the ticket's number.

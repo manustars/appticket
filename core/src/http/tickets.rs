@@ -566,10 +566,12 @@ pub struct OpenedTicket {
 }
 
 /// Opens a ticket by hand for a customer within the agent's customer access, with the assets it is
-/// about linked; an asset outside that access is not found.
+/// about linked; an asset outside that access is not found. A new requester's address must be at
+/// one of the customer's mail domains, unless the agent has access to all customers.
 #[utoipa::path(post, path = "/api/tickets", tag = "tickets", request_body = tickets::NewTicket,
     responses((status = CREATED, body = OpenedTicket), (status = BAD_REQUEST, body = Problem),
         (status = NOT_FOUND, body = Problem), (status = CONFLICT, body = Problem),
+        (status = FORBIDDEN, body = Problem),
         (status = UNAUTHORIZED, body = Problem)))]
 async fn open_ticket(
     State(state): State<AppState>,
@@ -651,11 +653,14 @@ async fn set_topic(
 
 /// Accepts a proposal: it is applied as if the agent did it. A draft reply comes back to be put
 /// in the composer; nothing is sent. A proposal whose content is null cannot be accepted. A
-/// proposal not shown to the agent is not found.
+/// proposal not shown to the agent is not found. One that opens a ticket for an inbox message
+/// registers a sender nobody knows with the customer, whose address must be at one of the
+/// customer's mail domains, unless the agent has access to all customers.
 #[utoipa::path(post, path = "/api/proposals/{id}/accept", tag = "proposals",
     params(("id" = Uuid, Path, description = "The proposal")),
     responses((status = OK, body = crate::proposals::Accepted), (status = NOT_FOUND, body = Problem),
-        (status = CONFLICT, body = Problem), (status = UNAUTHORIZED, body = Problem)))]
+        (status = CONFLICT, body = Problem), (status = FORBIDDEN, body = Problem),
+        (status = UNAUTHORIZED, body = Problem)))]
 async fn accept_proposal(
     State(state): State<AppState>,
     agent: SignedIn,

@@ -162,7 +162,9 @@ enum Source {
 /// Where `address` would come from as an address of a requester of `customer` (`requester` when it
 /// is one already); refused when it belongs to someone it cannot be taken from, naming the
 /// customer of that someone as `access` lets the agent see it. An address passes from a departed
-/// requester only within `access`: one of a customer outside it is not changed for the agent.
+/// requester only within `access`: one of a customer outside it is not changed for the agent. One
+/// that belongs to nobody needs access to all customers, unless its domain is registered on
+/// `customer`: whose its sender is from then on is not for a limited agent to decide (ADR 0012).
 async fn source_of(
     tx: &mut Transaction<'_, Postgres>,
     customer: Uuid,
@@ -171,7 +173,8 @@ async fn source_of(
     access: &CustomerAccess,
 ) -> Result<Source> {
     match owner_of(tx, address).await? {
-        None => Ok(Source::Free),
+        None if access.is_all() || at_a_domain_of(tx, customer, address).await? => Ok(Source::Free),
+        None => Err(Error::AddressOutsideDomains),
         Some(owner) if Some(owner.requester_id) == requester => rule(format!(
             "the address {address} already belongs to this requester"
         )),
@@ -191,6 +194,25 @@ async fn source_of(
             access.name_in_refusal(owner.customer_id, &owner.customer_name)
         )),
     }
+}
+
+/// Whether the domain of `address`, which is clean, is registered on `customer`; it stays so until
+/// the transaction ends, a removal at the same time waiting for it. Only this customer's domains
+/// are read, so that the answer depends on no other's.
+async fn at_a_domain_of(
+    tx: &mut Transaction<'_, Postgres>,
+    customer: Uuid,
+    address: &str,
+) -> Result<bool> {
+    let domain = address.rsplit_once('@').map(|(_, domain)| domain);
+    let registered: Option<i32> = sqlx::query_scalar(
+        "SELECT 1 FROM customer_domains WHERE domain = $1 AND customer_id = $2 FOR KEY SHARE",
+    )
+    .bind(domain)
+    .bind(customer)
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(registered.is_some())
 }
 
 /// Gives `requester` the address from its [`source_of`], registered after the ones they have: one
@@ -247,7 +269,8 @@ async fn insert(
 
 /// Adds a requester of `customer` with its first address, which must be clean and belong to
 /// nobody yet, or to a requester who departed from another customer within `access`. A refusal
-/// names the customer the address belongs to as `access` lets the agent see it.
+/// names the customer the address belongs to as `access` lets the agent see it. An address of
+/// nobody follows the rule of [`source_of`].
 pub async fn create(
     tx: &mut Transaction<'_, Postgres>,
     customer: Uuid,
@@ -324,8 +347,8 @@ pub(crate) async fn stored<'e>(
 
 /// The requester of `customer` the address belongs to, registered with `name` if new; an address
 /// of another customer's requester is refused unless they departed, and a departed requester of
-/// `customer` is refused too, naming the customer as `access` lets the agent see it. A known
-/// requester without a name takes `name`.
+/// `customer` is refused too, naming the customer as `access` lets the agent see it. A new address
+/// follows the rule of [`source_of`]. A known requester without a name takes `name`.
 pub async fn find_or_create(
     tx: &mut Transaction<'_, Postgres>,
     customer: Uuid,
@@ -360,6 +383,7 @@ pub async fn addresses<'e>(db: impl sqlx::PgExecutor<'e>, requester: Uuid) -> Re
 /// Gives the requester one more address. An address already belonging to a requester is refused,
 /// unless that requester departed from another customer within `access`: then it passes to this
 /// one. The refusal names the customer the address belongs to as `access` lets the agent see it.
+/// An address of nobody follows the rule of [`source_of`].
 pub async fn add_address(
     db: &PgPool,
     requester: Uuid,

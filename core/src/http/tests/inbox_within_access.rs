@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{Client, agent_with};
+use super::{Client, address_refused, agent_with};
 use crate::customer_access::CustomerAccess;
 use crate::roles::Permission;
 use crate::testing;
@@ -458,4 +458,45 @@ async fn accepting_a_proposal_sorts_only_within_the_access(db: PgPool) {
         let (status, json) = desk.omar.call("POST", &accept(proposal), None).await;
         assert_eq!(status, StatusCode::OK, "{json}");
     }
+}
+
+/// A message from an unknown sender at a domain of a customer offboarded since is shown to the
+/// limited agents of that customer, but opening a ticket of another customer for it, by hand or by
+/// accepting a proposal, would register the sender's address there: Ines, limited to both, is
+/// refused and the message stays waiting, while Omar, with access to all customers, opens it.
+#[sqlx::test]
+async fn a_ticket_from_the_inbox_registers_a_new_address_only_at_the_customer_s_domains(
+    db: PgPool,
+) {
+    let desk = desk(&db).await;
+    let from_new = testing::inbox_message(&db, "new@oakmont.test").await;
+    crate::customers::offboard(&db, desk.oakmont).await.unwrap();
+    let assistant = crate::addons::register(&db, "assistant", "http://127.0.0.1:9", &[], &[])
+        .await
+        .unwrap()
+        .id;
+    let proposal = triage_proposal(
+        &db,
+        assistant,
+        from_new,
+        json!({"action": "open_ticket", "customer_id": desk.brightfield}),
+    )
+    .await;
+    let waiting = senders(&desk.ines).await;
+    assert!(waiting.contains(&"new@oakmont.test".to_owned()));
+
+    let opening = Sorting::OpenTicket {
+        customer: desk.brightfield,
+    };
+    assert_eq!(opening.take(&desk.ines, from_new).await, address_refused());
+    assert_eq!(
+        desk.ines
+            .call("POST", &format!("/api/proposals/{proposal}/accept"), None)
+            .await,
+        address_refused()
+    );
+    assert_eq!(senders(&desk.ines).await, waiting);
+
+    let (status, json) = opening.take(&desk.omar, from_new).await;
+    assert_eq!(status, StatusCode::CREATED, "{json}");
 }
