@@ -116,9 +116,9 @@ it is open, waiting, resolved or closed.
 _Avoid_: Request, case, issue
 
 **Open** / **Waiting** / **Resolved** / **Closed**:
-The states of a ticket: someone at the help desk has to act on it; the next step is not the help
-desk's, for a stated waiting reason; an agent considers the work done, though a reply from the
-requester reopens it; finished for good.
+The states of a ticket: someone at the help desk has to act on it; the help desk cannot go on
+with it for now, for a stated waiting reason; an agent considers the work done, though a reply
+from the requester reopens it; finished for good.
 _Avoid_: On hold, pending, paused, suspended (for Waiting)
 
 **Waiting reason**:
@@ -233,7 +233,7 @@ _Avoid_: Expiring, warning, due soon
 **Statistics**:
 The figures the product draws from tickets and from the inbox, such as volumes, times and
 deadlines met; each agent reads them for the customers of their customer access.
-_Avoid_: Reports, analytics, dashboard, KPI
+_Avoid_: Analytics, metrics, dashboard, KPI
 
 **Figures per agent**:
 Statistics that single out an agent, such as the tickets each one resolved; they are off until

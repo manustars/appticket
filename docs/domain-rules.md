@@ -74,8 +74,8 @@ Rules agreed with the maintainer that the ticket schema must respect. Terms are 
 ## Agents, roles and permissions
 
 - Every agent has exactly one role. Every signed-in agent can read tickets, the inbox, customers,
-  assets and services within their customer access; anything else needs a permission of the
-  agent's role.
+  assets, services and statistics within their customer access; anything else needs a permission
+  of the agent's role.
 - The product defines the permissions: work tickets (notes, state, priority, topic, links to
   assets and services, parent and child tickets, taking a ticket for oneself), reply to
   requesters, open tickets by hand (linking at once the customer's assets the ticket is about and
@@ -101,9 +101,9 @@ Rules agreed with the maintainer that the ticket schema must respect. Terms are 
   to them, so only an agent who holds every permission it has does it. The first agent of an
   installation gets the Administrator role.
 - A role that some agent has cannot be removed, nor can the default role.
-- An installation gets a ready-made role, Supervisor, which holds the permission to see the
-  figures of other agents. It is a role like any other: the help desk changes it, renames it or
-  removes it.
+- The upgrade that adds the permission to see the figures of other agents puts it in a ready-made
+  role, Supervisor. It is a role like any other: the help desk changes it, renames it or removes
+  it.
 - Changes to a role or to an agent apply from the agent's next request, without signing in again.
 - A deactivated agent cannot sign in, their sessions end at once and the tickets assigned to them
   that are not closed lose their assignee. No ticket can be assigned to a deactivated agent. A
@@ -728,7 +728,7 @@ Decided in [ADR 0017](adr/0017-requesters-sign-in-to-the-portal-with-an-e-mail-l
   not offered. The help desk records every remote session, and every refused attempt with its
   reason: agent, asset, customer, view, start, end (or the link's expiry), the ticket it was
   opened from and the add-on's identifier for it. Nobody changes or deletes that record. A remote
-  session opened from a ticket shows in the ticket's history; an asset's remote sessions and
+  session opened from a ticket shows on that ticket; an asset's remote sessions and
   refused attempts show on its page to every agent with access to its customer, whatever the role
   allows, with the ticket each was opened from only when that ticket's customer is within the
   agent's access too; the whole record is read in Administration by an agent with access to all
