@@ -9,6 +9,7 @@ import {
   type InboxMessage,
 } from './api/client'
 import { DepartedMarker } from './DepartedMarker'
+import { FollowedTicket } from './FollowedTicket'
 import { useI18n } from './i18n/context'
 import { PageHead } from './PageHead'
 import { InboxProposal, type TriageDone } from './Proposals'
@@ -98,7 +99,7 @@ function InboxItem({ message: m, customers, canSort, onDone, onChanged, onSigned
   onChanged: () => void
   onSignedOut: () => void
 }) {
-  const { t, formatTime, errorText } = useI18n()
+  const { t, rich, formatTime, errorText } = useI18n()
   const [action, setAction] = useState<Action>(null)
   const [customerId, setCustomerId] = useState('')
   const [ticketNumber, setTicketNumber] = useState('')
@@ -177,6 +178,11 @@ function InboxItem({ message: m, customers, canSort, onDone, onChanged, onSigned
         <span className="when">{formatTime(m.received_at)}</span>
       </div>
       <div className="subject">{m.subject || t('inbox.noSubject')}</div>
+      {m.answers_closed && (
+        <p className="answers">
+          {rich('inbox.answersClosed', { ticket: <FollowedTicket followed={m.answers_closed} /> })}
+        </p>
+      )}
       <p className="body">{m.body_text}</p>
 
       {m.proposal && (

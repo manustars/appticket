@@ -3858,9 +3858,9 @@ export interface components {
             token: string;
         };
         /**
-         * @description The closed ticket a ticket follows, or a ticket that follows a closed one. An agent without
-         *     access to its customer, such as when it was moved since or is another customer's, sees its
-         *     number only, and cannot open it.
+         * @description The closed ticket a ticket follows, or that a message waiting in the inbox answers, or a ticket
+         *     that follows a closed one. An agent without access to its customer, such as when it was moved
+         *     since or is another customer's, sees its number only, and cannot open it.
          */
         FollowedTicket: {
             /** Format: int64 */
@@ -3950,6 +3950,7 @@ export interface components {
             reason?: string | null;
         };
         InboxMessage: {
+            answers_closed?: components["schemas"]["FollowedTicket"] | null;
             body_text: string;
             /**
              * @description When the sender is a departed requester, the customer they left: their messages wait here

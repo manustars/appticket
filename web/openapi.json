@@ -11487,7 +11487,7 @@
       },
       "FollowedTicket": {
         "type": "object",
-        "description": "The closed ticket a ticket follows, or a ticket that follows a closed one. An agent without\naccess to its customer, such as when it was moved since or is another customer's, sees its\nnumber only, and cannot open it.",
+        "description": "The closed ticket a ticket follows, or that a message waiting in the inbox answers, or a ticket\nthat follows a closed one. An agent without access to its customer, such as when it was moved\nsince or is another customer's, sees its number only, and cannot open it.",
         "required": [
           "number"
         ],
@@ -11738,6 +11738,17 @@
           "received_at"
         ],
         "properties": {
+          "answers_closed": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FollowedTicket",
+                "description": "The closed ticket the message answers, which a ticket opened from the message follows;\nempty when it answers a ticket that is not closed, or none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "body_text": {
             "type": "string"
           },

@@ -338,6 +338,7 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
 /* The sender as the ticket view's entries show it (.entry-head .who), long addresses wrapping. */
 .inbox .from .who { overflow-wrap: anywhere; }
 .inbox .subject { font-weight: 600; margin-top: 0.3rem; }
+.inbox .answers { margin: 0.3rem 0 0; font-size: 0.8667rem; overflow-wrap: anywhere; }
 .inbox .body { margin: 0.4rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .tickets tbody tr { cursor: pointer; }

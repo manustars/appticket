@@ -1,11 +1,12 @@
 //! What agents do with a message waiting in the inbox: open a ticket for it, attach it to an
 //! existing ticket, or discard it.
 
-use sqlx::{PgPool, Postgres, Transaction};
+use sqlx::{PgExecutor, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::customer_access::CustomerAccess;
 use crate::error::{Error, Result, rule};
+use crate::tickets::FollowedTicket;
 
 /// The SQL expression for the customer an inbound message `m` is attributed to, for certain: its
 /// sender's address belongs to a departed requester or to a requester of an offboarded customer,
@@ -39,13 +40,50 @@ macro_rules! attributed_customer {
 }
 pub(crate) use attributed_customer;
 
-/// A message waiting in the inbox: sender's address and name, subject, and the Message-IDs it
-/// answers (its In-Reply-To, then its References).
+/// The closed ticket an inbox message answers, which a ticket opened from the message follows.
+#[derive(sqlx::FromRow)]
+pub struct AnsweredClosed {
+    /// The inbox message.
+    pub message: Uuid,
+    /// The closed ticket's id.
+    id: Uuid,
+    /// The closed ticket as an agent reads it.
+    #[sqlx(flatten)]
+    pub ticket: FollowedTicket,
+}
+
+/// The closed tickets that those of `messages` answer by their mail headers, as a routed reply
+/// does, each as an agent with `access` reads it; nothing for a message answering a ticket that is
+/// not closed, or none. The inbox shows them and a ticket opened from the message follows its own.
+/// Judged now, closed being final: a ticket that was open when the message came and was closed
+/// since counts too.
+pub async fn answered_closed(
+    db: impl PgExecutor<'_>,
+    messages: &[Uuid],
+    access: &CustomerAccess,
+) -> sqlx::Result<Vec<AnsweredClosed>> {
+    sqlx::query_as(concat!(
+        "SELECT m.id AS message, t.id, t.number, ",
+        crate::tickets::title_within_access!("t"),
+        " AS title
+         FROM messages m
+         JOIN tickets t ON t.state = 'closed' AND t.id = ",
+        crate::mail::answered_ticket!(
+            "array_remove(ARRAY[m.in_reply_to], NULL) || m.\"references\""
+        ),
+        " WHERE m.id = ANY($1)"
+    ))
+    .bind(messages)
+    .bind(access.narrowing())
+    .fetch_all(db)
+    .await
+}
+
+/// A message waiting in the inbox: sender's address and name, and subject.
 struct Waiting {
     from: String,
     from_name: Option<String>,
     subject: String,
-    thread: Vec<String>,
 }
 
 /// Fails as not found unless the message is shown to an agent with `access`: one with access to
@@ -77,16 +115,9 @@ pub async fn require_within(db: &PgPool, message: Uuid, access: &CustomerAccess)
     require_shown(attributed.ok_or(Error::NotFound("message"))?, access)
 }
 
-/// An inbound message as locked: sender's address and name, subject, the Message-IDs it answers,
-/// whether it still waits in the inbox, and the customer it is attributed to.
-type LockedMessage = (
-    String,
-    Option<String>,
-    String,
-    Vec<String>,
-    bool,
-    Option<Uuid>,
-);
+/// An inbound message as locked: sender's address and name, subject, whether it still waits in the
+/// inbox, and the customer it is attributed to.
+type LockedMessage = (String, Option<String>, String, bool, Option<Uuid>);
 
 /// Locks the message for an agent with `access`: one not shown to them is not found, before
 /// whether it still waits, which it must.
@@ -106,7 +137,6 @@ async fn lock_waiting(
 ) -> Result<Waiting> {
     let row: Option<LockedMessage> = sqlx::query_as(concat!(
         "SELECT m.from_address, m.from_name, m.subject,
-                array_remove(ARRAY[m.in_reply_to], NULL) || m.\"references\",
                 m.ticket_id IS NULL AND m.discarded_at IS NULL, ",
         attributed_customer!(),
         " FROM messages m WHERE m.id = $1 AND m.direction = 'inbound' FOR UPDATE OF m"
@@ -114,7 +144,7 @@ async fn lock_waiting(
     .bind(message)
     .fetch_optional(&mut **tx)
     .await?;
-    let Some((from, from_name, subject, thread, waiting, attributed)) = row else {
+    let Some((from, from_name, subject, waiting, attributed)) = row else {
         return Err(Error::NotFound("message"));
     };
     require_shown(attributed, access)?;
@@ -125,7 +155,6 @@ async fn lock_waiting(
         from,
         from_name: from_name.filter(|n| !n.trim().is_empty()),
         subject,
-        thread,
     })
 }
 
@@ -147,7 +176,6 @@ pub async fn open_ticket(
         from,
         from_name,
         subject,
-        thread,
     } = lock_waiting(&mut tx, message, access).await?;
     access.require_customer(customer, "customer")?;
 
@@ -178,14 +206,12 @@ pub async fn open_ticket(
         None
     };
 
-    // Judged now, closed being final: a ticket that was open when the message came and was closed
-    // since is followed too. It may be of another customer than `customer`, even one outside the
-    // agent's access, who then sees its number only.
-    let thread: Vec<&str> = thread.iter().map(String::as_str).collect();
-    let follows = match crate::mail::answered(&mut tx, &thread).await? {
-        Some(crate::mail::Answered::Closed(closed)) => Some(closed),
-        Some(crate::mail::Answered::Open(_)) | None => None,
-    };
+    // It may be of another customer than `customer`, even one outside the agent's access, who then
+    // sees its number only.
+    let follows = answered_closed(&mut *tx, &[message], access)
+        .await?
+        .pop()
+        .map(|closed| closed.id);
 
     let ticket = Uuid::new_v4();
     let title = if subject.trim().is_empty() {
