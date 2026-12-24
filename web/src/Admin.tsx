@@ -32,6 +32,7 @@ import type { Key } from './i18n/catalog'
 import { useI18n } from './i18n/context'
 import { PageHead } from './PageHead'
 import { Problem } from './Problem'
+import { Tabs } from './Tabs'
 import { adminHref, type AdminTab } from './route'
 import { allowedAdminTabs, covers, roleLabel, useSession, type Session } from './session'
 import { useAction, useLoad, type Action } from './useAction'
@@ -57,13 +58,8 @@ export function Admin({ tab, onSignedOut }: { tab: AdminTab | null; onSignedOut:
     <div className="page admin">
       <PageHead title={t('admin.title')} />
       {allowed.length > 0 && (
-        <nav className="tabs" aria-label={t('admin.title')}>
-          {allowed.map((tab) => (
-            <a key={tab} href={adminHref(tab)} aria-current={tab === shown ? 'page' : undefined}>
-              {t(tabLabel[tab])}
-            </a>
-          ))}
-        </nav>
+        <Tabs label={t('admin.title')}
+          tabs={allowed.map((tab) => ({ href: adminHref(tab), label: t(tabLabel[tab]), current: tab === shown }))} />
       )}
       {shown === null || !allowed.includes(shown) ? (
         <p className="notice">{t(session.allCustomers ? 'admin.notAllowed' : 'admin.needsAllCustomers')}</p>

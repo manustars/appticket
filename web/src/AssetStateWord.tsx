@@ -2,6 +2,7 @@
 import type { AssetWithState } from './api/client'
 import { useI18n } from './i18n/context'
 import { addonsOf } from './remoteViews'
+import { AssetStateMark } from './StateMark'
 
 /**
  * The asset state in a word beside its shape; the date of a retired asset, whose add-ons are not
@@ -15,9 +16,9 @@ export function AssetStateWord({ asset: a, named = false }: { asset: AssetWithSt
     return <span className="muted">{addonsOf(a).length === 0 ? t('assetList.noAddons') : t('asset.noState')}</span>
   }
   return (
-    <span className={`asset-state state-${a.state}`}>
+    <AssetStateMark state={a.state}>
       {named && <span className="visually-hidden">{t('asset.stateLabel')} </span>}
       {t(`assetState.${a.state}`)}
-    </span>
+    </AssetStateMark>
   )
 }

@@ -16,6 +16,7 @@ import { useI18n } from '../i18n/context'
 import { inLocale } from '../i18n/locale'
 import { ShortInstant } from '../Instant'
 import { Pill, Pills } from '../Pills'
+import { TicketStateMark } from '../StateMark'
 import { allStates, go, notClosed } from '../route'
 import { useAction, useLoad } from '../useAction'
 import { usePoll } from '../usePoll'
@@ -142,7 +143,7 @@ export function TicketList({ filter, onFilter, ofCustomer, onOfCustomer, onSigne
                   )}
                 </span>
                 {answered && <Whose requester={ticket.requester} />}
-                <span className={`state ${ticket.state}`}>{t(`state.${ticket.state}`)}</span>
+                <TicketStateMark state={ticket.state} />
               </a>
               <span className="when">
                 {rich('portal.ticket.changed', { time: <ShortInstant at={ticket.updated_at} /> })}
@@ -246,7 +247,7 @@ function Ticket({ number, numberInAddress, ofCustomer, onSignedOut }: {
       <dl className="portal-facts">
         <div>
           <dt>{t('portal.ticket.state')}</dt>
-          <dd><span className={`state ${ticket.state}`}>{t(`state.${ticket.state}`)}</span></dd>
+          <dd><TicketStateMark state={ticket.state} /></dd>
         </div>
         {ticket.topic && (
           <div>

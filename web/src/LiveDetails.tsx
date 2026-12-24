@@ -5,6 +5,7 @@ import type { DetailField, DetailMeasure, DetailState, LiveDetails } from './api
 import { inLanguage } from './addon'
 import { useI18n } from './i18n/context'
 import { Instant } from './Instant'
+import { MeasureBar } from './MeasureBar'
 import { agedLike, isStale, panelAge, readMeasure, relativeTime } from './liveFormat'
 
 /** A state's shape in its colour, as the asset state's: ok a dot, warning a triangle, problem a diamond. */
@@ -135,11 +136,7 @@ function Measure({ measure: m, shared, now }: { measure: DetailMeasure; shared: 
   return (
     <span className={`measure${m.state ? ` state-${m.state}` : ''}`}>
       {/* The bar only draws what its text says. */}
-      {reading.fill !== null && (
-        <span className="measure-bar" aria-hidden="true">
-          <span style={{ inlineSize: `${reading.fill * 100}%` }} />
-        </span>
-      )}
+      {reading.fill !== null && <MeasureBar fill={reading.fill} />}
       <span className="measure-reading">
         {m.state && <StateShape state={m.state} />}
         <span className="measure-value">

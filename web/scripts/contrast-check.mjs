@@ -56,6 +56,15 @@ export const pairs = [
   ['surface', ['suggest', 'suggest-hover'], TEXT],
   // What is as it should be, on every surface.
   ['good', surfaces, TEXT],
+  // An avatar's initials on its fill, in each of its five tints.
+  ['avatar-0-ink', ['avatar-0-bg'], TEXT],
+  ['avatar-1-ink', ['avatar-1-bg'], TEXT],
+  ['avatar-2-ink', ['avatar-2-bg'], TEXT],
+  ['avatar-3-ink', ['avatar-3-bg'], TEXT],
+  ['avatar-4-ink', ['avatar-4-bg'], TEXT],
+  // A toast's words on its fill, and on its button under the pointer; its button's outline, its
+  // focus ring and the line of its time are in the words' colour too.
+  ['toast-text', ['toast-bg', 'toast-hover'], TEXT],
   // The sidebar, and the number of assets with a problem beside Assets there.
   ['shell-text', ['shell-bg', 'shell-active-bg'], TEXT],
   ['shell-muted', ['shell-bg', 'shell-active-bg'], TEXT],

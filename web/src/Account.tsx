@@ -2,10 +2,13 @@
 // they have a local one.
 import { useId, useState, type FormEvent } from 'react'
 import { changeOwnPassword, notFromOwnPages, Refused } from './api/client'
+import { Avatar } from './Avatar'
+import { Card } from './Card'
 import { useI18n } from './i18n/context'
 import { PageHead } from './PageHead'
 import { Problem } from './Problem'
 import { useSession } from './session'
+import { useToast } from './toastContext'
 import { useAction } from './useAction'
 
 /** The shortest password the core accepts. */
@@ -17,7 +20,8 @@ export function Account({ onSignedOut }: { onSignedOut: () => void }) {
   return (
     <div className="page narrow">
       <PageHead title={t('account.title')} />
-      <div className="panel">
+      <Card className="account-who">
+        <Avatar name={agent.name} large />
         <dl className="label-values">
           <div><dt>{t('account.name')}</dt><dd>{agent.name}</dd></div>
           <div><dt>{t('account.email')}</dt><dd>{agent.email}</dd></div>
@@ -26,7 +30,7 @@ export function Account({ onSignedOut }: { onSignedOut: () => void }) {
             <dd>{agent.administrator ? t('role.administrator') : agent.role_name}</dd>
           </div>
         </dl>
-      </div>
+      </Card>
       {agent.has_local_password
         ? <ChangePassword onSignedOut={onSignedOut} />
         : <p className="hint">{t('account.noLocalPassword')}</p>}
@@ -40,16 +44,15 @@ type Invalid = 'short' | 'mismatch' | null
 function ChangePassword({ onSignedOut }: { onSignedOut: () => void }) {
   const { t } = useI18n()
   const action = useAction(onSignedOut)
+  const toast = useToast()
   const [current, setCurrent] = useState('')
   const [next, setNext] = useState('')
   const [repeat, setRepeat] = useState('')
   const [invalid, setInvalid] = useState<Invalid>(null)
-  const [done, setDone] = useState(false)
   const id = useId()
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    setDone(false)
     const problem: Invalid = next.length < minPasswordLength ? 'short' : next !== repeat ? 'mismatch' : null
     setInvalid(problem)
     if (problem) {
@@ -61,13 +64,12 @@ function ChangePassword({ onSignedOut }: { onSignedOut: () => void }) {
       setCurrent('')
       setNext('')
       setRepeat('')
-      setDone(true)
+      toast({ message: t('account.changed') })
     })
   }
 
   return (
-    <section className="panel" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>{t('account.changePassword')}</h2>
+    <Card title={t('account.changePassword')}>
       <form className="stacked" onSubmit={submit}>
         <label>
           {t('account.currentPassword')}
@@ -90,14 +92,13 @@ function ChangePassword({ onSignedOut }: { onSignedOut: () => void }) {
         )}
         {invalid === 'mismatch' && <p className="error" role="alert">{t('account.mismatch')}</p>}
         <NotChanged error={action.error} />
-        {done && <p className="done" role="status">{t('account.changed')}</p>}
         <div className="move-foot">
           <button type="submit" disabled={action.busy || !current || !next || !repeat}>
             {t('account.submit')}
           </button>
         </div>
       </form>
-    </section>
+    </Card>
   )
 }
 
