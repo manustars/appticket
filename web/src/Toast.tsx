@@ -40,10 +40,12 @@ export function Toasts({ children }: { children: ReactNode }) {
   const show = useCallback((content: ToastContent) => {
     giveBack()
     // What holds the toast it replaces holds it too, as far as something will let go of it later.
-    // The pointer still on the box will leave it. The keyboard still in it, when there was nowhere
-    // to give it back to, is on the action's button, which stays only if this toast has an action:
-    // a button that goes with its toast is not heard to lose the keyboard.
-    const pointer = holds.current.pointer
+    // The pointer holds it if it was seen to come onto the box and is on it now: the first alone
+    // would hold every later toast where the box, emptied under the pointer, is not told that the
+    // pointer left, and the second alone stays true after a tap. The keyboard still in it, when
+    // there was nowhere to give it back to, is on the action's button, which stays only if this
+    // toast has an action: a button that goes with its toast is not heard to lose the keyboard.
+    const pointer = holds.current.pointer && (box.current?.matches(':hover') ?? false)
     const focus = content.action !== undefined && (box.current?.contains(document.activeElement) ?? false)
     holds.current = { pointer, focus }
     nextId.current += 1
@@ -53,8 +55,8 @@ export function Toasts({ children }: { children: ReactNode }) {
 
   const dismiss = useCallback(() => {
     giveBack()
-    // Nothing holds a toast that is gone. The pointer's hold is kept as the pointer's events left
-    // it: the box stays in the page, and the toast shown next in it may come under the pointer.
+    // The keyboard holds no toast that is gone. What the pointer's events said stays, for the box
+    // stays in the page: the next toast asks whether the pointer is still on it.
     holds.current.focus = false
     setToast(null)
     setClock(null)

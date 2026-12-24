@@ -65,11 +65,9 @@
      light they are as strong as the accent, read as text on them, allows; dark has more room. */
   --glow-accent: light-dark(color-mix(in srgb, var(--accent) 7%, var(--bg)), color-mix(in srgb, var(--accent) 11%, var(--bg)));
   --glow-violet: light-dark(color-mix(in srgb, var(--suggest) 6%, var(--bg)), color-mix(in srgb, var(--suggest) 10%, var(--bg)));
-  /* A card's one shadow, under it; nothing else has one but what floats over the page (a menu, the
-     toast), which has the other, so that it stands off the page in both themes. */
+  /* A card's one shadow, under it; nothing else has one but what floats over the page. */
   --shadow-colour: light-dark(color-mix(in srgb, var(--text) 16%, transparent), color-mix(in srgb, black 55%, transparent));
   --card-shadow: 0 12px 28px -20px var(--shadow-colour);
-  --float-shadow: 0 8px 24px color-mix(in srgb, black 35%, transparent);
   /* An avatar's five tints (Avatar.tsx), each a fill and the colour of the initials on it: of the
      accent, of suggestions, of what asks for attention soon, of what is wrong, and a quiet one. They
      tell people apart and mean nothing else. */
@@ -734,9 +732,8 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
    `.panel` is the card of the screens drawn before the card was a piece, until each of those
    screens is redrawn with <Card>. The two share every rule written for `:is(.card, .panel)`: the
    box, its titles (h2, h3), its paragraphs, its empty and done lines, a link button of its own and
-   a table in it. The rules that still name `.panel` alone are of one screen or of one kind of
-   panel (the proposals, the danger zone, a ticket's side and its assets, a customer's page and its
-   assets, a requester's tickets), and go with their screens. */
+   a table in it. A rule that still names `.panel` alone is of one screen or of one kind of panel,
+   and goes with its screen. */
 .card, .panel, .count-box {
   background: var(--surface);
   border: 1px solid var(--line);
@@ -766,11 +763,11 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 /* A table in a card: its column headings at the smallest labels' size, bolder, since no border of
    its own sets them apart. */
 .card > table th { font-size: 0.8333rem; font-weight: 700; }
-/* In a narrow window the name that opens a row wraps, as the long text beside it does, so that a
-   table of few columns shows them all inside the card's padding; one that still does not fit
-   scrolls inside the card. */
+/* In a narrow window the name that opens a row, in the first column, wraps, as the long text
+   beside it does, so that a table of few columns shows them all inside the card's padding; one
+   that still does not fit scrolls inside the card. */
 @media (width < 600px) {
-  .card > table.opening td:has(> a) { white-space: normal; }
+  .card > table.opening td:first-child { white-space: normal; }
 }
 .panel:has(> .asset-list) { grid-template-columns: minmax(0, 1fr); }
 .panel > table.tickets td { white-space: normal; }
@@ -831,7 +828,7 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
   background: var(--raised);
   border: 1px solid var(--field-line);
   border-radius: var(--radius);
-  box-shadow: var(--float-shadow);
+  box-shadow: 0 8px 24px color-mix(in srgb, black 35%, transparent);
 }
 .view-menu-list button { width: 100%; border-color: transparent; background: transparent; text-align: left; white-space: nowrap; }
 .view-menu-list button:hover:not(:disabled) { background: var(--line); }
@@ -899,12 +896,11 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
 .live-problems .problem-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15rem 0.6rem; min-width: 0; }
 .live-problems .problem-name { font-weight: 600; overflow-wrap: anywhere; }
 .live-problems p { margin: 0.35rem 0 0; font-size: 0.8667rem; }
-/* A measure: its bar (MeasureBar.tsx), as full as the code says through --fill, in its state's colour
-   (muted when the add-on gives none), then its
-   value, in its state's colour beside its shape when it has one, as a field with a state. The bar
-   only draws what the value says, so its empty part needs no border. The bars are as wide as
-   each other, so that they compare; the line's baseline is its value's, which its label lines
-   up with. */
+/* A measure: its bar (MeasureBar.tsx), as full as the code says through --fill, in its state's
+   colour (muted when the add-on gives none), then its value, in its state's colour beside its
+   shape when it has one, as a field with a state. The bar only draws what the value says, so its
+   empty part needs no border. The bars are as wide as each other, so that they compare; the
+   line's baseline is its value's, which its label lines up with. */
 .measure { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.6rem; }
 .measure-bar { flex: 0 1 12rem; align-self: center; block-size: 0.6rem; border-radius: 999px; background: var(--line); overflow: hidden; }
 .measure-bar > span { display: block; inline-size: calc(var(--fill, 0) * 100%); block-size: 100%; background: var(--muted); }
@@ -1523,8 +1519,9 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 
 /* The toast (Toast.tsx): at the bottom of the window, in its middle, over whatever page is shown. It
    is in the page from the start, empty and without a box, so that screen readers hear its words
-   when they come; shown, it is the page turned over, with the cards' corners and the shadow of what
-   floats. Its line at the bottom drains while its time runs out and stops while the toast is held
+   when they come; shown, it is the page turned over. Its corners (14 px) and its shadow are its
+   own, as it was drawn: neither the cards' nor the menu's, and not to be moved onto their tokens.
+   Its line at the bottom drains while its time runs out and stops while the toast is held
    (.held, which Toast.tsx sets from the toast's clock, so that the line and the clock never
    disagree). Forced colours drop the fill: its line shows then. */
 .toast { position: fixed; inset-inline: 1rem; inset-block-end: 1rem; z-index: 30; inline-size: fit-content; max-inline-size: calc(100vw - 2rem); margin-inline: auto; pointer-events: none; }
@@ -1535,10 +1532,10 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
   padding: 0.6rem 0.7rem 0.7rem 1rem;
   overflow: hidden;
   border: 1px solid transparent;
-  border-radius: var(--radius-card);
+  border-radius: 14px;
   background: var(--toast-bg);
   color: var(--toast-text);
-  box-shadow: var(--float-shadow);
+  box-shadow: 0 18px 40px -12px var(--shadow-colour);
   pointer-events: auto;
   animation: toast-in 0.25s ease-out;
 }
