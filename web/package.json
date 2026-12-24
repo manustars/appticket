@@ -15,7 +15,7 @@
     "api": "cargo run -q -p hd-core -- openapi > openapi.json && npx --yes -p typescript@5.9.3 -p openapi-typescript@7.13.0 openapi-typescript openapi.json -o src/api/schema.d.ts"
   },
   "dependencies": {
-    "@fontsource/figtree": "5.3.0",
+    "@fontsource-variable/atkinson-hyperlegible-next": "5.3.1",
     "@fontsource/quicksand": "5.3.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"

@@ -3,8 +3,8 @@
    words are the sidebar's, the page's are the desk's. */
 
 /* The pages before signing in are the agents' sign-in panel (.center, .sign-in in index.css); the
-   panel's second heading and its introduction, here. */
-.sign-in h2 { margin: 0; font-size: 1.2rem; }
+   panel's second heading, a card's title, and its introduction, here. */
+.sign-in h2 { margin: 0; font-size: 1.0667rem; }
 .sign-in p { margin: 0; }
 
 /* Signed in: a bar with the portal's name, who is signed in, the preferences and the way out, and
@@ -27,8 +27,6 @@
 .portal-bar .who .customer { color: var(--shell-muted); font-size: 0.8667rem; }
 .portal-bar .preferences { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .portal-bar select { background: var(--shell-bg); color: var(--shell-muted); }
-/* The glow of the desk's page, which fades out before the middle of a wide one. */
-.portal > main { background: radial-gradient(48rem 28rem at 100% 0, var(--glow), transparent); }
 .portal-page {
   width: min(48rem, 100%);
   margin: 0 auto;
@@ -39,8 +37,8 @@
 }
 /* The list's page: the greeting, and beside it, or under it on a phone, the way to a new ticket. */
 .portal-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1rem; }
-/* The page title's size, as .page-head h1. */
-.portal-page h1 { margin: 0; font-size: 1.7333rem; line-height: 1.2; overflow-wrap: anywhere; }
+/* The page's title, as .page-head h1. */
+.portal-page h1 { margin: 0; overflow-wrap: anywhere; }
 .portal-page .warning.session-ending { margin-bottom: 0; }
 
 /* The requester's tickets: one link per ticket, its number, title and topic, then its state, and its
@@ -62,7 +60,7 @@
   grid-template: subgrid / subgrid;
   align-items: baseline;
   padding: 0.65rem 0.4rem;
-  border-radius: 8px;
+  border-radius: var(--radius);
   color: var(--text);
   text-decoration: none;
 }
@@ -90,7 +88,7 @@
   column-gap: 0.75rem;
 }
 .portal-ticket-list.of-customer li { grid-column: 1 / -1; grid-template-columns: subgrid; }
-.portal-ticket-list .whose { font-size: 0.9333rem; overflow-wrap: anywhere; }
+.portal-ticket-list .whose { overflow-wrap: anywhere; }
 .portal-ticket-list .whose.none { color: var(--muted); }
 /* In a wide window, where a pointer hovers, a colleague too long for the column, as a long address,
    is cut short on one line rather than wrapped over several: in full on hover (its title) and while
