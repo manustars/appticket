@@ -48,6 +48,7 @@ import {
   type AssetGroup,
 } from './route'
 import { useSession } from './session'
+import { AssetStateMark } from './StateMark'
 import { useLoad, type Loaded } from './useAction'
 import { usePoll } from './usePoll'
 import { useRemoteAccess, type RemoteAccessOpener } from './useRemoteAccess'
@@ -523,7 +524,7 @@ function AddonLines({ asset: a, addons, offboarded, live }: {
             {!entry ? (
               <span className="muted">{t('assetList.addonNoState')}</span>
             ) : entry.state === 'no_answer' ? (
-              <span className="asset-state state-no_answer">{t('assetList.addonNoAnswer')}</span>
+              <AssetStateMark state="no_answer">{t('assetList.addonNoAnswer')}</AssetStateMark>
             ) : (
               <span className={`asset-state addon-says state-${entry.state}`}>
                 <span className="visually-hidden">{t(`assetState.${entry.state}`)}: </span>

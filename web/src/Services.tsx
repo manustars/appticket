@@ -53,7 +53,9 @@ export function Services({ onSignedOut }: { onSignedOut: () => void }) {
       {services.data && (
         <Card>
           {services.data.length === 0 ? (
-            <p className="empty">{t(canManage ? 'services.emptyAdd' : 'services.empty')}</p>
+            <p className="empty">
+              {canManage ? t('services.emptyAdd', { action: t('services.add') }) : t('services.empty')}
+            </p>
           ) : (
             <table className="data opening">
               <thead>

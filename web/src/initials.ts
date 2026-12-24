@@ -1,7 +1,7 @@
 // What an avatar shows of a name (Avatar.tsx): its initials, in one of five tints.
 
 /** A word's first letter with the accents written after it, or its first digit. */
-const first = /\p{L}\p{M}*|\p{N}/u
+const firstLetterOrDigit = /\p{L}\p{M}*|\p{N}/u
 
 /**
  * The initials of a name: the first letter of its first word and of its last, in capitals; of a
@@ -9,13 +9,13 @@ const first = /\p{L}\p{M}*|\p{N}/u
  * are passed over, and a name without any has no initials.
  */
 export function initials(name: string): string {
-  const letters = name.split(/\s+/).flatMap((word) => first.exec(word)?.[0] ?? [])
+  const letters = name.split(/\s+/).flatMap((word) => firstLetterOrDigit.exec(word)?.[0] ?? [])
   const chosen = letters.length > 1 ? [letters[0], letters[letters.length - 1]] : letters
   return chosen.join('').normalize('NFC').toUpperCase()
 }
 
 /** How many tints an avatar can have (`.avatar.tint-0` to `.tint-4` in index.css). */
-export const tints = 5
+export const tintCount = 5
 
 /**
  * The tint of a name, from 0 to 4: the same wherever the name is shown and however it is
@@ -25,5 +25,5 @@ export const tints = 5
 export function tintOf(name: string): number {
   let sum = 0
   for (const letter of name.trim().toLowerCase()) sum += letter.codePointAt(0)!
-  return sum % tints
+  return sum % tintCount
 }

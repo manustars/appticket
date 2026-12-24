@@ -47,6 +47,13 @@ describe('how long a toast stays', () => {
     expect(leftAt(clock, 3000)).toBe(3000)
   })
 
+  it('shown while it is held, as in place of one the pointer is on, does not start to go', () => {
+    const clock = shownAt(1000, true)
+    expect(leftAt(clock, 1000)).toBe(6000)
+    expect(leftAt(clock, 90000)).toBe(6000)
+    expect(leftAt(released(clock, 90000), 93000)).toBe(3000)
+  })
+
   it('held after its time, has nothing left', () => {
     expect(leftAt(held(shownAt(0), 7000), 7000)).toBe(0)
   })

@@ -11,8 +11,11 @@ export interface ToastClock {
   since: number | null
 }
 
-/** The clock of a toast shown at `now`. */
-export const shownAt = (now: number): ToastClock => ({ left: toastLife, since: now })
+/**
+ * The clock of a toast shown at `now`: held from the start when it is shown where something holds
+ * it already, as in place of a toast the pointer is on.
+ */
+export const shownAt = (now: number, isHeld = false): ToastClock => ({ left: toastLife, since: isHeld ? null : now })
 
 /** What is left at `now`: nothing once its time is over, never less. */
 export const leftAt = (clock: ToastClock, now: number): number =>
