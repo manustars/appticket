@@ -349,6 +349,20 @@ fn no_working_time_ends_at_the_start() {
             "between {start} and itself"
         );
     }
+    // No working days, or fewer, where a working day is worth hours, are no time: they end at the
+    // start.
+    let monday = at("2026-03-02T09:00:00+01:00");
+    for days in [0, -1] {
+        let time = office
+            .coverage
+            .working_day(InCoverage)
+            .map(|day| day * days);
+        assert_eq!(
+            time.and_then(|time| office.ends_at(InCoverage, monday, time)),
+            Ok(monday),
+            "{days} working days"
+        );
+    }
 }
 
 #[test]
@@ -745,19 +759,24 @@ fn the_time_zone_says_which_hours_they_are() {
 #[test]
 fn a_working_day_is_the_longest_day_of_the_coverage() {
     let cases = [
-        (office_hours(), InCoverage, hm(9, 30)),
+        (office_hours(), InCoverage, Ok(hm(9, 30))),
         // The short Friday and the Saturday morning do not make it shorter.
-        (office_with_own_days(), InCoverage, hm(9, 30)),
-        (coverage(EVERY_DAY, (0, 0), (0, 0)), InCoverage, hm(24, 0)),
+        (office_with_own_days(), InCoverage, Ok(hm(9, 30))),
+        (
+            coverage(EVERY_DAY, (0, 0), (0, 0)),
+            InCoverage,
+            Ok(hm(24, 0)),
+        ),
         (
             coverage([Weekday::Saturday], (9, 0), (12, 0)),
             InCoverage,
-            hm(3, 0),
+            Ok(hm(3, 0)),
         ),
-        (Coverage::default(), InCoverage, Duration::ZERO),
+        // Without coverage it is worth no time that can be said, rather than none.
+        (Coverage::default(), InCoverage, Err(NoAnswer::NoCoverage)),
         // At all hours it is 24 hours, whatever the coverage.
-        (office_hours(), AtAllHours, hm(24, 0)),
-        (Coverage::default(), AtAllHours, hm(24, 0)),
+        (office_hours(), AtAllHours, Ok(hm(24, 0))),
+        (Coverage::default(), AtAllHours, Ok(hm(24, 0))),
     ];
     for (days, counting, time) in cases {
         assert_eq!(days.working_day(counting), time, "{days:?}");
@@ -765,7 +784,7 @@ fn a_working_day_is_the_longest_day_of_the_coverage() {
 }
 
 /// With no coverage no working time ever passes: none lies between two instants, and none is
-/// ever used up.
+/// ever used up, whether it is given in hours or in working days.
 #[test]
 fn without_coverage_a_working_time_never_ends() {
     let none = rome(Coverage::default());
@@ -775,8 +794,20 @@ fn without_coverage_a_working_time_never_ends() {
     );
     assert_eq!(none.between(InCoverage, from, to), Ok(Duration::ZERO));
     assert_eq!(
-        none.ends_at(InCoverage, from, hm(1, 0)),
+        none.ends_at(InCoverage, from, hm(2, 0)),
         Err(NoAnswer::NoCoverage)
+    );
+    // Two working days are not no time at all, which would be used up at the start.
+    let two_working_days = none.coverage.working_day(InCoverage).map(|day| day * 2);
+    assert_eq!(
+        two_working_days.and_then(|time| none.ends_at(InCoverage, from, time)),
+        Err(NoAnswer::NoCoverage)
+    );
+    // At all hours they are 48 hours by the clock, with no coverage as with any.
+    let two_days = none.coverage.working_day(AtAllHours).map(|day| day * 2);
+    assert_eq!(
+        two_days.and_then(|time| none.ends_at(AtAllHours, from, time)),
+        Ok(at("2026-03-04T09:00:00+01:00"))
     );
 }
 

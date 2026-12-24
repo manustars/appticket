@@ -88,18 +88,19 @@ impl Coverage {
 
     /// What a working day is worth, for a time given in working days: the hours of the longest
     /// day of the coverage, as the clock counts them on a day it does not change, and 24 hours
-    /// for a priority that counts at all hours. Without coverage it is worth nothing.
-    pub fn working_day(&self, counting: Counting) -> Duration {
+    /// for a priority that counts at all hours. A coverage with no hours on any day has no working
+    /// day in coverage: it has no answer, rather than no time, which would be used up at once.
+    pub fn working_day(&self, counting: Counting) -> Result<Duration, NoAnswer> {
         match counting {
-            Counting::AtAllHours => Duration::DAY,
-            Counting::InCoverage => duration(
-                self.days
-                    .iter()
-                    .flatten()
-                    .map(|hours| hours.closes - hours.opens)
-                    .max()
-                    .unwrap_or(0),
-            ),
+            Counting::AtAllHours => Ok(Duration::DAY),
+            Counting::InCoverage => self
+                .days
+                .iter()
+                .flatten()
+                .map(|hours| hours.closes - hours.opens)
+                .max()
+                .map(duration)
+                .ok_or(NoAnswer::NoCoverage),
         }
     }
 

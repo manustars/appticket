@@ -419,7 +419,9 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
   the hour it reads twice is counted twice, for whatever part of either the day's hours take. A
   priority that counts at all hours goes by the clock alone.
 - A time given in working days is worth, for each, the hours of the longest day of the coverage,
-  and 24 hours for a priority that counts at all hours.
+  and 24 hours for a priority that counts at all hours. A coverage with no hours on any day has
+  no working day, as no time ever passes in it: a time counted in it has no end, in working days
+  as in hours.
 - A time is used up at the earliest instant by which that much of it has passed: one that ends
   with a day's hours ends at their closing, not at the next opening. A time that starts outside
   coverage, or on a closed day, starts counting at the next opening.
