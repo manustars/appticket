@@ -624,6 +624,7 @@
   "requester.addAddress": "Add an address",
   "requester.newAddress": "New address",
   "requester.removeAddress": "Remove {address}",
+  "requester.confirmRemoveAddress": "Remove {address}? The portal sessions opened with it end at once, and a sign-in link sent to it no longer works. A session opened through the identity provider for requesters stays, with another of the requester's addresses, while their identity is linked at the provider configured.",
   "requester.tickets": "Tickets",
   "requester.noTickets": "No tickets yet.",
   "requester.heldAssets": "Assets they hold",

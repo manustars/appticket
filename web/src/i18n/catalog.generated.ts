@@ -553,6 +553,7 @@ export interface Messages {
   "requester.addAddress": { plural: false; placeholders: never; tags: never }
   "requester.newAddress": { plural: false; placeholders: never; tags: never }
   "requester.removeAddress": { plural: false; placeholders: "address"; tags: never }
+  "requester.confirmRemoveAddress": { plural: false; placeholders: "address"; tags: never }
   "requester.tickets": { plural: false; placeholders: never; tags: never }
   "requester.noTickets": { plural: false; placeholders: never; tags: never }
   "requester.heldAssets": { plural: false; placeholders: never; tags: never }

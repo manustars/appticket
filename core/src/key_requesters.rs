@@ -396,16 +396,16 @@ mod tests {
         mark(&db, ada, Some("ada@home.test")).await.unwrap();
 
         let Err(Error::Rule(why)) =
-            crate::requesters::remove_address(&db, ada, "ada@home.test").await
+            crate::requesters::remove_address(&db, ada, "ada@home.test", None).await
         else {
             panic!("the contact address was removed");
         };
         assert!(why.contains("contact address"), "{why}");
-        crate::requesters::remove_address(&db, ada, "ada.f@studio.test")
+        crate::requesters::remove_address(&db, ada, "ada.f@studio.test", None)
             .await
             .unwrap();
         mark(&db, ada, Some("ada@brightfield.test")).await.unwrap();
-        crate::requesters::remove_address(&db, ada, "ada@home.test")
+        crate::requesters::remove_address(&db, ada, "ada@home.test", None)
             .await
             .unwrap();
         assert_eq!(

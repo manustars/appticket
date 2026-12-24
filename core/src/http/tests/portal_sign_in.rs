@@ -1,6 +1,8 @@
 //! Requesters sign in to the portal with a link sent by e-mail to one of their addresses, valid
 //! for 15 minutes and once (docs/domain-rules.md, "Portal"; ADR 0017).
 
+use std::sync::Arc;
+
 use axum::http::{StatusCode, header};
 use lettre::transport::stub::AsyncStubTransport;
 use serde_json::{Value, json};
@@ -1482,6 +1484,241 @@ async fn a_new_link_voids_one_sent_to_an_address_before_it_became_the_requester_
     let (status, _, session) = follow(&portal, &after, "en").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(session["name"], "Eli Marsh");
+}
+
+/// Does as an agent who manages customers, expecting it done.
+async fn as_agent(agent: &Client, method: &str, uri: &str, body: Option<Value>) -> Value {
+    let (status, answer) = agent.call(method, uri, body).await;
+    assert!(status.is_success(), "{method} {uri}: {status} {answer}");
+    answer
+}
+
+/// Gives Ada the address `ada@home.test` too; the address's place in the API.
+async fn give_ada_a_home_address(agent: &Client, ada: Uuid) -> String {
+    let addresses = format!("/api/requesters/{ada}/addresses");
+    let new = json!({"address": "ada@home.test"});
+    as_agent(agent, "POST", &addresses, Some(new)).await;
+    format!("{addresses}/ada@home.test")
+}
+
+/// Removing an address voids the link sent to it, with its e-mail still queued: the link stays
+/// void even once the address is the requester's again. Links to other people stay.
+#[sqlx::test]
+async fn removing_an_address_voids_the_link_sent_to_it(db: PgPool) {
+    let (brightfield, ada) = brightfield_with_ada(&db).await;
+    testing::requester(&db, brightfield, "kim@brightfield.test").await;
+    let agent = Client::new(&db).await;
+    let home = give_ada_a_home_address(&agent, ada).await;
+    let state = AppState::for_tests(&db);
+    let link = link_for(&state, "ada@home.test").await;
+    let kim_s = link_for(&state, "kim@brightfield.test").await;
+
+    as_agent(&agent, "DELETE", &home, None).await;
+    assert!(queued_mail(&db, "ada@home.test").await.is_empty());
+    give_ada_a_home_address(&agent, ada).await;
+    let portal = Client::anonymous(state);
+    let (status, cookie, body) = follow(&portal, &link, "en").await;
+    assert_eq!((status, body), signed_out());
+    assert_eq!(cookie, None);
+    assert_eq!(follow(&portal, &kim_s, "en").await.0, StatusCode::OK);
+}
+
+/// A link sent to an address when it was nobody's is void too once the address, a requester's
+/// since, leaves them: removed, passed to the requester they became at another customer, or passed
+/// by a merge.
+#[sqlx::test]
+async fn a_link_sent_before_an_address_was_the_requester_s_is_void_once_it_leaves_them(db: PgPool) {
+    let (oakmont, agent) = oakmont_with_domain(&db).await;
+    let ada = ada(&db).await;
+    let olga = testing::requester(&db, oakmont, "olga@oakmont.test").await;
+    let state = AppState::for_tests(&db);
+    let mut links = Vec::new();
+    for address in ["eli@oakmont.test", "ivo@oakmont.test", "mia@oakmont.test"] {
+        links.push((address, link_for(&state, address).await));
+    }
+
+    let olga_s = format!("/api/requesters/{olga}/addresses");
+    let new = json!({"address": "mia@oakmont.test"});
+    as_agent(&agent, "POST", &olga_s, Some(new)).await;
+    as_agent(
+        &agent,
+        "DELETE",
+        &format!("{olga_s}/mia@oakmont.test"),
+        None,
+    )
+    .await;
+
+    let eli = testing::requester(&db, oakmont, "eli@oakmont.test").await;
+    depart(&agent, eli).await;
+    let passed = json!({"address": "eli@oakmont.test"});
+    let uri = format!("/api/requesters/{ada}/addresses");
+    as_agent(&agent, "POST", &uri, Some(passed)).await;
+
+    let ivo = testing::requester(&db, oakmont, "ivo@oakmont.test").await;
+    let uri = format!("/api/requesters/{olga}/merge");
+    as_agent(&agent, "POST", &uri, Some(json!({"requester_id": ivo}))).await;
+
+    let portal = Client::anonymous(state);
+    for (address, link) in links {
+        let (status, _, body) = follow(&portal, &link, "en").await;
+        assert_eq!((status, body), signed_out(), "{address}");
+    }
+}
+
+/// An address removed while a link to it is being followed: whichever of the two comes first, the
+/// other waits for it, and no session is left. The requester's other sessions stay.
+#[sqlx::test]
+async fn an_address_removed_while_its_link_is_followed_leaves_no_session(db: PgPool) {
+    // Waits on locks: it fails rather than hang when they do not go as planned.
+    tokio::time::timeout(
+        std::time::Duration::from_secs(60),
+        remove_an_address_while_its_link_is_followed(db),
+    )
+    .await
+    .expect("the sign-in and the removal did not end in time");
+}
+
+async fn remove_an_address_while_its_link_is_followed(db: PgPool) {
+    let ada = ada(&db).await;
+    let other = Client::requester(&db, "ada@brightfield.test").await;
+    let marco = Arc::new(Client::new(&db).await);
+    let state = AppState::for_tests(&db);
+    for followed_first in [true, false] {
+        let agent = marco.clone();
+        let home = give_ada_a_home_address(&agent, ada).await;
+        let link = link_for(&state, "ada@home.test").await;
+        // Ada held, the sign-in waits for her once it has her customer, and the removal for the
+        // sign-in; the address held, the removal waits for it once it has both, and the sign-in
+        // for the removal.
+        let mut holding = db.begin().await.unwrap();
+        let held = if followed_first {
+            sqlx::query("SELECT 1 FROM requesters WHERE id = $1 FOR UPDATE").bind(ada)
+        } else {
+            sqlx::query(
+                "SELECT 1 FROM requester_addresses WHERE address = 'ada@home.test' FOR UPDATE",
+            )
+        };
+        held.execute(&mut *holding).await.unwrap();
+        let follow_it = {
+            let state = state.clone();
+            async move { follow(&Client::anonymous(state), &link, "en").await }
+        };
+        let remove_it = async move { agent.call("DELETE", &home, None).await };
+        let (following, removing) = if followed_first {
+            let following = tokio::spawn(follow_it);
+            assert!(testing::statements_wait_for_locks(&db, 1).await);
+            (following, tokio::spawn(remove_it))
+        } else {
+            let removing = tokio::spawn(remove_it);
+            assert!(testing::statements_wait_for_locks(&db, 1).await);
+            (tokio::spawn(follow_it), removing)
+        };
+        assert!(
+            testing::statements_wait_for_locks(&db, 2).await,
+            "neither waited for the other (followed first: {followed_first})"
+        );
+        holding.commit().await.unwrap();
+
+        let (removed, why) = removing.await.unwrap();
+        assert_eq!(removed, StatusCode::NO_CONTENT, "{why}");
+        let (status, cookie, body) = following.await.unwrap();
+        // Followed first, the removal ends the session once the sign-in has opened it, before or
+        // after the sign-in reads it back for its answer: either the cookie it set is signed out,
+        // or it set none. Followed after, the link is refused.
+        match cookie {
+            Some(cookie) if followed_first => {
+                assert_eq!(status, StatusCode::OK, "{body}");
+                assert_eq!(
+                    signed_in(&state, &cookie)
+                        .call("GET", "/api/portal/session", None)
+                        .await,
+                    signed_out()
+                );
+            }
+            cookie => {
+                assert_eq!((status, body), signed_out());
+                assert_eq!(cookie, None);
+            }
+        }
+        assert_eq!(
+            other.get("/api/portal/session").await["address"],
+            "ada@brightfield.test"
+        );
+    }
+}
+
+/// An address removed while a link to it is being sent: whichever comes first, the other waits for
+/// it, neither fails, and no link is left that works, not even once the address is the requester's
+/// again.
+#[sqlx::test]
+async fn an_address_removed_while_a_link_to_it_is_sent_leaves_no_link(db: PgPool) {
+    tokio::time::timeout(
+        std::time::Duration::from_secs(60),
+        remove_an_address_while_a_link_to_it_is_sent(db),
+    )
+    .await
+    .expect("the link and the removal did not end in time");
+}
+
+async fn remove_an_address_while_a_link_to_it_is_sent(db: PgPool) {
+    let ada = ada(&db).await;
+    let marco = Arc::new(Client::new(&db).await);
+    for sent_first in [true, false] {
+        let agent = marco.clone();
+        let home = give_ada_a_home_address(&agent, ada).await;
+        let portal = Client::anonymous(AppState::for_tests(&db));
+        let before = link_for(&portal.state, "ada@home.test").await;
+        // The link sent before held, the new one waits to void it once it has Ada, and the removal
+        // for the new one; the address held, the removal waits for it once it has Ada, and the new
+        // link for the removal.
+        let mut holding = db.begin().await.unwrap();
+        sqlx::query(if sent_first {
+            "SELECT 1 FROM portal_sign_in_links WHERE address = 'ada@home.test' FOR UPDATE"
+        } else {
+            "SELECT 1 FROM requester_addresses WHERE address = 'ada@home.test' FOR UPDATE"
+        })
+        .execute(&mut *holding)
+        .await
+        .unwrap();
+        let ask = async || {
+            let new = json!({"address": "ada@home.test", "language": "en"});
+            // Answered before the link is on its way.
+            portal
+                .call("POST", "/api/portal/sign-in-link", Some(new))
+                .await
+        };
+        let remove = {
+            let home = home.clone();
+            async move { agent.call("DELETE", &home, None).await }
+        };
+        let removing = if sent_first {
+            assert_eq!(ask().await.0, StatusCode::ACCEPTED);
+            assert!(testing::statements_wait_for_locks(&db, 1).await);
+            tokio::spawn(remove)
+        } else {
+            let removing = tokio::spawn(remove);
+            assert!(testing::statements_wait_for_locks(&db, 1).await);
+            assert_eq!(ask().await.0, StatusCode::ACCEPTED);
+            removing
+        };
+        assert!(
+            testing::statements_wait_for_locks(&db, 2).await,
+            "neither waited for the other (sent first: {sent_first})"
+        );
+        holding.commit().await.unwrap();
+
+        let (removed, why) = removing.await.unwrap();
+        assert_eq!(removed, StatusCode::NO_CONTENT, "{why}");
+        portal.state.settle().await;
+        assert!(
+            queued_mail(&db, "ada@home.test").await.is_empty(),
+            "sent first: {sent_first}"
+        );
+        give_ada_a_home_address(&marco, ada).await;
+        let (status, _, body) = follow(&portal, &before, "en").await;
+        assert_eq!((status, body), signed_out());
+        as_agent(&marco, "DELETE", &home, None).await;
+    }
 }
 
 /// The core of `state` with an identity provider for requesters, which these tests never ask.

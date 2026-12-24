@@ -383,9 +383,9 @@ pub struct NewPortalTicket {
 /// ticket, until they write on the ticket by e-mail. It skips the inbox, and no e-mail confirms
 /// it; add-ons hear of it as of a ticket an e-mail opened, by its message received. A topic the
 /// portal does not offer, and an asset it does not, are not found, as ones that do not exist.
-/// None, as signed out, for a requester who departed, moved to another customer or lost the
-/// address they signed in with, or whose customer was offboarded, since the request found them
-/// signed in. Returns the ticket's number.
+/// None, as signed out, when their session ended since the request found them signed in: they
+/// departed, moved to another customer or lost the address it was opened with, or their customer
+/// was offboarded. Returns the ticket's number.
 pub async fn open(
     db: &PgPool,
     requester: &SignedInRequester,
@@ -448,8 +448,7 @@ pub async fn open(
         Written {
             ticket: id,
             number,
-            requester,
-            name: writer.name.as_deref(),
+            writer: &writer,
             subject: title,
             body: message,
         },
@@ -462,8 +461,10 @@ pub async fn open(
 /// Locks the signed-in requester's customer, then the requester, in the order of every change to
 /// them, so that a change made at the same time, which ends the requester's sessions, is either
 /// seen here or waits for what the requester writes: the customer offboarded, the requester
-/// departing, moving or merged away, or losing the address they signed in with. The requester's
-/// requester, when they are still all that; None, as signed out, otherwise.
+/// departing, moving or merged away, or losing the address they signed in with. Their session is
+/// read again, as it may go on with another address since the request read it
+/// ([`crate::portal::end_sign_ins_with`]). None, as signed out, when it has ended or any of that
+/// no longer holds.
 async fn lock_signed_in(
     tx: &mut Transaction<'_, Postgres>,
     requester: &SignedInRequester,
@@ -478,15 +479,16 @@ async fn lock_signed_in(
         return Ok(None);
     }
     Ok(sqlx::query_as(
-        "SELECT r.name FROM requesters r
-         WHERE r.id = $1 AND r.customer_id = $2 AND r.departed_at IS NULL
+        "SELECT r.name, s.address
+         FROM requesters r JOIN requester_sessions s ON s.requester_id = r.id
+         WHERE r.id = $1 AND r.customer_id = $2 AND r.departed_at IS NULL AND s.token_hash = $3
            AND EXISTS (SELECT 1 FROM requester_addresses a
-                       WHERE a.address = $3 AND a.requester_id = r.id)
+                       WHERE a.address = s.address AND a.requester_id = r.id)
          FOR SHARE OF r",
     )
     .bind(requester.id)
     .bind(requester.customer_id)
-    .bind(&requester.address)
+    .bind(&requester.session)
     .fetch_optional(&mut **tx)
     .await?)
 }
@@ -496,28 +498,28 @@ async fn lock_signed_in(
 struct StillSignedIn {
     /// Their name, which what they write is written under.
     name: Option<String>,
+    /// The address their session is signed in with now, which what they write is written from.
+    address: String,
 }
 
 /// A message a requester wrote in the portal, on the ticket `ticket` numbered `number`.
 struct Written<'a> {
     ticket: Uuid,
     number: i64,
-    requester: &'a SignedInRequester,
-    /// The requester's name, which the message is written under.
-    name: Option<&'a str>,
+    writer: &'a StillSignedIn,
     subject: &'a str,
     body: &'a str,
 }
 
 /// Stores `written` as a message received on its ticket, without a Message-ID, from the address
-/// the requester signed in with, marked as written in the portal, and records it for the add-ons
+/// the requester is signed in with, marked as written in the portal, and records it for the add-ons
 /// as a message received by e-mail; its id.
 async fn insert_portal_message(
     tx: &mut Transaction<'_, Postgres>,
     written: Written<'_>,
 ) -> Result<Uuid> {
     let id = Uuid::new_v4();
-    let address = &written.requester.address;
+    let StillSignedIn { name, address } = written.writer;
     sqlx::query(
         "INSERT INTO messages (id, ticket_id, direction, from_address, from_name, subject,
                                body_text, written_in_portal)
@@ -526,7 +528,7 @@ async fn insert_portal_message(
     .bind(id)
     .bind(written.ticket)
     .bind(address)
-    .bind(written.name)
+    .bind(name)
     .bind(written.subject)
     .bind(written.body)
     .execute(&mut **tx)
@@ -537,7 +539,7 @@ async fn insert_portal_message(
             id,
             ticket_number: Some(written.number),
             from_address: address,
-            from_name: written.name,
+            from_name: name.as_deref(),
             subject: written.subject,
             body_text: written.body,
             automatic: false,
@@ -558,9 +560,9 @@ pub struct NewPortalMessage {
 /// (docs/domain-rules.md, "Portal"): it reopens a waiting or resolved ticket, and on a closed one
 /// opens a new ticket for the requester, of their customer, with the closed ticket's title, which
 /// follows the closed one for agents, as an e-mail answering it would; add-ons hear of it as of a
-/// message received. It changes no address replies go to. None, as signed out, for a requester
-/// who departed, moved to another customer or lost the address they signed in with, or whose
-/// customer was offboarded, since the request found them signed in. Returns the number of the
+/// message received. It changes no address replies go to. None, as signed out, when their session
+/// ended since the request found them signed in: they departed, moved to another customer or lost
+/// the address it was opened with, or their customer was offboarded. Returns the number of the
 /// ticket the message is on.
 pub async fn write(
     db: &PgPool,
@@ -613,8 +615,7 @@ pub async fn write(
         Written {
             ticket,
             number,
-            requester,
-            name: writer.name.as_deref(),
+            writer: &writer,
             subject: &seen.title,
             body,
         },

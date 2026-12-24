@@ -637,6 +637,7 @@
   "requester.addAddress": "Aggiungi un indirizzo",
   "requester.newAddress": "Nuovo indirizzo",
   "requester.removeAddress": "Rimuovi {address}",
+  "requester.confirmRemoveAddress": "Rimuovere {address}? Le sessioni del portale aperte con questo indirizzo terminano subito, e un link di accesso inviato a questo indirizzo non funziona più. Una sessione aperta tramite il provider di identità per i richiedenti resta, con un altro degli indirizzi del richiedente, finché la sua identità è collegata presso il provider configurato.",
   "requester.tickets": "Ticket",
   "requester.noTickets": "Ancora nessun ticket.",
   "requester.heldAssets": "Asset in uso",

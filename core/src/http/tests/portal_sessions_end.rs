@@ -1,6 +1,7 @@
 //! A requester's portal sessions end at once when the help desk departs them, moves them to
-//! another customer, merges them into another requester or offboards their customer
-//! (docs/domain-rules.md, "Portal"; ADR 0017). Everyone else stays signed in.
+//! another customer, merges them into another requester or offboards their customer, and those
+//! opened with an address when it is taken from them (docs/domain-rules.md, "Portal"; ADR 0017).
+//! Everyone else stays signed in.
 
 use axum::http::StatusCode;
 use serde_json::json;
@@ -218,4 +219,45 @@ async fn sessions_opened_before_they_recorded_how_count_as_opened_with_a_link(db
     assert_eq!(session(&ada).await.0, StatusCode::OK);
     crate::email_link::switch_off(&db, true).await.unwrap();
     assert_eq!(session(&ada).await, signed_out());
+}
+
+/// Removing an address from a requester ends at once every session opened with it, however the
+/// agent writes it; the requester's sessions opened with their other addresses stay. A removal
+/// refused ends nothing.
+#[sqlx::test]
+async fn removing_an_address_ends_the_sessions_opened_with_it(db: PgPool) {
+    let d = desk(&db).await;
+    let addresses = format!("/api/requesters/{}/addresses", d.ada_id);
+    let (status, body) = d
+        .marco
+        .call("DELETE", &format!("{addresses}/ada@brightfield.test"), None)
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "her only address: {body}");
+    still_signed_in(&[("Ada", &d.ada)]).await;
+
+    let (status, body) = d
+        .marco
+        .call(
+            "POST",
+            &addresses,
+            Some(json!({"address": "Ada@Home.test"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let at_home = Client::requester(&db, "ada@home.test").await;
+    let elsewhere = Client::requester(&db, "ada@home.test").await;
+
+    let (status, body) = d
+        .marco
+        .call("DELETE", &format!("{addresses}/ADA@home.test"), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(session(&at_home).await, signed_out());
+    assert_eq!(session(&elsewhere).await, signed_out(), "in every browser");
+    still_signed_in(&[
+        ("Ada, with her other address", &d.ada),
+        ("Kim", &d.kim),
+        ("Otto", &d.otto),
+    ])
+    .await;
 }

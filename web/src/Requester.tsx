@@ -261,6 +261,7 @@ function Addresses({ requester: r, readOnly, onChanged, onSignedOut }: PartProps
   }
 
   function remove(a: string) {
+    if (!window.confirm(t('requester.confirmRemoveAddress', { address: a }))) return
     void action.run(() => removeRequesterAddress(r.id, a)).then(async (ok) => { if (ok) await onChanged() })
   }
 

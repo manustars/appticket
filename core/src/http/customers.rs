@@ -430,7 +430,9 @@ async fn add_address(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Takes an e-mail address from a requester, who keeps at least one.
+/// Takes an e-mail address from a requester, who keeps at least one. Their portal sessions opened
+/// with it end at once, except one opened through the identity provider for requesters where their
+/// identity is linked, and the sign-in links sent to it no longer work.
 #[utoipa::path(delete, path = "/api/requesters/{id}/addresses/{address}", tag = "customers",
     params(("id" = Uuid, Path, description = "The requester"),
         ("address" = String, Path, description = "The e-mail address")),
@@ -443,7 +445,11 @@ async fn remove_address(
 ) -> Result<StatusCode, ApiError> {
     requesters::require_within(&state.db, id, &agent.customer_access).await?;
     agent.grant.require(Permission::ManageCustomers)?;
-    requesters::remove_address(&state.db, id, &address).await?;
+    let portal_issuer = state
+        .portal_identity_provider
+        .as_deref()
+        .map(crate::oidc::Provider::issuer);
+    requesters::remove_address(&state.db, id, &address, portal_issuer).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

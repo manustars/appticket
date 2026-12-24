@@ -708,6 +708,272 @@ async fn sign_in_while_the_customer_is_offboarded(db: PgPool, linked: bool) {
     );
 }
 
+/// Ada, with the address `ada@home.test` too, signed in to the portal through the provider at
+/// [`ISSUER`] with that one, and with a link sent to it: the two browsers.
+async fn ada_from_home(db: &PgPool, agent: &Client, ada: Uuid) -> (Client, Client) {
+    as_agent(
+        agent,
+        "POST",
+        &format!("/api/requesters/{ada}/addresses"),
+        Some(json!({"address": "ada@home.test"})),
+    )
+    .await;
+    let through = sign_in(db, &identity("sub-ada", "ada@home.test", true, "Ada"))
+        .await
+        .unwrap();
+    assert_eq!(session(&through).await.1, json!("ada@home.test"));
+    (through, Client::requester(db, "ada@home.test").await)
+}
+
+/// A session opened through the provider with an address since removed stays, as the identity
+/// linked there leads to the requester whatever their address: it goes on with the address they
+/// would sign in with now, which what they write in the portal comes from. One opened with a link
+/// ends.
+#[sqlx::test]
+async fn a_linked_identity_keeps_its_session_when_the_address_is_removed(db: PgPool) {
+    let (brightfield, ada) = brightfield_with_ada(&db).await;
+    let agent = Client::new(&db)
+        .await
+        .in_state(with_provider(AppState::for_tests(&db), ISSUER));
+    let ticket = testing::ticket(&db, brightfield, Some(ada), "<printer@brightfield.test>").await;
+    let (through, by_link) = ada_from_home(&db, &agent, ada).await;
+
+    as_agent(
+        &agent,
+        "DELETE",
+        &format!("/api/requesters/{ada}/addresses/ada@home.test"),
+        None,
+    )
+    .await;
+    assert_eq!(
+        by_link.call("GET", "/api/portal/session", None).await,
+        signed_out()
+    );
+    assert_eq!(session(&through).await.1, json!("ada@brightfield.test"));
+    as_agent(
+        &through,
+        "POST",
+        &format!("/api/portal/tickets/{ticket}/messages"),
+        Some(json!({"body": "Still jammed."})),
+    )
+    .await;
+    let seen = agent.get(&format!("/api/tickets/{ticket}")).await;
+    let written = seen["timeline"].as_array().unwrap().last().unwrap();
+    assert_eq!(written["body_text"], "Still jammed.", "{seen}");
+    assert_eq!(written["from_address"], "ada@brightfield.test");
+}
+
+/// The session goes on with the address the identity was linked by while that is the requester's,
+/// before the first of theirs registered, as at a sign-in there.
+#[sqlx::test]
+async fn a_session_kept_goes_on_with_the_address_the_identity_was_linked_by(db: PgPool) {
+    let (_, ada) = brightfield_with_ada(&db).await;
+    let agent = Client::new(&db)
+        .await
+        .in_state(with_provider(AppState::for_tests(&db), ISSUER));
+    let addresses = format!("/api/requesters/{ada}/addresses");
+    let desk = json!({"address": "ada.desk@brightfield.test"});
+    as_agent(&agent, "POST", &addresses, Some(desk)).await;
+    let linked_by = identity("sub-ada", "ada.desk@brightfield.test", true, "Ada");
+    sign_in(&db, &linked_by).await.unwrap();
+    let (through, _) = ada_from_home(&db, &agent, ada).await;
+    let home = format!("{addresses}/ada@home.test");
+    as_agent(&agent, "DELETE", &home, None).await;
+    assert_eq!(
+        session(&through).await.1,
+        json!("ada.desk@brightfield.test")
+    );
+}
+
+/// What a requester was writing in the portal, a message or a new ticket, as the address their
+/// session was opened with is removed: a session that goes on writes it, from the address it goes on
+/// with, and one that ended is signed out and writes nothing.
+#[sqlx::test]
+async fn what_is_written_as_the_address_is_removed_goes_by_the_session(db: PgPool) {
+    // Waits on locks: it fails rather than hang when they do not go as planned.
+    tokio::time::timeout(
+        std::time::Duration::from_secs(60),
+        write_as_the_address_is_removed(db),
+    )
+    .await
+    .expect("the writing and the removal did not end in time");
+}
+
+async fn write_as_the_address_is_removed(db: PgPool) {
+    let (brightfield, ada) = brightfield_with_ada(&db).await;
+    let agent = std::sync::Arc::new(
+        Client::new(&db)
+            .await
+            .in_state(with_provider(AppState::for_tests(&db), ISSUER)),
+    );
+    let ticket = testing::ticket(&db, brightfield, Some(ada), "<printer@brightfield.test>").await;
+    let topic = json!({"names": {"en": "Printing", "it": "Stampa"}, "requesters_see": true});
+    let (status, topic) = agent.call("POST", "/api/topics", Some(topic)).await;
+    assert_eq!(status, StatusCode::CREATED, "{topic}");
+    let new = json!({"title": "Out of toner", "message": "Black.", "topic_id": topic["id"]});
+    for (uri, new, body) in [
+        (
+            format!("/api/portal/tickets/{ticket}/messages"),
+            json!({"body": "Still jammed."}),
+            "Still jammed.",
+        ),
+        ("/api/portal/tickets".to_owned(), new, "Black."),
+    ] {
+        let (through, by_link) = ada_from_home(&db, &agent, ada).await;
+        // The address held, the removal waits for it once it has Brightfield and Ada, and what is
+        // written waits for the removal.
+        let mut holding = db.begin().await.unwrap();
+        sqlx::query("SELECT 1 FROM requester_addresses WHERE address = 'ada@home.test' FOR UPDATE")
+            .execute(&mut *holding)
+            .await
+            .unwrap();
+        let removing = tokio::spawn({
+            let agent = agent.clone();
+            let uri = format!("/api/requesters/{ada}/addresses/ada@home.test");
+            async move { agent.call("DELETE", &uri, None).await }
+        });
+        assert!(testing::some_statement_waits_for_a_lock(&db).await);
+        let [kept, ended] = [through, by_link].map(|browser| {
+            let (uri, new) = (uri.clone(), new.clone());
+            tokio::spawn(async move { browser.call("POST", &uri, Some(new)).await })
+        });
+        assert!(
+            testing::statements_wait_for_locks(&db, 3).await,
+            "{uri}: what was written did not wait for the removal"
+        );
+        holding.commit().await.unwrap();
+
+        let (removed, why) = removing.await.unwrap();
+        assert_eq!(removed, StatusCode::NO_CONTENT, "{why}");
+        assert_eq!(ended.await.unwrap(), signed_out(), "{uri}");
+        let (status, answer) = kept.await.unwrap();
+        assert_eq!(status, StatusCode::CREATED, "{uri}: {answer}");
+        let number = &answer["number"];
+        let seen = agent.get(&format!("/api/tickets/{number}")).await;
+        let written = seen["timeline"].as_array().unwrap().last().unwrap();
+        assert_eq!(written["body_text"], body, "{seen}");
+        assert_eq!(written["from_address"], "ada@brightfield.test");
+    }
+}
+
+/// Without an identity linked at the provider configured now, such as after the installation
+/// changed or removed it, nothing but the address led to the requester: a session opened through
+/// the earlier provider ends when its address is removed.
+#[sqlx::test]
+async fn a_session_without_an_identity_at_the_provider_ends_with_its_address(db: PgPool) {
+    let (_, ada) = brightfield_with_ada(&db).await;
+    let mut agent = Client::new(&db).await;
+    let without = AppState::for_tests(&db);
+    let another = with_provider(
+        AppState::for_tests(&db),
+        "https://login.example.com/realms/others",
+    );
+    for now in [without, another] {
+        agent = agent.in_state(now);
+        let (through, by_link) = ada_from_home(&db, &agent, ada).await;
+        as_agent(
+            &agent,
+            "DELETE",
+            &format!("/api/requesters/{ada}/addresses/ada@home.test"),
+            None,
+        )
+        .await;
+        for browser in [through, by_link] {
+            assert_eq!(
+                browser.call("GET", "/api/portal/session", None).await,
+                signed_out()
+            );
+        }
+    }
+}
+
+/// An address removed while its requester signs in with it through the provider: a sign-in that
+/// comes first keeps its session, now linked, with another address of theirs; one that waits for
+/// the removal finds the address no longer theirs, and is refused at the first sign-in, while a
+/// linked one signs in with another address of theirs.
+#[sqlx::test]
+async fn an_address_removed_during_a_sign_in_opens_no_session_with_it(db: PgPool) {
+    // Waits on locks: it fails rather than hang when they do not go as planned.
+    tokio::time::timeout(
+        std::time::Duration::from_secs(60),
+        remove_an_address_during_a_sign_in(db),
+    )
+    .await
+    .expect("the sign-in and the removal did not end in time");
+}
+
+async fn remove_an_address_during_a_sign_in(db: PgPool) {
+    let (brightfield, _) = brightfield_with_ada(&db).await;
+    let agent = std::sync::Arc::new(
+        Client::new(&db)
+            .await
+            .in_state(with_provider(AppState::for_tests(&db), ISSUER)),
+    );
+    for (who, linked, signed_in_first) in [
+        ("kim", false, true),
+        ("lea", false, false),
+        ("noa", true, true),
+        ("pia", true, false),
+    ] {
+        let work = format!("{who}@brightfield.test");
+        let home = format!("{who}@home.test");
+        let requester = testing::requester(&db, brightfield, &work).await;
+        let addresses = format!("/api/requesters/{requester}/addresses");
+        as_agent(&agent, "POST", &addresses, Some(json!({"address": home}))).await;
+        let at_provider = identity(&format!("sub-{who}"), &home, true, who);
+        if linked {
+            sign_in(&db, &at_provider).await.unwrap();
+        }
+
+        // The requester held, the sign-in waits for them once it has their customer, and the
+        // removal for the sign-in; the address held, the removal waits for it once it has both,
+        // and the sign-in for the removal.
+        let mut holding = db.begin().await.unwrap();
+        let held = if signed_in_first {
+            sqlx::query("SELECT 1 FROM requesters WHERE id = $1 FOR UPDATE").bind(requester)
+        } else {
+            sqlx::query("SELECT 1 FROM requester_addresses WHERE address = $1 FOR UPDATE")
+                .bind(&home)
+        };
+        held.execute(&mut *holding).await.unwrap();
+        let sign_in_there = {
+            let db = db.clone();
+            async move { sign_in(&db, &at_provider).await }
+        };
+        let remove_it = {
+            let (agent, uri) = (agent.clone(), format!("{addresses}/{home}"));
+            async move { agent.call("DELETE", &uri, None).await }
+        };
+        let (signing_in, removing) = if signed_in_first {
+            let signing_in = tokio::spawn(sign_in_there);
+            assert!(testing::statements_wait_for_locks(&db, 1).await, "{who}");
+            (signing_in, tokio::spawn(remove_it))
+        } else {
+            let removing = tokio::spawn(remove_it);
+            assert!(testing::statements_wait_for_locks(&db, 1).await, "{who}");
+            (tokio::spawn(sign_in_there), removing)
+        };
+        assert!(
+            testing::statements_wait_for_locks(&db, 2).await,
+            "{who}: neither waited for the other"
+        );
+        holding.commit().await.unwrap();
+
+        let (removed, why) = removing.await.unwrap();
+        assert_eq!(removed, StatusCode::NO_CONTENT, "{who}: {why}");
+        match signing_in.await.unwrap() {
+            Ok(portal) => {
+                assert!(linked || signed_in_first, "{who}");
+                assert_eq!(session(&portal).await.1, json!(work));
+            }
+            Err(refusal) => {
+                assert!(!linked && !signed_in_first, "{who}: {refusal:?}");
+                assert_eq!(refusal, ProviderRefusal::ChangedMeanwhile);
+            }
+        }
+    }
+}
+
 /// Ada signed in to the portal of `state` through its identity provider for requesters, whose ID
 /// token was `ada-id-token`: her browser.
 pub(super) async fn ada_through(state: &AppState) -> Client {

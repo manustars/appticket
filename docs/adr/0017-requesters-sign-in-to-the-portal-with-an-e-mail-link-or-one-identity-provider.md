@@ -27,9 +27,10 @@ offboarded customer, cannot sign in.
 
 A requester's session follows the agents' rules (ADR 0013), apart from them: a person who is both
 agent and requester signs in to each separately. It ends at once when the requester departs, is
-moved, is merged into another, or their customer is offboarded. Requests for e-mail links are
-slowed and refused like failed sign-ins, with the same settings but counted apart from them, and a
-new link voids the one before. Links to addresses of a registered domain that lead to no requester
+moved, is merged into another, or their customer is offboarded, and when the address it was opened
+with is no longer theirs, unless their identity at the provider keeps it. Requests for e-mail links
+are slowed and refused like failed sign-ins, with the same settings but counted apart from them, and
+a new link voids the one before. Links to addresses of a registered domain that lead to no requester
 yet are limited per domain too, by a setting of their own, so that made-up addresses of one domain
 asked for from many network addresses do not flood the customer's mailbox; the answer stays the
 same, and a requester's addresses are never counted per domain.
