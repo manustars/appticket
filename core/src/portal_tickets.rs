@@ -625,6 +625,7 @@ pub async fn write(
         crate::tickets::reopen(
             &mut tx,
             ticket,
+            message,
             crate::tickets::StateChanger::Message(message),
         )
         .await?;

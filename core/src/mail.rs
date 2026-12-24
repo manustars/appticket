@@ -252,6 +252,7 @@ pub async fn route(
             crate::tickets::reopen(
                 tx,
                 ticket_id,
+                message,
                 crate::tickets::StateChanger::Message(message),
             )
             .await

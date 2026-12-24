@@ -1,7 +1,7 @@
 use axum::{
     Json,
     extract::{Path, Query, State},
-    http::StatusCode,
+    http::{HeaderMap, HeaderName, HeaderValue, StatusCode},
 };
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
@@ -55,6 +55,8 @@ pub struct TicketSummary {
     /// The address a reply goes to: the one the requester last wrote from on the ticket, else the
     /// one an agent last picked there, else the first they registered.
     requester_email: Option<String>,
+    /// The requester's name, when the ticket has a requester and they have one.
+    requester_name: Option<String>,
     /// The ticket's requester has left their customer.
     requester_departed: bool,
     assignee_name: Option<String>,
@@ -62,11 +64,22 @@ pub struct TicketSummary {
     /// ticket stays at the sites it was at when it was closed. By name.
     #[sqlx(skip)]
     sites: Vec<SiteRef>,
+    /// When the ticket was opened.
+    #[serde(with = "time::serde::rfc3339")]
+    opened_at: OffsetDateTime,
+    /// Since when it is the turn the state says. On an open ticket, since when the help desk owes
+    /// the next step: the last of its opening, its return to Open and the last message received on
+    /// it, an automatic one that joined it by itself aside; an agent's reply does not change it.
+    /// On a waiting ticket, since when it waits; on a resolved or closed one, when it was resolved
+    /// or closed.
+    #[serde(with = "time::serde::rfc3339")]
+    turn_since: OffsetDateTime,
     #[serde(with = "time::serde::rfc3339")]
     updated_at: OffsetDateTime,
 }
 
-/// Which tickets to list. Every filter is optional; together they all apply.
+/// Which tickets to list, in which order and from where. Every filter is optional; together they
+/// all apply.
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct TicketFilter {
@@ -87,6 +100,15 @@ pub struct TicketFilter {
     /// Text found in the title, any of the requester's addresses or the customer's name; `#12` or
     /// `12` also finds ticket 12.
     q: Option<String>,
+    /// `updated`, the last changed first, which is the order when none is asked for; or `bench`,
+    /// whose turn it is: open tickets by the longest wait, then waiting ones by the longest wait,
+    /// then resolved ones by the latest, then closed ones by the latest, each by `turn_since`.
+    order: Option<String>,
+    /// How many tickets a page holds at most, from 1 to 200; 200 when omitted.
+    limit: Option<String>,
+    /// Where the page starts: the `hd-next-cursor` the page before answered with, asked with the
+    /// same order. None for the first page.
+    cursor: Option<String>,
 }
 
 /// The states a `state` filter names, comma-separated as `open,waiting`; none for no filter or an
@@ -107,15 +129,313 @@ pub(super) fn states(filter: Option<&str>) -> Result<Option<Vec<TicketState>>, A
     }
 }
 
-/// Tickets within the agent's customer access, most recently updated first (at most 200).
+/// The header in which a page of the ticket list gives the cursor of the next page.
+pub const NEXT_CURSOR_HEADER: &str = "hd-next-cursor";
+
+/// The most tickets a page of the list holds, and how many it holds when no size is asked for.
+const PAGE_LIMIT: u16 = 200;
+
+/// The size of a page the `limit` parameter asks for.
+fn page_limit(limit: Option<&str>) -> Result<u16, ApiError> {
+    match limit.map(str::trim) {
+        None | Some("") => Ok(PAGE_LIMIT),
+        Some(limit) => match limit.parse() {
+            Ok(limit) if (1..=PAGE_LIMIT).contains(&limit) => Ok(limit),
+            _ => Err(ApiError::BadRequest(format!(
+                "the size of a page, limit, must be a number from 1 to {PAGE_LIMIT}"
+            ))),
+        },
+    }
+}
+
+/// The orders the ticket list is read in. Each ends with the ticket's number, so that tickets of
+/// the same instant keep one place and a page starts right after the ticket the one before ended
+/// with.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ListOrder {
+    /// The last changed first.
+    Updated,
+    /// Whose turn it is: by group, and in each group by `turn_since`.
+    Bench,
+}
+
+impl ListOrder {
+    fn asked(order: Option<&str>) -> Result<ListOrder, ApiError> {
+        match order.map(str::trim) {
+            None | Some("" | "updated") => Ok(ListOrder::Updated),
+            Some("bench") => Ok(ListOrder::Bench),
+            Some(_) => Err(ApiError::BadRequest(
+                "the order must be updated or bench".into(),
+            )),
+        }
+    }
+
+    /// The letter that says in a cursor which order it is of.
+    fn letter(self) -> &'static str {
+        match self {
+            ListOrder::Updated => "u",
+            ListOrder::Bench => "b",
+        }
+    }
+}
+
+/// The group of the bench a ticket in `state` is in, in the order the bench reads the groups.
+fn bench_group(state: TicketState) -> i32 {
+    match state {
+        TicketState::Open => 0,
+        TicketState::Waiting => 1,
+        TicketState::Resolved => 2,
+        TicketState::Closed => 3,
+    }
+}
+
+/// A place in the list in one of its orders: that of the last ticket of a page, after which the
+/// next page starts. It says nothing of which tickets are listed: every page is narrowed by the
+/// filters and the customer access of its own request, so that a cursor made up or given to
+/// someone else reads nothing more than a first page would.
+struct Place {
+    order: ListOrder,
+    /// The ticket's group in the order of the bench; unused in the list's own order.
+    group: i32,
+    /// When the ticket last changed in the list's own order, `turn_since` in that of the bench.
+    instant: OffsetDateTime,
+    number: i64,
+}
+
+/// What a cursor starts with, so that one written in another way later is told apart.
+const CURSOR_VERSION: &str = "1";
+
+impl Place {
+    /// The place of `ticket` in `order`.
+    fn of(ticket: &TicketSummary, order: ListOrder) -> Place {
+        Place {
+            order,
+            group: bench_group(ticket.state),
+            instant: match order {
+                ListOrder::Updated => ticket.updated_at,
+                ListOrder::Bench => ticket.turn_since,
+            },
+            number: ticket.number,
+        }
+    }
+
+    /// The place as a cursor: its parts in hexadecimal, for clients to give back as they got it.
+    /// The instant is in microseconds, the most the database keeps.
+    fn cursor(&self) -> String {
+        let micros = self.instant.unix_timestamp_nanos() / 1000;
+        let letter = self.order.letter();
+        let number = self.number;
+        hex::encode(match self.order {
+            ListOrder::Updated => format!("{CURSOR_VERSION}:{letter}:{micros}:{number}"),
+            ListOrder::Bench => {
+                format!("{CURSOR_VERSION}:{letter}:{}:{micros}:{number}", self.group)
+            }
+        })
+    }
+
+    /// The place a cursor asked with `order` says; none without a cursor. Refused when the list
+    /// gave no such cursor, or gave it in the other order.
+    fn asked(cursor: Option<&str>, order: ListOrder) -> Result<Option<Place>, ApiError> {
+        let cursor = match cursor.map(str::trim) {
+            None | Some("") => return Ok(None),
+            Some(cursor) => cursor,
+        };
+        let unknown = || {
+            ApiError::BadRequest(
+                "the cursor is not one the list gave: read the list again from its first page, \
+                 without a cursor"
+                    .into(),
+            )
+        };
+        let text = hex::decode(cursor)
+            .ok()
+            .and_then(|bytes| String::from_utf8(bytes).ok())
+            .ok_or_else(unknown)?;
+        let parts: Vec<&str> = text.split(':').collect();
+        let (of, group, micros, number) = match parts[..] {
+            [CURSOR_VERSION, "u", micros, number] => (ListOrder::Updated, "0", micros, number),
+            [CURSOR_VERSION, "b", group, micros, number] => {
+                (ListOrder::Bench, group, micros, number)
+            }
+            _ => return Err(unknown()),
+        };
+        // Only what `cursor` writes is read: digits, as it writes them. No instant is before
+        // 1970, and one the database could not hold is refused here, not by the database.
+        let digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+        if ![group, micros, number].into_iter().all(digits) {
+            return Err(unknown());
+        }
+        let group: i32 = group
+            .parse()
+            .ok()
+            .filter(|g| (0..=3).contains(g))
+            .ok_or_else(unknown)?;
+        let instant = micros
+            .parse::<i128>()
+            .ok()
+            .and_then(|micros| micros.checked_mul(1000))
+            .and_then(|nanos| OffsetDateTime::from_unix_timestamp_nanos(nanos).ok())
+            .ok_or_else(unknown)?;
+        let number: i64 = number.parse().map_err(|_| unknown())?;
+        if of != order {
+            return Err(ApiError::BadRequest(
+                "the cursor is of the list in another order: read the list again from its first \
+                 page, without a cursor"
+                    .into(),
+            ));
+        }
+        Ok(Some(Place {
+            order,
+            group,
+            instant,
+            number,
+        }))
+    }
+}
+
+/// What the order of the bench ascends by, an interval: the wait of an open ticket, the longest
+/// first; then, a million days on, that of a waiting one; then, as far on again, how long ago a
+/// ticket was resolved, the latest first; then how long ago one was closed. One value and not the
+/// group followed by the wait, so that the database knows how many tickets come after a place:
+/// of a comparison of rows it weighs the first part only. `$group` is what says the group, with
+/// `$open`, `$waiting` and `$resolved` as it says them, and `$turn_since` the instant. For the
+/// ticket `t` it is the very expression of the index `tickets_bench_order` (migration 0072),
+/// which gives this order only while they are the same.
+macro_rules! bench_place {
+    ($group:literal, $open:literal, $waiting:literal, $resolved:literal, $turn_since:literal) => {
+        concat!(
+            "(CASE ",
+            $group,
+            " WHEN ",
+            $open,
+            " THEN ",
+            $turn_since,
+            " - timestamptz '2000-01-01 00:00:00+00' WHEN ",
+            $waiting,
+            " THEN ",
+            $turn_since,
+            " - timestamptz '2000-01-01 00:00:00+00' + interval '1000000 days' WHEN ",
+            $resolved,
+            " THEN timestamptz '2000-01-01 00:00:00+00' - ",
+            $turn_since,
+            " + interval '2000000 days' ELSE timestamptz '2000-01-01 00:00:00+00' - ",
+            $turn_since,
+            " + interval '3000000 days' END)"
+        )
+    };
+}
+
+/// The query of the ticket list: `$1` to `$11` are the filters and the customer access, `$12` the
+/// most rows to read; `$after`, empty for the first page, is ` AND ` what holds for the tickets
+/// after the place a later page starts at, in the order `$order`. The first page and the later
+/// ones are queries of their own, so that the database starts a later page at its place in the
+/// order's index however it plans the query.
+///
+/// The topic and the topics under it are read once, as an array, so that the tickets that have
+/// them are looked up by their index; checked ticket by ticket, as `IN (subquery)` beside the
+/// other filters is, every ticket would be read.
+macro_rules! list_query {
+    ($after:expr, $order:expr) => {
+        concat!(
+            "SELECT t.id, t.number, t.title, t.state, t.priority, t.topic_id, c.name AS customer_name,
+                    ticket_requester_address(t.id) AS requester_email, r.name AS requester_name,
+                    coalesce(r.departed_at IS NOT NULL, false) AS requester_departed,
+                    a.name AS assignee_name, t.created_at AS opened_at, t.turn_since, t.updated_at
+             FROM tickets t
+             JOIN customers c ON c.id = t.customer_id
+             LEFT JOIN requesters r ON r.id = t.requester_id
+             LEFT JOIN agents a ON a.id = t.assignee_id
+             WHERE ($1::text[] IS NULL OR t.state = ANY($1))
+               AND (NOT $2 OR t.assignee_id IS NULL)
+               AND ($3::uuid IS NULL OR t.assignee_id = $3)
+               AND ($4::uuid IS NULL OR t.customer_id = $4)
+               AND ($7::uuid IS NULL OR t.requester_id = $7)
+               AND ($8::uuid IS NULL
+                    OR EXISTS (SELECT 1 FROM ticket_sites ts WHERE ts.ticket_id = t.id AND ts.site_id = $8))
+               AND ($5::text IS NULL OR t.number = $6
+                    OR t.title ILIKE $5 OR c.name ILIKE $5
+                    OR EXISTS (SELECT 1 FROM requester_addresses ra
+                               WHERE ra.requester_id = t.requester_id AND ra.address ILIKE $5))
+               AND ($9::uuid[] IS NULL OR t.customer_id = ANY($9))
+               AND ($10::uuid IS NULL
+                    OR EXISTS (SELECT 1 FROM ticket_assets ta WHERE ta.ticket_id = t.id AND ta.asset_id = $10))
+               AND ($11::uuid IS NULL
+                    OR t.topic_id = ANY (ARRAY (
+                           WITH RECURSIVE under (id) AS (
+                               SELECT $11::uuid
+                               UNION ALL
+                               SELECT tp.id FROM topics tp JOIN under u ON tp.parent_id = u.id
+                           )
+                           SELECT id FROM under)))",
+            $after,
+            " ORDER BY ",
+            $order,
+            " LIMIT $12"
+        )
+    };
+}
+
+/// The list's own order, the last changed first, and what comes after the place of a ticket last
+/// changed at `$13`, with the number `$14`.
+macro_rules! by_last_change {
+    () => {
+        "t.updated_at DESC, t.number DESC"
+    };
+}
+const FIRST_BY_LAST_CHANGE: &str = list_query!("", by_last_change!());
+const NEXT_BY_LAST_CHANGE: &str = list_query!(
+    " AND (t.updated_at, t.number) < ($13::timestamptz, $14::bigint)",
+    by_last_change!()
+);
+
+/// The order of the bench, and what comes after the place of a ticket of the group `$15` whose
+/// turn it is since `$13`, with the number `$14`.
+macro_rules! by_turn {
+    () => {
+        concat!(
+            bench_place!(
+                "t.state",
+                "'open'",
+                "'waiting'",
+                "'resolved'",
+                "t.turn_since"
+            ),
+            ", t.number"
+        )
+    };
+}
+const FIRST_BY_TURN: &str = list_query!("", by_turn!());
+const NEXT_BY_TURN: &str = list_query!(
+    concat!(
+        " AND (",
+        by_turn!(),
+        ") > (",
+        bench_place!("$15::int", "0", "1", "2", "$13::timestamptz"),
+        ", $14::bigint)"
+    ),
+    by_turn!()
+);
+
+/// Tickets within the agent's customer access, a page at a time.
+///
+/// The last changed first, or in the order of the bench (`order`). A page that is not the last
+/// answers with the header `hd-next-cursor`: asked again with it as `cursor`, in the same order,
+/// the list goes on from there. Every page takes the filters and the customer access of its own
+/// request. Read so to its end, every ticket that does not change meanwhile comes once, whatever
+/// happens to the others. One that changes is where it is when its page is read: it comes again
+/// if it moved further on, and no more if it moved back, until the list is read again from its
+/// first page.
 #[utoipa::path(get, path = "/api/tickets", tag = "tickets", params(TicketFilter),
-    responses((status = OK, body = Vec<TicketSummary>), (status = BAD_REQUEST, body = Problem),
-        (status = UNAUTHORIZED, body = Problem)))]
+    responses(
+        (status = OK, body = Vec<TicketSummary>,
+            headers(("hd-next-cursor" = String,
+                description = "The cursor of the next page; absent on the last page"))),
+        (status = BAD_REQUEST, body = Problem), (status = UNAUTHORIZED, body = Problem)))]
 async fn list_tickets(
     State(state): State<AppState>,
     agent: SignedIn,
     Query(filter): Query<TicketFilter>,
-) -> Result<Json<Vec<TicketSummary>>, ApiError> {
+) -> Result<(HeaderMap, Json<Vec<TicketSummary>>), ApiError> {
     let states = states(filter.state.as_deref())?;
     let (unassigned, assignee) = match filter.assignee.as_deref().map(str::trim) {
         None | Some("") => (false, None),
@@ -136,44 +456,16 @@ async fn list_tickets(
     let q = filter.q.as_deref().map(str::trim).filter(|q| !q.is_empty());
     let number: Option<i64> = q.and_then(|q| q.trim_start_matches('#').parse().ok());
     let pattern = q.map(crate::catalog::containing);
+    let order = ListOrder::asked(filter.order.as_deref())?;
+    let limit = page_limit(filter.limit.as_deref())?;
+    let after = Place::asked(filter.cursor.as_deref(), order)?;
 
-    // The topic and the topics under it are read once, as an array, so that the tickets that have
-    // them are looked up by their index; checked ticket by ticket, as `IN (subquery)` beside the
-    // other filters is, every ticket would be read.
-    let mut tickets: Vec<TicketSummary> = sqlx::query_as(
-        "SELECT t.id, t.number, t.title, t.state, t.priority, t.topic_id, c.name AS customer_name,
-                ticket_requester_address(t.id) AS requester_email,
-                coalesce(r.departed_at IS NOT NULL, false) AS requester_departed,
-                a.name AS assignee_name, t.updated_at
-         FROM tickets t
-         JOIN customers c ON c.id = t.customer_id
-         LEFT JOIN requesters r ON r.id = t.requester_id
-         LEFT JOIN agents a ON a.id = t.assignee_id
-         WHERE ($1::text[] IS NULL OR t.state = ANY($1))
-           AND (NOT $2 OR t.assignee_id IS NULL)
-           AND ($3::uuid IS NULL OR t.assignee_id = $3)
-           AND ($4::uuid IS NULL OR t.customer_id = $4)
-           AND ($7::uuid IS NULL OR t.requester_id = $7)
-           AND ($8::uuid IS NULL
-                OR EXISTS (SELECT 1 FROM ticket_sites ts WHERE ts.ticket_id = t.id AND ts.site_id = $8))
-           AND ($5::text IS NULL OR t.number = $6
-                OR t.title ILIKE $5 OR c.name ILIKE $5
-                OR EXISTS (SELECT 1 FROM requester_addresses ra
-                           WHERE ra.requester_id = t.requester_id AND ra.address ILIKE $5))
-           AND ($9::uuid[] IS NULL OR t.customer_id = ANY($9))
-           AND ($10::uuid IS NULL
-                OR EXISTS (SELECT 1 FROM ticket_assets ta WHERE ta.ticket_id = t.id AND ta.asset_id = $10))
-           AND ($11::uuid IS NULL
-                OR t.topic_id = ANY (ARRAY (
-                       WITH RECURSIVE under (id) AS (
-                           SELECT $11::uuid
-                           UNION ALL
-                           SELECT tp.id FROM topics tp JOIN under u ON tp.parent_id = u.id
-                       )
-                       SELECT id FROM under)))
-         ORDER BY t.updated_at DESC
-         LIMIT 200",
-    )
+    let query = sqlx::query_as(match (order, &after) {
+        (ListOrder::Updated, None) => FIRST_BY_LAST_CHANGE,
+        (ListOrder::Updated, Some(_)) => NEXT_BY_LAST_CHANGE,
+        (ListOrder::Bench, None) => FIRST_BY_TURN,
+        (ListOrder::Bench, Some(_)) => NEXT_BY_TURN,
+    })
     .bind(states)
     .bind(unassigned)
     .bind(assignee)
@@ -185,8 +477,31 @@ async fn list_tickets(
     .bind(agent.customer_access.narrowing())
     .bind(asset)
     .bind(topic)
-    .fetch_all(&state.db)
-    .await?;
+    // One more than the page holds, to know whether another page follows.
+    .bind(i64::from(limit) + 1);
+    let query = match &after {
+        None => query,
+        Some(place) => {
+            let query = query.bind(place.instant).bind(place.number);
+            match order {
+                ListOrder::Updated => query,
+                ListOrder::Bench => query.bind(place.group),
+            }
+        }
+    };
+    let mut tickets: Vec<TicketSummary> = query.fetch_all(&state.db).await?;
+
+    let mut headers = HeaderMap::new();
+    if tickets.len() > usize::from(limit) {
+        tickets.truncate(usize::from(limit));
+        if let Some(last) = tickets.last() {
+            let cursor = Place::of(last, order).cursor();
+            // Hexadecimal digits, which any header takes.
+            if let Ok(cursor) = HeaderValue::from_str(&cursor) {
+                headers.insert(HeaderName::from_static(NEXT_CURSOR_HEADER), cursor);
+            }
+        }
+    }
     let ids: Vec<Uuid> = tickets.iter().map(|t| t.id).collect();
     let mut sites = tickets::sites(&state.db, &ids).await?;
     let topics = topics::by_id(&state.db).await?;
@@ -194,7 +509,7 @@ async fn list_tickets(
         ticket.sites = sites.remove(&ticket.id).unwrap_or_default();
         ticket.topic = ticket.topic_id.and_then(|id| topics.get(&id).cloned());
     }
-    Ok(Json(tickets))
+    Ok((headers, Json(tickets)))
 }
 
 /// A ticket with its messages and notes. Its parent, children and announcements leave out the

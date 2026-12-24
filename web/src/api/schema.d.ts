@@ -2411,7 +2411,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Tickets within the agent's customer access, most recently updated first (at most 200). */
+        /**
+         * Tickets within the agent's customer access, a page at a time.
+         * @description The last changed first, or in the order of the bench (`order`). A page that is not the last
+         *     answers with the header `hd-next-cursor`: asked again with it as `cursor`, in the same order,
+         *     the list goes on from there. Every page takes the filters and the customer access of its own
+         *     request. Read so to its end, every ticket that does not change meanwhile comes once, whatever
+         *     happens to the others. One that changes is where it is when its page is read: it comes again
+         *     if it moved further on, and no more if it moved back, until the list is read again from its
+         *     first page.
+         */
         get: operations["list_tickets"];
         put?: never;
         /**
@@ -5285,6 +5294,11 @@ export interface components {
              * @description The number agents and requesters see.
              */
             number: number;
+            /**
+             * Format: date-time
+             * @description When the ticket was opened.
+             */
+            opened_at: string;
             priority: components["schemas"]["Priority"];
             /** @description The ticket's requester has left their customer. */
             requester_departed: boolean;
@@ -5293,6 +5307,8 @@ export interface components {
              *     one an agent last picked there, else the first they registered.
              */
             requester_email?: string | null;
+            /** @description The requester's name, when the ticket has a requester and they have one. */
+            requester_name?: string | null;
             /**
              * @description The sites the ticket is at: those of the assets it links, else its requester's; a closed
              *     ticket stays at the sites it was at when it was closed. By name.
@@ -5301,6 +5317,15 @@ export interface components {
             state: components["schemas"]["TicketState"];
             title: string;
             topic?: components["schemas"]["TicketTopic"] | null;
+            /**
+             * Format: date-time
+             * @description Since when it is the turn the state says. On an open ticket, since when the help desk owes
+             *     the next step: the last of its opening, its return to Open and the last message received on
+             *     it, an automatic one that joined it by itself aside; an agent's reply does not change it.
+             *     On a waiting ticket, since when it waits; on a resolved or closed one, when it was resolved
+             *     or closed.
+             */
+            turn_since: string;
             /** Format: date-time */
             updated_at: string;
         };
@@ -11347,6 +11372,19 @@ export interface operations {
                  *     `12` also finds ticket 12.
                  */
                 q?: string;
+                /**
+                 * @description `updated`, the last changed first, which is the order when none is asked for; or `bench`,
+                 *     whose turn it is: open tickets by the longest wait, then waiting ones by the longest wait,
+                 *     then resolved ones by the latest, then closed ones by the latest, each by `turn_since`.
+                 */
+                order?: string;
+                /** @description How many tickets a page holds at most, from 1 to 200; 200 when omitted. */
+                limit?: string;
+                /**
+                 * @description Where the page starts: the `hd-next-cursor` the page before answered with, asked with the
+                 *     same order. None for the first page.
+                 */
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -11356,6 +11394,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description The cursor of the next page; absent on the last page */
+                    "hd-next-cursor"?: string;
                     [name: string]: unknown;
                 };
                 content: {
