@@ -23,9 +23,9 @@ enum Day {
     EasterMonday,
 }
 
-/// The first whole year of the law of 1949 that the list rests on: no national holiday is known
-/// before it.
-const LAW_OF_1949: i32 = 1950;
+/// The first year the list knows: the first whole year of the law of 1949 that it rests on. No
+/// national holiday is known before it.
+const FIRST_YEAR: i32 = 1950;
 
 const fn fixed(month: Month, day: u8, since: i32) -> Holiday {
     Holiday {
@@ -42,29 +42,32 @@ const fn fixed(month: Month, day: u8, since: i32) -> Holiday {
 ///
 /// Sundays, which art. 2 lists too, are not here: whether a Sunday counts is the coverage's to
 /// say. Nor is a day that was a holiday once and is no longer, so that for a year before the
-/// product had SLAs the list is not a record of the law of then.
+/// product had SLAs the list is not a record of the law of then: not the days taken away in 1977
+/// for the years before, nor 17 March 2011, a holiday in that year only (decreto-legge 22 febbraio
+/// 2011, n. 5, art. 1). Nor is a local holiday: 29 June, which D.P.R. 792/1985, art. 1, makes a
+/// holiday in the municipality of Rome only, is for an SLA to list among its closed days.
 const ITALY: &[Holiday] = &[
-    fixed(Month::January, 1, LAW_OF_1949),
+    fixed(Month::January, 1, FIRST_YEAR),
     // The Epiphany, taken away in 1977 and a holiday again from 1 January 1986 (D.P.R. 28
     // dicembre 1985, n. 792, art. 1).
     fixed(Month::January, 6, 1986),
     Holiday {
         day: Day::EasterMonday,
-        since: LAW_OF_1949,
+        since: FIRST_YEAR,
     },
-    fixed(Month::April, 25, LAW_OF_1949),
-    fixed(Month::May, 1, LAW_OF_1949),
+    fixed(Month::April, 25, FIRST_YEAR),
+    fixed(Month::May, 1, FIRST_YEAR),
     // The national day, moved to a Sunday in 1977 and on 2 June again "a decorrere dal 2001"
     // (legge 20 novembre 2000, n. 336, art. 1).
     fixed(Month::June, 2, 2001),
-    fixed(Month::August, 15, LAW_OF_1949),
+    fixed(Month::August, 15, FIRST_YEAR),
     // Saint Francis of Assisi, added to art. 2 of the law of 1949 by legge 8 ottobre 2025, n. 151,
     // art. 1, comma 2, in force from 1 January 2026 (art. 3, comma 3).
     fixed(Month::October, 4, 2026),
-    fixed(Month::November, 1, LAW_OF_1949),
-    fixed(Month::December, 8, LAW_OF_1949),
-    fixed(Month::December, 25, LAW_OF_1949),
-    fixed(Month::December, 26, LAW_OF_1949),
+    fixed(Month::November, 1, FIRST_YEAR),
+    fixed(Month::December, 8, FIRST_YEAR),
+    fixed(Month::December, 25, FIRST_YEAR),
+    fixed(Month::December, 26, FIRST_YEAR),
 ];
 
 impl Country {
@@ -96,15 +99,19 @@ impl Holiday {
 /// anonymous Gregorian algorithm (Meeus, Jones, Butcher): the first Sunday after the
 /// ecclesiastical full moon that falls on or after 21 March.
 fn easter_sunday(year: i32) -> Option<Date> {
-    let golden = year.rem_euclid(19);
+    // The names say what each step stands for, loosely: the year's place in the cycle of 19 years
+    // (from 0, one less than the golden number), how many days after 21 March the full moon
+    // falls, and how many more days there are to the Sunday.
+    let in_cycle = year.rem_euclid(19);
     let century = year.div_euclid(100);
     let in_century = year.rem_euclid(100);
-    let epact = (19 * golden + century - century / 4 - (century - (century + 8) / 25 + 1) / 3 + 15)
-        .rem_euclid(30);
-    let weekday =
-        (32 + 2 * (century % 4) + 2 * (in_century / 4) - epact - in_century % 4).rem_euclid(7);
-    let correction = (golden + 11 * epact + 22 * weekday) / 451;
-    let month_and_day = epact + weekday - 7 * correction + 114;
+    let full_moon =
+        (19 * in_cycle + century - century / 4 - (century - (century + 8) / 25 + 1) / 3 + 15)
+            .rem_euclid(30);
+    let to_sunday =
+        (32 + 2 * (century % 4) + 2 * (in_century / 4) - full_moon - in_century % 4).rem_euclid(7);
+    let correction = (in_cycle + 11 * full_moon + 22 * to_sunday) / 451;
+    let month_and_day = full_moon + to_sunday - 7 * correction + 114;
     let month = Month::try_from(u8::try_from(month_and_day / 31).ok()?).ok()?;
     let day = u8::try_from(month_and_day % 31 + 1).ok()?;
     Date::from_calendar_date(year, month, day).ok()

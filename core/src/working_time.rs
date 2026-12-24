@@ -21,11 +21,11 @@ use time::{Date, Duration, OffsetDateTime, Time, Weekday};
 
 pub use holidays::Country;
 
-/// How far the calculator looks: it refuses to count the working time between two instants
-/// further apart, and to look for the end of a working time further from its start. A century is
-/// more than any SLA's time comes to, and keeps what a question costs within bounds, whatever is
-/// asked.
-pub const HORIZON: Duration = Duration::days(36_525);
+/// How far the calculator looks in coverage: it refuses to count the working time between two
+/// instants further apart, and to look for the end of a working time further from its start. A
+/// century is more than any SLA's time comes to, and keeps what a question costs within bounds,
+/// whatever is asked.
+const HORIZON: Duration = Duration::days(36_525);
 
 const SECOND: i128 = 1_000_000_000;
 const DAY: i128 = 86_400 * SECOND;
@@ -168,8 +168,8 @@ pub enum Counting {
 pub enum NoAnswer {
     /// The coverage has no hours on any day, so that no working time is ever used up.
     NoCoverage,
-    /// The answer lies further than the calculator looks (`HORIZON`), or outside the dates the
-    /// core can hold.
+    /// In coverage, the answer lies further than the calculator looks, a century; counted either
+    /// way, it lies outside the dates the core can hold.
     TooFar,
 }
 
@@ -187,7 +187,7 @@ impl std::error::Error for NoAnswer {}
 /// What working time is counted by: what a version of an SLA says of its hours and closed days,
 /// with the installation's country and time zone.
 #[derive(Clone, Debug)]
-pub struct WorkingTime {
+pub struct Calculator {
     pub coverage: Coverage,
     /// The closed days the SLA lists by hand.
     pub closed_days: BTreeSet<Date>,
@@ -197,10 +197,10 @@ pub struct WorkingTime {
     pub time_zone: TimeZone,
 }
 
-impl WorkingTime {
+impl Calculator {
     /// How much working time lies between two instants; none when the second is not after the
-    /// first. In coverage, it is refused as too far for two instants further apart than
-    /// `HORIZON`.
+    /// first. In coverage, it is refused as too far for two instants further apart than a
+    /// century; at all hours it is the time by the clock between any two instants.
     pub fn between(
         &self,
         counting: Counting,
@@ -232,8 +232,12 @@ impl WorkingTime {
     /// much working time between the start and it. So a time that ends with a day's hours ends at
     /// their closing, not at the next opening, and no time at all, or less, ends at the start.
     ///
+    /// The answer is told as the start is, in the start's offset from UTC, whichever way the time
+    /// is counted.
+    ///
     /// In coverage it has no answer when the coverage has no hours on any day, and is refused as
-    /// too far when the time is not used up within `HORIZON` of the start.
+    /// too far when the time is not used up within a century of the start. At all hours it is the
+    /// start and the time added, refused as too far only outside the dates the core can hold.
     pub fn ends_at(
         &self,
         counting: Counting,
@@ -259,6 +263,7 @@ impl WorkingTime {
             ControlFlow::Continue(())
         })?;
         end.and_then(|end| OffsetDateTime::from_unix_timestamp_nanos(end).ok())
+            .and_then(|end| end.checked_to_offset(start.offset()))
             .ok_or(NoAnswer::TooFar)
     }
 
@@ -304,15 +309,14 @@ impl WorkingTime {
 
     /// The hours of a day, counted from 1 January 1970, if it has coverage and is not closed.
     fn hours_on(&self, day: i128) -> Result<Option<DayHours>, NoAnswer> {
-        // 1 January 1970 was a Thursday.
-        let weekday = usize::try_from((day + 3).rem_euclid(7)).unwrap_or_default();
-        let Some(hours) = self.coverage.days[weekday] else {
-            return Ok(None);
-        };
         let date = i32::try_from(EPOCH + day)
             .ok()
             .and_then(|day| Date::from_julian_day(day).ok())
             .ok_or(NoAnswer::TooFar)?;
+        let weekday = usize::from(date.weekday().number_days_from_monday());
+        let Some(hours) = self.coverage.days[weekday] else {
+            return Ok(None);
+        };
         let closed = self.closed_days.contains(&date)
             || (self.national_holidays_closed && self.country.is_national_holiday(date));
         Ok((!closed).then_some(hours))

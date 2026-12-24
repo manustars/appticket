@@ -444,7 +444,8 @@ If the new version needs a newer `jiff`, the crate that reads the data, `cargo u
 takes it (`Cargo.lock` holds an older `jiff` too, for a crate that nothing here builds, so the
 name alone does not say which). The release notes say which release of the database the product
 carries from then on: an installation gets the new rules by upgrading. A deadline already worked
-out is not worked out again.
+out is not worked out again. The licence of the new version is read by hand before it is taken,
+as no check of the repository reads the licences of crates.
 
 National holidays are not part of that database: the calculator works them out
 (`core/src/working_time/holidays.rs`), from the list in `docs/domain-rules.md` (SLAs), which names
