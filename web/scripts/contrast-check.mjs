@@ -1,12 +1,12 @@
 // The check that the theme's colours are readable: every pair below, in the light and the dark
 // theme, must reach WCAG AA contrast, 4.5:1 for text and 3:1 for graphics (field borders, focus
 // rings, marks). contrast.mjs runs it before every build; contrast-check.test.mjs holds it to that:
-// a pair that cannot be read fails it.
+// a pair below its minimum fails it.
 //
-// The colours are read from the custom properties of the first `:root` rule of src/index.css, where
-// each colour is `light-dark(<light>, <dark>)`, `var(--other)` or
+// The colours are taken from the custom properties of the first `:root` rule of src/index.css,
+// where each colour is `light-dark(<light>, <dark>)`, `var(--other)` or
 // `color-mix(in srgb, <colour> <n>%, <colour>)`. It is a problem when a pair is below its minimum,
-// when a pair names a colour that is not there, or when a colour cannot be read.
+// when a pair names a colour that is not there, or when a colour's value cannot be parsed.
 //
 // Lines that only separate (--line, --accent-line, --note-line, --suggest-line, --danger-line,
 // --warn-line, --shell-line) carry nothing to read and are not checked; the borders of fields and
@@ -22,24 +22,24 @@ export const GRAPHIC = 3
 // The page's ground, at rest and at the strongest point of each of its two glows, and what stands
 // on it: the surface, what is raised above it and what is sunk into it.
 const surfaces = ['bg', 'glow-accent', 'glow-violet', 'surface', 'raised', 'sunk']
-// The soft tints: of the accent (a reply, the current choice), of what asks for attention soon
-// (the spec's "wait": a warning, a High or Urgent priority), of notes, of what is wrong and of
-// add-ons' suggestions.
+// The soft tints: of the accent (a reply, the current choice), of what asks for attention soon (a
+// warning, a High or Urgent priority), of notes, of what is wrong and of add-ons' suggestions.
 const tints = ['accent-soft', 'warn-bg', 'note-bg', 'danger-bg', 'suggest-bg']
 
 // [foreground, backgrounds, minimum]: the foreground on each of the backgrounds.
 export const pairs = [
-  // Text and secondary text on every surface and soft tint; the text also on a menu's entry under
-  // the pointer (--line). Muted text is also the ticket list's dimmed resolved and closed rows, on
-  // the surface, on a hovered row (--bg) and on their priority badge (--warn-bg).
+  // Text and secondary text on every surface and soft tint; the text also on a menu's entry and on
+  // a quiet button under the pointer (--line). Muted text is also the ticket list's dimmed resolved
+  // and closed rows, on the surface, on a hovered row (--bg) and on their priority badge
+  // (--warn-bg), and what a field asks for while it is empty, on the field's fill (--surface).
   ['text', [...surfaces, ...tints, 'line'], TEXT],
   ['muted', [...surfaces, ...tints], TEXT],
   // The accent as text, on every surface and soft tint: links, the current choice (a pressed
   // filter pill on --accent-soft), the reply mode's hint, a reply's tag. The focus ring is in the
   // accent too, and sits on all of these: as text it needs more than a ring does.
   ['accent', [...surfaces, ...tints], TEXT],
-  // The accent as a button: the words on its fill.
-  ['on-accent', ['accent'], TEXT],
+  // The accent as a button: the words on its fill, at rest and under the pointer.
+  ['on-accent', ['accent', 'accent-hover'], TEXT],
   // Errors and what is wrong, on every surface and soft tint.
   ['danger', [...surfaces, ...tints], TEXT],
   ['on-danger', ['danger'], TEXT],
@@ -49,25 +49,28 @@ export const pairs = [
   ['warn', [...surfaces, 'warn-bg'], TEXT],
   // Notes and add-ons' suggestions: their tags and words on their tint and on the surface.
   ['note-ink', ['note-bg', 'surface'], TEXT],
-  ['note-button-text', ['note-button'], TEXT],
+  // A note's button, at rest and under the pointer.
+  ['note-button-text', ['note-button', 'note-button-hover'], TEXT],
   ['suggest', ['suggest-bg', 'surface'], TEXT],
-  // A proposal's Accept button, filled with the suggestions' colour.
-  ['surface', ['suggest'], TEXT],
+  // A proposal's Accept button, filled with the suggestions' colour, at rest and under the pointer.
+  ['surface', ['suggest', 'suggest-hover'], TEXT],
   // What is as it should be, on every surface.
   ['good', surfaces, TEXT],
   // The sidebar, and the number of assets with a problem beside Assets there.
   ['shell-text', ['shell-bg', 'shell-active-bg'], TEXT],
   ['shell-muted', ['shell-bg', 'shell-active-bg'], TEXT],
   ['danger', ['shell-bg', 'shell-active-bg'], TEXT],
-  // Graphics. The border of fields and buttons, on every fill it goes around and every surface and
-  // soft tint they stand on. It is not read on the ground's glows: in light the ground itself
-  // leaves it barely 3:1, and any tint over that takes it under. So whatever it outlines has a
-  // fill of its own (the surface for buttons and filter pills, sunk for fields), on which the
-  // border shows wherever the control stands.
+  // Graphics. The border of fields and buttons, on every fill it goes around (the surface for
+  // fields, buttons and filter pills, raised for a menu, the warning's tint for the field of a High
+  // priority) and on the ground, the sidebar, what is sunk and every soft tint they stand on. It
+  // is not checked on the ground's glows: in light the ground itself leaves it barely 3:1, and any
+  // tint over that takes it under. So whatever it outlines has a fill of its own, on which the
+  // border shows wherever the control stands. A switch that is off is outlined in the secondary
+  // text's colour instead, which shows on its track (below) and on every surface (above).
   ['field-line', ['bg', 'surface', 'raised', 'sunk', ...tints, 'shell-bg'], GRAPHIC],
   // The sidebar's mark and its focus ring.
   ['shell-active', ['shell-bg', 'shell-active-bg'], GRAPHIC],
-  // The add-on switch's knob on its track: off, and on.
+  // The add-on switch's knob and outline on its track, off; its knob, on.
   ['muted', ['line'], GRAPHIC],
   ['surface', ['accent'], GRAPHIC],
   // A measure's bar on the asset's page: its fill, in each state's colour (or muted without one,
@@ -83,7 +86,7 @@ export const themes = ['light', 'dark']
 function declarations(css, errors) {
   const block = /^:root\s*\{([^}]*)\}/m.exec(css.replace(/\/\*[\s\S]*?\*\//g, ''))
   if (!block) {
-    errors.push('src/index.css: no `:root { … }` rule at the start of a line')
+    errors.push('no `:root { … }` rule at the start of a line')
     return new Map()
   }
   const found = new Map()
@@ -108,7 +111,7 @@ function args(text) {
   return parts
 }
 
-/** A colour as [r, g, b], each 0 to 1. Throws with the reason when it cannot be read. */
+/** A colour as [r, g, b], each 0 to 1. Throws with the reason when its value cannot be parsed. */
 function colour(value, theme, tokens, seen) {
   const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(value)
   if (hex) {
@@ -135,7 +138,7 @@ function colour(value, theme, tokens, seen) {
       }
     }
   }
-  throw new Error(`cannot read "${value}" (a hex colour, light-dark(), var() or color-mix(in srgb, <colour> <n>%, <colour>))`)
+  throw new Error(`cannot parse "${value}" (a hex colour, light-dark(), var() or color-mix(in srgb, <colour> <n>%, <colour>))`)
 }
 
 /** A custom property's colour in a theme. */
@@ -159,15 +162,15 @@ function ratio(a, b) {
 }
 
 /**
- * Reads the pairs in a stylesheet's text, in both themes: what is wrong, a line each, and how many
- * pairs could be measured.
+ * Measures the pairs given in a stylesheet's text, in both themes: what is wrong, a line each, and
+ * how many pairs could be measured.
  */
-export function check(css, pairs) {
+export function check(css, toCheck) {
   const errors = []
   const tokens = declarations(css, errors)
   let checked = 0
   for (const theme of themes) {
-    for (const [foreground, backgrounds, minimum] of pairs) {
+    for (const [foreground, backgrounds, minimum] of toCheck) {
       for (const background of backgrounds) {
         let contrast
         try {

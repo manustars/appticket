@@ -3,8 +3,9 @@
    first paint and by the theme switch). Forms, scrollbars and pop-ups follow it too. scripts/contrast.mjs
    checks the pairs in both themes. */
 :root {
-  /* The page's ground and what stands on it: cards and tables on the surface; what sits a step above
-     it (a menu, a pressed count) raised; what is set into it (fields, a table's group headings) sunk. */
+  /* The page's ground and what stands on it: cards, tables, fields and buttons on the surface; what
+     sits a step above it (a menu, a pressed count) raised; what is set into it (a table's group
+     headings, a filter pill under the pointer) sunk. */
   --bg: light-dark(#f3f0f9, #120c20);
   --surface: light-dark(#ffffff, #1d1531);
   --raised: light-dark(#ffffff, #261c40);
@@ -18,6 +19,10 @@
      the line around that tint. */
   --accent: light-dark(#0e7468, #2dd4bf);
   --on-accent: light-dark(#ffffff, #052420);
+  /* A filled button under the pointer: its fill a step towards the text's colour, which is away
+     from the colour of its words in both themes. A note's button and a proposal's Accept do the
+     same (--note-button-hover, --suggest-hover). */
+  --accent-hover: color-mix(in srgb, var(--accent) 82%, var(--text));
   --accent-soft: light-dark(#e3f4f1, #15302f);
   --accent-line: light-dark(#b9e3da, #1f4c4a);
   /* Colour marks only what asks for attention: the states of a ticket that are not open stay quiet. */
@@ -40,10 +45,12 @@
   --note-ink: light-dark(#6e4b00, #f4cd72);
   --note-button: var(--note-ink);
   --note-button-text: var(--surface);
+  --note-button-hover: color-mix(in srgb, var(--note-button) 82%, var(--text));
   /* Suggestions of add-ons: a quiet tint of their own, never the colour of something done. */
   --suggest: light-dark(#5b3db5, #cdb8ff);
   --suggest-bg: light-dark(#f3eefe, #251a42);
   --suggest-line: light-dark(#d9ccf7, #4a3880);
+  --suggest-hover: color-mix(in srgb, var(--suggest) 82%, var(--text));
   /* What is as it should be, where saying so needs a colour of its own. */
   --good: light-dark(#006c10, #53c556);
   /* The sidebar, and the mark of its current section. */
@@ -59,8 +66,8 @@
   --glow-accent: light-dark(color-mix(in srgb, var(--accent) 7%, var(--bg)), color-mix(in srgb, var(--accent) 11%, var(--bg)));
   --glow-violet: light-dark(color-mix(in srgb, var(--suggest) 6%, var(--bg)), color-mix(in srgb, var(--suggest) 10%, var(--bg)));
   /* A card's one shadow, under it; nothing else has one but what floats over the page. */
-  --shadow: light-dark(color-mix(in srgb, var(--text) 16%, transparent), color-mix(in srgb, black 55%, transparent));
-  --card-shadow: 0 12px 28px -20px var(--shadow);
+  --shadow-colour: light-dark(color-mix(in srgb, var(--text) 16%, transparent), color-mix(in srgb, black 55%, transparent));
+  --card-shadow: 0 12px 28px -20px var(--shadow-colour);
   /* Corners: buttons and fields, and cards. Pills are fully rounded. */
   --radius: 9px;
   --radius-card: 16px;
@@ -120,14 +127,23 @@ button, input[type='file']::file-selector-button {
   cursor: pointer;
   transition: border-color 0.12s, background-color 0.12s;
 }
-/* Under the pointer the border darkens; a button with a border of its own keeps it (:where weighs
-   nothing). */
+/* Every button answers the pointer, unless it is disabled. A plain one darkens its border; the
+   states below weigh nothing (:where), so that a rule further down that gives a button a border or
+   a fill of its own holds under the pointer too, and says there how that button answers. */
 button:where(:hover:not(:disabled, [aria-disabled='true'])) { border-color: var(--text); }
-button[type='submit'] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+input[type='file']:not(:disabled)::file-selector-button:hover { border-color: var(--text); }
+/* The button that does what the form or the page is for, filled in the accent: under the pointer
+   its fill and border take the accent's hover colour. */
+button:is([type='submit'], .primary, .new-ticket) { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+button:is([type='submit'], .primary, .new-ticket):where(:hover:not(:disabled, [aria-disabled='true'])) { background: var(--accent-hover); border-color: var(--accent-hover); }
 button:disabled { opacity: 0.6; cursor: default; }
+/* A quiet button has neither border nor fill until the pointer is on it: then its words are in the
+   text's colour on a separating line's. */
 button.quiet { border-color: transparent; background: transparent; color: var(--muted); }
+button.quiet:where(:hover:not(:disabled, [aria-disabled='true'])) { background: var(--line); color: var(--text); }
 
-/* A field is set into what it sits on: the sunk fill inside the fields' border. */
+/* A field is on the surface, inside the fields' border, wherever it stands. What it asks for, shown
+   while it is empty, is in the secondary text's colour, not the browser's fainter grey. */
 input, select, textarea {
   font: inherit;
   width: 100%;
@@ -135,9 +151,10 @@ input, select, textarea {
   padding: 0.45rem 0.6rem;
   border: 1px solid var(--field-line);
   border-radius: var(--radius);
-  background: var(--sunk);
+  background: var(--surface);
   color: var(--text);
 }
+::placeholder { color: var(--muted); opacity: 1; }
 select { width: auto; margin-top: 0; padding: 0.3rem 0.5rem; }
 textarea { display: block; margin-top: 0; resize: vertical; }
 a { color: var(--accent); }
@@ -201,6 +218,7 @@ button.instant {
 .sign-in a.provider:hover { background: var(--accent); color: var(--on-accent); }
 /* Filled when it is the only way in, as the portal's while the e-mail link is off. */
 .sign-in a.provider.only { background: var(--accent); color: var(--on-accent); }
+.sign-in a.provider.only:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 .sign-in button[type='submit'] { padding: 0.55rem 0.8rem; }
 .sign-in .preferences {
   display: flex;
@@ -565,8 +583,10 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
   font-weight: 600;
 }
 .composer .modes label:has(input:disabled) { opacity: 0.5; cursor: default; }
-/* The mode's label carries the ring, not the radio inside it. */
-.composer .modes label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* The mode's label carries the ring, not the radio inside it: on the label's own edge, its top
+   corners rounded, so that it stays inside the composer's rounded corner. */
+.composer .modes label { border-radius: var(--radius) var(--radius) 0 0; }
+.composer .modes label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
 .composer .modes input:focus-visible { outline: 0; }
 .composer .modes input { width: auto; margin: 0; }
 .composer.reply .modes label.current { border-bottom-color: var(--accent); color: var(--accent); }
@@ -575,7 +595,6 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
 .composer .mode-hint { margin: 0; font-size: 0.8667rem; }
 .composer.reply .mode-hint { color: var(--accent); }
 .composer.note .mode-hint { color: var(--note-ink); }
-.composer textarea { background: var(--surface); }
 .composer-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.6rem; }
 .composer-foot label { color: var(--muted); font-size: 0.8667rem; margin-right: auto; }
 .composer .reply-to { color: var(--muted); font-size: 0.8667rem; }
@@ -584,6 +603,7 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
   border-color: var(--note-button);
   color: var(--note-button-text);
 }
+.composer.note button[type='submit']:hover:not(:disabled) { background: var(--note-button-hover); border-color: var(--note-button-hover); }
 
 button.link { border: 0; background: none; padding: 0; color: var(--accent); font-size: 0.8667rem; font-weight: inherit; }
 .move {
@@ -626,10 +646,7 @@ button.link { border: 0; background: none; padding: 0; color: var(--accent); fon
 .filter-pills [role='group'] { display: flex; flex-wrap: wrap; gap: 0.3rem; }
 button.pill {
   padding: 0.45rem 0.8rem;
-  border: 1px solid var(--field-line);
   border-radius: 999px;
-  background: var(--surface);
-  color: var(--text);
   font-weight: 400;
   white-space: nowrap;
 }
@@ -651,7 +668,7 @@ button.pill[aria-disabled='true'] { cursor: default; }
   button.pill[aria-pressed='true'] { forced-color-adjust: none; border-color: SelectedItem; background: SelectedItem; color: SelectedItemText; }
 }
 
-button.new-ticket { background: var(--accent); border-color: var(--accent); color: var(--on-accent); white-space: nowrap; }
+button.new-ticket { white-space: nowrap; }
 .new-ticket-form { max-width: var(--page-measure); margin-bottom: 0.8rem; }
 .stacked { display: grid; gap: 0.5rem; }
 /* A new ticket's topic is a field of its own too: its label above the fields that choose it level
@@ -940,8 +957,8 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
 /* The loading line stays in the page while empty, so that its words are heard when they come: out
    of the flow then, taking no gap. */
 .asset-list > .loading-line:empty { position: absolute; }
-/* The four numbers on top, one per group: each pressed shows its group alone. A pressed one has the
-   accent's outline, twice as thick, and the raised surface. */
+/* The four numbers on top, one per group, each a card to press: pressed, it shows its group alone,
+   and has the accent's outline, twice as thick, and the raised surface. */
 .tally { display: flex; flex-wrap: wrap; gap: 0.6rem; }
 .tally button {
   display: grid;
@@ -949,9 +966,10 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
   min-width: 10rem;
   padding: 0.6rem 0.9rem;
   border-radius: var(--radius-card);
+  box-shadow: var(--card-shadow);
   text-align: left;
 }
-.tally button[aria-pressed='true'] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--raised); }
+.tally button[aria-pressed='true'] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent), var(--card-shadow); background: var(--raised); }
 .tally-number { font-size: 1.6rem; font-weight: 800; line-height: 1.1; }
 /* A number is in its state's colour while its group has assets with a problem or a warning; a
    group without assets asks for no attention, and its words and shape are muted too. */
@@ -1018,7 +1036,7 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
 .data input { margin-top: 0; }
 /* An asset's hardware UUID, under its serial number: read digit by digit against another system's,
    so in a font whose digits line up. */
-.hardware-uuid, .hardware-uuid-heading { display: block; font-size: 0.8em; }
+.hardware-uuid, .hardware-uuid-heading { display: block; font-size: 0.8333rem; }
 .hardware-uuid { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; }
 .hardware-uuid-heading { color: var(--muted); font-weight: normal; }
 /* An asset kind's icon, in lines of the colour around it, as tall as the text beside it. */
@@ -1145,6 +1163,7 @@ span.priority:is(.high, .urgent) { padding: 0.05em 0.6em; border: 1px solid tran
 /* Accepting is filled in the suggestions' colour, never the accent of something done; discarding
    stays quiet. */
 .proposal-actions button:not(.quiet) { border-color: var(--suggest); background: var(--suggest); color: var(--surface); }
+.proposal-actions button:not(.quiet):hover:not(:disabled) { border-color: var(--suggest-hover); background: var(--suggest-hover); }
 .draft {
   margin: 0.3rem 0 0;
   padding: 0.4rem 0.7rem;
@@ -1228,7 +1247,8 @@ span.priority:is(.high, .urgent) { padding: 0.05em 0.6em; border: 1px solid tran
 .panel h3 { margin: 0.3rem 0 0; font-size: 0.8667rem; color: var(--muted); font-weight: 600; }
 .small { font-size: 0.8667rem; }
 .panel > p { margin: 0; }
-code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 0.9em; }
+/* Code is at the size of the text it stands in, so that it stays on the scale wherever it is. */
+code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; }
 
 /* A generated password: shown once, so it stands out as a warning (.warning) until the agent
    dismisses it, the password on the surface. Copying it is the one thing to do there: its button is
@@ -1264,7 +1284,9 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
   height: 1.25rem;
   margin: 0;
   padding: 0;
-  border: 1px solid var(--field-line);
+  /* Off, the track's outline is in the secondary text's colour, as the knob is: the fields' border
+     would not show on the track (3:1). */
+  border: 1px solid var(--muted);
   border-radius: 999px;
   background: var(--line);
   position: relative;
@@ -1367,7 +1389,6 @@ tr.addon-state td { padding-top: 0; white-space: normal; }
 .default-access { display: grid; grid-template-columns: 1fr auto; gap: 0.6rem; align-items: center; }
 
 /* Importing: the preview before the import, and the reason of each row left out. */
-button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 /* The file fields' buttons (with every button, at the top) sit inside their field, a step in. */
 input[type='file'] { padding: 0.35rem; }
 input[type='file']::file-selector-button { margin-right: 0.75rem; padding: 0.3rem 0.8rem; }

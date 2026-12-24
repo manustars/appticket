@@ -2,8 +2,9 @@
 // portal (portal/main.tsx), with the same fonts, theme and messages.
 
 // The theme's faces, bundled into the build so that the core serves them: no page asks another
-// domain for anything. Atkinson Hyperlegible Next for everything read, one file holding every
-// weight from 400 to 800; Quicksand, at its one weight, for the wordmark alone (see index.css).
+// domain for anything. Atkinson Hyperlegible Next for everything read, a variable font: one file for
+// each script (Latin, and Latin Extended) holding every weight the UI uses, 400 to 800, among those
+// it has (200 to 800); Quicksand, at its one weight, for the wordmark alone (see index.css).
 import '@fontsource-variable/atkinson-hyperlegible-next/wght.css'
 import '@fontsource/quicksand/700.css'
 import { StrictMode, type ReactNode } from 'react'
