@@ -49,10 +49,12 @@ function ChangePassword({ onSignedOut }: { onSignedOut: () => void }) {
   const [next, setNext] = useState('')
   const [repeat, setRepeat] = useState('')
   const [invalid, setInvalid] = useState<Invalid>(null)
+  const [done, setDone] = useState(false)
   const id = useId()
 
   function submit(event: FormEvent) {
     event.preventDefault()
+    setDone(false)
     const problem: Invalid = next.length < minPasswordLength ? 'short' : next !== repeat ? 'mismatch' : null
     setInvalid(problem)
     if (problem) {
@@ -64,6 +66,7 @@ function ChangePassword({ onSignedOut }: { onSignedOut: () => void }) {
       setCurrent('')
       setNext('')
       setRepeat('')
+      setDone(true)
       toast({ message: t('account.changed') })
     })
   }
@@ -92,6 +95,8 @@ function ChangePassword({ onSignedOut }: { onSignedOut: () => void }) {
         )}
         {invalid === 'mismatch' && <p className="error" role="alert">{t('account.mismatch')}</p>}
         <NotChanged error={action.error} />
+        {/* The toast says it, and goes; the line stays, and is not said twice to screen readers. */}
+        {done && <p className="done">{t('account.changed')}</p>}
         <div className="move-foot">
           <button type="submit" disabled={action.busy || !current || !next || !repeat}>
             {t('account.submit')}

@@ -179,7 +179,7 @@ function ServiceHeading({ service: s, readOnly, onChanged, onSignedOut }: PartPr
 
   const head = (
     <PageHead back={{ href: servicesHref, label: t('service.back') }} title={s.name}
-      line={s.retired_at ? <Tag tone="ended">{t('marker.retired')}</Tag> : null}
+      line={s.retired_at ? <span className="marker retired">{t('marker.retired')}</span> : null}
       actions={!readOnly && draft === null && (
         <button type="button" className="link" onClick={() => setDraft({ name: s.name, description: s.description })}>
           {t('action.edit')}
@@ -270,7 +270,7 @@ function UsedBy({ service: s, readOnly, onChanged, onSignedOut }: PartProps) {
         {s.used_by.map((c) => (
           <li key={c.id}>
             <a href={customerHref(c.id)}>{c.name}</a>
-            {c.is_help_desk && <> <Tag>{t('marker.helpDesk')}</Tag></>}
+            {c.is_help_desk && <> <span className="marker">{t('marker.helpDesk')}</span></>}
             {/* The help desk's own organization uses every service, always. */}
             {!readOnly && !c.is_help_desk && (
               <button type="button" className="link danger" disabled={action.busy}
@@ -353,7 +353,7 @@ function RunsOn({ service: s, readOnly, onChanged, onSignedOut }: PartProps) {
                 <td>
                   {a.name}
                   {a.retired_at && (
-                    <> <Tag tone="ended">{t('assets.retired', { date: formatTime(a.retired_at) })}</Tag></>
+                    <> <span className="marker retired">{t('assets.retired', { date: formatTime(a.retired_at) })}</span></>
                   )}
                 </td>
                 <td><a href={customerHref(a.customer_id)}>{a.customer_name}</a></td>

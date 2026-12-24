@@ -1459,7 +1459,7 @@ input[type='file']::file-selector-button { margin-right: 0.75rem; padding: 0.3re
 .count-box.none .count-value { color: var(--muted); }
 /* A count box that narrows what is shown is a button: the fields' border, which shows on its fill
    whatever its tone; darker under the pointer; pressed, the accent's outline, twice as thick. */
-button.count-box { border-color: var(--field-line); }
+button.count-box, button.count-box:is(.warn, .danger) { border-color: var(--field-line); }
 button.count-box:hover:not(:disabled) { border-color: var(--text); }
 button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent), var(--card-shadow); }
 /* Forced colours drop the shadow: the pressed box's outline is twice as thick instead. */
