@@ -34,22 +34,30 @@ const fn fixed(month: Month, day: u8, since: i32) -> Holiday {
     }
 }
 
-/// Italy's national holidays as the law in force lists them: the days of legge 27 maggio 1949,
-/// n. 260, art. 1 (2 June) and art. 2, less those that legge 5 marzo 1977, n. 54, art. 1 took
-/// away (19 March, Ascension, Corpus Domini, 29 June, and 4 November, celebrated on a Sunday since
-/// then and no holiday by legge 1 marzo 2024, n. 27, art. 1, comma 2, either), with the three that
-/// a later act gave back or added, each from the year that act says.
+/// Italy's national holidays as the product reads them from the law in force: the days of legge
+/// 27 maggio 1949, n. 260, art. 1 (2 June) and art. 2, less the seven that by legge 5 marzo 1977,
+/// n. 54, art. 1, cease to be considered holidays, with the two of the seven and the one new day
+/// that the acts named below at each of them bring, each from the year named there.
+///
+/// Five of the seven are not here: 19 March, the Ascension, Corpus Domini, 29 June and
+/// 4 November. Of 4 November, the same art. 1 says that its celebration takes place on the first
+/// Sunday of November; legge 1 marzo 2024, n. 27, art. 1, recognises 4 November as the day of
+/// national unity and of the armed forces (comma 1) and says that the day does not bring about
+/// the civil effects of the law of 1949 (comma 2).
 ///
 /// Sundays, which art. 2 lists too, are not here: whether a Sunday counts is the coverage's to
 /// say. Nor is a day that was a holiday once and is no longer, so that for a year before the
 /// product had SLAs the list is not a record of the law of then: not the days taken away in 1977
 /// for the years before, nor 17 March 2011, a holiday in that year only (decreto-legge 22 febbraio
-/// 2011, n. 5, art. 1). Nor is a local holiday: 29 June, which D.P.R. 792/1985, art. 1, makes a
-/// holiday in the municipality of Rome only, is for an SLA to list among its closed days.
+/// 2011, n. 5, art. 1). Nor is a day of one municipality: 29 June, which D.P.R. 792/1985, art. 1,
+/// names among the religious feasts "per il comune di Roma", is for an SLA to list among its
+/// closed days.
 const ITALY: &[Holiday] = &[
     fixed(Month::January, 1, FIRST_YEAR),
-    // The Epiphany, taken away in 1977 and a holiday again from 1 January 1986 (D.P.R. 28
-    // dicembre 1985, n. 792, art. 1).
+    // The Epiphany, one of the seven days of 1977. D.P.R. 28 dicembre 1985, n. 792, art. 1, names
+    // 6 January among the religious feasts, and by art. 2 the decree is in force from the day
+    // after its publication, which was in the Gazzetta Ufficiale of 31 December 1985: the list
+    // has the day from 1986.
     fixed(Month::January, 6, 1986),
     Holiday {
         day: Day::EasterMonday,

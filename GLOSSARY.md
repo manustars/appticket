@@ -240,14 +240,14 @@ closed days; an SLA can count a priority at all hours instead.
 _Avoid_: Business hours, calendar, schedule, support hours
 
 **Working time**:
-Time counted in an SLA's coverage: it passes only within the hours of a day that is not closed,
-and by the clock for a priority that counts at all hours.
-_Avoid_: Business time, office time, net time, elapsed time
+The time an SLA counts: within the hours of its coverage on a day that is not closed, or by the
+clock for a priority that counts at all hours.
+_Avoid_: Business time, office time, net time
 
 **Working day**:
 A unit an SLA's times can be given in, worth the hours of the longest day of its coverage, and
 24 hours for a priority that counts at all hours.
-_Avoid_: Business day, man-day, calendar day
+_Avoid_: Business day, man-day
 
 **At risk**:
 Said of a ticket with a deadline that is near and not yet missed.

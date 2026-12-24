@@ -309,14 +309,18 @@ impl Calculator {
 
     /// The hours of a day, counted from 1 January 1970, if it has coverage and is not closed.
     fn hours_on(&self, day: i128) -> Result<Option<DayHours>, NoAnswer> {
+        // The day of the week is worked out without the date, so that a day past the dates the
+        // core can hold is passed over as any other when it has no coverage. 1 January 1970 was a
+        // Thursday.
+        let since_thursday = u8::try_from(day.rem_euclid(7)).map_err(|_| NoAnswer::TooFar)?;
+        let weekday = Weekday::Thursday.nth_next(since_thursday);
+        let Some(hours) = self.coverage.days[usize::from(weekday.number_days_from_monday())] else {
+            return Ok(None);
+        };
         let date = i32::try_from(EPOCH + day)
             .ok()
             .and_then(|day| Date::from_julian_day(day).ok())
             .ok_or(NoAnswer::TooFar)?;
-        let weekday = usize::from(date.weekday().number_days_from_monday());
-        let Some(hours) = self.coverage.days[weekday] else {
-            return Ok(None);
-        };
         let closed = self.closed_days.contains(&date)
             || (self.national_holidays_closed && self.country.is_national_holiday(date));
         Ok((!closed).then_some(hours))

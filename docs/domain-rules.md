@@ -434,7 +434,9 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
   - Legge 5 marzo 1977, n. 54, art. 1, by which seven days of the law of 1949 ceased to be
     holidays. Of them, 19 March, the Ascension, Corpus Domini, 29 June and 4 November are not on
     the list; 6 January and 2 June are, by the two acts that follow.
-  - D.P.R. 28 dicembre 1985, n. 792, art. 1, for 6 January: it counts from 1986.
+  - D.P.R. 28 dicembre 1985, n. 792, art. 1, for 6 January, and art. 2, by which the decree is
+    in force from the day after its publication, in the Gazzetta Ufficiale of 31 December 1985:
+    it counts from 1986.
   - Legge 20 novembre 2000, n. 336, art. 1, for 2 June: it counts from 2001.
   - Legge 8 ottobre 2025, n. 151, art. 1, comma 2, and art. 3, comma 3, for 4 October: it counts
     from 2026.
