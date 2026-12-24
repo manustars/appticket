@@ -72,8 +72,8 @@ fn office_with_own_days() -> Coverage {
 }
 
 /// A coverage in Europe/Rome with Italy's national holidays closed and no other closed day.
-fn rome(coverage: Coverage) -> WorkingTime {
-    WorkingTime {
+fn rome(coverage: Coverage) -> Calculator {
+    Calculator {
         coverage,
         closed_days: BTreeSet::new(),
         national_holidays_closed: true,
@@ -82,37 +82,37 @@ fn rome(coverage: Coverage) -> WorkingTime {
     }
 }
 
-fn closed_on(mut working_time: WorkingTime, days: &[Date]) -> WorkingTime {
-    working_time.closed_days.extend(days);
-    working_time
+fn closed_on(mut calculator: Calculator, days: &[Date]) -> Calculator {
+    calculator.closed_days.extend(days);
+    calculator
 }
 
-fn holidays_open(mut working_time: WorkingTime) -> WorkingTime {
-    working_time.national_holidays_closed = false;
-    working_time
+fn holidays_open(mut calculator: Calculator) -> Calculator {
+    calculator.national_holidays_closed = false;
+    calculator
 }
 
-fn in_zone(mut working_time: WorkingTime, name: &str) -> WorkingTime {
-    working_time.time_zone = TimeZone::named(name).unwrap();
-    working_time
+fn in_zone(mut calculator: Calculator, name: &str) -> Calculator {
+    calculator.time_zone = TimeZone::named(name).unwrap();
+    calculator
 }
 
 /// Both questions on one case: the working time between the two instants is `time`, and from the
 /// first it is used up at the second and not a moment earlier.
 #[track_caller]
-fn both(working_time: &WorkingTime, counting: Counting, from: &str, to: &str, time: Duration) {
+fn both(calculator: &Calculator, counting: Counting, from: &str, to: &str, time: Duration) {
     let (start, end) = (at(from), at(to));
     assert_eq!(
-        working_time.between(counting, start, end),
+        calculator.between(counting, start, end),
         Ok(time),
         "between {from} and {to}"
     );
     assert_eq!(
-        working_time.ends_at(counting, start, time),
+        calculator.ends_at(counting, start, time),
         Ok(end),
         "{time} from {from}"
     );
-    let just_before = working_time.between(counting, start, end - Duration::NANOSECOND);
+    let just_before = calculator.between(counting, start, end - Duration::NANOSECOND);
     assert_eq!(
         just_before,
         Ok(time - Duration::NANOSECOND),
@@ -124,6 +124,11 @@ fn both(working_time: &WorkingTime, counting: Counting, from: &str, to: &str, ti
 fn inside_a_day_across_a_night_a_weekend_and_a_closed_day() {
     let office = rome(office_hours());
     let wednesday_closed = closed_on(rome(office_hours()), &[date(2026, 3, 4)]);
+    // The first two hours of every day, with the same Wednesday closed.
+    let small_hours_wednesday_closed = closed_on(
+        rome(coverage(EVERY_DAY, (0, 0), (2, 0))),
+        &[date(2026, 3, 4)],
+    );
     let cases = [
         // Inside one day.
         (
@@ -181,9 +186,31 @@ fn inside_a_day_across_a_night_a_weekend_and_a_closed_day() {
             "2026-03-05T18:00:00+01:00",
             hm(19, 0),
         ),
+        // A start on the closed day waits for the opening of the day after.
+        (
+            &wednesday_closed,
+            "2026-03-04T10:00:00+01:00",
+            "2026-03-05T09:30:00+01:00",
+            hm(1, 0),
+        ),
+        // A day is closed by its date in the installation's time zone. The closed Wednesday's
+        // first hour is still Tuesday in UTC and is closed; Thursday's first hour is still
+        // Wednesday in UTC and is not.
+        (
+            &small_hours_wednesday_closed,
+            "2026-03-03T23:00:00Z",
+            "2026-03-05T00:00:00Z",
+            hm(1, 0),
+        ),
+        (
+            &small_hours_wednesday_closed,
+            "2026-03-03T00:00:00+01:00",
+            "2026-03-05T02:00:00+01:00",
+            hm(4, 0),
+        ),
     ];
-    for (working_time, from, to, time) in cases {
-        both(working_time, InCoverage, from, to, time);
+    for (calculator, from, to, time) in cases {
+        both(calculator, InCoverage, from, to, time);
     }
 }
 
@@ -437,8 +464,8 @@ fn at_all_hours_coverage_and_closed_days_are_ignored() {
             hm(0, 30),
         ),
     ];
-    for (working_time, from, to, time) in cases {
-        both(working_time, AtAllHours, from, to, time);
+    for (calculator, from, to, time) in cases {
+        both(calculator, AtAllHours, from, to, time);
     }
 }
 
@@ -491,8 +518,8 @@ fn the_skipped_hour_does_not_count() {
             hm(1, 0),
         ),
     ];
-    for (working_time, from, to, time) in cases {
-        both(&working_time, InCoverage, from, to, time);
+    for (calculator, from, to, time) in cases {
+        both(&calculator, InCoverage, from, to, time);
     }
 
     // Hours that open inside it: an hour from midnight ends at 04:00, an hour after 03:00.
@@ -561,8 +588,8 @@ fn the_repeated_hour_counts_twice() {
             hm(1, 0),
         ),
     ];
-    for (working_time, from, to, time) in cases {
-        both(&working_time, InCoverage, from, to, time);
+    for (calculator, from, to, time) in cases {
+        both(&calculator, InCoverage, from, to, time);
     }
 
     let ends = [
@@ -591,9 +618,9 @@ fn the_repeated_hour_counts_twice() {
             "2026-10-25T02:15:00+01:00",
         ),
     ];
-    for (working_time, time, end) in ends {
+    for (calculator, time, end) in ends {
         assert_eq!(
-            working_time.ends_at(InCoverage, at("2026-10-25T00:00:00+02:00"), time),
+            calculator.ends_at(InCoverage, at("2026-10-25T00:00:00+02:00"), time),
             Ok(at(end)),
             "{time}"
         );
@@ -612,6 +639,7 @@ fn the_repeated_hour_counts_twice() {
 fn national_holidays_are_closed_days_when_the_sla_says_so() {
     let office = rome(office_hours());
     let served_on_holidays = holidays_open(rome(office_hours()));
+    let every_hour = rome(coverage(EVERY_DAY, (0, 0), (0, 0)));
     let cases = [
         // Easter Monday, 6 April 2026: an hour on Friday, an hour on Tuesday.
         (
@@ -641,6 +669,22 @@ fn national_holidays_are_closed_days_when_the_sla_says_so() {
             "2027-10-05T09:30:00+02:00",
             hm(2, 0),
         ),
+        // A start on a national holiday, 2 June 2026, a Tuesday, waits for Wednesday's opening.
+        (
+            &office,
+            "2026-06-02T10:00:00+02:00",
+            "2026-06-03T09:30:00+02:00",
+            hm(1, 0),
+        ),
+        // A national holiday is one by its date in the installation's time zone: 2 June there
+        // runs from 22:00 of 1 June to 22:00 of 2 June in UTC, and only the half hour before it
+        // and the half hour after it count.
+        (
+            &every_hour,
+            "2026-06-01T21:30:00Z",
+            "2026-06-02T22:30:00Z",
+            hm(1, 0),
+        ),
         // A national holiday on a day without coverage changes nothing: 25 April 2026 is a
         // Saturday.
         (
@@ -650,8 +694,8 @@ fn national_holidays_are_closed_days_when_the_sla_says_so() {
             hm(1, 30),
         ),
     ];
-    for (working_time, from, to, time) in cases {
-        both(working_time, InCoverage, from, to, time);
+    for (calculator, from, to, time) in cases {
+        both(calculator, InCoverage, from, to, time);
     }
 
     // 4 October was no holiday before 2026: with every morning covered, it counts in 2025 and
@@ -906,5 +950,26 @@ fn a_time_zone_is_one_of_the_database() {
     ];
     for (name, known) in cases {
         assert_eq!(TimeZone::named(name).is_some(), known, "{name}");
+    }
+}
+
+/// The end of a working time is told as the start is, in the start's offset from UTC, in coverage
+/// and at all hours alike, also when the clocks of the time zone changed in between.
+#[test]
+fn the_end_is_told_in_the_offset_of_the_start() {
+    let office = rome(office_hours());
+    let starts = [
+        "2026-03-02T09:00:00+01:00",
+        "2026-03-02T08:00:00Z",
+        "2026-03-02T03:00:00-05:00",
+        // The clocks go forward before the end.
+        "2026-03-27T17:00:00+01:00",
+    ];
+    for start in starts {
+        let start = at(start);
+        for counting in [InCoverage, AtAllHours] {
+            let end = office.ends_at(counting, start, hm(2, 0)).unwrap();
+            assert_eq!(end.offset(), start.offset(), "{counting:?} from {start}");
+        }
     }
 }
