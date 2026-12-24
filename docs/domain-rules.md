@@ -319,13 +319,15 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
   the waiting ones are read forwards: a turn that changes moves its ticket further on, never back,
   so that no ticket already among them is missed. A ticket whose turn starts now, by a change of
   state or a message just received, is last among them, further on than any page read, and comes
-  again if it was read already. One an agent attaches a message to from the inbox counts from
-  when the message was received: it moves further on, and need not be last nor come again.
+  again if it was read already. An open ticket an agent attaches a message to from the inbox
+  counts from when the message was received, if that is later than its turn: it stays where it is
+  or moves further on, and need not be last nor come again. Attached to a waiting or resolved
+  ticket, the message reopens it, which counts from now as any return to Open.
 - A ticket that joins what is being read with its turn as it was can be behind the place already
-  read: one assigned to the agent, moved to the customer, of a customer added to the agent's
-  customer access, or given the topic, the site or the asset asked for. So can one whose change is
-  saved only after the page was read. It is there when the tickets are read again from the first
-  page. Among the resolved and the closed ones a ticket resolved or closed meanwhile is first: it
+  read: for instance one assigned to the agent, moved to the customer, of a customer added to the
+  agent's customer access, or given the topic, the site or the asset asked for. So can one whose
+  change is saved only after the page was read. It is there when the tickets are read again from
+  the first page. Among the resolved and the closed ones a ticket resolved or closed meanwhile is first: it
   is on the first page when that is read again.
 - Read whole in the order of the bench, across the states, the list misses a ticket that moves
   back to a group already read: one opened or returned to Open once the reading is past the open
