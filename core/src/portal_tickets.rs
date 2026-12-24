@@ -622,13 +622,7 @@ pub async fn write(
     )
     .await?;
     if !closed {
-        crate::tickets::reopen(
-            &mut tx,
-            ticket,
-            message,
-            crate::tickets::StateChanger::Message(message),
-        )
-        .await?;
+        crate::tickets::reopen(&mut tx, ticket, message, None).await?;
     }
     tx.commit().await?;
     Ok(Some(number))

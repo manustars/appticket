@@ -80,29 +80,26 @@ impl Desk {
         instant(&messages.next_back().unwrap()["created_at"])
     }
 
-    async fn does(&self, method: &str, uri: &str, body: Value, expected: StatusCode) -> Value {
-        let (status, answer) = self.agent.call(method, uri, Some(body)).await;
-        assert_eq!(status, expected, "{method} {uri}: {answer}");
-        answer
-    }
-
     /// The agent moves Ada's ticket to `state`.
     async fn move_to(&self, state: &str) {
         let uri = format!("/api/tickets/{}/state", self.number);
-        self.does(
-            "PUT",
-            &uri,
-            json!({ "state": state }),
-            StatusCode::NO_CONTENT,
-        )
-        .await;
+        self.agent
+            .does(
+                "PUT",
+                &uri,
+                json!({ "state": state }),
+                StatusCode::NO_CONTENT,
+            )
+            .await;
     }
 
     /// The agent replies on Ada's ticket, which goes to the state `then`.
     async fn reply(&self, then: &str) {
         let uri = format!("/api/tickets/{}/replies", self.number);
         let body = json!({"body": "Restart it.", "then": then});
-        self.does("POST", &uri, body, StatusCode::ACCEPTED).await;
+        self.agent
+            .does("POST", &uri, body, StatusCode::ACCEPTED)
+            .await;
     }
 
     /// The Message-ID of the e-mail that opened Ada's ticket, for another to answer it.
@@ -176,16 +173,17 @@ async fn a_row_names_the_requester_and_says_when_the_ticket_was_opened(db: PgPoo
     assert_eq!(row["requester_name"], "Ada Fenwright");
     assert_eq!(row["state"], "open");
     let opened_at = instant(&desk.ticket().await["created_at"]);
-    assert_eq!(instant(&row["opened_at"]), opened_at);
+    assert_eq!(instant(&row["created_at"]), opened_at);
     assert_eq!(instant(&row["turn_since"]), opened_at);
 
     let by_hand = json!({"customer_id": desk.brightfield, "title": "Planned work"});
     let opened = desk
+        .agent
         .does("POST", "/api/tickets", by_hand, StatusCode::CREATED)
         .await;
     let row = desk.row(opened["number"].as_i64().unwrap()).await;
     assert_eq!(row["requester_name"], Value::Null);
-    assert_eq!(row["turn_since"], row["opened_at"]);
+    assert_eq!(row["turn_since"], row["created_at"]);
 }
 
 /// On an open ticket the requester's last message counts, by e-mail or written in the portal, and
@@ -209,7 +207,9 @@ async fn the_requester_s_message_counts_on_an_open_ticket_and_an_agent_s_reply_d
 
     let note = format!("/api/tickets/{}/notes", desk.number);
     let body = json!({"body": "Called her back."});
-    desk.does("POST", &note, body, StatusCode::CREATED).await;
+    desk.agent
+        .does("POST", &note, body, StatusCode::CREATED)
+        .await;
     desk.reply("open").await;
     assert_eq!(desk.turn_since().await, by_e_mail, "a note and a reply");
 
@@ -240,6 +240,59 @@ async fn an_automatic_message_leaves_the_turn_as_it_was(db: PgPool) {
     }
 }
 
+/// A message that answers a ticket joins it and reopens it whoever sent it, so it counts whoever
+/// sent it: the turn follows what reopens. A colleague of Ada's answers her ticket by e-mail: on
+/// the open ticket the help desk owes the next step since her message, on the waiting one since
+/// it returned to Open with it.
+#[sqlx::test]
+async fn a_message_from_another_sender_counts_as_the_requester_s_does(db: PgPool) {
+    let desk = Desk::new(&db).await;
+    let opened = desk.turn_since().await;
+    let first = desk.opening_message_id().await;
+    let lena_writes = async || {
+        let (lena, subject) = ("lena@brightfield.test", "Re: Printer jams");
+        let landed = e_mail(&db, lena, "Lena Marsh", subject, Some(&first)).await;
+        assert_eq!(landed, desk.number);
+    };
+
+    lena_writes().await;
+    let hers = desk.turn_since().await;
+    assert!(hers > opened);
+    assert_eq!(hers, desk.last_message_at().await);
+    assert_eq!(
+        desk.row(desk.number).await["requester_name"],
+        "Ada Fenwright"
+    );
+
+    desk.move_to("waiting").await;
+    lena_writes().await;
+    let row = desk.row(desk.number).await;
+    assert_eq!(row["state"], "open");
+    assert!(instant(&row["turn_since"]) > hers);
+    assert_eq!(instant(&row["turn_since"]), desk.updated_at().await);
+}
+
+/// A ticket an agent opens from a message waiting in the inbox counts from its opening, as any
+/// ticket just opened, not from when the message was received.
+#[sqlx::test]
+async fn a_ticket_opened_from_the_inbox_counts_from_its_opening(db: PgPool) {
+    let desk = Desk::new(&db).await;
+    let message = testing::inbox_message(&db, "ada@home.test").await;
+    let waiting = desk.agent.get(&format!("/api/inbox/{message}")).await;
+    let received = instant(&waiting["received_at"]);
+
+    let uri = format!("/api/inbox/{message}/ticket");
+    let customer = json!({"customer_id": desk.brightfield});
+    let opened = desk
+        .agent
+        .does("POST", &uri, customer, StatusCode::CREATED)
+        .await;
+    let row = desk.row(opened["number"].as_i64().unwrap()).await;
+    assert_eq!(row["state"], "open");
+    assert_eq!(row["turn_since"], row["created_at"]);
+    assert!(instant(&row["created_at"]) > received);
+}
+
 /// A waiting row says since when it waits, a resolved one when it was resolved and a closed one
 /// when it was closed: the instant of that change, whatever is written on the ticket afterwards.
 #[sqlx::test]
@@ -252,7 +305,9 @@ async fn a_waiting_row_says_since_when_it_waits_and_a_resolved_one_when_it_was_r
     // A reply leaves the ticket waiting unless the agent says otherwise.
     let uri = format!("/api/tickets/{}/replies", desk.number);
     let body = json!({"body": "Restart it."});
-    desk.does("POST", &uri, body, StatusCode::ACCEPTED).await;
+    desk.agent
+        .does("POST", &uri, body, StatusCode::ACCEPTED)
+        .await;
     for state in ["waiting", "resolved", "closed"] {
         if state != "waiting" {
             desk.move_to(state).await;
@@ -265,12 +320,14 @@ async fn a_waiting_row_says_since_when_it_waits_and_a_resolved_one_when_it_was_r
 
         let note = format!("/api/tickets/{}/notes", desk.number);
         let body = json!({"body": "Nothing new."});
-        desk.does("POST", &note, body, StatusCode::CREATED).await;
+        desk.agent
+            .does("POST", &note, body, StatusCode::CREATED)
+            .await;
         assert_eq!(desk.turn_since().await, since, "a note on a {state} ticket");
         before = since;
     }
     let row = desk.row(desk.number).await;
-    assert_eq!(row["opened_at"], desk.ticket().await["created_at"]);
+    assert_eq!(row["created_at"], desk.ticket().await["created_at"]);
 }
 
 /// The return to Open counts from when the ticket returned: reopened by an agent, by the
@@ -322,7 +379,9 @@ async fn a_message_attached_from_the_inbox_counts_from_when_it_was_received(db: 
     let attach = async |message: Uuid| {
         let uri = format!("/api/inbox/{message}/attach");
         let body = json!({"ticket_number": desk.number});
-        desk.does("POST", &uri, body, StatusCode::NO_CONTENT).await;
+        desk.agent
+            .does("POST", &uri, body, StatusCode::NO_CONTENT)
+            .await;
     };
     let received_at = async |message: Uuid| {
         let inbox = desk.agent.get(&format!("/api/inbox/{message}")).await;
@@ -475,13 +534,17 @@ async fn the_upgrade_gives_the_tickets_there_are_their_turn(db: PgPool) {
     changed(closed, "resolved", "closed", 19).await;
     let closed_long_ago = ticket("closed").await;
     message(closed_long_ago, "inbound", false, 9).await;
+    let waiting_long_ago = ticket("waiting").await;
+    message(waiting_long_ago, "inbound", false, 9).await;
+    let resolved_long_ago = ticket("resolved").await;
+    message(resolved_long_ago, "outbound", false, 9).await;
 
     migrator.run(&db).await.unwrap();
     let list = Client::new(&db).await.get("/api/tickets").await;
     let turn_since = |number: i64| {
         let rows = list.as_array().unwrap();
         let row = rows.iter().find(|row| row["number"] == number).unwrap();
-        assert_eq!(instant(&row["opened_at"]), instant(&json!(at(8))));
+        assert_eq!(instant(&row["created_at"]), instant(&json!(at(8))));
         instant(&row["turn_since"])
     };
     for (number, hour, what) in [
@@ -497,6 +560,8 @@ async fn the_upgrade_gives_the_tickets_there_are_their_turn(db: PgPool) {
         (resolved, 18, "when it was last resolved"),
         (closed, 19, "when it was closed"),
         (closed_long_ago, 20, "when it last changed"),
+        (waiting_long_ago, 20, "when it last changed"),
+        (resolved_long_ago, 20, "when it last changed"),
     ] {
         assert_eq!(turn_since(number), instant(&json!(at(hour))), "{what}");
     }

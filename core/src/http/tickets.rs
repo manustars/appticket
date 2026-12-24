@@ -66,7 +66,7 @@ pub struct TicketSummary {
     sites: Vec<SiteRef>,
     /// When the ticket was opened.
     #[serde(with = "time::serde::rfc3339")]
-    opened_at: OffsetDateTime,
+    created_at: OffsetDateTime,
     /// Since when it is the turn the state says. On an open ticket, since when the help desk owes
     /// the next step: the last of its opening, its return to Open and the last message received on
     /// it, an automatic one that joined it by itself aside; an agent's reply does not change it.
@@ -103,8 +103,12 @@ pub struct TicketFilter {
     /// `updated`, the last changed first, which is the order when none is asked for; or `bench`,
     /// whose turn it is: open tickets by the longest wait, then waiting ones by the longest wait,
     /// then resolved ones by the latest, then closed ones by the latest, each by `turn_since`.
+    // The order and the size are strings parsed by the handler, so that a bad value is refused
+    // with a Problem body; the specification still says what they are.
+    #[param(inline, value_type = Option<ListOrder>)]
     order: Option<String>,
     /// How many tickets a page holds at most, from 1 to 200; 200 when omitted.
+    #[param(value_type = Option<i64>, minimum = 1, maximum = 200)]
     limit: Option<String>,
     /// Where the page starts: the `hd-next-cursor` the page before answered with, asked with the
     /// same order. None for the first page.
@@ -151,7 +155,8 @@ fn page_limit(limit: Option<&str>) -> Result<u16, ApiError> {
 /// The orders the ticket list is read in. Each ends with the ticket's number, so that tickets of
 /// the same instant keep one place and a page starts right after the ticket the one before ended
 /// with.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, ToSchema)]
+#[schema(rename_all = "lowercase")]
 enum ListOrder {
     /// The last changed first.
     Updated,
@@ -340,7 +345,7 @@ macro_rules! list_query {
             "SELECT t.id, t.number, t.title, t.state, t.priority, t.topic_id, c.name AS customer_name,
                     ticket_requester_address(t.id) AS requester_email, r.name AS requester_name,
                     coalesce(r.departed_at IS NOT NULL, false) AS requester_departed,
-                    a.name AS assignee_name, t.created_at AS opened_at, t.turn_since, t.updated_at
+                    a.name AS assignee_name, t.created_at, t.turn_since, t.updated_at
              FROM tickets t
              JOIN customers c ON c.id = t.customer_id
              LEFT JOIN requesters r ON r.id = t.requester_id
@@ -421,10 +426,18 @@ const NEXT_BY_TURN: &str = list_query!(
 /// The last changed first, or in the order of the bench (`order`). A page that is not the last
 /// answers with the header `hd-next-cursor`: asked again with it as `cursor`, in the same order,
 /// the list goes on from there. Every page takes the filters and the customer access of its own
-/// request. Read so to its end, every ticket that does not change meanwhile comes once, whatever
-/// happens to the others. One that changes is where it is when its page is read: it comes again
-/// if it moved further on, and no more if it moved back, until the list is read again from its
-/// first page.
+/// request. A ticket that does not change meanwhile comes once, whatever happens to the others.
+///
+/// Read one state at a time in the order of the bench (`state=open&order=bench`), the open
+/// tickets and the waiting ones miss no ticket: one that changes or joins them meanwhile is last
+/// among them from then on, and comes again if it was read already. Among the resolved and the
+/// closed ones a ticket resolved or closed meanwhile is first, and is there when the first page
+/// is read again.
+///
+/// Read across the states, the order of the bench misses a ticket that moves back to a group
+/// already read (one opened or returned to Open past the open tickets, one that goes from
+/// Resolved back to Waiting past the waiting ones), and the list's own order every ticket not
+/// read yet that changes, until the list is read again from its first page.
 #[utoipa::path(get, path = "/api/tickets", tag = "tickets", params(TicketFilter),
     responses(
         (status = OK, body = Vec<TicketSummary>,

@@ -243,6 +243,13 @@ impl Client {
         (status, json)
     }
 
+    /// What a call with `body` answers, which must be `expected`.
+    pub async fn does(&self, method: &str, uri: &str, body: Value, expected: StatusCode) -> Value {
+        let (status, answer) = self.call(method, uri, Some(body)).await;
+        assert_eq!(status, expected, "{method} {uri}: {answer}");
+        answer
+    }
+
     /// As [`Client::call`], with the headers of the answer.
     pub async fn call_with_headers(
         &self,

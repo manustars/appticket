@@ -311,12 +311,22 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
   than that record has when it last changed in any way, if it is waiting, resolved or closed, and
   the last of its opening and the last message received, if it is open.
 - Agents read the ticket list in pages of at most 200 tickets, the last changed first or by whose
-  turn it is: open tickets by the longest wait, then waiting ones by the longest wait, then
-  resolved ones by the latest, then closed ones by the latest. Every page is narrowed to the
-  agent's customer access and to the filters asked with it, whatever the page before was. A
-  ticket that does not change while the list is read comes once. One that changes is where it is
-  when its page is read: it comes again if it moved further on, and no more if it moved back,
-  until the list is read again from its first page.
+  turn it is, which is the order of the bench: open tickets by the longest wait, then waiting ones
+  by the longest wait, then resolved ones by the latest, then closed ones by the latest. Every
+  page is narrowed to the agent's customer access and to the filters asked with it, whatever the
+  page before was. A ticket that does not change while the list is read comes once.
+- Read one state at a time in the order of the bench, as the bench reads it, the open tickets and
+  the waiting ones miss no ticket: one that changes or joins them meanwhile is last among them
+  from then on, further on than any page read, and comes again if it was read already. Among the
+  resolved and the closed ones a ticket resolved or closed meanwhile is first: it is there when
+  the first page is read again.
+- Read whole in the order of the bench, across the states, the list misses a ticket that moves
+  back to a group already read: one opened or returned to Open once the reading is past the open
+  tickets, and one that goes from Resolved back to Waiting once it is past the waiting ones. Read
+  the last changed first, it misses every ticket not read yet that changes, which moves to the
+  start. Such a ticket is there when the list is read again from its first page; one that moves
+  further on comes again there, as it is then. A change that is saved only after a page was read
+  counts from when it began, and can be missed in the same way.
 - The core keeps the history of every ticket: each change of its state and of its priority, and
   each move to another customer, with its time and who or what made it (an agent, a received
   message, an add-on or the product itself), and, for a change to Waiting, the reason. It lasts
