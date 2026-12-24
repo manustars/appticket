@@ -8,7 +8,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::portal_messages::e_mail;
-use super::{Client, agent_with};
+use super::{ADA, Client, agent_with};
 use crate::customer_access::CustomerAccess;
 use crate::http::tickets::NEXT_CURSOR_HEADER;
 use crate::roles::Permission;
@@ -96,9 +96,7 @@ async fn opened(agent: &Client, customer: Uuid) -> i64 {
 /// `agent` moves the ticket through `states`, one after the other.
 async fn moved(agent: &Client, number: i64, states: &[&str]) {
     for state in states {
-        let uri = format!("/api/tickets/{number}/state");
-        let body = json!({ "state": state });
-        agent.does("PUT", &uri, body, StatusCode::NO_CONTENT).await;
+        agent.moves(number, state).await;
     }
 }
 
@@ -128,10 +126,17 @@ async fn bench(db: &PgPool) -> Bench {
     moved(&agent, t[7], &["resolved", "closed"]).await;
     // Opened first, but the help desk owes its next step only since it returned to Open.
     moved(&agent, t[0], &["waiting", "open"]).await;
+    // An agent's note changes a ticket and leaves its turn as it was: the two orders differ in
+    // the open, the waiting and the resolved tickets.
+    for noted in [t[3], t[2], t[1]] {
+        let uri = format!("/api/tickets/{noted}/notes");
+        let note = json!({"body": "Called back."});
+        agent.does("POST", &uri, note, StatusCode::CREATED).await;
+    }
     Bench {
         agent,
         in_order: vec![t[1], t[0], t[2], t[4], t[5], t[3], t[7], t[6]],
-        last_changed_first: vec![t[0], t[7], t[6], t[5], t[4], t[3], t[2], t[1]],
+        last_changed_first: vec![t[1], t[2], t[3], t[0], t[7], t[6], t[5], t[4]],
     }
 }
 
@@ -270,14 +275,6 @@ async fn tickets_that_change_between_pages_move_no_other_ticket(db: PgPool) {
     assert_eq!(again, [another, o4, r1, o3, w1, o1, new, w2, o2]);
 }
 
-/// The requester writes on `number` in the portal.
-async fn writes(requester: &Client, number: i64) {
-    let uri = format!("/api/portal/tickets/{number}/messages");
-    let body = Some(json!({"body": "It still jams."}));
-    let (status, answer) = requester.call("POST", &uri, body).await;
-    assert_eq!(status, StatusCode::CREATED, "{answer}");
-}
-
 /// A requester's message between two pages puts its ticket last among the open ones, whose turn
 /// has just started. In the order of the bench that is further on than any page read among the
 /// open tickets: the ticket comes there, as it is now, also when it was resolved and the message
@@ -287,7 +284,6 @@ async fn writes(requester: &Client, number: i64) {
 /// wrote on come once.
 #[sqlx::test]
 async fn a_requester_s_message_between_pages_moves_only_its_ticket(db: PgPool) {
-    const ADA: &str = "ada@brightfield.test";
     let agent = Client::new(&db).await;
     let brightfield = testing::customer(&db, "Brightfield").await;
     testing::requester(&db, brightfield, ADA).await;
@@ -304,16 +300,16 @@ async fn a_requester_s_message_between_pages_moves_only_its_ticket(db: PgPool) {
     let (first, cursor) = page(&agent, query, None).await;
     assert_eq!(first, [o1, o2]);
     // Ada writes on a ticket read already, on one not read yet and on the resolved one.
-    writes(&ada, o1).await;
-    writes(&ada, o3).await;
-    writes(&ada, r1).await;
+    ada.writes_in_the_portal(o1).await;
+    ada.writes_in_the_portal(o3).await;
+    ada.writes_in_the_portal(r1).await;
     let (second, cursor) = page(&agent, query, cursor.as_deref()).await;
     assert_eq!(second, [o4, o1]);
     let (third, cursor) = rows(&agent, query, cursor.as_deref()).await;
     assert_eq!(numbers(&third), [o3, r1]);
     assert_eq!(third[1]["state"], "open", "as it is now");
     // And on the waiting one, while the pages are still among the open tickets.
-    writes(&ada, w1).await;
+    ada.writes_in_the_portal(w1).await;
     let (fourth, cursor) = rows(&agent, query, cursor.as_deref()).await;
     assert_eq!(numbers(&fourth), [w1]);
     assert_eq!(fourth[0]["state"], "open");
@@ -322,8 +318,8 @@ async fn a_requester_s_message_between_pages_moves_only_its_ticket(db: PgPool) {
     let query = "limit=2";
     let (first, cursor) = page(&agent, query, None).await;
     assert_eq!(first, [w1, r1]);
-    writes(&ada, o2).await;
-    writes(&ada, r1).await;
+    ada.writes_in_the_portal(o2).await;
+    ada.writes_in_the_portal(r1).await;
     let rest = pages_after(&agent, query, cursor).await;
     assert_eq!(rest, [vec![o3, o1], vec![o4]]);
     let again = pages(&agent, query).await.concat();
@@ -331,15 +327,15 @@ async fn a_requester_s_message_between_pages_moves_only_its_ticket(db: PgPool) {
 }
 
 /// The list read one group at a time, as the bench reads it: the tickets of one state in the
-/// order of the bench. Among the open tickets, and among the waiting ones, whatever changes
-/// between two pages is last in its group from then on, further on than any page read: no ticket
-/// of the group is missed, whether nothing happens to it, the requester writes on it or it joins
-/// the group meanwhile; one read already that changes comes again, and one that left the group
-/// comes no more. Among the resolved tickets, the latest first, a ticket resolved meanwhile is at
-/// the start: it is there when the first page is read again, and the others come once.
+/// order of the bench. Among the open tickets, and among the waiting ones, a ticket the requester
+/// writes on or whose state changes between two pages is last in its group from then on, further
+/// on than any page read: no ticket of the group is missed, whether nothing happens to it, the
+/// requester writes on it or it joins the group by a change of state meanwhile; one read already
+/// that so changes comes again, and one that left the group comes no more. Among the resolved
+/// tickets, the latest first, a ticket resolved meanwhile is at the start: it is there when the
+/// first page is read again, and the others come once.
 #[sqlx::test]
 async fn a_group_read_by_itself_misses_no_ticket_while_tickets_change(db: PgPool) {
-    const ADA: &str = "ada@brightfield.test";
     let agent = Client::new(&db).await;
     let brightfield = testing::customer(&db, "Brightfield").await;
     testing::requester(&db, brightfield, ADA).await;
@@ -363,8 +359,8 @@ async fn a_group_read_by_itself_misses_no_ticket_while_tickets_change(db: PgPool
     assert_eq!(first, [o1, o2]);
     // Ada writes on a ticket read already and on one not read yet; a waiting ticket returns to
     // Open; an open one not read yet is resolved; a ticket is opened.
-    writes(&ada, o1).await;
-    writes(&ada, o3).await;
+    ada.writes_in_the_portal(o1).await;
+    ada.writes_in_the_portal(o3).await;
     moved(&agent, w1, &["open"]).await;
     moved(&agent, o4, &["resolved"]).await;
     let new = opened(&agent, brightfield).await;
@@ -376,7 +372,7 @@ async fn a_group_read_by_itself_misses_no_ticket_while_tickets_change(db: PgPool
     assert_eq!(first, [w2, w3]);
     // Ada writes on a waiting ticket not read yet, which returns to Open; one read already
     // returns to Open and waits again; an open ticket waits.
-    writes(&ada, w4).await;
+    ada.writes_in_the_portal(w4).await;
     moved(&agent, w2, &["open", "waiting"]).await;
     moved(&agent, o2, &["waiting"]).await;
     let rest = pages_after(&agent, query, cursor).await;
@@ -387,7 +383,7 @@ async fn a_group_read_by_itself_misses_no_ticket_while_tickets_change(db: PgPool
     assert_eq!(first, [o4, r3]);
     // An open ticket is resolved; Ada writes on a resolved one not read yet, which reopens.
     moved(&agent, o5, &["resolved"]).await;
-    writes(&ada, r2).await;
+    ada.writes_in_the_portal(r2).await;
     let rest = pages_after(&agent, query, cursor).await;
     assert_eq!(rest, [vec![r1]]);
     let (first, _) = page(&agent, query, None).await;
@@ -439,6 +435,13 @@ fn sorted(mut numbers: Vec<i64>) -> Vec<i64> {
     numbers
 }
 
+/// The tickets of `whole`, a list read in its order, that come after the page `first` it starts
+/// with and are among `of`, one customer's.
+fn after_the_first(whole: &[i64], first: &[i64], of: &[i64]) -> Vec<i64> {
+    let after = whole[first.len()..].iter().copied();
+    after.filter(|number| of.contains(number)).collect()
+}
+
 /// Every page is narrowed to the agent's customer access, in both orders: an agent limited to
 /// Brightfield gets full pages of Brightfield's tickets and none of Oakmont's, on the first page
 /// and on every one after it, also with a cursor that an agent with access to all customers was
@@ -459,12 +462,8 @@ async fn every_page_is_narrowed_to_the_customer_access(db: PgPool) {
         assert_eq!(everyone_s.len(), 12, "{order}");
         let (first, cursor) = page(&t.admin, &query, None).await;
         let rest = pages_after(&limited, &query, cursor).await;
-        let after_the_first: Vec<i64> = everyone_s[first.len()..]
-            .iter()
-            .copied()
-            .filter(|number| t.of_brightfield.contains(number))
-            .collect();
-        assert_eq!(rest.concat(), after_the_first, "{order}");
+        let brightfield_s = after_the_first(&everyone_s, &first, &t.of_brightfield);
+        assert_eq!(rest.concat(), brightfield_s, "{order}");
     }
 }
 
@@ -488,12 +487,8 @@ async fn a_customer_taken_away_between_pages_is_on_no_later_page(db: PgPool) {
             .await;
 
         let rest = pages_after(&agent, &query, cursor).await;
-        let brightfield_s_after_the_first: Vec<i64> = whole[first.len()..]
-            .iter()
-            .copied()
-            .filter(|number| t.of_brightfield.contains(number))
-            .collect();
-        assert_eq!(rest.concat(), brightfield_s_after_the_first, "{order}");
+        let brightfield_s = after_the_first(&whole, &first, &t.of_brightfield);
+        assert_eq!(rest.concat(), brightfield_s, "{order}");
         assert!(rest.iter().all(|page| page.len() <= 3), "{order}");
 
         let both = json!({"kind": "list", "customer_ids": [t.brightfield, t.oakmont]});
@@ -508,7 +503,7 @@ async fn a_customer_taken_away_between_pages_is_on_no_later_page(db: PgPool) {
 #[sqlx::test]
 async fn the_filters_work_with_the_cursor(db: PgPool) {
     let t = two_customers(&db).await;
-    let ada = testing::requester(&db, t.brightfield, "ada@brightfield.test").await;
+    let ada = testing::requester(&db, t.brightfield, ADA).await;
     let site = crate::sites::create(&db, t.brightfield, "Head office", "Via dei Tigli 1")
         .await
         .unwrap();
@@ -578,14 +573,9 @@ async fn the_filters_work_with_the_cursor(db: PgPool) {
     let (first, cursor) = page(&t.admin, "order=bench&limit=5", None).await;
     let cursor = cursor.unwrap();
     let of_oakmont = format!("order=bench&customer={}", t.oakmont);
-    let oakmont_s_after_the_first: Vec<i64> = whole[first.len()..]
-        .iter()
-        .copied()
-        .filter(|number| t.of_oakmont.contains(number))
-        .collect();
     assert_eq!(
         page(&t.admin, &of_oakmont, Some(&cursor)).await.0,
-        oakmont_s_after_the_first
+        after_the_first(&whole, &first, &t.of_oakmont)
     );
 
     // A cursor asked in the other order.

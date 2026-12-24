@@ -2419,10 +2419,18 @@ export interface paths {
          *     request. A ticket that does not change meanwhile comes once, whatever happens to the others.
          *
          *     Read one state at a time in the order of the bench (`state=open&order=bench`), the open
-         *     tickets and the waiting ones miss no ticket: one that changes or joins them meanwhile is last
-         *     among them from then on, and comes again if it was read already. Among the resolved and the
-         *     closed ones a ticket resolved or closed meanwhile is first, and is there when the first page
-         *     is read again.
+         *     tickets and the waiting ones are read forwards: a turn that changes moves its ticket further
+         *     on, never back, so that no ticket already among them is missed. A ticket whose turn starts
+         *     now, by a change of state or a message just received, is last among them, and comes again if
+         *     it was read already. One an agent attaches a message to from the inbox counts from when the
+         *     message was received: it moves further on, and need not be last nor come again.
+         *
+         *     A ticket that joins what is being read with its turn as it was (assigned to the agent, moved
+         *     to the customer, of a customer added to the agent's customer access, given the topic, the site
+         *     or the asset asked for) can be behind the place already read, and so can one whose change is
+         *     saved only after the page was read: it is there when the tickets are read again from the
+         *     first page. Among the resolved and the closed ones a ticket resolved or closed meanwhile is
+         *     first, on the first page when that is read again.
          *
          *     Read across the states, the order of the bench misses a ticket that moves back to a group
          *     already read (one opened or returned to Open past the open tickets, one that goes from

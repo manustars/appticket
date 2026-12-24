@@ -11,7 +11,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::inbound_mail_limits::{ScriptedServer, read_once};
-use super::{Client, agent_with};
+use super::{ADA, Client, agent_with};
 use crate::customer_access::CustomerAccess;
 use crate::roles::Permission;
 use crate::testing;
@@ -23,8 +23,7 @@ const OUT_OF_OFFICE: &str = "Auto-Submitted: auto-replied\r\n";
 const DELIVERY_REPORT: &str = "Auto-Submitted: auto-replied\r\nMIME-Version: 1.0\r\n\
     Content-Type: multipart/report; report-type=delivery-status; boundary=\"parts\"\r\n";
 
-/// Ada's addresses: the one she writes from, and her second.
-const ADA: &str = "ada@brightfield.test";
+/// Ada's second address, beside the one she writes from.
 const ADA_AT_HOME: &str = "ada@home.test";
 
 /// The help desk's mailbox, whose messages the mail reader reads as they come.
@@ -104,14 +103,6 @@ impl Desk {
         self.agent.get(&format!("/api/tickets/{number}")).await
     }
 
-    async fn move_to(&self, number: i64, state: &str) {
-        let uri = format!("/api/tickets/{number}/state");
-        let body = json!({ "state": state });
-        self.agent
-            .does("PUT", &uri, body, StatusCode::NO_CONTENT)
-            .await;
-    }
-
     /// An agent's reply on the ticket, as the outbox sends it.
     async fn reply(&self, number: i64) -> String {
         let uri = format!("/api/tickets/{number}/replies");
@@ -167,7 +158,7 @@ async fn an_automatic_reply_joins_its_ticket_and_changes_nothing_else(db: PgPool
     let in_portal = format!("/api/portal/tickets/{number}");
     let mut marks = vec![false];
     for state in ["open", "waiting", "resolved"] {
-        desk.move_to(number, state).await;
+        desk.agent.moves(number, state).await;
         // Changed last, so that it is the first in every list.
         desk.mailbox.receives(ADA, "", None).await;
         let lists = async |desk: &Desk| {
@@ -203,7 +194,7 @@ async fn an_automatic_reply_joins_its_ticket_and_changes_nothing_else(db: PgPool
     let answers = format!("In-Reply-To: <{first}>\r\n");
     assert!(reply.contains(&answers), "{reply}");
 
-    desk.move_to(number, "resolved").await;
+    desk.agent.moves(number, "resolved").await;
     desk.mailbox.receives(ADA_AT_HOME, "", Some(&first)).await;
     let ticket = desk.ticket(number).await;
     assert_eq!(ticket["state"], "open");
@@ -269,7 +260,7 @@ async fn a_reply_goes_on_from_the_last_one_sent_not_from_its_automatic_reply(db:
 async fn an_automatic_message_answering_no_ticket_waits_in_the_inbox(db: PgPool) {
     let mut desk = Desk::new(&db).await;
     let (closed, first) = desk.ticket_of_ada().await;
-    desk.move_to(closed, "closed").await;
+    desk.agent.moves(closed, "closed").await;
     let customer = format!("/api/customers/{}", desk.brightfield);
     let tickets = desk.agent.get("/api/tickets").await;
     let known = desk.agent.get(&customer).await;
@@ -307,7 +298,7 @@ async fn an_automatic_message_answering_no_ticket_waits_in_the_inbox(db: PgPool)
 async fn agents_sort_an_automatic_message_as_any_other(db: PgPool) {
     let mut desk = Desk::new(&db).await;
     let (number, _) = desk.ticket_of_ada().await;
-    desk.move_to(number, "resolved").await;
+    desk.agent.moves(number, "resolved").await;
     let new = "new.person@brightfield.test";
     let opening = desk.mailbox.receives(new, OUT_OF_OFFICE, None).await;
     for _ in 0..2 {
@@ -439,7 +430,7 @@ async fn any_other_message_and_a_delivery_report_are_treated_as_before(db: PgPoo
         &report_in_capitals,
     ] {
         let (number, first) = desk.ticket_of_ada().await;
-        desk.move_to(number, "resolved").await;
+        desk.agent.moves(number, "resolved").await;
         let from = "MAILER-DAEMON@mail.test";
         desk.mailbox.receives(from, headers, Some(&first)).await;
         let mut ticket = desk.ticket(number).await;
@@ -466,7 +457,7 @@ async fn any_other_message_and_a_delivery_report_are_treated_as_before(db: PgPoo
 async fn a_message_kept_by_its_headers_or_without_a_sender_is_marked_too(db: PgPool) {
     let mut desk = Desk::new(&db).await;
     let (number, first) = desk.ticket_of_ada().await;
-    desk.move_to(number, "resolved").await;
+    desk.agent.moves(number, "resolved").await;
     desk.mailbox.max_message_bytes = 2048;
     let padding = "x".repeat(4096);
     let large = |from: &str, headers: &str| {

@@ -167,30 +167,34 @@ enum ListOrder {
 impl ListOrder {
     fn asked(order: Option<&str>) -> Result<ListOrder, ApiError> {
         match order.map(str::trim) {
-            None | Some("" | "updated") => Ok(ListOrder::Updated),
-            Some("bench") => Ok(ListOrder::Bench),
+            None | Some("" | UPDATED) => Ok(ListOrder::Updated),
+            Some(BENCH) => Ok(ListOrder::Bench),
             Some(_) => Err(ApiError::BadRequest(
                 "the order must be updated or bench".into(),
             )),
         }
     }
-
-    /// The letter that says in a cursor which order it is of.
-    fn letter(self) -> &'static str {
-        match self {
-            ListOrder::Updated => "u",
-            ListOrder::Bench => "b",
-        }
-    }
 }
 
-/// The group of the bench a ticket in `state` is in, in the order the bench reads the groups.
-fn bench_group(state: TicketState) -> i32 {
-    match state {
-        TicketState::Open => 0,
-        TicketState::Waiting => 1,
-        TicketState::Resolved => 2,
-        TicketState::Closed => 3,
+/// The orders as the `order` parameter names them, and as a cursor says which one it is of.
+const UPDATED: &str = "updated";
+const BENCH: &str = "bench";
+
+/// The groups of the bench: a ticket's state says its group.
+const GROUPS: [TicketState; 4] = [
+    TicketState::Open,
+    TicketState::Waiting,
+    TicketState::Resolved,
+    TicketState::Closed,
+];
+
+/// A group of the bench as a cursor names it.
+fn group_name(group: TicketState) -> &'static str {
+    match group {
+        TicketState::Open => "open",
+        TicketState::Waiting => "waiting",
+        TicketState::Resolved => "resolved",
+        TicketState::Closed => "closed",
     }
 }
 
@@ -198,13 +202,19 @@ fn bench_group(state: TicketState) -> i32 {
 /// next page starts. It says nothing of which tickets are listed: every page is narrowed by the
 /// filters and the customer access of its own request, so that a cursor made up or given to
 /// someone else reads nothing more than a first page would.
-struct Place {
-    order: ListOrder,
-    /// The ticket's group in the order of the bench; unused in the list's own order.
-    group: i32,
-    /// When the ticket last changed in the list's own order, `turn_since` in that of the bench.
-    instant: OffsetDateTime,
-    number: i64,
+enum Place {
+    /// In the list's own order: when the ticket last changed, and its number.
+    Updated {
+        updated_at: OffsetDateTime,
+        number: i64,
+    },
+    /// In the order of the bench: the ticket's group, which its state says, since when it is its
+    /// turn, and its number.
+    Bench {
+        group: TicketState,
+        turn_since: OffsetDateTime,
+        number: i64,
+    },
 }
 
 /// What a cursor starts with, so that one written in another way later is told apart.
@@ -213,28 +223,46 @@ const CURSOR_VERSION: &str = "1";
 impl Place {
     /// The place of `ticket` in `order`.
     fn of(ticket: &TicketSummary, order: ListOrder) -> Place {
-        Place {
-            order,
-            group: bench_group(ticket.state),
-            instant: match order {
-                ListOrder::Updated => ticket.updated_at,
-                ListOrder::Bench => ticket.turn_since,
+        match order {
+            ListOrder::Updated => Place::Updated {
+                updated_at: ticket.updated_at,
+                number: ticket.number,
             },
-            number: ticket.number,
+            ListOrder::Bench => Place::Bench {
+                group: ticket.state,
+                turn_since: ticket.turn_since,
+                number: ticket.number,
+            },
+        }
+    }
+
+    /// The order the place is of.
+    fn order(&self) -> ListOrder {
+        match self {
+            Place::Updated { .. } => ListOrder::Updated,
+            Place::Bench { .. } => ListOrder::Bench,
         }
     }
 
     /// The place as a cursor: its parts in hexadecimal, for clients to give back as they got it.
-    /// The instant is in microseconds, the most the database keeps.
     fn cursor(&self) -> String {
-        let micros = self.instant.unix_timestamp_nanos() / 1000;
-        let letter = self.order.letter();
-        let number = self.number;
-        hex::encode(match self.order {
-            ListOrder::Updated => format!("{CURSOR_VERSION}:{letter}:{micros}:{number}"),
-            ListOrder::Bench => {
-                format!("{CURSOR_VERSION}:{letter}:{}:{micros}:{number}", self.group)
+        // In microseconds, the most the database keeps. Both instants are ones the database
+        // took from its own clock, so none is before 1970 and no sign is written; `asked` reads
+        // none.
+        let micros = |instant: &OffsetDateTime| instant.unix_timestamp_nanos() / 1000;
+        hex::encode(match self {
+            Place::Updated { updated_at, number } => {
+                format!("{CURSOR_VERSION}:{UPDATED}:{}:{number}", micros(updated_at))
             }
+            Place::Bench {
+                group,
+                turn_since,
+                number,
+            } => format!(
+                "{CURSOR_VERSION}:{BENCH}:{}:{}:{number}",
+                group_name(*group),
+                micros(turn_since)
+            ),
         })
     }
 
@@ -256,45 +284,44 @@ impl Place {
             .ok()
             .and_then(|bytes| String::from_utf8(bytes).ok())
             .ok_or_else(unknown)?;
+        // Only what `cursor` writes is read: digits, as it writes them, and an instant the
+        // database could not hold is refused here, not by the database.
+        let instant = |micros: &str| {
+            Some(micros)
+                .filter(|micros| !micros.is_empty() && micros.bytes().all(|b| b.is_ascii_digit()))
+                .and_then(|micros| micros.parse::<i128>().ok())
+                .and_then(|micros| micros.checked_mul(1000))
+                .and_then(|nanos| OffsetDateTime::from_unix_timestamp_nanos(nanos).ok())
+        };
+        let number = |number: &str| {
+            Some(number)
+                .filter(|number| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
+                .and_then(|number| number.parse::<i64>().ok())
+        };
         let parts: Vec<&str> = text.split(':').collect();
-        let (of, group, micros, number) = match parts[..] {
-            [CURSOR_VERSION, "u", micros, number] => (ListOrder::Updated, "0", micros, number),
-            [CURSOR_VERSION, "b", group, micros, number] => {
-                (ListOrder::Bench, group, micros, number)
-            }
+        let place = match parts[..] {
+            [CURSOR_VERSION, UPDATED, at, n] => Place::Updated {
+                updated_at: instant(at).ok_or_else(unknown)?,
+                number: number(n).ok_or_else(unknown)?,
+            },
+            [CURSOR_VERSION, BENCH, group, since, n] => Place::Bench {
+                group: GROUPS
+                    .into_iter()
+                    .find(|state| group_name(*state) == group)
+                    .ok_or_else(unknown)?,
+                turn_since: instant(since).ok_or_else(unknown)?,
+                number: number(n).ok_or_else(unknown)?,
+            },
             _ => return Err(unknown()),
         };
-        // Only what `cursor` writes is read: digits, as it writes them. No instant is before
-        // 1970, and one the database could not hold is refused here, not by the database.
-        let digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
-        if ![group, micros, number].into_iter().all(digits) {
-            return Err(unknown());
-        }
-        let group: i32 = group
-            .parse()
-            .ok()
-            .filter(|g| (0..=3).contains(g))
-            .ok_or_else(unknown)?;
-        let instant = micros
-            .parse::<i128>()
-            .ok()
-            .and_then(|micros| micros.checked_mul(1000))
-            .and_then(|nanos| OffsetDateTime::from_unix_timestamp_nanos(nanos).ok())
-            .ok_or_else(unknown)?;
-        let number: i64 = number.parse().map_err(|_| unknown())?;
-        if of != order {
+        if place.order() != order {
             return Err(ApiError::BadRequest(
                 "the cursor is of the list in another order: read the list again from its first \
                  page, without a cursor"
                     .into(),
             ));
         }
-        Ok(Some(Place {
-            order,
-            group,
-            instant,
-            number,
-        }))
+        Ok(Some(place))
     }
 }
 
@@ -302,26 +329,24 @@ impl Place {
 /// first; then, a million days on, that of a waiting one; then, as far on again, how long ago a
 /// ticket was resolved, the latest first; then how long ago one was closed. One value and not the
 /// group followed by the wait, so that the database knows how many tickets come after a place:
-/// of a comparison of rows it weighs the first part only. `$group` is what says the group, with
-/// `$open`, `$waiting` and `$resolved` as it says them, and `$turn_since` the instant. For the
-/// ticket `t` it is the very expression of the index `tickets_bench_order` (migration 0072),
-/// which gives this order only while they are the same.
+/// of a comparison of rows it weighs the first part only. `$group` is the state that says the
+/// group and `$turn_since` the instant. For the ticket `t` it is the very expression of the index
+/// `tickets_bench_order` (migration 0072), which gives this order only while they are the same.
+///
+/// The four groups stay apart while every `turn_since` is within 500,000 days of the year 2000,
+/// which is until the year 3369: each group then spans less than the million days to the next.
+/// That is enough, as `turn_since` is only ever an instant the database took from its clock.
 macro_rules! bench_place {
-    ($group:literal, $open:literal, $waiting:literal, $resolved:literal, $turn_since:literal) => {
+    ($group:literal, $turn_since:literal) => {
         concat!(
             "(CASE ",
             $group,
-            " WHEN ",
-            $open,
-            " THEN ",
+            " WHEN 'open' THEN ",
             $turn_since,
-            " - timestamptz '2000-01-01 00:00:00+00' WHEN ",
-            $waiting,
-            " THEN ",
+            " - timestamptz '2000-01-01 00:00:00+00' WHEN 'waiting' THEN ",
             $turn_since,
-            " - timestamptz '2000-01-01 00:00:00+00' + interval '1000000 days' WHEN ",
-            $resolved,
-            " THEN timestamptz '2000-01-01 00:00:00+00' - ",
+            " - timestamptz '2000-01-01 00:00:00+00' + interval '1000000 days'",
+            " WHEN 'resolved' THEN timestamptz '2000-01-01 00:00:00+00' - ",
             $turn_since,
             " + interval '2000000 days' ELSE timestamptz '2000-01-01 00:00:00+00' - ",
             $turn_since,
@@ -382,43 +407,34 @@ macro_rules! list_query {
 
 /// The list's own order, the last changed first, and what comes after the place of a ticket last
 /// changed at `$13`, with the number `$14`.
-macro_rules! by_last_change {
+macro_rules! updated_order {
     () => {
         "t.updated_at DESC, t.number DESC"
     };
 }
-const FIRST_BY_LAST_CHANGE: &str = list_query!("", by_last_change!());
-const NEXT_BY_LAST_CHANGE: &str = list_query!(
+const UPDATED_FIRST_PAGE: &str = list_query!("", updated_order!());
+const UPDATED_NEXT_PAGE: &str = list_query!(
     " AND (t.updated_at, t.number) < ($13::timestamptz, $14::bigint)",
-    by_last_change!()
+    updated_order!()
 );
 
 /// The order of the bench, and what comes after the place of a ticket of the group `$15` whose
 /// turn it is since `$13`, with the number `$14`.
-macro_rules! by_turn {
+macro_rules! bench_order {
     () => {
-        concat!(
-            bench_place!(
-                "t.state",
-                "'open'",
-                "'waiting'",
-                "'resolved'",
-                "t.turn_since"
-            ),
-            ", t.number"
-        )
+        concat!(bench_place!("t.state", "t.turn_since"), ", t.number")
     };
 }
-const FIRST_BY_TURN: &str = list_query!("", by_turn!());
-const NEXT_BY_TURN: &str = list_query!(
+const BENCH_FIRST_PAGE: &str = list_query!("", bench_order!());
+const BENCH_NEXT_PAGE: &str = list_query!(
     concat!(
         " AND (",
-        by_turn!(),
+        bench_order!(),
         ") > (",
-        bench_place!("$15::int", "0", "1", "2", "$13::timestamptz"),
+        bench_place!("$15::text", "$13::timestamptz"),
         ", $14::bigint)"
     ),
-    by_turn!()
+    bench_order!()
 );
 
 /// Tickets within the agent's customer access, a page at a time.
@@ -429,10 +445,18 @@ const NEXT_BY_TURN: &str = list_query!(
 /// request. A ticket that does not change meanwhile comes once, whatever happens to the others.
 ///
 /// Read one state at a time in the order of the bench (`state=open&order=bench`), the open
-/// tickets and the waiting ones miss no ticket: one that changes or joins them meanwhile is last
-/// among them from then on, and comes again if it was read already. Among the resolved and the
-/// closed ones a ticket resolved or closed meanwhile is first, and is there when the first page
-/// is read again.
+/// tickets and the waiting ones are read forwards: a turn that changes moves its ticket further
+/// on, never back, so that no ticket already among them is missed. A ticket whose turn starts
+/// now, by a change of state or a message just received, is last among them, and comes again if
+/// it was read already. One an agent attaches a message to from the inbox counts from when the
+/// message was received: it moves further on, and need not be last nor come again.
+///
+/// A ticket that joins what is being read with its turn as it was (assigned to the agent, moved
+/// to the customer, of a customer added to the agent's customer access, given the topic, the site
+/// or the asset asked for) can be behind the place already read, and so can one whose change is
+/// saved only after the page was read: it is there when the tickets are read again from the
+/// first page. Among the resolved and the closed ones a ticket resolved or closed meanwhile is
+/// first, on the first page when that is read again.
 ///
 /// Read across the states, the order of the bench misses a ticket that moves back to a group
 /// already read (one opened or returned to Open past the open tickets, one that goes from
@@ -474,10 +498,10 @@ async fn list_tickets(
     let after = Place::asked(filter.cursor.as_deref(), order)?;
 
     let query = sqlx::query_as(match (order, &after) {
-        (ListOrder::Updated, None) => FIRST_BY_LAST_CHANGE,
-        (ListOrder::Updated, Some(_)) => NEXT_BY_LAST_CHANGE,
-        (ListOrder::Bench, None) => FIRST_BY_TURN,
-        (ListOrder::Bench, Some(_)) => NEXT_BY_TURN,
+        (ListOrder::Updated, None) => UPDATED_FIRST_PAGE,
+        (ListOrder::Updated, Some(_)) => UPDATED_NEXT_PAGE,
+        (ListOrder::Bench, None) => BENCH_FIRST_PAGE,
+        (ListOrder::Bench, Some(_)) => BENCH_NEXT_PAGE,
     })
     .bind(states)
     .bind(unassigned)
@@ -492,15 +516,14 @@ async fn list_tickets(
     .bind(topic)
     // One more than the page holds, to know whether another page follows.
     .bind(i64::from(limit) + 1);
-    let query = match &after {
+    let query = match after {
         None => query,
-        Some(place) => {
-            let query = query.bind(place.instant).bind(place.number);
-            match order {
-                ListOrder::Updated => query,
-                ListOrder::Bench => query.bind(place.group),
-            }
-        }
+        Some(Place::Updated { updated_at, number }) => query.bind(updated_at).bind(number),
+        Some(Place::Bench {
+            group,
+            turn_since,
+            number,
+        }) => query.bind(turn_since).bind(number).bind(group),
     };
     let mut tickets: Vec<TicketSummary> = query.fetch_all(&state.db).await?;
 

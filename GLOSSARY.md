@@ -135,9 +135,9 @@ received on it; a waiting, resolved or closed ticket counts from when it became 
 _Avoid_: Ball, SLA timer, age
 
 **Bench**:
-Where agents work on tickets: the queue of tickets in groups by whose turn it is (open, then
-waiting, then resolved), each by how long, with the ticket being worked on beside it. The ticket
-list gives the order of its groups as `bench`.
+Where agents work on tickets: the tickets, in groups by whose turn it is (open, then waiting,
+then resolved), each by how long, with the ticket being worked on beside it. The ticket list
+gives the order of its groups as `bench`, with the closed tickets after them.
 _Avoid_: Workspace, dashboard, board
 
 **Parent ticket** / **Child ticket**:
