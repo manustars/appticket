@@ -27,6 +27,7 @@ mod assets_within_access;
 mod assignees_within_access;
 mod automatic_messages;
 mod browser_headers;
+mod crossing_changes;
 mod customer_access;
 mod customers_narrowed;
 mod default_role;
@@ -1416,6 +1417,52 @@ async fn agent_with(
 ) -> Client {
     let role = role_with(db, &format!("Role of {email}"), permissions).await;
     Client::with_access(db, email, role, access).await
+}
+
+/// Runs `one` and `other` at the same moment, one waiting for the other: the row that `take` locks
+/// by its `id`, which the first of them takes, is held until both wait for a lock, `one` before the
+/// other when `one_first`. Returns the answers of `one` and of `other`.
+async fn crossed(
+    db: &PgPool,
+    (take, id): (&'static str, Uuid),
+    one_first: bool,
+    one: impl Future<Output = (StatusCode, Value)>,
+    other: impl Future<Output = (StatusCode, Value)>,
+) -> ((StatusCode, Value), (StatusCode, Value)) {
+    let mut holder = db.begin().await.unwrap();
+    sqlx::query(take)
+        .bind(id)
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+    let after_the_first = async |second: bool| {
+        if second {
+            assert!(testing::some_statement_waits_for_a_lock(db).await);
+        }
+    };
+    let one = async {
+        after_the_first(!one_first).await;
+        one.await
+    };
+    let other = async {
+        after_the_first(one_first).await;
+        other.await
+    };
+    let let_go = async {
+        assert!(testing::statements_wait_for_locks(db, 2).await);
+        holder.commit().await.unwrap();
+    };
+    let (one, other, ()) = tokio::join!(one, other, let_go);
+    (one, other)
+}
+
+/// The id of the ticket with that number.
+async fn ticket_id(db: &PgPool, number: i64) -> Uuid {
+    sqlx::query_scalar("SELECT id FROM tickets WHERE number = $1")
+        .bind(number)
+        .fetch_one(db)
+        .await
+        .unwrap()
 }
 
 /// How a limited agent is refused an address nobody has outside the mail domains registered on the
@@ -3139,7 +3186,7 @@ async fn announcements_are_sent_and_listed_through_the_api(db: PgPool) {
     crate::key_requesters::mark(&db, ada, None).await.unwrap();
     let outage = testing::ticket(&db, own, None, "outage@northgate.test").await;
     let child = testing::ticket(&db, brightfield, None, "a@brightfield.test").await;
-    crate::parents::attach(&db, child, outage).await.unwrap();
+    testing::attach(&db, child, outage).await.unwrap();
     let uri = format!("/api/tickets/{outage}/announcements");
     let body = Some(serde_json::json!({ "body": "Mail is down; we are on it." }));
 

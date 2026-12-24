@@ -68,6 +68,7 @@ async fn affected_customers(tx: &mut Transaction<'_, Postgres>, ticket: Uuid) ->
 /// Locks `customers` against being offboarded until the transaction ends, before their key
 /// requesters; returns those that still are not.
 async fn lock_served(tx: &mut Transaction<'_, Postgres>, customers: &[Uuid]) -> Result<Vec<Uuid>> {
+    crate::customers::before_several(tx, customers).await?;
     Ok(sqlx::query_scalar(
         "SELECT id FROM customers WHERE id = ANY($1) AND offboarded_at IS NULL
          ORDER BY id FOR SHARE",
@@ -76,6 +77,10 @@ async fn lock_served(tx: &mut Transaction<'_, Postgres>, customers: &[Uuid]) -> 
     .fetch_all(&mut **tx)
     .await?)
 }
+
+/// What only an agent with access to all customers can do, completing "only an agent with access
+/// to all customers can …".
+pub(crate) const ANNOUNCE: &str = "send announcements from a parent ticket";
 
 /// Sends `body` from the parent ticket `parent` to the key requesters of its children's customers
 /// and of the customers that use the services it links, each person once, at their contact address
@@ -93,8 +98,8 @@ pub async fn send(
         return rule("an announcement cannot be empty");
     }
     let mut tx = db.begin().await?;
-    // Read before any lock: customers and their key requesters are locked before the parent, and
-    // who the announcement goes to must not change in between.
+    // Read before any lock: customers, their key requesters and the author are locked before the
+    // parent, and who the announcement goes to must not change in between.
     let read: Option<(Uuid, String)> =
         sqlx::query_as("SELECT id, title FROM tickets WHERE number = $1")
             .bind(parent)
@@ -106,6 +111,9 @@ pub async fn send(
         return rule("a customer has just been offboarded; reload and try again");
     }
     let keys = crate::key_requesters::locked_of_customers(&mut tx, &customers).await?;
+    crate::agents::lock_signed_in(&mut tx, author)
+        .await?
+        .require_all(ANNOUNCE)?;
     let (state, help_desk, child): (TicketState, bool, bool) = sqlx::query_as(
         "SELECT t.state, c.is_help_desk, t.parent_id IS NOT NULL
          FROM tickets t JOIN customers c ON c.id = t.customer_id
@@ -304,7 +312,6 @@ async fn load(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parents::attach;
     use crate::testing;
     use crate::tickets::{self, TimelineEntry};
 
@@ -349,7 +356,7 @@ mod tests {
         let a = testing::ticket(&db, brightfield, Some(lena), "a@brightfield.test").await;
         let b = testing::ticket(&db, harbor, None, "b@harbor.test").await;
         for child in [a, b] {
-            attach(&db, child, outage).await.unwrap();
+            testing::attach(&db, child, outage).await.unwrap();
         }
 
         let sent = send(
@@ -415,7 +422,7 @@ mod tests {
             .unwrap();
         for id in ["a1@brightfield.test", "a2@brightfield.test"] {
             let child = testing::ticket(&db, brightfield, None, id).await;
-            attach(&db, child, outage).await.unwrap();
+            testing::attach(&db, child, outage).await.unwrap();
         }
 
         let sent = send(&db, &testing::sender(), outage, agent, "Mail is back.")
@@ -458,7 +465,7 @@ mod tests {
         let agent = testing::agent(&db, "marco@northgate.test").await;
         let outage = testing::ticket(&db, own, None, "outage@northgate.test").await;
         let child = testing::ticket(&db, brightfield, None, "a@brightfield.test").await;
-        attach(&db, child, outage).await.unwrap();
+        testing::attach(&db, child, outage).await.unwrap();
         let other = testing::ticket(&db, brightfield, None, "b@brightfield.test").await;
         let sender = testing::sender();
         let refused = |number| send(&db, &sender, number, agent, "Still down.");
@@ -519,7 +526,7 @@ mod tests {
             (delta, "d@delta.test", TicketState::Closed),
         ] {
             let child = testing::ticket(&db, customer, None, id).await;
-            attach(&db, child, outage).await.unwrap();
+            testing::attach(&db, child, outage).await.unwrap();
             testing::set_state(&db, child, state).await.unwrap();
             children.push(child);
         }
@@ -647,7 +654,7 @@ mod tests {
         let agent = testing::agent(&db, "marco@northgate.test").await;
         let outage = testing::ticket(&db, own, None, "outage@northgate.test").await;
         let child = testing::ticket(&db, brightfield, None, "a@brightfield.test").await;
-        attach(&db, child, outage).await.unwrap();
+        testing::attach(&db, child, outage).await.unwrap();
         let sender = testing::sender();
         let sent = send(&db, &sender, outage, agent, "Mail is down.")
             .await
@@ -742,7 +749,7 @@ mod tests {
             .await
             .unwrap();
         let child = testing::ticket(&db, delta, None, "d@delta.test").await;
-        attach(&db, child, outage).await.unwrap();
+        testing::attach(&db, child, outage).await.unwrap();
         for customer in [delta, echo] {
             crate::customers::offboard(&db, customer).await.unwrap();
         }
@@ -764,7 +771,7 @@ mod tests {
         let alone = testing::ticket(&db, own, None, "alone@northgate.test").await;
         let outage = testing::ticket(&db, own, None, "outage@northgate.test").await;
         let child = testing::ticket(&db, brightfield, None, "a@brightfield.test").await;
-        attach(&db, child, outage).await.unwrap();
+        testing::attach(&db, child, outage).await.unwrap();
         let sender = testing::sender();
 
         for number in [alone, outage] {
@@ -832,7 +839,7 @@ mod tests {
         testing::agent(&db, "marco@northgate.test").await;
         let outage = testing::ticket(&db, own, None, "outage@northgate.test").await;
         let child = testing::ticket(&db, brightfield, None, "a@brightfield.test").await;
-        attach(&db, child, outage).await.unwrap();
+        testing::attach(&db, child, outage).await.unwrap();
         let other = testing::ticket(&db, brightfield, None, "b@brightfield.test").await;
         let to = &[(ada, "ada@brightfield.test")];
 
@@ -887,7 +894,7 @@ mod tests {
             .await
             .unwrap();
         let child = testing::ticket(&db, brightfield, None, "a@brightfield.test").await;
-        attach(&db, child, outage).await.unwrap();
+        testing::attach(&db, child, outage).await.unwrap();
 
         let why = write(&db, outage, &[]).await.unwrap_err();
         assert!(why.contains("goes to someone"), "{why}");
@@ -970,7 +977,7 @@ mod tests {
         let agent = testing::agent(&db, "marco@northgate.test").await;
         let outage = testing::ticket(&db, own, None, "outage@northgate.test").await;
         let child = testing::ticket(&db, brightfield, None, "a@brightfield.test").await;
-        attach(&db, child, outage).await.unwrap();
+        testing::attach(&db, child, outage).await.unwrap();
         let sent = send(&db, &testing::sender(), outage, agent, "Mail is down.")
             .await
             .unwrap();

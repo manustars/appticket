@@ -214,6 +214,22 @@ pub(crate) async fn lock_active(tx: &mut Transaction<'_, Postgres>, id: Uuid) ->
     }
 }
 
+/// Takes the turn of a change that locks `customers`, by id, before it locks any of them: with
+/// several, an import, which locks them in its files' order, never holds one of them while it
+/// waits for another. Changes that take their turn here do not wait for one another.
+pub(crate) async fn before_several(
+    tx: &mut Transaction<'_, Postgres>,
+    customers: &[Uuid],
+) -> Result<()> {
+    if customers.len() > 1 {
+        sqlx::query("SELECT pg_advisory_xact_lock_shared($1, 0)")
+            .bind(crate::advisory_locks::SEVERAL_CUSTOMERS)
+            .execute(&mut **tx)
+            .await?;
+    }
+    Ok(())
+}
+
 /// Shared-locks the customer an agent opens a ticket of, refused when offboarded, until the ticket
 /// is written: offboarding the customer waits, and a ticket that waited for it reads it offboarded.
 /// Taken before the requester and the assets, as a change to the customer's assets, which holds it,

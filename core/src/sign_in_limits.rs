@@ -94,6 +94,10 @@ impl SignInLimits {
                 // them. The address keeps them, as they may be someone else's guesses, and
                 // requests for links to the account's address are no failures of theirs.
                 let mut tx = db.begin().await?;
+                // Of two attempts that succeed together one forgets them after the other: each
+                // clears the other's attempt too.
+                advisory_locks::take_turn(&mut tx, advisory_locks::SIGN_INS_OF_ACCOUNT, &account.0)
+                    .await?;
                 withdraw(&mut *tx, attempt).await?;
                 sqlx::query(
                     "UPDATE sign_in_failures SET account = NULL
@@ -140,11 +144,7 @@ impl SignInLimits {
         domain: &str,
     ) -> anyhow::Result<bool> {
         let now = self.clock.now();
-        sqlx::query("SELECT pg_advisory_xact_lock($1, hashtext($2))")
-            .bind(advisory_locks::PORTAL_LINKS_TO_DOMAIN)
-            .bind(domain)
-            .execute(&mut *tx)
-            .await?;
+        advisory_locks::take_turn(tx, advisory_locks::PORTAL_LINKS_TO_DOMAIN, domain).await?;
         // A domain keeps only its links within the window, so at most the limit's.
         sqlx::query("DELETE FROM portal_links_by_domain WHERE domain = $1 AND sent_at <= $2")
             .bind(domain)
@@ -291,11 +291,7 @@ impl SignInLimits {
                 BY_ADDRESS,
             ),
         };
-        sqlx::query("SELECT pg_advisory_xact_lock($1, hashtext($2))")
-            .bind(lock_class)
-            .bind(key)
-            .execute(&mut *tx)
-            .await?;
+        advisory_locks::take_turn(tx, lock_class, key).await?;
         Ok(sqlx::query_scalar(query)
             .bind(counted)
             .bind(key)

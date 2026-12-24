@@ -1171,11 +1171,10 @@ pub async fn link_asset(db: &PgPool, number: i64, asset: Uuid, linked: bool) -> 
             .execute(&mut *tx)
             .await?;
     }
-    sqlx::query("UPDATE tickets SET updated_at = now() WHERE id = $1")
+    sqlx::query("UPDATE tickets SET updated_at = now(), worked_on_by_agent = true WHERE id = $1")
         .bind(ticket)
         .execute(&mut *tx)
         .await?;
-    crate::tickets::worked_on(&mut tx, ticket).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -1202,11 +1201,10 @@ pub async fn link_service(db: &PgPool, number: i64, service: Uuid, linked: bool)
             .execute(&mut *tx)
             .await?;
     }
-    sqlx::query("UPDATE tickets SET updated_at = now() WHERE id = $1")
+    sqlx::query("UPDATE tickets SET updated_at = now(), worked_on_by_agent = true WHERE id = $1")
         .bind(ticket)
         .execute(&mut *tx)
         .await?;
-    crate::tickets::worked_on(&mut tx, ticket).await?;
     tx.commit().await?;
     Ok(())
 }

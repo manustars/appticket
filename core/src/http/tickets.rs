@@ -240,7 +240,7 @@ async fn add_note(
     if crate::parents::is_parent(&state.db, number).await? {
         agent
             .customer_access
-            .require_all("write internal notes on a parent ticket")?;
+            .require_all(tickets::NOTE_ON_A_PARENT)?;
     }
     agent.grant.require(Permission::WorkTickets)?;
     tickets::add_note(&state.db, number, agent.id, &note.body).await?;
@@ -452,7 +452,7 @@ async fn set_parent(
     agent.grant.require(Permission::WorkTickets)?;
     // After the permission, which does not depend on the parent, so that the order tells nothing.
     tickets::require_within(&state.db, change.parent_number, &agent.customer_access).await?;
-    crate::parents::attach(&state.db, number, change.parent_number).await?;
+    crate::parents::attach(&state.db, number, change.parent_number, agent.id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -505,7 +505,7 @@ async fn resolve_children(
     // It writes to the key requesters of every child's customer.
     agent
         .customer_access
-        .require_all("resolve the children of a parent ticket")?;
+        .require_all(crate::parents::RESOLVE_CHILDREN)?;
     agent.grant.require(Permission::WorkTickets)?;
     agent.grant.require(Permission::Reply)?;
     let Some(sender) = &state.sender else {
@@ -544,7 +544,7 @@ async fn announce(
     // It writes to the key requesters of every customer the failure affects.
     agent
         .customer_access
-        .require_all("send announcements from a parent ticket")?;
+        .require_all(crate::announcements::ANNOUNCE)?;
     agent.grant.require(Permission::Reply)?;
     let Some(sender) = &state.sender else {
         return Err(ApiError::Conflict(

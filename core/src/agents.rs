@@ -8,7 +8,9 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::auth;
-use crate::customer_access::{CustomerAccessChange, CustomerAccessView, DefaultCustomerAccess};
+use crate::customer_access::{
+    CustomerAccess, CustomerAccessChange, CustomerAccessView, DefaultCustomerAccess,
+};
 use crate::error::{Error, Result, rule};
 use crate::roles::{self, Grant, Permission};
 
@@ -299,9 +301,7 @@ async fn lock_for_change(
     agent: Uuid,
     what: &str,
 ) -> Result<Grant> {
-    sqlx::query("SELECT 1 FROM roles WHERE is_administrator FOR UPDATE")
-        .execute(&mut **tx)
-        .await?;
+    roles::lock_administrator_role(tx).await?;
     let role: Option<Uuid> =
         sqlx::query_scalar("SELECT role_id FROM agents WHERE id = $1 FOR UPDATE")
             .bind(agent)
@@ -369,6 +369,7 @@ pub async fn set_customer_access(
     if let CustomerAccessChange::List { customer_ids } = access {
         // The list refers to its customers: they are taken before the agent, as by every change to
         // a customer that then records the agent who makes it.
+        crate::customers::before_several(&mut tx, customer_ids).await?;
         sqlx::query("SELECT 1 FROM customers WHERE id = ANY($1) ORDER BY id FOR KEY SHARE")
             .bind(customer_ids)
             .execute(&mut *tx)
@@ -463,6 +464,18 @@ pub(crate) async fn lock_acting(
     customer: Uuid,
     what: &'static str,
 ) -> Result<()> {
+    lock_signed_in(tx, agent)
+        .await?
+        .require_customer(customer, what)
+}
+
+/// Locks the agent making a change that records them, before the tickets it changes, as
+/// deactivating them and changing their customer access do, and gives their access as it is now:
+/// their session has ended when they were deactivated meanwhile.
+pub(crate) async fn lock_signed_in(
+    tx: &mut Transaction<'_, Postgres>,
+    agent: Uuid,
+) -> Result<CustomerAccess> {
     crate::tickets::lock_agents(tx, &[agent]).await?;
     let (active, all, list): (bool, bool, Vec<Uuid>) = sqlx::query_as(
         "SELECT deactivated_at IS NULL, all_customers,
@@ -475,7 +488,7 @@ pub(crate) async fn lock_acting(
     if !active {
         return Err(Error::SessionEnded);
     }
-    crate::customer_access::CustomerAccess::from_stored(all, list).require_customer(customer, what)
+    Ok(CustomerAccess::from_stored(all, list))
 }
 
 /// Sets another agent's password, the given one or a generated one (returned), and ends all of

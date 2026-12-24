@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use serde::Serialize;
-use sqlx::{PgPool, Postgres, Transaction};
+use sqlx::{PgExecutor, PgPool, Postgres, Transaction};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -82,7 +82,7 @@ pub(crate) use ticket_is_parent;
 /// Whether ticket `number` is a parent: it has children, or sent announcements. A parent gathers
 /// what concerns every customer the failure affects, so an agent with a limited customer access
 /// sees less on it than on other tickets. False for a ticket that does not exist.
-pub async fn is_parent(db: &PgPool, number: i64) -> Result<bool> {
+pub async fn is_parent(db: impl PgExecutor<'_>, number: i64) -> Result<bool> {
     Ok(sqlx::query_scalar(concat!(
         "SELECT ",
         ticket_is_parent!(),
@@ -94,14 +94,33 @@ pub async fn is_parent(db: &PgPool, number: i64) -> Result<bool> {
     .unwrap_or(false))
 }
 
-/// Makes ticket `child` a child of ticket `parent`.
-pub async fn attach(db: &PgPool, child: i64, parent: i64) -> Result<()> {
+/// [`lock`]s the parent and the child, by number as every change that takes several tickets does.
+async fn lock_both(
+    tx: &mut Transaction<'_, Postgres>,
+    parent: i64,
+    child: i64,
+) -> Result<(Row, Row)> {
+    if parent < child {
+        let parent = lock(tx, parent).await?;
+        Ok((parent, lock(tx, child).await?))
+    } else {
+        let child = lock(tx, child).await?;
+        Ok((lock(tx, parent).await?, child))
+    }
+}
+
+/// Makes ticket `child` a child of ticket `parent`, by the agent `agent`: either ticket is not
+/// found when its customer is no longer within their access.
+pub async fn attach(db: &PgPool, child: i64, parent: i64, agent: Uuid) -> Result<()> {
     if child == parent {
         return rule("a ticket cannot be its own parent");
     }
     let mut tx = db.begin().await?;
-    let p = lock(&mut tx, parent).await?;
-    let c = lock(&mut tx, child).await?;
+    let access = crate::agents::lock_signed_in(&mut tx, agent).await?;
+    let (p, c) = lock_both(&mut tx, parent, child).await?;
+    for number in [child, parent] {
+        tickets::require_within(&mut *tx, number, &access).await?;
+    }
     if !p.help_desk {
         return rule("a parent ticket belongs to the help desk's own organization");
     }
@@ -121,52 +140,56 @@ pub async fn attach(db: &PgPool, child: i64, parent: i64) -> Result<()> {
             return rule(format!("the {which} ticket is closed"));
         }
     }
-    sqlx::query("UPDATE tickets SET parent_id = $2, updated_at = now() WHERE id = $1")
-        .bind(c.id)
-        .bind(p.id)
-        .execute(&mut *tx)
-        .await?;
-    crate::tickets::worked_on(&mut tx, c.id).await?;
-    crate::tickets::worked_on(&mut tx, p.id).await?;
+    write_parent(&mut tx, c.id, Some(p.id)).await?;
+    tickets::worked_on(&mut tx, p.id).await?;
     tx.commit().await?;
     Ok(())
 }
 
 pub async fn detach(db: &PgPool, child: i64) -> Result<()> {
     let mut tx = db.begin().await?;
-    // The parent is locked before the child, as when attaching, so the two never wait on each
-    // other; the child's parent is read first and checked again once both are locked.
-    let parent: Option<Uuid> =
-        sqlx::query_scalar("SELECT parent_id FROM tickets WHERE number = $1")
-            .bind(child)
-            .fetch_optional(&mut *tx)
-            .await?
-            .flatten();
-    if let Some(parent) = parent {
-        sqlx::query("SELECT 1 FROM tickets WHERE id = $1 FOR UPDATE")
-            .bind(parent)
-            .execute(&mut *tx)
-            .await?;
-    }
-    let c = lock(&mut tx, child).await?;
+    // The child's parent is read first, so that both are locked by number, and checked again once
+    // they are.
+    let parent: Option<i64> = sqlx::query_scalar(
+        "SELECT p.number FROM tickets t JOIN tickets p ON p.id = t.parent_id WHERE t.number = $1",
+    )
+    .bind(child)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let (parent, c) = match parent {
+        Some(parent) => {
+            let (p, c) = lock_both(&mut tx, parent, child).await?;
+            (Some(p.id), c)
+        }
+        None => (None, lock(&mut tx, child).await?),
+    };
     if c.parent != parent {
         return rule("the ticket has just changed; reload and try again");
     }
-    if c.state == TicketState::Closed {
-        return rule("the ticket is closed; a closed ticket cannot change");
-    }
-    if c.parent.is_none() {
+    tickets::not_closed(c.state)?;
+    let Some(parent) = parent else {
         return rule("the ticket has no parent");
-    }
-    sqlx::query("UPDATE tickets SET parent_id = NULL, updated_at = now() WHERE id = $1")
-        .bind(c.id)
-        .execute(&mut *tx)
-        .await?;
-    crate::tickets::worked_on(&mut tx, c.id).await?;
-    if let Some(parent) = c.parent {
-        crate::tickets::worked_on(&mut tx, parent).await?;
-    }
+    };
+    write_parent(&mut tx, c.id, None).await?;
+    tickets::worked_on(&mut tx, parent).await?;
     tx.commit().await?;
+    Ok(())
+}
+
+/// Writes the parent of the ticket `child`, by an agent who works on it.
+async fn write_parent(
+    tx: &mut Transaction<'_, Postgres>,
+    child: Uuid,
+    parent: Option<Uuid>,
+) -> Result<()> {
+    sqlx::query(
+        "UPDATE tickets SET parent_id = $2, updated_at = now(), worked_on_by_agent = true
+         WHERE id = $1",
+    )
+    .bind(child)
+    .bind(parent)
+    .execute(&mut **tx)
+    .await?;
     Ok(())
 }
 
@@ -249,6 +272,10 @@ async fn open_children(
         .await?)
 }
 
+/// What only an agent with access to all customers can do, completing "only an agent with access
+/// to all customers can …".
+pub(crate) const RESOLVE_CHILDREN: &str = "resolve the children of a parent ticket";
+
 /// Resolves every child that is still open or waiting, sending `body` to each child's requester
 /// and to the key requesters of each child's customer. Each person gets one message of their own:
 /// a requester on the first of their children where their address is known, at the address a reply
@@ -267,8 +294,8 @@ pub async fn resolve_children(
         return rule("the message to the requesters cannot be empty");
     }
     let mut tx = db.begin().await?;
-    // Read before any lock: the key requesters of the children's customers are locked before the
-    // children, and the children must not change in between.
+    // Read before any lock: the key requesters of the children's customers are locked first, then
+    // the author, then the children, and the children must not change in between.
     let children = open_children(&mut tx, parent, false).await?;
     if children.is_empty() {
         return rule("the ticket has no open or waiting children");
@@ -277,6 +304,9 @@ pub async fn resolve_children(
     let mut seen = HashSet::new();
     customers.retain(|c| seen.insert(*c));
     let keys = crate::key_requesters::locked_of_customers(&mut tx, &customers).await?;
+    crate::agents::lock_signed_in(&mut tx, author)
+        .await?
+        .require_all(RESOLVE_CHILDREN)?;
     if open_children(&mut tx, parent, true).await? != children {
         return rule("the children have just changed; reload and try again");
     }
@@ -388,18 +418,21 @@ mod tests {
         let b = testing::ticket(&db, brightfield, None, "b@brightfield.test").await;
 
         assert!(
-            matches!(attach(&db, a, b).await, Err(Error::Rule(_))),
+            matches!(testing::attach(&db, a, b).await, Err(Error::Rule(_))),
             "not the help desk's"
         );
-        attach(&db, a, outage).await.unwrap();
-        attach(&db, b, outage).await.unwrap();
+        testing::attach(&db, a, outage).await.unwrap();
+        testing::attach(&db, b, outage).await.unwrap();
         assert!(matches!(
-            attach(&db, outage, outage).await,
+            testing::attach(&db, outage, outage).await,
             Err(Error::Rule(_))
         ));
         let other = testing::ticket(&db, own, None, "other@northgate.test").await;
         assert!(
-            matches!(attach(&db, outage, other).await, Err(Error::Rule(_))),
+            matches!(
+                testing::attach(&db, outage, other).await,
+                Err(Error::Rule(_))
+            ),
             "one level"
         );
 
@@ -438,7 +471,7 @@ mod tests {
         let b = testing::ticket(&db, harbor, Some(ivo), "b@harbor.test").await;
         let c = testing::ticket(&db, harbor, None, "c@harbor.test").await;
         for child in [a, b, c] {
-            attach(&db, child, outage).await.unwrap();
+            testing::attach(&db, child, outage).await.unwrap();
         }
 
         let done = resolve_children(&db, &testing::sender(), outage, agent, "Mail works again.")
@@ -478,7 +511,7 @@ mod tests {
         let written = testing::ticket(&db, brightfield, Some(ada), "a@brightfield.test").await;
         let silent = testing::ticket(&db, brightfield, None, "b@brightfield.test").await;
         for child in [written, silent] {
-            attach(&db, child, outage).await.unwrap();
+            testing::attach(&db, child, outage).await.unwrap();
         }
         testing::set_state(&db, silent, TicketState::Waiting)
             .await
@@ -549,7 +582,7 @@ mod tests {
         let d = testing::ticket(&db, delta, None, "d@delta.test").await;
         let children = [a1, a2, b, c, d];
         for child in children {
-            attach(&db, child, outage).await.unwrap();
+            testing::attach(&db, child, outage).await.unwrap();
         }
 
         let done = resolve_children(&db, &testing::sender(), outage, agent, "Mail works again.")
@@ -582,7 +615,7 @@ mod tests {
         let agent = testing::agent(&db, "marco@northgate.test").await;
         let outage = testing::ticket(&db, own, None, "outage@northgate.test").await;
         let child = testing::ticket(&db, brightfield, Some(ada), "a@brightfield.test").await;
-        attach(&db, child, outage).await.unwrap();
+        testing::attach(&db, child, outage).await.unwrap();
         crate::requesters::depart(&db, ada).await.unwrap();
         crate::customers::add_requester(
             &db,
@@ -624,7 +657,7 @@ mod tests {
         let his = testing::ticket(&db, harbor, Some(ivo), "c@harbor.test").await;
         let children = [silent, wrote, his];
         for child in children {
-            attach(&db, child, outage).await.unwrap();
+            testing::attach(&db, child, outage).await.unwrap();
         }
 
         let Err(Error::Rule(why)) =
