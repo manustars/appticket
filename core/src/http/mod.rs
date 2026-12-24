@@ -350,7 +350,7 @@ pub struct AppState {
     /// The identity provider for requesters, which they may sign in to the portal through, when
     /// configured.
     pub portal_identity_provider: Option<Arc<crate::oidc::Provider>>,
-    /// The client the core asks add-ons for the live details of assets with.
+    /// The client the core calls add-ons with ([`crate::addons::http_client`]).
     pub addon_client: reqwest::Client,
     /// The time remote sessions are recorded and read by, the add-ons' bulk reads of asset states
     /// kept, and the values of live details told current or old.
@@ -368,7 +368,7 @@ pub struct AppState {
 impl AppState {
     pub fn for_tests(db: &PgPool) -> AppState {
         AppState {
-            addon_client: crate::live_details::http_client().expect("an HTTP client"),
+            addon_client: crate::addons::http_client().expect("an HTTP client"),
             db: db.clone(),
             sender: Some(crate::testing::sender()),
             mail: MailStatus::default(),

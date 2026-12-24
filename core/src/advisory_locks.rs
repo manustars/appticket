@@ -19,3 +19,5 @@ pub const LINK_REQUESTS_OF_ACCOUNT: i32 = 6;
 pub const LINK_REQUESTS_FROM_ADDRESS: i32 = 7;
 /// Portal sign-in links to new addresses of one domain.
 pub const PORTAL_LINKS_TO_DOMAIN: i32 = 8;
+/// The names of add-ons: display names given and registrations.
+pub const ADDON_NAMES: i32 = 9;

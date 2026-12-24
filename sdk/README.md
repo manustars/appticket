@@ -24,14 +24,22 @@ for links:
 - The name, the events and the scopes cannot be changed, and nothing removes an add-on. A second
   `hd addon add` with the same name is refused (`there is already an add-on called assistant`).
 - The name is an identifier: agents read the name of the add-on's system as it is written, which
-  the add-on gives the core itself (see [Display name](#display-name)).
+  the add-on gives the core itself (see [Display name](#display-name)). A name that another add-on
+  shows as its display name, in any case, is refused too.
+- The URL is the address the add-on itself answers at. The core calls it there and nowhere else: no
+  call of the core to an add-on follows a redirect, such as one from `http` to `https` or to
+  another path. An event answered with one is not delivered: it is retried as any other, and
+  Administration shows the redirect as the reason; a read of live details or asset states, or a
+  request for a link, gets nothing from the add-on.
 
 `hd addon disable <name>` switches it off: its token is refused and its events wait;
 `hd addon enable <name>` delivers them.
 
 A mistake in the name, the events or the scopes is put right by registering the add-on again under
 another name, which gets a token and event secret of its own, and switching the old one off with
-`hd addon disable`. What the old one did stays its own: the tickets it opened, and the assets it
+`hd addon disable`. The old one keeps its names, so agents read the new one by its registered name
+unless it gives a display name of its own (see [Display name](#display-name)): choose a name that
+reads well. What the old one did stays its own: the tickets it opened, and the assets it
 supplied, which keep it as their source; the new one's assets are matched to them as link
 proposals for an agent to accept, as
 [the Zabbix add-on's README](../addons/zabbix/README.md#registering-it-on-the-core) says for its
@@ -83,13 +91,13 @@ The add-on must check the signature over the raw body before parsing it, and sho
 timestamp more than five minutes away from its own clock. The `hd-event-id` header is not signed:
 to skip duplicates, use the `id` inside the verified body.
 
-Answer quickly and do the work in the background: the core waits at most 10 seconds and delivers
-to add-ons one event at a time. Once the core has a 2xx answer it does not send that event again,
-so an add-on that fails later must retry the work itself. Any 2xx answer counts as delivered;
-anything else, or no answer within 10 seconds, is retried after 30 seconds, then with a doubling
-delay up to an hour, twelve times in all. Take bodies of up to 8 MiB, as the SDK's events router
-does: an e-mail's text is at most 1 MiB, but JSON can write a character in six bytes. Events may
-arrive more than once and, across retries, out of order.
+Answer quickly and do the work in the background: the core waits at most 10 seconds and delivers to
+add-ons one event at a time. Once the core has a 2xx answer it does not send that event again, so an
+add-on that fails later must retry the work itself. Any 2xx answer counts as delivered; anything
+else, a redirect included, or no answer within 10 seconds, is retried after 30 seconds, then with a
+doubling delay up to an hour, twelve times in all. Take bodies of up to 8 MiB, as the SDK's events
+router does: an e-mail's text is at most 1 MiB, but JSON can write a character in six bytes. Events
+may arrive more than once and, across retries, out of order.
 
 ### `message.received`
 
@@ -277,7 +285,7 @@ then, answers any other status (404 included), or answers anything that does not
 above as a whole (an unknown state, unit or standard measure, too many fields, problems,
 measures or times, a text too long, an instant that is not RFC 3339, a link to another scheme,
 more than 64 KiB), agents see its details as unavailable, and the core's log says why. The core does
-not follow redirects, since the signature is for the add-on's own URL. A switched-off add-on is not
+not follow redirects (see [Registering](#registering)). A switched-off add-on is not
 asked: its details are unavailable. Answer from what the add-on already knows rather than asking its
 own system on every read.
 
@@ -523,12 +531,19 @@ core itself, so that nobody types it at registration:
 - Trimmed, it is at most 50 characters, without control characters; one that does not fit is
   refused (409) with a sentence, and the one given before stays. An empty one, or `null`, gives
   none. The field is required: a body without it is refused (422) and changes nothing.
+- An add-on has its display name to itself: one that equals, case aside, the registered name or the
+  display name of another add-on is refused (409) with a sentence that names that add-on, which
+  counts switched off too, and the add-on keeps the one it had, or none. The registered name of the
+  add-on itself is free to it, and so is the display name it has, given again as it is. Of two
+  add-ons of the same system on one core, the first to give the name has it, and agents read the
+  other by its registered name; add-ons that had the same one before the core refused it keep it.
 - An add-on that gives none, such as one of an earlier version, is read by its registered name:
   the UI writes it with a capital letter, the core's sentences as registered.
 - Give it at every start, where the add-on first calls the core, and again whenever the core did
   not take it, such as at every round or wherever the add-on calls `whoami` again: a running
   installation then reads it from the add-on's next start on. A call the core refuses, or a core
-  older than the call (404), should not stop the add-on.
+  older than the call (404), should not stop the add-on: the SDK's `offer_display_name` logs a
+  warning and goes on.
 - It is not the `system` of the add-on's name list (see
   [Names of the add-on's system](#names-of-the-add-ons-system)), which names where external
   references are and which an installation may set.

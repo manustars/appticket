@@ -337,9 +337,10 @@ async fn main() -> anyhow::Result<()> {
                 }
                 None => tracing::warn!("HD_SMTP_URL is not set: replies stay in the outbox"),
             }
+            let addon_client = addons::http_client()?;
             tokio::spawn(addons::deliver(
                 db.clone(),
-                addons::http_client()?,
+                addon_client.clone(),
                 Duration::from_secs(5),
             ));
             tokio::spawn(auth::forget_ended_every(
@@ -365,7 +366,7 @@ async fn main() -> anyhow::Result<()> {
                 identity_provider,
                 identity_provider_activity,
                 portal_identity_provider,
-                addon_client: live_details::http_client()?,
+                addon_client,
                 clock: clock::Clock::system(),
                 asset_states: asset_states::Cache::default(),
                 portal_links,

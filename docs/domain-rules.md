@@ -602,6 +602,12 @@ Decided in [ADR 0017](adr/0017-requesters-sign-in-to-the-portal-with-an-e-mail-l
   version, reads as its registered name: with a capital letter in the UI, as registered in the
   core's sentences. The registered name stays the identifier of commands, configuration and the
   API, and Administration shows it beside a display name that reads otherwise.
+- No two add-ons come to read the same: an add-on is not given a display name that equals, case
+  aside, the registered name or the display name of another, switched off or not, and keeps the one
+  it had; nor is one registered under the display name of another. Those that read the same from
+  before the rule keep their names.
+- The core calls an add-on only at the URL it is registered at: it follows no redirect, and an event
+  answered with one is not delivered.
 - An add-on changes only what it is the source of: the assets it supplied (their name, kind,
   serial number, hardware UUID and site, and retiring them when they leave its system), never a
   holder, an asset entered by hand or one another add-on supplied. Customers and requesters

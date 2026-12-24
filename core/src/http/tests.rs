@@ -18,6 +18,7 @@ use crate::testing;
 
 mod addon_catalog;
 mod addon_display_names;
+mod addon_redirects;
 mod addon_state;
 mod asset_kind_icons;
 mod asset_list;

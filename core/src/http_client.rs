@@ -4,11 +4,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Context;
-use reqwest::redirect::Policy;
 
-/// A client that trusts the public web PKI, gives up after ten seconds and follows redirects as
-/// `redirects` says.
-pub fn http_client(redirects: Policy) -> anyhow::Result<reqwest::Client> {
+/// A client that trusts the public web PKI, gives up after ten seconds and follows no redirect: the
+/// core calls the server it was given the address of, not wherever that one sends it. A redirect
+/// comes back as the answer.
+pub fn http_client() -> anyhow::Result<reqwest::Client> {
     let roots = tokio_rustls::rustls::RootCertStore::from_iter(
         webpki_roots::TLS_SERVER_ROOTS.iter().cloned(),
     );
@@ -20,7 +20,7 @@ pub fn http_client(redirects: Policy) -> anyhow::Result<reqwest::Client> {
     .with_no_client_auth();
     reqwest::Client::builder()
         .tls_backend_preconfigured(tls)
-        .redirect(redirects)
+        .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(10))
         .build()
         .context("building the HTTP client")
