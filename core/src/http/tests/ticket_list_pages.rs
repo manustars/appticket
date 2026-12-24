@@ -127,8 +127,8 @@ async fn bench(db: &PgPool) -> Bench {
     // Opened first, but the help desk owes its next step only since it returned to Open.
     moved(&agent, t[0], &["waiting", "open"]).await;
     // An agent's note changes a ticket and leaves its turn as it was: the two orders differ in
-    // the open, the waiting and the resolved tickets.
-    for noted in [t[3], t[2], t[1]] {
+    // every group.
+    for noted in [t[6], t[3], t[2], t[1]] {
         let uri = format!("/api/tickets/{noted}/notes");
         let note = json!({"body": "Called back."});
         agent.does("POST", &uri, note, StatusCode::CREATED).await;
@@ -136,7 +136,7 @@ async fn bench(db: &PgPool) -> Bench {
     Bench {
         agent,
         in_order: vec![t[1], t[0], t[2], t[4], t[5], t[3], t[7], t[6]],
-        last_changed_first: vec![t[1], t[2], t[3], t[0], t[7], t[6], t[5], t[4]],
+        last_changed_first: vec![t[1], t[2], t[3], t[6], t[0], t[7], t[5], t[4]],
     }
 }
 
