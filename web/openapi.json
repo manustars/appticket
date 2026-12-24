@@ -7252,7 +7252,8 @@
         "tags": [
           "tickets"
         ],
-        "summary": "Tickets within the agent's customer access, most recently updated first (at most 200).",
+        "summary": "Tickets within the agent's customer access, a page at a time.",
+        "description": "The last changed first, or in the order of the bench (`order`). A page that is not the last\nanswers with the header `hd-next-cursor`: asked again with it as `cursor`, in the same order,\nthe list goes on from there. Every page takes the filters and the customer access of its own\nrequest. Read so to its end, every ticket that does not change meanwhile comes once, whatever\nhappens to the others. One that changes is where it is when its page is read: it comes again\nif it moved further on, and no more if it moved back, until the list is read again from its\nfirst page.",
         "operationId": "list_tickets",
         "parameters": [
           {
@@ -7326,10 +7327,45 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "description": "`updated`, the last changed first, which is the order when none is asked for; or `bench`,\nwhose turn it is: open tickets by the longest wait, then waiting ones by the longest wait,\nthen resolved ones by the latest, then closed ones by the latest, each by `turn_since`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "How many tickets a page holds at most, from 1 to 200; 200 when omitted.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Where the page starts: the `hd-next-cursor` the page before answered with, asked with the\nsame order. None for the first page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
           "200": {
+            "headers": {
+              "hd-next-cursor": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The cursor of the next page; absent on the last page"
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -15097,6 +15133,8 @@
           "customer_name",
           "requester_departed",
           "sites",
+          "opened_at",
+          "turn_since",
           "updated_at"
         ],
         "properties": {
@@ -15118,6 +15156,11 @@
             "format": "int64",
             "description": "The number agents and requesters see."
           },
+          "opened_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the ticket was opened."
+          },
           "priority": {
             "$ref": "#/components/schemas/Priority"
           },
@@ -15131,6 +15174,13 @@
               "null"
             ],
             "description": "The address a reply goes to: the one the requester last wrote from on the ticket, else the\none an agent last picked there, else the first they registered."
+          },
+          "requester_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The requester's name, when the ticket has a requester and they have one."
           },
           "sites": {
             "type": "array",
@@ -15155,6 +15205,11 @@
                 "type": "null"
               }
             ]
+          },
+          "turn_since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Since when it is the turn the state says. On an open ticket, since when the help desk owes\nthe next step: the last of its opening, its return to Open and the last message received on\nit, an automatic one that joined it by itself aside; an agent's reply does not change it.\nOn a waiting ticket, since when it waits; on a resolved or closed one, when it was resolved\nor closed."
           },
           "updated_at": {
             "type": "string",

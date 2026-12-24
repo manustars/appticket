@@ -301,6 +301,22 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
   that day or no SLA exists. Nobody makes this change: the history and the add-ons told of it say
   that the product did. A ticket that left Waiting before that day does not return anywhere.
 - A ticket that is waiting when an installation upgrades is waiting for the customer.
+- A ticket keeps since when it is the turn its state says. On an open ticket the help desk owes
+  the next step since the last of its opening, its return to Open and the last message received
+  on it. An agent's reply or note does not change that, nor does an automatic message that joined
+  the ticket by itself; a message an agent attaches from the inbox counts from when the help desk
+  received it. A waiting ticket keeps since when it waits, a resolved or closed one when it was
+  resolved or closed. At the upgrade the tickets there are take it from the changes of state
+  recorded for add-ons and from the messages received. One whose last change of state is older
+  than that record has when it last changed in any way, if it is waiting, resolved or closed, and
+  the last of its opening and the last message received, if it is open.
+- Agents read the ticket list in pages of at most 200 tickets, the last changed first or by whose
+  turn it is: open tickets by the longest wait, then waiting ones by the longest wait, then
+  resolved ones by the latest, then closed ones by the latest. Every page is narrowed to the
+  agent's customer access and to the filters asked with it, whatever the page before was. A
+  ticket that does not change while the list is read comes once. One that changes is where it is
+  when its page is read: it comes again if it moved further on, and no more if it moved back,
+  until the list is read again from its first page.
 - The core keeps the history of every ticket: each change of its state and of its priority, and
   each move to another customer, with its time and who or what made it (an agent, a received
   message, an add-on or the product itself), and, for a change to Waiting, the reason. It lasts

@@ -385,26 +385,29 @@ pub enum StateChangedBy {
 }
 
 /// Moves the ticket to `to`, which counts as an update; when its state changes, records
-/// `ticket.state_changed` in the same transaction, for the add-ons registered for that event.
-/// Every change of a ticket's state goes through here or [`reopen`]. The caller checks that the
-/// move is allowed.
+/// `ticket.state_changed` in the same transaction, for the add-ons registered for that event, and
+/// the turn it is counts from now (`turn_since`). Every change of a ticket's state goes through
+/// here or [`reopen`]. The caller checks that the move is allowed.
 pub(crate) async fn change_state(
     tx: &mut Transaction<'_, Postgres>,
     ticket: Uuid,
     to: TicketState,
     by: StateChanger,
 ) -> Result<()> {
-    move_state(tx, ticket, by, |_| to).await
+    move_state(tx, ticket, by, None, |_| to).await
 }
 
-/// Reopens a waiting or resolved ticket, as a message joining it does; an open one stays open.
-/// Counts as an update either way. The caller checks that the ticket is not closed.
+/// Reopens a waiting or resolved ticket, as `message` joining it does; an open one stays open,
+/// and the help desk owes the next step on it since the message was received, if it did not
+/// already since later. Counts as an update either way. The caller checks that the ticket is not
+/// closed.
 pub(crate) async fn reopen(
     tx: &mut Transaction<'_, Postgres>,
     ticket: Uuid,
+    message: Uuid,
     by: StateChanger,
 ) -> Result<()> {
-    move_state(tx, ticket, by, |from| match from {
+    move_state(tx, ticket, by, Some(message), |from| match from {
         TicketState::Waiting | TicketState::Resolved => TicketState::Open,
         other => other,
     })
@@ -415,6 +418,7 @@ async fn move_state(
     tx: &mut Transaction<'_, Postgres>,
     ticket: Uuid,
     by: StateChanger,
+    joined: Option<Uuid>,
     to: impl FnOnce(TicketState) -> TicketState,
 ) -> Result<()> {
     let (number, from): (i64, TicketState) =
@@ -423,14 +427,24 @@ async fn move_state(
             .fetch_one(&mut **tx)
             .await?;
     let to = to(from);
+    // In the one statement that writes the ticket (`advisory_locks`, "The order of locks"). A
+    // change of state starts the turn now; a message joining a ticket that stays open starts it
+    // when the message was received, which for one attached from the inbox is earlier than now.
     sqlx::query(
         "UPDATE tickets SET state = $2, updated_at = now(),
-                worked_on_by_agent = worked_on_by_agent OR $3
+                worked_on_by_agent = worked_on_by_agent OR $3,
+                turn_since = CASE
+                    WHEN state <> $2 THEN now()
+                    WHEN state = 'open' THEN greatest(
+                        turn_since, (SELECT m.created_at FROM messages m WHERE m.id = $4))
+                    ELSE turn_since
+                END
          WHERE id = $1",
     )
     .bind(ticket)
     .bind(to)
     .bind(matches!(by, StateChanger::Agent(_)))
+    .bind(joined)
     .execute(&mut **tx)
     .await?;
     if from == to {
