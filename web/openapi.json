@@ -7253,7 +7253,7 @@
           "tickets"
         ],
         "summary": "Tickets within the agent's customer access, a page at a time.",
-        "description": "The last changed first, or in the order of the bench (`order`). A page that is not the last\nanswers with the header `hd-next-cursor`: asked again with it as `cursor`, in the same order,\nthe list goes on from there. Every page takes the filters and the customer access of its own\nrequest. Read so to its end, every ticket that does not change meanwhile comes once, whatever\nhappens to the others. One that changes is where it is when its page is read: it comes again\nif it moved further on, and no more if it moved back, until the list is read again from its\nfirst page.",
+        "description": "The last changed first, or in the order of the bench (`order`). A page that is not the last\nanswers with the header `hd-next-cursor`: asked again with it as `cursor`, in the same order,\nthe list goes on from there. Every page takes the filters and the customer access of its own\nrequest. A ticket that does not change meanwhile comes once, whatever happens to the others.\n\nRead one state at a time in the order of the bench (`state=open&order=bench`), the open\ntickets and the waiting ones miss no ticket: one that changes or joins them meanwhile is last\namong them from then on, and comes again if it was read already. Among the resolved and the\nclosed ones a ticket resolved or closed meanwhile is first, and is there when the first page\nis read again.\n\nRead across the states, the order of the bench misses a ticket that moves back to a group\nalready read (one opened or returned to Open past the open tickets, one that goes from\nResolved back to Waiting past the waiting ones), and the list's own order every ticket not\nread yet that changes, until the list is read again from its first page.",
         "operationId": "list_tickets",
         "parameters": [
           {
@@ -7334,7 +7334,12 @@
             "description": "`updated`, the last changed first, which is the order when none is asked for; or `bench`,\nwhose turn it is: open tickets by the longest wait, then waiting ones by the longest wait,\nthen resolved ones by the latest, then closed ones by the latest, each by `turn_since`.",
             "required": false,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "description": "The orders the ticket list is read in. Each ends with the ticket's number, so that tickets of\nthe same instant keep one place and a page starts right after the ticket the one before ended\nwith.",
+              "enum": [
+                "updated",
+                "bench"
+              ]
             }
           },
           {
@@ -7343,7 +7348,10 @@
             "description": "How many tickets a page holds at most, from 1 to 200; 200 when omitted.",
             "required": false,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64",
+              "maximum": 200,
+              "minimum": 1
             }
           },
           {
@@ -15133,7 +15141,7 @@
           "customer_name",
           "requester_departed",
           "sites",
-          "opened_at",
+          "created_at",
           "turn_since",
           "updated_at"
         ],
@@ -15143,6 +15151,11 @@
               "string",
               "null"
             ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the ticket was opened."
           },
           "customer_name": {
             "type": "string"
@@ -15155,11 +15168,6 @@
             "type": "integer",
             "format": "int64",
             "description": "The number agents and requesters see."
-          },
-          "opened_at": {
-            "type": "string",
-            "format": "date-time",
-            "description": "When the ticket was opened."
           },
           "priority": {
             "$ref": "#/components/schemas/Priority"

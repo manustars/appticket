@@ -286,8 +286,7 @@ pub async fn attach(
         .bind(ticket)
         .execute(&mut *tx)
         .await?;
-    let by = crate::tickets::StateChanger::Agent(agent);
-    crate::tickets::reopen(&mut tx, ticket, message, by).await?;
+    crate::tickets::reopen(&mut tx, ticket, message, Some(agent)).await?;
     tx.commit().await?;
     Ok(())
 }

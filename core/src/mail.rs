@@ -249,14 +249,9 @@ pub async fn route(
                 return Ok(Routed::Reply { ticket_id });
             }
             // A reply reopens a waiting or resolved ticket, and always counts as an update.
-            crate::tickets::reopen(
-                tx,
-                ticket_id,
-                message,
-                crate::tickets::StateChanger::Message(message),
-            )
-            .await
-            .map_err(crate::error::Error::into_anyhow)?;
+            crate::tickets::reopen(tx, ticket_id, message, None)
+                .await
+                .map_err(crate::error::Error::into_anyhow)?;
             return Ok(Routed::Reply { ticket_id });
         }
         Some(Answered::Closed(closed)) => follows = Some(closed),

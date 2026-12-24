@@ -128,6 +128,18 @@ another third party, or for an intervention agreed for a date, on which the tick
 by itself.
 _Avoid_: Sub-state, custom state, hold reason, pause
 
+**Turn**:
+Whose step is next on a ticket, as its state says, and since when: on an open ticket the help
+desk owes the next step since the last of its opening, its return to Open and the last message
+received on it; a waiting, resolved or closed ticket counts from when it became so.
+_Avoid_: Ball, SLA timer, age
+
+**Bench**:
+Where agents work on tickets: the queue of tickets in groups by whose turn it is (open, then
+waiting, then resolved), each by how long, with the ticket being worked on beside it. The ticket
+list gives the order of its groups as `bench`.
+_Avoid_: Workspace, dashboard, board
+
 **Parent ticket** / **Child ticket**:
 A ticket of the help desk's own organization that tracks one failure affecting several customers,
 and each customer's ticket attached to it.

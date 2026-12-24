@@ -399,14 +399,16 @@ pub(crate) async fn change_state(
 
 /// Reopens a waiting or resolved ticket, as `message` joining it does; an open one stays open,
 /// and the help desk owes the next step on it since the message was received, if it did not
-/// already since later. Counts as an update either way. The caller checks that the ticket is not
-/// closed.
+/// already since later. The change is the message's own, or of the agent who attached it from
+/// the inbox (`attached_by`). Counts as an update either way. The caller checks that the ticket
+/// is not closed.
 pub(crate) async fn reopen(
     tx: &mut Transaction<'_, Postgres>,
     ticket: Uuid,
     message: Uuid,
-    by: StateChanger,
+    attached_by: Option<Uuid>,
 ) -> Result<()> {
+    let by = attached_by.map_or(StateChanger::Message(message), StateChanger::Agent);
     move_state(tx, ticket, by, Some(message), |from| match from {
         TicketState::Waiting | TicketState::Resolved => TicketState::Open,
         other => other,

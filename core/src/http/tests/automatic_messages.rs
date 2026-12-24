@@ -104,23 +104,21 @@ impl Desk {
         self.agent.get(&format!("/api/tickets/{number}")).await
     }
 
-    async fn does(&self, method: &str, uri: &str, body: Value, expected: StatusCode) -> Value {
-        let (status, answer) = self.agent.call(method, uri, Some(body)).await;
-        assert_eq!(status, expected, "{method} {uri}: {answer}");
-        answer
-    }
-
     async fn move_to(&self, number: i64, state: &str) {
         let uri = format!("/api/tickets/{number}/state");
         let body = json!({ "state": state });
-        self.does("PUT", &uri, body, StatusCode::NO_CONTENT).await;
+        self.agent
+            .does("PUT", &uri, body, StatusCode::NO_CONTENT)
+            .await;
     }
 
     /// An agent's reply on the ticket, as the outbox sends it.
     async fn reply(&self, number: i64) -> String {
         let uri = format!("/api/tickets/{number}/replies");
         let body = json!({"body": "Restart it."});
-        self.does("POST", &uri, body, StatusCode::ACCEPTED).await;
+        self.agent
+            .does("POST", &uri, body, StatusCode::ACCEPTED)
+            .await;
         let mut sent = sent(&self.mailbox.db, &self.agent).await;
         assert_eq!(sent.len(), 1, "{sent:?}");
         sent.remove(0)
@@ -236,12 +234,15 @@ async fn a_reply_goes_on_from_the_last_one_sent_not_from_its_automatic_reply(db:
     let ticket = json!({"customer_id": desk.brightfield, "title": "New laptop",
         "requester_email": ADA});
     let opened = desk
+        .agent
         .does("POST", "/api/tickets", ticket, StatusCode::CREATED)
         .await;
     let number = opened["number"].as_i64().unwrap();
     let uri = format!("/api/tickets/{number}/replies");
     let body = json!({"body": "It is ready.", "to": ADA});
-    desk.does("POST", &uri, body, StatusCode::ACCEPTED).await;
+    desk.agent
+        .does("POST", &uri, body, StatusCode::ACCEPTED)
+        .await;
     let first = sent(&db, &desk.agent).await.remove(0);
     let message_id = |raw: &str| {
         let id = raw.lines().find_map(|l| l.strip_prefix("Message-ID: <"));
@@ -320,6 +321,7 @@ async fn agents_sort_an_automatic_message_as_any_other(db: PgPool) {
 
     let customer = json!({"customer_id": desk.brightfield});
     let opened = desk
+        .agent
         .does("POST", &uri(0, "ticket"), customer, StatusCode::CREATED)
         .await["number"]
         .as_i64()
@@ -333,20 +335,22 @@ async fn agents_sort_an_automatic_message_as_any_other(db: PgPool) {
     assert!(reply.contains(&answers), "{reply}");
 
     let to = json!({"ticket_number": number});
-    desk.does("POST", &uri(1, "attach"), to, StatusCode::NO_CONTENT)
+    desk.agent
+        .does("POST", &uri(1, "attach"), to, StatusCode::NO_CONTENT)
         .await;
     let mut ticket = desk.ticket(number).await;
     assert_eq!(ticket["state"], "open");
     assert_eq!(ticket["requester"]["reply_to"], ADA);
     assert_eq!(take_marks(&mut ticket, "timeline"), [false, true]);
 
-    desk.does(
-        "POST",
-        &uri(2, "discard"),
-        json!({}),
-        StatusCode::NO_CONTENT,
-    )
-    .await;
+    desk.agent
+        .does(
+            "POST",
+            &uri(2, "discard"),
+            json!({}),
+            StatusCode::NO_CONTENT,
+        )
+        .await;
     assert_eq!(desk.inbox().await, []);
 }
 
@@ -584,7 +588,7 @@ async fn only_the_mail_the_core_writes_by_itself_says_it_is_automatic(db: PgPool
     ] {
         let uri = format!("/api/tickets/{parent}/{what}");
         let body = json!({"body": "The mail is back."});
-        desk.does("POST", &uri, body, expected).await;
+        desk.agent.does("POST", &uri, body, expected).await;
         let mut messages = sent(&db, &desk.agent).await;
         assert_eq!(messages.len(), 1, "{what}: {messages:?}");
         written.append(&mut messages);

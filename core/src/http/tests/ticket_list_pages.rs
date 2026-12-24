@@ -8,13 +8,14 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::portal_messages::e_mail;
-use super::{Client, role_with};
+use super::{Client, agent_with};
 use crate::customer_access::CustomerAccess;
+use crate::http::tickets::NEXT_CURSOR_HEADER;
 use crate::roles::Permission;
 use crate::testing;
 
-/// The header in which a page gives the cursor of the next one.
-const NEXT_CURSOR: &str = "hd-next-cursor";
+/// What an agent who works on tickets may do.
+const WORK: &[Permission] = &[Permission::WorkTickets];
 
 /// What the list answers `agent` asking for `query`, after `cursor` when given.
 async fn asked(
@@ -25,7 +26,7 @@ async fn asked(
     let cursor = cursor.map_or(String::new(), |cursor| format!("&cursor={cursor}"));
     let uri = format!("/api/tickets?{query}{cursor}");
     let (status, headers, body) = agent.call_with_headers("GET", &uri, None).await;
-    let next = headers.get(NEXT_CURSOR);
+    let next = headers.get(NEXT_CURSOR_HEADER);
     let next = next.map(|cursor| cursor.to_str().unwrap().to_owned());
     (status, next, body)
 }
@@ -83,16 +84,12 @@ async fn refused(agent: &Client, query: &str, cursor: Option<&str>) -> String {
     body["error"].as_str().unwrap().to_owned()
 }
 
-async fn does(agent: &Client, method: &str, uri: &str, body: Value, expected: StatusCode) -> Value {
-    let (status, answer) = agent.call(method, uri, Some(body)).await;
-    assert_eq!(status, expected, "{method} {uri}: {answer}");
-    answer
-}
-
 /// A ticket `agent` opens by hand for `customer`; its number.
 async fn opened(agent: &Client, customer: Uuid) -> i64 {
     let body = json!({"customer_id": customer, "title": "Printer jams"});
-    let ticket = does(agent, "POST", "/api/tickets", body, StatusCode::CREATED).await;
+    let ticket = agent
+        .does("POST", "/api/tickets", body, StatusCode::CREATED)
+        .await;
     ticket["number"].as_i64().unwrap()
 }
 
@@ -101,7 +98,7 @@ async fn moved(agent: &Client, number: i64, states: &[&str]) {
     for state in states {
         let uri = format!("/api/tickets/{number}/state");
         let body = json!({ "state": state });
-        does(agent, "PUT", &uri, body, StatusCode::NO_CONTENT).await;
+        agent.does("PUT", &uri, body, StatusCode::NO_CONTENT).await;
     }
 }
 
@@ -333,15 +330,68 @@ async fn a_requester_s_message_between_pages_moves_only_its_ticket(db: PgPool) {
     assert_eq!(again, [r1, o2, w1, o3, o1, o4]);
 }
 
-/// An agent who works on tickets, with the customer access `access`.
-async fn agent_with(db: &PgPool, email: &str, access: &CustomerAccess) -> Client {
-    let support = role_with(
-        db,
-        &format!("Support of {email}"),
-        &[Permission::WorkTickets],
-    )
-    .await;
-    Client::with_access(db, email, support, access).await
+/// The list read one group at a time, as the bench reads it: the tickets of one state in the
+/// order of the bench. Among the open tickets, and among the waiting ones, whatever changes
+/// between two pages is last in its group from then on, further on than any page read: no ticket
+/// of the group is missed, whether nothing happens to it, the requester writes on it or it joins
+/// the group meanwhile; one read already that changes comes again, and one that left the group
+/// comes no more. Among the resolved tickets, the latest first, a ticket resolved meanwhile is at
+/// the start: it is there when the first page is read again, and the others come once.
+#[sqlx::test]
+async fn a_group_read_by_itself_misses_no_ticket_while_tickets_change(db: PgPool) {
+    const ADA: &str = "ada@brightfield.test";
+    let agent = Client::new(&db).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    testing::requester(&db, brightfield, ADA).await;
+    let ada = Client::requester(&db, ADA).await;
+    let mut t = Vec::new();
+    for n in 0..13 {
+        t.push(e_mail(&db, ADA, "Ada Fenwright", &format!("Printer {n}"), None).await);
+    }
+    let (o1, o2, o3, o4, o5) = (t[0], t[1], t[2], t[3], t[4]);
+    let (w1, w2, w3, w4, w5) = (t[5], t[6], t[7], t[8], t[9]);
+    let (r1, r2, r3) = (t[10], t[11], t[12]);
+    for waiting in [w1, w2, w3, w4, w5] {
+        moved(&agent, waiting, &["waiting"]).await;
+    }
+    for resolved in [r1, r2, r3] {
+        moved(&agent, resolved, &["resolved"]).await;
+    }
+
+    let query = "state=open&order=bench&limit=2";
+    let (first, cursor) = page(&agent, query, None).await;
+    assert_eq!(first, [o1, o2]);
+    // Ada writes on a ticket read already and on one not read yet; a waiting ticket returns to
+    // Open; an open one not read yet is resolved; a ticket is opened.
+    writes(&ada, o1).await;
+    writes(&ada, o3).await;
+    moved(&agent, w1, &["open"]).await;
+    moved(&agent, o4, &["resolved"]).await;
+    let new = opened(&agent, brightfield).await;
+    let rest = pages_after(&agent, query, cursor).await;
+    assert_eq!(rest, [vec![o5, o1], vec![o3, w1], vec![new]]);
+
+    let query = "state=waiting&order=bench&limit=2";
+    let (first, cursor) = page(&agent, query, None).await;
+    assert_eq!(first, [w2, w3]);
+    // Ada writes on a waiting ticket not read yet, which returns to Open; one read already
+    // returns to Open and waits again; an open ticket waits.
+    writes(&ada, w4).await;
+    moved(&agent, w2, &["open", "waiting"]).await;
+    moved(&agent, o2, &["waiting"]).await;
+    let rest = pages_after(&agent, query, cursor).await;
+    assert_eq!(rest, [vec![w5, w2], vec![o2]]);
+
+    let query = "state=resolved&order=bench&limit=2";
+    let (first, cursor) = page(&agent, query, None).await;
+    assert_eq!(first, [o4, r3]);
+    // An open ticket is resolved; Ada writes on a resolved one not read yet, which reopens.
+    moved(&agent, o5, &["resolved"]).await;
+    writes(&ada, r2).await;
+    let rest = pages_after(&agent, query, cursor).await;
+    assert_eq!(rest, [vec![r1]]);
+    let (first, _) = page(&agent, query, None).await;
+    assert_eq!(first, [o5, o4]);
 }
 
 /// Brightfield's and Oakmont's tickets, opened in turn and in every state.
@@ -397,7 +447,7 @@ fn sorted(mut numbers: Vec<i64>) -> Vec<i64> {
 async fn every_page_is_narrowed_to_the_customer_access(db: PgPool) {
     let t = two_customers(&db).await;
     let only_brightfield = CustomerAccess::Only(vec![t.brightfield]);
-    let limited = agent_with(&db, "lena@northgate.test", &only_brightfield).await;
+    let limited = agent_with(&db, "lena@northgate.test", WORK, &only_brightfield).await;
     for order in ["order=bench", "order=updated"] {
         let query = format!("{order}&limit=2");
         let read = pages(&limited, &query).await;
@@ -424,7 +474,7 @@ async fn every_page_is_narrowed_to_the_customer_access(db: PgPool) {
 async fn a_customer_taken_away_between_pages_is_on_no_later_page(db: PgPool) {
     let t = two_customers(&db).await;
     let both = CustomerAccess::Only(vec![t.brightfield, t.oakmont]);
-    let agent = agent_with(&db, "lena@northgate.test", &both).await;
+    let agent = agent_with(&db, "lena@northgate.test", WORK, &both).await;
     for order in ["order=bench", "order=updated"] {
         let query = format!("{order}&limit=3");
         let whole = pages(&agent, &query).await.concat();
@@ -433,7 +483,9 @@ async fn a_customer_taken_away_between_pages_is_on_no_later_page(db: PgPool) {
 
         let uri = format!("/api/admin/agents/{}/customer-access", agent.agent);
         let only_brightfield = json!({"kind": "list", "customer_ids": [t.brightfield]});
-        does(&t.admin, "PUT", &uri, only_brightfield, StatusCode::OK).await;
+        t.admin
+            .does("PUT", &uri, only_brightfield, StatusCode::OK)
+            .await;
 
         let rest = pages_after(&agent, &query, cursor).await;
         let brightfield_s_after_the_first: Vec<i64> = whole[first.len()..]
@@ -445,7 +497,7 @@ async fn a_customer_taken_away_between_pages_is_on_no_later_page(db: PgPool) {
         assert!(rest.iter().all(|page| page.len() <= 3), "{order}");
 
         let both = json!({"kind": "list", "customer_ids": [t.brightfield, t.oakmont]});
-        does(&t.admin, "PUT", &uri, both, StatusCode::OK).await;
+        t.admin.does("PUT", &uri, both, StatusCode::OK).await;
     }
 }
 
@@ -461,14 +513,10 @@ async fn the_filters_work_with_the_cursor(db: PgPool) {
         .await
         .unwrap();
     let printers = json!({"names": {"en": "Printers", "it": "Stampanti"}});
-    let topic = does(
-        &t.admin,
-        "POST",
-        "/api/topics",
-        printers,
-        StatusCode::CREATED,
-    )
-    .await;
+    let topic = t
+        .admin
+        .does("POST", "/api/topics", printers, StatusCode::CREATED)
+        .await;
     let topic = topic["id"].as_str().unwrap().to_owned();
     let asset = testing::asset(&db, t.brightfield, "Printer", "PRN-1").await;
     // Brightfield's first three tickets are Ada's, at the head office, about printers, assigned
@@ -573,7 +621,7 @@ fn read_cursor(cursor: &str) -> String {
 async fn a_cursor_the_list_did_not_give_is_refused(db: PgPool) {
     let t = two_customers(&db).await;
     let only_brightfield = CustomerAccess::Only(vec![t.brightfield]);
-    let limited = agent_with(&db, "lena@northgate.test", &only_brightfield).await;
+    let limited = agent_with(&db, "lena@northgate.test", WORK, &only_brightfield).await;
     let start_again = "The cursor is not one the list gave: read the list again from its first \
                        page, without a cursor.";
     let (_, of_the_bench) = page(&limited, "order=bench&limit=1", None).await;
