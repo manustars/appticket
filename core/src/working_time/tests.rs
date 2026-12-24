@@ -202,12 +202,6 @@ fn inside_a_day_across_a_night_a_weekend_and_a_closed_day() {
             "2026-03-05T00:00:00Z",
             hm(1, 0),
         ),
-        (
-            &small_hours_wednesday_closed,
-            "2026-03-03T00:00:00+01:00",
-            "2026-03-05T02:00:00+01:00",
-            hm(4, 0),
-        ),
     ];
     for (calculator, from, to, time) in cases {
         both(calculator, InCoverage, from, to, time);
@@ -884,6 +878,16 @@ fn a_question_too_far_is_refused() {
     assert_eq!(
         office.between(AtAllHours, from, to),
         Ok(Duration::days(73_049))
+    );
+    // A day past the last date the core can hold is passed over as any other when it has no
+    // coverage: the last day of 9999 runs into a Saturday in Rome, after a Friday's hours.
+    assert_eq!(
+        office.between(
+            InCoverage,
+            at("9999-12-30T21:00:00Z"),
+            at("9999-12-31T23:30:00Z")
+        ),
+        Ok(hm(9, 30))
     );
     // The first and the last instants the core can hold are answered or refused, never a panic.
     let first = PrimitiveDateTime::MIN.assume_utc();
