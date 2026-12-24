@@ -581,7 +581,8 @@ function linkableInto(a: AssetWithState, other: Asset): boolean {
  * customer's other active assets, by name, kind and site, the one this asset an add-on supplied is,
  * and confirms what follows: the add-on is linked to it with its reference, this asset is retired,
  * the tickets that are not closed refer to the chosen one instead, and what else this one has
- * passes to it: its linked add-ons, its open link proposals and, unless that one has one, its holder.
+ * passes to it: the services that run on it, its linked add-ons, its open link proposals and, unless
+ * that one has one, its holder.
  */
 function LinkInto({ asset: a, hasProposals, onLinked, onSignedOut }: {
   asset: AssetWithState
@@ -619,6 +620,8 @@ function LinkInto({ asset: a, hasProposals, onLinked, onSignedOut }: {
     const holder = a.holder && requesterLabel(t, a.holder.name, a.holder.address)
     const question = [
       t('asset.confirmLinkInto', { ...names, addon, reference: a.reference }),
+      // Said whether any runs on it or not, which the page does not read.
+      t('asset.confirmLinkIntoServices', names),
       a.linked_addons.length > 0 && t('asset.confirmLinkIntoAddons', {
         ...names,
         addons: a.linked_addons.map((l) => addonName(l.addon, l.addon_display_name ?? null)).join(', '),

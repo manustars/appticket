@@ -357,6 +357,7 @@ export interface Messages {
   "asset.linkIntoChoose": { plural: false; placeholders: never; tags: never }
   "asset.linkIntoNone": { plural: false; placeholders: "addon"; tags: never }
   "asset.confirmLinkInto": { plural: false; placeholders: "addon" | "asset" | "name" | "reference"; tags: never }
+  "asset.confirmLinkIntoServices": { plural: false; placeholders: "asset" | "name"; tags: never }
   "asset.confirmLinkIntoAddons": { plural: false; placeholders: "addons" | "asset" | "name"; tags: never }
   "asset.confirmLinkIntoProposals": { plural: false; placeholders: "asset" | "name"; tags: never }
   "asset.confirmLinkIntoHolder": { plural: false; placeholders: "asset" | "holder" | "name"; tags: never }

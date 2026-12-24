@@ -185,10 +185,11 @@ pub async fn unlink(db: &PgPool, addon: &str, asset: Uuid) -> Result<()> {
 /// it was linked into `into`. The tickets that are not closed and link `id` link `into` in its
 /// place; closed ones, which change no more, keep `id`, and so do its remote sessions.
 ///
-/// This passes to `into` too, while the services that run on `id` stay on it: the other add-ons
-/// linked to it, each with its reference; its open link proposals, those agents could not accept
-/// there being discarded for `agent` (see [`crate::asset_link_proposals::carry_over`]); and its
-/// holder, unless `into` has one, which it keeps.
+/// This passes to `into` too: the services that run on `id`, retired ones included, whichever
+/// customers use them; the other add-ons linked to it, each with its reference; its open link
+/// proposals, those agents could not accept there being discarded for `agent` (see
+/// [`crate::asset_link_proposals::carry_over`]); and its holder, unless `into` has one, which it
+/// keeps.
 ///
 /// Refused when `id` was entered by hand, when either asset is retired, when they are of different
 /// customers, when both come from the same add-on, when that add-on is linked to `into` already,
@@ -203,10 +204,11 @@ pub async fn link_into(db: &PgPool, id: Uuid, into: Uuid, agent: Uuid) -> Result
     }
     let mut tx = db.begin().await?;
     // Locks are taken as by every change to a customer's assets, the customer first, then the
-    // assets, the agent and the tickets (see tickets::move_to_customer). Assets never change customer, so
-    // theirs is read before they are locked, and two of different customers are refused before
-    // anything is: two agents linking such assets into each other would otherwise each lock their
-    // own customer and wait for each other at the assets.
+    // assets, the agent, the tickets (see tickets::move_to_customer) and last the services that run
+    // on the first asset. Assets never change customer, so theirs is read before they are locked,
+    // and two of different customers are refused before anything is: two agents linking such assets
+    // into each other would otherwise each lock their own customer and wait for each other at the
+    // assets.
     let customer_of = |asset: Uuid| {
         sqlx::query_as::<_, (Uuid, String)>("SELECT customer_id, name FROM assets WHERE id = $1")
             .bind(asset)
@@ -325,6 +327,18 @@ pub async fn link_into(db: &PgPool, id: Uuid, into: Uuid, agent: Uuid) -> Result
     )
     .bind(&relinked)
     .bind(customer)
+    .bind(into)
+    .execute(&mut *tx)
+    .await?;
+
+    // The services, after the tickets, as linking a service to a ticket takes them. One that runs on
+    // both runs on the chosen one once.
+    sqlx::query(
+        "WITH its AS (DELETE FROM service_assets WHERE asset_id = $1 RETURNING service_id)
+         INSERT INTO service_assets (service_id, asset_id)
+         SELECT service_id, $2 FROM its ORDER BY service_id ON CONFLICT DO NOTHING",
+    )
+    .bind(id)
     .bind(into)
     .execute(&mut *tx)
     .await?;

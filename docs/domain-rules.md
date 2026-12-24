@@ -578,7 +578,8 @@ Decided in [ADR 0017](adr/0017-requesters-sign-in-to-the-portal-with-an-e-mail-l
 - A service is linked explicitly to the customers that use it, and optionally to the assets it runs
   on, which can belong to any customer.
 - Assets and services are retired, never deleted: a retired one stays on the tickets that refer to
-  it but gets no new links. A retired asset loses its holder.
+  it but gets no new links, except that a retired service passes to the chosen asset when the asset
+  it runs on is linked by hand (see Add-ons). A retired asset loses its holder.
 - A customer stops using a service only once none of its tickets refers to the service; the help
   desk's own organization never stops.
 - The links of a closed ticket do not change.
@@ -663,8 +664,11 @@ Decided in [ADR 0017](adr/0017-requesters-sign-in-to-the-portal-with-an-e-mail-l
   as a closed ticket changes no more, and so do the remote sessions recorded on it. It is not
   undone by hand: each add-on unlinks itself when the asset leaves its system, as from any asset it
   is linked to.
-- When an asset is linked by hand, this passes to the chosen asset too, while the services that run on
-  the first asset stay on it:
+- When an asset is linked by hand, this passes to the chosen asset too:
+  - The services that run on it run on the chosen asset in its place, retired ones too, and one that
+    runs on both runs on the chosen asset once. The link passes them whichever customers use them,
+    also those outside the access of the agent who links, and tells that agent nothing of those
+    customers. A service removed from the first asset after the link stays on the chosen one.
   - The other add-ons linked to it become linked to the chosen asset, each with its reference. One
     that already knows the chosen asset by another reference, as its source or linked to it,
     refuses the whole link: an add-on knows an asset by one reference. When the two are one asset,
