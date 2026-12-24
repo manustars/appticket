@@ -35,11 +35,11 @@ mod check;
 #[cfg(test)]
 pub mod keycloak {
     /// The realm's issuer.
-    pub const ISSUER: &str = "http://127.0.0.1:55080/realms/helpdesk";
+    pub const ISSUER: &str = "http://127.0.0.1:25080/realms/helpdesk";
     /// The secret of the client `hd-core`.
     pub const SECRET: &str = "dev-only-client-secret";
     /// The issuer of the realm for requesters.
-    pub const REQUESTERS_ISSUER: &str = "http://127.0.0.1:55080/realms/requesters";
+    pub const REQUESTERS_ISSUER: &str = "http://127.0.0.1:25080/realms/requesters";
     /// The secret of its client `hd-portal`.
     pub const PORTAL_SECRET: &str = "dev-only-portal-client-secret";
 
@@ -1092,7 +1092,7 @@ mod tests {
         );
         assert!(Config::from_settings(settings(), Some("http://helpdesk.example.com")).is_err());
         let local = Settings {
-            issuer: Some("http://127.0.0.1:55080/realms/helpdesk".to_owned()),
+            issuer: Some("http://127.0.0.1:25080/realms/helpdesk".to_owned()),
             ..settings()
         };
         assert!(

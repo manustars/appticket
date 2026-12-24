@@ -415,7 +415,7 @@ mod tests {
 
     #[test]
     fn plain_smtp_is_only_for_this_machine() {
-        assert!(transport("smtp://127.0.0.1:55025", None).is_ok());
+        assert!(transport("smtp://127.0.0.1:25025", None).is_ok());
         assert!(transport("smtp://mail.example.com", None).is_err());
         assert!(transport("smtp://u:p@mail.example.com?tls=required", None).is_ok());
         assert!(transport("smtps://u:p@mail.example.com", None).is_ok());
@@ -533,7 +533,7 @@ mod tests {
         .unwrap();
 
         let clock = crate::clock::Clock::system();
-        let working = transport("smtp://127.0.0.1:55025", None).unwrap();
+        let working = transport("smtp://127.0.0.1:25025", None).unwrap();
         assert_eq!(deliver_due(&db, &working, &clock, None).await.unwrap(), 1);
         assert_eq!(
             deliver_due(&db, &working, &clock, None).await.unwrap(),

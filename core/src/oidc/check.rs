@@ -287,7 +287,7 @@ mod tests {
         assert_eq!(checked.issuer, ISSUER);
         assert_eq!(
             checked.token_endpoint,
-            "http://127.0.0.1:55080/realms/helpdesk/protocol/openid-connect/token"
+            "http://127.0.0.1:25080/realms/helpdesk/protocol/openid-connect/token"
         );
     }
 
@@ -340,8 +340,8 @@ mod tests {
         // Keycloak names its issuer without the trailing slash, and with the host it is
         // configured with, whatever host it is asked at.
         for issuer in [
-            "http://127.0.0.1:55080/realms/helpdesk/",
-            "http://localhost:55080/realms/helpdesk",
+            "http://127.0.0.1:25080/realms/helpdesk/",
+            "http://localhost:25080/realms/helpdesk",
         ] {
             let failure = provider(issuer, "hd-core", SECRET)
                 .check()
@@ -363,7 +363,7 @@ mod tests {
     #[tokio::test]
     #[ignore = "needs the development Keycloak (podman compose up -d keycloak)"]
     async fn an_issuer_keycloak_has_no_configuration_for_is_no_discovery() {
-        let issuer = "http://127.0.0.1:55080/realms/nowhere";
+        let issuer = "http://127.0.0.1:25080/realms/nowhere";
         let failure = provider(issuer, "hd-core", SECRET)
             .check()
             .await

@@ -9,7 +9,7 @@ services:
       POSTGRES_PASSWORD: hd
       POSTGRES_DB: hd
     ports:
-      - "127.0.0.1:55432:5432"
+      - "127.0.0.1:25432:5432"
     volumes:
       - db-data:/var/lib/postgresql
     healthcheck:
@@ -17,7 +17,7 @@ services:
       interval: 2s
       retries: 30
 
-  # Test mail server: SMTP on host port 55025, IMAP on 55143, no TLS (the 3000s are often
+  # Test mail server: SMTP on host port 25025, IMAP on 25143, no TLS (the 3000s are often
   # reserved by Windows). The help desk mailbox is
   # helpdesk@helpdesk.test (login "helpdesk", password "helpdesk").
   mail:
@@ -30,14 +30,14 @@ services:
         -Dgreenmail.users.login=local_part
         -Dgreenmail.verbose
     ports:
-      - "127.0.0.1:55025:3025"
-      - "127.0.0.1:55143:3143"
+      - "127.0.0.1:25025:3025"
+      - "127.0.0.1:25143:3143"
 
-  # Test identity provider (OpenID Connect) on host port 55080, for development and CI only. The
+  # Test identity provider (OpenID Connect) on host port 25080, for development and CI only. The
   # realms in dev/keycloak are imported at start: the agents' at issuer
-  # http://127.0.0.1:55080/realms/helpdesk, client hd-core with secret dev-only-client-secret, and
+  # http://127.0.0.1:25080/realms/helpdesk, client hd-core with secret dev-only-client-secret, and
   # test users such as lena (password lena-dev-password); the requesters' at
-  # http://127.0.0.1:55080/realms/requesters, client hd-portal with secret
+  # http://127.0.0.1:25080/realms/requesters, client hd-portal with secret
   # dev-only-portal-client-secret, and test users such as ada (password ada-dev-password). Nothing
   # is kept: a new container starts from the realm files again.
   keycloak:
@@ -45,16 +45,16 @@ services:
     command: ["start-dev", "--import-realm"]
     environment:
       # The issuer is the same for the core and the browser, whichever address reaches it.
-      KC_HOSTNAME: http://127.0.0.1:55080
+      KC_HOSTNAME: http://127.0.0.1:25080
     ports:
-      - "127.0.0.1:55080:8080"
+      - "127.0.0.1:25080:8080"
     volumes:
       - ./dev/keycloak:/opt/keycloak/data/import:ro
 
   # Test Zabbix for the Zabbix add-on (addons/zabbix), for development and CI only, started only
   # with its profile and its services named, or every service without a profile starts too:
   # `podman compose --profile zabbix up -d zabbix-db zabbix-server zabbix-web`. The frontend and
-  # its API are on host port 55180 (http://127.0.0.1:55180/api_jsonrpc.php), with the user Admin
+  # its API are on host port 25180 (http://127.0.0.1:25180/api_jsonrpc.php), with the user Admin
   # and the password zabbix of a fresh Zabbix. At its first start the server sets up its database,
   # which takes a minute or two; nothing is kept once the containers are removed.
   zabbix-db:
@@ -91,12 +91,12 @@ services:
       POSTGRES_DB: zabbix
       PHP_TZ: UTC
     ports:
-      - "127.0.0.1:55180:8080"
+      - "127.0.0.1:25180:8080"
     depends_on: [zabbix-server]
 
   # Test MeshCentral for the MeshCentral add-on (addons/meshcentral), for development and CI only,
   # started only with its profile: `podman compose --profile meshcentral up -d meshcentral`. HTTPS
-  # on host port 55443 (https://127.0.0.1:55443/), with a certificate of MeshCentral's own root,
+  # on host port 25443 (https://127.0.0.1:25443/), with a certificate of MeshCentral's own root,
   # which the server makes at its first start; copy the root out to verify TLS against it:
   # `podman compose exec meshcentral cat /opt/meshcentral/meshcentral-data/root-cert-public.crt`.
   # Before the server starts, meshcentral-accounts creates the server administrator admin with the
@@ -107,7 +107,7 @@ services:
   # gets them the next time meshcentral-accounts runs with the server stopped (docs/development.md
   # says how). The settings are in dev/meshcentral/config.json: the default domain has no paging
   # (maxDeviceView) and no URL key (loginKey); the domains paged, keyed and twofactor
-  # (https://127.0.0.1:55443/<domain>/) have one each, or force2factor, for the tests of what the
+  # (https://127.0.0.1:25443/<domain>/) have one each, or force2factor, for the tests of what the
   # add-on refuses, each with an account hd-addon that meshcentral-accounts makes with the
   # administrator's password. Nothing is kept once the containers and their volumes are removed:
   # `podman compose --profile meshcentral rm -sfv meshcentral meshcentral-accounts` and
@@ -164,7 +164,7 @@ services:
       meshcentral-accounts:
         condition: service_completed_successfully
     ports:
-      - "127.0.0.1:55443:443"
+      - "127.0.0.1:25443:443"
     volumes: *meshcentral-volumes
     healthcheck:
       test:

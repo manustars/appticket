@@ -1013,7 +1013,7 @@ Rule 2 ("Mail at Brightfield") matches: a ticket opened with priority high, link
 ## Development
 
 ```sh
-# Zabbix on http://127.0.0.1:55180, Admin / zabbix
+# Zabbix on http://127.0.0.1:25180, Admin / zabbix
 podman compose --profile zabbix up -d zabbix-db zabbix-server zabbix-web
 cargo run -p hd-zabbix                   # with a configuration file and the secrets above
 cargo test -p hd-zabbix                  # what needs no Zabbix
@@ -1025,7 +1025,7 @@ binary of the workspace (`cargo build -p hd-core` first, or name one in `HD_TEST
 database of their own on the server of `DATABASE_URL`, which they drop afterwards. They sign in
 to Zabbix as the default `Admin` of a fresh container, make an API token of their own, create
 host groups and hosts under a prefix of their own and remove them at the end. A Zabbix elsewhere
-is named by `HD_TEST_ZABBIX_URL` (default `http://127.0.0.1:55180`). CI runs them in the job
+is named by `HD_TEST_ZABBIX_URL` (default `http://127.0.0.1:25180`). CI runs them in the job
 `zabbix`. The test of `check` raises a real alert: it pushes a value to a trapper item with
 `history.push` until the server, once it has read the new item, opens the problem of its trigger.
 The test of the [hardware UUID](#hardware-uuid) gives a host a trapper item under the default key,

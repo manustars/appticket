@@ -1197,9 +1197,9 @@ mod tests {
         .await;
         assert_eq!(
             said,
-            "issuer http://127.0.0.1:55080/realms/helpdesk: configuration and keys read\n\
+            "issuer http://127.0.0.1:25080/realms/helpdesk: configuration and keys read\n\
              client hd-core: accepted by \
-             http://127.0.0.1:55080/realms/helpdesk/protocol/openid-connect/token\n\
+             http://127.0.0.1:25080/realms/helpdesk/protocol/openid-connect/token\n\
              accepted holds for a provider that checks the client before the code, as Keycloak \
              does; with another, sign in once to confirm\n\
              not checked: that the provider accepts the redirect URI \

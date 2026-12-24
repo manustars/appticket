@@ -1086,7 +1086,7 @@ async fn the_test_mail_server_s_message_over_the_limit_is_kept_without_its_body(
     // password are the address: this test's own.
     let address = format!("limits-{}@helpdesk.test", Uuid::new_v4());
     let smtp = AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous("127.0.0.1")
-        .port(55025)
+        .port(25025)
         .build();
     let sender = "someone@elsewhere.test";
     let large = large(sender, "2@elsewhere.test", "Holiday photos", None);
@@ -1104,7 +1104,7 @@ async fn the_test_mail_server_s_message_over_the_limit_is_kept_without_its_body(
     }
 
     let login = address.replace('@', "%40");
-    let url = format!("imap://{login}:{login}@127.0.0.1:55143/INBOX");
+    let url = format!("imap://{login}:{login}@127.0.0.1:25143/INBOX");
     let mut config = MailboxConfig::from_url(&url, None).unwrap();
     config.import_existing = true;
     config.max_message_bytes = 2048;

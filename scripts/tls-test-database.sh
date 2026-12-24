@@ -15,14 +15,14 @@
 #   HD_TEST_TLS_DATABASE_CA_FILE=<DIR>/ca.crt
 #
 # Environment: CONTAINER_ENGINE (podman by default; docker in CI), NAME (the container,
-# hd-dev-db-tls), PORT (the host port, 55455), IMAGE (docker.io/library/postgres:18).
+# hd-dev-db-tls), PORT (the host port, 25455), IMAGE (docker.io/library/postgres:18).
 # Remove it afterwards with `podman rm -f -v hd-dev-db-tls`.
 set -euo pipefail
 
 dir=${1:?usage: $0 DIR}
 engine=${CONTAINER_ENGINE:-podman}
 name=${NAME:-hd-dev-db-tls}
-port=${PORT:-55455}
+port=${PORT:-25455}
 image=${IMAGE:-docker.io/library/postgres:18}
 # Git Bash would otherwise rewrite the paths inside the container as Windows ones.
 export MSYS_NO_PATHCONV=1
