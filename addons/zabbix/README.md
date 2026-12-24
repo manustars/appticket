@@ -543,7 +543,10 @@ and event secret, as [Registering](../../sdk/README.md#registering) says; below 
 registering the add-on again under another name costs it.
 
 Whatever name it is registered under, agents read it as "Zabbix": the add-on gives the core that
-name at every round, which needs no scope ([Display name](../../sdk/README.md#display-name)).
+name at every round, which needs no scope ([Display name](../../sdk/README.md#display-name)). Only
+one add-on of a core has it: beside another registered as `zabbix` or shown as "Zabbix", switched
+off or not, agents read this one by the name it is registered under, and its log warns at every
+round.
 
 The scopes are those of the calls the add-on makes ([`sdk/README.md`](../../sdk/README.md)):
 `directory:read` reads the customers, their external references and their assets and services;
@@ -578,7 +581,8 @@ add-on keeps its name and its assets.
 Registering the add-on again under another name, the way to give it an event or scopes it lacks,
 gives the new one none of the old add-on's assets: the old one keeps them as their source, and
 each host the new one sends matches its old asset by hardware UUID, serial number or name, so
-agents get a link proposal per host to accept. Disable the old add-on afterwards
+agents get a link proposal per host to accept. The old one keeps the name "Zabbix" as well, so
+choose a name agents recognise, such as `zabbix-alerts`. Disable the old add-on afterwards
 (`hd addon disable zabbix`).
 
 ## Its user in Zabbix

@@ -13,7 +13,8 @@ A separate program that extends the core and that the core can switch on and off
 of its own, and switching it off never makes the core's own data unusable. It is registered under a
 name, an identifier for commands, configuration and the API (`meshcentral`), and gives the core its
 display name, the name of its system as it is written (`MeshCentral`), which agents read wherever
-the add-on is named; one that gives none is read by its registered name.
+the add-on is named and which no other add-on is given; one without a display name is read by its
+registered name.
 _Avoid_: Plugin, extension, module
 
 ## Organizations and people

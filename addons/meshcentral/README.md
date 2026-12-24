@@ -641,6 +641,9 @@ secret, its `HD_MESHCENTRAL_EVENT_SECRET`, with which the core signs those reads
 
 Whatever name it is registered under, agents read it as "MeshCentral": the add-on gives the core
 that name at every round, which needs no scope ([Display name](../../sdk/README.md#display-name)).
+Only one add-on of a core has it: beside another registered as `meshcentral` or shown as
+"MeshCentral", switched off or not, agents read this one by the name it is registered under, and
+its log warns at every round.
 
 ## Configuration
 

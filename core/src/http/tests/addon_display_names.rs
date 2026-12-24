@@ -324,3 +324,223 @@ async fn the_core_names_an_addon_to_agents_by_its_display_name(db: PgPool) {
         "{body}"
     );
 }
+
+/// The start of the refusal of a name the add-on `other` has.
+fn already_has(other: &str, name: &str) -> String {
+    format!("The add-on {other} already has the name {name:?}: ")
+}
+
+/// An add-on has its display name to itself: one that another add-on shows, or is registered
+/// under, is refused in any case, accented letters included, whether that add-on is on or off, and
+/// the name given before stays. A name nobody has, its own registered name and its own display name
+/// again are taken.
+#[sqlx::test]
+async fn an_addon_has_its_display_name_to_itself(db: PgPool) {
+    let api = Client::new(&db).await;
+    let watchtower = addon(&db, &api, "watchtower", &[]).await;
+    let lookout = addon(&db, &api, "lookout", &[]).await;
+    addon(&db, &api, "beacon", &[]).await;
+    give(&watchtower, json!("Éclair Straße"), StatusCode::NO_CONTENT).await;
+    give(&lookout, json!("LookOut"), StatusCode::NO_CONTENT).await;
+
+    let refusals = [
+        ("Éclair Straße", "watchtower"),
+        (" éCLAIR STRASSE ", "watchtower"),
+        ("WatchTower", "watchtower"),
+        ("BEACON", "beacon"),
+    ];
+    for on in [true, false] {
+        for name in ["watchtower", "beacon"] {
+            let (status, body) = api
+                .call(
+                    "PUT",
+                    &format!("/api/admin/addons/{name}/enabled"),
+                    Some(json!({"enabled": on})),
+                )
+                .await;
+            assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+        }
+        for (name, other) in refusals {
+            let refused = give(&lookout, json!(name), StatusCode::CONFLICT).await;
+            let sentence = refused["error"].as_str().unwrap();
+            assert!(
+                sentence.starts_with(&already_has(other, name.trim())),
+                "{sentence}"
+            );
+            assert!(
+                sentence.ends_with("give one that tells the two apart."),
+                "{sentence}"
+            );
+            assert_eq!(display_name(&api, "lookout").await, "LookOut");
+        }
+    }
+
+    for own in ["LookOut", "LOOKOUT", "lookout", "Harbour", "LookOut"] {
+        give(&lookout, json!(own), StatusCode::NO_CONTENT).await;
+        assert_eq!(display_name(&api, "lookout").await, own);
+    }
+    // A name given up is free.
+    give(&lookout, Value::Null, StatusCode::NO_CONTENT).await;
+    let harbour = addon(&db, &api, "harbour-watch", &[]).await;
+    give(&harbour, json!("LookOut 2"), StatusCode::NO_CONTENT).await;
+    give(&lookout, json!("lookout 2"), StatusCode::CONFLICT).await;
+    give(&harbour, json!(""), StatusCode::NO_CONTENT).await;
+    give(&lookout, json!("lookout 2"), StatusCode::NO_CONTENT).await;
+}
+
+/// Registers an add-on called `name` as `hd addon add` does; its refusal, if any.
+async fn add(db: &PgPool, name: &str) -> Result<(), String> {
+    crate::cli::addon(
+        db,
+        crate::cli::AddonCommand::Add {
+            name: name.to_owned(),
+            url: "http://127.0.0.1:9".to_owned(),
+            events: Vec::new(),
+            scopes: Vec::new(),
+        },
+    )
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// An add-on is not registered under a name another one shows as its display name, in any case,
+/// whether that one is on or off; nothing is registered then.
+#[sqlx::test]
+async fn an_addon_is_not_registered_under_a_name_another_one_shows(db: PgPool) {
+    let api = Client::new(&db).await;
+    let watchtower = addon(&db, &api, "watchtower", &[]).await;
+    give(&watchtower, json!("LookOut"), StatusCode::NO_CONTENT).await;
+
+    let refusal = "the add-on watchtower already shows \"LookOut\" as its display name: register \
+                   this one under another name, so that agents tell the two apart";
+    assert_eq!(add(&db, "lookout").await.unwrap_err(), refusal);
+    let (status, body) = api
+        .call(
+            "PUT",
+            "/api/admin/addons/watchtower/enabled",
+            Some(json!({"enabled": false})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(add(&db, "lookout").await.unwrap_err(), refusal);
+    assert_eq!(
+        add(&db, "watchtower").await.unwrap_err(),
+        "there is already an add-on called watchtower"
+    );
+    let addons = api.get("/api/admin/addons").await;
+    assert_eq!(addons.as_array().unwrap().len(), 1, "{addons}");
+
+    add(&db, "beacon").await.unwrap();
+    assert_eq!(display_name(&api, "beacon").await, Value::Null);
+}
+
+/// Runs `one` and `other`, which each write an add-on's name, so that both have come to their
+/// write, or to wait for the other, before either writes.
+async fn at_the_same_moment<A, B>(
+    db: &PgPool,
+    one: impl Future<Output = A>,
+    other: impl Future<Output = B>,
+) -> (A, B) {
+    let mut held = db.begin().await.unwrap();
+    // Lets add-ons be read, and no row of theirs be written.
+    sqlx::query("LOCK TABLE addons IN SHARE MODE")
+        .execute(&mut *held)
+        .await
+        .unwrap();
+    let release = async {
+        assert!(testing::statements_wait_for_locks(db, 2).await);
+        held.commit().await.unwrap();
+    };
+    let (a, b, ()) = tokio::join!(one, other, release);
+    (a, b)
+}
+
+/// Two add-ons giving the same free name at the same moment end with one of them having it.
+#[sqlx::test]
+async fn of_two_addons_giving_one_name_at_once_one_has_it(db: PgPool) {
+    let api = Client::new(&db).await;
+    let watchtower = addon(&db, &api, "watchtower", &[]).await;
+    let lookout = addon(&db, &api, "lookout", &[]).await;
+    let put = "/api/addon/display-name";
+    let ((one, _), (other, _)) = at_the_same_moment(
+        &db,
+        watchtower.call("PUT", put, Some(json!({"display_name": "Harbour"}))),
+        lookout.call("PUT", put, Some(json!({"display_name": "HARBOUR"}))),
+    )
+    .await;
+    let mut answers = [one, other];
+    answers.sort();
+    assert_eq!(answers, [StatusCode::NO_CONTENT, StatusCode::CONFLICT]);
+    let shown = [
+        display_name(&api, "watchtower").await,
+        display_name(&api, "lookout").await,
+    ];
+    assert!(
+        shown == [json!("Harbour"), Value::Null] || shown == [Value::Null, json!("HARBOUR")],
+        "{shown:?}"
+    );
+}
+
+/// Of an add-on giving a free name and one being registered under it at the same moment, one has
+/// it.
+#[sqlx::test]
+async fn a_name_given_and_registered_at_once_goes_to_one_addon(db: PgPool) {
+    let api = Client::new(&db).await;
+    let watchtower = addon(&db, &api, "watchtower", &[]).await;
+    let ((given, body), registered) = at_the_same_moment(
+        &db,
+        watchtower.call(
+            "PUT",
+            "/api/addon/display-name",
+            Some(json!({"display_name": "Harbour"})),
+        ),
+        add(&db, "harbour"),
+    )
+    .await;
+    assert_eq!(
+        given == StatusCode::NO_CONTENT,
+        registered.is_err(),
+        "{body} {registered:?}"
+    );
+    let shown = display_name(&api, "watchtower").await;
+    let addons = api.get("/api/admin/addons").await;
+    if registered.is_ok() {
+        assert_eq!(given, StatusCode::CONFLICT, "{body}");
+        assert_eq!(shown, Value::Null);
+        assert_eq!(addons.as_array().unwrap().len(), 2);
+    } else {
+        assert_eq!(shown, "Harbour");
+        assert_eq!(addons.as_array().unwrap().len(), 1);
+    }
+}
+
+/// Add-ons that already read the same, from before each had its name to itself, keep it, and go on
+/// giving it at every start; one that has given another name does not get the shared one back.
+#[sqlx::test]
+async fn addons_that_already_read_the_same_keep_their_name_until_one_gives_another(db: PgPool) {
+    let api = Client::new(&db).await;
+    let watchtower = addon(&db, &api, "watchtower", &[]).await;
+    let second = addon(&db, &api, "watchtower-2", &[]).await;
+    let harbour = addon(&db, &api, "harbour", &[]).await;
+    // As an earlier core kept them: two display names the same, one of them the third add-on's
+    // registered name too.
+    sqlx::query("UPDATE addons SET display_name = 'Harbour' WHERE name <> 'harbour'")
+        .execute(&db)
+        .await
+        .unwrap();
+
+    for _ in 0..2 {
+        give(&watchtower, json!("Harbour"), StatusCode::NO_CONTENT).await;
+        give(&second, json!(" Harbour "), StatusCode::NO_CONTENT).await;
+    }
+    // Written in another way it is another name, which is not free.
+    give(&second, json!("HARBOUR"), StatusCode::CONFLICT).await;
+    give(&harbour, json!("Harbour"), StatusCode::CONFLICT).await;
+    assert_eq!(display_name(&api, "watchtower").await, "Harbour");
+    assert_eq!(display_name(&api, "watchtower-2").await, "Harbour");
+
+    give(&second, json!("Harbour East"), StatusCode::NO_CONTENT).await;
+    give(&second, json!("Harbour"), StatusCode::CONFLICT).await;
+    assert_eq!(display_name(&api, "watchtower-2").await, "Harbour East");
+    assert_eq!(display_name(&api, "watchtower").await, "Harbour");
+}

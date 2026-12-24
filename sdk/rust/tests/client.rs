@@ -16,6 +16,8 @@ use uuid::Uuid;
 
 const TOKEN: &str = "token-of-the-test-addon";
 const CUSTOMER: &str = "0e7b6a52-5d0f-4d5e-8a8e-3f2b1c0d9e8f";
+const NAME_TAKEN: &str =
+    "The add-on lookout already has the name \"Lookout\": give one that tells the two apart.";
 
 fn authorized(headers: &HeaderMap) -> bool {
     headers.get("authorization").and_then(|v| v.to_str().ok()) == Some(&format!("Bearer {TOKEN}"))
@@ -215,6 +217,9 @@ async fn fake_core() -> (String, Posted) {
                             StatusCode::CONFLICT,
                             "The display name is longer than 50 characters.",
                         ));
+                    }
+                    if body["display_name"] == "Lookout" {
+                        return Err(problem(StatusCode::CONFLICT, NAME_TAKEN));
                     }
                     posted.lock().unwrap().push(body);
                     Ok(StatusCode::NO_CONTENT)
@@ -530,6 +535,67 @@ async fn an_addon_says_that_a_remote_session_ended() {
     assert_eq!(
         posted.lock().unwrap()[..],
         [json!({"ended": {"id": "share-a1b2c3"}})]
+    );
+}
+
+/// What the log holds, as text.
+#[derive(Clone, Default)]
+struct Log(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Log {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// An add-on offering a display name goes on when the core refuses it, as when another add-on has
+/// it, or is older than the call: the log warns with the core's sentence, and the next calls work.
+#[tokio::test]
+async fn a_display_name_the_core_does_not_take_is_a_warning() {
+    let (url, posted) = fake_core().await;
+    let log = Log::default();
+    let _guard = tracing::subscriber::set_default(
+        tracing_subscriber::fmt()
+            .with_writer({
+                let log = log.clone();
+                move || log.clone()
+            })
+            .with_ansi(false)
+            .finish(),
+    );
+    let logged = || String::from_utf8(std::mem::take(&mut *log.0.lock().unwrap())).unwrap();
+
+    let client = Client::new(&url, TOKEN).unwrap();
+    client.offer_display_name("Lookout").await;
+    let refused = logged();
+    assert!(refused.contains(" WARN "), "{refused}");
+    assert!(
+        refused.contains("the core did not take the add-on's display name")
+            && refused.contains(NAME_TAKEN),
+        "{refused}"
+    );
+    assert!(posted.lock().unwrap().is_empty());
+    assert_eq!(client.whoami().await.unwrap().name, "assistant");
+
+    // The fake core has nothing under this path, as an older core has no such call.
+    let older = Client::new(&format!("{url}/older"), TOKEN).unwrap();
+    older.offer_display_name("Watchtower").await;
+    let refused = logged();
+    assert!(
+        refused.contains(" WARN ") && refused.contains("404"),
+        "{refused}"
+    );
+
+    client.offer_display_name("Watchtower").await;
+    assert_eq!(logged(), "");
+    assert_eq!(
+        posted.lock().unwrap()[..],
+        [json!({"display_name": "Watchtower"})]
     );
 }
 

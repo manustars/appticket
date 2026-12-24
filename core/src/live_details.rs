@@ -241,12 +241,6 @@ pub const CURRENT_FOR: time::Duration = time::Duration::minutes(15);
 /// for a free one, within the same deadline.
 pub const READS_PER_ADDON: usize = 8;
 
-/// The client the core asks add-ons for live details with. It follows no redirect: the signature
-/// is for the add-on's own URL, not for wherever that sends it.
-pub fn http_client() -> anyhow::Result<reqwest::Client> {
-    crate::http_client::http_client(reqwest::redirect::Policy::none())
-}
-
 /// The one place that says which add-ons are asked for the live details of `assets`, and with
 /// which reference: for each active asset of a customer that is not offboarded, its source with
 /// the reference it supplied the asset with, then each add-on linked to it, by name, with the
@@ -932,6 +926,7 @@ fn texts(given: LabelInput, max: usize, what: &str) -> std::result::Result<Label
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::addons::http_client;
     use crate::testing::{
         self, Answer, addon_at, fake_addon, live_details_answer as healthy,
         supplied_asset as supplied,

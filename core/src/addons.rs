@@ -89,6 +89,42 @@ fn addon_url(url: &str) -> Result<String> {
     Ok(parsed.as_str().trim_end_matches('/').to_owned())
 }
 
+/// The names an add-on is known by.
+#[derive(sqlx::FromRow)]
+struct Names {
+    id: Uuid,
+    name: String,
+    display_name: Option<String>,
+}
+
+/// The names of every add-on, those switched off included, by registered name. Giving a display
+/// name and registering an add-on take their turn here, each until its transaction ends, so that
+/// no two add-ons come to have one name at the same moment. The turn is taken before the add-on's
+/// row, and nothing that holds an add-on's row waits for it; the longest it is kept is for a change
+/// of that add-on's URL or secrets, which waits for a delivery under way
+/// ([`retry_undelivered`]).
+async fn lock_names(tx: &mut Transaction<'_, Postgres>) -> Result<Vec<Names>> {
+    sqlx::query("SELECT pg_advisory_xact_lock($1, 0)")
+        .bind(crate::advisory_locks::ADDON_NAMES)
+        .execute(&mut **tx)
+        .await?;
+    Ok(
+        sqlx::query_as("SELECT id, name, display_name FROM addons ORDER BY name")
+            .fetch_all(&mut **tx)
+            .await?,
+    )
+}
+
+/// Whether two names of add-ons read the same, case aside. Compared here and not in the database,
+/// whose locale may know the letters of ASCII alone. Through upper case and back, so that letters
+/// with more than one lower case, or an upper case of several letters, are the same too.
+fn read_the_same(one: &str, other: &str) -> bool {
+    let folded = |name: &str| name.to_lowercase().to_uppercase().to_lowercase();
+    folded(one) == folded(other)
+}
+
+/// Registers an add-on, unless its name is that of another or reads as the display name another
+/// one shows.
 pub async fn register(
     db: &PgPool,
     name: &str,
@@ -103,12 +139,22 @@ pub async fn register(
     if let Some(scope) = scopes.iter().find(|s| !SCOPES.contains(&s.as_str())) {
         return rule(format!("unknown scope {scope:?}"));
     }
-    let taken: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM addons WHERE name = $1)")
-        .bind(name)
-        .fetch_one(db)
-        .await?;
-    if taken {
+    let mut tx = db.begin().await?;
+    let addons = lock_names(&mut tx).await?;
+    if addons.iter().any(|a| a.name == name) {
         return rule(format!("there is already an add-on called {name}"));
+    }
+    for other in &addons {
+        if let Some(shown) = &other.display_name
+            && read_the_same(shown, name)
+        {
+            return rule(format!(
+                "the add-on {} already shows {} as its display name: register this one under \
+                 another name, so that agents tell the two apart",
+                other.name,
+                crate::live_details::quoted(shown)
+            ));
+        }
     }
     let registered = Registered {
         id: Uuid::new_v4(),
@@ -126,7 +172,7 @@ pub async fn register(
     .bind(token_hash(&registered.token))
     .bind(events)
     .bind(scopes)
-    .execute(db)
+    .execute(&mut *tx)
     .await
     .map_err(|e| match e {
         sqlx::Error::Database(d) if d.constraint() == Some("addons_name_check") => Error::Rule(
@@ -135,6 +181,7 @@ pub async fn register(
         ),
         other => other.into(),
     })?;
+    tx.commit().await?;
     Ok(registered)
 }
 
@@ -191,7 +238,9 @@ pub const MAX_DISPLAY_NAME: usize = 50;
 /// Keeps the name of its system the add-on `addon` gives, as it is written, such as
 /// "MeshCentral", which agents read wherever it is named: trimmed, at most [`MAX_DISPLAY_NAME`]
 /// characters and without control characters. An empty one, or none, means it gives none, and
-/// agents read its registered name.
+/// agents read its registered name. One that reads as the registered name or the display name of
+/// another add-on is refused; the one the add-on has already is not checked again, so that add-ons
+/// that read the same since before this rule go on giving theirs at every start.
 pub async fn set_display_name(db: &PgPool, addon: Uuid, display_name: Option<&str>) -> Result<()> {
     let display_name = match display_name.map(str::trim).filter(|n| !n.is_empty()) {
         None => None,
@@ -199,13 +248,35 @@ pub async fn set_display_name(db: &PgPool, addon: Uuid, display_name: Option<&st
             format!("the display name {}", crate::live_details::quoted(given))
         })?),
     };
-    sqlx::query(
-        "UPDATE addons SET display_name = $2 WHERE id = $1 AND display_name IS DISTINCT FROM $2",
-    )
-    .bind(addon)
-    .bind(display_name)
-    .execute(db)
-    .await?;
+    let mut tx = db.begin().await?;
+    let addons = lock_names(&mut tx).await?;
+    if addons
+        .iter()
+        .any(|a| a.id == addon && a.display_name.as_deref() == display_name)
+    {
+        return Ok(());
+    }
+    if let Some(given) = display_name
+        && let Some(other) = addons.iter().find(|a| {
+            a.id != addon
+                && (read_the_same(&a.name, given)
+                    || a.display_name
+                        .as_deref()
+                        .is_some_and(|shown| read_the_same(shown, given)))
+        })
+    {
+        return rule(format!(
+            "the add-on {} already has the name {}: give one that tells the two apart",
+            other.name,
+            crate::live_details::quoted(given)
+        ));
+    }
+    sqlx::query("UPDATE addons SET display_name = $2 WHERE id = $1")
+        .bind(addon)
+        .bind(display_name)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
     Ok(())
 }
 
@@ -551,9 +622,10 @@ pub(crate) fn web_url(given: &str, max: usize) -> std::result::Result<url::Url, 
     Ok(parsed)
 }
 
-/// The client events are delivered with; an add-on's URL may redirect.
+/// The client the core calls add-ons with, for every call to them. It follows no redirect: an
+/// add-on is called at the URL it is registered at, which the signature is for.
 pub fn http_client() -> anyhow::Result<reqwest::Client> {
-    crate::http_client::http_client(reqwest::redirect::Policy::default())
+    crate::http_client::http_client()
 }
 
 /// Delivers due events every `interval`, forever.
@@ -657,6 +729,14 @@ pub async fn deliver_due(db: &PgPool, client: &reqwest::Client) -> anyhow::Resul
             .and_then(|r| {
                 if r.status().is_success() {
                     Ok(())
+                } else if matches!(r.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
+                    // Without the address it names, which may hold a secret: the reason is stored
+                    // and shown.
+                    Err(anyhow::anyhow!(
+                        "the add-on's URL answers with a redirect ({}), which the core does not \
+                         follow: change the URL to the address the add-on itself answers at",
+                        r.status()
+                    ))
                 } else {
                     Err(anyhow::anyhow!("the add-on answered {}", r.status()))
                 }
@@ -909,7 +989,7 @@ mod tests {
         assert_eq!(deliver_due(&db, &client).await.unwrap(), 1);
         assert_eq!(received.events.lock().unwrap().len(), 1);
 
-        let reads = crate::live_details::http_client().unwrap();
+        let reads = http_client().unwrap();
         let details =
             crate::live_details::of_assets(&db, &reads, &[asset], &crate::clock::Clock::system())
                 .await
@@ -978,7 +1058,7 @@ mod tests {
         assert!(signed_with(&headers, &new.event_secret, &body));
         assert!(!signed_with(&headers, &old.event_secret, &body));
 
-        let reads = crate::live_details::http_client().unwrap();
+        let reads = http_client().unwrap();
         crate::live_details::of_assets(&db, &reads, &[asset], &crate::clock::Clock::system())
             .await
             .unwrap();

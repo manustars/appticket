@@ -1088,7 +1088,15 @@ mod tests {
         // Written directly: the code of today writes columns this schema does not have yet.
         let brightfield = testing::customer(&db, "Brightfield").await;
         let marco = testing::agent(&db, "marco@northgate.test").await;
-        let watchtower = addon(&db, "watchtower").await;
+        let watchtower = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO addons (id, name, url, event_secret, token_hash)
+             VALUES ($1, 'watchtower', 'http://127.0.0.1:9', 'x', 'x')",
+        )
+        .bind(watchtower)
+        .execute(&db)
+        .await
+        .unwrap();
         let ticket = |id: &'static str| {
             let db = db.clone();
             async move { testing::ticket(&db, brightfield, None, id).await }

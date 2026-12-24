@@ -416,9 +416,7 @@ pub struct Provider {
 
 impl Provider {
     pub fn new(config: Config) -> anyhow::Result<Arc<Provider>> {
-        // The provider's answers are used as they come: following a redirect could lead the
-        // core's requests elsewhere.
-        let http = crate::http_client::http_client(reqwest::redirect::Policy::none())?;
+        let http = crate::http_client::http_client()?;
         Ok(Arc::new(Provider { config, http }))
     }
 

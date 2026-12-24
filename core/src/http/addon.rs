@@ -91,7 +91,8 @@ async fn whoami(caller: Caller) -> Json<AddonIdentity> {
 pub struct DisplayName {
     /// As it is written, such as "MeshCentral": trimmed, at most 50 characters, without control
     /// characters. Empty or null for none: agents then read the add-on's registered name.
-    /// Required, so that a body that forgets it clears nothing.
+    /// Required, so that a body that forgets it clears nothing. One that equals, case aside, the
+    /// registered name or the display name of another add-on is refused.
     #[serde(deserialize_with = "Option::deserialize")]
     #[schema(required = true)]
     display_name: Option<String>,
@@ -99,7 +100,9 @@ pub struct DisplayName {
 
 /// Gives the name of the add-on's system as it is written, such as "MeshCentral", which agents
 /// read wherever the add-on is named in place of its registered name; the core keeps the latest
-/// one given. Give it at every start, and again until the core has answered. Needs no scope.
+/// one given. Give it at every start, and again until the core has answered. An add-on has its name
+/// to itself: one that is another add-on's is refused, and the one given before stays. Needs no
+/// scope.
 #[utoipa::path(put, path = "/api/addon/display-name", tag = "add-ons", request_body = DisplayName,
     responses((status = NO_CONTENT), (status = CONFLICT, body = Problem),
         (status = UNPROCESSABLE_ENTITY, description = "A body without `display_name`",
