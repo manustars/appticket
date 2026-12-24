@@ -384,7 +384,9 @@ npm test                      # once; npx vitest watches and runs them again on 
 ```
 
 They are the `*.test.ts` files beside the code they test in `web/src`, such as
-`liveFormat.test.ts`, which checks how live details read in English and in Italian. A test that
+`liveFormat.test.ts`, which checks how live details read in English and in Italian, and the
+`*.test.mjs` files beside the build's scripts in `web/scripts`, such as `contrast-check.test.mjs`,
+which checks that the contrast check fails for a pair of colours below its minimum. A test that
 formats numbers or times stubs the browser's languages (`vi.stubGlobal('navigator', …)`), so that
 it reads the same on any machine. CI runs them in the job `web`, before the build.
 

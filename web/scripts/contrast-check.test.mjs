@@ -9,6 +9,9 @@ const sheet = `
   --paper: light-dark(#ffffff, #000000);
   --ink: light-dark(#767676, #ffffff);
   --faint: light-dark(#777777, #ffffff);
+  --words: var(--ink);
+  --halfway: color-mix(in srgb, var(--paper) 50%, var(--ink));
+  --named: light-dark(white, black);
 }
 `
 
@@ -33,18 +36,55 @@ describe('check', () => {
       'dark: --ink on --card: --card is not declared',
     ])
   })
+
+  it('follows a colour that refers to another', () => {
+    expect(check(sheet, [['words', ['paper'], TEXT]])).toEqual({ errors: [], checked: 2 })
+  })
+
+  // In light, halfway between white and #767676, a grey of 1.93:1 on white; in dark, halfway
+  // between black and white, which passes on black.
+  it('mixes two colours in the share given', () => {
+    expect(check(sheet, [['halfway', ['paper'], TEXT]])).toEqual({
+      errors: ['light: --halfway on --paper is 1.93:1, below 4.5:1 for text'],
+      checked: 2,
+    })
+  })
+
+  it('reports a colour whose value it cannot parse, and does not count its pair', () => {
+    const { errors, checked } = check(sheet, [['named', ['paper'], TEXT]])
+    expect(checked).toBe(0)
+    expect(errors).toHaveLength(2)
+    expect(errors[0]).toMatch(/^light: --named on --paper: cannot parse "white" /)
+    expect(errors[1]).toMatch(/^dark: --named on --paper: cannot parse "black" /)
+  })
+
+  it('reports a stylesheet without the rule that holds the colours', () => {
+    expect(check('body { color: #000000; }', []).errors).toEqual(['no `:root { … }` rule at the start of a line'])
+  })
 })
 
 describe("the theme's stylesheet", () => {
   const theme = readFileSync(stylesheet, 'utf8')
 
+  // Every pair listed is measured, in both themes, and the list holds each kind: text on the
+  // ground, on the surface and on a soft tint, the words on a filled button, and the border of
+  // fields and buttons as a graphic on their fill.
   it('passes with the pairs the build checks', () => {
-    expect(check(theme, pairs).errors).toEqual([])
+    const { errors, checked } = check(theme, pairs)
+    expect(errors).toEqual([])
+    expect(checked).toBe(2 * pairs.reduce((sum, [, backgrounds]) => sum + backgrounds.length, 0))
+    const listed = (foreground, background, minimum) =>
+      pairs.some(([f, backgrounds, m]) => f === foreground && backgrounds.includes(background) && m === minimum)
+    expect(listed('text', 'bg', TEXT)).toBe(true)
+    expect(listed('muted', 'surface', TEXT)).toBe(true)
+    expect(listed('text', 'accent-soft', TEXT)).toBe(true)
+    expect(listed('on-accent', 'accent', TEXT)).toBe(true)
+    expect(listed('field-line', 'surface', GRAPHIC)).toBe(true)
   })
 
-  // What `npm run build` runs first: one more pair, a separating line read as text on the surface,
-  // and it stops there.
-  it('fails with a pair that cannot be read', () => {
+  // With one more pair, a separating line as text on the surface, the same check fails, and says
+  // the pair in each theme.
+  it('fails with a pair below its minimum', () => {
     const { errors } = check(theme, [...pairs, ['line', ['surface'], TEXT]])
     expect(errors).toHaveLength(2)
     expect(errors[0]).toMatch(/^light: --line on --surface is \d+\.\d\d:1, below 4\.5:1 for text$/)
