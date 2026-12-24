@@ -158,7 +158,7 @@ enum Source {
     Free,
     /// It belongs to a requester who departed from another customer: a person who changed
     /// customer keeps their address, which passes to the requester they are now.
-    Departed,
+    Departed { requester: Uuid },
 }
 
 /// Where `address` would come from as an address of a requester of `customer` (`requester` when it
@@ -192,7 +192,9 @@ async fn source_of(
                 && owner.customer_id != customer
                 && access.includes(owner.customer_id) =>
         {
-            Ok(Source::Departed)
+            Ok(Source::Departed {
+                requester: owner.requester_id,
+            })
         }
         Some(owner) if owner.departed && owner.customer_id == customer => rule(format!(
             "the address {address} belongs to a requester who has departed from {}: bring them back from their page instead",
@@ -236,7 +238,8 @@ fn domain_of(address: &str) -> Option<&str> {
 }
 
 /// Gives `requester` the address from its [`source_of`], registered after the ones they have: one
-/// passing from a departed requester leaves them and counts as newly registered.
+/// passing from a departed requester leaves them, with what was opened with it in the portal, and
+/// counts as newly registered.
 async fn give_address(
     tx: &mut Transaction<'_, Postgres>,
     requester: Uuid,
@@ -250,7 +253,7 @@ async fn give_address(
              SELECT $1, $2, greatest(now(), max(created_at) + interval '1 microsecond')
              FROM requester_addresses WHERE requester_id = $2",
         ),
-        Source::Departed => sqlx::query(
+        Source::Departed { .. } => sqlx::query(
             "UPDATE requester_addresses SET requester_id = $2,
                  created_at = (SELECT greatest(now(), max(created_at) + interval '1 microsecond')
                                FROM requester_addresses WHERE requester_id = $2)
@@ -266,7 +269,13 @@ async fn give_address(
             "the address {address} already belongs to a requester"
         )),
         Err(e) => Err(e.into()),
-        Ok(_) => Ok(()),
+        Ok(_) => match source {
+            Source::Free => Ok(()),
+            // No provider's identity keeps a session here: departing ended them all.
+            Source::Departed { requester: left } => {
+                crate::portal::end_sign_ins_with(tx, left, &[address.to_owned()], None).await
+            }
+        },
     }
 }
 
@@ -453,8 +462,15 @@ pub async fn add_address(
 }
 
 /// Takes an address from the requester, who keeps at least one. A key requester's contact address
-/// stays until an agent picks another.
-pub async fn remove_address(db: &PgPool, requester: Uuid, address: &str) -> Result<()> {
+/// stays until an agent picks another. The portal sessions opened with the address end, and the
+/// links sent to it are void; `portal_issuer` is the identity provider for requesters configured,
+/// if any, whose linked identities keep their sessions ([`crate::portal::end_sign_ins_with`]).
+pub async fn remove_address(
+    db: &PgPool,
+    requester: Uuid,
+    address: &str,
+    portal_issuer: Option<&str>,
+) -> Result<()> {
     let address = address.trim().to_lowercase();
     let mut tx = db.begin().await?;
     lock_with_customer(&mut tx, requester).await?;
@@ -481,6 +497,7 @@ pub async fn remove_address(db: &PgPool, requester: Uuid, address: &str) -> Resu
         .bind(&address)
         .execute(&mut *tx)
         .await?;
+    crate::portal::end_sign_ins_with(&mut tx, requester, &[address], portal_issuer).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -714,6 +731,7 @@ pub async fn merge(db: &PgPool, kept: Uuid, merged: Uuid) -> Result<()> {
     // A key requester merged away leaves `kept` one, written to at the same address, which passes
     // to `kept` below; a key requester that remains keeps their own contact address.
     let contact = crate::key_requesters::unmark_in(&mut tx, merged).await?;
+    let passing = addresses(&mut *tx, merged).await?;
     // Passed addresses count as newly registered, in their order, so the first address of `kept`
     // stays first.
     sqlx::query(
@@ -726,6 +744,9 @@ pub async fn merge(db: &PgPool, kept: Uuid, merged: Uuid) -> Result<()> {
     .bind(merged)
     .execute(&mut *tx)
     .await?;
+    // The sessions and links of `merged` go with them below; this voids the links sent to an
+    // address before it was theirs too.
+    crate::portal::end_sign_ins_with(&mut tx, merged, &passing, None).await?;
     if let Some(contact) = contact {
         sqlx::query(
             "INSERT INTO key_requesters (requester_id, customer_id, contact_address)
@@ -1218,16 +1239,16 @@ mod tests {
             .await
             .unwrap();
 
-        remove_address(&db, ada, "ADA@brightfield.test")
+        remove_address(&db, ada, "ADA@brightfield.test", None)
             .await
             .unwrap();
         assert_eq!(addresses(&db, ada).await.unwrap(), ["ada@home.test"]);
         assert!(matches!(
-            remove_address(&db, ada, "ada@home.test").await,
+            remove_address(&db, ada, "ada@home.test", None).await,
             Err(Error::Rule(_))
         ));
         assert!(matches!(
-            remove_address(&db, ada, "ada@brightfield.test").await,
+            remove_address(&db, ada, "ada@brightfield.test", None).await,
             Err(Error::NotFound(_))
         ));
     }
@@ -1259,7 +1280,9 @@ mod tests {
         .await
         .unwrap();
 
-        remove_address(&db, ada, "ada@home.test").await.unwrap();
+        remove_address(&db, ada, "ada@home.test", None)
+            .await
+            .unwrap();
         let requester = tickets::detail_without_remote_sessions(&db, n)
             .await
             .unwrap()

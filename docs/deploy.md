@@ -413,10 +413,13 @@ the portal says so to whoever asks for one. In the chart, `core.publicUrl` is `h
 A requester's session follows the agents' [limits](#sessions), with the same settings and
 warnings, apart from the agents': its cookie, `hd_portal_session`, goes to the portal's API
 (`/api/portal/`) only, and a person who is both an agent and a requester signs in to each
-separately; signing in again in the same browser ends the session it had. The portal speaks
-English or Italian, from the requester's browser at their first sign-in, then as they choose; the
-e-mail with the link is in the same language. Agents see on a requester's page when they last
-signed in to the portal.
+separately; signing in again in the same browser ends the session it had. Removing an address from
+a requester ends the sessions opened with it and voids the links sent to it, at once; a session
+opened through the [identity provider](#requesters-signing-in-through-an-identity-provider)
+configured, where their account is linked to them, goes on with another of their addresses. The
+portal speaks English or Italian, from the requester's browser at their first sign-in, then as they
+choose; the e-mail with the link is in the same language. Agents see on a requester's page when they
+last signed in to the portal.
 
 Signed in, a requester sees the tickets they are the requester of, never a parent ticket, and reads
 each one's conversation: the messages the help desk received on it and the replies it sent to one of

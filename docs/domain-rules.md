@@ -507,8 +507,16 @@ Decided in [ADR 0017](adr/0017-requesters-sign-in-to-the-portal-with-an-e-mail-l
 - Agents see on a requester's page whether and when they last signed in to the portal.
 - A requester's session ends as an agent's does (browser closing, inactivity, maximum from sign-in,
   same settings), and at once when the requester departs, is moved to another customer, is merged
-  into another requester, or their customer is offboarded. Signing out also ends the identity
-  provider's session when it offers it.
+  into another requester, or their customer is offboarded, and when the address it was opened with
+  is no longer theirs, as follows. Signing out also ends the identity provider's session when it
+  offers it.
+- An address that is removed from a requester, or passes to another one, ends at once the
+  requester's sessions opened with it, and voids the links sent to it; their sessions opened with
+  other addresses stay. A session opened through the identity provider for requesters stays too,
+  while the requester's identity is linked at the provider configured, as that identity leads to
+  them: it goes on with the address they would sign in with there now. The requester's page says so
+  before an agent removes an address. Someone at a removed address signs in again only as the rules
+  above recognise the address then.
 - A requester sees the tickets they are the requester of; a key requester also sees every ticket of
   their customer, those without a requester included, from their next request after becoming one
   and no longer once they stop. Notes are never shown, and parent tickets are never shown to

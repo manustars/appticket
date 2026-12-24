@@ -5876,7 +5876,7 @@
         "tags": [
           "customers"
         ],
-        "summary": "Takes an e-mail address from a requester, who keeps at least one.",
+        "summary": "Takes an e-mail address from a requester, who keeps at least one. Their portal sessions opened\nwith it end at once, except one opened through the identity provider for requesters where their\nidentity is linked, and the sign-in links sent to it no longer work.",
         "operationId": "remove_address",
         "parameters": [
           {
@@ -13206,7 +13206,7 @@
         "properties": {
           "address": {
             "type": "string",
-            "description": "The address they signed in with."
+            "description": "The address they signed in with, or another of theirs their session goes on with since that\none was taken from them."
           },
           "customer": {
             "type": "string",

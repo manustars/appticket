@@ -1991,7 +1991,11 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Takes an e-mail address from a requester, who keeps at least one. */
+        /**
+         * Takes an e-mail address from a requester, who keeps at least one. Their portal sessions opened
+         *     with it end at once, except one opened through the identity provider for requesters where their
+         *     identity is linked, and the sign-in links sent to it no longer work.
+         */
         delete: operations["remove_address"];
         options?: never;
         head?: never;
@@ -4532,7 +4536,10 @@ export interface components {
         };
         /** @description The requester signed in to the portal. */
         PortalSession: {
-            /** @description The address they signed in with. */
+            /**
+             * @description The address they signed in with, or another of theirs their session goes on with since that
+             *     one was taken from them.
+             */
             address: string;
             /** @description Their customer's name. */
             customer: string;

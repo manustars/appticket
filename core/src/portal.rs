@@ -103,10 +103,21 @@ pub async fn send_link(
     take_turn(&mut tx, address).await?;
     let (requester, name, portal_language) = match requesters::recognise(&mut tx, address).await? {
         Recognised::Requester { id, .. } => {
-            // And so do requests for any of the requester's addresses. Their row is not locked:
-            // following a link locks the requester's customer and the requester, then the link,
-            // and locking them here after the links could deadlock with it.
+            // And so do requests for any of the requester's addresses.
             take_turn(&mut tx, &id.to_string()).await?;
+            // The requester before their links, in the order of every change to them, so that an
+            // address taken from them at the same time either is seen here, and no link is sent,
+            // or waits for the link and voids it. Shared by a link being followed, which holds
+            // them too.
+            sqlx::query("SELECT 1 FROM requesters WHERE id = $1 FOR KEY SHARE")
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+            let theirs = matches!(requesters::recognise(&mut tx, address).await?,
+                Recognised::Requester { id: now, .. } if now == id);
+            if !theirs {
+                return Ok(());
+            }
             let (name, portal_language): (Option<String>, Option<Language>) =
                 sqlx::query_as("SELECT name, portal_language FROM requesters WHERE id = $1")
                     .bind(id)
@@ -332,7 +343,7 @@ async fn let_in(
     // Locks the requester's customer, then the requester, in the order of every change to them, so
     // that a change made at the same time either is seen here, and the sign-in refused, or waits
     // for the session and ends it: the customer offboarded, or the requester departing, moving to
-    // another customer or merged away.
+    // another customer, merged away or losing the address they sign in with.
     let customer: Option<(Uuid, bool)> = sqlx::query_as(
         "SELECT c.id, r.departed_at IS NOT NULL OR c.offboarded_at IS NOT NULL
          FROM requesters r JOIN customers c ON c.id = r.customer_id
@@ -614,8 +625,21 @@ async fn sign_in_again(
         return Ok(Err(refusal));
     }
     // Read with the requester locked, so that their addresses stay as read until the session is
-    // open.
-    let address: Option<String> = sqlx::query_scalar(
+    // open. A requester who has not departed has at least one.
+    let address = address_signed_in_with(tx, requester, verified, linked_by).await?;
+    Ok(address.ok_or(ProviderRefusal::ChangedMeanwhile))
+}
+
+/// The address `requester` is signed in with by an identity linked by `linked_by`: `verified`, the
+/// one the provider verified, when it is theirs, else `linked_by` while it is theirs, else the
+/// first of theirs registered.
+async fn address_signed_in_with(
+    tx: &mut Transaction<'_, Postgres>,
+    requester: Uuid,
+    verified: Option<&str>,
+    linked_by: &str,
+) -> Result<Option<String>> {
+    Ok(sqlx::query_scalar(
         "SELECT address FROM requester_addresses WHERE requester_id = $1
          ORDER BY address IS NOT DISTINCT FROM $2 DESC, address = $3 DESC, created_at, address
          LIMIT 1",
@@ -624,9 +648,7 @@ async fn sign_in_again(
     .bind(verified)
     .bind(linked_by)
     .fetch_optional(&mut **tx)
-    .await?;
-    // A requester who has not departed has at least one.
-    Ok(address.ok_or(ProviderRefusal::ChangedMeanwhile))
+    .await?)
 }
 
 /// Opens a session at `now` for the requester, signed in with `address` by an e-mail link.
@@ -648,8 +670,12 @@ pub(crate) async fn open_session(
 #[derive(Debug, Clone)]
 pub struct SignedInRequester {
     pub id: Uuid,
+    /// The hash of their session's token, which finds the session again as it is by the time what
+    /// they write is written.
+    pub(crate) session: Vec<u8>,
     pub name: Option<String>,
-    /// The address they signed in with.
+    /// The address they signed in with, or go on with since it was taken from them
+    /// ([`end_sign_ins_with`]).
     pub address: String,
     /// Their customer, as of the request.
     pub customer_id: Uuid,
@@ -673,6 +699,7 @@ pub async fn requester_for(
     else {
         return Ok(None);
     };
+    let hash = token_hash(token);
     // Name, address signed in with, customer's id and name, portal language.
     type Row = (Option<String>, String, Uuid, String, Option<Language>);
     let row: Option<Row> = sqlx::query_as(
@@ -682,12 +709,13 @@ pub async fn requester_for(
          JOIN customers c ON c.id = r.customer_id
          WHERE s.token_hash = $1",
     )
-    .bind(token_hash(token))
+    .bind(&hash)
     .fetch_optional(db)
     .await?;
     Ok(row.map(
         |(name, address, customer_id, customer, language)| SignedInRequester {
             id: session.owner,
+            session: hash,
             name,
             address,
             customer_id,
@@ -712,6 +740,53 @@ pub(crate) async fn end_sessions(db: impl sqlx::PgExecutor<'_>, requester: Uuid)
     sqlx::query("DELETE FROM requester_sessions WHERE requester_id = $1")
         .bind(requester)
         .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// Ends what was opened with `addresses`, which have just left `requester`, removed or passed to
+/// another requester, in that same transaction, with the requester locked (docs/domain-rules.md,
+/// "Portal"): the links sent to them are void, their e-mail with them if still queued, and the
+/// requester's sessions opened with them end. A session opened through the identity provider for
+/// requesters stays when the requester's identity is linked at `issuer`, the provider configured
+/// now, as that identity leads to them whatever their address: it goes on with the address they
+/// would sign in with there now, so that nothing is written from one no longer theirs.
+pub(crate) async fn end_sign_ins_with(
+    tx: &mut Transaction<'_, Postgres>,
+    requester: Uuid,
+    addresses: &[String],
+    issuer: Option<&str>,
+) -> Result<()> {
+    // Links before sessions, as switching the e-mail link off takes them. Whoever the links were
+    // sent to: one sent before the address was this requester's too.
+    sqlx::query("DELETE FROM portal_sign_in_links WHERE address = ANY($1)")
+        .bind(addresses)
+        .execute(&mut **tx)
+        .await?;
+    let linked_by: Option<String> = sqlx::query_scalar(
+        "SELECT linked_by FROM requester_identities WHERE requester_id = $1 AND issuer = $2",
+    )
+    .bind(requester)
+    .bind(issuer)
+    .fetch_optional(&mut **tx)
+    .await?;
+    if let Some(linked_by) = linked_by
+        && let Some(address) = address_signed_in_with(tx, requester, None, &linked_by).await?
+    {
+        sqlx::query(
+            "UPDATE requester_sessions SET address = $3
+             WHERE requester_id = $1 AND address = ANY($2) AND opened_with = 'openid_connect'",
+        )
+        .bind(requester)
+        .bind(addresses)
+        .bind(address)
+        .execute(&mut **tx)
+        .await?;
+    }
+    sqlx::query("DELETE FROM requester_sessions WHERE requester_id = $1 AND address = ANY($2)")
+        .bind(requester)
+        .bind(addresses)
+        .execute(&mut **tx)
         .await?;
     Ok(())
 }

@@ -152,7 +152,8 @@ struct FollowedLink {
 struct PortalSession {
     /// Their name, when the help desk knows it.
     name: Option<String>,
-    /// The address they signed in with.
+    /// The address they signed in with, or another of theirs their session goes on with since that
+    /// one was taken from them.
     address: String,
     /// Their customer's name.
     customer: String,
