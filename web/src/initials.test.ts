@@ -1,6 +1,6 @@
 // What an avatar shows of a name: its initials, and one of five tints that follows the name.
 import { describe, expect, it } from 'vitest'
-import { initials, tintOf, tints } from './initials'
+import { initials, tintOf, tintCount } from './initials'
 
 describe('the initials of a name', () => {
   it.each([
@@ -26,7 +26,7 @@ describe('the initials of a name', () => {
 
 describe('the tint of a name', () => {
   it('is one of five', () => {
-    expect(tints).toBe(5)
+    expect(tintCount).toBe(5)
   })
 
   // The code points of the name in small letters, added up, modulo five: n is 110, o 111, r 114,

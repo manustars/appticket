@@ -65,9 +65,11 @@
      light they are as strong as the accent, read as text on them, allows; dark has more room. */
   --glow-accent: light-dark(color-mix(in srgb, var(--accent) 7%, var(--bg)), color-mix(in srgb, var(--accent) 11%, var(--bg)));
   --glow-violet: light-dark(color-mix(in srgb, var(--suggest) 6%, var(--bg)), color-mix(in srgb, var(--suggest) 10%, var(--bg)));
-  /* A card's one shadow, under it; nothing else has one but what floats over the page. */
+  /* A card's one shadow, under it; nothing else has one but what floats over the page (a menu, the
+     toast), which has the other, so that it stands off the page in both themes. */
   --shadow-colour: light-dark(color-mix(in srgb, var(--text) 16%, transparent), color-mix(in srgb, black 55%, transparent));
   --card-shadow: 0 12px 28px -20px var(--shadow-colour);
+  --float-shadow: 0 8px 24px color-mix(in srgb, black 35%, transparent);
   /* An avatar's five tints (Avatar.tsx), each a fill and the colour of the initials on it: of the
      accent, of suggestions, of what asks for attention soon, of what is wrong, and a quiet one. They
      tell people apart and mean nothing else. */
@@ -713,7 +715,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .stacked .row { display: flex; gap: 0.5rem; align-items: center; }
 .stacked .row input { max-width: 20rem; margin: 0; }
 .stacked > label > select { margin-top: 0; max-width: 28rem; }
-.panel > button.link, .stacked fieldset > button.link { justify-self: start; }
+:is(.card, .panel) > button.link, .stacked fieldset > button.link { justify-self: start; }
 
 /* A customer's details: long values wrap; the tax identifier sits beside its country. */
 .customer-facts dd { overflow-wrap: anywhere; }
@@ -729,8 +731,12 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .description { margin: 0; color: var(--muted); }
 /* The card (Card.tsx): what a page groups together. Its shape is here once: the surface, a hairline
    border, the cards' radius and the one soft shadow under it; a count box (CountBox.tsx) has it too.
-   `.panel` is the card of the screens drawn before the card was a piece: the same rules, until each
-   of those screens is redrawn with <Card>. */
+   `.panel` is the card of the screens drawn before the card was a piece, until each of those
+   screens is redrawn with <Card>. The two share every rule written for `:is(.card, .panel)`: the
+   box, its titles (h2, h3), its paragraphs, its empty and done lines, a link button of its own and
+   a table in it. The rules that still name `.panel` alone are of one screen or of one kind of
+   panel (the proposals, the danger zone, a ticket's side and its assets, a customer's page and its
+   assets, a requester's tickets), and go with their screens. */
 .card, .panel, .count-box {
   background: var(--surface);
   border: 1px solid var(--line);
@@ -746,7 +752,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 }
 /* On the 15 px root, 1.0667rem is the card titles' 16 px. */
 :is(.card, .panel) h2 { margin: 0; font-size: 1.0667rem; }
-:is(.card, .panel) .empty, .panel .done { margin: 0; }
+:is(.card, .panel) :is(.empty, .done) { margin: 0; }
 :is(.card, .panel) table { border: 0; }
 :is(.card, .panel) tr:last-child td { border-bottom: 0; }
 /* A table wider than its card or panel, as in a narrow window, scrolls inside it rather than running
@@ -760,6 +766,12 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 /* A table in a card: its column headings at the smallest labels' size, bolder, since no border of
    its own sets them apart. */
 .card > table th { font-size: 0.8333rem; font-weight: 700; }
+/* In a narrow window the name that opens a row wraps, as the long text beside it does, so that a
+   table of few columns shows them all inside the card's padding; one that still does not fit
+   scrolls inside the card. */
+@media (width < 600px) {
+  .card > table.opening td:has(> a) { white-space: normal; }
+}
 .panel:has(> .asset-list) { grid-template-columns: minmax(0, 1fr); }
 .panel > table.tickets td { white-space: normal; }
 .hint { margin: 0; color: var(--muted); font-size: 0.8667rem; }
@@ -819,7 +831,7 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
   background: var(--raised);
   border: 1px solid var(--field-line);
   border-radius: var(--radius);
-  box-shadow: 0 8px 24px color-mix(in srgb, black 35%, transparent);
+  box-shadow: var(--float-shadow);
 }
 .view-menu-list button { width: 100%; border-color: transparent; background: transparent; text-align: left; white-space: nowrap; }
 .view-menu-list button:hover:not(:disabled) { background: var(--line); }
@@ -888,7 +900,7 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
 .live-problems .problem-name { font-weight: 600; overflow-wrap: anywhere; }
 .live-problems p { margin: 0.35rem 0 0; font-size: 0.8667rem; }
 /* A measure: its bar (MeasureBar.tsx), as full as the code says through --fill, in its state's colour
-   (its own or its measure's; muted when the add-on gives none), then its
+   (muted when the add-on gives none), then its
    value, in its state's colour beside its shape when it has one, as a field with a state. The bar
    only draws what the value says, so its empty part needs no border. The bars are as wide as
    each other, so that they compare; the line's baseline is its value's, which its label lines
@@ -896,7 +908,6 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
 .measure { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.6rem; }
 .measure-bar { flex: 0 1 12rem; align-self: center; block-size: 0.6rem; border-radius: 999px; background: var(--line); overflow: hidden; }
 .measure-bar > span { display: block; inline-size: calc(var(--fill, 0) * 100%); block-size: 100%; background: var(--muted); }
-.measure-bar:is(.state-ok, .state-warning, .state-problem) > span,
 .measure:is(.state-ok, .state-warning, .state-problem) .measure-bar > span { background: var(--state-colour); }
 /* The shape and the value wrap together, so that the shape never ends the bar's line alone. */
 .measure-reading { display: inline-flex; align-items: baseline; gap: 0.6rem; white-space: nowrap; }
@@ -1283,7 +1294,7 @@ span.priority:is(.high, .urgent) { padding: 0.05em 0.6em; border: 1px solid tran
 .topic-actions { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.8rem; }
 .topic-tree .inline-form { padding: 0.3rem 0; }
 .topic-tree .hint { padding-bottom: 0.35rem; }
-.panel h3 { margin: 0.3rem 0 0; font-size: 0.8667rem; color: var(--muted); font-weight: 600; }
+:is(.card, .panel) h3 { margin: 0.3rem 0 0; font-size: 0.8667rem; color: var(--muted); font-weight: 600; }
 .small { font-size: 0.8667rem; }
 :is(.card, .panel) > p { margin: 0; }
 /* Code is at the size of the text it stands in, so that it stays on the scale wherever it is. */
@@ -1442,15 +1453,19 @@ input[type='file']::file-selector-button { margin-right: 0.75rem; padding: 0.3re
    where the screens that had them first are: the page head (PageHead.tsx, .page-head), the card
    (Card.tsx, .card) and a table in it, the tabs (Tabs.tsx, .tabs), the filter pills (Pills.tsx), the
    tag (Tag.tsx, .tag), the state marks (StateMark.tsx: span.state for a ticket, .asset-state for an
-   asset), the definition list (dl.label-values) and the measure bar (MeasureBar.tsx, .measure-bar).
+   asset, which the asset list and the live details also write by hand where they add to it), the
+   definition list (dl.label-values) and the measure bar (MeasureBar.tsx, .measure-bar).
    Those below are new with the look: the count box, the segmented control, the compact select, the
    avatar of initials and the toast. */
 
 /* Count boxes (CountBox.tsx), side by side while there is room: what is counted, then its number.
-   A tone tints the box and colours its number; a box that counts nothing is quiet. */
+   A tone tints the box and colours its number; a box that counts nothing is quiet. The numbers
+   above the asset list (`.tally button`) are the count box's twin from before it was a piece, with
+   the pressed state and its forced colours written there a second time, until that screen is
+   redrawn with <CountBox>. */
 .count-boxes { display: grid; grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr)); gap: 0.8rem; }
 .count-box { display: grid; align-content: start; gap: 0.1rem; min-width: 0; padding: 0.8rem 1rem; font-weight: 400; text-align: left; }
-.count-label, .count-detail { color: var(--muted); font-size: 0.8667rem; overflow-wrap: anywhere; }
+.count-label { color: var(--muted); font-size: 0.8667rem; overflow-wrap: anywhere; }
 .count-value { font-size: 1.9333rem; font-weight: 800; line-height: 1.15; }
 .count-box.warn { border-color: var(--warn-line); background: var(--warn-bg); }
 .count-box.warn .count-value { color: var(--warn); }
@@ -1458,9 +1473,11 @@ input[type='file']::file-selector-button { margin-right: 0.75rem; padding: 0.3re
 .count-box.danger .count-value { color: var(--danger); }
 .count-box.none .count-value { color: var(--muted); }
 /* A count box that narrows what is shown is a button: the fields' border, which shows on its fill
-   whatever its tone; darker under the pointer; pressed, the accent's outline, twice as thick. */
+   whatever its tone; darker under the pointer; pressed, the accent's outline, twice as thick. The
+   pointer's state weighs nothing (:where), as every button's: each line below weighs as the line
+   above it that it answers, so that the pressed box, last, keeps its outline under the pointer. */
 button.count-box, button.count-box:is(.warn, .danger) { border-color: var(--field-line); }
-button.count-box:hover:not(:disabled) { border-color: var(--text); }
+button.count-box:where(:hover:not(:disabled)), button.count-box:is(.warn, .danger):where(:hover:not(:disabled)) { border-color: var(--text); }
 button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent), var(--card-shadow); }
 /* Forced colours drop the shadow: the pressed box's outline is twice as thick instead. */
 @media (forced-colors: active) {
@@ -1506,9 +1523,10 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 
 /* The toast (Toast.tsx): at the bottom of the window, in its middle, over whatever page is shown. It
    is in the page from the start, empty and without a box, so that screen readers hear its words
-   when they come; shown, it is the page turned over, with the one shadow of what floats. Its line
-   at the bottom drains while its time runs out and stops while the pointer is on the toast or the
-   keyboard in it, as its clock does. Forced colours drop the fill: its line shows then. */
+   when they come; shown, it is the page turned over, with the cards' corners and the shadow of what
+   floats. Its line at the bottom drains while its time runs out and stops while the toast is held
+   (.held, which Toast.tsx sets from the toast's clock, so that the line and the clock never
+   disagree). Forced colours drop the fill: its line shows then. */
 .toast { position: fixed; inset-inline: 1rem; inset-block-end: 1rem; z-index: 30; inline-size: fit-content; max-inline-size: calc(100vw - 2rem); margin-inline: auto; pointer-events: none; }
 .toast.shown {
   display: flex;
@@ -1517,10 +1535,10 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
   padding: 0.6rem 0.7rem 0.7rem 1rem;
   overflow: hidden;
   border: 1px solid transparent;
-  border-radius: 14px;
+  border-radius: var(--radius-card);
   background: var(--toast-bg);
   color: var(--toast-text);
-  box-shadow: 0 18px 40px -12px var(--shadow-colour);
+  box-shadow: var(--float-shadow);
   pointer-events: auto;
   animation: toast-in 0.25s ease-out;
 }
@@ -1530,7 +1548,7 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 /* The accent's ring would be lost on the toast's fill: the ring is in the toast's words' colour. */
 .toast :focus-visible { outline-color: currentColor; }
 .toast-life { position: absolute; inset-inline: 0; inset-block-end: 0; block-size: 3px; background: currentColor; transform-origin: 0 50%; animation: toast-life var(--toast-life) linear forwards; }
-.toast:is(:hover, :focus-within) .toast-life { animation-play-state: paused; }
+.toast.held .toast-life { animation-play-state: paused; }
 @keyframes toast-life { to { transform: scaleX(0); } }
 @media (width < 600px) {
   .toast.shown { flex-wrap: wrap; }
