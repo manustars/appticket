@@ -10,12 +10,10 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use uuid::Uuid;
 
-use super::Client;
 use super::portal_messages::e_mail;
+use super::{ADA, Client};
 use crate::customer_access::CustomerAccess;
 use crate::testing;
-
-const ADA: &str = "ada@brightfield.test";
 
 /// Brightfield with Ada, whose e-mail opened a ticket; an agent, and Ada in the portal.
 struct Desk {
@@ -82,15 +80,7 @@ impl Desk {
 
     /// The agent moves Ada's ticket to `state`.
     async fn move_to(&self, state: &str) {
-        let uri = format!("/api/tickets/{}/state", self.number);
-        self.agent
-            .does(
-                "PUT",
-                &uri,
-                json!({ "state": state }),
-                StatusCode::NO_CONTENT,
-            )
-            .await;
+        self.agent.moves(self.number, state).await;
     }
 
     /// The agent replies on Ada's ticket, which goes to the state `then`.
@@ -149,11 +139,7 @@ impl Desk {
 
     /// Ada writes on her ticket in the portal.
     async fn ada_writes_in_the_portal(&self) {
-        let uri = format!("/api/portal/tickets/{}/messages", self.number);
-        let body = Some(json!({"body": "It still jams."}));
-        let (status, answer) = self.portal.call("POST", &uri, body).await;
-        assert_eq!(status, StatusCode::CREATED, "{answer}");
-        assert_eq!(answer["number"], self.number);
+        self.portal.writes_in_the_portal(self.number).await;
     }
 }
 

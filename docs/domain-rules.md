@@ -316,10 +316,17 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
   page is narrowed to the agent's customer access and to the filters asked with it, whatever the
   page before was. A ticket that does not change while the list is read comes once.
 - Read one state at a time in the order of the bench, as the bench reads it, the open tickets and
-  the waiting ones miss no ticket: one that changes or joins them meanwhile is last among them
-  from then on, further on than any page read, and comes again if it was read already. Among the
-  resolved and the closed ones a ticket resolved or closed meanwhile is first: it is there when
-  the first page is read again.
+  the waiting ones are read forwards: a turn that changes moves its ticket further on, never back,
+  so that no ticket already among them is missed. A ticket whose turn starts now, by a change of
+  state or a message just received, is last among them, further on than any page read, and comes
+  again if it was read already. One an agent attaches a message to from the inbox counts from
+  when the message was received: it moves further on, and need not be last nor come again.
+- A ticket that joins what is being read with its turn as it was can be behind the place already
+  read: one assigned to the agent, moved to the customer, of a customer added to the agent's
+  customer access, or given the topic, the site or the asset asked for. So can one whose change is
+  saved only after the page was read. It is there when the tickets are read again from the first
+  page. Among the resolved and the closed ones a ticket resolved or closed meanwhile is first: it
+  is on the first page when that is read again.
 - Read whole in the order of the bench, across the states, the list misses a ticket that moves
   back to a group already read: one opened or returned to Open once the reading is past the open
   tickets, and one that goes from Resolved back to Waiting once it is past the waiting ones. Read

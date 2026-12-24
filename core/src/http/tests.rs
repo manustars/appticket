@@ -120,6 +120,9 @@ async fn addon(db: &PgPool, api: &Client, name: &str, scopes: &[&str]) -> Client
     Client::new_with_token(db, &registered.token, api.agent)
 }
 
+/// The address of Ada, a requester of Brightfield.
+pub const ADA: &str = "ada@brightfield.test";
+
 /// A signed-in client of the API.
 pub struct Client {
     state: AppState,
@@ -248,6 +251,21 @@ impl Client {
         let (status, answer) = self.call(method, uri, Some(body)).await;
         assert_eq!(status, expected, "{method} {uri}: {answer}");
         answer
+    }
+
+    /// The agent moves ticket `number` to `state`.
+    pub async fn moves(&self, number: i64, state: &str) {
+        let uri = format!("/api/tickets/{number}/state");
+        let body = serde_json::json!({ "state": state });
+        self.does("PUT", &uri, body, StatusCode::NO_CONTENT).await;
+    }
+
+    /// The requester writes on their ticket `number` in the portal.
+    pub async fn writes_in_the_portal(&self, number: i64) {
+        let uri = format!("/api/portal/tickets/{number}/messages");
+        let body = serde_json::json!({"body": "It still jams."});
+        let answer = self.does("POST", &uri, body, StatusCode::CREATED).await;
+        assert_eq!(answer["number"], number);
     }
 
     /// As [`Client::call`], with the headers of the answer.
