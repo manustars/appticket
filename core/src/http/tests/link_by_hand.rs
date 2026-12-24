@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{Client, addon, agent_with};
+use super::{Client, addon, agent_with, crossed, ticket_id};
 use crate::addons::{CATALOG_WRITE, DIRECTORY_READ};
 use crate::customer_access::CustomerAccess;
 use crate::roles::Permission;
@@ -1194,43 +1194,6 @@ async fn the_chosen_asset_keeps_its_holder_or_takes_the_retired_one_s(db: PgPool
     }
 }
 
-/// Runs the link by hand and `other` at the same moment, one waiting for the other: the row that
-/// `take` locks by its `id`, which both take, is held until both wait for it, the one `link_first`
-/// says before the other. Returns the answers of the link and of the other.
-async fn crossed(
-    db: &PgPool,
-    (take, id): (&'static str, Uuid),
-    link_first: bool,
-    link: impl Future<Output = (StatusCode, Value)>,
-    other: impl Future<Output = (StatusCode, Value)>,
-) -> ((StatusCode, Value), (StatusCode, Value)) {
-    let mut holder = db.begin().await.unwrap();
-    sqlx::query(take)
-        .bind(id)
-        .execute(&mut *holder)
-        .await
-        .unwrap();
-    let after_the_first = async |second: bool| {
-        if second {
-            assert!(testing::some_statement_waits_for_a_lock(db).await);
-        }
-    };
-    let link = async {
-        after_the_first(!link_first).await;
-        link.await
-    };
-    let other = async {
-        after_the_first(link_first).await;
-        other.await
-    };
-    let let_go = async {
-        assert!(testing::statements_wait_for_locks(db, 2).await);
-        holder.commit().await.unwrap();
-    };
-    let (link, other, ()) = tokio::join!(link, other, let_go);
-    (link, other)
-}
-
 /// The changes that cross a link by hand on the retired asset, the chosen one, their add-ons, link
 /// proposals and holder wait for it, or it for them, and both are done, whichever comes first:
 /// what the first did is what the second finds.
@@ -1825,15 +1788,6 @@ async fn switching_an_addon_off_does_not_wait_for_a_link_by_hand(db: PgPool) {
         linked_addons(&api, &computer).await,
         links(&[("netscope", "n-1"), ("watchtower", "host-1")])
     );
-}
-
-/// The id of the ticket with that number.
-async fn ticket_id(db: &PgPool, number: i64) -> Uuid {
-    sqlx::query_scalar("SELECT id FROM tickets WHERE number = $1")
-        .bind(number)
-        .fetch_one(db)
-        .await
-        .unwrap()
 }
 
 /// Deactivating the agent who links by hand, or changing their customer access, waits for the link

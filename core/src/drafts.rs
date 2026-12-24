@@ -47,7 +47,8 @@ pub async fn get(db: &PgPool, number: i64, agent: Uuid) -> Result<Option<Draft>>
     .await?)
 }
 
-/// Saves the agent's draft; an empty body removes it.
+/// Saves the agent's draft; an empty body removes it. One saved while the agent is deactivated, or
+/// loses the ticket's customer, is refused once that is done.
 pub async fn save(
     db: &PgPool,
     number: i64,
@@ -64,6 +65,10 @@ pub async fn save(
             .await?;
         return Ok(());
     }
+    let mut tx = db.begin().await?;
+    // A first draft refers to the ticket and to the agent, who is taken first.
+    let access = crate::agents::lock_signed_in(&mut tx, agent).await?;
+    crate::tickets::require_within(&mut *tx, number, &access).await?;
     sqlx::query(
         "INSERT INTO drafts (ticket_id, agent_id, mode, body) VALUES ($1, $2, $3, $4)
          ON CONFLICT (ticket_id, agent_id)
@@ -73,8 +78,9 @@ pub async fn save(
     .bind(agent)
     .bind(mode)
     .bind(body)
-    .execute(db)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
     Ok(())
 }
 

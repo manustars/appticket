@@ -772,6 +772,7 @@ pub async fn merge(db: &PgPool, kept: Uuid, merged: Uuid) -> Result<()> {
     .bind(merged)
     .execute(&mut *tx)
     .await?;
+    crate::tickets::lock_of_requester(&mut tx, merged).await?;
     sqlx::query("UPDATE tickets SET requester_id = $1, updated_at = now() WHERE requester_id = $2")
         .bind(kept)
         .bind(merged)
@@ -803,13 +804,13 @@ pub async fn move_to_customer(
     Ok(moved)
 }
 
-/// Locks what moving `requester` to `customer` changes, in the order every change to requesters
-/// and tickets follows (customers, then requesters, then key requesters, then tickets): both
-/// customers, by id, which must exist and not be offboarded, then the requester, then their row as
-/// a key requester, if any, then the assets they hold, before any ticket, as linking an asset to a
-/// ticket takes them. The assets are locked only against changes (`FOR NO KEY UPDATE`), which still
-/// lets what is written meanwhile refer to them. Then the assignees of their tickets that
-/// are not closed, against changes of their customer access ([`crate::tickets::lock_assignees`]).
+/// Locks what moving `requester` to `customer` changes, in the order of locks (`advisory_locks`):
+/// both customers, by id, which must exist and not be offboarded, then the requester, then their
+/// row as a key requester, if any, then the assets they hold, before any ticket, as linking an
+/// asset to a ticket takes them. The assets are locked only against changes (`FOR NO KEY UPDATE`),
+/// which still lets what is written meanwhile refer to them. Then the assignees of their tickets
+/// that are not closed, against changes of their customer access
+/// ([`crate::tickets::lock_assignees`]), and last all their tickets, by number.
 /// The requester's customer, read here and again once the requester is locked, must be within
 /// `access`, the mover's, or `what` is not found before any refusal: the requester, or the ticket
 /// moved with them. Returns the requester's customer.
@@ -829,7 +830,9 @@ pub(crate) async fn lock_for_move(
     if current == customer {
         return rule("the requester already belongs to this customer");
     }
-    for c in [current.min(customer), current.max(customer)] {
+    let both = [current.min(customer), current.max(customer)];
+    crate::customers::before_several(tx, &both).await?;
+    for c in both {
         crate::customers::lock_active(tx, c).await?;
     }
     let now: Option<Uuid> =
@@ -861,6 +864,7 @@ pub(crate) async fn lock_for_move(
         .fetch_all(&mut **tx)
         .await?;
     crate::tickets::lock_assignees(tx, &tickets).await?;
+    crate::tickets::lock_of_requester(tx, requester).await?;
     Ok(current)
 }
 
@@ -2049,7 +2053,7 @@ mod tests {
         let parent = testing::ticket(&db, northgate, Some(marco), "p1@northgate.test").await;
         let report = testing::ticket(&db, northgate, Some(marco), "p2@northgate.test").await;
         let child = testing::ticket(&db, brightfield, None, "c1@brightfield.test").await;
-        crate::parents::attach(&db, child, parent).await.unwrap();
+        testing::attach(&db, child, parent).await.unwrap();
         assert!(refused(marco, harbor).await.contains("parent"));
         let Err(Error::Rule(why)) = tickets::move_to_customer(
             &db,

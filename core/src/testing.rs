@@ -196,6 +196,12 @@ pub async fn ticket(db: &PgPool, customer: Uuid, requester: Option<Uuid>, messag
     number
 }
 
+/// Makes the ticket `child` a child of `parent`, by an agent of their own added for it.
+pub async fn attach(db: &PgPool, child: i64, parent: i64) -> crate::error::Result<()> {
+    let agent = agent(db, &format!("{}@northgate.test", Uuid::new_v4())).await;
+    crate::parents::attach(db, child, parent, agent).await
+}
+
 /// A message waiting in the inbox; returns its id.
 pub async fn inbox_message(db: &PgPool, from: &str) -> Uuid {
     let id = Uuid::new_v4();

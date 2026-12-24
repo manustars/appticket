@@ -569,7 +569,7 @@ async fn only_the_mail_the_core_writes_by_itself_says_it_is_automatic(db: PgPool
     let mut written = vec![desk.reply(child).await];
     let own = testing::help_desk(&db).await;
     let parent = testing::ticket(&db, own, None, "outage@northgate.test").await;
-    crate::parents::attach(&db, child, parent).await.unwrap();
+    testing::attach(&db, child, parent).await.unwrap();
     let ada: Uuid = desk.ticket(child).await["requester"]["id"]
         .as_str()
         .unwrap()

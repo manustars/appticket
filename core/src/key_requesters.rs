@@ -32,8 +32,8 @@ pub async fn of_customer<'e>(db: impl PgExecutor<'e>, customer: Uuid) -> Result<
 }
 
 /// The key requesters of `customers`, each with their customer, locked until the transaction ends
-/// so that none is unmarked or written to elsewhere meanwhile. Key requesters are locked after
-/// customers and requesters and before tickets.
+/// so that none is unmarked or written to elsewhere meanwhile; before the agent who writes to them
+/// and the tickets (`advisory_locks`, "The order of locks").
 pub(crate) async fn locked_of_customers(
     tx: &mut Transaction<'_, Postgres>,
     customers: &[Uuid],

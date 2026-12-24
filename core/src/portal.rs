@@ -189,11 +189,7 @@ pub async fn send_link(
 /// Waits for the other requests for links that took their turn under `key`, an address or a
 /// requester's id, until `tx` ends.
 async fn take_turn(tx: &mut Transaction<'_, Postgres>, key: &str) -> Result<()> {
-    sqlx::query("SELECT pg_advisory_xact_lock($1, hashtext($2))")
-        .bind(crate::advisory_locks::PORTAL_LINKS_TO_ONE)
-        .bind(key)
-        .execute(&mut **tx)
-        .await?;
+    crate::advisory_locks::take_turn(tx, crate::advisory_locks::PORTAL_LINKS_TO_ONE, key).await?;
     Ok(())
 }
 

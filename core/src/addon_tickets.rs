@@ -902,7 +902,7 @@ mod tests {
             .unwrap()
             .number;
         let child = opened("Mail bounces").await;
-        crate::parents::attach(&db, child, outage).await.unwrap();
+        testing::attach(&db, child, outage).await.unwrap();
         assert!(worked_on(child).await, "attached to a parent by hand");
         assert!(worked_on(outage).await, "a child attached to it by hand");
         let split = open(&db, watchtower, &ticket_for(northgate, "Relay slow"))

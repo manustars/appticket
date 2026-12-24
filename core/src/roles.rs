@@ -265,6 +265,16 @@ pub async fn administrator_id(tx: &mut Transaction<'_, Postgres>) -> Result<Uuid
     )
 }
 
+/// Locks the Administrator role, before any agent and any other role, for a change that takes
+/// several of them, which take their turn by it: an agent's role and the one they get, or the
+/// default role and the one that becomes it.
+pub(crate) async fn lock_administrator_role(tx: &mut Transaction<'_, Postgres>) -> Result<()> {
+    sqlx::query("SELECT 1 FROM roles WHERE is_administrator FOR UPDATE")
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
 /// What the role allows, and whether it is the default one.
 pub(crate) async fn grant_of(
     tx: &mut Transaction<'_, Postgres>,
@@ -371,6 +381,7 @@ pub async fn update(
 pub async fn make_default(db: &PgPool, by: &Grant, id: Uuid) -> Result<()> {
     by.require(Permission::ManageRoles)?;
     let mut tx = db.begin().await?;
+    lock_administrator_role(&mut tx).await?;
     let (grant, _) = grant_of(&mut tx, id).await?;
     if grant.administrator {
         return rule("the Administrator role cannot be the default for new agents");

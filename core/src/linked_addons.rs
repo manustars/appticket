@@ -203,12 +203,11 @@ pub async fn link_into(db: &PgPool, id: Uuid, into: Uuid, agent: Uuid) -> Result
         return rule("an asset is linked into another asset, not into itself");
     }
     let mut tx = db.begin().await?;
-    // Locks are taken as by every change to a customer's assets, the customer first, then the
-    // assets, the agent, the tickets (see tickets::move_to_customer) and last the services that run
-    // on the first asset. Assets never change customer, so theirs is read before they are locked,
-    // and two of different customers are refused before anything is: two agents linking such assets
-    // into each other would otherwise each lock their own customer and wait for each other at the
-    // assets.
+    // Locks are taken in the order of `advisory_locks`: the customer first, then the assets, the
+    // agent, the tickets and last the services that run on the first asset. Assets never change
+    // customer, so theirs is read before they are locked, and two of different customers are
+    // refused before anything is: two agents linking such assets into each other would otherwise
+    // each lock their own customer and wait for each other at the assets.
     let customer_of = |asset: Uuid| {
         sqlx::query_as::<_, (Uuid, String)>("SELECT customer_id, name FROM assets WHERE id = $1")
             .bind(asset)

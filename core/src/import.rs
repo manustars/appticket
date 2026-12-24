@@ -499,6 +499,12 @@ async fn import(db: &PgPool, grant: &Grant, mut files: Vec<File>, mode: Mode) ->
         tables.push((file.kind, read(file.kind, &file.content)?));
     }
     let mut tx = db.begin().await?;
+    // Before the first customer: its rows take theirs in the files' order, and lock none that they
+    // do not change, so whoever takes several customers by id waits for the import or it for them.
+    sqlx::query("SELECT pg_advisory_xact_lock($1, 0)")
+        .bind(crate::advisory_locks::SEVERAL_CUSTOMERS)
+        .execute(&mut *tx)
+        .await?;
     let mut so_far = SoFar::default();
     let mut report = Report {
         applied: mode == Mode::Apply,
@@ -660,8 +666,9 @@ fn merged_meanwhile<T>() -> Result<T> {
 /// An import's error, or a refusal to be run again on the data as it is now when someone else
 /// changed it under the import: a requester merged away, a name taken between the import's check
 /// and its write, or a change waiting for what the import holds while the import waits for it.
-/// An import locks the customers of its rows in the files' order, not by id as moving a
-/// requester does, so the database may stop it as crossing another change
+/// An import locks the customers of its rows in the files' order, not by id; every change that
+/// takes several of them takes its turn with it first (`advisory_locks::SEVERAL_CUSTOMERS`), yet
+/// the database may still stop it as crossing another change of what its rows change
 /// (`crossed_another_change`).
 fn changed_meanwhile(error: Error) -> Error {
     let Error::Internal(internal) = &error else {
