@@ -1370,6 +1370,307 @@ async fn changes_crossing_a_link_by_hand_are_all_done(db: PgPool) {
     }
 }
 
+/// Adds a service called `name`; returns its address in the API.
+async fn service(api: &Client, name: &str) -> String {
+    let (status, json) = api
+        .call("POST", "/api/services", Some(json!({"name": name})))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{json}");
+    format!("/api/services/{}", json["id"].as_str().unwrap())
+}
+
+/// Records, as `api`, that the service runs on the asset.
+async fn run_on(api: &Client, service: &str, asset: &str) {
+    let (status, json) = api
+        .call("PUT", &format!("{service}/assets/{asset}"), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+}
+
+/// The names of the assets the service runs on, as its page shows them to `api`.
+async fn runs_on(api: &Client, service: &str) -> Vec<String> {
+    api.get(service).await["runs_on"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["name"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// The services that run on the asset linked into another by hand run on the chosen one from then
+/// on, in its place on each service's page: one that runs on both once, a retired one too, and one
+/// that runs on another asset as well keeps it. A link that is refused moves none. They pass again
+/// when the chosen asset is linked into another in turn.
+#[sqlx::test]
+async fn the_services_that_run_on_an_asset_linked_by_hand_run_on_the_chosen_one(db: PgPool) {
+    let api = Client::new(&db).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    testing::asset_kind(&db, "Laptop").await;
+    let watchtower = addon(&db, &api, "watchtower", &[CATALOG_WRITE]).await;
+    let netscope = addon(&db, &api, "netscope", &[CATALOG_WRITE]).await;
+    let host = created(&watchtower, brightfield, "host-1", "SRV-HOST", json!({})).await;
+    let other_host = created(&watchtower, brightfield, "host-2", "SRV-OTHER", json!({})).await;
+    let seen = created(&netscope, brightfield, "n-1", "SRV-SEEN", json!({})).await;
+    let mail = service(&api, "Hosted mail").await;
+    let backup = service(&api, "Backup").await;
+    let fax = service(&api, "Fax gateway").await;
+    let monitoring = service(&api, "Monitoring").await;
+    for (service, asset) in [
+        (&mail, &host),
+        (&mail, &other_host),
+        (&backup, &host),
+        (&backup, &seen),
+        (&fax, &host),
+        (&monitoring, &seen),
+    ] {
+        run_on(&api, service, asset).await;
+    }
+    let (status, json) = api.call("POST", &format!("{fax}/retire"), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+
+    // Both come from watchtower: refused, and the services stay.
+    let (status, json) = link_into(&api, &host, &other_host).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{json}");
+    assert_eq!(runs_on(&api, &mail).await, ["SRV-HOST", "SRV-OTHER"]);
+    assert_eq!(runs_on(&api, &fax).await, ["SRV-HOST"]);
+
+    let computer = by_hand(&api, brightfield, "SRV-01").await;
+    for (asset, into, name) in [(&host, &seen, "SRV-SEEN"), (&seen, &computer, "SRV-01")] {
+        let (status, json) = link_into(&api, asset, into).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+        let mut of_mail = [name, "SRV-OTHER"];
+        of_mail.sort_unstable();
+        assert_eq!(runs_on(&api, &mail).await, of_mail);
+        assert_eq!(runs_on(&api, &backup).await, [name]);
+        assert_eq!(runs_on(&api, &fax).await, [name]);
+        assert_eq!(runs_on(&api, &monitoring).await, [name]);
+    }
+}
+
+/// An agent limited to Brightfield links by hand an asset of Brightfield's on which services run
+/// that Oakmont uses and that run on an asset of Oakmont's too: the link is made and the services
+/// pass, while neither the answer, nor a refusal, nor the services' pages tell the agent of
+/// Oakmont, whose use of them and asset stay as they were.
+#[sqlx::test]
+async fn a_limited_agent_links_by_hand_and_learns_nothing_of_other_customers(db: PgPool) {
+    let admin = Client::new(&db).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    let oakmont = testing::customer(&db, "Oakmont").await;
+    testing::asset_kind(&db, "Laptop").await;
+    let watchtower = addon(&db, &admin, "watchtower", &[CATALOG_WRITE]).await;
+    let host = created(
+        &watchtower,
+        brightfield,
+        "host-BF",
+        "SRV-BF-HOST",
+        json!({}),
+    )
+    .await;
+    let computer = by_hand(&admin, brightfield, "SRV-BF-01").await;
+    let theirs = by_hand(&admin, oakmont, "SRV-OM-01").await;
+    let mail = service(&admin, "Hosted mail").await;
+    let backup = service(&admin, "Backup").await;
+    for service in [&mail, &backup] {
+        let (status, json) = admin
+            .call("PUT", &format!("{service}/customers/{oakmont}"), None)
+            .await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+        run_on(&admin, service, &host).await;
+    }
+    run_on(&admin, &mail, &theirs).await;
+    let lena = agent_with(
+        &db,
+        "lena@northgate.test",
+        &[Permission::ManageCatalog],
+        &CustomerAccess::Only(vec![brightfield]),
+    )
+    .await;
+
+    let (status, answer) = link_into(&lena, &host, &computer).await;
+    assert_eq!((status, &answer), (StatusCode::NO_CONTENT, &Value::Null));
+    let (status, refused) = link_into(&lena, &host, &computer).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+    assert_eq!(
+        refused["error"],
+        "The asset SRV-BF-HOST is retired: only an active asset is linked into another."
+    );
+    for service in [&mail, &backup] {
+        assert_eq!(runs_on(&lena, service).await, ["SRV-BF-01"]);
+        let page = lena.get(service).await.to_string();
+        for hidden in ["Oakmont", "SRV-OM", &oakmont.to_string(), &theirs] {
+            assert!(!page.contains(hidden), "{hidden} in {page}");
+        }
+        assert_eq!(
+            admin.get(service).await["used_by"][0]["name"],
+            "Oakmont",
+            "still used by it"
+        );
+    }
+    assert_eq!(runs_on(&admin, &mail).await, ["SRV-BF-01", "SRV-OM-01"]);
+    assert_eq!(runs_on(&admin, &backup).await, ["SRV-BF-01"]);
+}
+
+/// A change to what runs on either asset, or a service renamed, at the same moment as the link by
+/// hand waits for it, or it for the change: what the first did is what the second finds, and no
+/// service is left on the retired asset. Stopping a service on the asset just retired finds nothing
+/// to stop, as it runs on the chosen one by then. Retiring a service and the link do not wait for
+/// each other: both are done, whichever comes first.
+#[sqlx::test]
+async fn changes_to_services_crossing_a_link_by_hand_end_in_one_of_the_two_orders(db: PgPool) {
+    let api = Client::new(&db).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    testing::asset_kind(&db, "Laptop").await;
+    let watchtower = addon(&db, &api, "watchtower", &[CATALOG_WRITE]).await;
+
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum Change {
+        AddToFirst,
+        AddToChosen,
+        RemoveFromFirst,
+        RemoveFromChosen,
+        Rename,
+        Retire,
+    }
+    use Change::*;
+    for (n, (change, link_first)) in [
+        AddToFirst,
+        AddToChosen,
+        RemoveFromFirst,
+        RemoveFromChosen,
+        Rename,
+        Retire,
+    ]
+    .into_iter()
+    .flat_map(|change| [(change, true), (change, false)])
+    .enumerate()
+    {
+        let what = format!("{change:?}, the link first: {link_first}");
+        let (its_name, chosen_name) = (format!("HOST-{n}"), format!("COMPUTER-{n}"));
+        let reference = format!("host-{n}");
+        let host = created(&watchtower, brightfield, &reference, &its_name, json!({})).await;
+        let computer = by_hand(&api, brightfield, &chosen_name).await;
+        // It runs on the first asset before the link, on both where the chosen one's is removed,
+        // and on none where it is added to the first.
+        let mail = service(&api, &format!("Hosted mail {n}")).await;
+        if change != AddToFirst {
+            run_on(&api, &mail, &host).await;
+        }
+        if change == RemoveFromChosen {
+            run_on(&api, &mail, &computer).await;
+        }
+
+        let on = |asset: &str| format!("{mail}/assets/{asset}");
+        let renamed = json!({"name": format!("Mail {n}"), "description": ""});
+        let (method, path, body) = match change {
+            AddToFirst => ("PUT", on(&host), None),
+            AddToChosen => ("PUT", on(&computer), None),
+            RemoveFromFirst => ("DELETE", on(&host), None),
+            RemoveFromChosen => ("DELETE", on(&computer), None),
+            Rename => ("PUT", mail.clone(), Some(renamed)),
+            Retire => ("POST", format!("{mail}/retire"), None),
+        };
+        const ASSET: &str = "SELECT 1 FROM assets WHERE id = $1 FOR UPDATE";
+        const SERVICE: &str = "SELECT 1 FROM services WHERE id = $1 FOR UPDATE";
+        let held = match change {
+            AddToFirst | RemoveFromFirst => (ASSET, host.parse().unwrap()),
+            AddToChosen | RemoveFromChosen => (ASSET, computer.parse().unwrap()),
+            Rename | Retire => (SERVICE, mail.rsplit('/').next().unwrap().parse().unwrap()),
+        };
+        let link = link_into(&api, &host, &computer);
+        let other = api.call(method, &path, body);
+        let (link, other) = crossed(&db, held, link_first, link, other).await;
+
+        assert_eq!(link.0, StatusCode::NO_CONTENT, "{what}: {}", link.1);
+        if (change, link_first) == (AddToFirst, true) {
+            assert_eq!(
+                (other.0, other.1["error"].as_str()),
+                (StatusCode::CONFLICT, Some("The asset is retired.")),
+                "{what}"
+            );
+        } else {
+            assert_eq!(other.0, StatusCode::NO_CONTENT, "{what}: {}", other.1);
+        }
+        let runs_on_none = matches!(
+            (change, link_first),
+            (AddToFirst, true) | (RemoveFromFirst, false) | (RemoveFromChosen, true)
+        );
+        let after = if runs_on_none {
+            vec![]
+        } else {
+            vec![chosen_name]
+        };
+        assert_eq!(runs_on(&api, &mail).await, after, "{what}");
+        let page = api.get(&mail).await;
+        assert_eq!(!page["retired_at"].is_null(), change == Retire, "{what}");
+        if change == Rename {
+            assert_eq!(page["name"], format!("Mail {n}"), "{what}");
+        }
+    }
+}
+
+/// While an agent links by hand two assets of the help desk's own organization, another adds a
+/// service, which that organization uses from the start, and a third gives its name to the service
+/// that runs on the first asset. Adding a service takes the organization before the name, so it
+/// waits for the link holding nothing the others wait for: the link and the new name are done, and
+/// the service that comes last is refused, its name taken.
+#[sqlx::test]
+async fn linking_by_hand_and_two_services_given_one_name_never_wait_in_a_circle(db: PgPool) {
+    let api = Client::new(&db).await;
+    let northgate = testing::help_desk(&db).await;
+    testing::asset_kind(&db, "Laptop").await;
+    let watchtower = addon(&db, &api, "watchtower", &[CATALOG_WRITE]).await;
+    let host = created(&watchtower, northgate, "host-1", "SRV-HOST", json!({})).await;
+    let computer = by_hand(&api, northgate, "SRV-01").await;
+    let mail = service(&api, "Hosted mail").await;
+    run_on(&api, &mail, &host).await;
+
+    // Holding the computer makes the link by hand wait at it, with the organization taken and the
+    // service not yet, while the other two begin.
+    let mut holder = db.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM assets WHERE id = $1 FOR UPDATE")
+        .bind(computer.parse::<Uuid>().unwrap())
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+    let adding = async {
+        assert!(testing::some_statement_waits_for_a_lock(&db).await);
+        api.call("POST", "/api/services", Some(json!({"name": "Mail"})))
+            .await
+    };
+    let renaming = async {
+        assert!(testing::statements_wait_for_locks(&db, 2).await);
+        let rename = api.call(
+            "PUT",
+            &mail,
+            Some(json!({"name": "Mail", "description": ""})),
+        );
+        tokio::pin!(rename);
+        // The link goes on once the new name is given, or waits for the service being added.
+        tokio::select! {
+            answer = &mut rename => {
+                holder.commit().await.unwrap();
+                answer
+            }
+            true = testing::statements_wait_for_locks(&db, 3) => {
+                holder.commit().await.unwrap();
+                rename.await
+            }
+        }
+    };
+    let (link, added, renamed) = tokio::join!(link_into(&api, &host, &computer), adding, renaming);
+
+    assert_eq!(link.0, StatusCode::NO_CONTENT, "{}", link.1);
+    assert_eq!(renamed.0, StatusCode::NO_CONTENT, "{}", renamed.1);
+    assert_eq!(
+        (added.0, added.1["error"].as_str()),
+        (
+            StatusCode::CONFLICT,
+            Some("There is already a service called Mail.")
+        )
+    );
+    assert_eq!(runs_on(&api, &mail).await, ["SRV-01"]);
+}
+
 /// An attempt to open remote access is recorded on the asset while an agent links it into another
 /// by hand: the record takes the customer first too, so neither waits for the other in turn, and
 /// both are done. The attempt stays on the retired asset.

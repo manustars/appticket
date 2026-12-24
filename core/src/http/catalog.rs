@@ -471,7 +471,8 @@ pub struct LinkInto {
 /// pair no link proposal matched: the add-on that is its source is linked to the chosen asset with
 /// its reference, as when a link proposal is accepted, and the asset is retired, with no reference
 /// any more. Its tickets that are not closed link the chosen asset in its place; closed ones keep
-/// it. The other add-ons linked to it become linked to the chosen asset with their references, its
+/// it. The services that run on it run on the chosen asset in its place, whichever customers use
+/// them. The other add-ons linked to it become linked to the chosen asset with their references, its
 /// open link proposals are about the chosen asset from then on, those that could not be accepted
 /// there being discarded, and the chosen asset takes its holder unless it has one. Refused for an
 /// asset entered by hand, a retired asset on either side, two assets of different customers or of

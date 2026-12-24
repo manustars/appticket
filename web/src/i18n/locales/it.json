@@ -390,6 +390,7 @@
   "asset.linkIntoChoose": "L'asset che è",
   "asset.linkIntoNone": "Il cliente non ha altri asset attivi a cui {addon} possa essere collegato.",
   "asset.confirmLinkInto": "Collegare {name} a {asset}? {addon} viene collegato a {asset} con il suo riferimento {reference}, {name} viene dismesso, e i ticket non chiusi fanno riferimento a {asset} al suo posto.",
+  "asset.confirmLinkIntoServices": "Gli eventuali servizi che funzionano su {name} passano a {asset}.",
   "asset.confirmLinkIntoAddons": "Vengono collegati a {asset}, e non più a {name}, anche: {addons}.",
   "asset.confirmLinkIntoProposals": "Le proposte di collegamento aperte su {name} passano a {asset}. Quelle che lì non si potrebbero accettare vengono scartate: il loro add-on crea un asset suo.",
   "asset.confirmLinkIntoHolder": "{asset} passa in uso a {holder}, che ha in uso {name}.",

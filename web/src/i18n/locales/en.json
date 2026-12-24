@@ -383,6 +383,7 @@
   "asset.linkIntoChoose": "The asset it is",
   "asset.linkIntoNone": "The customer has no other active asset {addon} could be linked to.",
   "asset.confirmLinkInto": "Link {name} to {asset}? {addon} is linked to {asset} with its reference {reference}, {name} is retired, and the tickets that are not closed refer to {asset} instead.",
+  "asset.confirmLinkIntoServices": "Any service that runs on {name} runs on {asset} instead.",
   "asset.confirmLinkIntoAddons": "Also linked to {asset}, no longer to {name}: {addons}.",
   "asset.confirmLinkIntoProposals": "The open link proposals on {name} pass to {asset}. Those that could not be accepted there are discarded: their add-on creates an asset of its own.",
   "asset.confirmLinkIntoHolder": "{holder}, who holds {name}, becomes the holder of {asset}.",
