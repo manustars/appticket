@@ -412,6 +412,47 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
   day by hand.
 - An installation has one country, of the list the product knows (only Italy for now), and one
   time zone. The product computes the national holidays of the country; nobody enters them.
+- The hours of a coverage are hours of the installation's time zone, and a day is closed, or a
+  national holiday, by its date there: a time counts while the clock of that zone reads a time
+  within the day's hours, on a day that is not closed. A day's hours are one interval, which
+  can run up to midnight. Where the clocks change, the hour the clock skips is not counted and
+  the hour it reads twice is counted twice, for whatever part of either the day's hours take. A
+  priority that counts at all hours goes by the clock alone.
+- A time given in working days is worth, for each, the hours of the longest day of the coverage,
+  and 24 hours for a priority that counts at all hours.
+- A time is used up at the earliest instant by which that much of it has passed: one that ends
+  with a day's hours ends at their closing, not at the next opening. A time that starts outside
+  coverage, or on a closed day, starts counting at the next opening.
+- Italy's national holidays are the days the law in force lists, with Easter Monday computed:
+  1 January, 6 January, Easter Monday, 25 April, 1 May, 2 June, 15 August, 4 October, 1 November,
+  8 December, 25 December and 26 December. The list was checked on the text of these acts, as
+  Normattiva publishes them, in December 2026; this page names the acts and is no legal advice.
+  - Legge 27 maggio 1949, n. 260, lists the holidays: art. 1 makes 2 June the national day, and
+    art. 2 names the others, the Monday after Easter among them.
+  - Legge 5 marzo 1977, n. 54, art. 1, took away the Epiphany, Saint Joseph (19 March), the
+    Ascension, Corpus Domini and Saints Peter and Paul (29 June), and moved the celebrations of
+    2 June and 4 November to the first Sunday of their months. Art. 2 of the law of 1949, as
+    it is published, still names these days: none of them is a national holiday.
+  - Legge 1 marzo 2024, n. 27, which names 4 November the day of national unity and of the armed
+    forces, says that it has none of the effects of the law of 1949 (art. 1, comma 2): it is no
+    holiday.
+  - D.P.R. 28 dicembre 1985, n. 792, art. 1, made the Epiphany a holiday again: it counts from
+    1986. The same article makes 29 June a holiday in the municipality of Rome only, which is a
+    local holiday.
+  - Legge 20 novembre 2000, n. 336, art. 1, put the national day back on 2 June "a decorrere dal
+    2001": it counts from 2001.
+  - Legge 8 ottobre 2025, n. 151, art. 1, comma 2, added 4 October, Saint Francis of Assisi, to
+    art. 2 of the law of 1949, in force from 1 January 2026 (art. 3, comma 3): it counts from
+    2026, and not in 2025.
+- Sundays, which the law lists among the holidays, are not national holidays here: whether a
+  Sunday counts is said by the coverage, Easter Sunday as any other. A local holiday, such as a
+  patron saint's day, is no national holiday either: an SLA lists it among its closed days.
+- The list is the one in force, for the years in which the product has SLAs. For an earlier year
+  it gives the same days, each from the year above and none before 1950, the first whole year of
+  the law of 1949, and not the law as it read then: not the days taken away in 1977 for the
+  years before, nor a day that was a holiday in one year only, as 17 March 2011 was
+  (decreto-legge 22 febbraio 2011, n. 5, art. 1). When a law changes the list, a new version of
+  the product changes it.
 - A ticket takes the SLA its customer has when it is opened, and which deadlines it has goes by
   its origin. From mail or from the portal: first response and solution. Opened by an agent by
   hand: only the solution. Opened by an add-on: no SLA, ever, also when its customer has one and

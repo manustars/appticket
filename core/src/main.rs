@@ -60,6 +60,17 @@ mod testing;
 mod tickets;
 mod topics;
 mod triage;
+// Nothing calls the calculator yet: the SLAs and their versions (#484) and the deadlines of
+// tickets (#490) will. Until then the build without tests sees it all unused; the expectation
+// fails once nothing of it is, so that this goes when the last piece is called.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "called from #484 and #490 on, tested by itself until then"
+    )
+)]
+mod working_time;
 
 #[derive(Parser)]
 #[command(about = "Help desk core")]

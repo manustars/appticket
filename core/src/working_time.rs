@@ -1,0 +1,347 @@
+//! The calculator of working time: the one place where the time of an SLA is counted, with no
+//! database behind it. Given a coverage, the closed days, whether national holidays are closed,
+//! the country and the time zone, it answers how much working time lies between two instants and
+//! at which instant a working time is used up from a start. Rules are in docs/domain-rules.md
+//! ("SLAs") and ADR 0019.
+//!
+//! The hours of a coverage are hours of the installation's time zone: working time passes while
+//! the clock of that zone reads a time inside the day's hours, on a day that is not closed. So the
+//! hour the clock skips when it goes forward is no working time, and the hour it reads twice when
+//! it goes back is working time twice, for whatever part of either the day's hours take.
+
+mod holidays;
+#[cfg(test)]
+mod tests;
+
+use std::collections::BTreeSet;
+use std::fmt;
+use std::ops::ControlFlow;
+
+use time::{Date, Duration, OffsetDateTime, Time, Weekday};
+
+pub use holidays::Country;
+
+/// How far the calculator looks: it refuses to count the working time between two instants
+/// further apart, and to look for the end of a working time further from its start. A century is
+/// more than any SLA's time comes to, and keeps what a question costs within bounds, whatever is
+/// asked.
+pub const HORIZON: Duration = Duration::days(36_525);
+
+const SECOND: i128 = 1_000_000_000;
+const DAY: i128 = 86_400 * SECOND;
+/// The Julian day of 1 January 1970, the day that instants are counted from.
+const EPOCH: i128 = 2_440_588;
+
+/// The hours of one day of a coverage: from when it opens to when it closes, by the clock of the
+/// installation's time zone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DayHours {
+    /// From the day's midnight, in nanoseconds.
+    opens: i128,
+    /// As `opens`, and after it; a whole day at most.
+    closes: i128,
+}
+
+impl DayHours {
+    /// The hours from `opens` to `closes`. Closing at 00:00 is closing at the end of the day, so
+    /// that a day can be covered up to midnight, or whole (from 00:00 to 00:00). Hours that close
+    /// when they open, or before, are refused.
+    pub fn new(opens: Time, closes: Time) -> Result<DayHours, InvalidCoverage> {
+        let since_midnight = |time: Time| (time - Time::MIDNIGHT).whole_nanoseconds();
+        let opens = since_midnight(opens);
+        let closes = if closes == Time::MIDNIGHT {
+            DAY
+        } else {
+            since_midnight(closes)
+        };
+        if closes <= opens {
+            return Err(InvalidCoverage::ClosesBeforeItOpens);
+        }
+        Ok(DayHours { opens, closes })
+    }
+}
+
+/// The coverage of an SLA: for each day of the week its hours, one interval at most, or none.
+/// With no day at all (`Coverage::default()`) no working time ever passes.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Coverage {
+    /// From Monday.
+    days: [Option<DayHours>; 7],
+}
+
+impl Coverage {
+    /// The coverage with these hours on these days, and none on the others. A day given twice is
+    /// refused: a day has one interval at most.
+    pub fn new(
+        days: impl IntoIterator<Item = (Weekday, DayHours)>,
+    ) -> Result<Coverage, InvalidCoverage> {
+        let mut coverage = Coverage::default();
+        for (weekday, hours) in days {
+            let day = &mut coverage.days[usize::from(weekday.number_days_from_monday())];
+            if day.is_some() {
+                return Err(InvalidCoverage::TwoIntervals(weekday));
+            }
+            *day = Some(hours);
+        }
+        Ok(coverage)
+    }
+
+    /// What a working day is worth, for a time given in working days: the hours of the longest
+    /// day of the coverage, as the clock counts them on a day it does not change, and 24 hours
+    /// for a priority that counts at all hours. Without coverage it is worth nothing.
+    pub fn working_day(&self, counting: Counting) -> Duration {
+        match counting {
+            Counting::AtAllHours => Duration::DAY,
+            Counting::InCoverage => duration(
+                self.days
+                    .iter()
+                    .flatten()
+                    .map(|hours| hours.closes - hours.opens)
+                    .max()
+                    .unwrap_or(0),
+            ),
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.days.iter().all(Option::is_none)
+    }
+}
+
+/// Why hours or a coverage were refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InvalidCoverage {
+    ClosesBeforeItOpens,
+    TwoIntervals(Weekday),
+}
+
+impl fmt::Display for InvalidCoverage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            InvalidCoverage::ClosesBeforeItOpens => {
+                write!(f, "the hours of a day must close after they open")
+            }
+            InvalidCoverage::TwoIntervals(weekday) => {
+                write!(
+                    f,
+                    "a day has one interval of hours at most, and {weekday} has two"
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for InvalidCoverage {}
+
+/// A time zone of the IANA time-zone database, which is the one built into the core (the crate
+/// jiff-tzdb) on every platform, never the host's: the same hours everywhere the core runs, and
+/// new rules only with a new version of that crate (docs/development.md, "The time-zone
+/// database").
+#[derive(Clone, Debug)]
+pub struct TimeZone(jiff::tz::TimeZone);
+
+impl TimeZone {
+    /// The time zone of this name, such as `Europe/Rome`; none if the database has no such name.
+    /// The name is the database's own, letter for letter, so that a time zone has one name.
+    pub fn named(name: &str) -> Option<TimeZone> {
+        let (its_name, data) = jiff_tzdb::get(name)?;
+        // The database finds a name in whatever case it is written.
+        if its_name != name {
+            return None;
+        }
+        jiff::tz::TimeZone::tzif(its_name, data).ok().map(TimeZone)
+    }
+}
+
+/// Which hours a time is counted in: an SLA says it for each priority.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Counting {
+    /// In the hours of the coverage, on days that are not closed.
+    InCoverage,
+    /// At all hours of every day, closed days included: by the clock.
+    AtAllHours,
+}
+
+/// Why a question has no answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoAnswer {
+    /// The coverage has no hours on any day, so that no working time is ever used up.
+    NoCoverage,
+    /// The answer lies further than the calculator looks (`HORIZON`), or outside the dates the
+    /// core can hold.
+    TooFar,
+}
+
+impl fmt::Display for NoAnswer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            NoAnswer::NoCoverage => write!(f, "the coverage has no hours on any day"),
+            NoAnswer::TooFar => write!(f, "the working time reaches too far to be counted"),
+        }
+    }
+}
+
+impl std::error::Error for NoAnswer {}
+
+/// What working time is counted by: what a version of an SLA says of its hours and closed days,
+/// with the installation's country and time zone.
+#[derive(Clone, Debug)]
+pub struct WorkingTime {
+    pub coverage: Coverage,
+    /// The closed days the SLA lists by hand.
+    pub closed_days: BTreeSet<Date>,
+    /// Whether the national holidays of `country` are closed days too.
+    pub national_holidays_closed: bool,
+    pub country: Country,
+    pub time_zone: TimeZone,
+}
+
+impl WorkingTime {
+    /// How much working time lies between two instants; none when the second is not after the
+    /// first. In coverage, it is refused as too far for two instants further apart than
+    /// `HORIZON`.
+    pub fn between(
+        &self,
+        counting: Counting,
+        from: OffsetDateTime,
+        to: OffsetDateTime,
+    ) -> Result<Duration, NoAnswer> {
+        if to <= from {
+            return Ok(Duration::ZERO);
+        }
+        if counting == Counting::AtAllHours {
+            return Ok(to - from);
+        }
+        if to - from > HORIZON {
+            return Err(NoAnswer::TooFar);
+        }
+        let mut time = 0;
+        self.stretches(
+            from.unix_timestamp_nanos(),
+            to.unix_timestamp_nanos(),
+            |opens, closes| {
+                time += closes - opens;
+                ControlFlow::<()>::Continue(())
+            },
+        )?;
+        Ok(duration(time))
+    }
+
+    /// The instant at which a working time is used up from a start: the earliest one with that
+    /// much working time between the start and it. So a time that ends with a day's hours ends at
+    /// their closing, not at the next opening, and no time at all, or less, ends at the start.
+    ///
+    /// In coverage it has no answer when the coverage has no hours on any day, and is refused as
+    /// too far when the time is not used up within `HORIZON` of the start.
+    pub fn ends_at(
+        &self,
+        counting: Counting,
+        start: OffsetDateTime,
+        working_time: Duration,
+    ) -> Result<OffsetDateTime, NoAnswer> {
+        if working_time <= Duration::ZERO {
+            return Ok(start);
+        }
+        if counting == Counting::AtAllHours {
+            return start.checked_add(working_time).ok_or(NoAnswer::TooFar);
+        }
+        if self.coverage.is_empty() {
+            return Err(NoAnswer::NoCoverage);
+        }
+        let from = start.unix_timestamp_nanos();
+        let mut left = working_time.whole_nanoseconds();
+        let end = self.stretches(from, from + HORIZON.whole_nanoseconds(), |opens, closes| {
+            if left <= closes - opens {
+                return ControlFlow::Break(opens + left);
+            }
+            left -= closes - opens;
+            ControlFlow::Continue(())
+        })?;
+        end.and_then(|end| OffsetDateTime::from_unix_timestamp_nanos(end).ok())
+            .ok_or(NoAnswer::TooFar)
+    }
+
+    /// Calls `each` with every stretch of working time between two instants, in order, each as
+    /// the instants it opens and closes at, until `each` breaks; what it broke with, if it did.
+    ///
+    /// Between two changes of the clock the zone's offset is one, so that a day's hours are one
+    /// stretch there: the walk goes from change to change, and within each over the days whose
+    /// clock time falls there. A day's hours cut by a change come out as the stretch before it
+    /// and the stretch after it, which is what makes a skipped hour count nothing and a repeated
+    /// one twice, with no case of its own. The days walked are those between the two instants,
+    /// which the callers keep within `HORIZON`.
+    fn stretches<T>(
+        &self,
+        from: i128,
+        until: i128,
+        mut each: impl FnMut(i128, i128) -> ControlFlow<T>,
+    ) -> Result<Option<T>, NoAnswer> {
+        let mut start = from;
+        while start < until {
+            let offset = self.time_zone.offset_at(start)?;
+            let end = match self.time_zone.next_change(start)? {
+                Some(change) => change.min(until),
+                None => until,
+            };
+            let days = (start + offset).div_euclid(DAY)..=(end - 1 + offset).div_euclid(DAY);
+            for day in days {
+                let Some(hours) = self.hours_on(day)? else {
+                    continue;
+                };
+                let opens = (day * DAY + hours.opens - offset).max(start);
+                let closes = (day * DAY + hours.closes - offset).min(end);
+                if opens < closes
+                    && let ControlFlow::Break(found) = each(opens, closes)
+                {
+                    return Ok(Some(found));
+                }
+            }
+            start = end;
+        }
+        Ok(None)
+    }
+
+    /// The hours of a day, counted from 1 January 1970, if it has coverage and is not closed.
+    fn hours_on(&self, day: i128) -> Result<Option<DayHours>, NoAnswer> {
+        // 1 January 1970 was a Thursday.
+        let weekday = usize::try_from((day + 3).rem_euclid(7)).unwrap_or_default();
+        let Some(hours) = self.coverage.days[weekday] else {
+            return Ok(None);
+        };
+        let date = i32::try_from(EPOCH + day)
+            .ok()
+            .and_then(|day| Date::from_julian_day(day).ok())
+            .ok_or(NoAnswer::TooFar)?;
+        let closed = self.closed_days.contains(&date)
+            || (self.national_holidays_closed && self.country.is_national_holiday(date));
+        Ok((!closed).then_some(hours))
+    }
+}
+
+impl TimeZone {
+    /// What the zone's clock is ahead of UTC by at an instant, in nanoseconds; behind, if
+    /// negative.
+    fn offset_at(&self, instant: i128) -> Result<i128, NoAnswer> {
+        let instant = jiff::Timestamp::from_nanosecond(instant).map_err(|_| NoAnswer::TooFar)?;
+        Ok(i128::from(self.0.to_offset(instant).seconds()) * SECOND)
+    }
+
+    /// The first instant after this one at which the zone's clock changes, if it ever does.
+    fn next_change(&self, instant: i128) -> Result<Option<i128>, NoAnswer> {
+        let after = jiff::Timestamp::from_nanosecond(instant).map_err(|_| NoAnswer::TooFar)?;
+        Ok(self
+            .0
+            .following(after)
+            .map(|change| change.timestamp().as_nanosecond())
+            // Never one that would leave the walk where it is.
+            .find(|&change| change > instant))
+    }
+}
+
+fn duration(nanoseconds: i128) -> Duration {
+    // Whole seconds of any span this module counts fit: it counts within the core's dates.
+    Duration::new(
+        i64::try_from(nanoseconds.div_euclid(SECOND)).unwrap_or(i64::MAX),
+        i32::try_from(nanoseconds.rem_euclid(SECOND)).unwrap_or(0),
+    )
+}

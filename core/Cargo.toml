@@ -22,6 +22,13 @@ futures-util = "0.3.34"
 hex = "0.4.3"
 hmac = "0.13.0"
 ipnet = "2.12.2"
+# Reads the time-zone database for the calculator of working time, and nothing of the host's:
+# without its default features it looks for no database on the machine it runs on.
+jiff = { version = "1.1.1", default-features = false, features = ["std"] }
+# The time-zone database itself, built into the core: release 2026f of the IANA database. Pinned
+# to one version, so that the rules of the time zones change only on purpose
+# (docs/development.md, "The time-zone database").
+jiff-tzdb = "=1.0.0"
 lettre = { version = "0.11.24", default-features = false, features = ["builder", "smtp-transport", "tokio1", "tokio1-rustls", "ring", "webpki-roots"] }
 mail-parser = "1.0.1"
 openidconnect = { version = "4.1.0", default-features = false, features = ["accept-string-booleans"] }

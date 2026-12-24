@@ -420,6 +420,37 @@ updates a crate that an exclusion names, or the one that depends on it, looks. `
 such list; a vulnerability there is fixed by an update, or by an `overrides` entry in
 `web/package.json` that takes the fixed version of an indirect dependency.
 
+## The time-zone database
+
+The calculator of working time (`core/src/working_time.rs`) counts the hours of an SLA's coverage
+in the installation's time zone, and needs the rules of the time zones for it: when the clocks
+change, and by how much. They come from the IANA time-zone database as the crate `jiff-tzdb`
+carries it, built into the core. The core reads no time-zone data from the machine it runs on, so
+that it counts the same hours on every platform and in every container image, and a host that
+updates its own data changes nothing.
+
+`core/Cargo.toml` pins `jiff-tzdb` to one version (`=`), and says beside it which release of the
+IANA database that version carries, so that `cargo update` never changes the rules by itself. The
+rules of a time zone change when its country changes them, a few times a year somewhere in the
+world; a new release of the database then comes out, and a new version of the crate after it. To
+take it:
+
+```sh
+# in core/Cargo.toml: the new version of jiff-tzdb, and the release it carries in the comment
+cargo test -p hd-core working_time    # moves Cargo.lock to it, as any cargo command without --locked
+```
+
+If the new version needs a newer `jiff`, the crate that reads the data, `cargo update -p jiff@1`
+takes it (`Cargo.lock` holds an older `jiff` too, for a crate that nothing here builds, so the
+name alone does not say which). The release notes say which release of the database the product
+carries from then on: an installation gets the new rules by upgrading. A deadline already worked
+out is not worked out again.
+
+National holidays are not part of that database: the calculator works them out
+(`core/src/working_time/holidays.rs`), from the list in `docs/domain-rules.md` (SLAs), which names
+the law each one comes from. A law that adds, moves or removes a holiday is a change to that list
+and to that page, with the year it counts from and a test for the year before.
+
 ## API specification
 
 `cargo run -p hd-core -- openapi` prints the OpenAPI specification without touching the database; the running
