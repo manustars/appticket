@@ -2,12 +2,9 @@
 // portal (portal/main.tsx), with the same fonts, theme and messages.
 
 // The theme's faces, bundled into the build so that the core serves them: no page asks another
-// domain for anything. Quicksand for titles, Figtree for the rest (see index.css).
-import '@fontsource/figtree/400.css'
-import '@fontsource/figtree/500.css'
-import '@fontsource/figtree/600.css'
-import '@fontsource/figtree/700.css'
-import '@fontsource/quicksand/600.css'
+// domain for anything. Atkinson Hyperlegible Next for everything read, one file holding every
+// weight from 400 to 800; Quicksand, at its one weight, for the wordmark alone (see index.css).
+import '@fontsource-variable/atkinson-hyperlegible-next/wght.css'
 import '@fontsource/quicksand/700.css'
 import { StrictMode, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'

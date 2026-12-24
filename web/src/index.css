@@ -3,26 +3,34 @@
    first paint and by the theme switch). Forms, scrollbars and pop-ups follow it too. scripts/contrast.mjs
    checks the pairs in both themes. */
 :root {
-  --bg: light-dark(#f6f4fa, #161026);
+  /* The page's ground and what stands on it: cards and tables on the surface; what sits a step above
+     it (a menu, a pressed count) raised; what is set into it (fields, a table's group headings) sunk. */
+  --bg: light-dark(#f3f0f9, #120c20);
   --surface: light-dark(#ffffff, #1d1531);
-  /* Rows and entries that sit a step above the surface. */
-  --raised: light-dark(#fbfafd, #251b3d);
+  --raised: light-dark(#ffffff, #261c40);
+  --sunk: light-dark(#f7f5fb, #171029);
   --text: light-dark(#1c1430, #f2eff9);
   --muted: light-dark(#5a5172, #b3a9cc);
   --line: light-dark(#e2dcee, #31264d);
-  /* Fields need a border that shows (3:1) on every surface; a separating line does not. */
-  --field-line: color-mix(in srgb, var(--muted) 70%, var(--line));
+  /* Fields and buttons need a border that shows (3:1) on their fill; a separating line does not. */
+  --field-line: light-dark(#8f86a6, #7d7399);
+  /* What the agent does, and replies: the accent, its soft tint (a reply, the current choice) and
+     the line around that tint. */
   --accent: light-dark(#0e7468, #2dd4bf);
   --on-accent: light-dark(#ffffff, #052420);
+  --accent-soft: light-dark(#e3f4f1, #15302f);
+  --accent-line: light-dark(#b9e3da, #1f4c4a);
   /* Colour marks only what asks for attention: the states of a ticket that are not open stay quiet. */
   --open: var(--accent);
   --waiting: var(--muted);
   --resolved: var(--muted);
   --closed: var(--muted);
+  /* What is wrong: an asset with a problem, an error. */
   --danger: light-dark(#b3261e, #ff8f8f);
   --danger-bg: light-dark(#fdeeee, #3a1620);
   --danger-line: light-dark(#f1c4c1, #7a2f3f);
   --on-danger: var(--surface);
+  /* What asks for attention soon: a warning, a long wait, a High or Urgent priority. */
   --warn: light-dark(#a3400b, #ffb592);
   --warn-bg: light-dark(#ffefe5, #36200f);
   --warn-line: light-dark(#f5cdb4, #6e4222);
@@ -32,15 +40,12 @@
   --note-ink: light-dark(#6e4b00, #f4cd72);
   --note-button: var(--note-ink);
   --note-button-text: var(--surface);
-  --reply-bg: light-dark(#e8f6f3, #132a2c);
-  --reply-line: light-dark(#b9e3da, #1f4c4a);
   /* Suggestions of add-ons: a quiet tint of their own, never the colour of something done. */
   --suggest: light-dark(#5b3db5, #cdb8ff);
   --suggest-bg: light-dark(#f3eefe, #251a42);
   --suggest-line: light-dark(#d9ccf7, #4a3880);
-  /* The priority badge's colours, for high and urgent in the ticket list. */
-  --prio-bg: light-dark(#ffeee4, #3a1f14);
-  --prio-ink: light-dark(#a3400b, #ffa477);
+  /* What is as it should be, where saying so needs a colour of its own. */
+  --good: light-dark(#006c10, #53c556);
   /* The sidebar, and the mark of its current section. */
   --shell-bg: light-dark(#ffffff, #120c1f);
   --shell-text: var(--text);
@@ -48,16 +53,25 @@
   --shell-line: light-dark(#e2dcee, #2a2043);
   --shell-active-bg: light-dark(#ecf7f5, #221838);
   --shell-active: var(--accent);
-  /* The current choice among a filter's pills, as the sidebar's current section. */
-  --pressed-bg: var(--shell-active-bg);
-  /* The page's one decoration, in dark only: a faint teal glow at its top right. This is its
-     brightest point, which the contrast check measures text on; in light it is the background. */
-  --glow: light-dark(var(--bg), color-mix(in srgb, var(--accent) 7%, var(--bg)));
+  /* The ground's two glows (body::before, below), each as the colour of its strongest point, at the
+     corner it starts from: the contrast check measures on them what is written on the ground. In
+     light they are as strong as the accent, read as text on them, allows; dark has more room. */
+  --glow-accent: light-dark(color-mix(in srgb, var(--accent) 7%, var(--bg)), color-mix(in srgb, var(--accent) 11%, var(--bg)));
+  --glow-violet: light-dark(color-mix(in srgb, var(--suggest) 6%, var(--bg)), color-mix(in srgb, var(--suggest) 10%, var(--bg)));
+  /* A card's one shadow, under it; nothing else has one but what floats over the page. */
+  --shadow: light-dark(color-mix(in srgb, var(--text) 16%, transparent), color-mix(in srgb, black 55%, transparent));
+  --card-shadow: 0 12px 28px -20px var(--shadow);
+  /* Corners: buttons and fields, and cards. Pills are fully rounded. */
+  --radius: 9px;
+  --radius-card: 16px;
   color-scheme: light dark;
   /* Native checkboxes, radios and ranges in the accent too. */
   accent-color: var(--accent);
-  /* Titles are in Quicksand (h1-h3 below); everything else in Figtree, its figures lined up (body). */
-  font: 15px/1.45 Figtree, system-ui, sans-serif;
+  /* One face for reading, Atkinson Hyperlegible Next, its figures lined up (body); the wordmark
+     alone is in Quicksand. The sizes, on the 15 px root: the page title 30 px (2rem) at weight 800,
+     card titles 16 px (1.0667rem) at 700, the text 15 px, secondary text 13 px (0.8667rem), the
+     smallest labels 12.5 px (0.8333rem). Nothing is set in capitals. */
+  font: 15px/1.5 'Atkinson Hyperlegible Next Variable', system-ui, sans-serif;
   color: var(--text);
   background: var(--bg);
 }
@@ -67,34 +81,61 @@
 * { box-sizing: border-box; }
 /* Not beside the font shorthand above: the build puts the shorthand last, which would reset it. */
 body { margin: 0; font-variant-numeric: tabular-nums; }
-/* Quicksand has only the weights 600 and 700: titles never ask for another. */
-h1, h2, h3 { font-family: Quicksand, Figtree, system-ui, sans-serif; font-weight: 700; }
-h1 { font-size: 1.4rem; margin: 0 0 1rem; }
+/* The page's ground, behind every page and still while it scrolls: two faint glows, the accent's
+   from the top right and a violet one from the bottom left, in both themes. The page's only
+   decoration. Forced colours keep to the system's ground. */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(60rem 30rem at 100% 0, var(--glow-accent), transparent 70%),
+    radial-gradient(52rem 32rem at 0 100%, var(--glow-violet), transparent 70%);
+  pointer-events: none;
+}
+@media (forced-colors: active) {
+  body::before { display: none; }
+}
+/* The page's title; the other headings keep the browser's 700. */
+h1 { font-size: 2rem; font-weight: 800; line-height: 1.2; margin: 0 0 1rem; }
 /* Every control shows where the keyboard is: a 2 px ring in the accent, 2 px away. */
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Whoever asked their system for less motion gets none. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}
 
-/* A file field's own button is drawn as the other buttons, not in the browser's grey. */
+/* A button has the fields' border on a fill of its own, so that its edge shows on any ground, the
+   glows included. A file field's own button is drawn as the other buttons, not in the browser's
+   grey. */
 button, input[type='file']::file-selector-button {
   font: inherit;
-  border: 1px solid var(--line);
+  font-weight: 600;
+  border: 1px solid var(--field-line);
   background: var(--surface);
   color: var(--text);
-  border-radius: 8px;
-  padding: 0.4rem 0.8rem;
+  border-radius: var(--radius);
+  padding: 0.4rem 0.85rem;
   cursor: pointer;
+  transition: border-color 0.12s, background-color 0.12s;
 }
+/* Under the pointer the border darkens; a button with a border of its own keeps it (:where weighs
+   nothing). */
+button:where(:hover:not(:disabled, [aria-disabled='true'])) { border-color: var(--text); }
 button[type='submit'] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 button:disabled { opacity: 0.6; cursor: default; }
 button.quiet { border-color: transparent; background: transparent; color: var(--muted); }
 
+/* A field is set into what it sits on: the sunk fill inside the fields' border. */
 input, select, textarea {
   font: inherit;
   width: 100%;
   margin-top: 0.25rem;
   padding: 0.45rem 0.6rem;
   border: 1px solid var(--field-line);
-  border-radius: 8px;
-  background: var(--bg);
+  border-radius: var(--radius);
+  background: var(--sunk);
   color: var(--text);
 }
 select { width: auto; margin-top: 0; padding: 0.3rem 0.5rem; }
@@ -109,6 +150,7 @@ button.instant {
   padding: 0;
   background: none;
   color: inherit;
+  font-weight: inherit;
   text-align: inherit;
   text-decoration: underline dotted;
   text-underline-offset: 0.2em;
@@ -125,22 +167,23 @@ button.instant {
 .muted { color: var(--muted); }
 
 /* The pages before signing in (the sign-in page, and the one saying the help desk cannot be
-   reached): centred on the page's ground, with the desk's glow in dark (below, with .desk). */
+   reached): centred on the page's ground. */
 .center { min-height: 100vh; display: grid; place-items: center; padding: 1rem; }
-/* Their panel: the wordmark at its top, the ways in (or why there is none), then the language and
-   the theme under a line. */
+/* Their panel, a card: the wordmark at its top, the ways in (or why there is none), then the
+   language and the theme under a line. */
 .sign-in {
   width: min(24rem, 100%);
   display: grid;
   gap: 1rem;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
+  box-shadow: var(--card-shadow);
   padding: 2rem 1.75rem 1.25rem;
 }
-/* Its heading is the wordmark: the product's name, in the sidebar's face, at the page title's size
-   (with .page-head h1). */
-.sign-in h1 { margin: 0 0 0.5rem; text-align: center; }
+/* Its heading is the wordmark: the product's name, in the wordmark's face and weight, at the page
+   title's size. */
+.sign-in h1 { margin: 0 0 0.5rem; font-family: Quicksand, system-ui, sans-serif; font-weight: 700; text-align: center; }
 .sign-in label { display: grid; gap: 0.2rem; color: var(--muted); font-size: 0.8667rem; }
 .sign-in label > input { margin-top: 0; font-size: 1rem; }
 /* Why the last session ended: raised off the panel, whose surface would hide its dashed line in dark. */
@@ -151,7 +194,7 @@ button.instant {
   text-align: center;
   text-decoration: none;
   border: 1px solid var(--accent);
-  border-radius: 8px;
+  border-radius: var(--radius);
   padding: 0.55rem 0.8rem;
   color: var(--accent);
 }
@@ -171,13 +214,10 @@ button.instant {
 .error { color: var(--danger); margin: 0; }
 .empty { color: var(--muted); }
 
-select.language, select.theme { font-size: 0.85rem; color: var(--muted); }
+select.language, select.theme { font-size: 0.8667rem; color: var(--muted); }
 
-/* The desk: the sidebar beside the page, which scrolls on its own; under 900 px a bar above it.
-   On the 15 px root, 1.7333rem is the page title's 26 px and 0.8667rem the secondary 13 px. */
+/* The desk: the sidebar beside the page, which scrolls on its own; under 900 px a bar above it. */
 .desk { display: grid; grid-template-columns: 15rem minmax(0, 1fr); min-height: 100vh; }
-/* The glow fades out before the middle of a wide page; in light, --glow is the background. */
-.desk > main, .center { background: radial-gradient(48rem 28rem at 100% 0, var(--glow), transparent); }
 .sidebar {
   position: sticky;
   top: 0;
@@ -194,7 +234,7 @@ select.language, select.theme { font-size: 0.85rem; color: var(--muted); }
 .sidebar :focus-visible { outline-color: var(--shell-active); }
 .wordmark {
   margin: 0 0.75rem;
-  font: 700 1.5rem/1.2 Quicksand, Figtree, system-ui, sans-serif;
+  font: 700 1.5rem/1.2 Quicksand, system-ui, sans-serif;
   overflow-wrap: anywhere;
 }
 .sections { display: flex; flex-direction: column; gap: 2px; }
@@ -206,7 +246,7 @@ select.language, select.theme { font-size: 0.85rem; color: var(--muted); }
   gap: 0.5rem;
   padding: 0.5rem 0.75rem;
   border-left: 3px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--radius);
   color: var(--shell-muted);
   text-decoration: none;
 }
@@ -246,7 +286,7 @@ select.language, select.theme { font-size: 0.85rem; color: var(--muted); }
 }
 .page-head:empty { display: none; }
 .page-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 1rem; }
-:is(.page-head, .sign-in) h1 { font-size: 1.7333rem; line-height: 1.2; overflow-wrap: anywhere; }
+:is(.page-head, .sign-in) h1 { overflow-wrap: anywhere; }
 .page-head h1 { margin: 0; }
 .page-head h1 .number { color: var(--muted); font-weight: 600; }
 .page-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.4rem; margin: 0; color: var(--muted); }
@@ -289,10 +329,10 @@ select.language, select.theme { font-size: 0.85rem; color: var(--muted); }
 
 table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--line); }
 th, td { text-align: left; padding: 0.5rem 0.7rem; border-bottom: 1px solid var(--line); white-space: nowrap; }
-th { color: var(--muted); font-weight: 500; font-size: 0.85rem; }
+th { color: var(--muted); font-weight: 500; font-size: 0.8667rem; }
 td:nth-child(2) { white-space: normal; }
 .number, .when { color: var(--muted); font-variant-numeric: tabular-nums; }
-.state { font-size: 0.85rem; font-weight: 500; }
+.state { font-size: 0.8667rem; font-weight: 500; }
 /* A ticket's state is a small shape and its word, the word in its row's colour: open a filled dot
    in the accent, waiting a ring, resolved a small filled square, closed a hollow square, the last
    three muted. Wherever a state is shown as text: the ticket list's rows, the requester page's
@@ -325,7 +365,7 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
    below, the open and attach forms under a line. */
 .inbox-page > :is(.done, .empty) { margin: 0; }
 .inbox { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.75rem; }
-.inbox > li { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 0.8rem 1rem; }
+.inbox > li { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); box-shadow: var(--card-shadow); padding: 0.8rem 1rem; }
 .inbox .from {
   display: flex;
   flex-wrap: wrap;
@@ -391,7 +431,7 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
   .ticket, .asset-page { grid-template-columns: minmax(0, 1fr) clamp(18rem, 32%, 22rem); }
 }
 .conversation, .ticket-side, .asset-main, .asset-side { display: grid; gap: 0.9rem; align-content: start; min-width: 0; }
-.back { justify-self: start; text-decoration: none; font-size: 0.9rem; }
+.back { justify-self: start; text-decoration: none; font-size: 0.8667rem; }
 /* The side's panels and the move form keep to the column's width: a long name in a field (a
    customer chosen to move to) wraps or is cut rather than widening them out of it. */
 :is(.ticket-side, .asset-side) :is(.panel, .move) { grid-template-columns: minmax(0, 1fr); }
@@ -407,7 +447,8 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
   padding: 0.8rem 1rem;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
+  box-shadow: var(--card-shadow);
 }
 .facts dt { color: var(--muted); font-size: 0.8667rem; }
 .facts dd { margin: 0.15rem 0 0; }
@@ -444,39 +485,39 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
 .entry {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   padding: 0.8rem 1rem;
 }
-.entry.message.outbound { margin-left: 3rem; background: var(--reply-bg); border-color: var(--reply-line); }
+.entry.message.outbound { margin-left: 3rem; background: var(--accent-soft); border-color: var(--accent-line); }
 @media (width < 600px) { .entry.message.outbound { margin-left: 1.5rem; } }
 .entry.note { background: var(--note-bg); border: 1px dashed var(--note-line); }
 .entry:is(.announcement, .remote-session) { border-left-width: 4px; }
 .entry.announcement { border-left-color: var(--accent); }
 .entry-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.6rem; color: var(--muted); font-size: 0.8667rem; }
-:is(.entry-head, .inbox .from) .who { color: var(--text); font-size: 0.9333rem; font-weight: 600; }
+:is(.entry-head, .inbox .from) .who { color: var(--text); font-size: 1rem; font-weight: 600; }
 .entry-head .who .muted { font-size: 0.8667rem; font-weight: 400; }
 .entry.note .entry-head .who { color: var(--note-ink); }
 .entry-head .when { margin-left: auto; }
 .entry .subject { font-weight: 600; margin-top: 0.3rem; }
 .entry .body { margin: 0.4rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.entry .error { margin-top: 0.4rem; font-size: 0.9rem; }
+.entry .error { margin-top: 0.4rem; font-size: 0.8667rem; }
 .tag {
   padding: 0 0.45em;
   border: 1px solid var(--line);
   border-radius: 6px;
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: 0.8333rem;
   font-weight: 600;
   white-space: nowrap;
 }
 .entry.outbound .tag { color: var(--accent); }
-.entry.message.outbound .tag { border-color: var(--reply-line); }
+.entry.message.outbound .tag { border-color: var(--accent-line); }
 .tag.note-tag { border-color: var(--note-line); color: var(--note-ink); }
-.entry .recipients { margin-top: 0.5rem; font-size: 0.9rem; }
+.entry .recipients { margin-top: 0.5rem; font-size: 0.8667rem; }
 .entry .recipients summary { color: var(--muted); cursor: pointer; }
 .entry .recipients ul { list-style: none; margin: 0.3rem 0 0; padding: 0; display: grid; gap: 0.2rem; }
 .entry .recipients li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.6rem; overflow-wrap: anywhere; }
-.status { font-size: 0.8rem; padding: 0 0.45em; border-radius: 999px; border: 1px solid currentColor; }
+.status { font-size: 0.8333rem; padding: 0 0.45em; border-radius: 999px; border: 1px solid currentColor; }
 .status.queued { color: var(--waiting); }
 .status.sent { color: var(--resolved); }
 .status.failed { color: var(--danger); }
@@ -485,7 +526,7 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
   margin: 0;
   padding: 0.8rem 1rem;
   border: 1px dashed var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   color: var(--muted);
 }
 
@@ -497,8 +538,8 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
   gap: 0.6rem;
   padding: 0 1rem 1rem;
   border: 1px solid var(--accent);
-  border-radius: 12px;
-  background: var(--reply-bg);
+  border-radius: var(--radius-card);
+  background: var(--accent-soft);
 }
 .composer.note { border-color: var(--note-line); border-style: dashed; background: var(--note-bg); }
 /* The modes are tabs across the composer's top, the current one underlined; each keeps its radio. */
@@ -509,7 +550,7 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
   margin: 0 -1rem;
   padding: 0 0.75rem;
   border: 0;
-  border-bottom: 1px solid var(--reply-line);
+  border-bottom: 1px solid var(--accent-line);
 }
 .composer.note .modes { border-bottom-color: var(--note-line); }
 .composer .modes label {
@@ -531,32 +572,32 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
 .composer.reply .modes label.current { border-bottom-color: var(--accent); color: var(--accent); }
 .composer.note .modes label.current { border-bottom-color: var(--note-ink); color: var(--note-ink); }
 .composer.note .modes input { accent-color: var(--note-button); }
-.composer .mode-hint { margin: 0; font-size: 0.9rem; }
+.composer .mode-hint { margin: 0; font-size: 0.8667rem; }
 .composer.reply .mode-hint { color: var(--accent); }
 .composer.note .mode-hint { color: var(--note-ink); }
 .composer textarea { background: var(--surface); }
 .composer-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.6rem; }
-.composer-foot label { color: var(--muted); font-size: 0.9rem; margin-right: auto; }
-.composer .reply-to { color: var(--muted); font-size: 0.9rem; }
+.composer-foot label { color: var(--muted); font-size: 0.8667rem; margin-right: auto; }
+.composer .reply-to { color: var(--muted); font-size: 0.8667rem; }
 .composer.note button[type='submit'] {
   background: var(--note-button);
   border-color: var(--note-button);
   color: var(--note-button-text);
 }
 
-button.link { border: 0; background: none; padding: 0; color: var(--accent); font-size: 0.85rem; }
+button.link { border: 0; background: none; padding: 0; color: var(--accent); font-size: 0.8667rem; font-weight: inherit; }
 .move {
   display: grid;
   gap: 0.6rem;
   padding: 0.8rem 1rem;
   background: var(--surface);
   border: 1px solid var(--accent);
-  border-radius: 8px;
+  border-radius: var(--radius);
 }
-.move > label { color: var(--muted); font-size: 0.9rem; }
+.move > label { color: var(--muted); font-size: 0.8667rem; }
 .move select { justify-self: start; }
 .move fieldset { display: grid; gap: 0.4rem; margin: 0; padding: 0; border: 0; }
-.move legend { margin-bottom: 0.3rem; color: var(--muted); font-size: 0.9rem; }
+.move legend { margin-bottom: 0.3rem; color: var(--muted); font-size: 0.8667rem; }
 .move fieldset label { display: flex; gap: 0.5rem; align-items: baseline; }
 .move fieldset input { width: auto; margin: 0; }
 .move-foot { display: flex; justify-content: flex-end; gap: 0.5rem; }
@@ -571,27 +612,29 @@ button.link { border: 0; background: none; padding: 0; color: var(--accent); fon
   padding: 0.6rem 0.8rem;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius);
 }
-.filters label { display: grid; gap: 0.2rem; color: var(--muted); font-size: 0.85rem; }
+.filters label { display: grid; gap: 0.2rem; color: var(--muted); font-size: 0.8667rem; }
 .filters select, .inline-form select { color: var(--text); padding: 0.45rem 0.6rem; }
 .filters .search { flex: 1 1 14rem; }
 .filters input { margin-top: 0; }
-/* The state and assignee filters: one click each. The pressed pill is the current choice, as the
-   sidebar marks its section: in the accent on a tint of it, with a check mark before its word, so
-   that it reads as chosen without its colour and never as a button to press, as New ticket is. */
-.filter-pills { display: grid; gap: 0.2rem; color: var(--muted); font-size: 0.85rem; }
+/* The state and assignee filters: one click each, on a fill of their own as every button. The
+   pressed pill is the current choice: in the accent on its soft tint, with a check mark before its
+   word, so that it reads as chosen without its colour and never as a button to press, as New
+   ticket is. */
+.filter-pills { display: grid; gap: 0.2rem; color: var(--muted); font-size: 0.8667rem; }
 .filter-pills [role='group'] { display: flex; flex-wrap: wrap; gap: 0.3rem; }
 button.pill {
   padding: 0.45rem 0.8rem;
   border: 1px solid var(--field-line);
   border-radius: 999px;
-  background: transparent;
+  background: var(--surface);
   color: var(--text);
+  font-weight: 400;
   white-space: nowrap;
 }
-button.pill:hover { background: var(--raised); }
-button.pill[aria-pressed='true'] { border-color: var(--accent); background: var(--pressed-bg); color: var(--accent); font-weight: 600; }
+button.pill:hover { background: var(--sunk); }
+button.pill[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 button.pill[aria-pressed='true']::before {
   content: '';
   display: inline-block;
@@ -650,7 +693,8 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
   padding: 0.8rem 1rem;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
+  box-shadow: var(--card-shadow);
 }
 /* On the 15 px root, 1.0667rem is the panel titles' 16 px. */
 .panel h2 { margin: 0; font-size: 1.0667rem; }
@@ -674,7 +718,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
   margin: 0;
   padding: 0.8rem 1rem;
   border: 1px dashed var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius);
   color: var(--muted);
 }
 /* A marker is a pill with the text size and padding of the conversation's tags (.tag); what has
@@ -685,7 +729,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
   border: 1px solid var(--line);
   border-radius: 999px;
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: 0.8333rem;
   font-weight: 600;
   white-space: nowrap;
   vertical-align: 0.1em;
@@ -723,7 +767,7 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
   list-style: none;
   background: var(--raised);
   border: 1px solid var(--field-line);
-  border-radius: 8px;
+  border-radius: var(--radius);
   box-shadow: 0 8px 24px color-mix(in srgb, black 35%, transparent);
 }
 .view-menu-list button { width: 100%; border-color: transparent; background: transparent; text-align: left; white-space: nowrap; }
@@ -740,8 +784,9 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
   padding: 0.8rem 1rem;
   border: 1px solid var(--line);
   border-left: 4px solid var(--muted);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   background: var(--surface);
+  box-shadow: var(--card-shadow);
 }
 .state-band.state-problem { border-color: var(--danger-line); border-left-color: var(--danger); background: var(--danger-bg); }
 .state-band.state-warning { border-color: var(--warn-line); border-left-color: var(--warn); background: var(--warn-bg); }
@@ -851,7 +896,7 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
    menu of a view several add-ons offer opens over what is below. */
 .ticket-assets { display: grid; gap: 0.6rem; min-width: 0; }
 .ticket-assets > .error { margin: 0; }
-.ticket-asset { display: grid; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+.ticket-asset { display: grid; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); box-shadow: var(--card-shadow); }
 .ticket-asset:is(.state-problem, .state-warning) { border-color: color-mix(in srgb, var(--state-colour) 35%, var(--line)); border-left: 4px solid var(--state-colour); }
 .ticket-asset-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; padding: 0.6rem 1rem; }
 .ticket-asset-head > [aria-hidden] { display: inline-flex; color: var(--muted); }
@@ -865,7 +910,7 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
 .ticket-asset-toggle { padding: 0.2rem 0.6rem; font-size: 0.8667rem; }
 /* Under a compact row's line, the names of the open problems its add-ons list, as close together as
    on a customer's page. */
-.ticket-asset-problems { flex-basis: 100%; display: grid; gap: 0.25rem; min-width: 0; font-size: 0.9rem; }
+.ticket-asset-problems { flex-basis: 100%; display: grid; gap: 0.25rem; min-width: 0; font-size: 0.8667rem; }
 .ticket-asset-problems .live-problems { margin-block: 0.1rem 0; }
 .ticket-asset-problems .live-problems ul { gap: 0.15rem; }
 .ticket-asset-problems .live-problems p { margin-block-start: 0.15rem; }
@@ -879,7 +924,7 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
 .ticket-asset.state-problem .ticket-asset-why { background: var(--danger-bg); }
 .ticket-asset.state-warning .ticket-asset-why { background: var(--warn-bg); }
 .ticket-asset-addons { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); }
-.ticket-asset-body .panel { border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; }
+.ticket-asset-body .panel { border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; box-shadow: none; }
 
 /* The number of assets with a problem beside Assets in the sidebar: in the danger colour, and in
    words, so that the colour is never all that says it. */
@@ -903,11 +948,11 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
   gap: 0.15rem;
   min-width: 10rem;
   padding: 0.6rem 0.9rem;
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   text-align: left;
 }
 .tally button[aria-pressed='true'] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--raised); }
-.tally-number { font: 700 1.6rem/1.1 Quicksand, Figtree, system-ui, sans-serif; }
+.tally-number { font-size: 1.6rem; font-weight: 800; line-height: 1.1; }
 /* A number is in its state's colour while its group has assets with a problem or a warning; a
    group without assets asks for no attention, and its words and shape are muted too. */
 .tally-number { color: var(--state-colour, var(--text)); }
@@ -927,7 +972,7 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
 .asset-table td { white-space: normal; vertical-align: top; }
 .asset-table td:nth-child(3) { min-width: 14rem; }
 /* Each group under its heading with its count, across the table. */
-.asset-table .group-row th { background: var(--raised); color: var(--muted); font-size: 0.8667rem; font-weight: 600; }
+.asset-table .group-row th { background: var(--sunk); color: var(--muted); font-size: 0.8667rem; font-weight: 600; }
 /* A row with a problem or a warning has a bar in its colour on its left; the state beside it says
    which in words. */
 .asset-table tr:is(.state-problem, .state-warning) > td:first-child { box-shadow: inset 4px 0 0 var(--state-colour); }
@@ -945,7 +990,7 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
 .asset-kind, .asset-site { display: block; color: var(--muted); font-size: 0.8667rem; }
 /* What each add-on says, a line each: its name, then its state's shape (as an asset state's) before
    its summary, in the text's colour; the state's word is there for screen readers. */
-.addon-lines { display: grid; gap: 0.15rem; margin: 0; padding: 0; list-style: none; font-size: 0.9rem; }
+.addon-lines { display: grid; gap: 0.15rem; margin: 0; padding: 0; list-style: none; font-size: 0.8667rem; }
 .asset-state.addon-says { display: inline; color: var(--text); font-weight: 400; white-space: normal; }
 .asset-state.addon-says::before { display: inline-block; margin: 0 0.4em 0 0.15em; vertical-align: 0.05em; background: var(--state-colour); }
 .addon-lines .asset-state.state-no_answer { font-weight: 400; white-space: normal; }
@@ -957,10 +1002,10 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
   .addon-lines .asset-state.addon-says::before { background: CanvasText; }
 }
 .row-remote-access { display: flex; align-items: center; gap: 0.3rem; }
-.row-remote-access button { padding: 0.15rem 0.55rem; font-size: 0.85rem; }
-.row-remote-access .muted { font-size: 0.85rem; }
+.row-remote-access button { padding: 0.15rem 0.55rem; font-size: 0.8667rem; }
+.row-remote-access .muted { font-size: 0.8667rem; }
 .asset-table .more-row td { text-align: center; }
-.filters label.check { display: flex; align-items: center; gap: 0.4rem; align-self: center; color: var(--text); font-size: 0.9rem; }
+.filters label.check { display: flex; align-items: center; gap: 0.4rem; align-self: center; color: var(--text); font-size: 0.8667rem; }
 .filters label.check input { width: auto; margin: 0; }
 .filters > .error { flex-basis: 100%; margin: 0; }
 
@@ -986,9 +1031,9 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
 .figure { text-align: right; font-variant-numeric: tabular-nums; }
 .row-actions { text-align: right; }
 .row-actions > * + * { margin-left: 0.7rem; }
-/* A list of customers or services, a row each: the lists' 12 px radius, which a collapsed table
-   cannot have, its rows clipped to it. */
-table.rows { border-collapse: separate; border-spacing: 0; border-radius: 12px; overflow: hidden; }
+/* A list of customers or services, a row each, as a card: the cards' radius, which a collapsed
+   table cannot have, its rows clipped to it, and their shadow. */
+table.rows { border-collapse: separate; border-spacing: 0; border-radius: var(--radius-card); box-shadow: var(--card-shadow); overflow: hidden; }
 .rows tr:last-child td { border-bottom: 0; }
 .rows tbody tr { cursor: pointer; }
 .rows tbody tr:hover { background: var(--bg); }
@@ -1043,7 +1088,7 @@ button.link.danger { color: var(--danger); }
   padding: 0.6rem 0.8rem;
   border: 1px solid var(--warn-line);
   border-left: 4px solid var(--warn);
-  border-radius: 8px;
+  border-radius: var(--radius);
   background: var(--warn-bg);
   color: var(--text);
 }
@@ -1056,17 +1101,18 @@ button.link.danger { color: var(--danger); }
 .inline-form.service-edit label.wide { flex: 1 1 14rem; min-width: 0; }
 .inline-form.service-edit label.wide input { width: 100%; }
 
-/* Priority: low and normal are quiet text; only high and urgent are a badge, urgent bolder and
-   outlined, so that the word and the shape tell them apart, not a colour. The ticket view's priority
-   field takes the same colours for high and urgent, from the same rules. */
-.priority { font-size: 0.85rem; color: var(--muted); white-space: nowrap; }
+/* Priority: low and normal are quiet text; only high and urgent are a badge, in the colours of
+   what asks for attention soon, urgent bolder and outlined, so that the word and the shape tell
+   them apart, not a colour. The ticket view's priority field takes the same colours for high and
+   urgent, from the same rules. */
+.priority { font-size: 0.8667rem; color: var(--muted); white-space: nowrap; }
 span.priority:is(.high, .urgent) { padding: 0.05em 0.6em; border: 1px solid transparent; border-radius: 999px; }
 :is(span.priority, .ticket-facts select.priority):is(.high, .urgent) {
-  background: var(--prio-bg);
-  color: var(--prio-ink);
+  background: var(--warn-bg);
+  color: var(--warn);
   font-weight: 600;
 }
-:is(span.priority, .ticket-facts select.priority).urgent { border-color: var(--prio-ink); font-weight: 700; }
+:is(span.priority, .ticket-facts select.priority).urgent { border-color: var(--warn); font-weight: 700; }
 
 /* Proposals of add-ons: marked as suggestions, with their reason, never loud. */
 .suggestion-tag {
@@ -1075,7 +1121,7 @@ span.priority:is(.high, .urgent) { padding: 0.05em 0.6em; border: 1px solid tran
   border: 1px dashed var(--suggest-line);
   border-radius: 999px;
   color: var(--suggest);
-  font-size: 0.75rem;
+  font-size: 0.8333rem;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -1086,15 +1132,15 @@ span.priority:is(.high, .urgent) { padding: 0.05em 0.6em; border: 1px solid tran
   padding: 0.6rem 0.8rem;
   background: var(--suggest-bg);
   border: 1px solid var(--suggest-line);
-  border-radius: 8px;
+  border-radius: var(--radius);
 }
-.link-proposals h3 { margin: 0; font-size: 0.95rem; }
+.link-proposals h3 { margin: 0; font-size: 1rem; }
 .link-proposals .proposal + .proposal { padding-top: 0.4rem; border-top: 1px solid var(--suggest-line); }
 .proposals-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.4rem 0.6rem; }
 .proposal-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.6rem; }
 .proposal { display: grid; gap: 0.3rem; }
 .panel.proposals .proposal + .proposal { padding-top: 0.6rem; border-top: 1px solid var(--suggest-line); }
-.rationale { margin: 0; color: var(--muted); font-size: 0.9rem; font-style: italic; }
+.rationale { margin: 0; color: var(--muted); font-size: 0.8667rem; font-style: italic; }
 .proposal-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 /* Accepting is filled in the suggestions' colour, never the accent of something done; discarding
    stays quiet. */
@@ -1114,7 +1160,7 @@ span.priority:is(.high, .urgent) { padding: 0.05em 0.6em; border: 1px solid tran
   margin-top: 0.75rem;
   padding: 0.6rem 0.8rem;
   border: 1px solid var(--suggest-line);
-  border-radius: 8px;
+  border-radius: var(--radius);
   background: var(--suggest-bg);
 }
 .inbox-proposal .proposal-list { justify-self: stretch; }
@@ -1125,12 +1171,12 @@ span.priority:is(.high, .urgent) { padding: 0.05em 0.6em; border: 1px solid tran
   border-radius: 6px;
   background: var(--suggest-bg);
   color: var(--text);
-  font-size: 0.9rem;
+  font-size: 0.8667rem;
 }
 
 /* The composer grows with its text up to a limit (set by the code), then scrolls. */
 .composer textarea { overflow-y: auto; min-height: 7.5rem; }
-.composer-foot .draft-status { margin-left: auto; color: var(--muted); font-size: 0.85rem; }
+.composer-foot .draft-status { margin-left: auto; color: var(--muted); font-size: 0.8667rem; }
 .composer-foot .draft-status.error { color: var(--danger); }
 .composer-foot:has(.draft-status) label { margin-right: 0; }
 
@@ -1179,8 +1225,8 @@ span.priority:is(.high, .urgent) { padding: 0.05em 0.6em; border: 1px solid tran
 .topic-actions { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.8rem; }
 .topic-tree .inline-form { padding: 0.3rem 0; }
 .topic-tree .hint { padding-bottom: 0.35rem; }
-.panel h3 { margin: 0.3rem 0 0; font-size: 0.9rem; color: var(--muted); font-weight: 600; }
-.small { font-size: 0.85rem; }
+.panel h3 { margin: 0.3rem 0 0; font-size: 0.8667rem; color: var(--muted); font-weight: 600; }
+.small { font-size: 0.8667rem; }
 .panel > p { margin: 0; }
 code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 0.9em; }
 
@@ -1192,7 +1238,7 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
 .secret code {
   padding: 0.3rem 0.6rem;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius);
   background: var(--surface);
   font-size: 1rem;
   overflow-wrap: anywhere;
@@ -1202,11 +1248,11 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
 
 /* Roles: each permission with what it allows. */
 .permissions { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: 0.5rem 1rem; }
-.permissions label { display: flex; align-items: flex-start; gap: 0.5rem; color: var(--text); font-size: 0.9rem; cursor: pointer; }
+.permissions label { display: flex; align-items: flex-start; gap: 0.5rem; color: var(--text); font-size: 0.8667rem; cursor: pointer; }
 .permissions label:has(input:disabled) { cursor: default; opacity: 0.7; }
 .permissions input { width: auto; margin: 0.2rem 0 0; }
 .permissions strong { display: block; font-weight: 500; }
-.permissions .hint { display: block; font-size: 0.8rem; }
+.permissions .hint { display: block; font-size: 0.8333rem; }
 .stacked > label.role-name > input { max-width: 22rem; font-size: 1rem; }
 .role-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 
@@ -1233,8 +1279,8 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
   width: 0.95rem;
   height: 0.95rem;
   border-radius: 50%;
-  /* Off, the knob must show on the track (3:1): the surface would not. */
-  background: var(--field-line);
+  /* Off, the knob must show on the track (3:1): neither the surface nor the fields' border would. */
+  background: var(--muted);
   transition: transform 0.15s;
 }
 .switch input:checked { background: var(--accent); border-color: var(--accent); }
@@ -1251,7 +1297,7 @@ tr.addon-error td { padding-top: 0; white-space: normal; }
 tr.addon-error .error {
   padding: 0.4rem 0.7rem;
   border: 1px solid var(--danger-line);
-  border-radius: 8px;
+  border-radius: var(--radius);
   background: var(--danger-bg);
   overflow-wrap: anywhere;
 }
@@ -1302,7 +1348,7 @@ tr.addon-state td { padding-top: 0; white-space: normal; }
 .data.agents td { white-space: normal; overflow-wrap: anywhere; }
 .data.agents .row-actions button { white-space: nowrap; }
 /* The address under the name breaks before its @, never letter by letter. */
-.data.agents .address { display: block; color: var(--muted); font-size: 0.85rem; overflow-wrap: break-word; }
+.data.agents .address { display: block; color: var(--muted); font-size: 0.8667rem; overflow-wrap: break-word; }
 /* An agent's customer access, changed below their row: all customers, or a list of them. */
 .customer-access {
   display: grid;
@@ -1310,11 +1356,11 @@ tr.addon-state td { padding-top: 0; white-space: normal; }
   padding: 0.8rem 1rem;
   background: var(--surface);
   border: 1px solid var(--accent);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
 }
 /* A choice of customer access, as radio buttons in a row: an agent's, or what new agents get. */
 .access-choice { display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; margin: 0; padding: 0; border: 0; }
-.access-choice legend { margin-bottom: 0.3rem; color: var(--muted); font-size: 0.9rem; }
+.access-choice legend { margin-bottom: 0.3rem; color: var(--muted); font-size: 0.8667rem; }
 .access-choice label { display: flex; gap: 0.5rem; align-items: baseline; }
 .access-choice input { width: auto; margin: 0; }
 /* The customer access new agents get, saved beside the choice. */
