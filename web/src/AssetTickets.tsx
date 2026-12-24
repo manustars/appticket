@@ -6,6 +6,7 @@ import type { TicketSummary } from './api/client'
 import { useI18n } from './i18n/context'
 import { ShortInstant } from './Instant'
 import { Problem } from './Problem'
+import { TicketStateMark } from './StateMark'
 import { allStates, defaultFilters, ticketHref, ticketsHref } from './route'
 import type { Loaded } from './useAction'
 
@@ -41,7 +42,7 @@ export function AssetTickets({ assetId, tickets, title, empty, level = 2 }: {
                 </a>
                 <span className="when"><ShortInstant at={ticket.updated_at} /></span>
                 <p>
-                  <span className={`state ${ticket.state}`}>{t(`state.${ticket.state}`)}</span>
+                  <TicketStateMark state={ticket.state} />
                   <span className="muted">{ticket.assignee_name ?? t('asset.ticketUnassigned')}</span>
                 </p>
               </li>

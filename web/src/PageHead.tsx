@@ -12,7 +12,8 @@ interface Props {
   title?: ReactNode
   /**
    * The one line beside the title: the page's count line (the ticket list's count goes here), or,
-   * on a page without one, the markers that sat beside its title before. Null or false draw nothing.
+   * on a page without one, the markers that sat beside its title before, or what the section holds
+   * in a few words (Services). Null or false draw nothing.
    */
   line?: ReactNode
   /** The page's own actions, at the head's other end. Null or false draw nothing. */

@@ -842,6 +842,8 @@
   "customerServices.stopNamed": "Stop using {name}",
   "services.title": "Services",
   "services.empty": "No services yet.",
+  "services.emptyAdd": "No services yet. Add the first one with Add a service, above.",
+  "services.line": "What the help desk provides to several customers",
   "services.name": "Name",
   "services.description": "Description",
   "services.customers": "Customers",

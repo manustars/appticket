@@ -18,6 +18,7 @@ import {
 } from './api/client'
 import { useI18n } from './i18n/context'
 import { Problem } from './Problem'
+import { TicketStateMark } from './StateMark'
 import { assetHref, ticketHref } from './route'
 import { canInstallationWide, useSession } from './session'
 import { useAction, useLoad } from './useAction'
@@ -269,7 +270,7 @@ function RelatedLink({ ticket }: { ticket: NonNullable<TicketDetail['parent']> }
     <span className="related">
       <a href={ticketHref(ticket.number)}><span className="number">#{ticket.number}</span> {ticket.title}</a>
       <span className="muted">{ticket.customer_name}</span>
-      <span className={`state ${ticket.state}`}>{t(`state.${ticket.state}`)}</span>
+      <TicketStateMark state={ticket.state} />
     </span>
   )
 }

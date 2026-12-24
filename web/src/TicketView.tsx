@@ -31,6 +31,7 @@ import { PageHead } from './PageHead'
 import { TicketProposals } from './Proposals'
 import { DepartedMarker } from './DepartedMarker'
 import { FollowedTicket } from './FollowedTicket'
+import { TicketStateMark } from './StateMark'
 import { breakAfterAt, requesterLabel } from './people'
 import { remoteSessionEnd } from './remoteSession'
 import { assetHref, requesterHref } from './route'
@@ -302,7 +303,7 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
               <dt><label htmlFor="ticket-state">{t('ticket.state')}</label></dt>
               {/* The state's shape beside the field that holds its word, as in the ticket list. */}
               <dd className="field-with-state">
-                <span className={`state ${ticket.state}`} aria-hidden="true" />
+                <TicketStateMark state={ticket.state} shapeOnly />
                 <select id="ticket-state" value={ticket.state}
                   disabled={closed || busy || !canWork} onChange={(e) => changeState(e.target.value as TicketState)}>
                   {states.map((s) => <option key={s} value={s}>{t(`state.${s}`)}</option>)}

@@ -20,6 +20,7 @@ import { ShortInstant } from './Instant'
 import { NewTicket } from './NewTicket'
 import { PageHead } from './PageHead'
 import { Pill, Pills } from './Pills'
+import { TicketStateMark } from './StateMark'
 import { TopicPath } from './TopicPicker'
 import { flatten, sortedByName } from './topicTree'
 import { breakAfterAt } from './people'
@@ -138,7 +139,7 @@ export function TicketTable({ tickets, withRequester = true }: { tickets: Ticket
             <td className="wraps">{ticket.customer_name}</td>
             <td className="wraps">{ticket.sites.length > 0 ? ticket.sites.map((s) => s.name).join(', ') : '—'}</td>
             <td className="wraps">{ticket.assignee_name ?? '—'}</td>
-            <td><span className={`state ${ticket.state}`}>{t(`state.${ticket.state}`)}</span></td>
+            <td><TicketStateMark state={ticket.state} /></td>
             <td><span className={`priority ${ticket.priority}`}>{t(`priority.${ticket.priority}`)}</span></td>
             <td className="when"><ShortInstant at={ticket.updated_at} /></td>
           </tr>

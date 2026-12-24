@@ -863,6 +863,8 @@
   "customerServices.stopNamed": "Smetti di usare {name}",
   "services.title": "Servizi",
   "services.empty": "Ancora nessun servizio.",
+  "services.emptyAdd": "Ancora nessun servizio. Aggiungi il primo con Aggiungi un servizio, qui sopra.",
+  "services.line": "Ciò che l'help desk fornisce a più clienti",
   "services.name": "Nome",
   "services.description": "Descrizione",
   "services.customers": "Clienti",

@@ -36,6 +36,7 @@ import { NewTicketOnAsset } from './NewTicket'
 import { PageHead } from './PageHead'
 import { requesterLabel } from './people'
 import { Problem } from './Problem'
+import { AssetStateMark } from './StateMark'
 import { addonsOf, offersByView } from './remoteViews'
 import { assetHref, assetsHref, customerHref, requesterHref } from './route'
 import { useSession } from './session'
@@ -291,7 +292,7 @@ function StateBand({ asset: a, notAsked, onOpenTicket, openTicketRef }: {
     <div className={`state-band state-${state ?? 'none'}`}>
       <p className="state-why">
         <span className="visually-hidden">{t('asset.stateLabel')} </span>
-        <span className={`asset-state state-${state ?? 'none'}`}>{state ? t(`assetState.${state}`) : t('asset.noState')}</span>
+        <AssetStateMark state={state ?? 'none'}>{state ? t(`assetState.${state}`) : t('asset.noState')}</AssetStateMark>
         {why && <span>{addonName(why.addon, why.addon_display_name)}{summary && <>: {summary}</>}</span>}
       </p>
       {!state && (

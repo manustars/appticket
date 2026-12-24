@@ -741,6 +741,8 @@ export interface Messages {
   "customerServices.stopNamed": { plural: false; placeholders: "name"; tags: never }
   "services.title": { plural: false; placeholders: never; tags: never }
   "services.empty": { plural: false; placeholders: never; tags: never }
+  "services.emptyAdd": { plural: false; placeholders: never; tags: never }
+  "services.line": { plural: false; placeholders: never; tags: never }
   "services.name": { plural: false; placeholders: never; tags: never }
   "services.description": { plural: false; placeholders: never; tags: never }
   "services.customers": { plural: false; placeholders: never; tags: never }

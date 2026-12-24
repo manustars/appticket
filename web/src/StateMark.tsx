@@ -1,0 +1,29 @@
+// State marks: a ticket's state and an asset's state as a shape with its word, wherever a state is
+// shown as text (span.state and .asset-state in index.css). The shape and the word say the state;
+// its colour only repeats it.
+import type { ReactNode } from 'react'
+import type { TicketState } from './api/client'
+import { useI18n } from './i18n/context'
+
+/**
+ * A ticket's state: a filled dot for Open, a ring for Waiting, a filled square for Resolved, a
+ * hollow square for Closed, then the state's word. `shapeOnly` draws the shape alone, hidden from
+ * screen readers, beside a field that already holds the word.
+ */
+export function TicketStateMark({ state, shapeOnly = false }: { state: TicketState; shapeOnly?: boolean }) {
+  const { t } = useI18n()
+  if (shapeOnly) return <span className={`state ${state}`} aria-hidden="true" />
+  return <span className={`state ${state}`}>{t(`state.${state}`)}</span>
+}
+
+/**
+ * An asset's state: a diamond for a problem, a triangle for a warning, a ring for not answering, a
+ * dot for fine, then its word, which the caller gives; `none` has no shape, only the words that say
+ * why there is no state.
+ */
+export function AssetStateMark({ state, children }: {
+  state: 'ok' | 'warning' | 'problem' | 'no_answer' | 'none'
+  children: ReactNode
+}) {
+  return <span className={`asset-state state-${state}`}>{children}</span>
+}
