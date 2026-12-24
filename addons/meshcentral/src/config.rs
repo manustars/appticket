@@ -442,8 +442,8 @@ url = "http://127.0.0.1:8080"
 default_kind = "Workstation"
 
 [meshcentral]
-url = "https://127.0.0.1:55443"
-public_url = "https://127.0.0.1:55443"
+url = "https://127.0.0.1:25443"
+public_url = "https://127.0.0.1:25443"
 "#;
 
     fn vars(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
@@ -574,11 +574,11 @@ public_url = "https://127.0.0.1:55443"
     #[test]
     fn what_is_left_out_has_a_default() {
         let config = parse(SMALLEST).unwrap();
-        assert_eq!(config.meshcentral_url, "https://127.0.0.1:55443/");
+        assert_eq!(config.meshcentral_url, "https://127.0.0.1:25443/");
         assert_eq!(config.system, "MeshCentral");
         assert_eq!(config.ca_file, None);
         assert_eq!(config.meshcentral_timeout, Duration::from_secs(30));
-        assert_eq!(config.public_url, "https://127.0.0.1:55443/");
+        assert_eq!(config.public_url, "https://127.0.0.1:25443/");
         assert_eq!(config.listen.to_string(), "127.0.0.1:8092");
         assert_eq!(config.interval, Duration::from_secs(300));
         assert_eq!(config.kinds.rules, []);
@@ -614,13 +614,13 @@ public_url = "https://127.0.0.1:55443"
 
     #[test]
     fn meshcentral_is_read_over_tls_only() {
-        let plain = SMALLEST.replace("https://127.0.0.1:55443", "http://127.0.0.1:55443");
+        let plain = SMALLEST.replace("https://127.0.0.1:25443", "http://127.0.0.1:25443");
         assert_eq!(
             error(&plain),
-            "meshcentral.url is \"http://127.0.0.1:55443\": it must use https, since the login \
+            "meshcentral.url is \"http://127.0.0.1:25443\": it must use https, since the login \
              token goes with every connection"
         );
-        let not_a_url = SMALLEST.replace("https://127.0.0.1:55443", "meshcentral");
+        let not_a_url = SMALLEST.replace("https://127.0.0.1:25443", "meshcentral");
         assert!(
             error(&not_a_url).starts_with("meshcentral.url is \"meshcentral\", not a URL"),
             "{}",
@@ -630,7 +630,7 @@ public_url = "https://127.0.0.1:55443"
 
     #[test]
     fn the_links_address_is_given_apart_from_the_one_the_add_on_connects_to() {
-        let without = SMALLEST.replace("public_url = \"https://127.0.0.1:55443\"\n", "");
+        let without = SMALLEST.replace("public_url = \"https://127.0.0.1:25443\"\n", "");
         let refused = error(&without);
         assert!(
             refused.contains("meshcentral.toml") && refused.contains("public_url"),
@@ -643,7 +643,7 @@ public_url = "https://127.0.0.1:55443"
             ("remote.example.com", "not a URL"),
         ] {
             let text = SMALLEST.replace(
-                "public_url = \"https://127.0.0.1:55443\"",
+                "public_url = \"https://127.0.0.1:25443\"",
                 &format!("public_url = \"{public}\""),
             );
             let refused = error(&text);

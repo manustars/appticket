@@ -40,7 +40,7 @@
 # state of the cluster.
 #
 # Environment: CHART (the chart's directory, deploy/chart), CLUSTER (the kind cluster's name,
-# hd-standalone), PORT (a free local port for reaching the core, 55467), KEEP_CLUSTER (set to
+# hd-standalone), PORT (a free local port for reaching the core, 25467), KEEP_CLUSTER (set to
 # keep the cluster afterwards; it is deleted otherwise).
 set -euo pipefail
 
@@ -48,7 +48,7 @@ core_image=${1:?usage: test-standalone-install.sh CORE_IMAGE}
 root=$(cd "$(dirname "$0")/.." && pwd)
 chart=${CHART:-$root/deploy/chart}
 cluster=${CLUSTER:-hd-standalone}
-port=${PORT:-55467}
+port=${PORT:-25467}
 namespace=helpdesk
 context="kind-$cluster"
 

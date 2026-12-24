@@ -3,7 +3,7 @@
 //! The core is the `hd` binary of this workspace (`cargo build -p hd-core`, or the one
 //! `HD_TEST_CORE_BIN` names), run as an install runs it, on a database of its own made on the
 //! test server of `DATABASE_URL` and dropped afterwards. Zabbix is the one at
-//! `HD_TEST_ZABBIX_URL` (by default the one `compose.yaml` starts, on 127.0.0.1:55180), signed in
+//! `HD_TEST_ZABBIX_URL` (by default the one `compose.yaml` starts, on 127.0.0.1:25180), signed in
 //! as the default `Admin` of a fresh container: each test makes its own API token, and host
 //! groups and hosts named after a prefix of its own, which it removes at the end.
 
@@ -25,7 +25,7 @@ use uuid::Uuid;
 
 /// The address of the Zabbix the tests use.
 pub fn zabbix_url() -> String {
-    std::env::var("HD_TEST_ZABBIX_URL").unwrap_or_else(|_| "http://127.0.0.1:55180".into())
+    std::env::var("HD_TEST_ZABBIX_URL").unwrap_or_else(|_| "http://127.0.0.1:25180".into())
 }
 
 fn database_url() -> String {

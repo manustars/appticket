@@ -727,7 +727,7 @@ HD_TEST_MESHCENTRAL_CA_FILE=target/meshcentral-root.pem \
   cargo test -p hd-meshcentral -- --include-ignored
 ```
 
-They reach MeshCentral at `HD_TEST_MESHCENTRAL_URL` (default `https://127.0.0.1:55443`) as its
+They reach MeshCentral at `HD_TEST_MESHCENTRAL_URL` (default `https://127.0.0.1:25443`) as its
 administrator `admin` (`HD_TEST_MESHCENTRAL_ADMIN_PASSWORD`, default the one of `compose.yaml`), and
 the database server at `DATABASE_URL`. Each test makes its own account, login token, device groups
 and agentless devices, named after a prefix of its own, and removes them; the tests of serial

@@ -156,7 +156,7 @@
 # by default), OLD_RELEASE_DIR (a directory holding that release's archive and its .sha256, read
 # in place of its GitHub release), CONTAINER_ENGINE (docker by default; podman), COMPOSE (the
 # Compose command, "$CONTAINER_ENGINE compose"), PROJECT (the Compose project, hd-test-compose),
-# PORT (a free local port for the core, 55479; the two after it are the test mail server's),
+# PORT (a free local port for the core, 25479; the two after it are the test mail server's),
 # PROXY_PORT (the first of four free local ports, the three after PORT's by default: nginx's HTTP
 # and HTTPS, then Caddy's), ZABBIX_PORT (a free local port for the Zabbix add-on, the one after
 # those four), MODEL_PORT (a free port of the host's network for the stand-in model service of
@@ -181,7 +181,7 @@ repository=https://github.com/manustars/appticket
 engine=${CONTAINER_ENGINE:-docker}
 read -r -a compose_command <<< "${COMPOSE:-$engine compose}"
 project=${PROJECT:-hd-test-compose}
-port=${PORT:-55479}
+port=${PORT:-25479}
 # The test mail server's ports on the host, for sending it messages: the two after the core's.
 smtp_port=$((port + 1))
 imap_port=$((port + 2))

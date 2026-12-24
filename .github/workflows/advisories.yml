@@ -1,0 +1,54 @@
+name: Advisories
+
+# The dependencies of the lock files against the advisory databases: Rust's in RustSec, the UI's
+# in npm's. A vulnerability fails it; crates that are unmaintained, unsound or yanked are listed and
+# do not.
+# What it leaves out, and why, is in .cargo/audit.toml; docs/development.md (Advisories) says how
+# to run it here and what to do when it fails.
+#
+# A workflow of its own, not a job of ci.yml: an advisory published today must not stop work that
+# has nothing to do with it. A pull request runs it only when it changes a lock file, what is left
+# out or this file, so it must not be a check that merging requires: on the others it never runs.
+on:
+  schedule:
+    # Mondays, not on the hour, when GitHub's schedules are at their busiest.
+    - cron: "23 5 * * 1"
+  push:
+    branches: [main]
+    paths: &paths
+      - "**/Cargo.lock"
+      - "**/package-lock.json"
+      - ".cargo/audit.toml"
+      - ".github/workflows/advisories.yml"
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Both fail, too, when they cannot read their advisory database: neither says that all is well
+  # without having looked.
+  rust:
+    runs-on: ubuntu-latest
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo install cargo-audit --version 0.23.0 --locked
+      - run: cargo audit
+
+  # What the UI ships: the packages that only build or test it are left out.
+  npm:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: npm audit --omit=dev

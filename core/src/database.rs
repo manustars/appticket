@@ -710,7 +710,7 @@ mod tests {
         // sqlx's default, prefer, unless PGSSLMODE says otherwise, as the tests do not.
         for own_host in [
             "postgres://hd:hd@localhost/hd",
-            "postgres://hd:hd@LOCALHOST:55432/hd",
+            "postgres://hd:hd@LOCALHOST:25432/hd",
             "postgres://hd:hd@127.0.0.1/hd",
             "postgres://hd:hd@127.0.0.53/hd",
             "postgres://hd:hd@[::1]/hd",

@@ -1,0 +1,15 @@
+# What `cargo audit` reads by itself from the repository's root, here as in CI
+# (.github/workflows/advisories.yml). Each exclusion has its reason and says when it goes;
+# docs/development.md (Advisories) says when one may be added.
+
+[advisories]
+ignore = [
+  # rsa: the time an operation with a private key takes tells about the key (Marvin). It is fixed
+  # in rsa 0.10, which openidconnect, the only crate here that depends on it, does not take:
+  # 4.1.0, its latest, asks for ^0.9.2. The core uses it only through openidconnect and only to
+  # verify the signature of an identity provider's ID token, with the provider's public key. It
+  # holds no RSA private key: it authenticates to the provider with the client secret and signs
+  # and decrypts nothing with RSA.
+  # Goes when openidconnect takes rsa 0.10, or if the core is to hold an RSA private key.
+  "RUSTSEC-2023-0071",
+]

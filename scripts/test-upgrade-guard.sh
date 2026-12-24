@@ -46,7 +46,7 @@
 # state of the cluster.
 #
 # Environment: CHART (the chart's directory, deploy/chart), CLUSTER (the kind cluster's name,
-# hd-upgrade-guard), PORT (a free local port for reaching the core, 55468), OLD_VERSION (the
+# hd-upgrade-guard), PORT (a free local port for reaching the core, 25468), OLD_VERSION (the
 # release step 6 upgrades from, such as 0.12.0, the latest one by default), KEEP_CLUSTER (set to
 # keep the cluster afterwards; it is deleted otherwise).
 set -euo pipefail
@@ -55,7 +55,7 @@ core_image=${1:?usage: test-upgrade-guard.sh CORE_IMAGE}
 root=$(cd "$(dirname "$0")/.." && pwd)
 chart=${CHART:-$root/deploy/chart}
 kind_cluster=${CLUSTER:-hd-upgrade-guard}
-port=${PORT:-55468}
+port=${PORT:-25468}
 old_version=${OLD_VERSION:-}
 repository=https://github.com/manustars/appticket
 context="kind-$kind_cluster"

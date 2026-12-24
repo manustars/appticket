@@ -10,16 +10,26 @@
 
 ```sh
 podman machine start          # once per boot, on Windows and macOS
-podman compose up -d          # PostgreSQL on 127.0.0.1:55432, GreenMail on 55025 (SMTP) / 55143 (IMAP),
-                              # Keycloak on 55080
+podman compose up -d          # PostgreSQL on 127.0.0.1:25432, GreenMail on 25025 (SMTP) / 25143 (IMAP),
+                              # Keycloak on 25080
 ```
 
-The host ports sit above 55000 because Windows often reserves ranges in the 3000s.
+The host ports, here and in CI, are in the 25000s. From 32768 up Linux hands ports out to outgoing
+connections, so that one a test wants is now and then taken; Windows often reserves ranges in the
+3000s, and Kubernetes gives 30000 to 32767 to its Services. A new fixed port goes beside these:
+`scripts/fixed-ports.sh`, which CI runs, fails on one from 32768 up. When a port here does not open
+on Windows, `netsh int ipv4 show excludedportrange protocol=tcp` lists what it has reserved.
+
+They were in the 55000s before, with the same last three digits. To move a checkout set up then,
+write 25 for 55 at the start of the ports in `.env` and in `zabbix.toml` and `meshcentral.toml`, if
+you have them, and run the commands that started the services again (`podman compose up -d`, those of
+the profiles, `scripts/tls-test-database.sh`): the containers are made anew on the new ports, and
+the development database keeps its data on its volume.
 
 GreenMail is a mail server for tests only: it accepts any mail on its SMTP port and keeps it in the
 mailbox `helpdesk@helpdesk.test` (login `helpdesk`, password `helpdesk`). Nothing leaves it.
 
-Keycloak, on 127.0.0.1:55080, is a test identity provider for signing in through OpenID Connect.
+Keycloak, on 127.0.0.1:25080, is a test identity provider for signing in through OpenID Connect.
 It imports `dev/keycloak/helpdesk-realm.json` when it starts and keeps nothing: realm `helpdesk`,
 client `hd-core` with the secret `dev-only-client-secret`, and the users `lena`, `otto`, `nadia`
 and `piet` (password `<user>-dev-password`, addresses `@example.com`; Otto's is not verified).
@@ -35,7 +45,7 @@ podman compose --profile zabbix up -d zabbix-db zabbix-server zabbix-web
 ```
 
 Without the names, `up -d` would also start every service that has no profile, Keycloak included.
-Its frontend and API are on 127.0.0.1:55180. At the first start the server sets up the database,
+Its frontend and API are on 127.0.0.1:25180. At the first start the server sets up the database,
 which takes a minute or two before the API answers. Sign in as `Admin` with the password `zabbix`.
 Nothing is kept once the containers are removed with
 `podman compose --profile zabbix rm -sfv zabbix-web zabbix-server zabbix-db` (not `down -v`, which
@@ -44,7 +54,7 @@ would also remove the help desk's own database volume).
 A test MeshCentral 1.3.2, for the MeshCentral add-on, starts only with its profile too:
 
 ```sh
-podman compose --profile meshcentral up -d meshcentral   # HTTPS on 127.0.0.1:55443
+podman compose --profile meshcentral up -d meshcentral   # HTTPS on 127.0.0.1:25443
 podman compose --profile meshcentral exec meshcentral \
   cat /opt/meshcentral/meshcentral-data/root-cert-public.crt > target/meshcentral-root.pem
 ```
@@ -53,7 +63,7 @@ Before the server starts, the one-shot container `meshcentral-accounts` creates 
 administrator `admin`, with the password `meshcentral-dev-admin`; the settings are in
 `dev/meshcentral/config.json`. Besides the default domain, which the add-on works on, it has the
 domains the add-on refuses, `paged` (`maxDeviceView`), `keyed` (`loginKey`) and `twofactor`
-(`force2factor`), at `https://127.0.0.1:55443/<domain>/`, each with an account `hd-addon` of the
+(`force2factor`), at `https://127.0.0.1:25443/<domain>/`, each with an account `hd-addon` of the
 same password and no second factor. It also adds the devices with an agent that no command can
 add, since only a MeshAgent makes them: those of `dev/meshcentral/seed.jq`, with the system info
 their agents would have sent, such as serial numbers and hardware UUIDs, in the device group
@@ -76,14 +86,14 @@ by turning verification off. Nothing is kept once the containers and the volume 
 Create `.env` at the repository root (it is ignored by git):
 
 ```sh
-HD_DATABASE_URL=postgres://hd:hd@127.0.0.1:55432/hd
+HD_DATABASE_URL=postgres://hd:hd@127.0.0.1:25432/hd
 # Used by the database tests (`#[sqlx::test]`); same server.
-DATABASE_URL=postgres://hd:hd@127.0.0.1:55432/hd
-HD_IMAP_URL=imap://helpdesk:helpdesk@127.0.0.1:55143/INBOX
+DATABASE_URL=postgres://hd:hd@127.0.0.1:25432/hd
+HD_IMAP_URL=imap://helpdesk:helpdesk@127.0.0.1:25143/INBOX
 HD_IMAP_POLL_SECONDS=5
 # Replies: the address they come from, and the server that sends them.
 HD_MAIL_FROM=helpdesk@helpdesk.test
-HD_SMTP_URL=smtp://127.0.0.1:55025
+HD_SMTP_URL=smtp://127.0.0.1:25025
 ```
 
 Other variables: `HD_LISTEN` (default `127.0.0.1:8080`), `HD_MAIL_FROM_NAME` (default `Help desk`),
@@ -127,7 +137,7 @@ To sign in through the test Keycloak, add (the redirect is registered for the co
 for Vite on 5173):
 
 ```sh
-HD_OIDC_ISSUER=http://127.0.0.1:55080/realms/helpdesk
+HD_OIDC_ISSUER=http://127.0.0.1:25080/realms/helpdesk
 HD_OIDC_CLIENT_ID=hd-core
 HD_OIDC_CLIENT_SECRET=dev-only-client-secret
 HD_OIDC_LABEL=Keycloak
@@ -146,7 +156,7 @@ The test Keycloak has a second realm, for requesters, which the portal can sign 
 (redirect registered for the core on 8080 and for Vite on 5173 as well):
 
 ```sh
-HD_PORTAL_OIDC_ISSUER=http://127.0.0.1:55080/realms/requesters
+HD_PORTAL_OIDC_ISSUER=http://127.0.0.1:25080/realms/requesters
 HD_PORTAL_OIDC_CLIENT_ID=hd-portal
 HD_PORTAL_OIDC_CLIENT_SECRET=dev-only-portal-client-secret
 HD_PORTAL_OIDC_LABEL=Keycloak
@@ -201,7 +211,7 @@ also waits in the table `portal_sign_in_mail`.
 
 ```sh
 printf 'From: Ada Ferrini <ada@brightfield.test>\r\nTo: helpdesk@helpdesk.test\r\nMessage-ID: <first@brightfield.test>\r\nSubject: PC will not start\r\n\r\nIt shows a black screen.\r\n' > first.eml
-curl smtp://127.0.0.1:55025 --mail-from ada@brightfield.test --mail-rcpt helpdesk@helpdesk.test -T first.eml
+curl smtp://127.0.0.1:25025 --mail-from ada@brightfield.test --mail-rcpt helpdesk@helpdesk.test -T first.eml
 ```
 
 Within `HD_IMAP_POLL_SECONDS` the core reads it: a sender whose domain belongs to a customer opens a
@@ -249,7 +259,7 @@ cargo run -p hd-core -- addon add zabbix --url http://127.0.0.1:8091 \
   --scope directory:read --scope catalog:write --scope names:write --scope conflicts:write \
   --scope tickets:read --scope tickets:write --event ticket.state_changed
 cp addons/zabbix/zabbix.example.toml zabbix.toml   # core.url http://127.0.0.1:8080,
-                                                   # zabbix.url http://127.0.0.1:55180
+                                                   # zabbix.url http://127.0.0.1:25180
 # in .env: HD_ZABBIX_TOKEN=… and HD_ZABBIX_EVENT_SECRET=… (printed above) and
 # HD_ZABBIX_API_TOKEN=… (Zabbix's)
 cargo run -p hd-zabbix
@@ -280,8 +290,8 @@ MeshCentral*), then:
 cargo run -p hd-core -- addon add meshcentral --url http://127.0.0.1:8092 \
   --scope directory:read --scope catalog:write --scope names:write --scope conflicts:write
 cp addons/meshcentral/meshcentral.example.toml meshcentral.toml
-# core.url http://127.0.0.1:8080, meshcentral.url https://127.0.0.1:55443/,
-# meshcentral.public_url https://meshcentral.test:55443/ (see below),
+# core.url http://127.0.0.1:8080, meshcentral.url https://127.0.0.1:25443/,
+# meshcentral.public_url https://meshcentral.test:25443/ (see below),
 # meshcentral.ca_file target/meshcentral-root.pem; assets.default_kind and the kinds of the
 # rules are names of the help desk's list of asset kinds
 # in .env: HD_MESHCENTRAL_TOKEN=… and HD_MESHCENTRAL_EVENT_SECRET=… (printed above),
@@ -315,13 +325,13 @@ cargo test -- --ignored       # tests that also need the test mail server, Keycl
 
 The Zabbix add-on's ignored tests start the core's binary, so build it first
 (`cargo build -p hd-core`), and reach the test Zabbix at `HD_TEST_ZABBIX_URL` (default
-`http://127.0.0.1:55180`); CI runs them in a job of their own. The tests of alerts serve the
+`http://127.0.0.1:25180`); CI runs them in a job of their own. The tests of alerts serve the
 add-on's webhook to the Zabbix server, which reaches them at `HD_TEST_ZABBIX_WEBHOOK_HOST`
 (default `host.docker.internal`); with Podman on Windows or macOS give the host's address as its
 virtual machine sees it (the add-on's README says how).
 
 The MeshCentral add-on's ignored tests start the core's binary too, and reach the test
-MeshCentral at `HD_TEST_MESHCENTRAL_URL` (default `https://127.0.0.1:55443`), with TLS verified
+MeshCentral at `HD_TEST_MESHCENTRAL_URL` (default `https://127.0.0.1:25443`), with TLS verified
 against the root certificate in the file `HD_TEST_MESHCENTRAL_CA_FILE` names (copied out as
 above), signed in as `admin` with `HD_TEST_MESHCENTRAL_ADMIN_PASSWORD` (default
 `meshcentral-dev-admin`). Each test makes its own account, login token, device groups and devices
@@ -334,9 +344,9 @@ version of `compose.yaml`. To run them on 16 locally, start a server of that ver
 its own and point `DATABASE_URL` at it:
 
 ```sh
-podman run -d --name hd-pg16 -p 127.0.0.1:55416:5432 \
+podman run -d --name hd-pg16 -p 127.0.0.1:25416:5432 \
   -e POSTGRES_USER=hd -e POSTGRES_PASSWORD=hd -e POSTGRES_DB=hd docker.io/library/postgres:16
-DATABASE_URL=postgres://hd:hd@127.0.0.1:55416/hd cargo test
+DATABASE_URL=postgres://hd:hd@127.0.0.1:25416/hd cargo test
 podman rm -f -v hd-pg16
 ```
 
@@ -344,12 +354,12 @@ The test of verified TLS to the database (`core/tests/database_tls.rs`) connects
 `verify-full` to a PostgreSQL serving TLS with a certificate from a test authority, with and
 without that authority in `HD_DATABASE_CA_FILE`. `scripts/tls-test-database.sh` makes the
 authority and the certificate with openssl, into the folder it is given (never the repository),
-starts the server in the container `hd-dev-db-tls` on 127.0.0.1:55455, and prints the two
+starts the server in the container `hd-dev-db-tls` on 127.0.0.1:25455, and prints the two
 variables the test reads:
 
 ```sh
 bash scripts/tls-test-database.sh target/tls-test-database
-# HD_TEST_TLS_DATABASE_URL=postgres://hd:hd@127.0.0.1:55455/hd
+# HD_TEST_TLS_DATABASE_URL=postgres://hd:hd@127.0.0.1:25455/hd
 # HD_TEST_TLS_DATABASE_CA_FILE=…/target/tls-test-database/ca.crt
 podman rm -f -v hd-dev-db-tls  # when done
 ```
@@ -377,6 +387,36 @@ They are the `*.test.ts` files beside the code they test in `web/src`, such as
 `liveFormat.test.ts`, which checks how live details read in English and in Italian. A test that
 formats numbers or times stubs the browser's languages (`vi.stubGlobal('navigator', …)`), so that
 it reads the same on any machine. CI runs them in the job `web`, before the build.
+
+## Advisories
+
+The workflow *Advisories* (`.github/workflows/advisories.yml`) checks the dependencies in the lock
+files against the advisory databases every Monday, whenever a lock file changes and by hand
+(`gh workflow run advisories.yml`). It is not part of `ci.yml`, so that an advisory published today
+does not stop unrelated work. The same checks here:
+
+```sh
+cargo install cargo-audit --locked
+cargo audit                   # from the repository's root, where it finds .cargo/audit.toml
+cd web && npm audit --omit=dev
+```
+
+A vulnerability fails it. Crates that `cargo audit` calls unmaintained, unsound or yanked are listed
+as warnings and do not. When it fails, update the dependency to a fixed version
+(`cargo update -p <crate>`, `npm audit fix --omit=dev`). An advisory on a crate is excluded only when
+both are true:
+
+- no fixed version can be taken: there is none, or the crate that depends on it does not accept it;
+- what the advisory describes does not reach the way the project uses the crate, checked in the
+  code.
+
+Add its identifier to `ignore` in `.cargo/audit.toml`, with a comment that says why both hold and
+when the exclusion goes. It goes as soon as one of the two stops being true: when a fixed version
+can be taken, together with the update, or before a change that uses the crate in the way the
+advisory describes. `cargo audit` does not say that an exclusion is no longer needed: whoever
+updates a crate that an exclusion names, or the one that depends on it, looks. `npm audit` has no
+such list; a vulnerability there is fixed by an update, or by an `overrides` entry in
+`web/package.json` that takes the fixed version of an indirect dependency.
 
 ## API specification
 

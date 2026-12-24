@@ -27,7 +27,7 @@ jobs:
           POSTGRES_USER: hd
           POSTGRES_PASSWORD: hd
           POSTGRES_DB: hd
-        ports: ["55432:5432"]
+        ports: ["25432:5432"]
         options: >-
           --health-cmd "pg_isready -U hd -d hd" --health-interval 2s --health-retries 30
       mail:
@@ -36,10 +36,10 @@ jobs:
           GREENMAIL_OPTS: >-
             -Dgreenmail.setup.test.smtp -Dgreenmail.setup.test.imap -Dgreenmail.hostname=0.0.0.0
             -Dgreenmail.users=helpdesk:helpdesk@helpdesk.test -Dgreenmail.users.login=local_part
-        ports: ["55025:3025", "55143:3143"]
+        ports: ["25025:3025", "25143:3143"]
     env:
-      DATABASE_URL: postgres://hd:hd@127.0.0.1:55432/hd
-      HD_DATABASE_URL: postgres://hd:hd@127.0.0.1:55432/hd
+      DATABASE_URL: postgres://hd:hd@127.0.0.1:25432/hd
+      HD_DATABASE_URL: postgres://hd:hd@127.0.0.1:25432/hd
       CARGO_TERM_COLOR: always
     steps:
       - uses: actions/checkout@v5
@@ -47,8 +47,8 @@ jobs:
       # and the realm file from the checkout. It starts while the code builds.
       - name: Start Keycloak
         run: >-
-          docker run -d --name keycloak -p 127.0.0.1:55080:8080
-          -e KC_HOSTNAME=http://127.0.0.1:55080
+          docker run -d --name keycloak -p 127.0.0.1:25080:8080
+          -e KC_HOSTNAME=http://127.0.0.1:25080
           -v "$GITHUB_WORKSPACE/dev/keycloak:/opt/keycloak/data/import:ro"
           quay.io/keycloak/keycloak:26.8.2 start-dev --import-realm
           --log-level=info,org.keycloak.events:debug
@@ -74,7 +74,7 @@ jobs:
       - name: Wait for Keycloak
         run: |
           for _ in $(seq 90); do
-            if curl -sf http://127.0.0.1:55080/realms/helpdesk/.well-known/openid-configuration > /dev/null; then
+            if curl -sf http://127.0.0.1:25080/realms/helpdesk/.well-known/openid-configuration > /dev/null; then
               exit 0
             fi
             sleep 2
@@ -95,7 +95,7 @@ jobs:
         run: cargo run -q --locked -p hd-core -- openapi | diff -u web/openapi.json -
 
   # The Zabbix add-on, its tests included that run against the Zabbix of compose.yaml (the profile
-  # zabbix, on 127.0.0.1:55180) and the real core, which the tests start from the binary built
+  # zabbix, on 127.0.0.1:25180) and the real core, which the tests start from the binary built
   # here on a database of their own on the service db; among them the acceptance test
   # (tests/acceptance.rs), which runs the add-on's binary with Zabbix sending it the alerts.
   zabbix:
@@ -107,12 +107,12 @@ jobs:
           POSTGRES_USER: hd
           POSTGRES_PASSWORD: hd
           POSTGRES_DB: hd
-        ports: ["55432:5432"]
+        ports: ["25432:5432"]
         options: >-
           --health-cmd "pg_isready -U hd -d hd" --health-interval 2s --health-retries 30
     env:
-      DATABASE_URL: postgres://hd:hd@127.0.0.1:55432/hd
-      HD_TEST_ZABBIX_URL: http://127.0.0.1:55180
+      DATABASE_URL: postgres://hd:hd@127.0.0.1:25432/hd
+      HD_TEST_ZABBIX_URL: http://127.0.0.1:25180
       CARGO_TERM_COLOR: always
     steps:
       - uses: actions/checkout@v5
@@ -129,7 +129,7 @@ jobs:
           for _ in $(seq 150); do
             if curl -sf -H 'Content-Type: application/json-rpc' \
                 -d '{"jsonrpc":"2.0","method":"apiinfo.version","params":{},"id":1}' \
-                http://127.0.0.1:55180/api_jsonrpc.php | grep -q '"result"'; then
+                http://127.0.0.1:25180/api_jsonrpc.php | grep -q '"result"'; then
               exit 0
             fi
             sleep 4
@@ -139,7 +139,7 @@ jobs:
       - run: cargo test --locked -p hd-zabbix -- --include-ignored
 
   # The MeshCentral add-on, its tests included that run against the MeshCentral of compose.yaml
-  # (the profile meshcentral, on 127.0.0.1:55443, with TLS verified against MeshCentral's own
+  # (the profile meshcentral, on 127.0.0.1:25443, with TLS verified against MeshCentral's own
   # root certificate, copied out of its container) and the real core, which the tests start from
   # the binary built here on a database of their own on the service db.
   meshcentral:
@@ -151,12 +151,12 @@ jobs:
           POSTGRES_USER: hd
           POSTGRES_PASSWORD: hd
           POSTGRES_DB: hd
-        ports: ["55432:5432"]
+        ports: ["25432:5432"]
         options: >-
           --health-cmd "pg_isready -U hd -d hd" --health-interval 2s --health-retries 30
     env:
-      DATABASE_URL: postgres://hd:hd@127.0.0.1:55432/hd
-      HD_TEST_MESHCENTRAL_URL: https://127.0.0.1:55443
+      DATABASE_URL: postgres://hd:hd@127.0.0.1:25432/hd
+      HD_TEST_MESHCENTRAL_URL: https://127.0.0.1:25443
       CARGO_TERM_COLOR: always
     steps:
       - uses: actions/checkout@v5
@@ -175,7 +175,7 @@ jobs:
           for _ in $(seq 90); do
             if docker compose --profile meshcentral exec -T meshcentral \
                 cat /opt/meshcentral/meshcentral-data/root-cert-public.crt > "$ca" 2> /dev/null &&
-              [ "$(curl -s --max-time 3 --cacert "$ca" https://127.0.0.1:55443/health.ashx)" = ok ]; then
+              [ "$(curl -s --max-time 3 --cacert "$ca" https://127.0.0.1:25443/health.ashx)" = ok ]; then
               echo "HD_TEST_MESHCENTRAL_CA_FILE=$ca" >> "$GITHUB_ENV"
               exit 0
             fi
@@ -221,6 +221,9 @@ jobs:
       # pipefail can fail the pipeline although the reader found what it looked for.
       - name: The scripts' pipelines
         run: bash scripts/pipe-readers.sh
+      # No test listens on a fixed port that Linux may have given to an outgoing connection.
+      - name: The fixed ports
+        run: bash scripts/fixed-ports.sh
 
   # The deployment artifacts: the Helm chart lints and renders, with and without the Zabbix and
   # MeshCentral add-ons, and refuses a key it does not know, the four images build (nothing is
@@ -467,5 +470,5 @@ jobs:
       - uses: actions/checkout@v5
       - uses: azure/setup-helm@v5
       - name: Start a throwaway registry
-        run: docker run -d -p 127.0.0.1:55466:5000 docker.io/library/registry:3.0.0
-      - run: bash scripts/test-publish-chart.sh 127.0.0.1:55466
+        run: docker run -d -p 127.0.0.1:25466:5000 docker.io/library/registry:3.0.0
+      - run: bash scripts/test-publish-chart.sh 127.0.0.1:25466

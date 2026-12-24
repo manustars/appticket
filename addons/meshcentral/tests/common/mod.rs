@@ -3,7 +3,7 @@
 //! The core is the `hd` binary of this workspace (`cargo build -p hd-core`, or the one
 //! `HD_TEST_CORE_BIN` names), run as an install runs it, on a database of its own made on the
 //! test server of `DATABASE_URL` and dropped afterwards. MeshCentral is the one at
-//! `HD_TEST_MESHCENTRAL_URL` (by default the one `compose.yaml` starts, on 127.0.0.1:55443), its
+//! `HD_TEST_MESHCENTRAL_URL` (by default the one `compose.yaml` starts, on 127.0.0.1:25443), its
 //! TLS verified against the root certificate in the file `HD_TEST_MESHCENTRAL_CA_FILE` names,
 //! signed in as its administrator `admin` (password `HD_TEST_MESHCENTRAL_ADMIN_PASSWORD`, by
 //! default the one of `compose.yaml`). Each test makes its own account for the add-on, with a
@@ -79,7 +79,7 @@ pub fn signed_bulk_read_request(url: &str, event_secret: &str) -> reqwest::Reque
 
 /// The address of the MeshCentral the tests use.
 pub fn meshcentral_url() -> String {
-    std::env::var("HD_TEST_MESHCENTRAL_URL").unwrap_or_else(|_| "https://127.0.0.1:55443".into())
+    std::env::var("HD_TEST_MESHCENTRAL_URL").unwrap_or_else(|_| "https://127.0.0.1:25443".into())
 }
 
 /// The file holding the root certificate of the MeshCentral the tests use.

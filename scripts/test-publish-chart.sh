@@ -6,15 +6,15 @@
 # Usage:
 #   bash scripts/test-publish-chart.sh [HOST:PORT]
 #
-# HOST:PORT is a registry that speaks plain HTTP and can be thrown away (127.0.0.1:55466 by
+# HOST:PORT is a registry that speaks plain HTTP and can be thrown away (127.0.0.1:25466 by
 # default). Start one with
-#   podman run -d --name hd-registry -p 127.0.0.1:55466:5000 docker.io/library/registry:3.0.0
+#   podman run -d --name hd-registry -p 127.0.0.1:25466:5000 docker.io/library/registry:3.0.0
 # and remove it afterwards with `podman rm -f -v hd-registry`.
 #
 # Environment: CHART (the chart's directory, deploy/chart), as for the script it tests.
 set -euo pipefail
 
-registry=${1:-127.0.0.1:55466}
+registry=${1:-127.0.0.1:25466}
 root=$(cd "$(dirname "$0")/.." && pwd)
 publish="$root/scripts/publish-chart.sh"
 chart=${CHART:-$root/deploy/chart}

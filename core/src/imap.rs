@@ -626,7 +626,7 @@ mod tests {
 
     #[test]
     fn plain_imap_is_only_for_this_machine() {
-        assert!(MailboxConfig::from_url("imap://u:p@127.0.0.1:55143/INBOX", None).is_ok());
+        assert!(MailboxConfig::from_url("imap://u:p@127.0.0.1:25143/INBOX", None).is_ok());
         assert!(MailboxConfig::from_url("imap://u:p@localhost/INBOX", None).is_ok());
         assert!(MailboxConfig::from_url("imap://u:p@[::1]/INBOX", None).is_ok());
         assert!(MailboxConfig::from_url("imap://u:p@mail.example.com/INBOX", None).is_err());
@@ -650,7 +650,7 @@ mod tests {
     #[ignore = "needs the local test mail server (podman compose up -d)"]
     async fn the_first_read_skips_existing_mail(db: PgPool) {
         let config =
-            MailboxConfig::from_url("imap://helpdesk:helpdesk@127.0.0.1:55143/INBOX", None)
+            MailboxConfig::from_url("imap://helpdesk:helpdesk@127.0.0.1:25143/INBOX", None)
                 .unwrap();
         assert_eq!(read_new(&db, &config, None).await.unwrap(), 0);
         let messages: i64 = sqlx::query_scalar("SELECT count(*) FROM messages")
@@ -698,7 +698,7 @@ mod tests {
                     let Ok(mut tls) = acceptor.accept(client).await else {
                         return;
                     };
-                    let mut upstream = TcpStream::connect("127.0.0.1:55143").await.unwrap();
+                    let mut upstream = TcpStream::connect("127.0.0.1:25143").await.unwrap();
                     let _ = tokio::io::copy_bidirectional(&mut tls, &mut upstream).await;
                 });
             }
