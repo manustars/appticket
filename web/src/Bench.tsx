@@ -232,7 +232,7 @@ function QueueRow({ row, open, withAssignee, now }: {
           the pointer only: the row is a link, which can hold no button to press for it as the
           lists' instants have, so the keyboard does not reach it here. The band
           of the open ticket has it in their reach (TicketHead.tsx). */}
-      <time className={row.state === 'open' && isLongWait(row.turn_since, now) ? 'bench-row-wait long' : 'bench-row-wait'}
+      <time className={isLongWait(row, now) ? 'bench-row-wait long' : 'bench-row-wait'}
         dateTime={row.turn_since} title={formatTime(row.turn_since)}>
         {rowWhen(row, now, locale, t)}
       </time>

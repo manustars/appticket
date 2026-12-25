@@ -56,7 +56,7 @@ export type ResolvedChildren = Schemas['ResolvedChildren']
 export type Role = Schemas['Role']
 export type Service = Schemas['Service']
 export type ServiceDetail = Schemas['ServiceDetail']
-export type TicketDetail = Schemas['TicketDetail']
+export type TicketDetail = Schemas['AgentTicket']
 export type TicketState = Schemas['TicketState']
 export type TicketSummary = Schemas['TicketSummary']
 export type TicketTopic = Schemas['TicketTopic']
@@ -245,6 +245,11 @@ export function listTickets(query: TicketQuery = {}, ownRefresh: OwnRefresh = fa
  * changed under a sleeping laptop, would stop every reading after it.
  */
 const benchPageTimeoutMs = 30_000
+/**
+ * The same for reading the open ticket and for a change of its controls, or its move, which hold
+ * them meanwhile. A change given up may still have been made: the ticket is then read again.
+ */
+const ticketTimeoutMs = benchPageTimeoutMs
 
 /**
  * A page of the tickets of one state in the order of the bench, the longest wait first among the
@@ -313,8 +318,9 @@ const customerPath = (id: string) => `/api/customers/${encodeURIComponent(id)}`
 const assetPath = (id: string) => `/api/assets/${encodeURIComponent(id)}`
 const servicePath = (id: string) => `/api/services/${encodeURIComponent(id)}`
 
+/** Given up, as a failure, when no answer comes in 30 seconds: the ticket's controls wait for it. */
 export function getTicket(number: number, ownRefresh: OwnRefresh = false): Promise<TicketDetail> {
-  return json('GET', ticketPath(number), undefined, { ownRefresh })
+  return json('GET', ticketPath(number), undefined, { ownRefresh, timeoutMs: ticketTimeoutMs })
 }
 
 /** A note is internal: it is never sent to anyone. */
@@ -349,13 +355,13 @@ export async function saveDraft(number: number, mode: DraftMode, body: string, k
 
 export async function setPriority(number: number, priority: Priority): Promise<void> {
   const request: Schemas['PriorityChange'] = { priority }
-  await call('PUT', `${ticketPath(number)}/priority`, request)
+  await call('PUT', `${ticketPath(number)}/priority`, request, { timeoutMs: ticketTimeoutMs })
 }
 
 /** Gives the ticket the topic `topicId`, at any level of the list, or none when null. */
 export async function setTopic(number: number, topicId: string | null): Promise<void> {
   const request: Schemas['TopicChange'] = { topic_id: topicId }
-  await call('PUT', `${ticketPath(number)}/topic`, request)
+  await call('PUT', `${ticketPath(number)}/topic`, request, { timeoutMs: ticketTimeoutMs })
 }
 
 /**
@@ -372,13 +378,13 @@ export async function discardProposal(id: string): Promise<void> {
 
 export async function setState(number: number, state: TicketState): Promise<void> {
   const request: Schemas['StateChange'] = { state }
-  await call('PUT', `${ticketPath(number)}/state`, request)
+  await call('PUT', `${ticketPath(number)}/state`, request, { timeoutMs: ticketTimeoutMs })
 }
 
 /** `agentId` null leaves the ticket unassigned. */
 export async function setAssignee(number: number, agentId: string | null): Promise<void> {
   const request: Schemas['AssigneeChange'] = { agent_id: agentId }
-  await call('PUT', `${ticketPath(number)}/assignee`, request)
+  await call('PUT', `${ticketPath(number)}/assignee`, request, { timeoutMs: ticketTimeoutMs })
 }
 
 /**
@@ -392,7 +398,7 @@ export function moveTicket(
   requester: Schemas['RequesterMove'],
 ): Promise<Moved> {
   const request: Schemas['CustomerChange'] = { customer_id: customerId, requester }
-  return json('PUT', `${ticketPath(number)}/customer`, request)
+  return json('PUT', `${ticketPath(number)}/customer`, request, { timeoutMs: ticketTimeoutMs })
 }
 
 export async function linkTicketAsset(number: number, assetId: string): Promise<void> {

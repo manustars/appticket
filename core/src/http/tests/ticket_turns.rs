@@ -44,6 +44,23 @@ impl Desk {
         }
     }
 
+    /// Puts Ada at a site of Brightfield's, the Depot, where her tickets then are. Its id.
+    async fn ada_is_at_the_depot(&self) -> Uuid {
+        let depot = crate::sites::create(&self.db, self.brightfield, "Depot", "Via dei Tigli 1")
+            .await
+            .unwrap();
+        let ticket = self.ticket().await;
+        let ada = ticket["requester"]["id"].as_str().unwrap();
+        let there = crate::requesters::RequesterDetails {
+            site_id: Some(depot),
+            ..Default::default()
+        };
+        crate::requesters::update(&self.db, ada.parse().unwrap(), &there)
+            .await
+            .unwrap();
+        depot
+    }
+
     /// The row of ticket `number` in the list.
     async fn row(&self, number: i64) -> Value {
         let list = self.agent.get("/api/tickets").await;
@@ -420,17 +437,7 @@ async fn the_ticket_gives_the_turn_and_the_sites_its_row_gives(db: PgPool) {
     assert_eq!(opened["turn_since"], opened["created_at"]);
     assert_eq!(opened["sites"], json!([]));
 
-    let depot = crate::sites::create(&db, desk.brightfield, "Depot", "Via dei Tigli 1")
-        .await
-        .unwrap();
-    let requester: Uuid = opened["requester"]["id"].as_str().unwrap().parse().unwrap();
-    let there = crate::requesters::RequesterDetails {
-        site_id: Some(depot),
-        ..Default::default()
-    };
-    crate::requesters::update(&db, requester, &there)
-        .await
-        .unwrap();
+    let depot = desk.ada_is_at_the_depot().await;
     let at_the_depot = agrees("open").await;
     assert_eq!(
         at_the_depot["sites"],
@@ -449,6 +456,7 @@ async fn the_ticket_gives_the_turn_and_the_sites_its_row_gives(db: PgPool) {
 #[sqlx::test]
 async fn an_agent_limited_to_some_customers_reads_the_turn_of_their_tickets(db: PgPool) {
     let desk = Desk::new(&db).await;
+    let depot = desk.ada_is_at_the_depot().await;
     let oakmont = testing::customer(&db, "Oakmont").await;
     let role = super::role_with(&db, "Front desk", &[]).await;
     let limited = async |email: &str, customer: Uuid| {
@@ -459,25 +467,46 @@ async fn an_agent_limited_to_some_customers_reads_the_turn_of_their_tickets(db: 
 
     let read = limited("lena@northgate.test", desk.brightfield).await;
     let read = read.get(&uri).await;
-    let seen_by_all = desk.ticket().await;
-    assert_eq!(read["turn_since"], seen_by_all["turn_since"]);
-    assert_eq!(read["sites"], seen_by_all["sites"]);
+    assert_eq!(read["turn_since"], desk.ticket().await["turn_since"]);
+    assert_eq!(read["sites"], json!([{"id": depot, "name": "Depot"}]));
 
     let outside = limited("omar@northgate.test", oakmont).await;
     let (status, _) = outside.call("GET", &uri, None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
-/// An add-on reads the turn too, but not the sites, which say where a requester is.
+/// The turn and the sites are for agents: no add-on reads them, by the ticket's number or by its
+/// ticket reference.
 #[sqlx::test]
-async fn an_addon_reads_the_turn_of_a_ticket_and_not_its_sites(db: PgPool) {
+async fn an_addon_reads_neither_the_turn_of_a_ticket_nor_its_sites(db: PgPool) {
     let desk = Desk::new(&db).await;
-    let addon = super::addon(&db, &desk.agent, "watchtower", &["tickets:read"]).await;
-    let read = addon
-        .get(&format!("/api/addon/tickets/{}", desk.number))
-        .await;
-    assert_eq!(read["turn_since"], desk.ticket().await["turn_since"]);
-    assert!(read.get("sites").is_none(), "{read}");
+    let depot = desk.ada_is_at_the_depot().await;
+    let server = testing::asset_kind(&db, "Server").await;
+    let details = testing::asset_details(server, "SRV-01", None, Some(depot), None);
+    let srv = crate::catalog::create_asset(&db, desk.brightfield, &details)
+        .await
+        .unwrap();
+    let scopes = ["tickets:read", "tickets:write"];
+    let addon = super::addon(&db, &desk.agent, "watchtower", &scopes).await;
+    let disk = json!({
+        "customer_id": desk.brightfield, "title": "Disk full", "asset_ids": [srv],
+        "reference": "4711",
+    });
+    let uri = "/api/addon/tickets";
+    let opened = addon.does("POST", uri, disk, StatusCode::CREATED).await;
+    let number = &opened["number"];
+
+    let by_agent = desk.agent.get(&format!("/api/tickets/{number}")).await;
+    assert_eq!(by_agent["sites"][0]["name"], "Depot");
+    assert!(by_agent["turn_since"].is_string());
+    let by_number = format!("{uri}/{number}");
+    for read in [by_number, format!("{uri}/by-reference?reference=4711")] {
+        let ticket = addon.get(&read).await;
+        assert_eq!(&ticket["number"], number, "{read}");
+        for withheld in ["turn_since", "sites"] {
+            assert!(ticket.get(withheld).is_none(), "{withheld} at {read}");
+        }
+    }
 }
 
 /// The database as it was before the upgrade that gave tickets their turn, and what upgrades it.

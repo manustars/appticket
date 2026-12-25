@@ -2,7 +2,7 @@
 // the order of the bench, each state with its own cursor (the ticket list, GET /api/tickets).
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { listBenchPage, Unauthorized, type OwnRefresh, type TicketDetail, type TicketQuery, type TicketState } from './api/client'
-import { withPage, withTicket, type Reading, type Readings } from './queue'
+import { ticketsPut, withPage, withTicket, type Reading, type Readings } from './queue'
 import { ticketQuery, ticketsHref, type TicketFilters } from './route'
 import { usePoll } from './usePoll'
 
@@ -72,6 +72,9 @@ export function useQueue(filters: TicketFilters, onSignedOut: () => void): Queue
   useLayoutEffect(() => {
     shown.current = { key, filters, readings: held?.key === key ? held.readings : null }
   })
+  // The tickets read since the reading under way was asked for: its answer may have them as they
+  // were, and must not bring that back.
+  const [tickets] = useState(ticketsPut)
   /** The readings under way and those waiting for them, one after the other. */
   const chain = useRef<Promise<void>>(Promise.resolve())
   const waiting = useRef(0)
@@ -81,8 +84,10 @@ export function useQueue(filters: TicketFilters, onSignedOut: () => void): Queue
     waiting.current++
     chain.current = chain.current.then(async () => {
       const { key, filters, readings } = shown.current
+      tickets.asked()
       try {
-        const answer = await job(filters, readings, key)
+        const read = await job(filters, readings, key)
+        const answer = read && tickets.on(read)
         // Filters changed meanwhile have a reading of their own, queued after this one.
         if (answer !== null && shown.current.key === key) {
           // The next reading may start before these rows are drawn: it starts from them all the same.
@@ -97,7 +102,7 @@ export function useQueue(filters: TicketFilters, onSignedOut: () => void): Queue
         waiting.current--
       }
     })
-  }, [onSignedOut])
+  }, [onSignedOut, tickets])
 
   const read = useCallback((ownRefresh: OwnRefresh = false) => {
     if (ownRefresh && waiting.current > 0) return
@@ -139,13 +144,14 @@ export function useQueue(filters: TicketFilters, onSignedOut: () => void): Queue
 
   const refresh = useCallback(() => read(), [read])
   const put = useCallback((ticket: TicketDetail) => {
+    tickets.put(ticket)
     const { key, readings } = shown.current
     if (!readings) return
     const after = withTicket(readings, ticket)
     if (after === readings) return
     shown.current.readings = after
     setHeld({ key, readings: after })
-  }, [])
+  }, [tickets])
   return {
     readings: held?.key === key ? held.readings : null,
     error: failure?.key === key ? failure.error : null,

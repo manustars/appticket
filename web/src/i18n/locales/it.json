@@ -229,7 +229,7 @@
   "bench.row.noRequester": "Nessun richiedente",
   "bench.row.assetProblem": "Asset con un problema",
   "bench.row.unassigned": "Non assegnato",
-  "bench.band.open": "Aspetta l'help desk da {time}",
+  "bench.band.open": "Il ticket aspetta l'help desk da {time}",
   "bench.band.waiting": "L'help desk è in attesa da: {time}",
   "bench.band.resolved": "Risolto: {time}",
   "bench.band.closed": "Chiuso: {time}",

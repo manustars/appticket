@@ -161,6 +161,9 @@ export function filtersInForceCount(filters: TicketFilters): number {
 /** Whether one of the filter bar's filters narrows the queue. */
 export const filtersInForce = (filters: TicketFilters) => filtersInForceCount(filters) > 0
 
+/** What the queue and the open ticket's page both know of a ticket's turn. */
+type Turn = Pick<TicketSummary, 'state' | 'turn_since'>
+
 /**
  * How long a wait that began at `since` has lasted, in words: "less than 1 min", "12 min",
  * "2 h 10", "3 days", counting whole minutes up to an hour, hours and minutes up to a day, then
@@ -180,8 +183,9 @@ export function waitWords(since: string, now: number, t: I18n['t']): string {
   return t('bench.wait.days', { count: Math.floor(ms / day) })
 }
 
-/** Whether a wait that began at `since` is long enough to ask for attention: more than 2 hours. */
-export const isLongWait = (since: string, now: number) => now - Date.parse(since) > longWaitMs
+/** Whether an open ticket has waited long enough to ask for attention: more than 2 hours. */
+export const isLongWait = (ticket: Turn, now: number) =>
+  ticket.state === 'open' && now - Date.parse(ticket.turn_since) > longWaitMs
 
 /** Where the day of `at` falls by the calendar of the agent's browser, seen from `now`. */
 function dayOf(at: string, now: number): 'today' | 'yesterday' | 'another' {
@@ -208,9 +212,6 @@ export function whenWords(at: string, now: number, locale: Locale, t: I18n['t'])
   }
   return on === 'yesterday' ? t('bench.when.yesterday') : shortTime(at, now, locale)
 }
-
-/** What the queue and the open ticket's page both know of a ticket's turn. */
-type Turn = Pick<TicketSummary, 'state' | 'turn_since'>
 
 /**
  * The time of a ticket's turn: how long an open one has waited, when any other came to its state.
@@ -250,11 +251,15 @@ export const turnWords = (ticket: Turn, now: number, locale: Locale, t: I18n['t'
  * the queue where that state is not asked for, and where its place is after the last row of a group
  * with more to read, as it would when read again. What only the list says, a problem of its assets,
  * stays as the row had it. A ticket the queue has no row for changes nothing: whether it belongs
- * there is the core's to say.
+ * there is the core's to say. Nor does one read before its row was, which the row is newer than:
+ * so the same call puts the ticket back over an older answer that lands after it.
  */
 export function withTicket(readings: Readings, ticket: TicketDetail): Readings {
-  const held = Object.values(readings).flatMap((reading) => reading.rows).find((row) => row.id === ticket.id)
-  if (!held) return readings
+  // States read apart can each have it, one from before a change and one from after.
+  const rowsOfIt = Object.values(readings).flatMap((reading) => reading.rows).filter((row) => row.id === ticket.id)
+  const changedAt = Date.parse(ticket.updated_at)
+  if (rowsOfIt.length === 0 || rowsOfIt.some((row) => Date.parse(row.updated_at) > changedAt)) return readings
+  const held = rowsOfIt[0]
   const row: TicketSummary = {
     ...held,
     title: ticket.title,
@@ -266,18 +271,19 @@ export function withTicket(readings: Readings, ticket: TicketDetail): Readings {
     requester_email: ticket.requester?.email ?? null,
     requester_departed: ticket.requester?.departed ?? false,
     assignee_name: ticket.assignee?.name ?? null,
-    sites: ticket.sites ?? held.sites,
+    sites: ticket.sites,
     turn_since: ticket.turn_since,
     updated_at: ticket.updated_at,
   }
-  const sameTurn = row.state === held.state && row.turn_since === held.turn_since
+  if (rowsOfIt.length === 1 && JSON.stringify(row) === JSON.stringify(held)) return readings
+  const sameTurn = rowsOfIt.length === 1 && row.state === held.state && row.turn_since === held.turn_since
   const after: Readings = {}
   for (const [state, { rows, next }] of Object.entries(readings) as [TicketState, Reading][]) {
     if (sameTurn) {
       after[state] = { rows: rows.map((other) => (other === held ? row : other)), next }
       continue
     }
-    const others = rows.filter((other) => other !== held)
+    const others = rows.filter((other) => other.id !== row.id)
     if (state === row.state) {
       const place = others.findIndex((other) => comesBefore(row, other))
       if (place >= 0) others.splice(place, 0, row)
@@ -286,6 +292,22 @@ export function withTicket(readings: Readings, ticket: TicketDetail): Readings {
     after[state] = { rows: others, next }
   }
   return after
+}
+
+/**
+ * What the open tickets' pages read while the queue was being read, to put on the rows that reading
+ * brings: it was asked before they were, and may have them as they no longer are.
+ */
+export function ticketsPut() {
+  const put = new Map<string, TicketDetail>()
+  return {
+    /** The queue is asked for from now on: what was put before is in the answer already. */
+    asked: () => put.clear(),
+    /** A ticket's page was read. */
+    put: (ticket: TicketDetail) => { put.set(ticket.id, ticket) },
+    /** The rows of the queue's answer, with the tickets put since it was asked for. */
+    on: (answer: Readings): Readings => [...put.values()].reduce(withTicket, answer),
+  }
 }
 
 /** Whether `a` is before `b`, of the same state, in the order of the bench. */

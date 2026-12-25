@@ -11,7 +11,7 @@ import { useI18n } from './i18n/context'
 /**
  * A ticket's state: a filled dot for Open, a ring for Waiting, a filled square for Resolved, a
  * hollow square for Closed, then the state's word. `shapeOnly` draws the shape alone, hidden from
- * screen readers, beside a field that already holds the word.
+ * screen readers, beside words that already say the state, as on the open ticket's band.
  */
 export function TicketStateMark({ state, shapeOnly = false }: { state: TicketState; shapeOnly?: boolean }) {
   const { t } = useI18n()
