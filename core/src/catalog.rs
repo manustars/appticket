@@ -365,6 +365,23 @@ pub async fn active_asset_ids_within(db: &PgPool, access: &CustomerAccess) -> Re
     .await?)
 }
 
+/// The assets each of `tickets` links, as pairs of ticket and asset, of customers within the
+/// access.
+pub async fn assets_of_tickets(
+    db: &PgPool,
+    tickets: &[Uuid],
+    access: &CustomerAccess,
+) -> Result<Vec<(Uuid, Uuid)>> {
+    Ok(sqlx::query_as(
+        "SELECT ticket_id, asset_id FROM ticket_assets
+         WHERE ticket_id = ANY($1) AND ($2::uuid[] IS NULL OR customer_id = ANY($2))",
+    )
+    .bind(tickets)
+    .bind(access.narrowing())
+    .fetch_all(db)
+    .await?)
+}
+
 /// One asset, retired or not, with its site, holder and source, as [`assets_of`] lists it; such
 /// as an asset an add-on has just supplied, to answer it with.
 pub async fn asset(db: &PgPool, id: Uuid) -> Result<Asset> {

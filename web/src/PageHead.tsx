@@ -1,6 +1,7 @@
 // The page head: every page's title, the line under it, the way back above it and its actions, drawn
-// by the shell in the same place under the bar on every page. A page declares them with
-// <PageHead>, once, wherever it renders; the shell owns where they go. Only one PageHead may be
+// in the same place on every page: by the shell under the bar, and on the bench by the bench above
+// the open ticket (Bench.tsx). A page declares them with <PageHead>, once, wherever it renders;
+// the shell, or the bench, owns where they go. Only one PageHead may be
 // mounted at a time: two would both be drawn into the shell's slot. The page's own headings start
 // at h2.
 import { useContext, type ReactNode } from 'react'
@@ -12,7 +13,7 @@ interface Props {
   /** The page's h1. Left out only while what it names is loading, or when it could not be loaded. */
   title?: ReactNode
   /**
-   * The one line under the title: the page's count line (the ticket list's count goes here), the
+   * The one line under the title: the page's count line (the asset list's count goes here), the
    * markers that sat beside its title before, both (a customer's markers, then its counts), or
    * what the section holds in a few words (Services). Null or false draw nothing.
    */

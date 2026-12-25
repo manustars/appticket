@@ -32,8 +32,12 @@ export interface Queue {
   error: unknown
   /** The state a page more is being read of, or null. */
   readingOn: TicketState | null
-  /** Reads a page more of `state`, after the rows held. */
-  more: (state: TicketState) => void
+  /**
+   * Reads a page more of `state`, after the rows held. `byItself` says that nobody pressed for it:
+   * the end of a group came into view, which a refresh can cause with nobody at the desk, so the
+   * request is one of the UI's own and no activity of the agent's (ADR 0013). A press is activity.
+   */
+  more: (state: TicketState, byItself?: boolean) => void
   /** Reads again what is held, after a change the agent made. */
   refresh: () => void
 }
@@ -42,40 +46,46 @@ export interface Queue {
  * The queue for `filters`, read when they change, again every few seconds and after `refresh`.
  * Reading again reads every state from its first page as far as it had been read and puts the rows
  * in place at once, so that a ticket that joined behind the place read shows, and one that left
- * goes. One reading runs at a time, each after the one before it; a refresh by the timer that
- * finds one under way is left out, as the next comes soon.
+ * goes. Nothing bounds that depth but the rows the agent read on to: it starts again from one page
+ * with other filters and when the bench is opened anew, and until then every refresh asks for as
+ * many rows as are held, 200 a request at most. One reading runs at a time, each after the one
+ * before it; a refresh by the timer that finds one under way is left out, as the next comes soon.
+ * A request that never ends is given up after a while (api/client.ts), so that it cannot hold the
+ * readings behind it for good.
  */
 export function useQueue(filters: TicketFilters, onSignedOut: () => void): Queue {
   const key = ticketsHref(filters)
   const [held, setHeld] = useState<{ key: string; readings: Readings } | null>(null)
   const [failure, setFailure] = useState<{ key: string; error: unknown } | null>(null)
-  const [readingOn, setReadingOn] = useState<TicketState | null>(null)
+  // With the filters it is for: a page more still under way when they change is not theirs.
+  const [readingOn, setReadingOn] = useState<{ key: string; state: TicketState } | null>(null)
   // What the readings start from and are checked against when they end: the filters shown now and
   // the rows held for them.
-  const now = useRef({ key, filters, readings: null as Readings | null })
+  const shown = useRef({ key, filters, readings: null as Readings | null })
   useLayoutEffect(() => {
-    now.current = { key, filters, readings: held?.key === key ? held.readings : null }
+    shown.current = { key, filters, readings: held?.key === key ? held.readings : null }
   })
-  const last = useRef<Promise<void>>(Promise.resolve())
+  /** The readings under way and those waiting for them, one after the other. */
+  const chain = useRef<Promise<void>>(Promise.resolve())
   const waiting = useRef(0)
 
-  /** Runs `reading` after those under way, for the filters shown when its turn comes. */
-  const queued = useCallback((reading: (filters: TicketFilters, held: Readings | null) => Promise<Readings | null>) => {
+  /** Runs `job` after the readings under way, for the filters shown when its turn comes. */
+  const queued = useCallback((job: (filters: TicketFilters, rows: Readings | null, key: string) => Promise<Readings | null>) => {
     waiting.current++
-    last.current = last.current.then(async () => {
-      const { key, filters, readings } = now.current
+    chain.current = chain.current.then(async () => {
+      const { key, filters, readings } = shown.current
       try {
-        const read = await reading(filters, readings)
+        const answer = await job(filters, readings, key)
         // Filters changed meanwhile have a reading of their own, queued after this one.
-        if (read !== null && now.current.key === key) {
+        if (answer !== null && shown.current.key === key) {
           // The next reading may start before these rows are drawn: it starts from them all the same.
-          now.current.readings = read
-          setHeld({ key, readings: read })
+          shown.current.readings = answer
+          setHeld({ key, readings: answer })
           setFailure(null)
         }
       } catch (error) {
         if (error instanceof Unauthorized) onSignedOut()
-        else if (now.current.key === key) setFailure({ key, error })
+        else if (shown.current.key === key) setFailure({ key, error })
       } finally {
         waiting.current--
       }
@@ -84,29 +94,30 @@ export function useQueue(filters: TicketFilters, onSignedOut: () => void): Queue
 
   const read = useCallback((ownRefresh: OwnRefresh = false) => {
     if (ownRefresh && waiting.current > 0) return
-    queued(async (filters, held) => {
+    queued(async (filters, rows) => {
       const query = ticketQuery(filters)
       const states = await Promise.all(filters.states.map(async (state) =>
-        [state, await readTo(query, state, held?.[state]?.rows.length ?? 0, ownRefresh)] as const))
+        [state, await readTo(query, state, rows?.[state]?.rows.length ?? 0, ownRefresh)] as const))
       return Object.fromEntries(states)
     })
   }, [queued])
 
   // The states a page more is asked of and not read yet: asking again meanwhile, as the end of a
-  // group that stays in view does, asks nothing more.
-  const asked = useRef(new Set<TicketState>())
-  const more = useCallback((state: TicketState) => {
-    if (asked.current.has(state)) return
-    asked.current.add(state)
-    queued(async (filters, held) => {
-      const reading = held?.[state]
+  // group that stays in view does, asks nothing more. So a press while the page the end in view
+  // asked for is being read asks nothing either, and is no request to count.
+  const moreAsked = useRef(new Set<TicketState>())
+  const more = useCallback((state: TicketState, byItself: boolean = false) => {
+    if (moreAsked.current.has(state)) return
+    moreAsked.current.add(state)
+    queued(async (filters, rows, key) => {
+      const reading = rows?.[state]
       try {
-        if (!held || !reading?.next) return null
-        setReadingOn(state)
-        const page = await listBenchPage(ticketQuery(filters), state, pageSize, reading.next)
-        return { ...held, [state]: { rows: withPage(reading.rows, page.rows), next: page.next } }
+        if (!rows || !reading?.next) return null
+        setReadingOn({ key, state })
+        const page = await listBenchPage(ticketQuery(filters), state, pageSize, reading.next, byItself)
+        return { ...rows, [state]: { rows: withPage(reading.rows, page.rows), next: page.next } }
       } finally {
-        asked.current.delete(state)
+        moreAsked.current.delete(state)
         setReadingOn(null)
       }
     })
@@ -123,7 +134,7 @@ export function useQueue(filters: TicketFilters, onSignedOut: () => void): Queue
   return {
     readings: held?.key === key ? held.readings : null,
     error: failure?.key === key ? failure.error : null,
-    readingOn,
+    readingOn: readingOn?.key === key ? readingOn.state : null,
     more,
     refresh,
   }

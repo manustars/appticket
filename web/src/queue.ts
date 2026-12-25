@@ -1,11 +1,12 @@
 // What the bench's queue says, apart from how it is drawn (Bench.tsx): the groups its rows go in,
-// how a page of rows joins those already read, the words for how long a ticket has waited and for
-// when it was resolved, in the agent's language, and which of its filters are in force.
+// how a page of rows joins those already read, which ticket is open beside it, the count above its
+// groups, the words for how long a ticket has waited, since when it waits and when it was resolved,
+// in the agent's language, and which of its filters are in force.
 import type { TicketState, TicketSummary } from './api/client'
 import { shortTime } from './dates'
 import { formattingLocale, type Locale } from './i18n/locale'
 import type { I18n } from './i18n/translate'
-import { defaultFilters, ticketsHref, type TicketFilters } from './route'
+import { defaultFilters, notClosed, ticketsHref, type TicketFilters } from './route'
 
 const minute = 60_000
 const hour = 60 * minute
@@ -14,7 +15,7 @@ const day = 24 * hour
 /** How long ago a ticket was resolved at most for the queue to show it among the resolved ones. */
 export const resolvedWithinMs = 7 * day
 /** The wait past which an open ticket's row says it in the colour of what asks for attention. */
-const lateAfterMs = 2 * hour
+const longWaitMs = 2 * hour
 
 /**
  * The tickets of one state as far as the queue has read them, in the order of the bench, and the
@@ -30,8 +31,8 @@ export type Readings = Partial<Record<TicketState, Reading>>
 
 /**
  * The queue's groups: the open tickets, which wait for the help desk; the waiting ones; those
- * resolved in the last 7 days; and, only when the state filter asks for closed tickets, the closed
- * ones with those resolved earlier.
+ * resolved in the last 7 days; and, only when the state filter asks for them, the tickets resolved
+ * earlier and the closed ones.
  */
 export type GroupName = 'open' | 'waiting' | 'resolved' | 'earlier'
 
@@ -46,9 +47,13 @@ export interface Group {
  * The rows read so far in the queue's groups, in the order of the list: a group for each state
  * asked for (`states`), also when it is empty, so that the queue says that nobody waits. Resolved
  * tickets are read the latest first: once one resolved more than 7 days before `now` is read, the
- * group of the last 7 days has all its rows. The earlier ones show under the closed tickets' group
- * when closed tickets are asked for, and nowhere otherwise; that group reads on through the
- * resolved tickets before the closed ones.
+ * group of the last 7 days has all its rows.
+ *
+ * The tickets resolved earlier and the closed ones go in one group under the others, when the state
+ * filter asks for them: closed ones by naming them, resolved ones by naming any states but those of
+ * the list as it opens, which are no filter. The group is there once the resolved tickets are read
+ * past the last 7 days, and shows the closed ones only once the resolved ones are read to their
+ * end: a page more then always brings its rows in at the group's end, where it was asked for.
  */
 export function groupRows(readings: Readings, states: readonly TicketState[], now: number): Group[] {
   const groups: Group[] = []
@@ -58,7 +63,7 @@ export function groupRows(readings: Readings, states: readonly TicketState[], no
       groups.push({ name: state, rows: reading?.rows ?? [], more: reading?.next ? state : null })
     }
   }
-  const resolved = readings.resolved
+  const resolved = states.includes('resolved') ? readings.resolved : undefined
   const lately = (row: TicketSummary) => now - Date.parse(row.turn_since) <= resolvedWithinMs
   const earlier = resolved?.rows.filter((row) => !lately(row)) ?? []
   if (states.includes('resolved')) {
@@ -68,13 +73,15 @@ export function groupRows(readings: Readings, states: readonly TicketState[], no
       more: resolved?.next && earlier.length === 0 ? 'resolved' : null,
     })
   }
-  if (states.includes('closed')) {
-    const closed = readings.closed
+  const asOpened = states.length === notClosed.length && notClosed.every((state) => states.includes(state))
+  const resolvedToTheEnd = !resolved?.next
+  if ((states.includes('closed') || (states.includes('resolved') && !asOpened))
+    && (resolvedToTheEnd || earlier.length > 0)) {
+    const closed = states.includes('closed') && resolvedToTheEnd ? readings.closed : undefined
     groups.push({
       name: 'earlier',
-      rows: [...(states.includes('resolved') ? earlier : []), ...(closed?.rows ?? [])],
-      more: states.includes('resolved') && resolved?.next && earlier.length > 0 ? 'resolved'
-        : closed?.next ? 'closed' : null,
+      rows: [...earlier, ...(closed?.rows ?? [])],
+      more: !resolvedToTheEnd ? 'resolved' : closed?.next ? 'closed' : null,
     })
   }
   return groups
@@ -85,19 +92,57 @@ export function groupRows(readings: Readings, states: readonly TicketState[], no
  * queue was being read, takes the place the page gives it and leaves the one it had.
  */
 export function withPage(rows: readonly TicketSummary[], page: readonly TicketSummary[]): TicketSummary[] {
-  const again = new Set(page.map((row) => row.number))
-  return [...rows.filter((row) => !again.has(row.number)), ...page]
+  const again = new Set(page.map((row) => row.id))
+  return [...rows.filter((row) => !again.has(row.id)), ...page]
 }
 
-/** Whether the bench's switch picks this assignee: anyone, the agent, nobody. An agent's id comes only from an address. */
-export const bySwitch = (assignee: string) => ['', 'me', 'none'].includes(assignee)
+/** The ticket open beside the queue, and the address of the list it was chosen for, if it was. */
+export interface OpenTicket {
+  ticket: number | null
+  /** The list's address whose first row `ticket` was; null when no first row was chosen. */
+  chosenFor: string | null
+}
+
+/**
+ * The ticket to open beside the queue, given the one `held`. A ticket's own address says which
+ * (`number`). The address of the list (`listHref`, `number` null) opens the first row of the first
+ * group that has one (`first`; null for an empty queue, undefined until the queue answers): chosen
+ * once for the list as the address asks for it, and kept whatever the queue reads since, so that a
+ * refresh never moves the open ticket. Until the queue answers, the ticket open before stays; an
+ * empty queue chooses nothing, and the first ticket to come is then the one to open. Coming back
+ * from a ticket's address to the list's chooses anew. Gives `held` itself when nothing changes.
+ */
+export function chooseOpen(
+  held: OpenTicket, number: number | null, listHref: string, first: number | null | undefined,
+): OpenTicket {
+  const next = number !== null ? { ticket: number, chosenFor: null }
+    : first === undefined || held.chosenFor === listHref ? held
+      : { ticket: first, chosenFor: first === null ? null : listHref }
+  return next.ticket === held.ticket && next.chosenFor === held.chosenFor ? held : next
+}
+
+/**
+ * What the line above the groups counts, of the tickets the list gives for the queue's filters: how
+ * many are not closed, and how many of those are unassigned (a closed ticket is no work left,
+ * assigned or not).
+ */
+export function countsOf(tickets: readonly TicketSummary[]): { notClosed: number; unassigned: number } {
+  const left = tickets.filter((ticket) => ticket.state !== 'closed')
+  return { notClosed: left.length, unassigned: left.filter((ticket) => !ticket.assignee_name).length }
+}
+
+/** Whose tickets the bench's switch picks, in its order: the agent's, nobody's, anyone's. */
+export const switchChoices = ['me', 'none', ''] as const
+
+/** Whether `assignee` is one the bench's switch picks. An agent's id comes only from an address. */
+export const isOnSwitch = (assignee: string): boolean => (switchChoices as readonly string[]).includes(assignee)
 
 /**
  * `filters` with none of the filter bar's in force. Whose tickets the switch shows is no filter of
  * the bar, and stays; another agent's, which only an address asks for, is, and goes.
  */
 export function withoutBarFilters(filters: TicketFilters): TicketFilters {
-  return { ...defaultFilters, assignee: bySwitch(filters.assignee) ? filters.assignee : '' }
+  return { ...defaultFilters, assignee: isOnSwitch(filters.assignee) ? filters.assignee : '' }
 }
 
 /** Whether one of the filter bar's filters narrows the queue. */
@@ -124,7 +169,19 @@ export function waitWords(since: string, now: number, t: I18n['t']): string {
 }
 
 /** Whether a wait that began at `since` is long enough to ask for attention: more than 2 hours. */
-export const isLongWait = (since: string, now: number) => now - Date.parse(since) > lateAfterMs
+export const isLongWait = (since: string, now: number) => now - Date.parse(since) > longWaitMs
+
+/** Where the day of `at` falls by the calendar of the agent's browser, seen from `now`. */
+function dayOf(at: string, now: number): 'today' | 'yesterday' | 'another' {
+  const then = new Date(at)
+  const today = new Date(now)
+  const sameDay = (a: Date, b: Date) =>
+    a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
+  if (sameDay(then, today)) return 'today'
+  // The day before by the calendar, whatever the length of the day the clocks change on.
+  const dayBefore = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1)
+  return sameDay(then, dayBefore) ? 'yesterday' : 'another'
+}
 
 /**
  * When something happened, in words, by the calendar of the agent's browser: today with its time
@@ -132,16 +189,25 @@ export const isLongWait = (since: string, now: number) => now - Date.parse(since
  * ("8 Dec", "14/06/2025").
  */
 export function whenWords(at: string, now: number, locale: Locale, t: I18n['t']): string {
-  const then = new Date(at)
-  const today = new Date(now)
-  const sameDay = (a: Date, b: Date) =>
-    a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
-  if (sameDay(then, today)) {
-    const time = new Intl.DateTimeFormat(formattingLocale(locale), { timeStyle: 'short' }).format(then)
+  const on = dayOf(at, now)
+  if (on === 'today') {
+    const time = new Intl.DateTimeFormat(formattingLocale(locale), { timeStyle: 'short' }).format(new Date(at))
     return t('bench.when.today', { time })
   }
-  // The day before by the calendar, whatever the length of the day the clocks change on.
-  const dayBefore = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1)
-  if (sameDay(then, dayBefore)) return t('bench.when.yesterday')
-  return shortTime(at, now, locale)
+  return on === 'yesterday' ? t('bench.when.yesterday') : shortTime(at, now, locale)
+}
+
+/**
+ * What a row says of its ticket's turn: an open ticket for how long it has waited ("for 2 h 10"), a
+ * waiting one since when it waits ("since yesterday", "since 2 Dec"), a resolved or closed one when
+ * it became so ("resolved 7 Dec"). A date has words of its own after "since", as a language may
+ * join the two differently than it does a day's name.
+ */
+export function rowWhen(row: TicketSummary, now: number, locale: Locale, t: I18n['t']): string {
+  if (row.state === 'open') return t('bench.row.for', { wait: waitWords(row.turn_since, now, t) })
+  const when = whenWords(row.turn_since, now, locale, t)
+  if (row.state === 'waiting') {
+    return t(dayOf(row.turn_since, now) === 'another' ? 'bench.row.sinceDate' : 'bench.row.since', { when })
+  }
+  return t(row.state === 'resolved' ? 'bench.row.resolved' : 'bench.row.closed', { when })
 }

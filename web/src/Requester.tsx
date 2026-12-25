@@ -94,7 +94,7 @@ export function RequesterPage({ id, onChanged, onSignedOut }: PageProps) {
         <Problem error={tickets.error} />
         {tickets.data?.length === 0 && <p className="empty">{t('requester.noTickets')}</p>}
         {/* Every ticket here is theirs: no line under each title repeats who. */}
-        {tickets.data && tickets.data.length > 0 && <TicketTable tickets={tickets.data} withRequester={false} />}
+        {tickets.data && tickets.data.length > 0 && <TicketTable tickets={tickets.data} />}
       </section>
     </div>
   )

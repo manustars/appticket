@@ -5,7 +5,9 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { Refused, type TicketState, type TicketSummary } from './api/client'
 import { addonName } from './addon'
 import { Avatar } from './Avatar'
-import { filtersInForce, groupRows, isLongWait, waitWords, whenWords, type Group } from './queue'
+import {
+  chooseOpen, countsOf, filtersInForce, groupRows, isLongWait, rowWhen, switchChoices, type Group, type OpenTicket,
+} from './queue'
 import { DepartedMarker } from './DepartedMarker'
 import { useI18n } from './i18n/context'
 import { NewTicket } from './NewTicket'
@@ -40,13 +42,18 @@ interface Props {
   number: number | null
   /** The address of the list with these filters: the way back from the ticket in a narrow window. */
   listHref: string
+  /**
+   * The tickets the list gives for these filters, at most 200, as the desk reads them for the bar's
+   * count; null until it has them. The line above the groups counts them.
+   */
+  tickets: TicketSummary[] | null
   onFilters: (filters: TicketFilters) => void
   /** A ticket changed: what else shows tickets reads them again. */
   onChanged: () => void
   onSignedOut: () => void
 }
 
-export function Bench({ filters, number, listHref, onFilters, onChanged, onSignedOut }: Props) {
+export function Bench({ filters, number, listHref, tickets, onFilters, onChanged, onSignedOut }: Props) {
   const { t } = useI18n()
   // Opening tickets by hand is a permission of its own; reading the queue is not.
   const canOpen = useSession().can('tickets.open')
@@ -57,37 +64,23 @@ export function Bench({ filters, number, listHref, onFilters, onChanged, onSigne
   const groups = useMemo(() => groupRows(readings ?? {}, filters.states, now), [readings, filters.states, now])
   const narrow = useNarrow()
   const [opening, setOpening] = useState(false)
-  const [filtersShown, setFiltersShown] = useState(false)
+  // Whether the agent wants the filters in sight; while one is in force they are, whatever this says.
+  const [filtersWanted, setFiltersWanted] = useState(false)
   const inForce = filtersInForce(filters)
+  const filtersShown = filtersWanted || inForce
+  const counts = useMemo(() => tickets && countsOf(tickets), [tickets])
 
-  // The address of the list opens the first row of the first group: chosen once for the list as
-  // the address asks for it, when the queue answers, and kept whatever the queue reads since, so
-  // that a refresh never moves the open ticket. Until the queue answers, the ticket open before
-  // stays. A ticket's own address says which ticket; coming back from it to the list chooses anew.
-  const [last, setLast] = useState<number | null>(number)
-  const [chosenFor, setChosenFor] = useState<string | null>(null)
-  const first = readings ? groups.find((group) => group.rows.length > 0)?.rows[0].number ?? null : null
-  if (number !== null) {
-    if (last !== number) {
-      setLast(number)
-      // The form of a new ticket goes to the ticket it opened: it has done its work.
-      setOpening(false)
-    }
-    if (chosenFor !== null) setChosenFor(null)
-  } else if (readings !== null && chosenFor !== listHref) {
-    if (last !== first) setLast(first)
-    // An empty queue chooses nothing: the first ticket to come is the one to open.
-    if (first !== null) setChosenFor(listHref)
-  }
-  // A ticket the address newly asks for may be one just opened, which the queue has not read yet:
-  // it is read again then. The bench's first reading is the queue's own.
-  const asked = useRef(number)
-  useEffect(() => {
-    if (number !== null && number !== asked.current) refresh()
-    asked.current = number
-  }, [number, refresh])
-  // In a narrow window the address of the list shows the queue alone.
-  const open = number ?? (narrow ? null : last)
+  // Which ticket is open beside the queue (chooseOpen in queue.ts): the address's, or the first row
+  // of the first group, chosen once when the queue answers.
+  const [choice, setChoice] = useState<OpenTicket>({ ticket: number, chosenFor: null })
+  const first = readings ? groups.find((group) => group.rows.length > 0)?.rows[0].number ?? null : undefined
+  const chosen = chooseOpen(choice, number, listHref, first)
+  if (chosen !== choice) setChoice(chosen)
+  // In a narrow window the address of the list shows the queue alone. The ticket chosen for it is
+  // not drawn at all there, rather than drawn and hidden: the page keeps one h1, the section's, and
+  // nothing is read from the core for a ticket nobody sees. What was typed in its composer is saved
+  // as a draft when it goes, and comes back with it.
+  const open = number ?? (narrow ? null : chosen.ticket)
 
   const changed = useCallback(() => {
     refresh()
@@ -103,26 +96,31 @@ export function Bench({ filters, number, listHref, onFilters, onChanged, onSigne
         {/* The ticket's title is the page's heading; without a ticket, the section's name is. */}
         {open === null && <h1 className="visually-hidden">{t('desk.tickets')}</h1>}
         <div className="bench-tools">
-          <Segmented label={t('bench.whose')} value={filters.assignee}
-            segments={[
-              { value: 'me', label: t('bench.mine') },
-              { value: 'none', label: t('bench.unassigned') },
-              { value: '', label: t('bench.everyones') },
-            ]}
+          <Segmented<string> label={t('bench.whose')} value={filters.assignee}
+            segments={switchChoices.map((value) => ({ value, label: t(whoseLabel[value]) }))}
             onChange={(assignee) => onFilters({ ...filters, assignee })} />
           {canOpen && !opening && (
             <button type="button" className="new-ticket" onClick={() => setOpening(true)}>{t('tickets.new')}</button>
           )}
         </div>
-        {/* Open while a filter is in force, so that what narrows the queue is always in sight. */}
-        <details className="bench-filters" open={filtersShown || inForce}
-          onToggle={(e) => setFiltersShown(e.currentTarget.open)}>
-          <summary>{t('bench.filters')}</summary>
-          <TicketFilterBar filters={filters} onChange={onFilters} onSignedOut={onSignedOut} />
+        {/* Open while a filter is in force, so that what narrows the queue is always in sight: the
+            summary then closes nothing, and only notes that the agent wants them closed once none
+            is. A filter changed in the bar says they are wanted, so that taking the last one away
+            does not close the bar under the agent's hands. The bench decides whether it is open,
+            not the browser, whose own toggling of the element is stopped; what else opens it, as a
+            search in the page, is taken as wanted. */}
+        <details className="bench-filters" open={filtersShown}
+          onToggle={(e) => { if (e.currentTarget.open && !filtersShown) setFiltersWanted(true) }}>
+          <summary onClick={(e) => { e.preventDefault(); setFiltersWanted(!filtersShown) }}>{t('bench.filters')}</summary>
+          <TicketFilterBar filters={filters} onSignedOut={onSignedOut}
+            onChange={(next) => { setFiltersWanted(true); onFilters(next) }} />
         </details>
         {canOpen && opening && (
           // A customer picked in the filter is the likely one for the new ticket.
-          <NewTicket customerId={filters.customer} onCancel={() => setOpening(false)} onSignedOut={onSignedOut} />
+          // Once it has opened its ticket the form has done its work, and the queue has a ticket
+          // to read; pressing a row meanwhile leaves the form and what is typed in it.
+          <NewTicket customerId={filters.customer} onCancel={() => setOpening(false)}
+            onOpened={() => { setOpening(false); refresh() }} onSignedOut={onSignedOut} />
         )}
         {queue.error !== null && (
           <p className="error" role="alert">
@@ -131,6 +129,15 @@ export function Bench({ filters, number, listHref, onFilters, onChanged, onSigne
         )}
         {readings === null && queue.error === null && <p className="empty">{t('bench.loading')}</p>}
         {empty && <p className="empty">{inForce || filters.assignee ? t('tickets.noMatch') : t('tickets.empty')}</p>}
+        {/* What the list counted under its title, until the bench has its boxes. */}
+        {counts && queue.error === null && (
+          <p className="bench-count">
+            {t('tickets.countLine', {
+              notClosed: t('tickets.notClosedCount', { count: counts.notClosed }),
+              unassigned: t('tickets.unassignedCount', { count: counts.unassigned }),
+            })}
+          </p>
+        )}
         {readings !== null && !empty && groups.map((group) => (
           // The agent's own tickets need not say whose they are on every row.
           <QueueGroup key={group.name} group={group} open={open} withAssignee={filters.assignee !== 'me'}
@@ -152,6 +159,9 @@ export function Bench({ filters, number, listHref, onFilters, onChanged, onSigne
   )
 }
 
+/** The words of each position of the switch. */
+const whoseLabel = { me: 'bench.mine', none: 'bench.unassigned', '': 'bench.everyones' } as const
+
 /** A group of the queue: its name, how many rows it has as far as it is read, and the rows. */
 function QueueGroup({ group, open, withAssignee, now, readingOn, onMore }: {
   group: Group
@@ -160,7 +170,7 @@ function QueueGroup({ group, open, withAssignee, now, readingOn, onMore }: {
   withAssignee: boolean
   now: number
   readingOn: TicketState | null
-  onMore: (state: TicketState) => void
+  onMore: (state: TicketState, byItself?: boolean) => void
 }) {
   const { t, formatNumber } = useI18n()
   const id = useId()
@@ -183,7 +193,7 @@ function QueueGroup({ group, open, withAssignee, now, readingOn, onMore }: {
           ))}
         </ul>
       )}
-      {more && <More rows={group.rows.length} busy={readingOn === more} onMore={() => onMore(more)} />}
+      {more && <More rows={group.rows.length} busy={readingOn === more} onMore={(byItself) => onMore(more, byItself)} />}
     </section>
   )
 }
@@ -203,6 +213,7 @@ function QueueRow({ row, open, withAssignee, now }: {
   const { t, locale, formatTime } = useI18n()
   const who = row.requester_name?.trim() || row.requester_email
     || (row.opened_by_addon ? addonName(row.opened_by_addon, row.opened_by_addon_display_name) : null)
+  // Open or waiting: there is work left on the ticket.
   const waits = row.state === 'open' || row.state === 'waiting'
   return (
     <a className="bench-row" href={ticketHref(row.number)} aria-current={open ? 'true' : undefined}>
@@ -211,13 +222,14 @@ function QueueRow({ row, open, withAssignee, now }: {
         {who ?? t('bench.row.noRequester')}
         {row.requester_departed && <DepartedMarker />}
       </span>
-      {/* The colour only repeats what the words say: how long. */}
+      {/* Since when the ticket's turn is whose it is: in words for how long on an open ticket, where
+          the colour only repeats what they say, and as a day on the others. The exact time is under
+          the pointer only: the row is a link, which can hold no button to press for it as the
+          lists' instants have, so the keyboard does not reach it here. What it finds is on the open
+          ticket: when it was opened, and each message with its time. */}
       <time className={row.state === 'open' && isLongWait(row.turn_since, now) ? 'bench-row-wait long' : 'bench-row-wait'}
         dateTime={row.turn_since} title={formatTime(row.turn_since)}>
-        {waits
-          ? t('bench.row.for', { wait: waitWords(row.turn_since, now, t) })
-          : t(row.state === 'resolved' ? 'bench.row.resolved' : 'bench.row.closed',
-            { when: whenWords(row.turn_since, now, locale, t) })}
+        {rowWhen(row, now, locale, t)}
       </time>
       <span className="bench-row-title">{row.title}</span>
       <span className="bench-row-about">#{row.number}, {row.customer_name}</span>
@@ -238,11 +250,14 @@ function QueueRow({ row, open, withAssignee, now }: {
 }
 
 /**
- * The end of a group that has more rows than are read: a button that reads a page more, pressed by
- * itself when it comes into view, as when the agent scrolls to the group's end. It is watched anew
- * after every page, so that an end still in view asks again.
+ * The end of a group that has more rows than are read: a button that reads a page more, and reads
+ * it by itself when it comes into view, as when the agent scrolls to the group's end. It is watched
+ * anew after every page, so that an end still in view asks again. A page it asks for by itself is
+ * told apart from one the agent presses for (`byItself`): a refresh can bring the end into view
+ * with nobody at the desk. While a page is being read the button stays in the keyboard's reach and
+ * a press asks nothing more.
  */
-function More({ rows, busy, onMore }: { rows: number; busy: boolean; onMore: () => void }) {
+function More({ rows, busy, onMore }: { rows: number; busy: boolean; onMore: (byItself: boolean) => void }) {
   const { t } = useI18n()
   const button = useRef<HTMLButtonElement>(null)
   const latest = useRef(onMore)
@@ -252,13 +267,14 @@ function More({ rows, busy, onMore }: { rows: number; busy: boolean; onMore: () 
   useEffect(() => {
     if (!button.current || !('IntersectionObserver' in window)) return
     const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) latest.current()
+      if (entries.some((entry) => entry.isIntersecting)) latest.current(true)
     })
     observer.observe(button.current)
     return () => observer.disconnect()
   }, [rows])
   return (
-    <button type="button" className="quiet bench-more" ref={button} disabled={busy} onClick={onMore}>
+    <button type="button" className="quiet bench-more" ref={button} aria-disabled={busy}
+      onClick={() => { if (!busy) onMore(false) }}>
       {busy ? t('bench.loading') : t('bench.more')}
     </button>
   )

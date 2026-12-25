@@ -2556,8 +2556,9 @@ export interface paths {
          *
          *     A row says whether one of its ticket's assets has a problem by the asset states of the list of
          *     assets: the add-ons of the page's assets are read as that list reads them, each at most once
-         *     in 30 seconds for every agent, and the page waits at most 5 seconds for one that does not
-         *     answer, whose assets then say nothing.
+         *     in 30 seconds for every agent. Every request of the list that arrives while an add-on is being
+         *     read waits for that read, at most 5 seconds; the assets of one that does not answer then say
+         *     nothing.
          *
          *     Read across the states, the order of the bench misses a ticket that moves back to a group
          *     already read (one opened or returned to Open past the open tickets, one that goes from

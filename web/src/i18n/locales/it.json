@@ -186,12 +186,22 @@
   "tickets.title": "Titolo",
   "tickets.customer": "Cliente",
   "tickets.sites": "Sedi",
-  "tickets.requester": "Richiedente",
   "tickets.assignee": "Assegnatario",
   "tickets.state": "Stato",
   "tickets.priority": "Priorità",
   "tickets.topic": "Argomento",
   "tickets.updated": "Aggiornato",
+  "tickets.countLine": "{notClosed}, {unassigned}",
+  "tickets.notClosedCount": {
+    "one": "{count} non chiuso",
+    "many": "{count} non chiusi",
+    "other": "{count} non chiusi"
+  },
+  "tickets.unassignedCount": {
+    "one": "{count} non assegnato",
+    "many": "{count} non assegnati",
+    "other": "{count} non assegnati"
+  },
   "bench.queue": "Coda",
   "bench.whose": "Ticket di chi",
   "bench.mine": "I miei",
@@ -208,6 +218,8 @@
   "bench.loading": "Caricamento…",
   "bench.noTicket": "Nessun ticket da mostrare.",
   "bench.row.for": "da {wait}",
+  "bench.row.since": "da {when}",
+  "bench.row.sinceDate": "dal {when}",
   "bench.row.resolved": "risolto: {when}",
   "bench.row.closed": "chiuso: {when}",
   "bench.row.noRequester": "Nessun richiedente",

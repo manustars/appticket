@@ -835,9 +835,10 @@ Decided in [ADR 0017](adr/0017-requesters-sign-in-to-the-portal-with-an-e-mail-l
   ask them one at a time.
 - A row of the ticket list says which add-on opened its ticket, and whether one of the ticket's
   assets has a problem: its asset state is a problem in the list of assets, from the same reads
-  of the add-ons, for which the ticket list waits no longer than the list of assets does. An
-  add-on that does not answer, does not offer the read or is switched off does not fail the
-  ticket list: the row then says nothing of its assets.
+  of the add-ons. An add-on is read at most once in 30 seconds, and every request of the ticket
+  list that arrives while it is being read waits for that read, at most 5 seconds, as the list of
+  assets does. An add-on that does not answer, does not offer the read or is switched off does
+  not fail the ticket list: the row then says nothing of its assets.
 - An add-on that offers remote access opens one view of an asset, such as its desktop, terminal or
   files, through a link that ends after a while (60 minutes unless the add-on is set otherwise),
   made at each opening and never shown nor kept by the help desk
