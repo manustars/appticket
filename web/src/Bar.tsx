@@ -77,8 +77,10 @@ function bringIntoView(sections: HTMLElement, section: HTMLElement) {
 /**
  * Keeps the current section in view in a window too narrow for all the sections, where their box
  * scrolls sideways: when the page changes (`shown` says what is shown), and whenever the box or a
- * section changes size, as when the window does or a count arrives. Not while the keyboard is on a
- * section, which is the one in view then (the bar's onFocus). Gives the ref of the box.
+ * section changes size, as when the window does or a count arrives. A change of size leaves the box
+ * where it is while the focus is on a section, which is the one in view then (the bar's onFocus);
+ * a change of page does not, since the focus stays on the section last pressed when the browser's
+ * back shows another. Gives the ref of the box.
  */
 function useCurrentInView(shown: string) {
   const box = useRef<HTMLElement>(null)
@@ -87,10 +89,12 @@ function useCurrentInView(shown: string) {
     if (!sections) return
     const show = () => {
       const current = sections.querySelector<HTMLElement>('[aria-current="page"]')
-      if (current && !sections.contains(document.activeElement)) bringIntoView(sections, current)
+      if (current) bringIntoView(sections, current)
     }
-    // An observer says the sizes once when it starts, which shows the section of the page opened.
-    const sizes = new ResizeObserver(show)
+    show()
+    const sizes = new ResizeObserver(() => {
+      if (!sections.contains(document.activeElement)) show()
+    })
     sizes.observe(sections)
     for (const each of sections.children) sizes.observe(each)
     return () => sizes.disconnect()
