@@ -9,7 +9,7 @@
 // when a pair names a colour that is not there, or when a colour's value cannot be parsed.
 //
 // Lines that only separate (--line, --accent-line, --note-line, --suggest-line, --danger-line,
-// --warn-line, --shell-line) carry nothing to read and are not checked; the borders of fields and
+// --warn-line) carry nothing to read and are not checked; the borders of fields and
 // buttons are, as --field-line.
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -65,20 +65,14 @@ export const pairs = [
   // A toast's words on its fill, and on its button under the pointer; its button's outline, its
   // focus ring and the line of its time are in the words' colour too.
   ['toast-text', ['toast-bg', 'toast-hover'], TEXT],
-  // The sidebar, and the number of assets with a problem beside Assets there.
-  ['shell-text', ['shell-bg', 'shell-active-bg'], TEXT],
-  ['shell-muted', ['shell-bg', 'shell-active-bg'], TEXT],
-  ['danger', ['shell-bg', 'shell-active-bg'], TEXT],
   // Graphics. The border of fields and buttons, on every fill it goes around (the surface for
   // fields, buttons and filter pills, raised for a menu, the warning's tint for the field of a High
-  // priority) and on the ground, the sidebar, what is sunk and every soft tint they stand on. It
+  // priority) and on the ground, what is sunk and every soft tint they stand on. It
   // is not checked on the ground's glows: in light the ground itself leaves it barely 3:1, and any
   // tint over that takes it under. So whatever it outlines has a fill of its own, on which the
   // border shows wherever the control stands. A switch that is off is outlined in the secondary
   // text's colour instead, which shows on its track (below) and on every surface (above).
-  ['field-line', ['bg', 'surface', 'raised', 'sunk', ...tints, 'shell-bg'], GRAPHIC],
-  // The sidebar's mark and its focus ring.
-  ['shell-active', ['shell-bg', 'shell-active-bg'], GRAPHIC],
+  ['field-line', ['bg', 'surface', 'raised', 'sunk', ...tints], GRAPHIC],
   // The add-on switch's knob and outline on its track, off; its knob, on.
   ['muted', ['line'], GRAPHIC],
   ['surface', ['accent'], GRAPHIC],

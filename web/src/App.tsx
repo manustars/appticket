@@ -2,7 +2,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { Account } from './Account'
 import { Admin } from './Admin'
 import {
-  countAssetProblems,
   currentAgent,
   getTimeLeft,
   identityProviderSignIn,
@@ -21,6 +20,7 @@ import {
 } from './api/client'
 import { AssetList } from './AssetList'
 import { AssetPage } from './AssetPage'
+import { Bar } from './Bar'
 import { CustomerPage, Customers } from './Customers'
 import { useI18n } from './i18n/context'
 import { LanguageSwitcher } from './i18n/LanguageSwitcher'
@@ -28,27 +28,21 @@ import { Import } from './Import'
 import { Inbox } from './Inbox'
 import { PageHeadSlot } from './pageHeadSlot'
 import {
-  accountHref,
-  adminHref,
-  assetsHref,
-  customersHref,
   defaultFilters,
-  inboxHref,
-  servicesHref,
   ticketQuery,
   ticketsHref,
   useRoute,
   type TicketFilters,
 } from './route'
+import { sectionOf } from './sections'
 import { ServicePage, Services } from './Services'
-import { allowedAdminTabs, roleLabel, SessionContext, type Session } from './session'
+import { SessionContext, type Session } from './session'
 import { useSessionEnd, type Deadlines, type EndReason } from './sessionEnd'
 import { SessionWarnings } from './SessionWarnings'
 import { ThemeSwitcher } from './ThemeSwitcher'
 import { Tickets } from './Tickets'
 import { RequesterPage } from './Requester'
 import { TicketView } from './TicketView'
-import { useLoad } from './useAction'
 import { usePoll } from './usePoll'
 import { useSignOut } from './useSignOut'
 
@@ -261,7 +255,7 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
   onLeft: () => void
   onDeadlines: (deadlines: Deadlines) => void
 }) {
-  const { t, formatNumber } = useI18n()
+  const { t } = useI18n()
   const route = useRoute()
   // A change to the agent's role applies from their next request, so the screen asks again with
   // every refresh, and at once after a change made here.
@@ -341,50 +335,13 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
   // Held in state, not a ref: pages draw their head once the shell's element is on the page.
   const [headSlot, setHeadSlot] = useState<HTMLElement | null>(null)
 
-  const section = route.view === 'ticket' ? 'tickets'
-    : route.view === 'customer' || route.view === 'requester' || route.view === 'import' ? 'customers'
-    : route.view === 'asset' ? 'assets'
-    : route.view === 'service' ? 'services'
-    : route.view
-  const current = (s: typeof section) => (section === s ? 'page' : undefined)
-
   return (
     <SessionContext value={session}>
       <PageHeadSlot value={headSlot}>
         <div className="desk">
-          {/* The sidebar; under 900 px a bar at the top (index.css). */}
-          <header className="sidebar">
-            <p className="wordmark">{t('app.title')}</p>
-            <nav className="sections" aria-label={t('desk.sections')}>
-              {/* The count is of the list as filtered, as the list itself shows it. */}
-              <a href={listHref} aria-current={current('tickets')}>
-                {t('desk.tickets')} {tickets && <span className="section-count">{formatNumber(tickets.length)}</span>}
-              </a>
-              <a href={inboxHref} aria-current={current('inbox')}>
-                {t('desk.inbox')} {inbox && <span className="section-count">{formatNumber(inbox.length)}</span>}
-              </a>
-              <AssetsSection current={current('assets')} onSignedOut={onSignedOut} />
-              <a href={customersHref} aria-current={current('customers')}>{t('desk.customers')}</a>
-              <a href={servicesHref} aria-current={current('services')}>{t('desk.services')}</a>
-              {allowedAdminTabs(session).length > 0 && (
-                <a href={adminHref()} aria-current={current('admin')}>{t('desk.admin')}</a>
-              )}
-            </nav>
-            <div className="agent">
-              <p className="who">
-                <span className="name">{agent.name}</span>
-                <span className="role">{roleLabel(t, { administrator: agent.administrator, name: agent.role_name })}</span>
-              </p>
-              <div className="preferences">
-                <LanguageSwitcher />
-                <ThemeSwitcher />
-              </div>
-              <div className="leave">
-                <a href={accountHref} aria-current={current('account')}>{t('desk.account')}</a>
-                <button type="button" className="link" onClick={leave}>{t('desk.signOut')}</button>
-              </div>
-            </div>
-          </header>
+          <Bar section={sectionOf(route)} onAccount={route.view === 'account'} listHref={listHref}
+            tickets={tickets && tickets.length} inbox={inbox && inbox.length}
+            onSignOut={leave} onSignedOut={onSignedOut} />
           <main>
             {/* What the page declares with <PageHead> is drawn here. */}
             <div className="page-head" ref={setHeadSlot} />
@@ -425,29 +382,6 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
         </div>
       </PageHeadSlot>
     </SessionContext>
-  )
-}
-
-/**
- * Asset states change over minutes, and the count may wait up to 5 seconds on a slow add-on, so it
- * is read every minute, on its own, rather than with the tickets and the inbox.
- */
-const problemsRefreshMs = 60_000
-
-/**
- * The Assets section, with the number of assets with a problem beside it, in the danger colour and
- * in words; none at zero, nor while it is not known. Only problems are counted: a laptop that is
- * merely offline is a warning, and would keep the number from ever reaching zero.
- */
-function AssetsSection({ current, onSignedOut }: { current: 'page' | undefined; onSignedOut: () => void }) {
-  const { t } = useI18n()
-  const problems = useLoad(countAssetProblems, onSignedOut)
-  usePoll(problems.reload, problemsRefreshMs)
-  return (
-    <a href={assetsHref()} aria-current={current}>
-      {t('desk.assets')}{' '}
-      {Boolean(problems.data) && <span className="section-count problems">{t('desk.problems', { count: problems.data ?? 0 })}</span>}
-    </a>
   )
 }
 

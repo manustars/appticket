@@ -86,7 +86,7 @@ export function Tickets({ filters, tickets, error, onSignedOut }: Props) {
 /**
  * The state of the queue among the tickets listed: how many are not closed, and how many of those
  * are unassigned (a closed ticket is no work left, assigned or not). The core lists at most 200, the
- * most recently updated, so this counts those (as the sidebar's count does).
+ * most recently updated, so this counts those (as the bar's count does).
  */
 function CountLine({ tickets }: { tickets: TicketSummary[] }) {
   const { t } = useI18n()

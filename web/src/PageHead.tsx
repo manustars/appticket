@@ -1,7 +1,8 @@
-// The page head: every page's title, the line beside it and its actions, drawn by the shell in the
-// same place above every page. A page declares them with <PageHead>, once, wherever it renders;
-// the shell owns where they go. Only one PageHead may be mounted at a time: two would both be drawn
-// into the shell's slot. The page's own headings start at h2.
+// The page head: every page's title, the line under it, the way back above it and its actions, drawn
+// by the shell in the same place under the bar on every page. A page declares them with
+// <PageHead>, once, wherever it renders; the shell owns where they go. Only one PageHead may be
+// mounted at a time: two would both be drawn into the shell's slot. The page's own headings start
+// at h2.
 import { useContext, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useI18n } from './i18n/context'
@@ -11,7 +12,7 @@ interface Props {
   /** The page's h1. Left out only while what it names is loading, or when it could not be loaded. */
   title?: ReactNode
   /**
-   * The one line beside the title: the page's count line (the ticket list's count goes here), or,
+   * The one line under the title: the page's count line (the ticket list's count goes here), or,
    * on a page without one, the markers that sat beside its title before, or what the section holds
    * in a few words (Services). Null or false draw nothing.
    */

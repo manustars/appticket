@@ -53,13 +53,6 @@
   --suggest-hover: color-mix(in srgb, var(--suggest) 82%, var(--text));
   /* What is as it should be, where saying so needs a colour of its own. */
   --good: light-dark(#006c10, #53c556);
-  /* The sidebar, and the mark of its current section. */
-  --shell-bg: light-dark(#ffffff, #120c1f);
-  --shell-text: var(--text);
-  --shell-muted: var(--muted);
-  --shell-line: light-dark(#e2dcee, #2a2043);
-  --shell-active-bg: light-dark(#ecf7f5, #221838);
-  --shell-active: var(--accent);
   /* The ground's two glows (body::before, below), each as the colour of its strongest point, at the
      corner it starts from: the contrast check measures on them what is written on the ground. In
      light they are as strong as the accent, read as text on them, allows; dark has more room. */
@@ -252,115 +245,144 @@ button.instant {
 
 select.language, select.theme { font-size: 0.8667rem; color: var(--muted); }
 
-/* The desk: the sidebar beside the page, which scrolls on its own; under 900 px a bar above it. */
-.desk { display: grid; grid-template-columns: 15rem minmax(0, 1fr); min-height: 100vh; }
-.sidebar {
+/* The desk: the bar at the top of every page, which stays there while the page scrolls under it. Its
+   fill lets the page's ground show through, blurred: mostly the surface, so that what is written on
+   it reads as on the surface or the ground, whatever scrolls under. Over the page's menus, under a
+   toast. */
+.desk { min-height: 100vh; }
+.bar {
   position: sticky;
   top: 0;
-  height: 100vh;
-  overflow-y: auto;
+  z-index: 20;
   display: flex;
-  flex-direction: column;
-  gap: 1.25rem;
-  padding: 1.25rem 0.75rem 1rem;
-  background: var(--shell-bg);
-  color: var(--shell-text);
-  border-right: 1px solid var(--shell-line);
+  align-items: center;
+  gap: 1rem;
+  padding: 0.6rem 1.5rem;
+  background: color-mix(in srgb, var(--surface) 86%, transparent);
+  backdrop-filter: blur(14px) saturate(1.4);
+  border-bottom: 1px solid var(--line);
 }
-.sidebar :focus-visible { outline-color: var(--shell-active); }
+/* What the keyboard reaches by a link to it or by Shift+Tab is not left under the bar. */
+:root:has(.bar) { scroll-padding-top: 4.5rem; }
+/* Forced colours keep to the system's ground, whole. */
+@media (forced-colors: active) {
+  .bar { background: Canvas; backdrop-filter: none; }
+}
 .wordmark {
-  margin: 0 0.75rem;
+  margin: 0;
   font: 700 1.5rem/1.2 Quicksand, system-ui, sans-serif;
   overflow-wrap: anywhere;
 }
-.sections { display: flex; flex-direction: column; gap: 2px; }
-/* The current section: its own background, bolder words and a bar in the mark colour. */
+/* In the bar the product's name stays on one line, and a long one is cut short rather than taking
+   the sections' room. */
+.bar .wordmark { flex: none; max-width: 40%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* The sections, side by side, take the room there is: after them, before the theme switch, is the
+   place of the field that finds things. In a window too narrow for them all they scroll sideways
+   inside the bar, without a scrollbar of their own (the keyboard, a finger and the wheel scroll
+   them; Bar.tsx keeps the current one in view). The padding, taken back by the margin, is the room
+   of a section's focus ring, which a box that scrolls would cut. */
+.sections {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 0.15rem;
+  margin: -4px;
+  padding: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
 .sections a {
+  flex: none;
   display: flex;
   align-items: baseline;
-  justify-content: space-between;
-  gap: 0.5rem;
-  padding: 0.5rem 0.75rem;
-  border-left: 3px solid transparent;
+  gap: 0.4rem;
+  padding: 0.3rem 0.7rem;
   border-radius: var(--radius);
-  color: var(--shell-muted);
+  color: var(--muted);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.sections a:hover { color: var(--text); }
+/* The current section is a pill in the accent's soft tint, its words in the accent and bolder, so
+   that it reads as current without its colour. */
+.sections a[aria-current='page'] { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+.section-count { color: var(--muted); font-size: 0.8667rem; font-weight: 400; }
+/* The number of assets with a problem beside Assets: in the danger colour, and in words, so that
+   the colour is never all that says it. */
+.section-count.problems { color: var(--danger); font-weight: 600; }
+/* Forced colours drop the fill: the current section takes the system's selected colours instead,
+   its count with it. */
+@media (forced-colors: active) {
+  .sections a[aria-current='page'] { forced-color-adjust: none; background: SelectedItem; color: SelectedItemText; }
+  .sections a[aria-current='page'] .section-count { color: inherit; }
+}
+/* The theme switch, a pill at the secondary size as the language's (select.theme, above). */
+.bar select.theme { flex: none; border-radius: 999px; }
+/* The agent's own menu (AgentMenu in Bar.tsx). Its button is the agent's avatar and nothing more:
+   the avatar's fill is the button's, on any ground, and under the pointer a ring of the secondary
+   text's colour goes around it. */
+.agent-menu { position: relative; flex: none; display: flex; }
+.agent-button { padding: 0; border: 0; border-radius: 50%; background: none; }
+.agent-button:hover .avatar, .agent-button[aria-expanded='true'] .avatar { border-color: var(--muted); }
+/* What it opens, under the button and to its end of the bar: who the agent is, then the language,
+   the account and the way out, a row each. */
+.agent-menu-panel {
+  position: absolute;
+  top: calc(100% + 0.5rem);
+  right: 0;
+  display: grid;
+  gap: 0.15rem;
+  width: max-content;
+  min-width: 13rem;
+  max-width: min(20rem, 100vw - 2rem);
+  padding: 0.5rem;
+}
+/* Within the menu: the conversation's entries have a .who of their own. */
+.agent-menu-panel .who { display: grid; margin: 0 0 0.35rem; padding: 0.25rem 0.6rem 0.6rem; border-bottom: 1px solid var(--line); }
+.agent-menu-panel .who .name { font-weight: 700; overflow-wrap: anywhere; }
+.agent-menu-panel .who .role { color: var(--muted); font-size: 0.8667rem; overflow-wrap: anywhere; }
+.agent-language { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.25rem 0.6rem; color: var(--muted); font-size: 0.8667rem; }
+/* The account and the way out: as the entries of a menu, the pointer's on a separating line's. */
+.agent-menu-panel > :is(a, button) {
+  padding: 0.4rem 0.6rem;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+  font-weight: 500;
+  text-align: left;
   text-decoration: none;
 }
-.sections a:hover { color: var(--shell-text); background: var(--shell-active-bg); }
-.sections a[aria-current='page'] {
-  color: var(--shell-text);
-  background: var(--shell-active-bg);
-  border-left-color: var(--shell-active);
-  font-weight: 600;
-}
-.section-count { color: var(--shell-muted); font-size: 0.8667rem; font-weight: 400; }
-/* The agent, their preferences and the way out, at the bottom. */
-.agent {
-  margin-top: auto;
-  display: grid;
-  gap: 0.6rem;
-  padding: 0.9rem 0.75rem 0;
-  border-top: 1px solid var(--shell-line);
-}
-/* Within .agent: the conversation's entries have a .who of their own. */
-.agent .who { margin: 0; display: grid; }
-.agent .who .name { font-weight: 600; overflow-wrap: anywhere; }
-.agent .who .role { color: var(--shell-muted); font-size: 0.8667rem; }
-.sidebar .preferences { display: flex; flex-wrap: wrap; gap: 0.4rem; }
-.sidebar select { background: var(--shell-bg); color: var(--shell-muted); }
-.leave { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 1rem; color: var(--shell-muted); font-size: 0.8667rem; }
-.leave a, .leave button.link { color: inherit; font-size: inherit; text-decoration: underline; }
-.leave a:hover, .leave button.link:hover { color: var(--shell-text); }
-.leave a[aria-current='page'] { color: var(--shell-text); font-weight: 600; }
+.agent-menu-panel > :is(a, button):hover { background: var(--line); }
+.agent-menu-panel > a[aria-current='page'] { font-weight: 700; }
 
-/* The page head: what the page declares with <PageHead>, drawn by the shell above every page. */
-.page-head {
-  display: grid;
-  gap: 0.3rem;
-  padding: 1.25rem 1.5rem 1rem;
-  border-bottom: 1px solid var(--line);
-}
+/* The page head: what the page declares with <PageHead>, drawn by the shell under the bar, on the
+   page's ground: the way back, then the title with the page's line under it, and at the other end
+   the page's actions, which wrap in the part of the width that is theirs. */
+.page-head { display: grid; gap: 0.3rem; padding: 1.5rem 1.5rem 0; }
 .page-head:empty { display: none; }
-.page-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 1rem; }
+.page-title { display: grid; grid-template-columns: minmax(min(100%, 14rem), 1fr) fit-content(60%); align-items: center; column-gap: 1rem; }
+.page-title > * { grid-column: 1; }
 :is(.page-head, .sign-in) h1 { overflow-wrap: anywhere; }
 .page-head h1 { margin: 0; }
 .page-head h1 .number { color: var(--muted); font-weight: 600; }
-.page-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.4rem; margin: 0; color: var(--muted); }
-.page-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-left: auto; align-self: center; }
+.page-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.4rem; margin: 0.15rem 0 0; color: var(--muted); }
+.page-title > .page-actions { grid-column: 2; grid-row: 1 / span 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem; }
 /* A table wider than the window scrolls here, and so does what is placed in it out of sight
    (.visually-hidden), rather than widening the window. */
 .page-body { position: relative; padding: 1.25rem 1.5rem; overflow-x: auto; }
 
 @media (width < 900px) {
-  /* The bar keeps its own height; the page takes the rest. */
-  .desk { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
-  .sidebar {
-    position: static;
-    height: auto;
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem 1rem;
-    padding: 0.6rem 1rem;
-    border-right: 0;
-    border-bottom: 1px solid var(--shell-line);
-  }
-  .wordmark { margin: 0; font-size: 1.25rem; }
-  .sections { flex-direction: row; flex-wrap: wrap; }
-  /* The bar of the current section goes under it. */
-  .sections a { padding: 0.35rem 0.6rem; border-left: 0; border-bottom: 3px solid transparent; }
-  .sections a[aria-current='page'] { border-bottom-color: var(--shell-active); }
-  .agent {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.4rem 1rem;
-    margin: 0 0 0 auto;
-    padding: 0;
-    border-top: 0;
-  }
-  .page-head { padding: 1rem 1rem 0.8rem; }
+  .bar { gap: 0.6rem; padding: 0.5rem 1rem; }
+  .bar .wordmark { font-size: 1.25rem; }
+  .page-head { padding: 1rem 1rem 0; }
   .page-body { padding: 1rem; }
+}
+/* In a narrow window the page's actions go under its title and line. */
+@media (width < 600px) {
+  .page-title { grid-template-columns: minmax(0, 1fr); row-gap: 0.6rem; }
+  .page-title > .page-actions { grid-column: 1; grid-row: auto; justify-content: flex-start; }
 }
 
 table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--line); }
@@ -818,13 +840,16 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
   position: absolute;
   top: calc(100% + 0.25rem);
   right: 0;
-  z-index: 10;
   display: grid;
   gap: 2px;
   min-width: 100%;
   margin: 0;
   padding: 0.3rem;
   list-style: none;
+}
+/* What a button opens over the page, here and in the bar (the agent's menu). */
+.view-menu-list, .agent-menu-panel {
+  z-index: 10;
   background: var(--raised);
   border: 1px solid var(--field-line);
   border-radius: var(--radius);
@@ -986,9 +1011,6 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
 .ticket-asset-addons { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); }
 .ticket-asset-body .panel { border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; box-shadow: none; }
 
-/* The number of assets with a problem beside Assets in the sidebar: in the danger colour, and in
-   words, so that the colour is never all that says it. */
-.section-count.problems { color: var(--danger); font-weight: 600; }
 /* A breadcrumb above a page's title, such as Assets / the customer on an asset's page. */
 .trail a { text-decoration: none; }
 
@@ -1246,8 +1268,7 @@ span.priority:is(.high, .urgent) { padding: 0.05em 0.6em; border: 1px solid tran
 .composer-foot:has(.draft-status) label { margin-right: 0; }
 
 /* Administration: one tab per part the agent's role allows, as links along a line. The current tab
-   is marked as the sidebar marks its section: the text colour, bolder words and a bar in the accent,
-   here under it. Only the current tab has a border: forced colours paint every border, transparent
+   is marked by the text colour, bolder words and a bar in the accent under it. Only the current tab has a border: forced colours paint every border, transparent
    ones too, so the others make up the bar's height with padding. On a narrow window the tabs wrap,
    each bar staying under its own tab. */
 .tabs {
