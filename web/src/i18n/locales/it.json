@@ -208,6 +208,11 @@
   "bench.unassigned": "Non assegnati",
   "bench.everyones": "Tutti",
   "bench.filters": "Filtri",
+  "bench.filtersInForce": {
+    "one": "Filtri: {count} attivo",
+    "many": "Filtri: {count} attivi",
+    "other": "Filtri: {count} attivi"
+  },
   "bench.group.open": "Aspettano te",
   "bench.group.waiting": "In attesa",
   "bench.group.resolved": "Risolti negli ultimi 7 giorni",
@@ -218,8 +223,7 @@
   "bench.loading": "Caricamento…",
   "bench.noTicket": "Nessun ticket da mostrare.",
   "bench.row.for": "da {wait}",
-  "bench.row.since": "da {when}",
-  "bench.row.sinceDate": "dal {when}",
+  "bench.row.since": "in attesa da: {when}",
   "bench.row.resolved": "risolto: {when}",
   "bench.row.closed": "chiuso: {when}",
   "bench.row.noRequester": "Nessun richiedente",

@@ -141,10 +141,11 @@ gives the order of its groups as `bench`, with the closed tickets after them.
 _Avoid_: Workspace, dashboard, board
 
 **Queue**:
-The bench's tickets in their groups: those waiting for the help desk first, then the waiting
-ones, then those resolved lately, of the agent, unassigned or everyone's. Only the bench has one:
-the inbox and the outbox are not queues. Not the ticket list, which the core gives in pages and
-the queue is read from.
+The bench's tickets, the agent's, the unassigned ones or everyone's, in their groups: those
+waiting for the help desk first, then the waiting ones, then those resolved lately, and under
+them, when asked for, the closed ones and those resolved earlier. Only the bench has one: the
+inbox and the outbox are not queues. Not the ticket list, which the core gives in pages and the
+queue is read from.
 _Avoid_: Worklist, backlog
 
 **Parent ticket** / **Child ticket**:

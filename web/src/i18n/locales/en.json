@@ -205,6 +205,10 @@
   "bench.unassigned": "Unassigned",
   "bench.everyones": "Everyone's",
   "bench.filters": "Filters",
+  "bench.filtersInForce": {
+    "one": "Filters: {count} in force",
+    "other": "Filters: {count} in force"
+  },
   "bench.group.open": "Waiting for you",
   "bench.group.waiting": "Waiting",
   "bench.group.resolved": "Resolved in the last 7 days",
@@ -216,7 +220,6 @@
   "bench.noTicket": "No ticket to show.",
   "bench.row.for": "for {wait}",
   "bench.row.since": "since {when}",
-  "bench.row.sinceDate": "since {when}",
   "bench.row.resolved": "resolved {when}",
   "bench.row.closed": "closed {when}",
   "bench.row.noRequester": "No requester",

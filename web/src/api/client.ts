@@ -92,11 +92,11 @@ export const notFromOwnPages = (error: unknown): boolean =>
   error instanceof Refused && error.code === 'not_from_own_pages'
 
 /**
- * Whether a request is one of the UI's own refreshes, which it makes on a timer whatever the agent
- * does: true sends the header `hd-refresh`, and the core then needs a live session but takes the
- * request for no activity of the agent, so that a help desk left open in a tab still ends
- * (ADR 0013). Every refresh on a timer passes true; what the agent asks for, by opening a page or
- * with a button, passes nothing.
+ * Whether a request is one of the UI's own, which it makes whatever the agent does: true sends the
+ * header `hd-refresh`, and the core then needs a live session but takes the request for no activity
+ * of the agent, so that a help desk left open in a tab still ends (ADR 0013). Every refresh on a
+ * timer passes true, and so does the page more the bench's queue asks for when the end of a group
+ * comes into view; what the agent asks for, by opening a page or with a button, passes nothing.
  */
 export type OwnRefresh = boolean
 

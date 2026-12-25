@@ -145,9 +145,21 @@ export function withoutBarFilters(filters: TicketFilters): TicketFilters {
   return { ...defaultFilters, assignee: isOnSwitch(filters.assignee) ? filters.assignee : '' }
 }
 
+/**
+ * How many of the filter bar's filters narrow the queue: the states, when they are not those of the
+ * list as it opens, the customer, its site, the topic, the asset, the words searched and another
+ * agent's tickets, each counted once.
+ */
+export function filtersInForceCount(filters: TicketFilters): number {
+  const none = withoutBarFilters(filters)
+  const states = ticketsHref({ ...none, states: filters.states }) !== ticketsHref(none)
+  const others = (['assignee', 'customer', 'site', 'asset', 'topic', 'q'] as const)
+    .filter((name) => filters[name] !== none[name])
+  return (states ? 1 : 0) + others.length
+}
+
 /** Whether one of the filter bar's filters narrows the queue. */
-export const filtersInForce = (filters: TicketFilters) =>
-  ticketsHref(filters) !== ticketsHref(withoutBarFilters(filters))
+export const filtersInForce = (filters: TicketFilters) => filtersInForceCount(filters) > 0
 
 /**
  * How long a wait that began at `since` has lasted, in words: "less than 1 min", "12 min",
@@ -200,14 +212,12 @@ export function whenWords(at: string, now: number, locale: Locale, t: I18n['t'])
 /**
  * What a row says of its ticket's turn: an open ticket for how long it has waited ("for 2 h 10"), a
  * waiting one since when it waits ("since yesterday", "since 2 Dec"), a resolved or closed one when
- * it became so ("resolved 7 Dec"). A date has words of its own after "since", as a language may
- * join the two differently than it does a day's name.
+ * it became so ("resolved 7 Dec"). The words of a language go before any day alike, so they need
+ * no article that would change with the day's number.
  */
 export function rowWhen(row: TicketSummary, now: number, locale: Locale, t: I18n['t']): string {
   if (row.state === 'open') return t('bench.row.for', { wait: waitWords(row.turn_since, now, t) })
   const when = whenWords(row.turn_since, now, locale, t)
-  if (row.state === 'waiting') {
-    return t(dayOf(row.turn_since, now) === 'another' ? 'bench.row.sinceDate' : 'bench.row.since', { when })
-  }
+  if (row.state === 'waiting') return t('bench.row.since', { when })
   return t(row.state === 'resolved' ? 'bench.row.resolved' : 'bench.row.closed', { when })
 }
