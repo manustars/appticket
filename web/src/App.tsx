@@ -21,6 +21,7 @@ import {
 import { AssetList } from './AssetList'
 import { AssetPage } from './AssetPage'
 import { Bar } from './Bar'
+import { Bench } from './Bench'
 import { CustomerPage, Customers } from './Customers'
 import { useI18n } from './i18n/context'
 import { LanguageSwitcher } from './i18n/LanguageSwitcher'
@@ -29,6 +30,7 @@ import { Inbox } from './Inbox'
 import { PageHeadSlot } from './pageHeadSlot'
 import {
   defaultFilters,
+  replace,
   ticketQuery,
   ticketsHref,
   useRoute,
@@ -40,9 +42,7 @@ import { SessionContext, type Session } from './session'
 import { useSessionEnd, type Deadlines, type EndReason } from './sessionEnd'
 import { SessionWarnings } from './SessionWarnings'
 import { ThemeSwitcher } from './ThemeSwitcher'
-import { Tickets } from './Tickets'
 import { RequesterPage } from './Requester'
-import { TicketView } from './TicketView'
 import { usePoll } from './usePoll'
 import { useSignOut } from './useSignOut'
 
@@ -278,8 +278,16 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
     setFilters(route.filters)
   }
   const listHref = ticketsHref(filters)
+  // The bench's filters change in place: going back leaves the bench rather than undoing each
+  // filter. Beside a ticket's own address they change without leaving it, and are kept only here.
+  const onList = route.view === 'tickets'
+  const changeFilters = useCallback((next: TicketFilters) => {
+    if (onList) replace(ticketsHref(next))
+    else setFilters(next)
+  }, [onList])
+  // The tickets the bar counts: those of the bench's filters, as the list gives them, at most 200.
+  // The bench reads its queue by itself, in pages (useQueue.ts).
   const [tickets, setTickets] = useState<TicketSummary[] | null>(null)
-  const [ticketsError, setTicketsError] = useState<unknown>(null)
   const [inbox, setInbox] = useState<InboxMessage[] | null>(null)
   const [inboxFailed, setInboxFailed] = useState(false)
   const { leave, refused: signOutRefused } = useSignOut(signOut, onLeft)
@@ -300,14 +308,10 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
       return
     }
     if (mine === latest.current) {
-      if (list.status === 'fulfilled') {
-        setTickets(list.value)
-        setTicketsError(null)
-      } else {
-        // A refused filter shows the core's words instead of a list it did not give.
-        if (list.reason instanceof Refused) setTickets(null)
-        setTicketsError(list.reason)
-      }
+      // A refused filter counts nothing, and the bench shows the core's words; a list that could
+      // not be had leaves the count as it was.
+      if (list.status === 'fulfilled') setTickets(list.value)
+      else if (list.reason instanceof Refused) setTickets(null)
     }
     if (waiting.status === 'fulfilled') {
       setInbox(waiting.value)
@@ -349,10 +353,7 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
               <SessionWarnings getTimeLeft={getTimeLeft} onDeadlines={onDeadlines} onSignedOut={onSignedOut} />
               {signOutRefused && <p className="error" role="alert">{t('error.notFromOwnPages')}</p>}
               {inboxFailed && <p className="error" role="alert">{t('error.loadFailed')}</p>}
-              {route.view === 'ticket' ? (
-                <TicketView key={route.number} number={route.number} backHref={listHref} onChanged={changed}
-                  onSignedOut={onSignedOut} />
-              ) : route.view === 'inbox' ? (
+              {route.view === 'inbox' ? (
                 <Inbox messages={inbox} onChanged={changed} onSignedOut={onSignedOut} />
               ) : route.view === 'customers' ? (
                 <Customers onSignedOut={onSignedOut} />
@@ -375,7 +376,10 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
               ) : route.view === 'account' ? (
                 <Account onSignedOut={onSignedOut} />
               ) : (
-                <Tickets filters={route.filters} tickets={tickets} error={ticketsError} onSignedOut={onSignedOut} />
+                // The list's address and a ticket's are the same bench: going from one to the other
+                // keeps the queue as it is read and the ticket as it is open.
+                <Bench filters={filters} number={route.view === 'ticket' ? route.number : null} listHref={listHref}
+                  onFilters={changeFilters} onChanged={changed} onSignedOut={onSignedOut} />
               )}
             </div>
           </main>

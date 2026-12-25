@@ -192,9 +192,34 @@ export interface Messages {
   "tickets.priority": { plural: false; placeholders: never; tags: never }
   "tickets.topic": { plural: false; placeholders: never; tags: never }
   "tickets.updated": { plural: false; placeholders: never; tags: never }
-  "tickets.countLine": { plural: false; placeholders: "notClosed" | "unassigned"; tags: never }
-  "tickets.notClosedCount": { plural: true; placeholders: "count"; tags: never }
-  "tickets.unassignedCount": { plural: true; placeholders: "count"; tags: never }
+  "bench.queue": { plural: false; placeholders: never; tags: never }
+  "bench.whose": { plural: false; placeholders: never; tags: never }
+  "bench.mine": { plural: false; placeholders: never; tags: never }
+  "bench.unassigned": { plural: false; placeholders: never; tags: never }
+  "bench.everyones": { plural: false; placeholders: never; tags: never }
+  "bench.filters": { plural: false; placeholders: never; tags: never }
+  "bench.group.open": { plural: false; placeholders: never; tags: never }
+  "bench.group.waiting": { plural: false; placeholders: never; tags: never }
+  "bench.group.resolved": { plural: false; placeholders: never; tags: never }
+  "bench.group.earlier": { plural: false; placeholders: never; tags: never }
+  "bench.group.orMore": { plural: false; placeholders: "count"; tags: never }
+  "bench.group.none": { plural: false; placeholders: never; tags: never }
+  "bench.more": { plural: false; placeholders: never; tags: never }
+  "bench.loading": { plural: false; placeholders: never; tags: never }
+  "bench.noTicket": { plural: false; placeholders: never; tags: never }
+  "bench.row.for": { plural: false; placeholders: "wait"; tags: never }
+  "bench.row.resolved": { plural: false; placeholders: "when"; tags: never }
+  "bench.row.closed": { plural: false; placeholders: "when"; tags: never }
+  "bench.row.noRequester": { plural: false; placeholders: never; tags: never }
+  "bench.row.assetProblem": { plural: false; placeholders: never; tags: never }
+  "bench.row.unassigned": { plural: false; placeholders: never; tags: never }
+  "bench.wait.underMinute": { plural: false; placeholders: never; tags: never }
+  "bench.wait.minutes": { plural: false; placeholders: "minutes"; tags: never }
+  "bench.wait.hours": { plural: false; placeholders: "hours"; tags: never }
+  "bench.wait.hoursMinutes": { plural: false; placeholders: "hours" | "minutes"; tags: never }
+  "bench.wait.days": { plural: true; placeholders: "count"; tags: never }
+  "bench.when.today": { plural: false; placeholders: "time"; tags: never }
+  "bench.when.yesterday": { plural: false; placeholders: never; tags: never }
   "newTicket.customer": { plural: false; placeholders: never; tags: never }
   "newTicket.asset": { plural: false; placeholders: never; tags: never }
   "newTicket.title": { plural: false; placeholders: never; tags: never }
@@ -213,8 +238,6 @@ export interface Messages {
   "filters.allStates": { plural: false; placeholders: never; tags: never }
   "filters.assignee": { plural: false; placeholders: never; tags: never }
   "filters.anyone": { plural: false; placeholders: never; tags: never }
-  "filters.me": { plural: false; placeholders: never; tags: never }
-  "filters.unassigned": { plural: false; placeholders: never; tags: never }
   "filters.customer": { plural: false; placeholders: never; tags: never }
   "filters.allCustomers": { plural: false; placeholders: never; tags: never }
   "filters.offboarded": { plural: false; placeholders: never; tags: never }
