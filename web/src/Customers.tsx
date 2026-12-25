@@ -160,14 +160,14 @@ interface PageProps {
 
 /** The name of each tab, by its id. */
 const tabLabel = {
-  details: 'customerTabs.details',
-  'sites-and-requesters': 'customerTabs.sitesAndRequesters',
-  assets: 'customerTabs.assets',
-  services: 'customerTabs.services',
+  details: 'customer.tab.details',
+  'sites-and-requesters': 'customer.tab.sitesAndRequesters',
+  assets: 'customer.tab.assets',
+  services: 'customer.tab.services',
 } as const satisfies Record<CustomerTab, Key>
 
-export function CustomerPage({ id, tab, onChanged, onSignedOut }: PageProps) {
-  const { t, formatTime } = useI18n()
+export function CustomerPage({ id, tab: named, onChanged, onSignedOut }: PageProps) {
+  const { t, rich, formatTime } = useI18n()
   const session = useSession()
   const { can } = session
   const load = useCallback(() => getCustomer(id), [id])
@@ -196,19 +196,22 @@ export function CustomerPage({ id, tab, onChanged, onSignedOut }: PageProps) {
   // Offboarding and bringing back belong to the whole installation.
   const offboards = canInstallationWide(session, 'customers.manage')
   // An address without a tab, as every link to the page had before the tabs, shows the first.
-  const shown = tab ?? 'details'
-  const part = { customer: c, readOnly, onChanged: changed, onSignedOut }
+  const shown = named ?? 'details'
+  const partProps = { customer: c, readOnly, onChanged: changed, onSignedOut }
   return (
     <div className="page customer-page">
       <PageHead back={{ href: customersHref, label: t('customer.back') }} title={c.name}
         line={<>
           {c.is_help_desk && <Tag>{t('marker.helpDesk')}</Tag>}
           {c.offboarded_at && <Tag tone="ended">{t('marker.offboarded')}</Tag>}
-          <a href={ticketsHref({ ...defaultFilters, customer: c.id })}>
-            {t('customer.activeTicketCount', { count: c.active_tickets })}
-          </a>
-          <span aria-hidden="true">·</span>
-          <span>{t('customer.requesterCount', { count: c.requesters })}</span>
+          {/* One piece of the line, so that the message decides what stands between the counts. */}
+          <span>
+            {rich('customer.countLine', {
+              tickets: t('customer.activeTicketCount', { count: c.active_tickets }),
+              requesters: t('customer.requesterCount', { count: c.requesters }),
+              link: (inner) => <a href={ticketsHref({ ...defaultFilters, customer: c.id })}>{inner}</a>,
+            })}
+          </span>
         </>} />
       <Problem error={customer.error} />
       {/* What is said of the customer as a whole stays above the tabs, whichever is shown. */}
@@ -219,25 +222,25 @@ export function CustomerPage({ id, tab, onChanged, onSignedOut }: PageProps) {
         <BringBack customer={c} onChanged={changed} onSignedOut={onSignedOut} />
       )}
       <Tabs label={c.name}
-        tabs={customerTabs.map((one) => ({ href: customerHref(c.id, one), label: t(tabLabel[one]), current: one === shown }))} />
+        tabs={customerTabs.map((tab) => ({ href: customerHref(c.id, tab), label: t(tabLabel[tab]), current: tab === shown }))} />
       {/* Every part stays while the page is open, as when they were one under the other: what is
           typed in a form, or the details being edited, is still there after a look at another
           tab. Those not shown are hidden, out of sight and of the keyboard's way. */}
       <div className="customer-part" hidden={shown !== 'details'}>
         <div className="customer-details">
           <div>
-            <CustomerDetails {...part} />
+            <CustomerDetails {...partProps} />
             {!offboarded && offboards && <Offboard customer={c} onChanged={changed} onSignedOut={onSignedOut} />}
           </div>
           <div>
-            <Domains {...part} />
-            <ExternalReferences {...part} />
+            <Domains {...partProps} />
+            <ExternalReferences {...partProps} />
           </div>
         </div>
       </div>
       <div className="customer-part" hidden={shown !== 'sites-and-requesters'}>
-        <Sites {...part} />
-        <Requesters {...part} />
+        <Sites {...partProps} />
+        <Requesters {...partProps} />
       </div>
       <div className="customer-part" hidden={shown !== 'assets'}>
         <CustomerAssets customer={c} readOnly={catalogReadOnly} onSignedOut={onSignedOut} />
