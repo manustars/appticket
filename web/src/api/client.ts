@@ -236,6 +236,22 @@ export function listTickets(query: TicketQuery = {}, ownRefresh: OwnRefresh = fa
   return json('GET', withQuery('/api/tickets', query), undefined, { ownRefresh })
 }
 
+/**
+ * A page of the tickets of one state in the order of the bench, the longest wait first among the
+ * open and the waiting ones and the latest first among the resolved and the closed ones: at most
+ * `limit` rows (1 to 200), after `cursor` when given, and the cursor of the page after it, null on
+ * the last page.
+ */
+export async function listBenchPage(
+  query: TicketQuery, state: TicketState, limit: number, cursor: string | null, ownRefresh: OwnRefresh = false,
+): Promise<{ rows: TicketSummary[]; next: string | null }> {
+  const path = withQuery('/api/tickets', {
+    ...query, state, order: 'bench', limit: String(limit), cursor: cursor ?? undefined,
+  })
+  const response = await call('GET', path, undefined, { ownRefresh })
+  return { rows: (await response.json()) as TicketSummary[], next: response.headers.get('hd-next-cursor') }
+}
+
 /** `path` with the parts of `query` that are set as its query string, if any. */
 function withQuery(path: string, query: Readonly<Record<string, string | undefined>>): string {
   const params = new URLSearchParams()

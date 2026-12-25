@@ -1590,3 +1590,78 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 @media (width < 480px) {
   .account-who { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* The bench (Bench.tsx): the Tickets section. From 900 px of window up, the queue (356 px) beside
+   the open ticket; from 1100 px up, the ticket's side (344 px) beside its conversation, and under it
+   below that. Under 900 px one column shows at a time: the queue on the list's address, the ticket
+   on its own, with the ticket's way back above its title. The page scrolls with the ticket; the
+   queue stays under the bar and scrolls by itself, which it could not inside a box that scrolls
+   sideways: the page's body clips there instead. */
+.page-body:has(.bench) { overflow-x: clip; }
+.bench { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem 1.5rem; align-items: start; }
+.bench-queue { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.9rem; align-content: start; min-width: 0; }
+.bench-ticket { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem 1.5rem; align-items: start; min-width: 0; }
+.bench-ticket > .page-head { padding: 0; }
+/* The ticket view keeps its two boxes; where they stand is the bench's to say. */
+.bench .ticket { max-width: none; grid-template-columns: minmax(0, 1fr); }
+@media (width >= 900px) {
+  .bench { grid-template-columns: 23.7333rem minmax(0, 1fr); }
+  /* The bar's height at its tallest and 1rem of room above; 1rem of room below. The room at the
+     sides keeps the rows' focus rings and the open row's shadow from being cut. */
+  .bench-queue { position: sticky; top: 4.5rem; max-height: calc(100dvh - 5.5rem); margin: -0.4rem; padding: 0.4rem; overflow-y: auto; }
+  /* The queue is beside the ticket: no way back to it is needed. */
+  .bench-ticket .back { display: none; }
+}
+@media (width < 900px) {
+  .bench.on-queue .bench-ticket, .bench.on-ticket .bench-queue { display: none; }
+}
+/* The head and the conversation in the first column, one under the other, and the side in the
+   second, beside them both: the ticket view's own box draws nothing, and its children are placed
+   as the bench's. The last row takes the height the side has more than they do. */
+@media (width >= 1100px) {
+  .bench-ticket { grid-template-columns: minmax(0, 1fr) 22.9333rem; grid-template-rows: auto auto 1fr; }
+  .bench-ticket > *, .bench .ticket > * { grid-column: 1; }
+  .bench .ticket { display: contents; }
+  .bench .ticket > .ticket-side { grid-column: 2; grid-row: 1 / span 3; }
+}
+/* Whose tickets, and the new ticket: side by side while there is room. */
+.bench-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.bench-filters > summary { justify-self: start; color: var(--muted); font-size: 0.8667rem; cursor: pointer; }
+.bench-filters[open] > summary { margin-bottom: 0.6rem; }
+/* The form of a new ticket in the queue's width. */
+.bench-queue .new-ticket-form { margin-bottom: 0; }
+.bench-group h2 { display: flex; align-items: baseline; gap: 0.5rem; margin: 0 0 0.3rem; padding-inline: 0.2rem; font-size: 0.8667rem; font-weight: 700; }
+.bench-group h2 .count { color: var(--muted); font-weight: 600; }
+.bench-group ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.15rem; }
+.bench-group .empty { margin: 0; padding-inline: 0.2rem; font-size: 0.8667rem; }
+.bench-more { justify-self: start; margin-top: 0.3rem; font-size: 0.8667rem; }
+/* A row of the queue: the avatar, then who waits and for how long on one line, and under them the
+   title, the number with the customer, and the tags. The whole row is the link to its ticket. */
+.bench-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.1rem 0.7rem;
+  align-items: baseline;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  color: var(--text);
+  text-decoration: none;
+}
+.bench-row .avatar { grid-row: 1 / span 4; align-self: start; }
+.bench-row-who { color: var(--muted); font-size: 0.8667rem; overflow-wrap: anywhere; }
+.bench-row-wait { color: var(--muted); font-size: 0.8667rem; white-space: nowrap; }
+.bench-row-wait.long { color: var(--warn); font-weight: 700; }
+.bench-row :is(.bench-row-title, .bench-row-about, .bench-row-tags) { grid-column: 2 / -1; }
+.bench-row-title { font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.bench-row-about { color: var(--muted); font-size: 0.8667rem; overflow-wrap: anywhere; }
+.bench-row-tags { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.4rem; }
+.bench-row-tags:not(:empty) { margin-top: 0.25rem; }
+.bench-row-assignee { color: var(--muted); font-size: 0.8333rem; overflow-wrap: anywhere; }
+.bench-row:hover { background: var(--sunk); border-color: var(--line); }
+/* The open row: raised on the surface, with an edge in the accent; aria-current says it too. */
+.bench-row[aria-current] { background: var(--surface); border-color: var(--line); box-shadow: inset 3px 0 0 var(--accent), var(--card-shadow); }
+/* Forced colours drop the fill and the shadow: the open row is outlined instead. */
+@media (forced-colors: active) {
+  .bench-row[aria-current] { border-color: Highlight; border-inline-start-width: 4px; }
+}

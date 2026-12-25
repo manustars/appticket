@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   getAsset,
   getCustomer,
   listAgents,
   listAllCustomers,
   listTopics,
-  Refused,
   type AgentEntry,
   type CustomerDetail,
   type CustomerSummary,
@@ -17,8 +16,6 @@ import { DepartedMarker } from './DepartedMarker'
 import { useI18n } from './i18n/context'
 import { inLocale } from './i18n/locale'
 import { ShortInstant } from './Instant'
-import { NewTicket } from './NewTicket'
-import { PageHead } from './PageHead'
 import { Pill, Pills } from './Pills'
 import { TicketStateMark } from './StateMark'
 import { TopicPath } from './TopicPicker'
@@ -26,76 +23,16 @@ import { flatten, sortedByName } from './topicTree'
 import { breakAfterAt } from './people'
 import {
   allStates,
-  defaultFilters,
   go,
   notClosed,
-  parseRoute,
-  replace,
   ticketHref,
-  ticketsHref,
   type TicketFilters,
 } from './route'
-import { useSession } from './session'
+import { bySwitch, filtersInForce, withoutBarFilters } from './queue'
 import { useLoad } from './useAction'
 
 /** How long typing pauses before the search is sent. */
 const searchDelay = 300
-
-interface Props {
-  filters: TicketFilters
-  /** null until the first answer for these filters arrives. */
-  tickets: TicketSummary[] | null
-  /** Why the list could not be loaded, or null. */
-  error: unknown
-  onSignedOut: () => void
-}
-
-export function Tickets({ filters, tickets, error, onSignedOut }: Props) {
-  const { t } = useI18n()
-  const filtered = ticketsHref(filters) !== ticketsHref({ ...defaultFilters, states: allStates })
-  const [opening, setOpening] = useState(false)
-  // Opening tickets by hand is a permission of its own; reading the list is not.
-  const canOpen = useSession().can('tickets.open')
-  return (
-    <div className="tickets-screen">
-      <PageHead title={t('desk.tickets')} line={tickets && <CountLine tickets={tickets} />}
-        actions={canOpen && !opening && (
-        <button type="button" className="new-ticket" onClick={() => setOpening(true)}>{t('tickets.new')}</button>
-      )} />
-      <TicketFilterBar filters={filters} onSignedOut={onSignedOut} />
-      {canOpen && opening && (
-        // A customer picked in the filter is the likely one for the new ticket.
-        <NewTicket customerId={filters.customer} onCancel={() => setOpening(false)} onSignedOut={onSignedOut} />
-      )}
-      {error !== null && (
-        <p className="error" role="alert">
-          {error instanceof Refused ? error.message : t('error.loadFailed')}
-        </p>
-      )}
-      {tickets !== null && tickets.length === 0 && (
-        <p className="empty">{filtered ? t('tickets.noMatch') : t('tickets.empty')}</p>
-      )}
-      {tickets !== null && tickets.length > 0 && (
-        // In a narrow window the table scrolls on its own, under the filters, rather than the page.
-        <div className="table-scroll"><TicketTable tickets={tickets} /></div>
-      )}
-    </div>
-  )
-}
-
-/**
- * The state of the queue among the tickets listed: how many are not closed, and how many of those
- * are unassigned (a closed ticket is no work left, assigned or not). The core lists at most 200, the
- * most recently updated, so this counts those (as the bar's count does).
- */
-function CountLine({ tickets }: { tickets: TicketSummary[] }) {
-  const { t } = useI18n()
-  const notClosed = tickets.filter((ticket) => ticket.state !== 'closed')
-  return t('tickets.countLine', {
-    notClosed: t('tickets.notClosedCount', { count: notClosed.length }),
-    unassigned: t('tickets.unassignedCount', { count: notClosed.filter((ticket) => !ticket.assignee_name).length }),
-  })
-}
 
 /**
  * Tickets as rows, each a link to its ticket; resolved and closed ones dimmed (index.css). The
@@ -156,30 +93,31 @@ function stateChoice(states: TicketState[]): 'all' | 'notClosed' | 'other' {
   return 'other'
 }
 
-/** The pills an assignee is picked with; an agent's id comes only from an address. */
-const assigneePills = [['', 'filters.anyone'], ['me', 'filters.me'], ['none', 'filters.unassigned']] as const
-
-/** The filters in the address now, which may be newer than the ones this render saw. */
-function currentFilters(): TicketFilters {
-  const route = parseRoute(window.location.hash)
-  return route.view === 'tickets' ? route.filters : defaultFilters
-}
-
-/**
- * Changes the address in place: going back leaves the list rather than undoing each filter, and
- * the list it returns to keeps its filters.
- */
-function setFilters(change: Partial<TicketFilters>) {
-  replace(ticketsHref({ ...currentFilters(), ...change }))
-}
-
 const loadCustomers = () => listAllCustomers()
 const loadTopics = () => listTopics()
 
-function TicketFilterBar({ filters, onSignedOut }: { filters: TicketFilters; onSignedOut: () => void }) {
+/**
+ * The filters of the queue but whose tickets it shows, which the bench's switch picks: the state,
+ * the customer and its site, the topic, the asset an address asks for and the words to search.
+ * `onChange` is told the filters to show next.
+ */
+export function TicketFilterBar({ filters, onChange, onSignedOut }: {
+  filters: TicketFilters
+  onChange: (filters: TicketFilters) => void
+  onSignedOut: () => void
+}) {
   const { t, locale } = useI18n()
-  // Agents are named only for an agent's id in the address; the pills need none.
-  const byAgent = !assigneePills.some(([value]) => value === filters.assignee)
+  // The filters and what to tell of them as they are when a change is made, which for the search
+  // is a moment after its last key.
+  const latest = useRef({ filters, onChange })
+  useLayoutEffect(() => {
+    latest.current = { filters, onChange }
+  })
+  const setFilters = useCallback((change: Partial<TicketFilters>) => {
+    latest.current.onChange({ ...latest.current.filters, ...change })
+  }, [])
+  // Agents are named only for an agent's id in the address; the switch needs none.
+  const byAgent = !bySwitch(filters.assignee)
   const loadAgents = useCallback(() => (byAgent ? listAgents() : Promise.resolve([])), [byAgent])
   const agents = useLoad<AgentEntry[]>(loadAgents, onSignedOut)
   const customers = useLoad<CustomerSummary[]>(loadCustomers, onSignedOut)
@@ -196,7 +134,8 @@ function TicketFilterBar({ filters, onSignedOut }: { filters: TicketFilters; onS
   const assetName = useLoad<string | null>(loadAsset, onSignedOut)
   const topics = useLoad<Topic[]>(loadTopics, onSignedOut)
   const choice = stateChoice(filters.states)
-  const isDefault = ticketsHref(filters) === ticketsHref(defaultFilters)
+  const reset = withoutBarFilters(filters)
+  const isDefault = !filtersInForce(filters)
 
   // The search box keeps what is typed; the address follows once typing pauses.
   const [text, setText] = useState(filters.q)
@@ -212,7 +151,7 @@ function TicketFilterBar({ filters, onSignedOut }: { filters: TicketFilters; onS
     setText(value)
     clearTimeout(timer.current)
     timer.current = setTimeout(() => setFilters({ q: value.trim() }), searchDelay)
-  }, [])
+  }, [setFilters])
 
   // Offboarded customers keep their history, so they can be picked too, apart from the others.
   const active = customers.data?.filter((c) => !c.offboarded_at) ?? []
@@ -246,14 +185,12 @@ function TicketFilterBar({ filters, onSignedOut }: { filters: TicketFilters; onS
         </Pill>
         {choice === 'other' && <Pill pressed>{filters.states.map((s) => t(`state.${s}`)).join(', ')}</Pill>}
       </Pills>
-      <Pills label={t('filters.assignee')}>
-        {assigneePills.map(([value, label]) => (
-          <Pill key={value} pressed={filters.assignee === value} onPress={() => setFilters({ assignee: value })}>
-            {t(label)}
-          </Pill>
-        ))}
-        {byAgent && <Pill pressed>{agentName ?? filters.assignee}</Pill>}
-      </Pills>
+      {byAgent && (
+        <Pills label={t('filters.assignee')}>
+          <Pill pressed={false} onPress={() => setFilters({ assignee: '' })}>{t('filters.anyone')}</Pill>
+          <Pill pressed>{agentName ?? filters.assignee}</Pill>
+        </Pills>
+      )}
       {filters.asset && (
         // An asset outside the agent's customer access reads as one that does not exist: by its id.
         <Pills label={t('filters.asset')}>
@@ -312,7 +249,7 @@ function TicketFilterBar({ filters, onSignedOut }: { filters: TicketFilters; onS
       {!isDefault && (
         <button type="button" className="quiet" onClick={() => {
           clearTimeout(timer.current)
-          replace(ticketsHref(defaultFilters))
+          onChange(reset)
         }}>{t('filters.reset')}</button>
       )}
     </form>
