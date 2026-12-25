@@ -944,7 +944,7 @@
         "tags": [
           "add-ons"
         ],
-        "summary": "A ticket with its messages and links, without internal notes, announcements, remote sessions\nand its customer's key requesters; `worked_on_by_agent` says whether an agent has worked on it\nall the same, and `reference` is given to the add-on that opened it with a ticket reference.\nScope `tickets:read`.",
+        "summary": "A ticket with its messages and links, without internal notes, announcements, remote sessions,\nits customer's key requesters and the sites it is at; `worked_on_by_agent` says whether an agent has worked on it\nall the same, and `reference` is given to the add-on that opened it with a ticket reference.\nScope `tickets:read`.",
         "operationId": "ticket",
         "parameters": [
           {
@@ -10176,7 +10176,7 @@
             }
           }
         ],
-        "description": "A ticket as an add-on reads it: as agents do, without internal notes, announcements and the\ncustomer's key requesters, and with the add-on's own ticket reference."
+        "description": "A ticket as an add-on reads it: as agents do, without internal notes, announcements, the\ncustomer's key requesters and the sites the ticket is at, and with the add-on's own ticket\nreference."
       },
       "AddonTicketOpened": {
         "type": "object",
@@ -15589,6 +15589,7 @@
           "followed_by",
           "proposals",
           "created_at",
+          "turn_since",
           "updated_at",
           "timeline"
         ],
@@ -15716,6 +15717,16 @@
             },
             "description": "Services of the help desk the ticket is about."
           },
+          "sites": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/SiteRef"
+            },
+            "description": "The sites the ticket is at, as the ticket list gives them: those of the assets it links,\nelse its requester's; a closed ticket stays at the sites it was at when it was closed. By\nname. Given to agents only: add-ons never get it."
+          },
           "state": {
             "$ref": "#/components/schemas/TicketState"
           },
@@ -15739,6 +15750,11 @@
                 "type": "null"
               }
             ]
+          },
+          "turn_since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Since when it is the turn the state says, as the ticket list gives it. On an open ticket,\nsince when the help desk owes the next step: the last of its opening, its return to Open\nand the last message received on it, an automatic one that joined it by itself aside; an\nagent's reply does not change it. On a waiting ticket, since when it waits; on a resolved\nor closed one, when it was resolved or closed."
           },
           "updated_at": {
             "type": "string",

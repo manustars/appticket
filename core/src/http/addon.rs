@@ -347,8 +347,9 @@ async fn opened_tickets(
     ))
 }
 
-/// A ticket as an add-on reads it: as agents do, without internal notes, announcements and the
-/// customer's key requesters, and with the add-on's own ticket reference.
+/// A ticket as an add-on reads it: as agents do, without internal notes, announcements, the
+/// customer's key requesters and the sites the ticket is at, and with the add-on's own ticket
+/// reference.
 #[derive(Serialize, ToSchema)]
 pub struct AddonTicket {
     #[serde(flatten)]
@@ -364,19 +365,21 @@ async fn seen_by(state: &AppState, caller: &Caller, number: i64) -> Result<Addon
     let mut detail = tickets::detail_without_remote_sessions(&state.db, number).await?;
     // Internal notes are for agents only; an add-on never sees them. Nor the customer's key
     // requesters and where they are written to, which announcements name too: no add-on needs
-    // them. Who reached which device, the remote sessions, is not even read.
+    // them. Nor the sites, which say where a requester is. Who reached which device, the remote
+    // sessions, is not even read.
     detail
         .timeline
         .retain(|entry| matches!(entry, tickets::TimelineEntry::Message(_)));
     detail.key_requesters = None;
+    detail.sites = None;
     Ok(AddonTicket {
         detail,
         reference: addon_tickets::reference_of(&state.db, caller.id, number).await?,
     })
 }
 
-/// A ticket with its messages and links, without internal notes, announcements, remote sessions
-/// and its customer's key requesters; `worked_on_by_agent` says whether an agent has worked on it
+/// A ticket with its messages and links, without internal notes, announcements, remote sessions,
+/// its customer's key requesters and the sites it is at; `worked_on_by_agent` says whether an agent has worked on it
 /// all the same, and `reference` is given to the add-on that opened it with a ticket reference.
 /// Scope `tickets:read`.
 #[utoipa::path(get, path = "/api/addon/tickets/{number}", tag = "add-ons",

@@ -1,8 +1,8 @@
 // The bench's queue as read from the core: the tickets of each state asked for, a page at a time in
 // the order of the bench, each state with its own cursor (the ticket list, GET /api/tickets).
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { listBenchPage, Unauthorized, type OwnRefresh, type TicketQuery, type TicketState } from './api/client'
-import { withPage, type Reading, type Readings } from './queue'
+import { listBenchPage, Unauthorized, type OwnRefresh, type TicketDetail, type TicketQuery, type TicketState } from './api/client'
+import { withPage, withTicket, type Reading, type Readings } from './queue'
 import { ticketQuery, ticketsHref, type TicketFilters } from './route'
 import { usePoll } from './usePoll'
 
@@ -42,6 +42,11 @@ export interface Queue {
   more: (state: TicketState, byItself?: boolean) => void
   /** Reads again what is held, after a change the agent made. */
   refresh: () => void
+  /**
+   * Shows the open ticket, as its page has just read it, on its row: at once, where reading the
+   * queue again waits for the readings under way and, now and then, for an add-on.
+   */
+  put: (ticket: TicketDetail) => void
 }
 
 /**
@@ -133,11 +138,20 @@ export function useQueue(filters: TicketFilters, onSignedOut: () => void): Queue
   usePoll(read)
 
   const refresh = useCallback(() => read(), [read])
+  const put = useCallback((ticket: TicketDetail) => {
+    const { key, readings } = shown.current
+    if (!readings) return
+    const after = withTicket(readings, ticket)
+    if (after === readings) return
+    shown.current.readings = after
+    setHeld({ key, readings: after })
+  }, [])
   return {
     readings: held?.key === key ? held.readings : null,
     error: failure?.key === key ? failure.error : null,
     readingOn: readingOn?.key === key ? readingOn.state : null,
     more,
     refresh,
+    put,
   }
 }

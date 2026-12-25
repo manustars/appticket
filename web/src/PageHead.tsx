@@ -17,6 +17,8 @@ interface Props {
    * what the section holds in a few words (Services). Null or false draw nothing.
    */
   line?: ReactNode
+  /** What the page's subject is of, on a line above the title: the open ticket's number and customer. */
+  above?: ReactNode
   /** The page's own actions, at the head's other end. Null or false draw nothing. */
   actions?: ReactNode
   /**
@@ -34,7 +36,7 @@ interface Step {
 /** Whether a part was given something to draw; `cond && <… />` that is false gives nothing. */
 const given = (node: ReactNode) => node !== undefined && node !== null && node !== false && node !== ''
 
-export function PageHead({ title, line, actions, back }: Props) {
+export function PageHead({ title, above, line, actions, back }: Props) {
   const { t } = useI18n()
   const slot = useContext(PageHeadSlot)
   if (!slot) return null
@@ -50,6 +52,7 @@ export function PageHead({ title, line, actions, back }: Props) {
           ))}
         </nav>
       ) : back && <a className="back" href={back.href}>{back.label}</a>}
+      {given(above) && <p className="page-above">{above}</p>}
       {(given(title) || given(line) || given(actions)) && (
         <div className="page-title">
           {given(title) && <h1>{title}</h1>}

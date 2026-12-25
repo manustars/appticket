@@ -1,22 +1,36 @@
 // A compact select: a choice among many in one pill, its label inside before the value chosen
-// (.compact-select in index.css). For the filters above a list, where a field with its label over
-// it would take a line of its own.
-import type { ReactNode } from 'react'
+// (.compact-select in index.css). For the filters above a list and the open ticket's controls,
+// where a field with its label over it would take a line of its own.
+import type { KeyboardEvent, ReactNode, SyntheticEvent } from 'react'
 
 interface Props {
-  label: string
+  label: ReactNode
+  /** What the select is called where the label in sight does not say it by itself. */
+  name?: string
   value: string
   onChange: (value: string) => void
   disabled?: boolean
+  /**
+   * While a change is on its way nothing can be chosen, but the select keeps the keyboard's focus,
+   * which it would lose if disabled.
+   */
+  busy?: boolean
+  /** A value that asks for attention: tinted, and with `strong` outlined too. */
+  attention?: 'plain' | 'strong'
   /** The select's options. */
   children: ReactNode
 }
 
-export function CompactSelect({ label, value, onChange, disabled, children }: Props) {
+export function CompactSelect({ label, name, value, onChange, disabled, busy = false, attention, children }: Props) {
+  const hold = (event: SyntheticEvent) => { if (busy) event.preventDefault() }
+  const holdKey = (event: KeyboardEvent) => { if (event.key !== 'Tab') hold(event) }
   return (
-    <label className="compact-select">
+    <label className={attention ? `compact-select attention ${attention}` : 'compact-select'}>
       <span>{label}</span>
-      <select value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>{children}</select>
+      <select aria-label={name} value={value} disabled={disabled} aria-disabled={busy || undefined}
+        onMouseDown={hold} onKeyDown={holdKey} onChange={(e) => { if (!busy) onChange(e.target.value) }}>
+        {children}
+      </select>
     </label>
   )
 }

@@ -1,6 +1,6 @@
 // The bench: the Tickets section. The queue on the left, in its groups, and the open ticket beside
 // it, so that an agent answers one ticket after another without leaving the page (.bench in
-// index.css). The ticket and what it is about are the ticket view as it was, moved here whole.
+// index.css).
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Refused, type TicketState, type TicketSummary } from './api/client'
 import { addonName } from './addon'
@@ -58,7 +58,7 @@ export function Bench({ filters, number, listHref, tickets, onFilters, onChanged
   // Opening tickets by hand is a permission of its own; reading the queue is not.
   const canOpen = useSession().can('tickets.open')
   const queue = useQueue(filters, onSignedOut)
-  const { readings, refresh } = queue
+  const { readings, refresh, put } = queue
   // Every wait on the queue is counted from the same instant, a minute at a time.
   const now = useNow(true)
   const groups = useMemo(() => groupRows(readings ?? {}, filters.states, now), [readings, filters.states, now])
@@ -94,6 +94,7 @@ export function Bench({ filters, number, listHref, tickets, onFilters, onChanged
   }, [refresh, onChanged])
   // Held in state, not a ref: the ticket draws its head once the element is on the page.
   const [headSlot, setHeadSlot] = useState<HTMLElement | null>(null)
+  const openRow = groups.flatMap((group) => group.rows).find((row) => row.number === open) ?? null
   const empty = readings !== null && groups.every((group) => group.rows.length === 0)
 
   return (
@@ -152,7 +153,8 @@ export function Bench({ filters, number, listHref, tickets, onFilters, onChanged
         <div className="page-head" ref={setHeadSlot} />
         <PageHeadSlot value={headSlot}>
           {open !== null ? (
-            <TicketView key={open} number={open} backHref={listHref} onChanged={changed} onSignedOut={onSignedOut} />
+            <TicketView key={open} number={open} backHref={listHref} now={now} row={openRow} onRead={put}
+              onChanged={changed} onSignedOut={onSignedOut} />
           ) : empty && (
             <p className="empty">{t('bench.noTicket')}</p>
           )}
@@ -228,8 +230,8 @@ function QueueRow({ row, open, withAssignee, now }: {
       {/* Since when the ticket's turn is whose it is: in words for how long on an open ticket, where
           the colour only repeats what they say, and as a day on the others. The exact time is under
           the pointer only: the row is a link, which can hold no button to press for it as the
-          lists' instants have, so the keyboard does not reach it here. What it finds is on the open
-          ticket: when it was opened, and each message with its time. */}
+          lists' instants have, so the keyboard does not reach it here. The band
+          of the open ticket has it in their reach (TicketHead.tsx). */}
       <time className={row.state === 'open' && isLongWait(row.turn_since, now) ? 'bench-row-wait long' : 'bench-row-wait'}
         dateTime={row.turn_since} title={formatTime(row.turn_since)}>
         {rowWhen(row, now, locale, t)}
