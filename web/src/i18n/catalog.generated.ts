@@ -41,6 +41,7 @@ export interface Messages {
   "desk.admin": { plural: false; placeholders: never; tags: never }
   "desk.account": { plural: false; placeholders: never; tags: never }
   "desk.signOut": { plural: false; placeholders: never; tags: never }
+  "desk.agentMenu": { plural: false; placeholders: "name"; tags: never }
   "pageHead.trail": { plural: false; placeholders: never; tags: never }
   "session.inactivitySoon": { plural: false; placeholders: never; tags: never }
   "session.timeLeft": { plural: false; placeholders: "left"; tags: never }

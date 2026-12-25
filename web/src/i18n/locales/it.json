@@ -41,6 +41,7 @@
   "desk.admin": "Amministrazione",
   "desk.account": "Il tuo account",
   "desk.signOut": "Esci",
+  "desk.agentMenu": "Il tuo menu, {name}",
   "pageHead.trail": "Percorso",
   "session.inactivitySoon": "La sessione sta per terminare per inattività.",
   "session.timeLeft": "Tempo rimasto: {left}",
