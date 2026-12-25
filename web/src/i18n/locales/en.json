@@ -185,12 +185,20 @@
   "tickets.title": "Title",
   "tickets.customer": "Customer",
   "tickets.sites": "Sites",
-  "tickets.requester": "Requester",
   "tickets.assignee": "Assignee",
   "tickets.state": "State",
   "tickets.priority": "Priority",
   "tickets.topic": "Topic",
   "tickets.updated": "Updated",
+  "tickets.countLine": "{notClosed}, {unassigned}",
+  "tickets.notClosedCount": {
+    "one": "{count} not closed",
+    "other": "{count} not closed"
+  },
+  "tickets.unassignedCount": {
+    "one": "{count} unassigned",
+    "other": "{count} unassigned"
+  },
   "bench.queue": "Queue",
   "bench.whose": "Whose tickets",
   "bench.mine": "My tickets",
@@ -207,6 +215,8 @@
   "bench.loading": "Loading…",
   "bench.noTicket": "No ticket to show.",
   "bench.row.for": "for {wait}",
+  "bench.row.since": "since {when}",
+  "bench.row.sinceDate": "since {when}",
   "bench.row.resolved": "resolved {when}",
   "bench.row.closed": "closed {when}",
   "bench.row.noRequester": "No requester",

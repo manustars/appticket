@@ -104,9 +104,11 @@ interface CallOptions {
   /** The request outlives the page, as a draft saved while leaving it. */
   keepalive?: boolean
   ownRefresh?: OwnRefresh
+  /** How long to wait for the answer before giving the request up; without it, as long as it takes. */
+  timeoutMs?: number
 }
 
-async function call(method: string, path: string, body?: unknown, { keepalive = false, ownRefresh = false }: CallOptions = {}): Promise<Response> {
+async function call(method: string, path: string, body?: unknown, { keepalive = false, ownRefresh = false, timeoutMs }: CallOptions = {}): Promise<Response> {
   const headers: Record<string, string> = {}
   if (body !== undefined) headers['content-type'] = 'application/json'
   if (ownRefresh) headers['hd-refresh'] = '1'
@@ -115,6 +117,7 @@ async function call(method: string, path: string, body?: unknown, { keepalive = 
     keepalive,
     credentials: 'same-origin',
     headers,
+    signal: timeoutMs === undefined ? undefined : AbortSignal.timeout(timeoutMs),
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   if (response.status === 401) throw new Unauthorized()
@@ -237,10 +240,17 @@ export function listTickets(query: TicketQuery = {}, ownRefresh: OwnRefresh = fa
 }
 
 /**
+ * How long the bench waits for a page of its queue: well over the 5 seconds the core may wait for an
+ * add-on. The queue reads one request after another, so one that never ends, as on a network that
+ * changed under a sleeping laptop, would stop every reading after it.
+ */
+const benchPageTimeoutMs = 30_000
+
+/**
  * A page of the tickets of one state in the order of the bench, the longest wait first among the
  * open and the waiting ones and the latest first among the resolved and the closed ones: at most
  * `limit` rows (1 to 200), after `cursor` when given, and the cursor of the page after it, null on
- * the last page.
+ * the last page. Given up, as a failure, when no answer comes in 30 seconds.
  */
 export async function listBenchPage(
   query: TicketQuery, state: TicketState, limit: number, cursor: string | null, ownRefresh: OwnRefresh = false,
@@ -248,7 +258,7 @@ export async function listBenchPage(
   const path = withQuery('/api/tickets', {
     ...query, state, order: 'bench', limit: String(limit), cursor: cursor ?? undefined,
   })
-  const response = await call('GET', path, undefined, { ownRefresh })
+  const response = await call('GET', path, undefined, { ownRefresh, timeoutMs: benchPageTimeoutMs })
   return { rows: (await response.json()) as TicketSummary[], next: response.headers.get('hd-next-cursor') }
 }
 

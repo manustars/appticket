@@ -12,7 +12,6 @@ import {
   type TicketSummary,
   type Topic,
 } from './api/client'
-import { DepartedMarker } from './DepartedMarker'
 import { useI18n } from './i18n/context'
 import { inLocale } from './i18n/locale'
 import { ShortInstant } from './Instant'
@@ -20,7 +19,6 @@ import { Pill, Pills } from './Pills'
 import { TicketStateMark } from './StateMark'
 import { TopicPath } from './TopicPicker'
 import { flatten, sortedByName } from './topicTree'
-import { breakAfterAt } from './people'
 import {
   allStates,
   go,
@@ -28,22 +26,20 @@ import {
   ticketHref,
   type TicketFilters,
 } from './route'
-import { bySwitch, filtersInForce, withoutBarFilters } from './queue'
+import { filtersInForce, isOnSwitch, withoutBarFilters } from './queue'
 import { useLoad } from './useAction'
 
 /** How long typing pauses before the search is sent. */
 const searchDelay = 300
 
 /**
- * Tickets as rows, each a link to its ticket; resolved and closed ones dimmed (index.css). The
- * requester goes under the title, so that a narrow window leaves the title its width; a ticket
- * without one, for example planned work or one an add-on opened, has no line there, and neither
- * has any ticket with `withRequester` false, as on the requester's own page. The topic, by its
- * path in the agent's language and marked when retired, customer, sites and assignee wrap too, so
+ * Tickets as rows, each a link to its ticket; resolved and closed ones dimmed (index.css): the
+ * tickets of one requester, on the requester's page, so no row names who asked. The topic, by its
+ * path in the agent's language and marked when retired, customer, sites and assignee wrap, so
  * that the table fits a narrower window before it scrolls. When each was updated reads in short,
  * its exact time when pressed.
  */
-export function TicketTable({ tickets, withRequester = true }: { tickets: TicketSummary[]; withRequester?: boolean }) {
+export function TicketTable({ tickets }: { tickets: TicketSummary[] }) {
   const { t } = useI18n()
   return (
     <table className="tickets">
@@ -61,17 +57,7 @@ export function TicketTable({ tickets, withRequester = true }: { tickets: Ticket
           // The title is the link; the rest of the row is a larger target for the mouse.
           <tr key={ticket.id} className={ticket.state} onClick={() => go(ticketHref(ticket.number))}>
             <td className="number">{ticket.number}</td>
-            <td className="title">
-              <a href={ticketHref(ticket.number)}>{ticket.title}</a>
-              {withRequester && (ticket.requester_email || ticket.requester_departed) && (
-                // A departed requester whose addresses passed to someone else has none left.
-                <span className="requester">
-                  <span className="visually-hidden">{t('tickets.requester')}: </span>
-                  {ticket.requester_email ? breakAfterAt(ticket.requester_email) : '—'}
-                  {ticket.requester_departed && <DepartedMarker />}
-                </span>
-              )}
-            </td>
+            <td className="title"><a href={ticketHref(ticket.number)}>{ticket.title}</a></td>
             <td className="wraps">{ticket.topic ? <TopicPath topic={ticket.topic} /> : '—'}</td>
             <td className="wraps">{ticket.customer_name}</td>
             <td className="wraps">{ticket.sites.length > 0 ? ticket.sites.map((s) => s.name).join(', ') : '—'}</td>
@@ -117,7 +103,7 @@ export function TicketFilterBar({ filters, onChange, onSignedOut }: {
     latest.current.onChange({ ...latest.current.filters, ...change })
   }, [])
   // Agents are named only for an agent's id in the address; the switch needs none.
-  const byAgent = !bySwitch(filters.assignee)
+  const byAgent = !isOnSwitch(filters.assignee)
   const loadAgents = useCallback(() => (byAgent ? listAgents() : Promise.resolve([])), [byAgent])
   const agents = useLoad<AgentEntry[]>(loadAgents, onSignedOut)
   const customers = useLoad<CustomerSummary[]>(loadCustomers, onSignedOut)

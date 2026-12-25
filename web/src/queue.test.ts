@@ -2,7 +2,10 @@
 // words for a wait and for when a ticket was resolved, in English and in Italian.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TicketState, TicketSummary } from './api/client'
-import { filtersInForce, groupRows, isLongWait, waitWords, whenWords, withoutBarFilters, withPage, type Readings } from './queue'
+import {
+  chooseOpen, countsOf, filtersInForce, groupRows, isLongWait, isOnSwitch, rowWhen, switchChoices, waitWords, whenWords,
+  withoutBarFilters, withPage, type Readings,
+} from './queue'
 import { parseRoute, type TicketFilters } from './route'
 import type { Catalog } from './i18n/catalog'
 import en from './i18n/locales/en.json'
@@ -183,8 +186,9 @@ describe('the groups of the queue', () => {
       ['open', [], null],
       ['waiting', [], null],
       ['resolved', [1], null],
-      // The earlier resolved ones are read to their end before the closed ones.
-      ['earlier', [2, 3, 4], 'resolved'],
+      // The earlier resolved ones are read to their end before the closed ones show, so that a
+      // page more always brings its rows in at the group's end.
+      ['earlier', [2], 'resolved'],
     ])
     readings.resolved!.next = null
     expect(shape(readings, all)[3]).toEqual(['earlier', [2, 3, 4], 'closed'])
@@ -192,15 +196,35 @@ describe('the groups of the queue', () => {
     expect(shape(readings, all)[3]).toEqual(['earlier', [2, 3, 4], null])
   })
 
-  it('read on through the closed tickets while the resolved ones are all of the last 7 days', () => {
+  it('leave the group under the others out until the tickets resolved in the last 7 days are all read', () => {
     const readings: Readings = {
       resolved: { rows: [row(1, 'resolved', day)], next: 'r' },
       closed: { rows: [row(2, 'closed', day)], next: 'c' },
     }
+    expect(shape(readings, ['resolved', 'closed'])).toEqual([['resolved', [1], 'resolved']])
+    readings.resolved!.next = null
     expect(shape(readings, ['resolved', 'closed'])).toEqual([
-      ['resolved', [1], 'resolved'],
+      ['resolved', [1], null],
       ['earlier', [2], 'closed'],
     ])
+  })
+
+  it('show the tickets resolved earlier when the state filter asks for resolved tickets by name', () => {
+    const readings: Readings = {
+      open: { rows: [row(4, 'open')], next: null },
+      resolved: { rows: [row(1, 'resolved', day), row(2, 'resolved', 8 * day), row(3, 'resolved', 40 * day)], next: 'r' },
+    }
+    expect(shape(readings, ['resolved'])).toEqual([['resolved', [1], null], ['earlier', [2, 3], 'resolved']])
+    expect(shape(readings, ['open', 'resolved'])).toEqual([
+      ['open', [4], null],
+      ['resolved', [1], null],
+      ['earlier', [2, 3], 'resolved'],
+    ])
+    // The states of the list as it opens are no filter: the earlier ones stay out.
+    expect(shape(readings, notClosed).map(([name]) => name)).toEqual(['open', 'waiting', 'resolved'])
+    // None resolved earlier, and all read: the group says so.
+    expect(shape({ resolved: { rows: [row(1, 'resolved', day)], next: null } }, ['resolved']))
+      .toEqual([['resolved', [1], null], ['earlier', [], null]])
   })
 
   it('show closed tickets alone when only they are asked for', () => {
@@ -220,6 +244,75 @@ describe('a page more of rows', () => {
     const rows = withPage([row(1, 'open'), row(2, 'open')], [row(3, 'open'), again])
     expect(numbers(rows)).toEqual([2, 3, 1])
     expect(rows[2].title).toBe('Changed since')
+  })
+})
+
+describe('what a row says of its time', () => {
+  const at = (state: TicketState, since: string): TicketSummary => ({ ...row(1, state), turn_since: since })
+  it.each([
+    ['an open ticket says for how long it has waited', at('open', ago(2 * hour + 10 * minute)), 'for 2 h 10', 'da 2 h 10'],
+    ['a waiting one since when, today', at('waiting', local(2026, 12, 9, 8, 32)), 'since today, 08:32', 'da oggi, 08:32'],
+    ['a waiting one since the day before', at('waiting', local(2026, 12, 8, 17)), 'since yesterday', 'da ieri'],
+    ['a waiting one since a date', at('waiting', local(2026, 12, 2, 17)), 'since 2 Dec', 'dal 2 dic'],
+    ['a waiting one since a date of another year', at('waiting', local(2025, 6, 14, 9)), 'since 14/06/2025', 'dal 14/06/25'],
+    ['a resolved one when it was resolved', at('resolved', local(2026, 12, 7, 9)), 'resolved 7 Dec', 'risolto: 7 dic'],
+    ['a closed one when it was closed', at('closed', local(2026, 12, 8, 9)), 'closed yesterday', 'chiuso: ieri'],
+  ])('%s', (_, ticket, english, inItalian) => {
+    const t = words()
+    expect(rowWhen(ticket, now, 'en', t.en)).toBe(english)
+    expect(rowWhen(ticket, now, 'it', t.it)).toBe(inItalian)
+  })
+})
+
+describe('the ticket open beside the queue', () => {
+  const nothing = { ticket: null, chosenFor: null }
+  it("is the one a ticket's address asks for, whatever the queue says", () => {
+    expect(chooseOpen(nothing, 7, '#/tickets', undefined)).toEqual({ ticket: 7, chosenFor: null })
+    expect(chooseOpen({ ticket: 3, chosenFor: '#/tickets' }, 7, '#/tickets', 3)).toEqual({ ticket: 7, chosenFor: null })
+  })
+
+  it("is the first row when the queue answers the list's address, and stays whatever is read since", () => {
+    // Until the queue answers, the ticket open before stays.
+    const before = { ticket: 7, chosenFor: null }
+    expect(chooseOpen(before, null, '#/tickets', undefined)).toBe(before)
+    const chosen = chooseOpen(before, null, '#/tickets', 3)
+    expect(chosen).toEqual({ ticket: 3, chosenFor: '#/tickets' })
+    // A refresh that puts another ticket first, or leaves the queue empty, moves nothing.
+    expect(chooseOpen(chosen, null, '#/tickets', 9)).toBe(chosen)
+    expect(chooseOpen(chosen, null, '#/tickets', null)).toBe(chosen)
+  })
+
+  it('is chosen anew for other filters, and coming back from a ticket', () => {
+    const chosen = { ticket: 3, chosenFor: '#/tickets' }
+    expect(chooseOpen(chosen, null, '#/tickets?assignee=me', 5)).toEqual({ ticket: 5, chosenFor: '#/tickets?assignee=me' })
+    const onTicket = chooseOpen(chosen, 3, '#/tickets', 5)
+    expect(chooseOpen(onTicket, null, '#/tickets', 5)).toEqual({ ticket: 5, chosenFor: '#/tickets' })
+  })
+
+  it('is none while the queue is empty, and then the first ticket to come', () => {
+    const empty = chooseOpen({ ticket: 7, chosenFor: null }, null, '#/tickets', null)
+    expect(empty).toEqual(nothing)
+    expect(chooseOpen(empty, null, '#/tickets', null)).toBe(empty)
+    expect(chooseOpen(empty, null, '#/tickets', 4)).toEqual({ ticket: 4, chosenFor: '#/tickets' })
+  })
+})
+
+describe('the count above the groups', () => {
+  it('counts the tickets not closed and, among them, the unassigned ones', () => {
+    const tickets = [
+      row(1, 'open'), { ...row(2, 'open'), assignee_name: 'Ada Reed' }, row(3, 'waiting'),
+      { ...row(4, 'resolved'), assignee_name: 'Ada Reed' }, row(5, 'closed'),
+    ]
+    expect(countsOf(tickets)).toEqual({ notClosed: 4, unassigned: 2 })
+    expect(countsOf([])).toEqual({ notClosed: 0, unassigned: 0 })
+  })
+})
+
+describe("the bench's switch", () => {
+  it('picks the agent, nobody or anyone; another agent comes only from an address', () => {
+    expect([...switchChoices]).toEqual(['me', 'none', ''])
+    expect(switchChoices.every(isOnSwitch)).toBe(true)
+    expect(isOnSwitch('a1')).toBe(false)
   })
 })
 

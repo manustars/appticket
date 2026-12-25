@@ -371,8 +371,8 @@ select.language, select.theme { font-size: 0.8667rem; color: var(--muted); }
 .agent-menu-panel > :is(a, button):hover { background: var(--line); }
 .agent-menu-panel > a[aria-current='page'] { font-weight: 700; }
 
-/* The page head: what the page declares with <PageHead>, drawn by the shell under the bar, on the
-   page's ground: the way back, then the title with the page's line under it, and at the other end
+/* The page head: what the page declares with <PageHead>, drawn by the shell under the bar (on the
+   bench by the bench, above the open ticket), on the page's ground: the way back, then the title with the page's line under it, and at the other end
    the page's actions, which wrap in the part of the width that is theirs. */
 .page-head { display: grid; gap: 0.3rem; padding: 1.5rem 1.5rem 0; }
 .page-head:empty { display: none; }
@@ -461,12 +461,9 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
 .tickets td a { color: inherit; text-decoration: none; }
 .tickets td a:hover, .tickets td a:focus-visible { text-decoration: underline; }
 /* The title keeps a readable width, and the topic, customer, sites and assignee wrap, so that the
-   table fits a narrower window; one that needs more scrolls instead (.table-scroll). The requester
-   goes under the title, muted and smaller, a long address breaking after its @ and, where a part is
-   still wider than the cell, anywhere in it. */
+   table fits a narrower window; one that needs more scrolls instead (.table-scroll). */
 .tickets td.title { min-width: 14rem; }
 .tickets td.wraps { white-space: normal; }
-.tickets .requester { display: block; color: var(--muted); font-size: 0.8667rem; overflow-wrap: anywhere; }
 /* Resolved and closed tickets are dimmed, so that the open work stands out: in muted text, their
    priority badge too, which the contrast check covers on the surface, on a hovered row (--bg) and on
    the badge, rather than an opacity it cannot see. */
@@ -1486,7 +1483,8 @@ input[type='file']::file-selector-button { margin-right: 0.75rem; padding: 0.3re
    asset, which the asset list and the live details also write by hand where they add to it), the
    definition list (dl.label-values) and the measure bar (MeasureBar.tsx, .measure-bar).
    Those below are new with the look: the count box, the segmented control, the compact select, the
-   avatar of initials and the toast. */
+   avatar of initials and the toast. After them come the screens drawn with the look: the agent's
+   account and the bench. */
 
 /* Count boxes (CountBox.tsx), side by side while there is room: what is counted, then its number.
    A tone tints the box and colours its number; a box that counts nothing is quiet. The numbers
@@ -1628,6 +1626,9 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 .bench-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
 .bench-filters > summary { justify-self: start; color: var(--muted); font-size: 0.8667rem; cursor: pointer; }
 .bench-filters[open] > summary { margin-bottom: 0.6rem; }
+/* The count the list had under its title. */
+.bench-count { margin: 0; padding-inline: 0.2rem; color: var(--muted); font-size: 0.8667rem; }
+.bench-more[aria-disabled='true'] { cursor: default; }
 /* The form of a new ticket in the queue's width. */
 .bench-queue .new-ticket-form { margin-bottom: 0; }
 .bench-group h2 { display: flex; align-items: baseline; gap: 0.5rem; margin: 0 0 0.3rem; padding-inline: 0.2rem; font-size: 0.8667rem; font-weight: 700; }

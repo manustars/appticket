@@ -328,10 +328,11 @@ answering. The add-on answers 200 with:
 The answer lists at most 10,000 assets and weighs at most 4 MiB. The core asks each switched-on
 add-on that is the source of, or is linked to, an asset an agent's list, count or single asset
 read is about to show, or an asset of a ticket the agents' ticket list is about to show (each row
-says whether one of the ticket's assets has a problem), waits for it at most 5 seconds and keeps what it answered, or that it did
-not, 30 seconds in its memory, shared by every agent; it never stores it. Meanwhile it asks the
-add-on no more, and agents asking while a read is under way wait for that one. Each replica of
-the core keeps its own.
+says whether one of the ticket's assets has a problem), waits for it at most 5 seconds and keeps
+what it answered, or that it did not, 30 seconds in its memory, shared by every agent; it never
+stores it. Meanwhile it asks the add-on no more: one read in 30 seconds, and every request that
+arrives while that read is under way, of the ticket list as of the list of assets, waits for it,
+at most 5 seconds. Each replica of the core keeps its own.
 
 What agents see of each of the add-on's assets in the list:
 

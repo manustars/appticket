@@ -285,8 +285,8 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
     if (onList) replace(ticketsHref(next))
     else setFilters(next)
   }, [onList])
-  // The tickets the bar counts: those of the bench's filters, as the list gives them, at most 200.
-  // The bench reads its queue by itself, in pages (useQueue.ts).
+  // The tickets the bar counts, and the line above the bench's groups: those of the bench's filters,
+  // as the list gives them, at most 200. The bench reads its queue by itself, in pages (useQueue.ts).
   const [tickets, setTickets] = useState<TicketSummary[] | null>(null)
   const [inbox, setInbox] = useState<InboxMessage[] | null>(null)
   const [inboxFailed, setInboxFailed] = useState(false)
@@ -299,26 +299,24 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
   const refresh = useCallback(async (ownRefresh: OwnRefresh = false) => {
     const mine = ++latest.current
     void refreshAgent(ownRefresh).catch(() => {})
-    const [list, waiting] = await Promise.allSettled([
-      listTickets(ticketQuery(filters), ownRefresh),
-      listInbox(ownRefresh),
-    ])
-    if ([list, waiting].some((r) => r.status === 'rejected' && r.reason instanceof Unauthorized)) {
-      onSignedOut()
-      return
-    }
-    if (mine === latest.current) {
+    // Each is shown when it answers: the ticket list may wait for an add-on that says nothing, and
+    // the inbox must not wait with it.
+    const list = listTickets(ticketQuery(filters), ownRefresh).then((tickets) => {
+      if (mine === latest.current) setTickets(tickets)
+    }, (error: unknown) => {
+      if (error instanceof Unauthorized) onSignedOut()
       // A refused filter counts nothing, and the bench shows the core's words; a list that could
       // not be had leaves the count as it was.
-      if (list.status === 'fulfilled') setTickets(list.value)
-      else if (list.reason instanceof Refused) setTickets(null)
-    }
-    if (waiting.status === 'fulfilled') {
-      setInbox(waiting.value)
+      else if (error instanceof Refused && mine === latest.current) setTickets(null)
+    })
+    const waiting = listInbox(ownRefresh).then((messages) => {
+      setInbox(messages)
       setInboxFailed(false)
-    } else {
-      setInboxFailed(true)
-    }
+    }, (error: unknown) => {
+      if (error instanceof Unauthorized) onSignedOut()
+      else setInboxFailed(true)
+    })
+    await Promise.all([list, waiting])
   }, [filters, onSignedOut, refreshAgent])
 
   // The first load, when the desk opens, and the load with other filters are the agent's doing, and
@@ -379,7 +377,7 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
                 // The list's address and a ticket's are the same bench: going from one to the other
                 // keeps the queue as it is read and the ticket as it is open.
                 <Bench filters={filters} number={route.view === 'ticket' ? route.number : null} listHref={listHref}
-                  onFilters={changeFilters} onChanged={changed} onSignedOut={onSignedOut} />
+                  tickets={tickets} onFilters={changeFilters} onChanged={changed} onSignedOut={onSignedOut} />
               )}
             </div>
           </main>

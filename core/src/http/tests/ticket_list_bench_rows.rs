@@ -1,5 +1,5 @@
 //! What a row of the ticket list says for the bench beside whose turn it is (docs/domain-rules.md,
-//! "Tickets"): the add-on that opened the ticket, and whether one of the ticket's assets has a
+//! "Add-ons"): the add-on that opened the ticket, and whether one of the ticket's assets has a
 //! problem by the asset states the list of assets shows, from the same bulk reads (ADR 0015),
 //! within the agent's customer access (ADR 0012).
 
@@ -176,7 +176,7 @@ async fn an_agent_limited_to_some_customers_reads_the_rows_of_their_customers(db
     let ours = supplied_asset(&db, brightfield, "SRV-01", "lookout", "host-1").await;
     let theirs = supplied_asset(&db, oakmont, "SRV-02", "lookout", "host-2").await;
     let of_brightfield = opened(&admin, brightfield, "The server is down", &[ours]).await;
-    let of_oakmont = opened(&admin, oakmont, "The server is down", &[theirs]).await;
+    opened(&admin, oakmont, "The server is down", &[theirs]).await;
     let mut by_addon = Vec::new();
     for customer in [brightfield, oakmont] {
         let ticket = json!({"customer_id": customer, "title": "SRV: disk full",
@@ -203,7 +203,6 @@ async fn an_agent_limited_to_some_customers_reads_the_rows_of_their_customers(db
         .collect();
     numbers.sort_unstable();
     assert_eq!(numbers, [of_brightfield, by_addon[0]], "{list}");
-    assert!(!numbers.contains(&of_oakmont) && !numbers.contains(&by_addon[1]));
     assert_eq!(row(&limited, of_brightfield).await["asset_problem"], true);
     assert_eq!(
         row(&limited, by_addon[0]).await["opened_by_addon"],

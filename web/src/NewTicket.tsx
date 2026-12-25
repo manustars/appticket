@@ -11,11 +11,13 @@ const loadCustomers = () => listCustomers()
 
 interface Common {
   onCancel: () => void
+  /** The form opened its ticket, and goes to it next. */
+  onOpened?: () => void
   onSignedOut: () => void
 }
 
 /** Opens a ticket by hand, e.g. after a phone call, for a customer the agent chooses, then shows it. */
-export function NewTicket({ customerId: initial, onCancel, onSignedOut }: Common & {
+export function NewTicket({ customerId: initial, onCancel, onOpened, onSignedOut }: Common & {
   /** The customer to start from, if any; ignored unless it can get tickets. */
   customerId: string
 }) {
@@ -25,7 +27,8 @@ export function NewTicket({ customerId: initial, onCancel, onSignedOut }: Common
   // Only a customer that gets tickets can be chosen; an offboarded one from the filter is dropped.
   const customerId = customers.data?.some((c) => c.id === chosen) ? chosen : ''
   return (
-    <TicketForm customerId={customerId} loadError={customers.error} onCancel={onCancel} onSignedOut={onSignedOut}
+    <TicketForm customerId={customerId} loadError={customers.error} onCancel={onCancel} onOpened={onOpened}
+      onSignedOut={onSignedOut}
       chooser={
         <label>
           {t('newTicket.customer')}
@@ -71,7 +74,7 @@ export function NewTicketOnAsset({ asset, onCancel, onSignedOut }: Common & { as
 }
 
 /** The form of a new ticket, for the customer `customerId` ('' while none is chosen). */
-function TicketForm({ customerId, assetIds = [], holder = '', fixed, chooser, loadError = null, onCancel, onSignedOut }: Common & {
+function TicketForm({ customerId, assetIds = [], holder = '', fixed, chooser, loadError = null, onCancel, onOpened, onSignedOut }: Common & {
   customerId: string
   /** The assets linked as the ticket is opened. */
   assetIds?: string[]
@@ -110,8 +113,10 @@ function TicketForm({ customerId, assetIds = [], holder = '', fixed, chooser, lo
         topic_id: topicId,
       })
     }).then((ok) => {
-      if (ok) go(ticketHref(number))
-      else setRefusals((n) => n + 1)
+      if (ok) {
+        onOpened?.()
+        go(ticketHref(number))
+      } else setRefusals((n) => n + 1)
     })
   }
 

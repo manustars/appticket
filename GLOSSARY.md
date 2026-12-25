@@ -140,6 +140,13 @@ then resolved), each by how long, with the ticket being worked on beside it. The
 gives the order of its groups as `bench`, with the closed tickets after them.
 _Avoid_: Workspace, dashboard, board
 
+**Queue**:
+The bench's tickets in their groups: those waiting for the help desk first, then the waiting
+ones, then those resolved lately, of the agent, unassigned or everyone's. Only the bench has one:
+the inbox and the outbox are not queues. Not the ticket list, which the core gives in pages and
+the queue is read from.
+_Avoid_: Worklist, backlog
+
 **Parent ticket** / **Child ticket**:
 A ticket of the help desk's own organization that tracks one failure affecting several customers,
 and each customer's ticket attached to it.
