@@ -1,9 +1,9 @@
 //! What belongs to the whole installation needs access to all customers, whatever the role allows
 //! (ADR 0012): add-ons and their conflicts, the state of the mail and of signing in, the record of
 //! remote sessions, imports, asset kinds, topics, SLAs and the settings that go with them,
-//! creating, changing and retiring services, creating, offboarding and bringing back customers, registering their mail domains, and sending
-//! announcements from a parent ticket and resolving its children. Managing agents and roles, which
-//! need it too, are walked in `customer_access`.
+//! creating, changing and retiring services, creating, offboarding and bringing back customers,
+//! registering their mail domains, and sending announcements from a parent ticket and resolving
+//! its children. Managing agents and roles, which need it too, are walked in `customer_access`.
 
 use axum::http::StatusCode;
 use serde_json::{Value, json};
@@ -221,7 +221,7 @@ async fn a_limited_agent_is_refused_on_every_installation_wide_function(db: PgPo
             "POST /api/services",
             "POST /api/services/{id}/retire",
             "POST /api/slas",
-            "POST /api/slas/{id}/make-default",
+            "POST /api/slas/{id}/default",
             "POST /api/slas/{id}/retire",
             "POST /api/slas/{id}/versions",
             "POST /api/tickets/{number}/announcements",

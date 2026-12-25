@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use crate::error::{Error, Result, crossed_another_change, rule};
 use crate::proposals::UI_LANGUAGES;
-use crate::sentences::PerLanguage;
+use crate::sentences::{PerLanguage, breaks_the_line};
 
 /// The longest name, in characters, in each language.
 const MAX_NAME: usize = 100;
@@ -516,13 +516,6 @@ fn clean(names: &PerLanguage) -> Result<PerLanguage> {
         clean.insert((*language).to_owned(), name.to_owned());
     }
     Ok(clean)
-}
-
-/// Whether `c` has no place in a name on one line: a control character, line ends among them, or
-/// the line or paragraph separator, which are not control characters but break the line all the
-/// same.
-fn breaks_the_line(c: char) -> bool {
-    c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')
 }
 
 /// A language of the product by its English name, for the sentences of refusals.

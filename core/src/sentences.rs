@@ -60,3 +60,10 @@ pub fn clean(sentences: &PerLanguage, max: usize, what: &str) -> Result<PerLangu
     }
     Ok(clean)
 }
+
+/// Whether `c` has no place in a name on one line: a control character, line ends among them, or
+/// the line or paragraph separator, which are not control characters but break the line all the
+/// same. Topics and SLAs are named so.
+pub fn breaks_the_line(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')
+}

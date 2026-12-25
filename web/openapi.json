@@ -7410,7 +7410,7 @@
         }
       }
     },
-    "/api/slas/{id}/make-default": {
+    "/api/slas/{id}/default": {
       "post": {
         "tags": [
           "slas"
@@ -16280,7 +16280,7 @@
       },
       "Weekday": {
         "type": "string",
-        "description": "A day of the week.",
+        "description": "A day of the week, kept in the database by its number: from 1, Monday, to 7, Sunday.",
         "enum": [
           "monday",
           "tuesday",

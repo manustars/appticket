@@ -2450,7 +2450,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/slas/{id}/make-default": {
+    "/api/slas/{id}/default": {
         parameters: {
             query?: never;
             header?: never;
@@ -5743,7 +5743,7 @@ export interface components {
          */
         View: "desktop" | "terminal" | "files";
         /**
-         * @description A day of the week.
+         * @description A day of the week, kept in the database by its number: from 1, Monday, to 7, Sunday.
          * @enum {string}
          */
         Weekday: "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday";

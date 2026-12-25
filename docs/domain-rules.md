@@ -86,8 +86,8 @@ Rules agreed with the maintainer that the ticket schema must respect. Terms are 
   defines the roles.
 - Managing customers covers their sites, external references, requesters and key requesters, and
   which SLA a customer has; managing the catalog covers asset kinds and every detail of an asset,
-  its holder included. Managing SLAs covers the SLAs, the standard values that go with them and
-  the inbox time limit (see SLAs).
+  its holder included. Managing SLAs covers the SLAs, the installation's country and time zone,
+  the standard values that go with them and the inbox time limit (see SLAs).
 - Permissions apply to every customer of the agent's customer access.
 - The Administrator role exists exactly once and allows everything, including permissions later
   versions add; it is never changed or removed.
@@ -398,20 +398,33 @@ Decided in [ADR 0016](adr/0016-a-ticket-has-one-topic-from-one-translated-list-t
 Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-when-the-priority-changes.md).
 
 - The help desk makes any number of SLAs, each with a name. While any exists, exactly one that is
-  not retired is the default. SLAs are retired, never deleted: a retired SLA stays on the tickets
-  that have it and is chosen for no customer.
+  not retired is the default: the first one made becomes it, making another the default takes it
+  from the one before, and the default is not retired until another is. SLAs are retired, never
+  deleted: a retired SLA stays on the tickets that have it and is chosen for no customer. A
+  retired SLA is not renamed, edited or made the default.
+- A name is of one SLA among those not retired, ignoring case, so that the name of a retired SLA
+  is free for another. It is on one line, trimmed, and at most 100 characters long.
+- What an SLA says, its coverage, closed days and times, is kept as versions that are never
+  changed: each edit makes a new version, also one that changes nothing, and the latest is the
+  SLA as it reads now.
 - Every customer has one SLA by name, the default, whichever SLA that is at the time, or none.
   Several customers can have the same one. A customer has the default until another choice is
   made for it. There is no contract in the product: an agent who manages customers chooses.
 - An SLA gives each priority a first response time and a solution time; either can be missing,
-  and a ticket whose priority has no time has no deadline of that kind.
+  and a ticket whose priority has no time has no deadline of that kind. A time is a whole number,
+  at least 1, of minutes, hours or working days.
 - Times go by priority only. Nothing else about a ticket, its topic included, changes them.
 - An SLA has its own coverage: the days of the week and the hours of each in which its times
   count. It can count a priority at all hours of every day, closed days included. It says whether
   the national holidays of the installation's country are closed days, and lists any other closed
-  day by hand.
+  day by hand, at most 1000 of them.
+- An SLA says only what can be counted: hours that close after they open, and times that have an
+  end in its coverage, within the century the product counts ahead. A coverage with no hours on
+  any day is allowed as long as no time is counted in it.
 - An installation has one country, of the list the product knows (only Italy for now), and one
-  time zone. The product computes the national holidays of the country; nobody enters them.
+  time zone, one of the IANA time-zone database by its name there. The product computes the
+  national holidays of the country; nobody enters them. A change of either, or of a standard
+  value, applies to what is worked out afterwards.
 - The hours of a coverage are hours of the installation's time zone, and a day is closed, or a
   national holiday, by its date there: a time counts while the clock of that zone reads a time
   within the day's hours, on a day that is not closed. A day's hours are one interval, which
@@ -477,7 +490,9 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
   default applies to the tickets opened afterwards.
 - The installation has two standard values: the share of deadlines to respect, which statistics
   show the share met against, and the threshold under which a ticket with a deadline not yet
-  missed is at risk. Each can be replaced on a single customer, for that customer's tickets.
+  missed is at risk. Each is a whole number of hundredths, the share from 1 to 100 and the
+  threshold from 0, under which no ticket is at risk, to 100. Each can be replaced on a single
+  customer, for that customer's tickets.
 - A deadline missed, or at risk, is shown to agents and counted. It changes nothing by itself:
   not the ticket's state, priority or assignee. No notification is sent and no event goes to
   add-ons for now. Requesters never see a deadline, in the portal or in a message.
@@ -485,9 +500,10 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
   within which a message that waits there should be sorted, counted from when it arrived, in the
   coverage of the default SLA, and in clock hours while no SLA exists. It is set where the mail
   is administered. A message past the limit is shown and counted, and nothing else happens to it.
-- Managing SLAs needs its permission and access to all customers; it covers the SLAs, the two
-  standard values and the inbox time limit. Choosing a customer's SLA, and replacing the standard
-  values on it, needs managing customers and access to that customer.
+- Managing SLAs needs its permission and access to all customers; it covers the SLAs, the
+  installation's country and time zone, the two standard values and the inbox time limit.
+  Choosing a customer's SLA, and replacing the standard values on it, needs managing customers
+  and access to that customer.
 - After an upgrade no SLA exists and no inbox time limit is set, and the tickets open then stay
   without an SLA.
 

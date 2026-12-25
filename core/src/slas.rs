@@ -1,23 +1,28 @@
 //! The SLAs the help desk makes, and what the installation says for all of them: its country, its
 //! time zone and the two standard values (ADR 0019). Rules are in docs/domain-rules.md ("SLAs");
-//! the database keeps them too (migration 0073).
+//! the database keeps those of the default and of names too, and refuses the deletion of an SLA
+//! and any update or deletion of what a version holds (migration 0073, which says what it leaves
+//! to the core).
 //!
 //! What an SLA says, its coverage, closed days and times, is kept as versions that never change:
-//! an edit makes a new version, and the one made last is the SLA as it reads now. What is refused
-//! of a version is what the calculator of working time refuses or cannot count
-//! (`crate::working_time`), asked with the version's own coverage and closed days: no second set
-//! of rules stands beside it.
+//! an edit makes a new version, and the one made last is the SLA as it reads now. Whether hours
+//! are a coverage and whether a time can be counted is asked of the calculator of working time
+//! (`crate::working_time`), with the version's own coverage and closed days, and refused with the
+//! calculator's sentence: no second set of rules for counting stands beside it. The SLA's own
+//! bounds are how things are written, a time of at least 1 and how many closed days it lists.
 
 use std::collections::{BTreeSet, HashMap};
 
 use serde::{Deserialize, Serialize};
+use sqlx::postgres::PgQueryResult;
 use sqlx::{PgConnection, PgPool};
 use time::{Date, Duration, Month, OffsetDateTime, Time, Weekday};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::advisory_locks::{SLAS, take_turn};
+use crate::advisory_locks::SLAS;
 use crate::error::{Error, Result, rule};
+use crate::sentences::breaks_the_line;
 use crate::tickets::Priority;
 use crate::working_time::{Calculator, Counting, Country, Coverage, DayHours, NoAnswer, TimeZone};
 
@@ -96,12 +101,15 @@ pub async fn change_settings(db: &PgPool, settings: &Settings) -> Result<()> {
     Ok(())
 }
 
-/// A day of the week.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+/// A day of the week, kept in the database by its number: from 1, Monday, to 7, Sunday.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ToSchema, sqlx::Type,
+)]
 #[serde(rename_all = "lowercase")]
 #[schema(as = Weekday)]
+#[repr(i16)]
 pub enum Day {
-    Monday,
+    Monday = 1,
     Tuesday,
     Wednesday,
     Thursday,
@@ -111,37 +119,16 @@ pub enum Day {
 }
 
 impl Day {
-    const ALL: [Day; 7] = [
-        Day::Monday,
-        Day::Tuesday,
-        Day::Wednesday,
-        Day::Thursday,
-        Day::Friday,
-        Day::Saturday,
-        Day::Sunday,
-    ];
-
     fn weekday(self) -> Weekday {
-        Weekday::Monday.nth_next(self.number() - 1)
-    }
-
-    /// From 1, Monday, to 7, Sunday: as the database keeps it.
-    fn number(self) -> u8 {
         match self {
-            Day::Monday => 1,
-            Day::Tuesday => 2,
-            Day::Wednesday => 3,
-            Day::Thursday => 4,
-            Day::Friday => 5,
-            Day::Saturday => 6,
-            Day::Sunday => 7,
+            Day::Monday => Weekday::Monday,
+            Day::Tuesday => Weekday::Tuesday,
+            Day::Wednesday => Weekday::Wednesday,
+            Day::Thursday => Weekday::Thursday,
+            Day::Friday => Weekday::Friday,
+            Day::Saturday => Weekday::Saturday,
+            Day::Sunday => Weekday::Sunday,
         }
-    }
-
-    fn numbered(number: i16) -> Option<Day> {
-        Day::ALL
-            .into_iter()
-            .find(|day| i16::from(day.number()) == number)
     }
 }
 
@@ -157,8 +144,9 @@ pub struct DayOfCoverage {
 }
 
 /// A unit a time is given in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, sqlx::Type)]
 #[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
 #[schema(as = SlaTimeUnit)]
 pub enum Unit {
     /// Minutes of coverage, or of the clock for a priority that counts at all hours.
@@ -168,22 +156,6 @@ pub enum Unit {
     /// Each worth the hours of the longest day of the coverage, and 24 hours for a priority that
     /// counts at all hours.
     WorkingDays,
-}
-
-impl Unit {
-    fn as_str(self) -> &'static str {
-        match self {
-            Unit::Minutes => "minutes",
-            Unit::Hours => "hours",
-            Unit::WorkingDays => "working_days",
-        }
-    }
-
-    fn parse(name: &str) -> Option<Unit> {
-        [Unit::Minutes, Unit::Hours, Unit::WorkingDays]
-            .into_iter()
-            .find(|unit| unit.as_str() == name)
-    }
 }
 
 /// A time an SLA gives: a number with its unit.
@@ -196,6 +168,10 @@ pub struct Amount {
 }
 
 impl Amount {
+    fn of((amount, unit): (i32, Unit)) -> Amount {
+        Amount { amount, unit }
+    }
+
     /// The working time it comes to in a coverage, counted in it or at all hours. It has no
     /// answer in working days of a coverage with no hours on any day, and is too far when it
     /// comes to more than the core can hold.
@@ -319,7 +295,7 @@ impl Content {
                 hour_and_minute(&day.closes)?,
             ));
         }
-        hours.sort_by_key(|(day, ..)| day.number());
+        hours.sort_by_key(|(day, ..)| *day);
         Ok(hours)
     }
 
@@ -360,12 +336,12 @@ impl Content {
     /// asked from `now`.
     fn counted(&self, settings: &Settings, now: OffsetDateTime) -> Result<Counted> {
         let hours = self.hours()?;
-        if self.closed_days.len() > MAX_CLOSED_DAYS {
+        let calculator = self.calculator(settings)?;
+        if calculator.closed_days.len() > MAX_CLOSED_DAYS {
             return rule(format!(
                 "an SLA lists at most {MAX_CLOSED_DAYS} closed days"
             ));
         }
-        let calculator = self.calculator(settings)?;
         for (priority, name) in PRIORITIES {
             let times = self.times.of(priority);
             for (which, time) in [
@@ -433,6 +409,17 @@ fn year_month_day(written: &str) -> Result<Date> {
     })
 }
 
+/// The day as `year_month_day` reads it.
+fn written_day(day: Date) -> String {
+    format!(
+        "{:04}-{:02}-{:02}",
+        day.year(),
+        u8::from(day.month()),
+        day.day()
+    )
+}
+
+/// The time as `hour_and_minute` reads it.
 fn written(time: Time) -> String {
     format!("{:02}:{:02}", time.hour(), time.minute())
 }
@@ -465,48 +452,45 @@ pub struct Sla {
 
 /// Every SLA with its latest version: those not retired first, then by name.
 pub async fn list(db: &PgPool) -> Result<Vec<Sla>> {
-    type Row = (
-        Uuid,
-        String,
-        bool,
-        Option<OffsetDateTime>,
-        Uuid,
-        i32,
-        OffsetDateTime,
-        bool,
-        Vec<Date>,
-    );
-    let mut tx = db.begin().await?;
-    // One view of the SLAs for the three reads, so that a version made between them is not read
-    // without its hours.
-    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-        .execute(&mut *tx)
-        .await?;
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        id: Uuid,
+        name: String,
+        is_default: bool,
+        retired_at: Option<OffsetDateTime>,
+        version: Uuid,
+        number: i32,
+        created_at: OffsetDateTime,
+        national_holidays_closed: bool,
+        closed_days: Vec<Date>,
+    }
+    // The hours and times of a version are written with it and never change, so that the reads
+    // after the first, which ask for the versions it found, need no view of their own.
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT s.id, s.name, s.is_default, s.retired_at,
-                v.id, v.number, v.created_at, v.national_holidays_closed, v.closed_days
+                v.id AS version, v.number, v.created_at, v.national_holidays_closed, v.closed_days
          FROM slas s
          JOIN sla_versions v ON v.sla_id = s.id
          WHERE v.number = (SELECT max(number) FROM sla_versions WHERE sla_id = s.id)
          ORDER BY s.retired_at IS NOT NULL, lower(s.name), s.id",
     )
-    .fetch_all(&mut *tx)
+    .fetch_all(db)
     .await?;
-    let versions: Vec<Uuid> = rows.iter().map(|row| row.4).collect();
-    let hours: Vec<(Uuid, i16, Time, Time)> = sqlx::query_as(
+    let versions: Vec<Uuid> = rows.iter().map(|row| row.version).collect();
+    let hours: Vec<(Uuid, Day, Time, Time)> = sqlx::query_as(
         "SELECT version_id, weekday, opens, closes FROM sla_version_hours
          WHERE version_id = ANY($1) ORDER BY weekday",
     )
     .bind(&versions)
-    .fetch_all(&mut *tx)
+    .fetch_all(db)
     .await?;
     type TimesRow = (
         Uuid,
         Priority,
         Option<i32>,
-        Option<String>,
+        Option<Unit>,
         Option<i32>,
-        Option<String>,
+        Option<Unit>,
         bool,
     );
     let times: Vec<TimesRow> = sqlx::query_as(
@@ -515,14 +499,11 @@ pub async fn list(db: &PgPool) -> Result<Vec<Sla>> {
          FROM sla_version_times WHERE version_id = ANY($1)",
     )
     .bind(&versions)
-    .fetch_all(&mut *tx)
+    .fetch_all(db)
     .await?;
-    tx.commit().await?;
 
     let mut coverage_of: HashMap<Uuid, Vec<DayOfCoverage>> = HashMap::new();
-    for (version, weekday, opens, closes) in hours {
-        let day = Day::numbered(weekday)
-            .ok_or_else(|| anyhow::anyhow!("a coverage has a day numbered {weekday}"))?;
+    for (version, day, opens, closes) in hours {
         coverage_of.entry(version).or_default().push(DayOfCoverage {
             day,
             opens: written(opens),
@@ -533,45 +514,31 @@ pub async fn list(db: &PgPool) -> Result<Vec<Sla>> {
     for (version, priority, first_amount, first_unit, solution_amount, solution_unit, all) in times
     {
         *times_of.entry(version).or_default().of_mut(priority) = PriorityTimes {
-            first_response: amount(first_amount, first_unit)?,
-            solution: amount(solution_amount, solution_unit)?,
+            first_response: first_amount.zip(first_unit).map(Amount::of),
+            solution: solution_amount.zip(solution_unit).map(Amount::of),
             at_all_hours: all,
         };
     }
     Ok(rows
         .into_iter()
-        .map(
-            |(id, name, is_default, retired_at, version, number, created_at, holidays, days)| Sla {
-                id,
-                name,
-                is_default,
-                retired_at,
-                version: Version {
-                    id: version,
-                    number,
-                    created_at,
-                    content: Content {
-                        coverage: coverage_of.remove(&version).unwrap_or_default(),
-                        national_holidays_closed: holidays,
-                        closed_days: days.iter().map(Date::to_string).collect(),
-                        times: times_of.remove(&version).unwrap_or_default(),
-                    },
+        .map(|row| Sla {
+            id: row.id,
+            name: row.name,
+            is_default: row.is_default,
+            retired_at: row.retired_at,
+            version: Version {
+                id: row.version,
+                number: row.number,
+                created_at: row.created_at,
+                content: Content {
+                    coverage: coverage_of.remove(&row.version).unwrap_or_default(),
+                    national_holidays_closed: row.national_holidays_closed,
+                    closed_days: row.closed_days.into_iter().map(written_day).collect(),
+                    times: times_of.remove(&row.version).unwrap_or_default(),
                 },
             },
-        )
+        })
         .collect())
-}
-
-/// A time as it is kept: its number and its unit, or neither.
-fn amount(amount: Option<i32>, unit: Option<String>) -> Result<Option<Amount>> {
-    match (amount, unit) {
-        (Some(amount), Some(unit)) => {
-            let unit = Unit::parse(&unit)
-                .ok_or_else(|| anyhow::anyhow!("a time of an SLA is in {unit}"))?;
-            Ok(Some(Amount { amount, unit }))
-        }
-        _ => Ok(None),
-    }
 }
 
 /// The name of an SLA as it is kept: trimmed, on one line, at most 100 characters.
@@ -585,10 +552,7 @@ fn clean_name(name: &str) -> Result<String> {
             "the name of an SLA is at most {MAX_NAME} characters long"
         ));
     }
-    if name
-        .chars()
-        .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
-    {
+    if name.chars().any(breaks_the_line) {
         return rule("the name of an SLA is on one line");
     }
     Ok(name.to_owned())
@@ -611,27 +575,51 @@ async fn name_is_free(tx: &mut PgConnection, name: &str, except: Option<Uuid>) -
     Ok(())
 }
 
-/// What a change needs to know of the SLA it changes.
-struct Kept {
+/// The turn of the changes of the SLAs, until the transaction ends: every change of an SLA takes
+/// it first, and nothing but SLAs and their versions afterwards (the order of locks is in
+/// `crate::advisory_locks`, with what the turn is for).
+async fn take_the_turn(tx: &mut PgConnection) -> Result<()> {
+    sqlx::query("SELECT pg_advisory_xact_lock($1, 0)")
+        .bind(SLAS)
+        .execute(tx)
+        .await?;
+    Ok(())
+}
+
+/// How an SLA stands, for a change of it.
+struct Standing {
     is_default: bool,
     retired: bool,
 }
 
-/// Takes the turn of the changes of the SLAs, then the SLA `id` as it is; not found if there is
-/// none. Every change of the SLAs starts here or with `take_turn`, and takes nothing but SLAs and
-/// their versions afterwards (the order of locks is in `crate::advisory_locks`).
-async fn take(tx: &mut PgConnection, id: Uuid) -> Result<Kept> {
-    take_turn(tx, SLAS, "").await?;
-    let kept: Option<(bool, bool)> =
+/// Takes the turn of the changes of the SLAs, then reads how the SLA `id` stands; not found if
+/// there is none.
+async fn take(tx: &mut PgConnection, id: Uuid) -> Result<Standing> {
+    take_the_turn(tx).await?;
+    let standing: Option<(bool, bool)> =
         sqlx::query_as("SELECT is_default, retired_at IS NOT NULL FROM slas WHERE id = $1")
             .bind(id)
             .fetch_optional(tx)
             .await?;
-    let (is_default, retired) = kept.ok_or(Error::NotFound("SLA"))?;
-    Ok(Kept {
+    let (is_default, retired) = standing.ok_or(Error::NotFound("SLA"))?;
+    Ok(Standing {
         is_default,
         retired,
     })
+}
+
+/// The answer to a write of an SLA's name. The core cleans the name before it is written; should
+/// the database still find one that is not a name, the agent reads what a name is rather than an
+/// internal error.
+fn name_written(written: sqlx::Result<PgQueryResult>) -> Result<()> {
+    match written {
+        Err(sqlx::Error::Database(e)) if e.constraint() == Some("slas_name_check") => {
+            rule(format!(
+                "the name of an SLA is on one line, trimmed and at most {MAX_NAME} characters long"
+            ))
+        }
+        other => Ok(other.map(drop)?),
+    }
 }
 
 /// Writes a version of the SLA `sla` with the next number; its id.
@@ -662,7 +650,7 @@ async fn write_version(
              VALUES ($1, $2, $3, $4)",
         )
         .bind(id)
-        .bind(i16::from(day.number()))
+        .bind(day)
         .bind(opens)
         .bind(closes)
         .execute(&mut *tx)
@@ -679,9 +667,9 @@ async fn write_version(
         .bind(id)
         .bind(priority)
         .bind(times.first_response.map(|time| time.amount))
-        .bind(times.first_response.map(|time| time.unit.as_str()))
+        .bind(times.first_response.map(|time| time.unit))
         .bind(times.solution.map(|time| time.amount))
-        .bind(times.solution.map(|time| time.unit.as_str()))
+        .bind(times.solution.map(|time| time.unit))
         .bind(times.at_all_hours)
         .execute(&mut *tx)
         .await?;
@@ -699,10 +687,10 @@ pub async fn create(
     let name = clean_name(name)?;
     let counted = content.counted(&settings(db).await?, now)?;
     let mut tx = db.begin().await?;
-    take_turn(&mut tx, SLAS, "").await?;
+    take_the_turn(&mut tx).await?;
     name_is_free(&mut tx, &name, None).await?;
     let id = Uuid::new_v4();
-    sqlx::query(
+    let made = sqlx::query(
         "INSERT INTO slas (id, name, is_default, created_at)
          VALUES ($1, $2, NOT EXISTS (SELECT 1 FROM slas WHERE is_default), $3)",
     )
@@ -710,7 +698,8 @@ pub async fn create(
     .bind(&name)
     .bind(now)
     .execute(&mut *tx)
-    .await?;
+    .await;
+    name_written(made)?;
     write_version(&mut tx, id, content, counted, now).await?;
     tx.commit().await?;
     Ok(id)
@@ -724,11 +713,12 @@ pub async fn rename(db: &PgPool, id: Uuid, name: &str) -> Result<()> {
         return rule("a retired SLA is not renamed");
     }
     name_is_free(&mut tx, &name, Some(id)).await?;
-    sqlx::query("UPDATE slas SET name = $2 WHERE id = $1")
+    let renamed = sqlx::query("UPDATE slas SET name = $2 WHERE id = $1")
         .bind(id)
         .bind(&name)
         .execute(&mut *tx)
-        .await?;
+        .await;
+    name_written(renamed)?;
     tx.commit().await?;
     Ok(())
 }
@@ -736,11 +726,14 @@ pub async fn rename(db: &PgPool, id: Uuid, name: &str) -> Result<()> {
 /// Edits an SLA: makes a new version of it, at `now`, and leaves every version before as it was;
 /// the new version's id.
 pub async fn edit(db: &PgPool, id: Uuid, content: &Content, now: OffsetDateTime) -> Result<Uuid> {
-    let counted = content.counted(&settings(db).await?, now)?;
+    let settings = settings(db).await?;
     let mut tx = db.begin().await?;
+    // The SLA before what is asked of it: one that does not exist is not found whatever the
+    // content, and a retired one is not edited.
     if take(&mut tx, id).await?.retired {
         return rule("a retired SLA is not edited");
     }
+    let counted = content.counted(&settings, now)?;
     let version = write_version(&mut tx, id, content, counted, now).await?;
     tx.commit().await?;
     Ok(version)
@@ -749,11 +742,11 @@ pub async fn edit(db: &PgPool, id: Uuid, content: &Content, now: OffsetDateTime)
 /// Makes an SLA the default, taking it from the one before.
 pub async fn make_default(db: &PgPool, id: Uuid) -> Result<()> {
     let mut tx = db.begin().await?;
-    let kept = take(&mut tx, id).await?;
-    if kept.retired {
+    let standing = take(&mut tx, id).await?;
+    if standing.retired {
         return rule("a retired SLA cannot be the default");
     }
-    if kept.is_default {
+    if standing.is_default {
         return Ok(());
     }
     // In two statements: one that changed both rows could find two defaults on its way.
@@ -772,11 +765,11 @@ pub async fn make_default(db: &PgPool, id: Uuid) -> Result<()> {
 /// The default is not retired until another SLA is made the default.
 pub async fn retire(db: &PgPool, id: Uuid, now: OffsetDateTime) -> Result<()> {
     let mut tx = db.begin().await?;
-    let kept = take(&mut tx, id).await?;
-    if kept.retired {
+    let standing = take(&mut tx, id).await?;
+    if standing.retired {
         return rule("the SLA is already retired");
     }
-    if kept.is_default {
+    if standing.is_default {
         return rule("the default SLA cannot be retired: make another SLA the default first");
     }
     sqlx::query("UPDATE slas SET retired_at = $2 WHERE id = $1")
@@ -814,11 +807,11 @@ mod tests {
         }
     }
 
-    /// The database keeps what the core says of versions and of retiring: nothing of a version
-    /// is changed or deleted, by whatever writes to it, and no SLA is deleted.
+    /// The database refuses, by whatever writes to it, the update and the deletion of a version
+    /// and of the rows of its hours and times, the deletion of an SLA and emptying their tables.
     #[sqlx::test]
     async fn the_database_keeps_versions_as_they_are_and_slas_from_being_deleted(db: PgPool) {
-        let now = OffsetDateTime::now_utc();
+        let now = OffsetDateTime::from_unix_timestamp(1_800_000_000).unwrap();
         let id = create(&db, "Standard", &content(), now).await.unwrap();
         let before = list(&db).await.unwrap();
 
@@ -830,6 +823,9 @@ mod tests {
             "DELETE FROM sla_version_hours",
             "DELETE FROM sla_versions",
             "DELETE FROM slas",
+            "TRUNCATE sla_version_times",
+            "TRUNCATE sla_version_hours",
+            "TRUNCATE slas CASCADE",
         ] {
             let refused = sqlx::query(change).execute(&db).await.unwrap_err();
             assert_eq!(
@@ -846,7 +842,7 @@ mod tests {
     /// with two defaults, or with a default that is retired.
     #[sqlx::test]
     async fn the_database_keeps_one_default(db: PgPool) {
-        let now = OffsetDateTime::now_utc();
+        let now = OffsetDateTime::from_unix_timestamp(1_800_000_000).unwrap();
         create(&db, "Standard", &content(), now).await.unwrap();
         create(&db, "Premium", &content(), now).await.unwrap();
 

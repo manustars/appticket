@@ -70,7 +70,10 @@ CREATE CONSTRAINT TRIGGER slas_have_a_default
     FOR EACH ROW EXECUTE FUNCTION slas_have_a_default();
 
 -- SLAs are retired, never deleted, and what a version says is never changed: an edit is a new
--- version.
+-- version. The database refuses the deletion of an SLA, and the update and deletion of a version
+-- and of each row of its hours and times, and emptying any of these tables. It does not refuse a
+-- row added to the hours or times of a version already made: a restore writes them so, after
+-- their versions. The core writes all of a version in the change that makes it.
 CREATE FUNCTION slas_are_kept() RETURNS trigger
     LANGUAGE plpgsql AS $$
 BEGIN
@@ -137,3 +140,19 @@ CREATE TRIGGER sla_version_hours_never_changed
 CREATE TRIGGER sla_version_times_never_changed
     BEFORE UPDATE OR DELETE ON sla_version_times
     FOR EACH ROW EXECUTE FUNCTION slas_are_kept();
+
+CREATE TRIGGER slas_not_truncated
+    BEFORE TRUNCATE ON slas
+    FOR EACH STATEMENT EXECUTE FUNCTION slas_are_kept();
+
+CREATE TRIGGER sla_versions_not_truncated
+    BEFORE TRUNCATE ON sla_versions
+    FOR EACH STATEMENT EXECUTE FUNCTION slas_are_kept();
+
+CREATE TRIGGER sla_version_hours_not_truncated
+    BEFORE TRUNCATE ON sla_version_hours
+    FOR EACH STATEMENT EXECUTE FUNCTION slas_are_kept();
+
+CREATE TRIGGER sla_version_times_not_truncated
+    BEFORE TRUNCATE ON sla_version_times
+    FOR EACH STATEMENT EXECUTE FUNCTION slas_are_kept();
