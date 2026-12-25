@@ -7247,6 +7247,438 @@
         }
       }
     },
+    "/api/sla-settings": {
+      "get": {
+        "tags": [
+          "slas"
+        ],
+        "summary": "What the installation says for every SLA: its country, its time zone and the two standard\nvalues.",
+        "operationId": "sla_settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlaSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "slas"
+        ],
+        "summary": "Changes the installation's country, time zone and standard values, all four together. A change\napplies to what is worked out afterwards: nothing is counted again.",
+        "operationId": "change_sla_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SlaSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/slas": {
+      "get": {
+        "tags": [
+          "slas"
+        ],
+        "summary": "Every SLA as it reads now, with its latest version: those not retired first, then by name.",
+        "operationId": "list_slas",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Sla"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "slas"
+        ],
+        "summary": "Makes an SLA. The first one made becomes the default. What the calculator of working time\ncannot count is refused with a sentence: hours that do not close after they open, a day given\ntwice, a time in a coverage with no hours on any day, a time that reaches too far.",
+        "operationId": "create_sla",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewSla"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Created"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/slas/{id}/make-default": {
+      "post": {
+        "tags": [
+          "slas"
+        ],
+        "summary": "Makes an SLA that is not retired the default, taking it from the one before.",
+        "operationId": "make_sla_default",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The SLA",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/slas/{id}/name": {
+      "put": {
+        "tags": [
+          "slas"
+        ],
+        "summary": "Renames an SLA that is not retired. Its versions stay as they are.",
+        "operationId": "rename_sla",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The SLA",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SlaName"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/slas/{id}/retire": {
+      "post": {
+        "tags": [
+          "slas"
+        ],
+        "summary": "Retires an SLA: nothing is deleted. The default is not retired until another SLA is made the\ndefault.",
+        "operationId": "retire_sla",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The SLA",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/slas/{id}/versions": {
+      "post": {
+        "tags": [
+          "slas"
+        ],
+        "summary": "Edits an SLA that is not retired: what is given becomes its new version, and the versions\nbefore stay as they were, on the tickets that took them. Refused as making an SLA is.",
+        "operationId": "edit_sla",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The SLA",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SlaContent"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The new version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Created"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/tickets": {
       "get": {
         "tags": [
@@ -10870,6 +11302,13 @@
         ],
         "description": "What is proposed."
       },
+      "Country": {
+        "type": "string",
+        "description": "A country the product knows the national holidays of: the list an installation's country is\nchosen from. Only Italy for now, so another country cannot be asked about. Each is told by its\nISO 3166-1 code, in the API and where the installation's settings are kept.",
+        "enum": [
+          "IT"
+        ]
+      },
       "Created": {
         "type": "object",
         "required": [
@@ -11269,6 +11708,28 @@
           "requesters": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "DayOfCoverage": {
+        "type": "object",
+        "description": "The hours of one day of a coverage, by the clock of the installation's time zone.",
+        "required": [
+          "day",
+          "opens",
+          "closes"
+        ],
+        "properties": {
+          "closes": {
+            "type": "string",
+            "description": "When it closes, after it opens: `18:00`. `00:00` is the end of the day, so that a day can\nbe covered up to midnight, or whole (from `00:00` to `00:00`)."
+          },
+          "day": {
+            "$ref": "#/components/schemas/Weekday"
+          },
+          "opens": {
+            "type": "string",
+            "description": "When the day opens, as hours and minutes: `08:30`."
           }
         }
       },
@@ -12861,6 +13322,23 @@
           }
         }
       },
+      "NewSla": {
+        "type": "object",
+        "required": [
+          "name",
+          "content"
+        ],
+        "properties": {
+          "content": {
+            "$ref": "#/components/schemas/SlaContent",
+            "description": "What it says: its first version."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name, which no other SLA that is not retired has, ignoring case."
+          }
+        }
+      },
       "NewTicket": {
         "type": "object",
         "description": "A ticket an agent opens by hand.",
@@ -13150,6 +13628,7 @@
           "customers.manage",
           "catalog.manage",
           "topics.manage",
+          "slas.manage",
           "agents.manage",
           "roles.manage",
           "addons.manage",
@@ -14662,6 +15141,218 @@
           }
         }
       },
+      "Sla": {
+        "type": "object",
+        "description": "An SLA as the list shows it, as it reads now.",
+        "required": [
+          "id",
+          "name",
+          "is_default",
+          "version"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "is_default": {
+            "type": "boolean",
+            "description": "Whether it is the default: while any SLA exists, exactly one that is not retired is."
+          },
+          "name": {
+            "type": "string"
+          },
+          "retired_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it was retired; a retired SLA stays on the tickets that have it."
+          },
+          "version": {
+            "$ref": "#/components/schemas/SlaVersion",
+            "description": "Its latest version: an edit makes a new one, and no version is ever changed."
+          }
+        }
+      },
+      "SlaContent": {
+        "type": "object",
+        "description": "What an SLA says: what one version of it holds.",
+        "required": [
+          "coverage",
+          "national_holidays_closed"
+        ],
+        "properties": {
+          "closed_days": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The other closed days, listed by hand, each as year, month and day, `2027-06-29`; read\nback, in order and each once."
+          },
+          "coverage": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DayOfCoverage"
+            },
+            "description": "The hours of each day of the week that has any, one interval a day, by the clock of the\ninstallation's time zone. A day left out has no coverage; read back, the days come from\nMonday."
+          },
+          "national_holidays_closed": {
+            "type": "boolean",
+            "description": "Whether the national holidays of the installation's country are closed days."
+          },
+          "times": {
+            "$ref": "#/components/schemas/SlaTimes"
+          }
+        }
+      },
+      "SlaName": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "SlaPriorityTimes": {
+        "type": "object",
+        "description": "The times an SLA gives the tickets of one priority.",
+        "properties": {
+          "at_all_hours": {
+            "type": "boolean",
+            "description": "Whether the priority counts at all hours of every day, closed days included, rather than\nin the coverage."
+          },
+          "first_response": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SlaTime",
+                "description": "Until an agent's first reply; none for no deadline of this kind."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "solution": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SlaTime",
+                "description": "Until the ticket is resolved; none for no deadline of this kind."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "SlaSettings": {
+        "type": "object",
+        "description": "What the installation says for every SLA.",
+        "required": [
+          "country",
+          "time_zone",
+          "deadlines_to_respect_percent",
+          "at_risk_below_percent"
+        ],
+        "properties": {
+          "at_risk_below_percent": {
+            "type": "integer",
+            "format": "int32",
+            "description": "A ticket is at risk when less than this share of a deadline's time is left, in hundredths:\nfrom 0, with which no ticket is, to 100."
+          },
+          "country": {
+            "$ref": "#/components/schemas/Country",
+            "description": "The country whose national holidays the product computes, by its ISO 3166-1 code."
+          },
+          "deadlines_to_respect_percent": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The share of deadlines the help desk means to respect, in hundredths: from 1 to 100."
+          },
+          "time_zone": {
+            "type": "string",
+            "description": "The installation's one time zone, by its name in the IANA time-zone database, letter for\nletter: `Europe/Rome`."
+          }
+        }
+      },
+      "SlaTime": {
+        "type": "object",
+        "description": "A time an SLA gives: a number with its unit.",
+        "required": [
+          "amount",
+          "unit"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "At least 1."
+          },
+          "unit": {
+            "$ref": "#/components/schemas/SlaTimeUnit"
+          }
+        }
+      },
+      "SlaTimeUnit": {
+        "type": "string",
+        "description": "A unit a time is given in.",
+        "enum": [
+          "minutes",
+          "hours",
+          "working_days"
+        ]
+      },
+      "SlaTimes": {
+        "type": "object",
+        "description": "The times of an SLA, by priority. A priority left out has no time.",
+        "properties": {
+          "high": {
+            "$ref": "#/components/schemas/SlaPriorityTimes"
+          },
+          "low": {
+            "$ref": "#/components/schemas/SlaPriorityTimes"
+          },
+          "normal": {
+            "$ref": "#/components/schemas/SlaPriorityTimes"
+          },
+          "urgent": {
+            "$ref": "#/components/schemas/SlaPriorityTimes"
+          }
+        }
+      },
+      "SlaVersion": {
+        "type": "object",
+        "description": "A version of an SLA: what it said from when the version was made until the next one.",
+        "required": [
+          "id",
+          "number",
+          "created_at",
+          "content"
+        ],
+        "properties": {
+          "content": {
+            "$ref": "#/components/schemas/SlaContent"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32",
+            "description": "From 1, in the order the versions of the SLA were made in."
+          }
+        }
+      },
       "StateChange": {
         "type": "object",
         "required": [
@@ -15585,6 +16276,19 @@
           "desktop",
           "terminal",
           "files"
+        ]
+      },
+      "Weekday": {
+        "type": "string",
+        "description": "A day of the week.",
+        "enum": [
+          "monday",
+          "tuesday",
+          "wednesday",
+          "thursday",
+          "friday",
+          "saturday",
+          "sunday"
         ]
       },
       "WholeInboxMessage": {

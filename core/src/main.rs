@@ -54,20 +54,22 @@ mod secret;
 mod sentences;
 mod sign_in_limits;
 mod sites;
+mod slas;
 mod supplied_assets;
 #[cfg(test)]
 mod testing;
 mod tickets;
 mod topics;
 mod triage;
-// Nothing calls the calculator yet: the SLAs and their versions (#484) and the deadlines of
-// tickets (#490) will. Until then the build without tests sees it all unused; the expectation
+// The SLAs and their versions ask the calculator when a time ends, to refuse what it cannot
+// count; nothing asks it yet how much working time lies between two instants: the deadlines of
+// tickets (#490) will. Until then the build without tests sees that part unused; the expectation
 // fails once nothing of it is, so that this goes when the last piece is called.
 #[cfg_attr(
     not(test),
     expect(
         dead_code,
-        reason = "called from #484 and #490 on, tested by itself until then"
+        reason = "all of it called from #490 on, tested by itself until then"
     )
 )]
 mod working_time;

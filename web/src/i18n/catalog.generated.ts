@@ -164,6 +164,8 @@ export interface Messages {
   "permissionHint.catalog.manage": { plural: false; placeholders: never; tags: never }
   "permission.topics.manage": { plural: false; placeholders: never; tags: never }
   "permissionHint.topics.manage": { plural: false; placeholders: never; tags: never }
+  "permission.slas.manage": { plural: false; placeholders: never; tags: never }
+  "permissionHint.slas.manage": { plural: false; placeholders: never; tags: never }
   "permission.agents.manage": { plural: false; placeholders: never; tags: never }
   "permissionHint.agents.manage": { plural: false; placeholders: never; tags: never }
   "permission.roles.manage": { plural: false; placeholders: never; tags: never }

@@ -223,6 +223,18 @@ Account (Unlock, Password reset, New account), Software (Installation, Problem),
 Administration, Topics. A help desk whose database was already there gets no topics from the
 upgrade, and only the Administrator manages them until a role is given the permission.
 
+No help desk starts with an [SLA](../GLOSSARY.md#slas-and-statistics), a new one or one whose
+database was already there: the upgrade that brings SLAs makes none, so nothing changes until
+the first is made, which becomes the default. The installation's country is Italy and its time
+zone `Europe/Rome`, by whose clock the hours of every SLA's coverage are read and whose national
+holidays an SLA can count as closed days; the share of deadlines to respect is 90% and a ticket
+is at risk with less than 25% of a deadline's time left. The core carries its own time-zone
+database, so the host's time zone and its `TZ` change nothing. Agents who manage SLAs
+(`slas.manage`) and have access to all customers make, rename, edit and retire SLAs, choose the
+default and change these four values, through the API for now
+(`/api/slas`, `/api/sla-settings`); every agent reads them. Changing a value counts nothing
+again. Only the Administrator manages SLAs until a role is given the permission.
+
 ### Agents and roles
 
 Every agent has one role ([ADR 0007](adr/0007-roles-and-permissions.md)). The first agent gets

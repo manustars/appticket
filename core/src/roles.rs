@@ -41,6 +41,10 @@ pub enum Permission {
     /// (ADR 0016).
     #[serde(rename = "topics.manage")]
     ManageTopics,
+    /// Making, renaming, editing and retiring SLAs, choosing the default one, and changing the
+    /// installation's country, time zone and standard values (ADR 0019).
+    #[serde(rename = "slas.manage")]
+    ManageSlas,
     /// Adding agents, giving them roles, resetting passwords, deactivating agents.
     #[serde(rename = "agents.manage")]
     ManageAgents,
@@ -61,7 +65,7 @@ pub enum Permission {
 }
 
 impl Permission {
-    pub const ALL: [Permission; 14] = [
+    pub const ALL: [Permission; 15] = [
         Permission::WorkTickets,
         Permission::Reply,
         Permission::OpenTickets,
@@ -71,6 +75,7 @@ impl Permission {
         Permission::ManageCustomers,
         Permission::ManageCatalog,
         Permission::ManageTopics,
+        Permission::ManageSlas,
         Permission::ManageAgents,
         Permission::ManageRoles,
         Permission::ManageAddons,
@@ -90,6 +95,7 @@ impl Permission {
             Permission::ManageCustomers => "customers.manage",
             Permission::ManageCatalog => "catalog.manage",
             Permission::ManageTopics => "topics.manage",
+            Permission::ManageSlas => "slas.manage",
             Permission::ManageAgents => "agents.manage",
             Permission::ManageRoles => "roles.manage",
             Permission::ManageAddons => "addons.manage",
@@ -114,6 +120,7 @@ impl Permission {
             Permission::ManageCustomers => "managing customers",
             Permission::ManageCatalog => "managing assets and services",
             Permission::ManageTopics => "managing topics",
+            Permission::ManageSlas => "managing SLAs",
             Permission::ManageAgents => "managing agents",
             Permission::ManageRoles => "managing roles",
             Permission::ManageAddons => "managing add-ons",
@@ -555,7 +562,14 @@ mod tests {
         // Without the permissions later versions add, which this schema does not know either.
         let before: Vec<String> = Permission::ALL
             .into_iter()
-            .filter(|p| ![Permission::ControlAssetsRemotely, Permission::ManageTopics].contains(p))
+            .filter(|p| {
+                ![
+                    Permission::ControlAssetsRemotely,
+                    Permission::ManageTopics,
+                    Permission::ManageSlas,
+                ]
+                .contains(p)
+            })
             .map(|p| p.as_str().to_owned())
             .collect();
         // Written directly: the code of today knows a permission this schema does not have yet.
@@ -596,9 +610,10 @@ mod tests {
             .unwrap()
             .version;
         migrator.run_to(this - 1, &db).await.unwrap();
+        // Without the permission a later version adds, which this schema does not know either.
         let before: Vec<String> = Permission::ALL
             .into_iter()
-            .filter(|p| *p != Permission::ManageTopics)
+            .filter(|p| ![Permission::ManageTopics, Permission::ManageSlas].contains(p))
             .map(|p| p.as_str().to_owned())
             .collect();
         // Written directly: the code of today knows a permission this schema does not have yet.
@@ -632,5 +647,66 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Managing SLAs came with SLAs: after the upgrade only the Administrator, which allows every
+    /// permission, has it. The roles there before, the default one and one that held every
+    /// permission of then included, keep what they held and no more. No SLA exists, and the
+    /// installation's settings have the values they start with.
+    #[sqlx::test(migrations = false)]
+    async fn after_the_upgrade_only_the_administrator_manages_slas(db: PgPool) {
+        let migrator = sqlx::migrate!();
+        let this = migrator
+            .iter()
+            .find(|m| &*m.description == "slas")
+            .unwrap()
+            .version;
+        migrator.run_to(this - 1, &db).await.unwrap();
+        let before: Vec<String> = Permission::ALL
+            .into_iter()
+            .filter(|p| *p != Permission::ManageSlas)
+            .map(|p| p.as_str().to_owned())
+            .collect();
+        // Written directly: the code of today knows a permission this schema does not have yet.
+        sqlx::query(
+            "INSERT INTO roles (id, name, permissions) VALUES (gen_random_uuid(), 'Everything', $1)",
+        )
+        .bind(&before)
+        .execute(&db)
+        .await
+        .unwrap();
+
+        migrator.run(&db).await.unwrap();
+        let roles = list(&db).await.unwrap();
+        assert_eq!(roles.len(), 3);
+        for role in roles {
+            let grant = Grant {
+                administrator: role.administrator,
+                permissions: role.permissions,
+            };
+            assert_eq!(
+                grant.has(Permission::ManageSlas),
+                role.administrator,
+                "{}",
+                role.name
+            );
+            if role.name == "Everything" {
+                assert_eq!(
+                    grant.permissions.len(),
+                    before.len(),
+                    "it keeps what it held"
+                );
+            }
+        }
+        assert_eq!(crate::slas::list(&db).await.unwrap(), []);
+        assert_eq!(
+            crate::slas::settings(&db).await.unwrap(),
+            crate::slas::Settings {
+                country: crate::working_time::Country::Italy,
+                time_zone: "Europe/Rome".to_owned(),
+                deadlines_to_respect_percent: 90,
+                at_risk_below_percent: 25,
+            }
+        );
     }
 }

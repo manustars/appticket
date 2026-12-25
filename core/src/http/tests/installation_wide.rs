@@ -1,7 +1,7 @@
 //! What belongs to the whole installation needs access to all customers, whatever the role allows
 //! (ADR 0012): add-ons and their conflicts, the state of the mail and of signing in, the record of
-//! remote sessions, imports, asset kinds, topics, creating, changing and retiring services,
-//! creating, offboarding and bringing back customers, registering their mail domains, and sending
+//! remote sessions, imports, asset kinds, topics, SLAs and the settings that go with them,
+//! creating, changing and retiring services, creating, offboarding and bringing back customers, registering their mail domains, and sending
 //! announcements from a parent ticket and resolving its children. Managing agents and roles, which
 //! need it too, are walked in `customer_access`.
 
@@ -29,6 +29,9 @@ fn refusal(method: &str, path: &str) -> Option<&'static str> {
             Some("manage asset kinds")
         }
         ("POST" | "PUT", path) if path.starts_with("/api/topics") => Some("manage topics"),
+        ("POST" | "PUT", path) if path.starts_with("/api/slas") || path == "/api/sla-settings" => {
+            Some("manage SLAs")
+        }
         // Exact paths: linking a service to a customer or an asset is not installation-wide.
         ("POST", "/api/services") => Some("add services"),
         ("PUT", "/api/services/{id}") => Some("change services"),
@@ -55,11 +58,13 @@ fn refusal(method: &str, path: &str) -> Option<&'static str> {
 
 /// What the installation-wide functions read and change, as an agent with access to all customers
 /// reads it.
-async fn installation(admin: &Client) -> [Value; 5] {
+async fn installation(admin: &Client) -> [Value; 7] {
     [
         admin.get("/api/admin/addons").await,
         admin.get("/api/asset-kinds").await,
         admin.get("/api/topics").await,
+        admin.get("/api/slas").await,
+        admin.get("/api/sla-settings").await,
         admin.get("/api/services").await,
         admin.get("/api/customers/all").await,
     ]
@@ -71,7 +76,8 @@ async fn installation(admin: &Client) -> [Value; 5] {
 /// The operations walked are those `refusal` names, pinned by the list at the end. Only a new
 /// endpoint under `/api/admin/` fails here by itself, when `refusal` does not name it and it is not
 /// of agents, roles or permissions; a new installation-wide operation elsewhere, such as of asset
-/// kinds, topics, services, imports or customers, is to be added to `refusal` and to the list.
+/// kinds, topics, SLAs, services, imports or customers, is to be added to `refusal` and to the
+/// list.
 #[sqlx::test]
 async fn a_limited_agent_is_refused_on_every_installation_wide_function(db: PgPool) {
     let admin = Client::new(&db).await;
@@ -104,6 +110,18 @@ async fn a_limited_agent_is_refused_on_every_installation_wide_function(db: PgPo
         .await;
     assert_eq!(status, StatusCode::CREATED, "{created}");
     let mail_topic = created["id"].as_str().unwrap().to_owned();
+    let (status, created) = admin
+        .call(
+            "POST",
+            "/api/slas",
+            Some(json!({
+                "name": "Standard",
+                "content": {"coverage": [], "national_holidays_closed": true},
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let standard_sla = created["id"].as_str().unwrap().to_owned();
     let brightfield_ticket = testing::ticket(&db, brightfield, None, "<a@brightfield.test>").await;
     let lena = agent_with(
         &db,
@@ -143,6 +161,8 @@ async fn a_limited_agent_is_refused_on_every_installation_wide_function(db: PgPo
                         laptop.to_string()
                     } else if path.starts_with("/api/topics") {
                         mail_topic.clone()
+                    } else if path.starts_with("/api/slas") {
+                        standard_sla.clone()
                     } else if path.starts_with("/api/services") {
                         mail.to_string()
                     } else {
@@ -200,6 +220,10 @@ async fn a_limited_agent_is_refused_on_every_installation_wide_function(db: PgPo
             "POST /api/imports/preview",
             "POST /api/services",
             "POST /api/services/{id}/retire",
+            "POST /api/slas",
+            "POST /api/slas/{id}/make-default",
+            "POST /api/slas/{id}/retire",
+            "POST /api/slas/{id}/versions",
             "POST /api/tickets/{number}/announcements",
             "POST /api/tickets/{number}/resolve-children",
             "POST /api/topics",
@@ -210,6 +234,8 @@ async fn a_limited_agent_is_refused_on_every_installation_wide_function(db: PgPo
             "PUT /api/admin/addons/{name}/url",
             "PUT /api/asset-kinds/{id}",
             "PUT /api/services/{id}",
+            "PUT /api/sla-settings",
+            "PUT /api/slas/{id}/name",
             "PUT /api/topics/{id}/names",
             "PUT /api/topics/{id}/parent",
             "PUT /api/topics/{id}/seen-by-requesters",
@@ -295,6 +321,39 @@ async fn an_agent_with_access_to_all_customers_uses_every_installation_wide_func
             "PUT",
             &format!("/api/topics/{}/names", created["id"].as_str().unwrap()),
             Some(json!({"names": {"en": "E-mail", "it": "Posta elettronica"}})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+
+    let (status, created) = ines
+        .call(
+            "POST",
+            "/api/slas",
+            Some(json!({
+                "name": "Standard",
+                "content": {"coverage": [], "national_holidays_closed": true},
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let (status, json) = ines
+        .call(
+            "PUT",
+            &format!("/api/slas/{}/name", created["id"].as_str().unwrap()),
+            Some(json!({"name": "Office hours"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    let (status, json) = ines
+        .call(
+            "PUT",
+            "/api/sla-settings",
+            Some(json!({
+                "country": "IT",
+                "time_zone": "Europe/Rome",
+                "deadlines_to_respect_percent": 95,
+                "at_risk_below_percent": 20,
+            })),
         )
         .await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{json}");

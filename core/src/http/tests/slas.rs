@@ -1,0 +1,958 @@
+//! SLAs, their versions and the installation's settings that go with them (ADR 0019,
+//! docs/domain-rules.md "SLAs"): every agent reads them, and an agent who manages SLAs and has
+//! access to all customers makes, renames, edits and retires SLAs, chooses the default and
+//! changes the settings. What the calculator of working time cannot count is refused.
+
+use axum::http::StatusCode;
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use super::{Client, agent_with};
+use crate::customer_access::CustomerAccess;
+use crate::roles::Permission;
+use crate::testing;
+
+/// Monday to Friday from 08:30 to 18:00, national holidays closed, and a time or two for each
+/// priority.
+fn office_hours() -> Value {
+    let day = |day: &str| json!({"day": day, "opens": "08:30", "closes": "18:00"});
+    json!({
+        "coverage": [
+            day("monday"), day("tuesday"), day("wednesday"), day("thursday"), day("friday"),
+        ],
+        "national_holidays_closed": true,
+        "closed_days": [],
+        "times": {
+            "low": {
+                "first_response": {"amount": 1, "unit": "working_days"},
+                "solution": {"amount": 5, "unit": "working_days"},
+                "at_all_hours": false,
+            },
+            "normal": {
+                "first_response": {"amount": 4, "unit": "hours"},
+                "solution": {"amount": 3, "unit": "working_days"},
+                "at_all_hours": false,
+            },
+            "high": {
+                "first_response": {"amount": 1, "unit": "hours"},
+                "solution": {"amount": 8, "unit": "hours"},
+                "at_all_hours": false,
+            },
+            "urgent": {
+                "first_response": {"amount": 30, "unit": "minutes"},
+                "solution": {"amount": 4, "unit": "hours"},
+                "at_all_hours": false,
+            },
+        },
+    })
+}
+
+/// A content with `coverage` and one time, the solution time of normal tickets.
+fn with_one_time(coverage: Value, solution: Value, at_all_hours: bool) -> Value {
+    json!({
+        "coverage": coverage,
+        "national_holidays_closed": false,
+        "times": {"normal": {"solution": solution, "at_all_hours": at_all_hours}},
+    })
+}
+
+/// Makes an SLA called `name` that says `content`; its id.
+async fn make(api: &Client, name: &str, content: Value) -> String {
+    let (status, json) = api
+        .call(
+            "POST",
+            "/api/slas",
+            Some(json!({"name": name, "content": content})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{json}");
+    json["id"].as_str().unwrap().to_owned()
+}
+
+/// Every SLA as `name`, followed by `(default)` or `(retired)` for one that is, in the list's
+/// order.
+async fn names(api: &Client) -> Vec<String> {
+    api.get("/api/slas")
+        .await
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|sla| {
+            let name = sla["name"].as_str().unwrap();
+            match (sla["is_default"] == true, sla["retired_at"].is_string()) {
+                (true, true) => format!("{name} (default, retired)"),
+                (true, false) => format!("{name} (default)"),
+                (false, true) => format!("{name} (retired)"),
+                (false, false) => name.to_owned(),
+            }
+        })
+        .collect()
+}
+
+/// The SLA `id` as the list gives it.
+async fn read(api: &Client, id: &str) -> Value {
+    let slas = api.get("/api/slas").await;
+    slas.as_array()
+        .unwrap()
+        .iter()
+        .find(|sla| sla["id"] == id)
+        .unwrap_or_else(|| panic!("no SLA {id} in {slas}"))
+        .clone()
+}
+
+/// What a refused call answers: its status and its sentence.
+async fn refused(
+    api: &Client,
+    method: &str,
+    uri: &str,
+    body: Option<Value>,
+) -> (StatusCode, String) {
+    let (status, json) = api.call(method, uri, body).await;
+    (
+        status,
+        json["error"].as_str().unwrap_or_default().to_owned(),
+    )
+}
+
+fn conflict(sentence: &str) -> (StatusCode, String) {
+    (StatusCode::CONFLICT, sentence.to_owned())
+}
+
+/// Before the first SLA is made none exists. An SLA is made with its name and what it says, and
+/// read back as its first version: the days of its coverage from Monday, its closed days in order
+/// and each once, and the times of each priority, none for a priority left out.
+#[sqlx::test]
+async fn an_sla_is_made_and_read_back_as_its_first_version(db: PgPool) {
+    let admin = Client::new(&db).await;
+    assert_eq!(admin.get("/api/slas").await, json!([]));
+
+    let content = json!({
+        "coverage": [
+            {"day": "saturday", "opens": "09:00", "closes": "13:00"},
+            {"day": "monday", "opens": "08:30", "closes": "18:00"},
+            {"day": "sunday", "opens": "00:00", "closes": "00:00"},
+        ],
+        "national_holidays_closed": true,
+        "closed_days": ["2027-06-29", "2027-03-19", "2027-06-29"],
+        "times": {
+            "urgent": {
+                "first_response": {"amount": 30, "unit": "minutes"},
+                "solution": {"amount": 4, "unit": "hours"},
+                "at_all_hours": true,
+            },
+            "normal": {"solution": {"amount": 3, "unit": "working_days"}},
+        },
+    });
+    let id = make(&admin, "  Standard ", content).await;
+
+    let sla = read(&admin, &id).await;
+    let nothing = json!({"first_response": null, "solution": null, "at_all_hours": false});
+    assert_eq!(
+        json!({
+            "name": sla["name"],
+            "is_default": sla["is_default"],
+            "retired_at": sla["retired_at"],
+            "number": sla["version"]["number"],
+            "content": sla["version"]["content"],
+        }),
+        json!({
+            "name": "Standard",
+            "is_default": true,
+            "retired_at": null,
+            "number": 1,
+            "content": {
+                "coverage": [
+                    {"day": "monday", "opens": "08:30", "closes": "18:00"},
+                    {"day": "saturday", "opens": "09:00", "closes": "13:00"},
+                    {"day": "sunday", "opens": "00:00", "closes": "00:00"},
+                ],
+                "national_holidays_closed": true,
+                "closed_days": ["2027-03-19", "2027-06-29"],
+                "times": {
+                    "low": nothing,
+                    "normal": {
+                        "first_response": null,
+                        "solution": {"amount": 3, "unit": "working_days"},
+                        "at_all_hours": false,
+                    },
+                    "high": nothing,
+                    "urgent": {
+                        "first_response": {"amount": 30, "unit": "minutes"},
+                        "solution": {"amount": 4, "unit": "hours"},
+                        "at_all_hours": true,
+                    },
+                },
+            },
+        })
+    );
+    assert!(sla["version"]["id"].is_string(), "{sla}");
+    assert!(sla["version"]["created_at"].is_string(), "{sla}");
+}
+
+/// The first SLA made becomes the default and the ones made after it do not; making another the
+/// default takes it from the one before, and making the default the default changes nothing.
+#[sqlx::test]
+async fn the_first_sla_is_the_default_and_the_default_changes_hands(db: PgPool) {
+    let admin = Client::new(&db).await;
+    let standard = make(&admin, "Standard", office_hours()).await;
+    let premium = make(&admin, "Premium", office_hours()).await;
+    assert_eq!(names(&admin).await, ["Premium", "Standard (default)"]);
+
+    let (status, json) = admin
+        .call("POST", &format!("/api/slas/{premium}/make-default"), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    assert_eq!(names(&admin).await, ["Premium (default)", "Standard"]);
+
+    let (status, json) = admin
+        .call("POST", &format!("/api/slas/{premium}/make-default"), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    assert_eq!(names(&admin).await, ["Premium (default)", "Standard"]);
+
+    let (status, json) = admin
+        .call("POST", &format!("/api/slas/{standard}/make-default"), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    assert_eq!(names(&admin).await, ["Premium", "Standard (default)"]);
+}
+
+/// An SLA is retired, not deleted: it stays in the list, after those that are not. The default
+/// cannot be retired until another SLA is made the default, so the only SLA cannot be; a retired
+/// SLA is not retired again, not renamed, not edited and not made the default.
+#[sqlx::test]
+async fn an_sla_is_retired_but_the_default_is_not(db: PgPool) {
+    let admin = Client::new(&db).await;
+    let standard = make(&admin, "Standard", office_hours()).await;
+    let retire = |id: &str| format!("/api/slas/{id}/retire");
+
+    let default_stays =
+        conflict("The default SLA cannot be retired: make another SLA the default first.");
+    assert_eq!(
+        refused(&admin, "POST", &retire(&standard), None).await,
+        default_stays
+    );
+    let premium = make(&admin, "Premium", office_hours()).await;
+    assert_eq!(
+        refused(&admin, "POST", &retire(&standard), None).await,
+        default_stays
+    );
+    assert_eq!(names(&admin).await, ["Premium", "Standard (default)"]);
+
+    let (status, json) = admin
+        .call("POST", &format!("/api/slas/{premium}/make-default"), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    let (status, json) = admin.call("POST", &retire(&standard), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    assert_eq!(
+        names(&admin).await,
+        ["Premium (default)", "Standard (retired)"]
+    );
+    let version = read(&admin, &standard).await["version"].clone();
+
+    assert_eq!(
+        refused(&admin, "POST", &retire(&standard), None).await,
+        conflict("The SLA is already retired.")
+    );
+    assert_eq!(
+        refused(
+            &admin,
+            "PUT",
+            &format!("/api/slas/{standard}/name"),
+            Some(json!({"name": "Basic"}))
+        )
+        .await,
+        conflict("A retired SLA is not renamed.")
+    );
+    assert_eq!(
+        refused(
+            &admin,
+            "POST",
+            &format!("/api/slas/{standard}/versions"),
+            Some(office_hours())
+        )
+        .await,
+        conflict("A retired SLA is not edited.")
+    );
+    assert_eq!(
+        refused(
+            &admin,
+            "POST",
+            &format!("/api/slas/{standard}/make-default"),
+            None
+        )
+        .await,
+        conflict("A retired SLA cannot be the default.")
+    );
+    assert_eq!(
+        names(&admin).await,
+        ["Premium (default)", "Standard (retired)"]
+    );
+    assert_eq!(read(&admin, &standard).await["version"], version);
+}
+
+/// Renaming an SLA changes its name and leaves its version alone. A name is of one SLA among
+/// those not retired, ignoring case: it is refused while another has it and free once that one is
+/// retired. A name is trimmed, and is neither empty, nor over 100 characters, nor on two lines.
+#[sqlx::test]
+async fn an_sla_is_renamed_and_names_differ_among_those_not_retired(db: PgPool) {
+    let admin = Client::new(&db).await;
+    let standard = make(&admin, "Standard", office_hours()).await;
+    let premium = make(&admin, "Premium", office_hours()).await;
+    let version = read(&admin, &premium).await["version"].clone();
+    let name = |id: &str| format!("/api/slas/{id}/name");
+
+    let (status, json) = admin
+        .call("PUT", &name(&premium), Some(json!({"name": " Gold  "})))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    assert_eq!(names(&admin).await, ["Gold", "Standard (default)"]);
+    assert_eq!(read(&admin, &premium).await["version"], version);
+    // Its own name in other letters is no other SLA's.
+    let (status, json) = admin
+        .call("PUT", &name(&premium), Some(json!({"name": "GOLD"})))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+
+    assert_eq!(
+        refused(
+            &admin,
+            "PUT",
+            &name(&premium),
+            Some(json!({"name": "standard"}))
+        )
+        .await,
+        conflict("There is already an SLA called standard.")
+    );
+    assert_eq!(
+        refused(
+            &admin,
+            "POST",
+            "/api/slas",
+            Some(json!({"name": "gold", "content": office_hours()}))
+        )
+        .await,
+        conflict("There is already an SLA called gold.")
+    );
+    for (wrong, why) in [
+        ("  ", "The name of an SLA cannot be empty."),
+        ("Gold\nSilver", "The name of an SLA is on one line."),
+        (
+            &"x".repeat(101),
+            "The name of an SLA is at most 100 characters long.",
+        ),
+    ] {
+        assert_eq!(
+            refused(&admin, "PUT", &name(&premium), Some(json!({"name": wrong}))).await,
+            conflict(why)
+        );
+        assert_eq!(
+            refused(
+                &admin,
+                "POST",
+                "/api/slas",
+                Some(json!({"name": wrong, "content": office_hours()}))
+            )
+            .await,
+            conflict(why)
+        );
+    }
+    assert_eq!(names(&admin).await, ["GOLD", "Standard (default)"]);
+
+    // A retired SLA's name is free.
+    let (status, json) = admin
+        .call("POST", &format!("/api/slas/{premium}/retire"), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    let (status, json) = admin
+        .call("PUT", &name(&standard), Some(json!({"name": "Gold"})))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    make(&admin, "gOLD 2", office_hours()).await;
+    assert_eq!(
+        names(&admin).await,
+        ["Gold (default)", "gOLD 2", "GOLD (retired)"]
+    );
+}
+
+/// Editing an SLA makes a new version of it, numbered after the one before, which the SLA then
+/// reads as: the SLA is the same one, default as it was.
+#[sqlx::test]
+async fn editing_an_sla_makes_a_new_version(db: PgPool) {
+    let admin = Client::new(&db).await;
+    let standard = make(&admin, "Standard", office_hours()).await;
+    let first = read(&admin, &standard).await["version"].clone();
+    assert_eq!(first["number"], 1);
+
+    let around_the_clock = with_one_time(
+        json!([{"day": "monday", "opens": "00:00", "closes": "00:00"}]),
+        json!({"amount": 2, "unit": "hours"}),
+        true,
+    );
+    let (status, made) = admin
+        .call(
+            "POST",
+            &format!("/api/slas/{standard}/versions"),
+            Some(around_the_clock),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+
+    let sla = read(&admin, &standard).await;
+    assert_eq!(sla["version"]["id"], made["id"]);
+    assert_ne!(sla["version"]["id"], first["id"]);
+    assert_eq!(sla["version"]["number"], 2);
+    assert_eq!(
+        sla["version"]["content"]["coverage"],
+        json!([{"day": "monday", "opens": "00:00", "closes": "00:00"}])
+    );
+    assert_eq!(
+        sla["version"]["content"]["times"]["normal"],
+        json!({
+            "first_response": null,
+            "solution": {"amount": 2, "unit": "hours"},
+            "at_all_hours": true,
+        })
+    );
+    assert_eq!(
+        sla["version"]["content"]["times"]["urgent"]["solution"],
+        Value::Null
+    );
+    assert_eq!(names(&admin).await, ["Standard (default)"]);
+}
+
+/// What the calculator of working time refuses or cannot count is refused with its sentence, as
+/// an SLA is made and as it is edited, and nothing is kept: hours that do not close after they
+/// open, a day with two intervals, a time counted in a coverage with no hours on any day, in
+/// hours as in working days, and a time that reaches further than the calculator looks. Hours
+/// not written as hours and minutes, a closed day that is no day of the calendar and a time of
+/// less than 1 are refused too.
+#[sqlx::test]
+async fn what_the_calculator_cannot_count_is_refused(db: PgPool) {
+    let admin = Client::new(&db).await;
+    let standard = make(&admin, "Standard", office_hours()).await;
+    let before = admin.get("/api/slas").await;
+    let monday =
+        |opens: &str, closes: &str| json!({"day": "monday", "opens": opens, "closes": closes});
+    let hours = |amount: i64| json!({"amount": amount, "unit": "hours"});
+
+    let cases = [
+        (
+            with_one_time(json!([monday("18:00", "08:30")]), hours(4), false),
+            "The hours of a day must close after they open.",
+        ),
+        (
+            with_one_time(json!([monday("09:00", "09:00")]), hours(4), false),
+            "The hours of a day must close after they open.",
+        ),
+        (
+            with_one_time(
+                json!([monday("08:30", "12:00"), monday("14:00", "18:00")]),
+                hours(4),
+                false,
+            ),
+            "A day has one interval of hours at most, and Monday has two.",
+        ),
+        (
+            with_one_time(json!([]), hours(4), false),
+            "The solution time of normal tickets cannot be counted: the coverage has no hours on \
+             any day.",
+        ),
+        (
+            with_one_time(
+                json!([]),
+                json!({"amount": 1, "unit": "working_days"}),
+                false,
+            ),
+            "The solution time of normal tickets cannot be counted: the coverage has no hours on \
+             any day.",
+        ),
+        (
+            with_one_time(
+                json!([monday("09:00", "10:00")]),
+                json!({"amount": 6000, "unit": "working_days"}),
+                false,
+            ),
+            "The solution time of normal tickets cannot be counted: the working time reaches too \
+             far to be counted.",
+        ),
+        (
+            with_one_time(
+                json!([monday("00:00", "00:00")]),
+                json!({"amount": 2_000_000_000, "unit": "working_days"}),
+                true,
+            ),
+            "The solution time of normal tickets cannot be counted: the working time reaches too \
+             far to be counted.",
+        ),
+        (
+            json!({
+                "coverage": [],
+                "national_holidays_closed": false,
+                "times": {"urgent": {"first_response": {"amount": 30, "unit": "minutes"}}},
+            }),
+            "The first response time of urgent tickets cannot be counted: the coverage has no \
+             hours on any day.",
+        ),
+        (
+            with_one_time(json!([monday("08:30", "18:00")]), hours(0), false),
+            "The solution time of normal tickets must be at least 1: leave it out for no deadline.",
+        ),
+        (
+            with_one_time(json!([monday("8.30", "18:00")]), hours(4), false),
+            "The hours of a day are written as hours and minutes, such as 08:30.",
+        ),
+        (
+            with_one_time(json!([monday("08:30", "24:00")]), hours(4), false),
+            "The hours of a day are written as hours and minutes, such as 08:30.",
+        ),
+        (
+            json!({
+                "coverage": [],
+                "national_holidays_closed": false,
+                "closed_days": ["2027-02-30"],
+            }),
+            "A closed day is written as year, month and day, such as 2027-06-29, and is a day of \
+             the calendar.",
+        ),
+        (
+            json!({
+                "coverage": [],
+                "national_holidays_closed": false,
+                "closed_days": ["29/06/2027"],
+            }),
+            "A closed day is written as year, month and day, such as 2027-06-29, and is a day of \
+             the calendar.",
+        ),
+    ];
+    for (content, why) in cases {
+        assert_eq!(
+            refused(
+                &admin,
+                "POST",
+                "/api/slas",
+                Some(json!({"name": "Premium", "content": content}))
+            )
+            .await,
+            conflict(why),
+            "{content}"
+        );
+        assert_eq!(
+            refused(
+                &admin,
+                "POST",
+                &format!("/api/slas/{standard}/versions"),
+                Some(content.clone())
+            )
+            .await,
+            conflict(why),
+            "{content}"
+        );
+    }
+    assert_eq!(admin.get("/api/slas").await, before);
+}
+
+/// A version lists a thousand closed days at most, however they are written: more are refused,
+/// and nothing is kept.
+#[sqlx::test]
+async fn more_closed_days_than_a_version_lists_are_refused(db: PgPool) {
+    let admin = Client::new(&db).await;
+    let days = |count: usize| -> Vec<String> {
+        (0..count)
+            .map(|n| format!("{}-01-{:02}", 2027 + n / 28, 1 + n % 28))
+            .collect()
+    };
+    let content = |count| json!({"coverage": [], "national_holidays_closed": false, "closed_days": days(count)});
+
+    assert_eq!(
+        refused(
+            &admin,
+            "POST",
+            "/api/slas",
+            Some(json!({"name": "Standard", "content": content(1001)}))
+        )
+        .await,
+        conflict("An SLA lists at most 1000 closed days.")
+    );
+    assert_eq!(admin.get("/api/slas").await, json!([]));
+    let standard = make(&admin, "Standard", content(1000)).await;
+    assert_eq!(
+        read(&admin, &standard).await["version"]["content"]["closed_days"],
+        json!(days(1000))
+    );
+}
+
+/// What the calculator counts is kept: a coverage with no hours whose only time counts at all
+/// hours, a coverage with no time at all, and a day covered up to midnight.
+#[sqlx::test]
+async fn what_the_calculator_counts_is_kept(db: PgPool) {
+    let admin = Client::new(&db).await;
+    make(
+        &admin,
+        "On call",
+        with_one_time(
+            json!([]),
+            json!({"amount": 2, "unit": "working_days"}),
+            true,
+        ),
+    )
+    .await;
+    make(
+        &admin,
+        "No times",
+        json!({"coverage": [], "national_holidays_closed": false}),
+    )
+    .await;
+    make(
+        &admin,
+        "Evenings",
+        with_one_time(
+            json!([{"day": "friday", "opens": "18:00", "closes": "00:00"}]),
+            json!({"amount": 1, "unit": "working_days"}),
+            false,
+        ),
+    )
+    .await;
+    assert_eq!(
+        names(&admin).await,
+        ["Evenings", "No times", "On call (default)"]
+    );
+}
+
+/// An SLA that does not exist is not found, whatever is asked of it.
+#[sqlx::test]
+async fn an_sla_that_does_not_exist_is_not_found(db: PgPool) {
+    let admin = Client::new(&db).await;
+    make(&admin, "Standard", office_hours()).await;
+    let nobody = Uuid::new_v4();
+    for (method, action, body) in [
+        ("PUT", "name", Some(json!({"name": "Gold"}))),
+        ("POST", "versions", Some(office_hours())),
+        ("POST", "make-default", None),
+        ("POST", "retire", None),
+    ] {
+        assert_eq!(
+            refused(
+                &admin,
+                method,
+                &format!("/api/slas/{nobody}/{action}"),
+                body
+            )
+            .await,
+            (StatusCode::NOT_FOUND, "SLA not found.".to_owned()),
+            "{action}"
+        );
+    }
+    assert_eq!(names(&admin).await, ["Standard (default)"]);
+}
+
+/// The settings start as the upgrade leaves them: Italy, Europe/Rome, 90% of deadlines to respect
+/// and at risk under 25%. An agent who manages SLAs changes them, and making or editing an SLA
+/// afterwards leaves them alone, as changing them leaves the SLAs alone.
+#[sqlx::test]
+async fn the_settings_are_read_and_changed(db: PgPool) {
+    let admin = Client::new(&db).await;
+    assert_eq!(
+        admin.get("/api/sla-settings").await,
+        json!({
+            "country": "IT",
+            "time_zone": "Europe/Rome",
+            "deadlines_to_respect_percent": 90,
+            "at_risk_below_percent": 25,
+        })
+    );
+    make(&admin, "Standard", office_hours()).await;
+    let slas = admin.get("/api/slas").await;
+
+    let changed = json!({
+        "country": "IT",
+        "time_zone": "Europe/Lisbon",
+        "deadlines_to_respect_percent": 95,
+        "at_risk_below_percent": 10,
+    });
+    let (status, json) = admin
+        .call("PUT", "/api/sla-settings", Some(changed.clone()))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    assert_eq!(admin.get("/api/sla-settings").await, changed);
+    // Nothing is counted again: the SLAs read as they did.
+    assert_eq!(admin.get("/api/slas").await, slas);
+
+    make(&admin, "Premium", office_hours()).await;
+    assert_eq!(admin.get("/api/sla-settings").await, changed);
+}
+
+/// Settings the product cannot work with are refused with a sentence, and nothing changes: a time
+/// zone the time-zone database does not have by that name, letter for letter, and values outside
+/// their range. A country the product does not know is no value of the request at all.
+#[sqlx::test]
+async fn settings_the_product_cannot_work_with_are_refused(db: PgPool) {
+    let admin = Client::new(&db).await;
+    let before = admin.get("/api/sla-settings").await;
+    let with = |field: &str, value: Value| {
+        let mut settings = before.clone();
+        settings[field] = value;
+        settings
+    };
+    let unknown_zone = "The time zone is not one the product knows: give its name in the IANA \
+                        time-zone database, letter for letter, such as Europe/Rome.";
+
+    for (settings, why) in [
+        (with("time_zone", json!("Europe/Atlantis")), unknown_zone),
+        (with("time_zone", json!("europe/rome")), unknown_zone),
+        (with("time_zone", json!("")), unknown_zone),
+        (
+            with("deadlines_to_respect_percent", json!(0)),
+            "The share of deadlines to respect goes from 1 to 100 percent.",
+        ),
+        (
+            with("deadlines_to_respect_percent", json!(101)),
+            "The share of deadlines to respect goes from 1 to 100 percent.",
+        ),
+        (
+            with("at_risk_below_percent", json!(-1)),
+            "The threshold for at risk goes from 0 to 100 percent.",
+        ),
+        (
+            with("at_risk_below_percent", json!(101)),
+            "The threshold for at risk goes from 0 to 100 percent.",
+        ),
+    ] {
+        assert_eq!(
+            refused(&admin, "PUT", "/api/sla-settings", Some(settings.clone())).await,
+            conflict(why),
+            "{settings}"
+        );
+    }
+    let (status, json) = admin
+        .call(
+            "PUT",
+            "/api/sla-settings",
+            Some(with("country", json!("FR"))),
+        )
+        .await;
+    assert!(status.is_client_error(), "{status}: {json}");
+    assert_eq!(admin.get("/api/sla-settings").await, before);
+}
+
+/// The calls that change the SLAs or the settings, on the SLA `id`.
+fn changes(id: &str) -> Vec<(&'static str, String, Option<Value>)> {
+    vec![
+        (
+            "POST",
+            "/api/slas".to_owned(),
+            Some(json!({"name": "Premium", "content": office_hours()})),
+        ),
+        (
+            "PUT",
+            format!("/api/slas/{id}/name"),
+            Some(json!({"name": "Gold"})),
+        ),
+        (
+            "POST",
+            format!("/api/slas/{id}/versions"),
+            Some(office_hours()),
+        ),
+        ("POST", format!("/api/slas/{id}/make-default"), None),
+        ("POST", format!("/api/slas/{id}/retire"), None),
+        (
+            "PUT",
+            "/api/sla-settings".to_owned(),
+            Some(json!({
+                "country": "IT",
+                "time_zone": "Europe/Lisbon",
+                "deadlines_to_respect_percent": 95,
+                "at_risk_below_percent": 10,
+            })),
+        ),
+    ]
+}
+
+/// An agent whose role does not allow managing SLAs, with every other permission and access to
+/// all customers, is refused on every call that changes them or the settings, and reads both as
+/// every agent does. Nothing changes.
+#[sqlx::test]
+async fn managing_slas_needs_its_permission(db: PgPool) {
+    let admin = Client::new(&db).await;
+    let standard = make(&admin, "Standard", office_hours()).await;
+    let other = make(&admin, "Other", office_hours()).await;
+    let others: Vec<Permission> = Permission::ALL
+        .into_iter()
+        .filter(|p| *p != Permission::ManageSlas)
+        .collect();
+    let ines = agent_with(&db, "ines@northgate.test", &others, &CustomerAccess::All).await;
+    let (slas, settings) = (
+        admin.get("/api/slas").await,
+        admin.get("/api/sla-settings").await,
+    );
+
+    for (method, uri, body) in changes(&other) {
+        assert_eq!(
+            refused(&ines, method, &uri, body).await,
+            (
+                StatusCode::FORBIDDEN,
+                "Your role does not allow managing SLAs.".to_owned()
+            ),
+            "{method} {uri}"
+        );
+    }
+    assert_eq!(ines.get("/api/slas").await, slas);
+    assert_eq!(ines.get("/api/sla-settings").await, settings);
+    assert_eq!(read(&ines, &standard).await["is_default"], true);
+}
+
+/// An agent whose role allows managing SLAs and who has access to all customers, without being an
+/// Administrator, does all of it.
+#[sqlx::test]
+async fn an_agent_who_manages_slas_does_all_of_it(db: PgPool) {
+    let ines = agent_with(
+        &db,
+        "ines@northgate.test",
+        &[Permission::ManageSlas],
+        &CustomerAccess::All,
+    )
+    .await;
+    make(&ines, "Standard", office_hours()).await;
+    let other = make(&ines, "Other", office_hours()).await;
+
+    // Retiring comes before making it the default, which a retired SLA cannot be.
+    let mut calls = changes(&other);
+    calls.swap(3, 4);
+    for (method, uri, body) in calls {
+        let (status, json) = ines.call(method, &uri, body).await;
+        if uri.ends_with("/make-default") {
+            assert_eq!(status, StatusCode::CONFLICT, "{method} {uri}: {json}");
+        } else {
+            assert!(status.is_success(), "{method} {uri}: {status} {json}");
+        }
+    }
+    assert_eq!(
+        names(&ines).await,
+        ["Premium", "Standard (default)", "Gold (retired)"]
+    );
+    assert_eq!(
+        ines.get("/api/sla-settings").await["time_zone"],
+        "Europe/Lisbon"
+    );
+}
+
+/// An agent limited to some customers whose role allows managing SLAs is refused on every call
+/// that changes them or the settings, for an SLA that exists as for one that does not, as SLAs
+/// belong to the whole help desk; they read the SLAs and the settings whole, as every agent does,
+/// also with a role that allows nothing. Nothing changes.
+#[sqlx::test]
+async fn a_limited_agent_reads_the_slas_and_the_settings_and_changes_neither(db: PgPool) {
+    let admin = Client::new(&db).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    testing::customer(&db, "Oakmont").await;
+    make(&admin, "Standard", office_hours()).await;
+    let other = make(&admin, "Other", office_hours()).await;
+    let (slas, settings) = (
+        admin.get("/api/slas").await,
+        admin.get("/api/sla-settings").await,
+    );
+    let lena = agent_with(
+        &db,
+        "lena@northgate.test",
+        &Permission::ALL,
+        &CustomerAccess::Only(vec![brightfield]),
+    )
+    .await;
+    let noel = agent_with(
+        &db,
+        "noel@northgate.test",
+        &[],
+        &CustomerAccess::Only(vec![brightfield]),
+    )
+    .await;
+
+    for id in [other, Uuid::new_v4().to_string()] {
+        for (method, uri, body) in changes(&id) {
+            assert_eq!(
+                refused(&lena, method, &uri, body).await,
+                (
+                    StatusCode::FORBIDDEN,
+                    "Only an agent with access to all customers can manage SLAs.".to_owned()
+                ),
+                "{method} {uri}"
+            );
+        }
+    }
+    for agent in [&lena, &noel] {
+        assert_eq!(agent.get("/api/slas").await, slas);
+        assert_eq!(agent.get("/api/sla-settings").await, settings);
+    }
+    assert_eq!(admin.get("/api/slas").await, slas);
+    assert_eq!(admin.get("/api/sla-settings").await, settings);
+}
+
+/// Nobody reads the SLAs or the settings without being signed in.
+#[sqlx::test]
+async fn the_slas_are_read_only_by_who_is_signed_in(db: PgPool) {
+    let nobody = Client::anonymous(crate::http::AppState::for_tests(&db));
+    for uri in ["/api/slas", "/api/sla-settings"] {
+        let (status, json) = nobody.call("GET", uri, None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{uri}: {json}");
+    }
+}
+
+/// How many SLAs that are not retired are the default, and how many are not retired.
+async fn defaults(api: &Client) -> (usize, usize) {
+    let slas = api.get("/api/slas").await;
+    let kept: Vec<&Value> = slas
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|sla| sla["retired_at"].is_null())
+        .collect();
+    (
+        kept.iter().filter(|sla| sla["is_default"] == true).count(),
+        kept.len(),
+    )
+}
+
+/// Exactly one SLA is the default also when the changes come at the same moment: of several
+/// SLAs made at once on an empty list one becomes the default; when each is made the default at
+/// once one ends up being it; and when each is retired at once while another is made the default,
+/// every one but the default is retired or refused, and the default stays.
+#[sqlx::test]
+async fn one_sla_is_the_default_whatever_is_asked_at_the_same_moment(db: PgPool) {
+    let admin = Client::new(&db).await;
+    let made = futures_util::future::join_all((0..6).map(|n| {
+        let admin = &admin;
+        async move { make(admin, &format!("SLA {n}"), office_hours()).await }
+    }))
+    .await;
+    assert_eq!(defaults(&admin).await, (1, 6));
+
+    let answers = futures_util::future::join_all(made.iter().map(|id| {
+        let uri = format!("/api/slas/{id}/make-default");
+        let admin = &admin;
+        async move { admin.call("POST", &uri, None).await.0 }
+    }))
+    .await;
+    assert_eq!(answers, [StatusCode::NO_CONTENT; 6]);
+    assert_eq!(defaults(&admin).await, (1, 6));
+
+    let answers = futures_util::future::join_all(made.iter().flat_map(|id| {
+        ["retire", "make-default"].map(|action| {
+            let uri = format!("/api/slas/{id}/{action}");
+            let admin = &admin;
+            async move { (action, admin.call("POST", &uri, None).await.0) }
+        })
+    }))
+    .await;
+    let retired = answers
+        .iter()
+        .filter(|answer| **answer == ("retire", StatusCode::NO_CONTENT))
+        .count();
+    for (action, status) in answers {
+        assert!(
+            [StatusCode::NO_CONTENT, StatusCode::CONFLICT].contains(&status),
+            "{action}: {status}"
+        );
+    }
+    assert_eq!(defaults(&admin).await, (1, 6 - retired));
+}

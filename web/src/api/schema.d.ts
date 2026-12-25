@@ -2404,6 +2404,126 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/sla-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the installation says for every SLA: its country, its time zone and the two standard
+         *     values.
+         */
+        get: operations["sla_settings"];
+        /**
+         * Changes the installation's country, time zone and standard values, all four together. A change
+         *     applies to what is worked out afterwards: nothing is counted again.
+         */
+        put: operations["change_sla_settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/slas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every SLA as it reads now, with its latest version: those not retired first, then by name. */
+        get: operations["list_slas"];
+        put?: never;
+        /**
+         * Makes an SLA. The first one made becomes the default. What the calculator of working time
+         *     cannot count is refused with a sentence: hours that do not close after they open, a day given
+         *     twice, a time in a coverage with no hours on any day, a time that reaches too far.
+         */
+        post: operations["create_sla"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/slas/{id}/make-default": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Makes an SLA that is not retired the default, taking it from the one before. */
+        post: operations["make_sla_default"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/slas/{id}/name": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Renames an SLA that is not retired. Its versions stay as they are. */
+        put: operations["rename_sla"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/slas/{id}/retire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retires an SLA: nothing is deleted. The default is not retired until another SLA is made the
+         *     default.
+         */
+        post: operations["retire_sla"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/slas/{id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Edits an SLA that is not retired: what is given becomes its new version, and the versions
+         *     before stay as they were, on the tickets that took them. Refused as making an SLA is.
+         */
+        post: operations["edit_sla"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tickets": {
         parameters: {
             query?: never;
@@ -3657,6 +3777,13 @@ export interface components {
             /** Format: uuid */
             topic_id: string;
         };
+        /**
+         * @description A country the product knows the national holidays of: the list an installation's country is
+         *     chosen from. Only Italy for now, so another country cannot be asked about. Each is told by its
+         *     ISO 3166-1 code, in the API and where the installation's settings are kept.
+         * @enum {string}
+         */
+        Country: "IT";
         Created: {
             /** Format: uuid */
             id: string;
@@ -3780,6 +3907,17 @@ export interface components {
             offboarded_at?: string | null;
             /** Format: int64 */
             requesters: number;
+        };
+        /** @description The hours of one day of a coverage, by the clock of the installation's time zone. */
+        DayOfCoverage: {
+            /**
+             * @description When it closes, after it opens: `18:00`. `00:00` is the end of the day, so that a day can
+             *     be covered up to midnight, or whole (from `00:00` to `00:00`).
+             */
+            closes: string;
+            day: components["schemas"]["Weekday"];
+            /** @description When the day opens, as hours and minutes: `08:30`. */
+            opens: string;
         };
         Deactivated: {
             /**
@@ -4400,6 +4538,12 @@ export interface components {
             description?: string;
             name: string;
         };
+        NewSla: {
+            /** @description What it says: its first version. */
+            content: components["schemas"]["SlaContent"];
+            /** @description Its name, which no other SLA that is not retired has, ignoring case. */
+            name: string;
+        };
         /** @description A ticket an agent opens by hand. */
         NewTicket: {
             /**
@@ -4525,7 +4669,7 @@ export interface components {
          *     stored permissions against it (migration 0012), so a new one needs a migration too.
          * @enum {string}
          */
-        Permission: "tickets.work" | "tickets.reply" | "tickets.open" | "tickets.assign" | "tickets.move" | "inbox.triage" | "customers.manage" | "catalog.manage" | "topics.manage" | "agents.manage" | "roles.manage" | "addons.manage" | "mail.view" | "assets.remote_control";
+        Permission: "tickets.work" | "tickets.reply" | "tickets.open" | "tickets.assign" | "tickets.move" | "inbox.triage" | "customers.manage" | "catalog.manage" | "topics.manage" | "slas.manage" | "agents.manage" | "roles.manage" | "addons.manage" | "mail.view" | "assets.remote_control";
         /** @description An asset the requester holds, as the portal offers it for a new ticket. */
         PortalAsset: {
             /** Format: uuid */
@@ -5118,6 +5262,106 @@ export interface components {
             id: string;
             name: string;
         };
+        /** @description An SLA as the list shows it, as it reads now. */
+        Sla: {
+            /** Format: uuid */
+            id: string;
+            /** @description Whether it is the default: while any SLA exists, exactly one that is not retired is. */
+            is_default: boolean;
+            name: string;
+            /**
+             * Format: date-time
+             * @description When it was retired; a retired SLA stays on the tickets that have it.
+             */
+            retired_at?: string | null;
+            /** @description Its latest version: an edit makes a new one, and no version is ever changed. */
+            version: components["schemas"]["SlaVersion"];
+        };
+        /** @description What an SLA says: what one version of it holds. */
+        SlaContent: {
+            /**
+             * @description The other closed days, listed by hand, each as year, month and day, `2027-06-29`; read
+             *     back, in order and each once.
+             */
+            closed_days?: string[];
+            /**
+             * @description The hours of each day of the week that has any, one interval a day, by the clock of the
+             *     installation's time zone. A day left out has no coverage; read back, the days come from
+             *     Monday.
+             */
+            coverage: components["schemas"]["DayOfCoverage"][];
+            /** @description Whether the national holidays of the installation's country are closed days. */
+            national_holidays_closed: boolean;
+            times?: components["schemas"]["SlaTimes"];
+        };
+        SlaName: {
+            name: string;
+        };
+        /** @description The times an SLA gives the tickets of one priority. */
+        SlaPriorityTimes: {
+            /**
+             * @description Whether the priority counts at all hours of every day, closed days included, rather than
+             *     in the coverage.
+             */
+            at_all_hours?: boolean;
+            first_response?: components["schemas"]["SlaTime"] | null;
+            solution?: components["schemas"]["SlaTime"] | null;
+        };
+        /** @description What the installation says for every SLA. */
+        SlaSettings: {
+            /**
+             * Format: int32
+             * @description A ticket is at risk when less than this share of a deadline's time is left, in hundredths:
+             *     from 0, with which no ticket is, to 100.
+             */
+            at_risk_below_percent: number;
+            /** @description The country whose national holidays the product computes, by its ISO 3166-1 code. */
+            country: components["schemas"]["Country"];
+            /**
+             * Format: int32
+             * @description The share of deadlines the help desk means to respect, in hundredths: from 1 to 100.
+             */
+            deadlines_to_respect_percent: number;
+            /**
+             * @description The installation's one time zone, by its name in the IANA time-zone database, letter for
+             *     letter: `Europe/Rome`.
+             */
+            time_zone: string;
+        };
+        /** @description A time an SLA gives: a number with its unit. */
+        SlaTime: {
+            /**
+             * Format: int32
+             * @description At least 1.
+             */
+            amount: number;
+            unit: components["schemas"]["SlaTimeUnit"];
+        };
+        /**
+         * @description A unit a time is given in.
+         * @enum {string}
+         */
+        SlaTimeUnit: "minutes" | "hours" | "working_days";
+        /** @description The times of an SLA, by priority. A priority left out has no time. */
+        SlaTimes: {
+            high?: components["schemas"]["SlaPriorityTimes"];
+            low?: components["schemas"]["SlaPriorityTimes"];
+            normal?: components["schemas"]["SlaPriorityTimes"];
+            urgent?: components["schemas"]["SlaPriorityTimes"];
+        };
+        /** @description A version of an SLA: what it said from when the version was made until the next one. */
+        SlaVersion: {
+            content: components["schemas"]["SlaContent"];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: int32
+             * @description From 1, in the order the versions of the SLA were made in.
+             */
+            number: number;
+        };
         StateChange: {
             state: components["schemas"]["TicketState"];
         };
@@ -5498,6 +5742,11 @@ export interface components {
          * @enum {string}
          */
         View: "desktop" | "terminal" | "files";
+        /**
+         * @description A day of the week.
+         * @enum {string}
+         */
+        Weekday: "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday";
         /** @description A message waiting in the inbox, with its whole text. */
         WholeInboxMessage: components["schemas"]["InboxMessage"] & {
             body_text: string;
@@ -11343,6 +11592,371 @@ export interface operations {
                 content?: never;
             };
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    sla_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SlaSettings"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    change_sla_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SlaSettings"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    list_slas: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Sla"][];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    create_sla: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewSla"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Created"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    make_sla_default: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The SLA */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    rename_sla: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The SLA */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SlaName"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    retire_sla: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The SLA */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    edit_sla: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The SLA */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SlaContent"];
+            };
+        };
+        responses: {
+            /** @description The new version */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Created"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -2,12 +2,16 @@
 //! service. docs/domain-rules.md ("SLAs") lists the days with the acts they come from; a change to
 //! the list here is a change to that page.
 
+use serde::{Deserialize, Serialize};
 use time::{Date, Month};
+use utoipa::ToSchema;
 
 /// A country the product knows the national holidays of: the list an installation's country is
-/// chosen from. Only Italy for now, so another country cannot be asked about.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// chosen from. Only Italy for now, so another country cannot be asked about. Each is told by its
+/// ISO 3166-1 code, in the API and where the installation's settings are kept.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub enum Country {
+    #[serde(rename = "IT")]
     Italy,
 }
 
@@ -79,6 +83,20 @@ const ITALY: &[Holiday] = &[
 ];
 
 impl Country {
+    /// Its ISO 3166-1 code.
+    pub fn code(self) -> &'static str {
+        match self {
+            Country::Italy => "IT",
+        }
+    }
+
+    /// The country of this code, if the product knows it.
+    pub fn of_code(code: &str) -> Option<Country> {
+        [Country::Italy]
+            .into_iter()
+            .find(|country| country.code() == code)
+    }
+
     /// Whether a day is one of the country's national holidays, in the year it falls in.
     pub fn is_national_holiday(self, date: Date) -> bool {
         let holidays = match self {

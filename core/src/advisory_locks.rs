@@ -38,7 +38,8 @@
 //!    children included.
 //! 9. What is written on tickets or after them: services, topics (of two changes of the list of topics
 //!    that cross, one is refused, to be tried again), an add-on's references to assets, proposals
-//!    closed with the change, the author's draft; last the mailbox's cursor, after the message read.
+//!    closed with the change, the author's draft; the list of SLAs ([`SLAS`]), then the SLAs and
+//!    their versions; last the mailbox's cursor, after the message read.
 //!
 //! Writing a row that refers to another one locks that one too (`FOR KEY SHARE`), which waits only for
 //! whoever holds it `FOR UPDATE`: what is written after the tickets refers to rows taken before
@@ -85,6 +86,8 @@ pub const ADDON_NAMES: i32 = 9;
 /// An import, alone, and the changes that lock several customers, together: these do not wait for one
 /// another, only for the import, and it for them.
 pub const SEVERAL_CUSTOMERS: i32 = 10;
+/// The list of SLAs: every change to it, so that while any SLA exists exactly one is the default.
+pub const SLAS: i32 = 11;
 
 /// Takes the turn of `key` among those of the class `class` until the transaction of `tx` ends.
 pub(crate) async fn take_turn(tx: &mut PgConnection, class: i32, key: &str) -> sqlx::Result<()> {
