@@ -16,7 +16,7 @@ use crate::auth::SignedIn;
 use crate::catalog;
 use crate::requesters::SiteRef;
 use crate::roles::Permission;
-use crate::tickets::{self, Moved, Priority, RequesterMove, TicketDetail, TicketState};
+use crate::tickets::{self, AgentTicket, Moved, Priority, RequesterMove, TicketState};
 use crate::topics::{self, TicketTopic};
 
 pub fn routes() -> OpenApiRouter<AppState> {
@@ -586,13 +586,13 @@ async fn list_tickets(
 /// requesters of their customers, and no internal note.
 #[utoipa::path(get, path = "/api/tickets/{number}", tag = "tickets",
     params(("number" = i64, Path, description = "The ticket's number")),
-    responses((status = OK, body = TicketDetail), (status = NOT_FOUND, body = Problem),
+    responses((status = OK, body = AgentTicket), (status = NOT_FOUND, body = Problem),
         (status = UNAUTHORIZED, body = Problem)))]
 async fn get_ticket(
     State(state): State<AppState>,
     agent: SignedIn,
     Path(number): Path<i64>,
-) -> Result<Json<TicketDetail>, ApiError> {
+) -> Result<Json<AgentTicket>, ApiError> {
     tickets::require_within(&state.db, number, &agent.customer_access).await?;
     Ok(Json(
         tickets::detail_within(&state.db, number, &agent.customer_access, state.clock.now())

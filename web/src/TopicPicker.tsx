@@ -21,9 +21,7 @@ export function TopicPath({ topic }: { topic: TicketTopic }) {
   return topic.retired_at ? t('ticket.topicRetired', { name: path }) : path
 }
 
-interface Props {
-  /** The id of the first field, which the label beside it names; a compact one holds its label. */
-  id?: string
+interface Common {
   /**
    * The topic chosen: a ticket's, with the path to show it by before the list arrives or while the
    * list lacks it, or one chosen from the list, as in the form of a new ticket.
@@ -36,13 +34,26 @@ interface Props {
   onSignedOut: () => void
   /** Where the topics come from (keep it stable): the agents' list of every topic by default. */
   load?: () => Promise<PickableTopic[]>
-  /** A topic must be chosen: the first field asks for one rather than offering none. */
-  required?: boolean
-  /** The fields as compact selects in a row, each with its label inside: the open ticket's controls. */
-  compact?: boolean
   /** Told of the topics each time they are read (keep it stable). */
   onTopics?: (topics: PickableTopic[]) => void
 }
+
+interface Fields {
+  compact?: false
+  /** The id of the first field, which the label beside it names. */
+  id: string
+  /** A topic must be chosen: the first field asks for one rather than offering none. */
+  required?: boolean
+}
+
+/** Compact selects in a row, each with its label inside: the open ticket's controls. */
+interface Compact {
+  compact: true
+  id?: never
+  required?: never
+}
+
+type Props = Common & (Fields | Compact)
 
 export function TopicPicker({ id, topic, busy, onChoose, onSignedOut, load = loadTopics, required = false, compact = false, onTopics }: Props) {
   const { t, locale } = useI18n()

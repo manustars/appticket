@@ -368,8 +368,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * A ticket with its messages and links, without internal notes, announcements, remote sessions,
-         *     its customer's key requesters and the sites it is at; `worked_on_by_agent` says whether an agent has worked on it
+         * A ticket with its messages and links, without internal notes, announcements, remote sessions
+         *     and its customer's key requesters; `worked_on_by_agent` says whether an agent has worked on it
          *     all the same, and `reference` is given to the add-on that opened it with a ticket reference.
          *     Scope `tickets:read`.
          */
@@ -3370,8 +3370,8 @@ export interface components {
         };
         /**
          * @description A ticket as an add-on reads it: as agents do, without internal notes, announcements, the
-         *     customer's key requesters and the sites the ticket is at, and with the add-on's own ticket
-         *     reference.
+         *     customer's key requesters, since when it is the ticket's turn and the sites it is at, and with
+         *     the add-on's own ticket reference.
          */
         AddonTicket: components["schemas"]["TicketDetail"] & {
             /**
@@ -3462,6 +3462,24 @@ export interface components {
             /** Format: uuid */
             id: string;
             name: string;
+        };
+        /** @description A ticket as agents read it: with everything written on it, and what only they are given. */
+        AgentTicket: components["schemas"]["TicketDetail"] & {
+            /**
+             * @description The sites the ticket is at, as the ticket list gives them: those of the assets it links,
+             *     else its requester's; a closed ticket stays at the sites it was at when it was closed. By
+             *     name.
+             */
+            sites: components["schemas"]["SiteRef"][];
+            /**
+             * Format: date-time
+             * @description Since when it is the turn the state says, as the ticket list gives it. On an open ticket,
+             *     since when the help desk owes the next step: the last of its opening, its return to Open
+             *     and the last message received on it, an automatic one that joined it by itself aside; an
+             *     agent's reply does not change it. On a waiting ticket, since when it waits; on a resolved
+             *     or closed one, when it was resolved or closed.
+             */
+            turn_since: string;
         };
         /** @description An announcement sent from a parent ticket, with when it was sent and to whom. */
         Announcement: {
@@ -5507,26 +5525,11 @@ export interface components {
             requester?: components["schemas"]["Requester"] | null;
             /** @description Services of the help desk the ticket is about. */
             services: components["schemas"]["LinkedService"][];
-            /**
-             * @description The sites the ticket is at, as the ticket list gives them: those of the assets it links,
-             *     else its requester's; a closed ticket stays at the sites it was at when it was closed. By
-             *     name. Given to agents only: add-ons never get it.
-             */
-            sites?: components["schemas"]["SiteRef"][] | null;
             state: components["schemas"]["TicketState"];
             /** @description Messages, notes, announcements and remote sessions opened from the ticket, oldest first. */
             timeline: components["schemas"]["TimelineEntry"][];
             title: string;
             topic?: components["schemas"]["TicketTopic"] | null;
-            /**
-             * Format: date-time
-             * @description Since when it is the turn the state says, as the ticket list gives it. On an open ticket,
-             *     since when the help desk owes the next step: the last of its opening, its return to Open
-             *     and the last message received on it, an automatic one that joined it by itself aside; an
-             *     agent's reply does not change it. On a waiting ticket, since when it waits; on a resolved
-             *     or closed one, when it was resolved or closed.
-             */
-            turn_since: string;
             /** Format: date-time */
             updated_at: string;
             /**
@@ -12165,7 +12168,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TicketDetail"];
+                    "application/json": components["schemas"]["AgentTicket"];
                 };
             };
             401: {

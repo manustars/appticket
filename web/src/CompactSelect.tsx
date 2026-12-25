@@ -23,7 +23,14 @@ interface Props {
 
 export function CompactSelect({ label, name, value, onChange, disabled, busy = false, attention, children }: Props) {
   const hold = (event: SyntheticEvent) => { if (busy) event.preventDefault() }
-  const holdKey = (event: KeyboardEvent) => { if (event.key !== 'Tab') hold(event) }
+  // Only what the select itself answers: the browser's shortcuts and function keys go through, but
+  // for those that open its list, F4 and an arrow with Alt.
+  const holdKey = (event: KeyboardEvent) => {
+    const { key } = event
+    const opens = key === 'F4' || key === 'ArrowUp' || key === 'ArrowDown'
+    const passes = key === 'Tab' || event.ctrlKey || event.metaKey || event.altKey || /^F\d+$/.test(key)
+    if (opens || !passes) hold(event)
+  }
   return (
     <label className={attention ? `compact-select attention ${attention}` : 'compact-select'}>
       <span>{label}</span>

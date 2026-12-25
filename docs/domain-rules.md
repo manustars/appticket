@@ -310,9 +310,8 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
   recorded for add-ons and from the messages received. One whose last change of state is older
   than that record has when it last changed in any way, if it is waiting, resolved or closed, and
   the last of its opening and the last message received, if it is open.
-- A ticket's row in the list and the ticket itself give the same turn and the same sites. An
-  add-on that may read tickets reads the turn; the sites, which say where a requester is, are for
-  agents.
+- The ticket list and the ticket itself say the same turn and the same sites, which only agents
+  read there.
 - Agents read the ticket list in pages of at most 200 tickets, the last changed first or by whose
   turn it is, which is the order of the bench: open tickets by the longest wait, then waiting ones
   by the longest wait, then resolved ones by the latest, then closed ones by the latest. Every

@@ -32,7 +32,7 @@ export function TicketAbout({ ticket }: { ticket: TicketDetail }) {
     <>
       <a href={ticketHref(ticket.number)}>#{ticket.number}</a>
       {', '}<a href={customerHref(ticket.customer.id)}>{ticket.customer.name}</a>
-      {ticket.sites?.map((site) => (
+      {ticket.sites.map((site) => (
         <span key={site.id}>{', '}<a href={customerHref(ticket.customer.id, 'sites-and-requesters')}>{site.name}</a></span>
       ))}
     </>
@@ -56,7 +56,7 @@ export function TurnBand({ ticket, now, write, onWrite }: {
   const { key, time } = turnWords(ticket, now, locale, t)
   const open = ticket.state === 'open'
   return (
-    <div className={open && isLongWait(ticket.turn_since, now) ? 'turn-band long' : 'turn-band'}>
+    <div className={isLongWait(ticket, now) ? 'turn-band long' : 'turn-band'}>
       <p>
         <TicketStateMark state={ticket.state} shapeOnly />
         <span>

@@ -53,10 +53,6 @@ interface Props {
   onSignedOut: () => void
 }
 
-/** What a ticket's row and its page both show of what the agents change and wait for. */
-const shownFacts = (of: TicketSummary | TicketDetail, assignee: string | null | undefined) =>
-  [of.state, of.turn_since, of.priority, assignee ?? ''].join(' ')
-
 export function TicketView({ number, backHref, now, row, onRead, onChanged, onSignedOut }: Props) {
   const { t, formatTime, errorText } = useI18n()
   const { can, allCustomers } = useSession()
@@ -89,6 +85,7 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
   // Asks the composer to put the caret after a text put into it (a restored or accepted draft), and,
   // for an accepted one, to come into view with the focus.
   const [caretAsked, setCaretAsked] = useState<CaretRequest | null>(null)
+  const askCaret = useCallback((focus: boolean) => setCaretAsked((last) => ({ seq: (last?.seq ?? 0) + 1, focus })), [])
   // The composer's text is kept on the core as the agent's draft.
   const keeper = useDraftKeeper(number, onSignedOut)
   const { known, changed: keep } = keeper
@@ -105,17 +102,27 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
     else show(error)
   }, [onSignedOut])
 
-  const load = useCallback(async (ownRefresh: OwnRefresh = false) => {
+  // The latest load while it is under way.
+  const loading = useRef<Promise<void> | null>(null)
+
+  /** Reads the ticket; resolves once the latest load has ended, when another began meanwhile. */
+  const load = useCallback((ownRefresh: OwnRefresh = false): Promise<void> => {
     const mine = ++latest.current
-    try {
-      const detail = await getTicket(number, ownRefresh)
-      if (mine !== latest.current) return
-      setTicket(detail)
-      setLoadError(null)
-      onRead(detail)
-    } catch (error) {
-      if (mine === latest.current) fail(error, setLoadError)
+    async function read() {
+      try {
+        const detail = await getTicket(number, ownRefresh)
+        if (mine === latest.current) {
+          setTicket(detail)
+          setLoadError(null)
+          onRead(detail)
+        }
+      } catch (error) {
+        if (mine === latest.current) fail(error, setLoadError)
+      }
+      if (mine === latest.current) loading.current = null
+      else if (loading.current) await loading.current
     }
+    return (loading.current = read())
   }, [number, fail, onRead])
 
   useEffect(() => {
@@ -123,18 +130,18 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
     const first = setTimeout(() => void load(), 0)
     return () => clearTimeout(first)
   }, [load])
-  // Polled like the lists, so that a queued reply shows when it leaves.
-  usePoll(load)
+  // Polled like the lists, so that a queued reply shows when it leaves; left out while a load is
+  // under way, which would otherwise never end where each takes longer than the time between two.
+  usePoll((ownRefresh) => { if (!loading.current) void load(ownRefresh) })
 
   // The queue is read on its own, and may know of a change before the ticket does: the ticket is
   // then read at once, so that its band and its row do not say two things.
-  const onRow = row && shownFacts(row, row.assignee_name)
-  const onPage = ticket && shownFacts(ticket, ticket.assignee?.name)
+  const rowIsNewer = row !== null && ticket !== null && Date.parse(row.updated_at) > Date.parse(ticket.updated_at)
   useEffect(() => {
-    if (onRow === null || onPage === null || onRow === onPage) return
+    if (!rowIsNewer) return
     const again = setTimeout(() => void load(true), 0)
     return () => clearTimeout(again)
-  }, [onRow, onPage, load])
+  }, [rowIsNewer, load])
 
   useEffect(() => {
     // The agent's unsent text, from when they last left this ticket.
@@ -146,7 +153,7 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
         const picked = pickedMode.current
         setDraft(saved.body)
         setChosen(picked ?? saved.mode)
-        setCaretAsked((r) => ({ seq: (r?.seq ?? 0) + 1, focus: false }))
+        askCaret(false)
         known({ mode: saved.mode, body: saved.body })
         if (picked !== null) keep({ mode: picked, body: saved.body })
       } else {
@@ -154,7 +161,7 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
       }
     }, (error) => fail(error, setDraftError))
     return () => { gone = true }
-  }, [number, fail, known, keep])
+  }, [number, fail, known, keep, askCaret])
 
   useEffect(() => {
     listCustomers().then(setCustomers, (error) => fail(error, setActionError))
@@ -191,8 +198,9 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
       fail(error, show)
       return false
     } finally {
-      setBusy(false)
+      // Held until the ticket shows the change: a choice made before would start from the old value.
       await load()
+      setBusy(false)
       onChanged()
     }
   }
@@ -206,7 +214,7 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
     // makes sure an older text typed before cannot land last.
     keep({ mode: 'reply', body })
     keeper.flush()
-    setCaretAsked((r) => ({ seq: (r?.seq ?? 0) + 1, focus: true }))
+    askCaret(true)
   }
 
   if (!ticket) {
@@ -247,7 +255,7 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
         <TurnBand ticket={ticket} now={now} write={writable ? { reply: canReply, note: allowed.note } : null}
           onWrite={(mode) => {
             choose(mode)
-            setCaretAsked((r) => ({ seq: (r?.seq ?? 0) + 1, focus: true }))
+            askCaret(true)
           }} />
         <TicketControls ticket={ticket} agents={agents} busy={busy}
           onChange={(action) => change(action, setControlError)} onSignedOut={onSignedOut} />
@@ -292,7 +300,7 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
 
         <section className="panel" aria-labelledby={`${id}-details`}>
           <h2 id={`${id}-details`}>{t('ticket.details')}</h2>
-          <dl className="label-values ticket-facts">
+          <dl className="label-values">
             <div>
               <dt>{t('ticket.customer')}</dt>
               <dd>

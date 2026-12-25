@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TicketDetail, TicketState, TicketSummary } from './api/client'
 import {
-  chooseOpen, countsOf, filtersInForce, filtersInForceCount, groupRows, isLongWait, isOnSwitch, rowWhen, switchChoices, turnWords, waitWords, whenWords,
+  chooseOpen, countsOf, filtersInForce, filtersInForceCount, groupRows, isLongWait, isOnSwitch, rowWhen, switchChoices, ticketsPut, turnWords, waitWords, whenWords,
   withoutBarFilters, withPage, withTicket, type Readings,
 } from './queue'
 import { parseRoute, type TicketFilters } from './route'
@@ -76,9 +76,11 @@ describe('how long a wait has lasted', () => {
   })
 
   it('asks for attention past 2 hours', () => {
-    expect(isLongWait(ago(2 * hour), now)).toBe(false)
-    expect(isLongWait(ago(2 * hour + second), now)).toBe(true)
-    expect(isLongWait(ago(-day), now)).toBe(false)
+    expect(isLongWait(row(1, 'open', 2 * hour), now)).toBe(false)
+    expect(isLongWait(row(1, 'open', 2 * hour + second), now)).toBe(true)
+    expect(isLongWait(row(1, 'open', -day), now)).toBe(false)
+    // Only an open ticket waits for the help desk.
+    expect(isLongWait(row(1, 'waiting', day), now)).toBe(false)
   })
 })
 
@@ -271,8 +273,8 @@ describe('what a row says of its time', () => {
 describe("what the open ticket's band says of its turn", () => {
   const { en: english, it: inItalian } = words()
   it.each([
-    ['open', ago(2 * hour + 10 * minute), 'Waiting for the help desk for 2 h 10', "Aspetta l'help desk da 2 h 10"],
-    ['open', ago(0), 'Waiting for the help desk for less than 1 min', "Aspetta l'help desk da meno di 1 min"],
+    ['open', ago(2 * hour + 10 * minute), 'Waiting for the help desk for 2 h 10', "Il ticket aspetta l'help desk da 2 h 10"],
+    ['open', ago(0), 'Waiting for the help desk for less than 1 min', "Il ticket aspetta l'help desk da meno di 1 min"],
     ['waiting', local(2026, 12, 8, 17), 'The help desk has been waiting since yesterday', "L'help desk è in attesa da: ieri"],
     ['waiting', local(2026, 11, 8, 17), 'The help desk has been waiting since 8 Nov', "L'help desk è in attesa da: 8 nov"],
     ['resolved', local(2026, 12, 9, 8, 32), 'Resolved today, 08:32', 'Risolto: oggi, 08:32'],
@@ -293,11 +295,12 @@ describe("what the open ticket's band says of its turn", () => {
   })
 })
 
+/** The facts of `ticket`'s own page that its row shows too. */
+const page = (ticket: TicketSummary, more: Partial<TicketDetail> = {}) => ({
+  ...ticket, customer: { id: 'c', name: ticket.customer_name, is_help_desk: false }, ...more,
+}) as TicketDetail
+
 describe('the open ticket as its page has just read it, on the queue', () => {
-  /** The facts of `ticket`'s own page that its row shows too. */
-  const page = (ticket: TicketSummary, more: Partial<TicketDetail> = {}) => ({
-    ...ticket, customer: { id: 'c', name: ticket.customer_name, is_help_desk: false }, ...more,
-  }) as TicketDetail
   const readings: Readings = {
     open: { rows: [row(3, 'open', 3 * hour), row(1, 'open', hour)], next: null },
     waiting: { rows: [row(4, 'waiting', 2 * day)], next: 'w' },
@@ -338,10 +341,50 @@ describe('the open ticket as its page has just read it, on the queue', () => {
     expect(places(withTicket(readings, page(row(4, 'waiting', 2 * day), { priority: 'high' }))).waiting).toEqual([4])
   })
 
+  it('takes back a row that an answer asked for before the change brought', () => {
+    // The ticket was resolved a moment ago; the queue's reading, begun before, still has it open.
+    const resolved = page(row(3, 'resolved'))
+    const late: Readings = { ...readings, open: { rows: [row(3, 'open', 3 * hour), row(1, 'open', hour)], next: null } }
+    expect(places(withTicket(late, resolved))).toEqual({ open: [1], waiting: [4], resolved: [3, 5, 2] })
+    // Each state is read by itself: one answer can have it before the change and another after it.
+    const both: Readings = { ...late, resolved: { rows: [row(3, 'resolved'), row(5, 'resolved', hour), row(2, 'resolved', 3 * day)], next: 'r' } }
+    expect(places(withTicket(both, resolved))).toEqual({ open: [1], waiting: [4], resolved: [3, 5, 2] })
+  })
+
+  it('leaves a row that changed after the page was read', () => {
+    const newer: Readings = { open: { rows: [], next: null }, waiting: { rows: [row(3, 'waiting', minute)], next: null } }
+    expect(withTicket(newer, page(row(3, 'open', 3 * hour)))).toBe(newer)
+  })
+
   it('changes nothing when the queue has no row for it, or the same one', () => {
     expect(withTicket(readings, page(row(9, 'open')))).toBe(readings)
-    expect(withTicket(withTicket(readings, page(row(3, 'open', 3 * hour))), page(row(3, 'open', 3 * hour)))).toEqual(
-      withTicket(readings, page(row(3, 'open', 3 * hour))))
+    const shown = withTicket(readings, page(row(3, 'open', 3 * hour), { priority: 'high' }))
+    expect(withTicket(shown, page(row(3, 'open', 3 * hour), { priority: 'high' }))).toBe(shown)
+  })
+})
+
+describe('the tickets read while the queue is being read', () => {
+  const answer = (): Readings => ({
+    open: { rows: [row(3, 'open', 3 * hour), row(1, 'open', hour)], next: null }, resolved: { rows: [], next: null },
+  })
+
+  it('all go on the answer, so that one resolved stays so when another is opened at once', () => {
+    const tickets = ticketsPut()
+    tickets.asked()
+    tickets.put(page(row(3, 'resolved')))
+    tickets.put(page(row(1, 'open', hour)))
+    const after = tickets.on(answer())
+    expect([numbers(after.open?.rows ?? []), numbers(after.resolved?.rows ?? [])]).toEqual([[1], [3]])
+  })
+
+  it('go on no answer asked for later, which may know more though the ticket did not change', () => {
+    const tickets = ticketsPut()
+    tickets.asked()
+    tickets.put(page(row(3, 'open', 3 * hour)))
+    tickets.on(answer())
+    tickets.asked()
+    const moved: Readings = { open: { rows: [{ ...row(3, 'open', 3 * hour), sites: [{ id: 's', name: 'Depot' }] }], next: null } }
+    expect(tickets.on(moved)).toBe(moved)
   })
 })
 

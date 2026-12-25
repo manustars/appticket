@@ -44,8 +44,8 @@ export const pairs = [
   ['danger', [...surfaces, ...tints], TEXT],
   ['on-danger', ['danger'], TEXT],
   // What asks for attention soon, on every surface and in its own tint: a warning's words, the
-  // priority badge and the ticket view's High and Urgent priority field (also Urgent's outline, a
-  // graphic, on both).
+  // priority badge and the open ticket's High and Urgent priority control (also Urgent's outline,
+  // a graphic, on both).
   ['warn', [...surfaces, 'warn-bg'], TEXT],
   // Notes and add-ons' suggestions: their tags and words on their tint and on the surface.
   ['note-ink', ['note-bg', 'surface'], TEXT],
@@ -73,10 +73,10 @@ export const pairs = [
   ['muted', ['bar-darkest', 'bar-lightest'], TEXT],
   ['danger', ['bar-darkest', 'bar-lightest'], TEXT],
   // Graphics. The border of fields and buttons, on every fill it goes around (the surface for
-  // fields, buttons and filter pills, raised for a menu, the warning's tint for the field of a High
-  // priority) and on the ground, what is sunk and every soft tint they stand on. It is not checked
-  // on the ground's glows: in light the ground itself leaves it barely 3:1, and any tint over that
-  // takes it under. So whatever it outlines has a fill of its own, on which the border shows
+  // fields, buttons and filter pills, raised for a menu, the warning's tint for the control of a
+  // High priority) and on the ground, what is sunk and every soft tint they stand on. It is not
+  // checked on the ground's glows: in light the ground itself leaves it barely 3:1, and any tint
+  // over that takes it under. So whatever it outlines has a fill of its own, on which the border shows
   // wherever the control stands. A switch that is off is outlined in the secondary text's colour
   // instead, which shows on its track (below) and on every surface (above).
   ['field-line', ['bg', 'surface', 'raised', 'sunk', ...tints], GRAPHIC],

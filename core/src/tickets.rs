@@ -1073,6 +1073,24 @@ pub(crate) fn ticket_subject(title: &str, number: i64) -> String {
     format!("{bare} [#{number}]")
 }
 
+/// A ticket as agents read it: with everything written on it, and what only they are given.
+#[derive(Serialize, ToSchema)]
+pub struct AgentTicket {
+    #[serde(flatten)]
+    detail: TicketDetail,
+    /// Since when it is the turn the state says, as the ticket list gives it. On an open ticket,
+    /// since when the help desk owes the next step: the last of its opening, its return to Open
+    /// and the last message received on it, an automatic one that joined it by itself aside; an
+    /// agent's reply does not change it. On a waiting ticket, since when it waits; on a resolved
+    /// or closed one, when it was resolved or closed.
+    #[serde(with = "time::serde::rfc3339")]
+    turn_since: OffsetDateTime,
+    /// The sites the ticket is at, as the ticket list gives them: those of the assets it links,
+    /// else its requester's; a closed ticket stays at the sites it was at when it was closed. By
+    /// name.
+    sites: Vec<SiteRef>,
+}
+
 /// A ticket with everything written on it.
 #[derive(Serialize, ToSchema)]
 pub struct TicketDetail {
@@ -1125,20 +1143,11 @@ pub struct TicketDetail {
     pub followed_by: Vec<FollowedTicket>,
     /// Open proposals of add-ons such as the Assistant.
     pub proposals: Vec<crate::proposals::ProposalView>,
-    /// The sites the ticket is at, as the ticket list gives them: those of the assets it links,
-    /// else its requester's; a closed ticket stays at the sites it was at when it was closed. By
-    /// name. Given to agents only: add-ons never get it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub sites: Option<Vec<SiteRef>>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
-    /// Since when it is the turn the state says, as the ticket list gives it. On an open ticket,
-    /// since when the help desk owes the next step: the last of its opening, its return to Open
-    /// and the last message received on it, an automatic one that joined it by itself aside; an
-    /// agent's reply does not change it. On a waiting ticket, since when it waits; on a resolved
-    /// or closed one, when it was resolved or closed.
-    #[serde(with = "time::serde::rfc3339")]
-    pub turn_since: OffsetDateTime,
+    // Read with the state it goes with, and given to agents only, by `AgentTicket`.
+    #[serde(skip)]
+    turn_since: OffsetDateTime,
     #[serde(with = "time::serde::rfc3339")]
     pub updated_at: OffsetDateTime,
     /// Messages, notes, announcements and remote sessions opened from the ticket, oldest first.
@@ -1292,8 +1301,14 @@ pub async fn detail_within(
     number: i64,
     access: &CustomerAccess,
     now: OffsetDateTime,
-) -> Result<TicketDetail> {
-    detail_of(db, number, access, Some(now)).await
+) -> Result<AgentTicket> {
+    let detail = detail_of(db, number, access, Some(now)).await?;
+    let sites = sites(db, &[detail.id]).await?.remove(&detail.id);
+    Ok(AgentTicket {
+        turn_since: detail.turn_since,
+        sites: sites.unwrap_or_default(),
+        detail,
+    })
 }
 
 /// The ticket as an agent with `access` sees it, with its remote sessions as they are at
@@ -1444,10 +1459,6 @@ async fn detail_of(
         Some(id) => crate::topics::by_id(db).await?.remove(&id),
         None => None,
     };
-    let sites = sites(db, &[row.id])
-        .await?
-        .remove(&row.id)
-        .unwrap_or_default();
 
     Ok(TicketDetail {
         id: row.id,
@@ -1495,7 +1506,6 @@ async fn detail_of(
         }),
         followed_by,
         proposals,
-        sites: Some(sites),
         created_at: row.created_at,
         turn_since: row.turn_since,
         updated_at: row.updated_at,

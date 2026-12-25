@@ -92,8 +92,9 @@
   accent-color: var(--accent);
   /* One face for reading, Atkinson Hyperlegible Next, its figures lined up (body); the wordmark
      alone is in Quicksand. The sizes, on the 15 px root: the page title 30 px (2rem) at weight 800,
-     card titles 16 px (1.0667rem) at 700, the text 15 px, secondary text 13 px (0.8667rem), the
-     smallest labels 12.5 px (0.8333rem). Nothing is set in capitals. */
+     the open ticket's title 26 px (1.7333rem), card titles 16 px (1.0667rem) at 700, the
+     text 15 px, secondary text 13 px (0.8667rem), the smallest labels 12.5 px (0.8333rem). Nothing
+     is set in capitals. */
   font: 15px/1.5 'Atkinson Hyperlegible Next Variable', system-ui, sans-serif;
   color: var(--text);
   background: var(--bg);
@@ -1530,14 +1531,16 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 .compact-select select:disabled { cursor: default; }
 /* The list the select opens is on the surface, not on the pill's transparent fill. */
 .compact-select option { background: var(--surface); color: var(--text); font-weight: 400; }
-.compact-select:hover:not(:has(select:disabled)) { border-color: var(--text); }
+.compact-select:hover:not(:has(select:is(:disabled, [aria-disabled='true']))) { border-color: var(--text); }
 .compact-select:has(select:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .compact-select select:focus-visible { outline: none; }
 .compact-select:has(select:disabled) { opacity: 0.6; }
+/* While a change is on its way: nothing answers the pointer, and the value it may replace is quiet. */
+.compact-select select[aria-disabled='true'] { color: var(--muted); cursor: progress; }
 /* A value that asks for attention, as a High or Urgent priority does: the badge's colours, the
    stronger of the two outlined in them. */
 .compact-select.attention { background: var(--warn-bg); }
-.compact-select.attention select { color: var(--warn); }
+.compact-select.attention select:not([aria-disabled='true']) { color: var(--warn); }
 .compact-select.attention.strong { border-color: var(--warn); }
 
 /* The avatar of initials (Avatar.tsx): a circle in the tint of its name, 34 px across, or 48 px
@@ -1639,10 +1642,10 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 .turn-actions { display: flex; gap: 0.5rem; }
 .ticket-controls { display: flex; flex-wrap: wrap; gap: 0.5rem; min-width: 0; }
 /* What cannot be changed, on a closed ticket or by an agent whose role does not allow it, is still
-   to be read: it loses the outline of a control and keeps its colour. */
+   to be read: it loses the outline and the arrow of a control and keeps its colour. */
 .ticket-controls .compact-select:is(.fixed, :has(select:disabled)) { border-color: var(--line); opacity: 1; }
-.ticket-controls .compact-select:not(.attention) select:disabled { color: var(--text); opacity: 1; }
-.ticket-controls .compact-select.attention select:disabled { opacity: 1; }
+.ticket-controls select:disabled { appearance: none; padding-inline-end: 0.7rem; opacity: 1; }
+.ticket-controls .compact-select:not(.attention) select:disabled { color: var(--text); }
 .compact-select.fixed { padding: 0.3rem 0.7rem; white-space: normal; }
 .compact-select.fixed strong { color: var(--text); font-size: 0.8667rem; overflow-wrap: anywhere; }
 /* Whose tickets, and the new ticket: side by side while there is room. */
