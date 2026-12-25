@@ -279,14 +279,15 @@ select.language, select.theme { font-size: 0.8667rem; color: var(--muted); }
 /* The sections, side by side, take the room there is: after them, before the theme switch, is the
    place of the field that finds things. In a window too narrow for them all they scroll sideways
    inside the bar, without a scrollbar of their own (the keyboard, a finger and the wheel scroll
-   them; Bar.tsx keeps the current one in view). The padding, taken back by the margin, is the room
-   of a section's focus ring, which a box that scrolls would cut. */
+   them; Bar.tsx keeps the current one in view). The padding is the room of a section's focus
+   ring, which a box that scrolls would cut; the margin takes it back above and below, not at the
+   sides, where what scrolls out would run under the bar's neighbours. */
 .sections {
   flex: 1;
   min-width: 0;
   display: flex;
   gap: 0.15rem;
-  margin: -4px;
+  margin: -4px 0;
   padding: 4px;
   overflow-x: auto;
   scrollbar-width: none;
