@@ -376,27 +376,30 @@ async fn read(client: &reqwest::Client, addon: &ToAsk) -> Read {
         Failure::NoAnswer(why) => {
             tracing::warn!(addon = %addon.addon, why = format!("{why:#}"),
                 "no answer to the bulk read of asset states: its assets show no answer in the \
-                 asset list, and the ticket list says nothing of them, until it answers GET /assets within the time sdk/README.md gives");
+                 asset list, and the ticket list says nothing of them, until it answers GET \
+                 /assets within the time sdk/README.md gives");
             Read::NoAnswer
         }
         Failure::NotOffered(status) if status == reqwest::StatusCode::NOT_FOUND => {
             // Not offering the read is no fault: told once a read, every 30 seconds at most.
             tracing::info!(addon = %addon.addon,
                 "the add-on does not offer the bulk read of asset states (it answered 404): its \
-                 assets have no state from it in the asset list or the ticket list; sdk/README.md says how to offer \
-                 it");
+                 assets have no state from it in the asset list or the ticket list; sdk/README.md \
+                 says how to offer it");
             Read::NotOffered
         }
         Failure::NotOffered(status) => {
             tracing::warn!(addon = %addon.addon, why = format!("the add-on answered {status}"),
                 "no asset states from the bulk read: its assets have no state from it in the \
-                 asset list or the ticket list until GET /assets answers 200 as sdk/README.md says");
+                 asset list or the ticket list until GET /assets answers 200 as sdk/README.md \
+                 says");
             Read::NotOffered
         }
         Failure::BreaksTheContract(why) => {
             tracing::warn!(addon = %addon.addon, why,
                 "the bulk read of asset states breaks the contract: its assets have no state from \
-                 it in the asset list or the ticket list until its answer to GET /assets keeps to sdk/README.md");
+                 it in the asset list or the ticket list until its answer to GET /assets keeps to \
+                 sdk/README.md");
             Read::NotOffered
         }
     }

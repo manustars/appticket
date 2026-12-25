@@ -6,7 +6,7 @@ import { Refused, type TicketState, type TicketSummary } from './api/client'
 import { addonName } from './addon'
 import { Avatar } from './Avatar'
 import {
-  chooseOpen, countsOf, filtersInForce, groupRows, isLongWait, rowWhen, switchChoices, type Group, type OpenTicket,
+  chooseOpen, countsOf, filtersInForceCount, groupRows, isLongWait, rowWhen, switchChoices, type Group, type OpenTicket,
 } from './queue'
 import { DepartedMarker } from './DepartedMarker'
 import { useI18n } from './i18n/context'
@@ -44,7 +44,7 @@ interface Props {
   listHref: string
   /**
    * The tickets the list gives for these filters, at most 200, as the desk reads them for the bar's
-   * count; null until it has them. The line above the groups counts them.
+   * count; null until it has them for these very filters. The line above the groups counts them.
    */
   tickets: TicketSummary[] | null
   onFilters: (filters: TicketFilters) => void
@@ -64,10 +64,16 @@ export function Bench({ filters, number, listHref, tickets, onFilters, onChanged
   const groups = useMemo(() => groupRows(readings ?? {}, filters.states, now), [readings, filters.states, now])
   const narrow = useNarrow()
   const [opening, setOpening] = useState(false)
-  // Whether the agent wants the filters in sight; while one is in force they are, whatever this says.
-  const [filtersWanted, setFiltersWanted] = useState(false)
-  const inForce = filtersInForce(filters)
-  const filtersShown = filtersWanted || inForce
+  // Whether the filter bar is in sight: as the agent left it, and opened when a filter comes into
+  // force, as with an address that asks for one. Closed, its summary says how many are in force.
+  const inForceCount = filtersInForceCount(filters)
+  const inForce = inForceCount > 0
+  const [filtersOpen, setFiltersOpen] = useState(inForce)
+  const [wasInForce, setWasInForce] = useState(inForce)
+  if (wasInForce !== inForce) {
+    setWasInForce(inForce)
+    if (inForce) setFiltersOpen(true)
+  }
   const counts = useMemo(() => tickets && countsOf(tickets), [tickets])
 
   // Which ticket is open beside the queue (chooseOpen in queue.ts): the address's, or the first row
@@ -103,24 +109,20 @@ export function Bench({ filters, number, listHref, tickets, onFilters, onChanged
             <button type="button" className="new-ticket" onClick={() => setOpening(true)}>{t('tickets.new')}</button>
           )}
         </div>
-        {/* Open while a filter is in force, so that what narrows the queue is always in sight: the
-            summary then closes nothing, and only notes that the agent wants them closed once none
-            is. A filter changed in the bar says they are wanted, so that taking the last one away
-            does not close the bar under the agent's hands. The bench decides whether it is open,
-            not the browser, whose own toggling of the element is stopped; what else opens it, as a
-            search in the page, is taken as wanted. */}
-        <details className="bench-filters" open={filtersShown}
-          onToggle={(e) => { if (e.currentTarget.open && !filtersShown) setFiltersWanted(true) }}>
-          <summary onClick={(e) => { e.preventDefault(); setFiltersWanted(!filtersShown) }}>{t('bench.filters')}</summary>
-          <TicketFilterBar filters={filters} onSignedOut={onSignedOut}
-            onChange={(next) => { setFiltersWanted(true); onFilters(next) }} />
+        {/* The browser opens and closes it, and the bench follows, so that what it holds is what
+            the element shows. The summary says how many filters are in force: closed, the control
+            never hides that the queue is narrowed. */}
+        <details className="bench-filters" open={filtersOpen} onToggle={(e) => setFiltersOpen(e.currentTarget.open)}>
+          <summary>{inForce ? t('bench.filtersInForce', { count: inForceCount }) : t('bench.filters')}</summary>
+          <TicketFilterBar filters={filters} onChange={onFilters} onSignedOut={onSignedOut} />
         </details>
         {canOpen && opening && (
           // A customer picked in the filter is the likely one for the new ticket.
-          // Once it has opened its ticket the form has done its work, and the queue has a ticket
-          // to read; pressing a row meanwhile leaves the form and what is typed in it.
+          // Once it has opened its ticket the form has done its work, and the queue and what else
+          // shows tickets have one more to read; pressing a row meanwhile leaves the form and what
+          // is typed in it.
           <NewTicket customerId={filters.customer} onCancel={() => setOpening(false)}
-            onOpened={() => { setOpening(false); refresh() }} onSignedOut={onSignedOut} />
+            onOpened={() => { setOpening(false); changed() }} onSignedOut={onSignedOut} />
         )}
         {queue.error !== null && (
           <p className="error" role="alert">
@@ -129,8 +131,9 @@ export function Bench({ filters, number, listHref, tickets, onFilters, onChanged
         )}
         {readings === null && queue.error === null && <p className="empty">{t('bench.loading')}</p>}
         {empty && <p className="empty">{inForce || filters.assignee ? t('tickets.noMatch') : t('tickets.empty')}</p>}
-        {/* What the list counted under its title, until the bench has its boxes. */}
-        {counts && queue.error === null && (
+        {/* What the list counted under its title, until the bench has its boxes: with the groups,
+            not under the words of a queue still loading or empty. */}
+        {counts && readings !== null && !empty && (
           <p className="bench-count">
             {t('tickets.countLine', {
               notClosed: t('tickets.notClosedCount', { count: counts.notClosed }),
@@ -250,12 +253,13 @@ function QueueRow({ row, open, withAssignee, now }: {
 }
 
 /**
- * The end of a group that has more rows than are read: a button that reads a page more, and reads
- * it by itself when it comes into view, as when the agent scrolls to the group's end. It is watched
- * anew after every page, so that an end still in view asks again. A page it asks for by itself is
- * told apart from one the agent presses for (`byItself`): a refresh can bring the end into view
- * with nobody at the desk. While a page is being read the button stays in the keyboard's reach and
- * a press asks nothing more.
+ * The end of a group that has more rows than are read: a button, and the page more is asked as soon
+ * as it comes into view, as when the agent scrolls to the group's end. It is watched anew after
+ * every page, so that an end still in view asks again. That page is asked `byItself`, and is no
+ * activity of the agent's: a refresh can bring the end into view with nobody at the desk. A button
+ * that can be pressed is in view, so its page is asked already; a press sends a request of its own
+ * only when that reading failed, which left the rows as they were and the end unwatched. While a
+ * page is being read the button stays in the keyboard's reach and a press asks nothing more.
  */
 function More({ rows, busy, onMore }: { rows: number; busy: boolean; onMore: (byItself: boolean) => void }) {
   const { t } = useI18n()

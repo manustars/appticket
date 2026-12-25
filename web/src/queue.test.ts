@@ -1,9 +1,10 @@
-// What the bench's queue says: the groups its rows go in, how a page joins the rows read, and the
-// words for a wait and for when a ticket was resolved, in English and in Italian.
+// What the bench's queue says: the groups its rows go in, how a page joins the rows read, which
+// ticket is open beside it, the count above its groups, the positions of its switch, which filters
+// are in force, and the words of a row for its time, in English and in Italian.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TicketState, TicketSummary } from './api/client'
 import {
-  chooseOpen, countsOf, filtersInForce, groupRows, isLongWait, isOnSwitch, rowWhen, switchChoices, waitWords, whenWords,
+  chooseOpen, countsOf, filtersInForce, filtersInForceCount, groupRows, isLongWait, isOnSwitch, rowWhen, switchChoices, waitWords, whenWords,
   withoutBarFilters, withPage, type Readings,
 } from './queue'
 import { parseRoute, type TicketFilters } from './route'
@@ -251,10 +252,13 @@ describe('what a row says of its time', () => {
   const at = (state: TicketState, since: string): TicketSummary => ({ ...row(1, state), turn_since: since })
   it.each([
     ['an open ticket says for how long it has waited', at('open', ago(2 * hour + 10 * minute)), 'for 2 h 10', 'da 2 h 10'],
-    ['a waiting one since when, today', at('waiting', local(2026, 12, 9, 8, 32)), 'since today, 08:32', 'da oggi, 08:32'],
-    ['a waiting one since the day before', at('waiting', local(2026, 12, 8, 17)), 'since yesterday', 'da ieri'],
-    ['a waiting one since a date', at('waiting', local(2026, 12, 2, 17)), 'since 2 Dec', 'dal 2 dic'],
-    ['a waiting one since a date of another year', at('waiting', local(2025, 6, 14, 9)), 'since 14/06/2025', 'dal 14/06/25'],
+    ['a waiting one since when, today', at('waiting', local(2026, 12, 9, 8, 32)), 'since today, 08:32', 'in attesa da: oggi, 08:32'],
+    ['a waiting one since the day before', at('waiting', local(2026, 12, 8, 17)), 'since yesterday', 'in attesa da: ieri'],
+    ['a waiting one since a date', at('waiting', local(2026, 12, 2, 17)), 'since 2 Dec', 'in attesa da: 2 dic'],
+    // Days whose number begins with a vowel in Italian: the words take no article that would change.
+    ['a waiting one since the 8th', at('waiting', local(2026, 11, 8, 17)), 'since 8 Nov', 'in attesa da: 8 nov'],
+    ['a waiting one since the 11th', at('waiting', local(2026, 11, 11, 17)), 'since 11 Nov', 'in attesa da: 11 nov'],
+    ['a waiting one since a date of another year', at('waiting', local(2025, 6, 14, 9)), 'since 14/06/2025', 'in attesa da: 14/06/25'],
     ['a resolved one when it was resolved', at('resolved', local(2026, 12, 7, 9)), 'resolved 7 Dec', 'risolto: 7 dic'],
     ['a closed one when it was closed', at('closed', local(2026, 12, 8, 9)), 'closed yesterday', 'chiuso: ieri'],
   ])('%s', (_, ticket, english, inItalian) => {
@@ -329,6 +333,14 @@ describe("the filter bar's filters", () => {
     expect(filtersInForce(parseFilters('customer=c1&assignee=me'))).toBe(true)
     expect(filtersInForce(parseFilters('q=printer'))).toBe(true)
     expect(filtersInForce(parseFilters('assignee=a1'))).toBe(true)
+  })
+
+  it('are counted one by one', () => {
+    expect(filtersInForceCount(none)).toBe(0)
+    expect(filtersInForceCount({ ...none, assignee: 'me' })).toBe(0)
+    expect(filtersInForceCount(parseFilters('state=all'))).toBe(1)
+    expect(filtersInForceCount(parseFilters('state=all&customer=c1&site=s1&q=printer&assignee=none'))).toBe(4)
+    expect(filtersInForceCount(parseFilters('assignee=a1&topic=t1&asset=x1'))).toBe(3)
   })
 
   it('go without moving the switch, and with the agent an address asked for', () => {

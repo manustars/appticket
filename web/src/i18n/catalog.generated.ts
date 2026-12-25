@@ -200,6 +200,7 @@ export interface Messages {
   "bench.unassigned": { plural: false; placeholders: never; tags: never }
   "bench.everyones": { plural: false; placeholders: never; tags: never }
   "bench.filters": { plural: false; placeholders: never; tags: never }
+  "bench.filtersInForce": { plural: true; placeholders: "count"; tags: never }
   "bench.group.open": { plural: false; placeholders: never; tags: never }
   "bench.group.waiting": { plural: false; placeholders: never; tags: never }
   "bench.group.resolved": { plural: false; placeholders: never; tags: never }
@@ -211,7 +212,6 @@ export interface Messages {
   "bench.noTicket": { plural: false; placeholders: never; tags: never }
   "bench.row.for": { plural: false; placeholders: "wait"; tags: never }
   "bench.row.since": { plural: false; placeholders: "when"; tags: never }
-  "bench.row.sinceDate": { plural: false; placeholders: "when"; tags: never }
   "bench.row.resolved": { plural: false; placeholders: "when"; tags: never }
   "bench.row.closed": { plural: false; placeholders: "when"; tags: never }
   "bench.row.noRequester": { plural: false; placeholders: never; tags: never }

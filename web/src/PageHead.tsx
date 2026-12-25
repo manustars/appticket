@@ -1,9 +1,8 @@
 // The page head: every page's title, the line under it, the way back above it and its actions, drawn
 // in the same place on every page: by the shell under the bar, and on the bench by the bench above
 // the open ticket (Bench.tsx). A page declares them with <PageHead>, once, wherever it renders;
-// the shell, or the bench, owns where they go. Only one PageHead may be
-// mounted at a time: two would both be drawn into the shell's slot. The page's own headings start
-// at h2.
+// the shell, or the bench, owns where they go. Only one PageHead may be mounted at a time: two
+// would both be drawn into the shell's slot. The page's own headings start at h2.
 import { useContext, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useI18n } from './i18n/context'
