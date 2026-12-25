@@ -445,6 +445,7 @@ export interface Messages {
   "parent.confirmAnnounce": { plural: false; placeholders: "number"; tags: never }
   "parent.announced": { plural: true; placeholders: "count"; tags: never }
   "customers.title": { plural: false; placeholders: never; tags: never }
+  "customers.count": { plural: true; placeholders: "count"; tags: never }
   "customers.name": { plural: false; placeholders: never; tags: never }
   "customers.domains": { plural: false; placeholders: never; tags: never }
   "customers.requesters": { plural: false; placeholders: never; tags: never }
@@ -506,7 +507,12 @@ export interface Messages {
   "customer.notesHint": { plural: false; placeholders: never; tags: never }
   "customer.edit": { plural: false; placeholders: never; tags: never }
   "customer.offboardedNotice": { plural: false; placeholders: "date"; tags: never }
-  "customer.activeTickets": { plural: false; placeholders: never; tags: never }
+  "customer.activeTicketCount": { plural: true; placeholders: "count"; tags: never }
+  "customer.requesterCount": { plural: true; placeholders: "count"; tags: never }
+  "customerTabs.details": { plural: false; placeholders: never; tags: never }
+  "customerTabs.sitesAndRequesters": { plural: false; placeholders: never; tags: never }
+  "customerTabs.assets": { plural: false; placeholders: never; tags: never }
+  "customerTabs.services": { plural: false; placeholders: never; tags: never }
   "customer.requesters": { plural: false; placeholders: never; tags: never }
   "customer.domains": { plural: false; placeholders: never; tags: never }
   "customer.domainsHint": { plural: false; placeholders: never; tags: never }

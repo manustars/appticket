@@ -61,7 +61,8 @@ export type Route =
   | { view: 'ticket'; number: number }
   | { view: 'customers' }
   | { view: 'import' }
-  | { view: 'customer'; id: string }
+  /** `tab` null: the first tab, Details, as in a link from before the page had tabs. */
+  | { view: 'customer'; id: string; tab: CustomerTab | null }
   | { view: 'requester'; id: string }
   | { view: 'assets'; filters: AssetFilters }
   | { view: 'asset'; id: string }
@@ -74,11 +75,17 @@ export type Route =
 export const adminTabs = ['agents', 'roles', 'kinds', 'topics', 'addons', 'mail', 'remote-sessions'] as const
 export type AdminTab = (typeof adminTabs)[number]
 
+/** The tabs of a customer's page, in the order they are shown. */
+export const customerTabs = ['details', 'sites-and-requesters', 'assets', 'services'] as const
+export type CustomerTab = (typeof customerTabs)[number]
+
 export const ticketHref = (number: number) => `#/tickets/${number}`
 export const inboxHref = '#/inbox'
 export const customersHref = '#/customers'
 export const importHref = '#/customers/import'
-export const customerHref = (id: string) => `#/customers/${encodeURIComponent(id)}`
+/** A customer's page, at one of its tabs when given. */
+export const customerHref = (id: string, tab?: CustomerTab) =>
+  `#/customers/${encodeURIComponent(id)}${tab ? `/${tab}` : ''}`
 export const requesterHref = (id: string) => `#/requesters/${encodeURIComponent(id)}`
 export const assetHref = (id: string) => `#/assets/${encodeURIComponent(id)}`
 const assetListHref = '#/assets'
@@ -182,8 +189,12 @@ export function parseRoute(hash: string): Route {
   }
   const ticket = /^#\/tickets\/(\d+)$/.exec(hash)
   if (ticket) return { view: 'ticket', number: Number(ticket[1]) }
-  const customer = /^#\/customers\/([^/?#]+)$/.exec(hash)
-  if (customer) return { view: 'customer', id: decodeURIComponent(customer[1]) }
+  // A tab the page does not have opens the customer at its first one rather than nothing.
+  const customer = /^#\/customers\/([^/?#]+)(?:\/([a-z-]+))?$/.exec(hash)
+  if (customer) {
+    const tab = customerTabs.find((t) => t === customer[2])
+    return { view: 'customer', id: decodeURIComponent(customer[1]), tab: tab ?? null }
+  }
   const requester = /^#\/requesters\/([^/?#]+)$/.exec(hash)
   if (requester) return { view: 'requester', id: decodeURIComponent(requester[1]) }
   const asset = /^#\/assets\/([^/?#]+)$/.exec(hash)

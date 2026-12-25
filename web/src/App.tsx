@@ -359,7 +359,7 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
               ) : route.view === 'import' ? (
                 <Import onSignedOut={onSignedOut} />
               ) : route.view === 'customer' ? (
-                <CustomerPage key={route.id} id={route.id} onChanged={changed} onSignedOut={onSignedOut} />
+                <CustomerPage key={route.id} id={route.id} tab={route.tab} onChanged={changed} onSignedOut={onSignedOut} />
               ) : route.view === 'requester' ? (
                 <RequesterPage key={route.id} id={route.id} onChanged={changed} onSignedOut={onSignedOut} />
               ) : route.view === 'assets' ? (

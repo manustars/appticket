@@ -1,4 +1,4 @@
-import { useCallback, useId, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
   addDomain,
   addExternalReference,
@@ -28,14 +28,21 @@ import {
 } from './api/client'
 import { addonName } from './addon'
 import { CustomerAssets } from './Assets'
+import { Card } from './Card'
 import { countries, countryName } from './countries'
 import { useI18n } from './i18n/context'
+import type { Key } from './i18n/catalog'
 import { DepartedMarker } from './DepartedMarker'
 import { PageHead } from './PageHead'
 import { Problem } from './Problem'
 import { breakAfterAt, requesterLabel } from './people'
-import { customerHref, customersHref, defaultFilters, go, importHref, requesterHref, serviceHref, ticketsHref } from './route'
+import {
+  customerHref, customersHref, customerTabs, defaultFilters, go, importHref, requesterHref, serviceHref, ticketsHref,
+  type CustomerTab,
+} from './route'
 import { canInstallationWide, useSession } from './session'
+import { Tabs } from './Tabs'
+import { Tag } from './Tag'
 import { useAction, useLoad } from './useAction'
 import { usePoll } from './usePoll'
 
@@ -50,42 +57,62 @@ export function Customers({ onSignedOut }: { onSignedOut: () => void }) {
   const customers = useLoad(loadAll, onSignedOut)
   // Adding, importing, offboarding and bringing back customers belong to the whole installation.
   const canAdd = canInstallationWide(useSession(), 'customers.manage')
+  // The form that adds a customer opens from the page's action, above the list, and closing it
+  // gives the keyboard back to the action.
+  const [adding, setAdding] = useState(false)
+  const addButton = useRef<HTMLButtonElement>(null)
+  function close() {
+    setAdding(false)
+    addButton.current?.focus()
+  }
   return (
     <div className="page">
-      <PageHead title={t('customers.title')} actions={canAdd && <a href={importHref}>{t('customers.import')}</a>} />
+      <PageHead title={t('customers.title')}
+        line={customers.data && t('customers.count', { count: customers.data.length })}
+        actions={canAdd && (
+          <>
+            <a href={importHref}>{t('customers.import')}</a>
+            <button ref={addButton} type="button" className="primary" aria-expanded={adding}
+              onClick={() => setAdding(!adding)}>
+              {t('customers.add')}
+            </button>
+          </>
+        )} />
       <Problem error={customers.error} />
+      {canAdd && adding && <AddCustomer onCancel={close} onSignedOut={onSignedOut} />}
       {customers.data && (
-        <table className="data rows">
-          <thead>
-            <tr>
-              <th>{t('customers.name')}</th><th>{t('customers.domains')}</th>
-              <th className="figure">{t('customers.requesters')}</th>
-              <th className="figure">{t('customers.activeTickets')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {customers.data.map((c) => (
-              // The name is the link; the rest of the row is a larger target for the mouse.
-              <tr key={c.id} className={c.offboarded_at ? 'offboarded' : ''} onClick={() => go(customerHref(c.id))}>
-                <td>
-                  <a href={customerHref(c.id)}>{c.name}</a>
-                  {c.is_help_desk && <> <span className="marker">{t('marker.helpDesk')}</span></>}
-                  {c.offboarded_at && <> <span className="marker offboarded">{t('marker.offboarded')}</span></>}
-                </td>
-                <td className="wrap">{c.domains.length ? c.domains.join(', ') : <span className="muted">—</span>}</td>
-                <td className="figure">{formatNumber(c.requesters)}</td>
-                <td className="figure">{formatNumber(c.active_tickets)}</td>
+        <Card>
+          <table className="data opening">
+            <thead>
+              <tr>
+                <th>{t('customers.name')}</th><th>{t('customers.domains')}</th>
+                <th className="figure">{t('customers.requesters')}</th>
+                <th className="figure">{t('customers.activeTickets')}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {customers.data.map((c) => (
+                // The name is the link; the rest of the row is a larger target for the mouse.
+                <tr key={c.id} className={c.offboarded_at ? 'offboarded' : ''} onClick={() => go(customerHref(c.id))}>
+                  <td>
+                    <a href={customerHref(c.id)}>{c.name}</a>
+                    {c.is_help_desk && <> <Tag>{t('marker.helpDesk')}</Tag></>}
+                    {c.offboarded_at && <> <Tag tone="ended">{t('marker.offboarded')}</Tag></>}
+                  </td>
+                  <td className="wrap">{c.domains.length ? c.domains.join(', ') : <span className="muted">—</span>}</td>
+                  <td className="figure">{formatNumber(c.requesters)}</td>
+                  <td className="figure">{formatNumber(c.active_tickets)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Card>
       )}
-      {canAdd && <AddCustomer onSignedOut={onSignedOut} />}
     </div>
   )
 }
 
-function AddCustomer({ onSignedOut }: { onSignedOut: () => void }) {
+function AddCustomer({ onCancel, onSignedOut }: { onCancel: () => void; onSignedOut: () => void }) {
   const { t } = useI18n()
   const action = useAction(onSignedOut)
   const [name, setName] = useState('')
@@ -102,12 +129,11 @@ function AddCustomer({ onSignedOut }: { onSignedOut: () => void }) {
   }
 
   return (
-    <section className="panel" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>{t('customers.add')}</h2>
+    <Card title={t('customers.add')}>
       <form className="inline-form" onSubmit={submit}>
         <label>
           {t('customers.newName')}
-          <input required value={name} onChange={(e) => setName(e.target.value)} />
+          <input required value={name} autoFocus onChange={(e) => setName(e.target.value)} />
         </label>
         <label className="wide">
           {t('customers.newDomains')}
@@ -115,22 +141,32 @@ function AddCustomer({ onSignedOut }: { onSignedOut: () => void }) {
             onChange={(e) => setDomains(e.target.value)} />
         </label>
         <button type="submit" disabled={action.busy || !name.trim()}>{t('customers.addSubmit')}</button>
+        <button type="button" className="quiet" onClick={onCancel}>{t('action.cancel')}</button>
       </form>
       <p className="hint" id={`${id}-hint`}>{t('customers.newDomainsHint')}</p>
       <Problem error={action.error} />
-    </section>
+    </Card>
   )
 }
 
 interface PageProps {
   id: string
+  /** The tab the address names; null for the first one, Details. */
+  tab: CustomerTab | null
   /** Called after a change, so the lists follow it. */
   onChanged: () => void
   onSignedOut: () => void
 }
 
-export function CustomerPage({ id, onChanged, onSignedOut }: PageProps) {
-  const { t, formatTime, formatNumber } = useI18n()
+const tabLabel = {
+  details: 'customerTabs.details',
+  'sites-and-requesters': 'customerTabs.sitesAndRequesters',
+  assets: 'customerTabs.assets',
+  services: 'customerTabs.services',
+} as const satisfies Record<CustomerTab, Key>
+
+export function CustomerPage({ id, tab, onChanged, onSignedOut }: PageProps) {
+  const { t, formatTime } = useI18n()
   const session = useSession()
   const { can } = session
   const load = useCallback(() => getCustomer(id), [id])
@@ -158,35 +194,52 @@ export function CustomerPage({ id, onChanged, onSignedOut }: PageProps) {
   const catalogReadOnly = offboarded || !can('catalog.manage')
   // Offboarding and bringing back belong to the whole installation.
   const offboards = canInstallationWide(session, 'customers.manage')
+  // An address without a tab, as every link to the page had before the tabs, shows the first.
+  const shown = tab ?? 'details'
+  const part = { customer: c, readOnly, onChanged: changed, onSignedOut }
   return (
     <div className="page customer-page">
       <PageHead back={{ href: customersHref, label: t('customer.back') }} title={c.name}
-        line={(c.is_help_desk || c.offboarded_at) ? <>
-          {c.is_help_desk && <span className="marker">{t('marker.helpDesk')}</span>}
-          {c.offboarded_at && <span className="marker offboarded">{t('marker.offboarded')}</span>}
-        </> : null} />
+        line={<>
+          {c.is_help_desk && <Tag>{t('marker.helpDesk')}</Tag>}
+          {c.offboarded_at && <Tag tone="ended">{t('marker.offboarded')}</Tag>}
+          <a href={ticketsHref({ ...defaultFilters, customer: c.id })}>
+            {t('customer.activeTicketCount', { count: c.active_tickets })}
+          </a>
+          <span aria-hidden="true">·</span>
+          <span>{t('customer.requesterCount', { count: c.requesters })}</span>
+        </>} />
       <Problem error={customer.error} />
+      {/* What is said of the customer as a whole stays above the tabs, whichever is shown. */}
       {c.offboarded_at && (
         <p className="notice">{t('customer.offboardedNotice', { date: formatTime(c.offboarded_at) })}</p>
       )}
       {offboarded && offboards && (
         <BringBack customer={c} onChanged={changed} onSignedOut={onSignedOut} />
       )}
-      <dl className="facts">
-        <div>
-          <dt>{t('customer.activeTickets')}</dt>
-          <dd><a href={ticketsHref({ ...defaultFilters, customer: c.id })}>{formatNumber(c.active_tickets)}</a></dd>
+      <Tabs label={c.name}
+        tabs={customerTabs.map((one) => ({ href: customerHref(c.id, one), label: t(tabLabel[one]), current: one === shown }))} />
+      {shown === 'details' ? (
+        <div className="customer-details">
+          <div>
+            <CustomerDetails {...part} />
+            {!offboarded && offboards && <Offboard customer={c} onChanged={changed} onSignedOut={onSignedOut} />}
+          </div>
+          <div>
+            <Domains {...part} />
+            <ExternalReferences {...part} />
+          </div>
         </div>
-        <div><dt>{t('customer.requesters')}</dt><dd>{formatNumber(c.requesters)}</dd></div>
-      </dl>
-      <CustomerDetails customer={c} readOnly={readOnly} onChanged={changed} onSignedOut={onSignedOut} />
-      <Domains customer={c} readOnly={readOnly} onChanged={changed} onSignedOut={onSignedOut} />
-      <Sites customer={c} readOnly={readOnly} onChanged={changed} onSignedOut={onSignedOut} />
-      <ExternalReferences customer={c} readOnly={readOnly} onChanged={changed} onSignedOut={onSignedOut} />
-      <Requesters customer={c} readOnly={readOnly} onChanged={changed} onSignedOut={onSignedOut} />
-      <CustomerAssets customer={c} readOnly={catalogReadOnly} onSignedOut={onSignedOut} />
-      <CustomerServices customer={c} readOnly={catalogReadOnly} onSignedOut={onSignedOut} />
-      {!offboarded && offboards && <Offboard customer={c} onChanged={changed} onSignedOut={onSignedOut} />}
+      ) : shown === 'sites-and-requesters' ? (
+        <>
+          <Sites {...part} />
+          <Requesters {...part} />
+        </>
+      ) : shown === 'assets' ? (
+        <CustomerAssets customer={c} readOnly={catalogReadOnly} onSignedOut={onSignedOut} />
+      ) : (
+        <CustomerServices customer={c} readOnly={catalogReadOnly} onSignedOut={onSignedOut} />
+      )}
     </div>
   )
 }
@@ -216,7 +269,6 @@ function CustomerDetails({ customer: c, readOnly, onChanged, onSignedOut }: Part
   const { t, locale } = useI18n()
   const action = useAction(onSignedOut)
   const [draft, setDraft] = useState<DetailsDraft | null>(null)
-  const id = useId()
   const countryOptions = useMemo(() => countries(locale), [locale])
 
   function edit() {
@@ -261,8 +313,7 @@ function CustomerDetails({ customer: c, readOnly, onChanged, onSignedOut }: Part
     : countryOptions
 
   return (
-    <section className="panel" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>{t('customer.details')}</h2>
+    <Card title={t('customer.details')}>
       {draft === null ? (
         <>
           <dl className="label-values customer-facts">
@@ -340,7 +391,7 @@ function CustomerDetails({ customer: c, readOnly, onChanged, onSignedOut }: Part
         </form>
       )}
       <Problem error={action.error} />
-    </section>
+    </Card>
   )
 }
 
@@ -348,7 +399,6 @@ function Domains({ customer: c, readOnly, onChanged, onSignedOut }: PartProps) {
   const { t } = useI18n()
   const action = useAction(onSignedOut)
   const [domain, setDomain] = useState('')
-  const id = useId()
   // Whose a domain's unknown senders are is for agents with access to all customers to say;
   // removing one is not.
   const { allCustomers } = useSession()
@@ -368,20 +418,20 @@ function Domains({ customer: c, readOnly, onChanged, onSignedOut }: PartProps) {
   }
 
   return (
-    <section className="panel" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>{t('customer.domains')}</h2>
+    <Card title={t('customer.domains')}>
       <p className="hint">{t('customer.domainsHint')}</p>
       {c.domains.length === 0 ? (
         <p className="empty">{t('customer.noDomains')}</p>
       ) : (
-        <ul className="chips">
+        // Each domain a pill; its cross, named for screen readers and under the pointer, removes it.
+        <ul className="chips domain-pills">
           {c.domains.map((d) => (
             <li key={d}>
               {d}
               {!readOnly && (
-                <button type="button" className="link danger" disabled={action.busy}
-                  aria-label={t('customer.removeDomain', { domain: d })} onClick={() => remove(d)}>
-                  {t('action.remove')}
+                <button type="button" disabled={action.busy} aria-label={t('customer.removeDomain', { domain: d })}
+                  title={t('customer.removeDomain', { domain: d })} onClick={() => remove(d)}>
+                  <span aria-hidden="true">×</span>
                 </button>
               )}
             </li>
@@ -399,7 +449,7 @@ function Domains({ customer: c, readOnly, onChanged, onSignedOut }: PartProps) {
         </form>
       )}
       <Problem error={action.error} />
-    </section>
+    </Card>
   )
 }
 
@@ -423,7 +473,6 @@ function ExternalReferences({ customer: c, readOnly, onChanged, onSignedOut }: P
   const action = useAction(onSignedOut)
   const [system, setSystem] = useState('')
   const [name, setName] = useState('')
-  const id = useId()
   // The systems in use across all customers, offered so that the same one is spelled alike.
   const systems = useLoad(listExternalSystems, onSignedOut)
   const { reload: reloadSystems } = systems
@@ -507,8 +556,7 @@ function ExternalReferences({ customer: c, readOnly, onChanged, onSignedOut }: P
   }
 
   return (
-    <section className="panel" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>{t('externalReferences.title')}</h2>
+    <Card title={t('externalReferences.title')}>
       <p className="hint">
         {/* The systems named are those installed, through the add-ons that list their names. */}
         {listedSystems.length > 0
@@ -595,7 +643,7 @@ function ExternalReferences({ customer: c, readOnly, onChanged, onSignedOut }: P
         </p>
       )}
       <Problem error={action.error} />
-    </section>
+    </Card>
   )
 }
 
@@ -666,8 +714,7 @@ function Sites({ customer: c, readOnly, onChanged, onSignedOut }: PartProps) {
   }
 
   return (
-    <section className="panel" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>{t('sites.title')}</h2>
+    <Card title={t('sites.title')}>
       <p className="hint">{t('sites.hint')}</p>
       {c.sites.length === 0 ? (
         <p className="empty">{t('sites.empty')}</p>
@@ -748,7 +795,7 @@ function Sites({ customer: c, readOnly, onChanged, onSignedOut }: PartProps) {
         </form>
       )}
       <Problem error={action.error} />
-    </section>
+    </Card>
   )
 }
 
@@ -757,7 +804,6 @@ function Requesters({ customer: c, readOnly, onChanged, onSignedOut }: PartProps
   const action = useAction(onSignedOut)
   const [email, setEmail] = useState('')
   const [name, setName] = useState('')
-  const id = useId()
   const siteName = (siteId: string | null | undefined) => c.sites.find((s) => s.id === siteId)?.name
 
   function add(event: FormEvent) {
@@ -781,8 +827,7 @@ function Requesters({ customer: c, readOnly, onChanged, onSignedOut }: PartProps
   }
 
   return (
-    <section className="panel" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>{t('customer.requesters')}</h2>
+    <Card title={t('customer.requesters')}>
       {c.requester_list.length === 0 ? (
         <p className="empty">{t('customer.noRequesters')}</p>
       ) : (
@@ -853,7 +898,7 @@ function Requesters({ customer: c, readOnly, onChanged, onSignedOut }: PartProps
         </form>
       )}
       <Problem error={action.error} />
-    </section>
+    </Card>
   )
 }
 
@@ -864,7 +909,6 @@ function CustomerServices({ customer: c, readOnly, onSignedOut }: Omit<PartProps
   const all = useLoad(loadServices, onSignedOut)
   const action = useAction(onSignedOut)
   const [serviceId, setServiceId] = useState('')
-  const id = useId()
   const candidates = all.data?.filter((s) => !s.retired_at && !used.data?.some((u) => u.id === s.id)) ?? []
 
   function start(event: FormEvent) {
@@ -882,8 +926,7 @@ function CustomerServices({ customer: c, readOnly, onSignedOut }: Omit<PartProps
   }
 
   return (
-    <section className="panel" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>{t('customerServices.title')}</h2>
+    <Card title={t('customerServices.title')}>
       {c.is_help_desk && <p className="hint">{t('customerServices.helpDeskUsesAll')}</p>}
       <Problem error={used.error ?? all.error} />
       {used.data?.length === 0 && <p className="empty">{t('customerServices.empty')}</p>}
@@ -919,7 +962,7 @@ function CustomerServices({ customer: c, readOnly, onSignedOut }: Omit<PartProps
         </form>
       )}
       <Problem error={action.error} />
-    </section>
+    </Card>
   )
 }
 
@@ -933,7 +976,7 @@ function Offboard({ customer: c, onChanged, onSignedOut }: Omit<PartProps, 'read
   }
 
   return (
-    <section className="panel danger-zone">
+    <Card className="danger-zone">
       <div className="danger-row">
         <p className="hint">{t('customer.offboardHint')}</p>
         <button type="button" className="danger" disabled={action.busy} onClick={offboard}>
@@ -941,7 +984,7 @@ function Offboard({ customer: c, onChanged, onSignedOut }: Omit<PartProps, 'read
         </button>
       </div>
       <Problem error={action.error} />
-    </section>
+    </Card>
   )
 }
 
@@ -955,12 +998,12 @@ function BringBack({ customer: c, onChanged, onSignedOut }: Omit<PartProps, 'rea
   }
 
   return (
-    <section className="panel">
+    <Card>
       <div className="danger-row">
         <p className="hint">{t('customer.bringBackHint')}</p>
         <button type="button" disabled={action.busy} onClick={bringBack}>{t('customer.bringBack')}</button>
       </div>
       <Problem error={action.error} />
-    </section>
+    </Card>
   )
 }

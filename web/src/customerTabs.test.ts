@@ -1,0 +1,42 @@
+// A customer's page: which tab an address opens, and the address of each tab.
+import { describe, expect, it } from 'vitest'
+import { customerHref, customerTabs, parseRoute } from './route'
+
+describe('the tab of a customer\'s page an address opens', () => {
+  it('an address without a tab, as links had before the tabs, names none', () => {
+    expect(parseRoute('#/customers/c1')).toEqual({ view: 'customer', id: 'c1', tab: null })
+  })
+
+  it.each([
+    ['details', '#/customers/c1/details'],
+    ['sites-and-requesters', '#/customers/c1/sites-and-requesters'],
+    ['assets', '#/customers/c1/assets'],
+    ['services', '#/customers/c1/services'],
+  ] as const)('%s', (tab, hash) => {
+    expect(parseRoute(hash)).toEqual({ view: 'customer', id: 'c1', tab })
+  })
+
+  it('a tab the page does not have names none, and still opens the customer', () => {
+    expect(parseRoute('#/customers/c1/sla')).toEqual({ view: 'customer', id: 'c1', tab: null })
+  })
+
+  it('the import is still the import, not a customer', () => {
+    expect(parseRoute('#/customers/import')).toEqual({ view: 'import' })
+  })
+})
+
+describe('the address of a customer\'s page', () => {
+  it('without a tab is the one links had before the tabs', () => {
+    expect(customerHref('c1')).toBe('#/customers/c1')
+  })
+
+  it('with a tab is opened by that tab again', () => {
+    for (const tab of customerTabs) {
+      expect(parseRoute(customerHref('a b/c', tab))).toEqual({ view: 'customer', id: 'a b/c', tab })
+    }
+  })
+
+  it('the page has four tabs, in the order they are shown', () => {
+    expect(customerTabs).toEqual(['details', 'sites-and-requesters', 'assets', 'services'])
+  })
+})

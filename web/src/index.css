@@ -510,21 +510,6 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
 .ticket-side select { max-width: 100%; }
 .ticket-side .panel.proposals h2 { color: var(--suggest); }
 
-/* A customer's counts, side by side in a strip of the panels' shape above them. */
-.facts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.6rem 2rem;
-  margin: 0;
-  padding: 0.8rem 1rem;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  box-shadow: var(--card-shadow);
-}
-.facts dt { color: var(--muted); font-size: 0.8667rem; }
-.facts dd { margin: 0.15rem 0 0; }
-
 /* Labels in one column, values in the other: the ticket's details, the agent's own on the account
    page, and a customer's and a requester's details. The ticket's fields are as wide as their
    column. */
@@ -805,7 +790,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 @media (width < 600px) {
   .card > table.opening td:first-child { white-space: normal; }
 }
-.panel:has(> .asset-list) { grid-template-columns: minmax(0, 1fr); }
+:is(.card, .panel):has(> .asset-list) { grid-template-columns: minmax(0, 1fr); }
 .panel > table.tickets td { white-space: normal; }
 .hint { margin: 0; color: var(--muted); font-size: 0.8667rem; }
 /* What a page or a panel says of the state of what it shows (offboarded, retired, a preview): quiet,
@@ -1174,7 +1159,7 @@ button.link.danger { color: var(--danger); }
 .danger-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem; }
 /* Offboarding a customer and retiring a service: the panel's line in the danger colours, besides the
    button's word and its confirmation. */
-.panel.danger-zone { border-color: var(--danger-line); }
+:is(.card, .panel).danger-zone { border-color: var(--danger-line); }
 
 /* Linking an asset or a service: the choice takes the panel's width, its button beside or below. */
 .ticket-side .panel:not(.family) .inline-form label { flex: 1 1 12rem; min-width: 0; }
@@ -1281,7 +1266,8 @@ span.priority:is(.high, .urgent) { padding: 0.05em 0.6em; border: 1px solid tran
 .composer-foot .draft-status.error { color: var(--danger); }
 .composer-foot:has(.draft-status) label { margin-right: 0; }
 
-/* Administration: one tab per part the agent's role allows, as links along a line. The current tab
+/* Tabs (Tabs.tsx): the administration's, one per part the agent's role allows, and those of a
+   customer's page, as links along a line. The current tab
    is marked by the text colour, bolder words and a bar in the accent under it. Only the current tab
    has a border: forced colours paint every border, transparent ones too, so the others make up the
    bar's height with padding. On a narrow window the tabs wrap, each bar staying under its own tab. */
@@ -1308,9 +1294,21 @@ span.priority:is(.high, .urgent) { padding: 0.05em 0.6em; border: 1px solid tran
 .page.narrow { max-width: 36rem; }
 /* A customer's page takes the whole width, as the asset list of the Assets section does, so that its
    assets' table scrolls only when the window is narrower than it; the form of its details keeps
-   its fields as wide as in a panel of the page's measure. */
+   its fields as wide as in a card of the page's measure. */
 .page.customer-page { max-width: none; }
-.customer-page .panel > form.stacked { max-width: calc(var(--page-measure) - 2rem - 2px); }
+.customer-page .card > form.stacked { max-width: calc(var(--page-measure) - 2rem - 2px); }
+/* A customer's page, the Details tab: two columns of cards, the details and offboarding in one,
+   the mail domains and the external references in the other, each card as tall as what it holds;
+   one column where two would be narrower than a card reads well. */
+.customer-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); align-items: start; gap: 0.9rem; }
+.customer-details > div { display: grid; gap: 0.9rem; min-width: 0; }
+/* A mail domain as a removable pill: the cross that removes it is a round button at the pill's
+   end, quiet until the pointer or the keyboard is on it, then in the danger colour; it is named
+   by its label, so the cross is not what says it. */
+.chips.domain-pills li { align-items: center; gap: 0.5rem; padding-right: 0.25rem; }
+.chips.domain-pills li:not(:has(button)) { padding-right: 0.75rem; }
+.chips.domain-pills button { display: grid; place-items: center; width: 1.4rem; height: 1.4rem; padding: 0; border-color: transparent; border-radius: 50%; background: transparent; color: var(--muted); font-size: 1.0667rem; line-height: 1; }
+.chips.domain-pills button:where(:hover:not(:disabled), :focus-visible) { border-color: var(--danger-line); color: var(--danger); }
 /* Administration's forms in a row (adding an agent or an asset kind, an add-on's URL, the record of
    remote sessions' filters): every field one height, since the browser draws a date a few pixels
    taller than a select, and a date only as wide as it needs. */

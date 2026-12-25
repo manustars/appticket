@@ -289,7 +289,7 @@ export function CustomerAssets({ customer: c, readOnly, onSignedOut }: Props) {
   const kindOptions = kinds.data?.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)
 
   return (
-    <section className="panel" aria-labelledby={`${id}-title`}>
+    <section className="card" aria-labelledby={`${id}-title`}>
       {/* Above the list's numbers: the panel's title, its hint, what the panel could not load, and
           the link proposals. */}
       <CustomerAssetList ref={list} customer={c} onSignedOut={onSignedOut} above={(assets) => (
