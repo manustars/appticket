@@ -12,9 +12,9 @@ interface Props {
   /** The page's h1. Left out only while what it names is loading, or when it could not be loaded. */
   title?: ReactNode
   /**
-   * The one line under the title: the page's count line (the ticket list's count goes here), or,
-   * on a page without one, the markers that sat beside its title before, or what the section holds
-   * in a few words (Services). Null or false draw nothing.
+   * The one line under the title: the page's count line (the ticket list's count goes here), the
+   * markers that sat beside its title before, both (a customer's markers, then its counts), or
+   * what the section holds in a few words (Services). Null or false draw nothing.
    */
   line?: ReactNode
   /** The page's own actions, at the head's other end. Null or false draw nothing. */

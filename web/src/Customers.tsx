@@ -61,7 +61,7 @@ export function Customers({ onSignedOut }: { onSignedOut: () => void }) {
   // gives the keyboard back to the action.
   const [adding, setAdding] = useState(false)
   const addButton = useRef<HTMLButtonElement>(null)
-  function close() {
+  function closeForm() {
     setAdding(false)
     addButton.current?.focus()
   }
@@ -79,7 +79,7 @@ export function Customers({ onSignedOut }: { onSignedOut: () => void }) {
           </>
         )} />
       <Problem error={customers.error} />
-      {canAdd && adding && <AddCustomer onCancel={close} onSignedOut={onSignedOut} />}
+      {canAdd && adding && <AddCustomer onCancel={closeForm} onSignedOut={onSignedOut} />}
       {customers.data && (
         <Card>
           <table className="data opening">
@@ -158,6 +158,7 @@ interface PageProps {
   onSignedOut: () => void
 }
 
+/** The name of each tab, by its id. */
 const tabLabel = {
   details: 'customerTabs.details',
   'sites-and-requesters': 'customerTabs.sitesAndRequesters',
@@ -219,7 +220,10 @@ export function CustomerPage({ id, tab, onChanged, onSignedOut }: PageProps) {
       )}
       <Tabs label={c.name}
         tabs={customerTabs.map((one) => ({ href: customerHref(c.id, one), label: t(tabLabel[one]), current: one === shown }))} />
-      {shown === 'details' ? (
+      {/* Every part stays while the page is open, as when they were one under the other: what is
+          typed in a form, or the details being edited, is still there after a look at another
+          tab. Those not shown are hidden, out of sight and of the keyboard's way. */}
+      <div className="customer-part" hidden={shown !== 'details'}>
         <div className="customer-details">
           <div>
             <CustomerDetails {...part} />
@@ -230,16 +234,17 @@ export function CustomerPage({ id, tab, onChanged, onSignedOut }: PageProps) {
             <ExternalReferences {...part} />
           </div>
         </div>
-      ) : shown === 'sites-and-requesters' ? (
-        <>
-          <Sites {...part} />
-          <Requesters {...part} />
-        </>
-      ) : shown === 'assets' ? (
+      </div>
+      <div className="customer-part" hidden={shown !== 'sites-and-requesters'}>
+        <Sites {...part} />
+        <Requesters {...part} />
+      </div>
+      <div className="customer-part" hidden={shown !== 'assets'}>
         <CustomerAssets customer={c} readOnly={catalogReadOnly} onSignedOut={onSignedOut} />
-      ) : (
+      </div>
+      <div className="customer-part" hidden={shown !== 'services'}>
         <CustomerServices customer={c} readOnly={catalogReadOnly} onSignedOut={onSignedOut} />
-      )}
+      </div>
     </div>
   )
 }

@@ -189,8 +189,9 @@ export function parseRoute(hash: string): Route {
   }
   const ticket = /^#\/tickets\/(\d+)$/.exec(hash)
   if (ticket) return { view: 'ticket', number: Number(ticket[1]) }
-  // A tab the page does not have opens the customer at its first one rather than nothing.
-  const customer = /^#\/customers\/([^/?#]+)(?:\/([a-z-]+))?$/.exec(hash)
+  // A tab the page does not have, however it is spelled, opens the customer at its first one
+  // rather than nothing; a slash after the tab changes nothing.
+  const customer = /^#\/customers\/([^/?#]+)(?:\/([^/?#]*)\/?)?$/.exec(hash)
   if (customer) {
     const tab = customerTabs.find((t) => t === customer[2])
     return { view: 'customer', id: decodeURIComponent(customer[1]), tab: tab ?? null }
