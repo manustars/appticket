@@ -2554,6 +2554,11 @@ export interface paths {
          *     first page. Among the resolved and the closed ones a ticket resolved or closed meanwhile is
          *     first, on the first page when that is read again.
          *
+         *     A row says whether one of its ticket's assets has a problem by the asset states of the list of
+         *     assets: the add-ons of the page's assets are read as that list reads them, each at most once
+         *     in 30 seconds for every agent, and the page waits at most 5 seconds for one that does not
+         *     answer, whose assets then say nothing.
+         *
          *     Read across the states, the order of the bench misses a ticket that moves back to a group
          *     already read (one opened or returned to Open past the open tickets, one that goes from
          *     Resolved back to Waiting past the waiting ones), and the list's own order every ticket not
@@ -3011,7 +3016,7 @@ export interface webhooks {
         };
         /**
          * The states of all the add-on's assets
-         * @description Optional. Asked as `GET <url>/assets` of each switched-on add-on that is the source of, or is linked to, an asset in the agents' asset list, problem count or single asset read, for every asset it supplies or is linked to. The core waits 5 seconds at most and keeps the answer, or the lack of one, 30 seconds in memory, never in the database, shared by every agent, with one read of an add-on at a time. An add-on that does not answer in time has no answer for its assets; one that answers another status (404 too, as one that does not offer the read) or something that is not asset states (an unknown state, more than 10000 assets, more than 4 MiB) gives them no state. An asset it leaves out has no answer from it. A summary may also be a single string, taken as English.
+         * @description Optional. Asked as `GET <url>/assets` of each switched-on add-on that is the source of, or is linked to, an asset in the agents' asset list, problem count or single asset read, or an asset of a ticket in the agents' ticket list, for every asset it supplies or is linked to. The core waits 5 seconds at most and keeps the answer, or the lack of one, 30 seconds in memory, never in the database, shared by every agent, with one read of an add-on at a time. An add-on that does not answer in time has no answer for its assets; one that answers another status (404 too, as one that does not offer the read) or something that is not asset states (an unknown state, more than 10000 assets, more than 4 MiB) gives them no state. An asset it leaves out has no answer from it. A summary may also be a single string, taken as English.
          */
         get: {
             parameters: {
@@ -5547,6 +5552,13 @@ export interface components {
             kind: string;
         };
         TicketSummary: {
+            /**
+             * @description One of the ticket's assets has a problem: its asset state is `problem` in the list of
+             *     assets now, from the same bulk reads of the add-ons, for which this list waits no longer
+             *     than that one does. False when none has, and when the add-ons that would say so do not
+             *     answer, do not offer the read or are switched off.
+             */
+            asset_problem: boolean;
             assignee_name?: string | null;
             /**
              * Format: date-time
@@ -5561,6 +5573,10 @@ export interface components {
              * @description The number agents and requesters see.
              */
             number: number;
+            /** @description The add-on that opened the ticket, if one did. */
+            opened_by_addon?: string | null;
+            /** @description The display name that add-on gave, if any: agents read it in place of its name. */
+            opened_by_addon_display_name?: string | null;
             priority: components["schemas"]["Priority"];
             /** @description The ticket's requester has left their customer. */
             requester_departed: boolean;

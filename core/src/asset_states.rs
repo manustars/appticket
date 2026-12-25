@@ -4,9 +4,10 @@
 //! read signed as live details are, within [`TIMEOUT`]. What it answers, or that it did not, is
 //! kept in this core's memory for [`KEPT`], shared by every agent, with at most one read of an
 //! add-on under way; it is never stored in the database. The list never falls back to asking for
-//! the live details of its assets one at a time.
+//! the live details of its assets one at a time. The ticket list reads the same way whether one of
+//! a ticket's assets has a problem ([`tickets_with_a_problem`]).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -323,6 +324,42 @@ pub async fn problems_within(
         .values()
         .filter(|entries| worst(entries) == Some(AssetState::Problem))
         .count())
+}
+
+/// Those of `tickets` that link an asset whose asset state is a problem, as the list of assets
+/// gives it now: the add-ons of their assets are read as for that list, from the same [`Cache`]
+/// and within the same [`TIMEOUT`], and only for the assets of customers within `access`. An
+/// add-on that does not answer says nothing of its assets, so no ticket is here for it.
+pub async fn tickets_with_a_problem(
+    db: &PgPool,
+    client: &reqwest::Client,
+    clock: &Clock,
+    cache: &Cache,
+    tickets: &[Uuid],
+    access: &CustomerAccess,
+) -> Result<HashSet<Uuid>> {
+    let linked: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT ticket_id, asset_id FROM ticket_assets
+         WHERE ticket_id = ANY($1) AND ($2::uuid[] IS NULL OR customer_id = ANY($2))",
+    )
+    .bind(tickets)
+    .bind(access.narrowing())
+    .fetch_all(db)
+    .await?;
+    if linked.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let mut assets: Vec<Uuid> = linked.iter().map(|(_, asset)| *asset).collect();
+    assets.sort_unstable();
+    assets.dedup();
+    let entries = entries_of(db, client, clock, cache, &assets).await?;
+    let has_a_problem =
+        |asset: &Uuid| entries.get(asset).and_then(|e| worst(e)) == Some(AssetState::Problem);
+    Ok(linked
+        .into_iter()
+        .filter(|(_, asset)| has_a_problem(asset))
+        .map(|(ticket, _)| ticket)
+        .collect())
 }
 
 /// One bulk read of `addon`, ended within [`TIMEOUT`], with the reason in the log when it gives

@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use super::directory::AgentEntry;
 use super::{ApiError, AppState, Problem, optional_id};
+use crate::asset_states;
 use crate::auth::SignedIn;
 use crate::catalog;
 use crate::requesters::SiteRef;
@@ -60,6 +61,16 @@ pub struct TicketSummary {
     /// The ticket's requester has left their customer.
     requester_departed: bool,
     assignee_name: Option<String>,
+    /// The add-on that opened the ticket, if one did.
+    opened_by_addon: Option<String>,
+    /// The display name that add-on gave, if any: agents read it in place of its name.
+    opened_by_addon_display_name: Option<String>,
+    /// One of the ticket's assets has a problem: its asset state is `problem` in the list of
+    /// assets now, from the same bulk reads of the add-ons, for which this list waits no longer
+    /// than that one does. False when none has, and when the add-ons that would say so do not
+    /// answer, do not offer the read or are switched off.
+    #[sqlx(skip)]
+    asset_problem: bool,
     /// The sites the ticket is at: those of the assets it links, else its requester's; a closed
     /// ticket stays at the sites it was at when it was closed. By name.
     #[sqlx(skip)]
@@ -370,11 +381,14 @@ macro_rules! list_query {
             "SELECT t.id, t.number, t.title, t.state, t.priority, t.topic_id, c.name AS customer_name,
                     ticket_requester_address(t.id) AS requester_email, r.name AS requester_name,
                     coalesce(r.departed_at IS NOT NULL, false) AS requester_departed,
-                    a.name AS assignee_name, t.created_at, t.turn_since, t.updated_at
+                    a.name AS assignee_name, ad.name AS opened_by_addon,
+                    ad.display_name AS opened_by_addon_display_name,
+                    t.created_at, t.turn_since, t.updated_at
              FROM tickets t
              JOIN customers c ON c.id = t.customer_id
              LEFT JOIN requesters r ON r.id = t.requester_id
              LEFT JOIN agents a ON a.id = t.assignee_id
+             LEFT JOIN addons ad ON ad.id = t.opened_by_addon_id
              WHERE ($1::text[] IS NULL OR t.state = ANY($1))
                AND (NOT $2 OR t.assignee_id IS NULL)
                AND ($3::uuid IS NULL OR t.assignee_id = $3)
@@ -460,6 +474,11 @@ const BENCH_NEXT_PAGE: &str = list_query!(
 /// first page. Among the resolved and the closed ones a ticket resolved or closed meanwhile is
 /// first, on the first page when that is read again.
 ///
+/// A row says whether one of its ticket's assets has a problem by the asset states of the list of
+/// assets: the add-ons of the page's assets are read as that list reads them, each at most once
+/// in 30 seconds for every agent, and the page waits at most 5 seconds for one that does not
+/// answer, whose assets then say nothing.
+///
 /// Read across the states, the order of the bench misses a ticket that moves back to a group
 /// already read (one opened or returned to Open past the open tickets, one that goes from
 /// Resolved back to Waiting past the waiting ones), and the list's own order every ticket not
@@ -543,7 +562,17 @@ async fn list_tickets(
     let ids: Vec<Uuid> = tickets.iter().map(|t| t.id).collect();
     let mut sites = tickets::sites(&state.db, &ids).await?;
     let topics = topics::by_id(&state.db).await?;
+    let with_problem = asset_states::tickets_with_a_problem(
+        &state.db,
+        &state.addon_client,
+        &state.clock,
+        &state.asset_states,
+        &ids,
+        &agent.customer_access,
+    )
+    .await?;
     for ticket in &mut tickets {
+        ticket.asset_problem = with_problem.contains(&ticket.id);
         ticket.sites = sites.remove(&ticket.id).unwrap_or_default();
         ticket.topic = ticket.topic_id.and_then(|id| topics.get(&id).cloned());
     }
