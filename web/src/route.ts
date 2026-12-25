@@ -178,7 +178,8 @@ export function parseRoute(hash: string): Route {
   const assets = /^#\/assets\?(.*)$/.exec(hash)
   if (assets) return { view: 'assets', filters: parseAssetFilters(assets[1]) }
   if (hash === customersHref) return { view: 'customers' }
-  if (hash === importHref) return { view: 'import' }
+  // With a slash after it too: the customer's pattern below would take it for a customer.
+  if (hash === importHref || hash === `${importHref}/`) return { view: 'import' }
   if (hash === servicesHref) return { view: 'services' }
   if (hash === accountHref) return { view: 'account' }
   if (hash === adminHref()) return { view: 'admin', tab: null }

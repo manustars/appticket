@@ -190,7 +190,7 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
   return (
     <>
       <PageHead
-        back={[{ href: assetsHref(), label: t('desk.assets') }, { href: customerHref(a.customer_id), label: a.customer_name }]}
+        back={[{ href: assetsHref(), label: t('desk.assets') }, { href: customerHref(a.customer_id, 'assets'), label: a.customer_name }]}
         title={<>{kindIcon}{a.name}</>}
         line={a.kind}
         actions={<>

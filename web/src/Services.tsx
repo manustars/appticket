@@ -271,7 +271,7 @@ function UsedBy({ service: s, readOnly, onChanged, onSignedOut }: PartProps) {
       <ul className="items">
         {s.used_by.map((c) => (
           <li key={c.id}>
-            <a href={customerHref(c.id)}>{c.name}</a>
+            <a href={customerHref(c.id, 'services')}>{c.name}</a>
             {c.is_help_desk && <> <span className="marker">{t('marker.helpDesk')}</span></>}
             {/* The help desk's own organization uses every service, always. */}
             {!readOnly && !c.is_help_desk && (

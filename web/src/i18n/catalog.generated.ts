@@ -491,6 +491,10 @@ export interface Messages {
   "import.outcome.left_out": { plural: false; placeholders: never; tags: never }
   "import.changes": { plural: false; placeholders: "columns"; tags: never }
   "customer.back": { plural: false; placeholders: never; tags: never }
+  "customer.tab.details": { plural: false; placeholders: never; tags: never }
+  "customer.tab.sitesAndRequesters": { plural: false; placeholders: never; tags: never }
+  "customer.tab.assets": { plural: false; placeholders: never; tags: never }
+  "customer.tab.services": { plural: false; placeholders: never; tags: never }
   "customer.details": { plural: false; placeholders: never; tags: never }
   "customer.name": { plural: false; placeholders: never; tags: never }
   "customer.legalName": { plural: false; placeholders: never; tags: never }
@@ -509,10 +513,7 @@ export interface Messages {
   "customer.offboardedNotice": { plural: false; placeholders: "date"; tags: never }
   "customer.activeTicketCount": { plural: true; placeholders: "count"; tags: never }
   "customer.requesterCount": { plural: true; placeholders: "count"; tags: never }
-  "customerTabs.details": { plural: false; placeholders: never; tags: never }
-  "customerTabs.sitesAndRequesters": { plural: false; placeholders: never; tags: never }
-  "customerTabs.assets": { plural: false; placeholders: never; tags: never }
-  "customerTabs.services": { plural: false; placeholders: never; tags: never }
+  "customer.countLine": { plural: false; placeholders: "requesters" | "tickets"; tags: "link" }
   "customer.requesters": { plural: false; placeholders: never; tags: never }
   "customer.domains": { plural: false; placeholders: never; tags: never }
   "customer.domainsHint": { plural: false; placeholders: never; tags: never }

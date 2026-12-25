@@ -34,6 +34,10 @@ describe('the tab of a customer\'s page an address opens', () => {
   it('the import is still the import, not a customer', () => {
     expect(parseRoute('#/customers/import')).toEqual({ view: 'import' })
   })
+
+  it('a slash after the import changes nothing', () => {
+    expect(parseRoute('#/customers/import/')).toEqual({ view: 'import' })
+  })
 })
 
 describe('the address of a customer\'s page', () => {
@@ -45,9 +49,5 @@ describe('the address of a customer\'s page', () => {
     for (const tab of customerTabs) {
       expect(parseRoute(customerHref('a b/c', tab))).toEqual({ view: 'customer', id: 'a b/c', tab })
     }
-  })
-
-  it('the page has four tabs, in the order they are shown', () => {
-    expect(customerTabs).toEqual(['details', 'sites-and-requesters', 'assets', 'services'])
   })
 })

@@ -1292,15 +1292,15 @@ span.priority:is(.high, .urgent) { padding: 0.05em 0.6em; border: 1px solid tran
    its fields as wide as in a card of the page's measure. */
 .page.customer-page { max-width: none; }
 .customer-page .card > form.stacked { max-width: calc(var(--page-measure) - 2rem - 2px); }
-/* A customer's page, the Details tab: two columns of cards, the details and offboarding in one,
-   the mail domains and the external references in the other, each card as tall as what it holds;
-   one column where two would be narrower than a card reads well. */
 /* The four parts of a customer's page, one for each tab: all are kept while the page is open, so
    that what is typed in one is still there after a look at another, and only the tab's own is
    shown. A part is laid out as the page is; one not shown takes no room and no focus, which the
    rule says again since a part's own display would otherwise undo `hidden`. */
 .customer-part { display: grid; gap: 0.9rem; min-width: 0; }
 .customer-part[hidden] { display: none; }
+/* A customer's page, the Details tab: two columns of cards, the details and offboarding in one,
+   the mail domains and the external references in the other, each card as tall as what it holds;
+   one column where two would be narrower than a card reads well. */
 .customer-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); align-items: start; gap: 0.9rem; }
 .customer-details > div { display: grid; gap: 0.9rem; min-width: 0; }
 /* A mail domain as a removable pill: the cross that removes it is a round button at the pill's
