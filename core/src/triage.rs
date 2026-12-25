@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use crate::customer_access::CustomerAccess;
 use crate::error::{Error, Result, rule};
-use crate::tickets::FollowedTicket;
+use crate::tickets::{FollowedTicket, Opener, Opening, Priority};
 
 /// The SQL expression for the customer an inbound message `m` is attributed to, for certain: its
 /// sender's address belongs to a departed requester or to a requester of an offboarded customer,
@@ -235,17 +235,19 @@ pub async fn open_ticket(
     } else {
         subject.trim()
     };
-    let number: i64 = sqlx::query_scalar(
-        "INSERT INTO tickets (id, customer_id, requester_id, title, follows_id)
-         VALUES ($1, $2, $3, $4, $5)
-         RETURNING number",
+    let number = crate::tickets::insert_opened(
+        &mut tx,
+        Opening {
+            id: ticket,
+            opener: Opener::Mail,
+            customer,
+            requester,
+            title,
+            priority: Priority::Normal,
+            topic: None,
+            follows,
+        },
     )
-    .bind(ticket)
-    .bind(customer)
-    .bind(requester)
-    .bind(title)
-    .bind(follows)
-    .fetch_one(&mut *tx)
     .await?;
     sqlx::query("UPDATE messages SET ticket_id = $2 WHERE id = $1")
         .bind(message)

@@ -602,7 +602,8 @@ async fn the_upgrade_marks_no_message_already_stored(db: PgPool) {
     migrator.run_to(this - 1, &db).await.unwrap();
     let brightfield = testing::customer(&db, "Brightfield").await;
     let ada = testing::requester(&db, brightfield, ADA).await;
-    let number = testing::ticket(&db, brightfield, Some(ada), "1@brightfield.test").await;
+    let number =
+        testing::ticket_without_origin(&db, brightfield, Some(ada), "1@brightfield.test").await;
     testing::message_from(&db, number, ADA).await;
     testing::inbox_message(&db, ADA).await;
     sqlx::query("UPDATE messages SET raw = $1")

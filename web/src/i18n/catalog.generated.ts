@@ -280,7 +280,10 @@ export interface Messages {
   "ticket.assignee": { plural: false; placeholders: never; tags: never }
   "ticket.unassigned": { plural: false; placeholders: never; tags: never }
   "ticket.opened": { plural: false; placeholders: never; tags: never }
-  "ticket.openedByAddon": { plural: false; placeholders: "addon"; tags: never }
+  "ticket.origin.mail": { plural: false; placeholders: never; tags: never }
+  "ticket.origin.portal": { plural: false; placeholders: never; tags: never }
+  "ticket.origin.addon": { plural: false; placeholders: "addon"; tags: never }
+  "ticket.origin.agent": { plural: false; placeholders: never; tags: never }
   "ticket.follows": { plural: false; placeholders: never; tags: never }
   "ticket.followsOutsideAccess": { plural: false; placeholders: never; tags: never }
   "ticket.followedBy": { plural: false; placeholders: never; tags: never }

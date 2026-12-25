@@ -15,7 +15,7 @@ use uuid::Uuid;
 use crate::error::{Error, Result, rule};
 use crate::portal::SignedInRequester;
 use crate::sentences::PerLanguage;
-use crate::tickets::{Direction, TicketState};
+use crate::tickets::{Direction, Opener, Opening, Priority, TicketState};
 use crate::topics::TicketTopic;
 
 /// The most tickets the list gives, the last changed first, as the agents' list.
@@ -430,12 +430,16 @@ pub async fn open(
     let id = Uuid::new_v4();
     let number = crate::tickets::insert_opened(
         &mut tx,
-        id,
-        customer,
-        Some(requester.id),
-        title,
-        Some(new.topic_id),
-        None,
+        Opening {
+            id,
+            opener: Opener::Portal,
+            customer,
+            requester: Some(requester.id),
+            title,
+            priority: Priority::Normal,
+            topic: Some(new.topic_id),
+            follows: None,
+        },
     )
     .await?;
     let assets: Vec<Uuid> = new.asset_id.into_iter().collect();
@@ -598,12 +602,16 @@ pub async fn write(
         let id = Uuid::new_v4();
         let number = crate::tickets::insert_opened(
             &mut tx,
-            id,
-            requester.customer_id,
-            Some(requester.id),
-            &seen.title,
-            None,
-            Some(seen.id),
+            Opening {
+                id,
+                opener: Opener::Portal,
+                customer: requester.customer_id,
+                requester: Some(requester.id),
+                title: &seen.title,
+                priority: Priority::Normal,
+                topic: None,
+                follows: Some(seen.id),
+            },
         )
         .await?;
         (id, number)

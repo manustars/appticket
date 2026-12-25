@@ -194,8 +194,9 @@ async fn tickets_of_the_same_instant_are_each_returned_once(db: PgPool) {
     let agent = Client::new(&db).await;
     let brightfield = testing::customer(&db, "Brightfield").await;
     let mut all: Vec<i64> = sqlx::query_scalar(
-        "INSERT INTO tickets (id, customer_id, title, state)
-         SELECT gen_random_uuid(), $1, 'Disk full', CASE WHEN n % 2 = 0 THEN 'open' ELSE 'resolved' END
+        "INSERT INTO tickets (id, origin, customer_id, title, state)
+         SELECT gen_random_uuid(), 'agent', $1, 'Disk full',
+                CASE WHEN n % 2 = 0 THEN 'open' ELSE 'resolved' END
          FROM generate_series(1, 450) n
          RETURNING number",
     )

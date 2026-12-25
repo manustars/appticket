@@ -16,7 +16,9 @@ use crate::auth::SignedIn;
 use crate::catalog;
 use crate::requesters::SiteRef;
 use crate::roles::Permission;
-use crate::tickets::{self, AgentTicket, Moved, Priority, RequesterMove, TicketState};
+use crate::tickets::{
+    self, AgentTicket, Moved, Priority, RequesterMove, TicketOrigin, TicketState,
+};
 use crate::topics::{self, TicketTopic};
 
 pub fn routes() -> OpenApiRouter<AppState> {
@@ -61,6 +63,8 @@ pub struct TicketSummary {
     /// The ticket's requester has left their customer.
     requester_departed: bool,
     assignee_name: Option<String>,
+    /// How the ticket came to be.
+    origin: TicketOrigin,
     /// The add-on that opened the ticket, if one did.
     opened_by_addon: Option<String>,
     /// The display name that add-on gave, if any: agents read it in place of its name.
@@ -381,7 +385,7 @@ macro_rules! list_query {
             "SELECT t.id, t.number, t.title, t.state, t.priority, t.topic_id, c.name AS customer_name,
                     ticket_requester_address(t.id) AS requester_email, r.name AS requester_name,
                     coalesce(r.departed_at IS NOT NULL, false) AS requester_departed,
-                    a.name AS assignee_name, ad.name AS opened_by_addon,
+                    a.name AS assignee_name, t.origin, ad.name AS opened_by_addon,
                     ad.display_name AS opened_by_addon_display_name,
                     t.created_at, t.turn_since, t.updated_at
              FROM tickets t

@@ -115,6 +115,7 @@ const row = (number: number, state: TicketState, ms = 0): TicketSummary => ({
   priority: 'normal',
   customer_name: 'Brightfield',
   requester_departed: false,
+  origin: 'mail',
   asset_problem: false,
   sites: [],
   created_at: ago(30 * day),

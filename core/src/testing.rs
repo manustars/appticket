@@ -172,17 +172,39 @@ pub async fn agent(db: &PgPool, email: &str) -> Uuid {
 
 /// A ticket with one received message; returns its number.
 pub async fn ticket(db: &PgPool, customer: Uuid, requester: Option<Uuid>, message_id: &str) -> i64 {
+    let insert = "INSERT INTO tickets (id, origin, customer_id, requester_id, title)
+                  VALUES ($1, 'mail', $2, $3, 'Printer jams') RETURNING number";
+    ticket_by(db, insert, customer, requester, message_id).await
+}
+
+/// [`ticket`] in a database of before tickets had an origin (migration 0074), for the tests of the
+/// upgrades from before.
+pub async fn ticket_without_origin(
+    db: &PgPool,
+    customer: Uuid,
+    requester: Option<Uuid>,
+    message_id: &str,
+) -> i64 {
+    let insert = "INSERT INTO tickets (id, customer_id, requester_id, title)
+                  VALUES ($1, $2, $3, 'Printer jams') RETURNING number";
+    ticket_by(db, insert, customer, requester, message_id).await
+}
+
+async fn ticket_by(
+    db: &PgPool,
+    insert: &'static str,
+    customer: Uuid,
+    requester: Option<Uuid>,
+    message_id: &str,
+) -> i64 {
     let id = Uuid::new_v4();
-    let number: i64 = sqlx::query_scalar(
-        "INSERT INTO tickets (id, customer_id, requester_id, title) VALUES ($1, $2, $3, 'Printer jams')
-         RETURNING number",
-    )
-    .bind(id)
-    .bind(customer)
-    .bind(requester)
-    .fetch_one(db)
-    .await
-    .unwrap();
+    let number: i64 = sqlx::query_scalar(insert)
+        .bind(id)
+        .bind(customer)
+        .bind(requester)
+        .fetch_one(db)
+        .await
+        .unwrap();
     sqlx::query(
         "INSERT INTO messages (id, ticket_id, direction, rfc_message_id, from_address, subject, body_text)
          VALUES ($1, $2, 'inbound', $3, 'someone@brightfield.test', 'Printer jams', 'It jams.')",

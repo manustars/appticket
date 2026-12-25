@@ -2402,8 +2402,8 @@ Prefers phone calls."
             .unwrap();
 
         assert!(
-            run("INSERT INTO tickets (id, customer_id, requester_id, title)
-                 SELECT gen_random_uuid(), customer_id, $1, 'x' FROM tickets WHERE id = $2")
+            run("INSERT INTO tickets (id, origin, customer_id, requester_id, title)
+                 SELECT gen_random_uuid(), 'agent', customer_id, $1, 'x' FROM tickets WHERE id = $2")
             .await
             .is_err(),
             "a ticket opened for a departed requester"

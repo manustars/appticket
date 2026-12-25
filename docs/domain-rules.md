@@ -258,6 +258,11 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
 - A ticket has an origin, set as it is opened and never changed: mail, the portal, an add-on, or
   an agent who opened it by hand. A ticket an agent opens from a message in the inbox comes from
   mail ([ADR 0020](adr/0020-waiting-needs-a-reason-and-the-core-keeps-each-ticket-s-history.md)).
+  A ticket that follows a closed one has the origin of the way it came, not that of the closed
+  ticket. At the upgrade the tickets there are take it from what opened them: an add-on, else a
+  message written in the portal, else a message received by mail, else an agent. One an agent
+  opened by hand counts as from mail only if an older message with the very title of the ticket
+  was attached to it from the inbox.
 
 - Every ticket belongs to exactly one customer; the requester is optional (planned work, monitoring
   alerts) and, when present, belongs to that customer.
