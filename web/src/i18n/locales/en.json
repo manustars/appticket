@@ -163,6 +163,8 @@
   "permissionHint.catalog.manage": "Add and change asset kinds; add, change and retire assets and services; accept and discard the add-ons' link proposals, and link by hand an asset an add-on supplied into another; which customers use a service and which assets it runs on.",
   "permission.topics.manage": "Manage topics",
   "permissionHint.topics.manage": "Add topics, what tickets are about, at the top of the list or under another, rename them in every language, move them, hide them from requesters, retire them and bring them back. Needs access to all customers.",
+  "permission.slas.manage": "Manage SLAs",
+  "permissionHint.slas.manage": "Make SLAs, rename them, edit their coverage, closed days and times, choose the default one and retire them; change the installation's country, time zone, share of deadlines to respect and threshold for at risk. Needs access to all customers.",
   "permission.agents.manage": "Manage agents",
   "permissionHint.agents.manage": "Add agents, change their role, reset their password, deactivate and reactivate them.",
   "permission.roles.manage": "Manage roles",

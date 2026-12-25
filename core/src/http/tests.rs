@@ -57,6 +57,7 @@ mod remote_access;
 mod requesters_within_access;
 mod services_within_access;
 pub mod session_limits;
+mod slas;
 mod ticket_actions_within_access;
 mod ticket_list_pages;
 mod ticket_references;

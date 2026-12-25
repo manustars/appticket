@@ -164,6 +164,8 @@
   "permissionHint.catalog.manage": "Aggiungere e modificare i tipi di asset; aggiungere, modificare e dismettere asset e servizi; accettare e scartare le proposte di collegamento degli add-on, e collegare a mano un asset fornito da un add-on a un altro; quali clienti usano un servizio e su quali asset gira.",
   "permission.topics.manage": "Gestire gli argomenti",
   "permissionHint.topics.manage": "Aggiungere argomenti, di che cosa trattano i ticket, in cima all'elenco o sotto un altro, rinominarli in ogni lingua, spostarli, nasconderli ai richiedenti, dismetterli e riattivarli. Richiede l'accesso a tutti i clienti.",
+  "permission.slas.manage": "Gestire gli SLA",
+  "permissionHint.slas.manage": "Creare SLA, rinominarli, modificarne la copertura, i giorni di chiusura e i tempi, scegliere quello predefinito e dismetterli; cambiare il paese, il fuso orario, la quota di scadenze da rispettare e la soglia di rischio dell'installazione. Richiede l'accesso a tutti i clienti.",
   "permission.agents.manage": "Gestire gli operatori",
   "permissionHint.agents.manage": "Aggiungere operatori, cambiarne il ruolo, reimpostarne la password, disattivarli e riattivarli.",
   "permission.roles.manage": "Gestire i ruoli",
