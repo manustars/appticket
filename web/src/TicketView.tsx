@@ -27,6 +27,7 @@ import { PageHead } from './PageHead'
 import { TicketProposals } from './Proposals'
 import { DepartedMarker } from './DepartedMarker'
 import { FollowedTicket } from './FollowedTicket'
+import { originWords } from './origin'
 import { breakAfterAt, requesterLabel } from './people'
 import { remoteSessionEnd } from './remoteSession'
 import { assetHref, requesterHref } from './route'
@@ -334,8 +335,7 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
             <div>
               <dt>{t('ticket.opened')}</dt>
               <dd className="when">
-                {formatTime(ticket.created_at)}
-                {ticket.opened_by_addon && <> {t('ticket.openedByAddon', { addon: addonName(ticket.opened_by_addon, ticket.opened_by_addon_display_name) })}</>}
+                {formatTime(ticket.created_at)} {originWords(ticket, t)}
               </dd>
             </div>
             {ticket.follows && (

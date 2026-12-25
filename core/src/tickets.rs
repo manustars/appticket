@@ -28,6 +28,19 @@ pub enum TicketState {
     Closed,
 }
 
+/// How a ticket came to be, set as it is opened and never changed: from `mail`, a message received
+/// by e-mail opened it, by itself or with an agent who opened it from the inbox; from the
+/// `portal`, a requester opened it there; from an `addon`; or opened by an `agent` by hand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema, sqlx::Type)]
+#[serde(rename_all = "lowercase")]
+#[sqlx(type_name = "text", rename_all = "lowercase")]
+pub enum TicketOrigin {
+    Mail,
+    Portal,
+    Addon,
+    Agent,
+}
+
 /// How soon a ticket needs attention.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, sqlx::Type)]
 #[serde(rename_all = "lowercase")]
@@ -815,7 +828,20 @@ pub async fn open(
     // After the requester (`advisory_locks`, "The order of locks").
     crate::catalog::ensure_assets_fit(&mut tx, &new.asset_ids, customer).await?;
     let id = Uuid::new_v4();
-    let opened = insert_opened(&mut tx, id, customer, requester, title, new.topic_id, None).await;
+    let opened = insert_opened(
+        &mut tx,
+        Opening {
+            id,
+            opener: Opener::Agent,
+            customer,
+            requester,
+            title,
+            priority: Priority::Normal,
+            topic: new.topic_id,
+            follows: None,
+        },
+    )
+    .await;
     let number = match opened {
         Ok(number) => number,
         Err(e) => return topic_refused(db, tx, e, new.topic_id).await,
@@ -829,32 +855,66 @@ pub async fn open(
     Ok(number)
 }
 
-/// Writes the ticket `id` being opened by hand or in the portal, of `customer` and `requester`,
-/// titled `title`, with the topic `topic`, once its customer, requester and assets are locked;
-/// returns its number. It follows the closed ticket `follows` when a message written on that one
-/// opens it. The database refuses the topic as it does when the topic is set afterwards, with the
-/// error given back for the caller to put into words; it locks the topic last, after the assets,
-/// keeping the order of locks (`advisory_locks`).
+/// What opens a ticket, which gives the ticket its origin.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Opener<'a> {
+    /// A message received by e-mail, by itself or by an agent who sorts it from the inbox.
+    Mail,
+    /// A requester, in the portal.
+    Portal,
+    /// The add-on `id`, with the ticket reference it gave, if any.
+    Addon {
+        id: Uuid,
+        reference: Option<&'a str>,
+    },
+    /// An agent, by hand.
+    Agent,
+}
+
+/// A ticket being opened.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Opening<'a> {
+    pub id: Uuid,
+    pub opener: Opener<'a>,
+    pub customer: Uuid,
+    pub requester: Option<Uuid>,
+    pub title: &'a str,
+    pub priority: Priority,
+    pub topic: Option<Uuid>,
+    /// The closed ticket it follows, when a message written on that one opens it.
+    pub follows: Option<Uuid>,
+}
+
+/// Writes a ticket being opened, whatever opens it, once its customer, requester and assets are
+/// locked; returns its number. The database refuses the topic as it does when the topic is set
+/// afterwards, with the error given back for the caller to put into words; it locks the topic
+/// last, after the assets, keeping the order of locks (`advisory_locks`).
 pub(crate) async fn insert_opened(
     tx: &mut Transaction<'_, Postgres>,
-    id: Uuid,
-    customer: Uuid,
-    requester: Option<Uuid>,
-    title: &str,
-    topic: Option<Uuid>,
-    follows: Option<Uuid>,
+    ticket: Opening<'_>,
 ) -> sqlx::Result<i64> {
+    let (origin, addon, reference) = match ticket.opener {
+        Opener::Mail => (TicketOrigin::Mail, None, None),
+        Opener::Portal => (TicketOrigin::Portal, None, None),
+        Opener::Addon { id, reference } => (TicketOrigin::Addon, Some(id), reference),
+        Opener::Agent => (TicketOrigin::Agent, None, None),
+    };
     sqlx::query_scalar(
-        "INSERT INTO tickets (id, customer_id, requester_id, title, topic_id, follows_id)
-         VALUES ($1, $2, $3, $4, $5, $6)
+        "INSERT INTO tickets (id, origin, customer_id, requester_id, title, priority, topic_id,
+                              follows_id, opened_by_addon_id, addon_reference)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
          RETURNING number",
     )
-    .bind(id)
-    .bind(customer)
-    .bind(requester)
-    .bind(title)
-    .bind(topic)
-    .bind(follows)
+    .bind(ticket.id)
+    .bind(origin)
+    .bind(ticket.customer)
+    .bind(ticket.requester)
+    .bind(ticket.title)
+    .bind(ticket.priority)
+    .bind(ticket.topic)
+    .bind(ticket.follows)
+    .bind(addon)
+    .bind(reference)
     .fetch_one(&mut **tx)
     .await
 }
@@ -1109,6 +1169,8 @@ pub struct TicketDetail {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key_requesters: Option<Vec<crate::key_requesters::KeyRequester>>,
     pub assignee: Option<Party>,
+    /// How the ticket came to be.
+    pub origin: TicketOrigin,
     /// The add-on that opened the ticket, by name, when an add-on did; empty for a ticket an agent
     /// or a message opened.
     pub opened_by_addon: Option<String>,
@@ -1336,6 +1398,7 @@ async fn detail_of(
         requester_departed: Option<bool>,
         assignee_id: Option<Uuid>,
         assignee_name: Option<String>,
+        origin: TicketOrigin,
         opened_by_addon: Option<String>,
         opened_by_addon_display_name: Option<String>,
         worked_on_by_agent: bool,
@@ -1354,8 +1417,9 @@ async fn detail_of(
                 r.name AS requester_name,
                 (SELECT count(*) FROM tickets o WHERE o.requester_id = r.id) AS requester_tickets,
                 r.departed_at IS NOT NULL AS requester_departed,
-                a.id AS assignee_id, a.name AS assignee_name, ad.name AS opened_by_addon,
-                ad.display_name AS opened_by_addon_display_name, t.worked_on_by_agent,
+                a.id AS assignee_id, a.name AS assignee_name, t.origin,
+                ad.name AS opened_by_addon, ad.display_name AS opened_by_addon_display_name,
+                t.worked_on_by_agent,
                 f.number AS follows_number, ",
         title_within_access!("f"),
         " AS follows_title,
@@ -1492,6 +1556,7 @@ async fn detail_of(
             id,
             name: row.assignee_name.unwrap_or_default(),
         }),
+        origin: row.origin,
         opened_by_addon: row.opened_by_addon,
         opened_by_addon_display_name: row.opened_by_addon_display_name,
         worked_on_by_agent: row.worked_on_by_agent,
@@ -2511,7 +2576,8 @@ mod tests {
         .await
         .unwrap();
         // Written directly: the code of today writes columns this schema does not have yet.
-        let by_asset = testing::ticket(&db, c, Some(ada), "a1@brightfield.test").await;
+        let by_asset =
+            testing::ticket_without_origin(&db, c, Some(ada), "a1@brightfield.test").await;
         sqlx::query(
             "INSERT INTO ticket_assets (ticket_id, customer_id, asset_id)
              SELECT id, customer_id, $2 FROM tickets WHERE number = $1",
@@ -2521,8 +2587,9 @@ mod tests {
         .execute(&db)
         .await
         .unwrap();
-        let by_requester = testing::ticket(&db, c, Some(ada), "a2@brightfield.test").await;
-        let open = testing::ticket(&db, c, Some(ada), "a3@brightfield.test").await;
+        let by_requester =
+            testing::ticket_without_origin(&db, c, Some(ada), "a2@brightfield.test").await;
+        let open = testing::ticket_without_origin(&db, c, Some(ada), "a3@brightfield.test").await;
         sqlx::query("UPDATE tickets SET state = 'closed' WHERE number = ANY($1)")
             .bind([by_asset, by_requester])
             .execute(&db)
@@ -2694,7 +2761,8 @@ mod tests {
             "a retired topic as a new value"
         );
         let opened = sqlx::query(
-            "INSERT INTO tickets (id, customer_id, title, topic_id) VALUES ($1, $2, 'Fax down', $3)",
+            "INSERT INTO tickets (id, origin, customer_id, title, topic_id)
+             VALUES ($1, 'agent', $2, 'Fax down', $3)",
         )
         .bind(Uuid::new_v4())
         .bind(c)

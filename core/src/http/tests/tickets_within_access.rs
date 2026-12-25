@@ -142,8 +142,8 @@ async fn the_limit_of_the_list_is_made_of_tickets_within_the_access(db: PgPool) 
     let t = two_customers(&db).await;
     for (customer, updated) in [(t.brightfield, "1 day"), (t.oakmont, "1 minute")] {
         sqlx::query(
-            "INSERT INTO tickets (id, customer_id, title, updated_at)
-             SELECT gen_random_uuid(), $1, 'Disk full', now() - $2::interval
+            "INSERT INTO tickets (id, origin, customer_id, title, updated_at)
+             SELECT gen_random_uuid(), 'agent', $1, 'Disk full', now() - $2::interval
              FROM generate_series(1, 250)",
         )
         .bind(customer)

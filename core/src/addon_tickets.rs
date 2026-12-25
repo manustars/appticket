@@ -9,7 +9,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::error::{Error, Result, rule};
-use crate::tickets::{NoteAuthor, Priority, StateChanger, TicketState};
+use crate::tickets::{NoteAuthor, Opener, Opening, Priority, StateChanger, TicketState};
 
 /// The longest reference an add-on gives a ticket, in characters, once trimmed.
 pub const MAX_REFERENCE_LENGTH: usize = 255;
@@ -127,19 +127,22 @@ pub async fn open(db: &PgPool, addon: Uuid, new: &NewTicket) -> Result<Opened> {
         crate::catalog::ensure_service_fits(&mut tx, service, new.customer_id).await?;
     }
     let id = Uuid::new_v4();
-    let number: i64 = sqlx::query_scalar(
-        "INSERT INTO tickets (id, customer_id, title, priority, opened_by_addon_id,
-                              addon_reference)
-         VALUES ($1, $2, $3, $4, $5, $6)
-         RETURNING number",
+    let number = crate::tickets::insert_opened(
+        &mut tx,
+        Opening {
+            id,
+            opener: Opener::Addon {
+                id: addon,
+                reference,
+            },
+            customer: new.customer_id,
+            requester: None,
+            title,
+            priority: new.priority.unwrap_or(Priority::Normal),
+            topic: None,
+            follows: None,
+        },
     )
-    .bind(id)
-    .bind(new.customer_id)
-    .bind(title)
-    .bind(new.priority.unwrap_or(Priority::Normal))
-    .bind(addon)
-    .bind(reference)
-    .fetch_one(&mut *tx)
     .await?;
     crate::catalog::link_on_opening(&mut tx, id, new.customer_id, &new.asset_ids).await?;
     sqlx::query(
@@ -601,8 +604,9 @@ mod tests {
             let db = db.clone();
             async move {
                 sqlx::query(
-                    "INSERT INTO tickets (id, customer_id, requester_id, title, opened_by_addon_id)
-                     VALUES ($1, $2, $3, 'Disk full', $4)",
+                    "INSERT INTO tickets (id, origin, customer_id, requester_id, title,
+                                          opened_by_addon_id)
+                     VALUES ($1, 'addon', $2, $3, 'Disk full', $4)",
                 )
                 .bind(Uuid::new_v4())
                 .bind(brightfield)
@@ -1099,7 +1103,7 @@ mod tests {
         .unwrap();
         let ticket = |id: &'static str| {
             let db = db.clone();
-            async move { testing::ticket(&db, brightfield, None, id).await }
+            async move { testing::ticket_without_origin(&db, brightfield, None, id).await }
         };
         let run = |sql: &'static str, n: i64, who: Uuid| {
             let db = db.clone();
@@ -1149,7 +1153,8 @@ mod tests {
         .await;
 
         let northgate = testing::help_desk(&db).await;
-        let parent = testing::ticket(&db, northgate, None, "p1@northgate.test").await;
+        let parent =
+            testing::ticket_without_origin(&db, northgate, None, "p1@northgate.test").await;
         let child = ticket("u5@brightfield.test").await;
         sqlx::query(
             "UPDATE tickets SET parent_id = (SELECT id FROM tickets WHERE number = $1)
@@ -1366,9 +1371,11 @@ mod tests {
             let db = db.clone();
             async move {
                 sqlx::query(
-                    "INSERT INTO tickets (id, customer_id, title, opened_by_addon_id,
+                    "INSERT INTO tickets (id, origin, customer_id, title, opened_by_addon_id,
                                           addon_reference)
-                     VALUES ($1, $2, 'Disk full', $3, $4) RETURNING number",
+                     VALUES ($1, CASE WHEN $3::uuid IS NULL THEN 'agent' ELSE 'addon' END, $2,
+                             'Disk full', $3, $4)
+                     RETURNING number",
                 )
                 .bind(Uuid::new_v4())
                 .bind(brightfield)

@@ -15610,6 +15610,7 @@
           "state",
           "priority",
           "customer",
+          "origin",
           "worked_on_by_agent",
           "assets",
           "services",
@@ -15707,6 +15708,10 @@
             ],
             "description": "The display name that add-on gave, if any: agents read it in place of its name."
           },
+          "origin": {
+            "$ref": "#/components/schemas/TicketOrigin",
+            "description": "How the ticket came to be."
+          },
           "parent": {
             "oneOf": [
               {
@@ -15778,6 +15783,16 @@
             "description": "Whether an agent has worked on the ticket: once they have been its assignee, written a\nreply, a note or an announcement on it, or changed it by hand (its state, even to the one it\nhad, as when attaching an inbox message to it; its priority, topic, links or customer; a\nchild attached to or detached from it, or it to or from a parent). It stays so, also once\nthe agent is unassigned. Notes of add-ons and messages received do not count."
           }
         }
+      },
+      "TicketOrigin": {
+        "type": "string",
+        "description": "How a ticket came to be, set as it is opened and never changed: from `mail`, a message received\nby e-mail opened it, by itself or with an agent who opened it from the inbox; from the\n`portal`, a requester opened it there; from an `addon`; or opened by an `agent` by hand.",
+        "enum": [
+          "mail",
+          "portal",
+          "addon",
+          "agent"
+        ]
       },
       "TicketState": {
         "type": "string",
@@ -15860,6 +15875,7 @@
           "priority",
           "customer_name",
           "requester_departed",
+          "origin",
           "asset_problem",
           "sites",
           "created_at",
@@ -15907,6 +15923,10 @@
               "null"
             ],
             "description": "The display name that add-on gave, if any: agents read it in place of its name."
+          },
+          "origin": {
+            "$ref": "#/components/schemas/TicketOrigin",
+            "description": "How the ticket came to be."
           },
           "priority": {
             "$ref": "#/components/schemas/Priority"

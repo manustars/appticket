@@ -5518,6 +5518,8 @@ export interface components {
             opened_by_addon?: string | null;
             /** @description The display name that add-on gave, if any: agents read it in place of its name. */
             opened_by_addon_display_name?: string | null;
+            /** @description How the ticket came to be. */
+            origin: components["schemas"]["TicketOrigin"];
             parent?: components["schemas"]["ParentTicket"] | null;
             priority: components["schemas"]["Priority"];
             /** @description Open proposals of add-ons such as the Assistant. */
@@ -5541,6 +5543,13 @@ export interface components {
              */
             worked_on_by_agent: boolean;
         };
+        /**
+         * @description How a ticket came to be, set as it is opened and never changed: from `mail`, a message received
+         *     by e-mail opened it, by itself or with an agent who opened it from the inbox; from the
+         *     `portal`, a requester opened it there; from an `addon`; or opened by an `agent` by hand.
+         * @enum {string}
+         */
+        TicketOrigin: "mail" | "portal" | "addon" | "agent";
         /** @enum {string} */
         TicketState: "open" | "waiting" | "resolved" | "closed";
         /** @description The data of `ticket.state_changed`. */
@@ -5597,6 +5606,8 @@ export interface components {
             opened_by_addon?: string | null;
             /** @description The display name that add-on gave, if any: agents read it in place of its name. */
             opened_by_addon_display_name?: string | null;
+            /** @description How the ticket came to be. */
+            origin: components["schemas"]["TicketOrigin"];
             priority: components["schemas"]["Priority"];
             /** @description The ticket's requester has left their customer. */
             requester_departed: boolean;

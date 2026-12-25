@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use crate::customer_access::CustomerAccess;
 use crate::requesters::Recognised;
-use crate::tickets::TicketState;
+use crate::tickets::{Opener, Opening, Priority, TicketState};
 
 /// The most text kept of a message, in bytes, the line saying that it was cut included.
 const MAX_TEXT_BYTES: usize = 1024 * 1024;
@@ -280,16 +280,19 @@ pub async fn route(
     } else {
         incoming.subject.as_str()
     };
-    sqlx::query(
-        "INSERT INTO tickets (id, customer_id, requester_id, title, follows_id)
-         VALUES ($1, $2, $3, $4, $5)",
+    crate::tickets::insert_opened(
+        tx,
+        Opening {
+            id: ticket_id,
+            opener: Opener::Mail,
+            customer: customer_id,
+            requester: Some(requester_id),
+            title,
+            priority: Priority::Normal,
+            topic: None,
+            follows,
+        },
     )
-    .bind(ticket_id)
-    .bind(customer_id)
-    .bind(requester_id)
-    .bind(title)
-    .bind(follows)
-    .execute(&mut **tx)
     .await?;
     insert_message(tx, incoming, Some(ticket_id)).await?;
     Ok(Routed::NewTicket { ticket_id })
