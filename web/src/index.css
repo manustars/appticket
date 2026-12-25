@@ -53,6 +53,11 @@
   --suggest-hover: color-mix(in srgb, var(--suggest) 82%, var(--text));
   /* What is as it should be, where saying so needs a colour of its own. */
   --good: light-dark(#006c10, #53c556);
+  /* The bar's fill lets the page show through, blurred (.bar, below, with the same share of the
+     surface). Anything a page holds can scroll under it, so the contrast check measures what is
+     written on the bar on its two worst cases: that fill over black and over white. */
+  --bar-darkest: color-mix(in srgb, var(--surface) 86%, #000000);
+  --bar-lightest: color-mix(in srgb, var(--surface) 86%, #ffffff);
   /* The ground's two glows (body::before, below), each as the colour of its strongest point, at the
      corner it starts from: the contrast check measures on them what is written on the ground. In
      light they are as strong as the accent, read as text on them, allows; dark has more room. */
@@ -245,11 +250,10 @@ button.instant {
 
 select.language, select.theme { font-size: 0.8667rem; color: var(--muted); }
 
-/* The desk: the bar at the top of every page, which stays there while the page scrolls under it. Its
-   fill lets the page's ground show through, blurred: mostly the surface, so that what is written on
-   it reads as on the surface or the ground, whatever scrolls under. Over the page's menus, under a
-   toast. */
-.desk { min-height: 100vh; }
+/* The bar at the top of every page of the agents' UI, which stays there while the page scrolls under
+   it. Its fill lets the page show through, blurred: mostly the surface, in the share the theme's
+   --bar-darkest and --bar-lightest are written with, so that what is written on it is readable
+   whatever scrolls under. Over the page's menus, under a toast. */
 .bar {
   position: sticky;
   top: 0;
@@ -262,7 +266,8 @@ select.language, select.theme { font-size: 0.8667rem; color: var(--muted); }
   backdrop-filter: blur(14px) saturate(1.4);
   border-bottom: 1px solid var(--line);
 }
-/* What the keyboard reaches by a link to it or by Shift+Tab is not left under the bar. */
+/* What the keyboard reaches by a link to it or by Shift+Tab is not left under the bar: the bar's
+   height, 3.5rem at its tallest, and 1rem of room. */
 :root:has(.bar) { scroll-padding-top: 4.5rem; }
 /* Forced colours keep to the system's ground, whole. */
 @media (forced-colors: active) {
@@ -281,7 +286,9 @@ select.language, select.theme { font-size: 0.8667rem; color: var(--muted); }
    inside the bar, without a scrollbar of their own (the keyboard, a finger and the wheel scroll
    them; Bar.tsx keeps the current one in view). The padding is the room of a section's focus
    ring, which a box that scrolls would cut; the margin takes it back above and below, not at the
-   sides, where what scrolls out would run under the bar's neighbours. */
+   sides, where what scrolls out would run under the bar's neighbours. An end of the box that has
+   sections out of view (data-more, set by Bar.tsx) fades out, which says that they go on; not
+   while the keyboard is on a section, whose focus ring stays whole. */
 .sections {
   flex: 1;
   min-width: 0;
@@ -291,24 +298,30 @@ select.language, select.theme { font-size: 0.8667rem; color: var(--muted); }
   padding: 4px;
   overflow-x: auto;
   scrollbar-width: none;
+  --fade: 1.25rem;
+  mask-image: linear-gradient(to right, var(--fade-start, black), black var(--fade), black calc(100% - var(--fade)), var(--fade-end, black));
 }
+.sections[data-more~='start'] { --fade-start: transparent; }
+.sections[data-more~='end'] { --fade-end: transparent; }
+.sections:has(:focus-visible) { mask-image: none; }
 .sections a {
   flex: none;
   display: flex;
   align-items: baseline;
   gap: 0.4rem;
-  padding: 0.3rem 0.7rem;
-  border-radius: var(--radius);
+  padding: 0.3rem 0.8rem;
+  border-radius: 999px;
   color: var(--muted);
   font-weight: 500;
   text-decoration: none;
   white-space: nowrap;
 }
 .sections a:hover { color: var(--text); }
-/* The current section is a pill in the accent's soft tint, its words in the accent and bolder, so
-   that it reads as current without its colour. */
+/* The current section is a pill in the accent's soft tint, its words and its count in the accent
+   and bolder, so that it reads as current without its colour. */
 .sections a[aria-current='page'] { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
 .section-count { color: var(--muted); font-size: 0.8667rem; font-weight: 400; }
+.sections a[aria-current='page'] .section-count:not(.problems) { color: inherit; font-weight: inherit; }
 /* The number of assets with a problem beside Assets: in the danger colour, and in words, so that
    the colour is never all that says it. */
 .section-count.problems { color: var(--danger); font-weight: 600; }
@@ -1269,9 +1282,9 @@ span.priority:is(.high, .urgent) { padding: 0.05em 0.6em; border: 1px solid tran
 .composer-foot:has(.draft-status) label { margin-right: 0; }
 
 /* Administration: one tab per part the agent's role allows, as links along a line. The current tab
-   is marked by the text colour, bolder words and a bar in the accent under it. Only the current tab has a border: forced colours paint every border, transparent
-   ones too, so the others make up the bar's height with padding. On a narrow window the tabs wrap,
-   each bar staying under its own tab. */
+   is marked by the text colour, bolder words and a bar in the accent under it. Only the current tab
+   has a border: forced colours paint every border, transparent ones too, so the others make up the
+   bar's height with padding. On a narrow window the tabs wrap, each bar staying under its own tab. */
 .tabs {
   --tab-bar: 3px;
   display: flex;
