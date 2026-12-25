@@ -101,7 +101,8 @@ pub async fn change_settings(db: &PgPool, settings: &Settings) -> Result<()> {
     Ok(())
 }
 
-/// A day of the week, kept in the database by its number: from 1, Monday, to 7, Sunday.
+/// A day of the week.
+// Kept in the database by its number: from 1, Monday, to 7, Sunday.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ToSchema, sqlx::Type,
 )]
@@ -707,11 +708,13 @@ pub async fn create(
 
 /// Renames an SLA. Its versions stay as they are: the name is no part of what an SLA says.
 pub async fn rename(db: &PgPool, id: Uuid, name: &str) -> Result<()> {
-    let name = clean_name(name)?;
     let mut tx = db.begin().await?;
+    // The SLA before the name, as for an edit: one that does not exist is not found whatever
+    // the name, and a retired one is not renamed.
     if take(&mut tx, id).await?.retired {
         return rule("a retired SLA is not renamed");
     }
+    let name = clean_name(name)?;
     name_is_free(&mut tx, &name, Some(id)).await?;
     let renamed = sqlx::query("UPDATE slas SET name = $2 WHERE id = $1")
         .bind(id)

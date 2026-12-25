@@ -5743,7 +5743,7 @@ export interface components {
          */
         View: "desktop" | "terminal" | "files";
         /**
-         * @description A day of the week, kept in the database by its number: from 1, Monday, to 7, Sunday.
+         * @description A day of the week.
          * @enum {string}
          */
         Weekday: "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday";
