@@ -1359,6 +1359,56 @@ mod tests {
         );
     }
 
+    /// The database keeps the rules of the origin also when the code is bypassed: every ticket has
+    /// one of the four, it is from an add-on exactly when it names the add-on, and it stays as it
+    /// was opened.
+    #[sqlx::test]
+    async fn the_database_keeps_the_origin_of_a_ticket(db: PgPool) {
+        let brightfield = testing::customer(&db, "Brightfield").await;
+        let watchtower = addon(&db, "watchtower").await;
+        // The constraint or rule that refuses the statement, by its message; none when it passes.
+        let refused = async |sql: &'static str| {
+            let done = sqlx::query(sql).bind(brightfield).bind(watchtower);
+            done.execute(&db).await.err().map(|e| e.to_string())
+        };
+        let refusals = [
+            (
+                "INSERT INTO tickets (id, customer_id, title)
+                 SELECT gen_random_uuid(), $1, 'Disk full' WHERE $2::uuid IS NOT NULL",
+                "null value in column \"origin\"",
+            ),
+            (
+                "INSERT INTO tickets (id, origin, customer_id, title)
+                 SELECT gen_random_uuid(), 'phone', $1, 'Disk full' WHERE $2::uuid IS NOT NULL",
+                "tickets_origin_check",
+            ),
+            (
+                "INSERT INTO tickets (id, origin, customer_id, title)
+                 SELECT gen_random_uuid(), 'addon', $1, 'Disk full' WHERE $2::uuid IS NOT NULL",
+                "tickets_from_an_addon_name_it",
+            ),
+            (
+                "INSERT INTO tickets (id, origin, customer_id, title, opened_by_addon_id)
+                 VALUES (gen_random_uuid(), 'agent', $1, 'Disk full', $2)",
+                "tickets_from_an_addon_name_it",
+            ),
+        ];
+        for (sql, why) in refusals {
+            let refusal = refused(sql).await.expect(sql);
+            assert!(refusal.contains(why), "{sql}: {refusal}");
+        }
+
+        testing::ticket(&db, brightfield, None, "<one@brightfield.test>").await;
+        let changed = refused(
+            "UPDATE tickets SET origin = 'portal' WHERE customer_id = $1 AND $2::uuid IS NOT NULL",
+        );
+        let refusal = changed.await.expect("a change of origin");
+        assert!(refusal.contains("keeps the origin"), "{refusal}");
+        let others = "UPDATE tickets SET origin = 'mail', title = 'Disk still full'
+                      WHERE customer_id = $1 AND $2::uuid IS NOT NULL";
+        assert_eq!(refused(others).await, None, "the rest changes as before");
+    }
+
     /// The database keeps the rules of references also when the code is bypassed: one ticket per
     /// reference of an add-on, a reference only on a ticket an add-on opened, trimmed, not blank,
     /// without control characters and within the limit, and it stays as it was given.

@@ -10176,7 +10176,7 @@
             }
           }
         ],
-        "description": "A ticket as an add-on reads it: as agents do, without internal notes, announcements, the\ncustomer's key requesters, since when it is the ticket's turn and the sites it is at, and with\nthe add-on's own ticket reference."
+        "description": "A ticket as an add-on reads it: as agents do, without internal notes, announcements, the\ncustomer's key requesters, how it came to be, since when it is the ticket's turn and the sites\nit is at, and with the add-on's own ticket reference."
       },
       "AddonTicketOpened": {
         "type": "object",
@@ -10406,10 +10406,15 @@
           {
             "type": "object",
             "required": [
+              "origin",
               "turn_since",
               "sites"
             ],
             "properties": {
+              "origin": {
+                "$ref": "#/components/schemas/TicketOrigin",
+                "description": "How the ticket came to be."
+              },
               "sites": {
                 "type": "array",
                 "items": {
@@ -15610,7 +15615,6 @@
           "state",
           "priority",
           "customer",
-          "origin",
           "worked_on_by_agent",
           "assets",
           "services",
@@ -15707,10 +15711,6 @@
               "null"
             ],
             "description": "The display name that add-on gave, if any: agents read it in place of its name."
-          },
-          "origin": {
-            "$ref": "#/components/schemas/TicketOrigin",
-            "description": "How the ticket came to be."
           },
           "parent": {
             "oneOf": [

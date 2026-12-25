@@ -262,7 +262,8 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
   ticket. At the upgrade the tickets there are take it from what opened them: an add-on, else a
   message written in the portal, else a message received by mail, else an agent. One an agent
   opened by hand counts as from mail only if an older message with the very title of the ticket
-  was attached to it from the inbox.
+  was attached to it from the inbox. The ticket list and the ticket itself say the origin, which
+  only agents read there.
 
 - Every ticket belongs to exactly one customer; the requester is optional (planned work, monitoring
   alerts) and, when present, belongs to that customer.

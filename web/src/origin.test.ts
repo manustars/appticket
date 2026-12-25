@@ -12,12 +12,12 @@ const noAddon = { opened_by_addon: null, opened_by_addon_display_name: null }
 
 describe('how a ticket came to be', () => {
   it.each([
-    ['mail', 'from mail', "da un'e-mail"],
-    ['portal', 'from the portal', 'dal portale'],
-    ['agent', 'by an agent', 'da un operatore'],
-  ] as const)('is said for one of origin %s', (origin, words, parole) => {
-    expect(originWords({ origin, ...noAddon }, english)).toBe(words)
-    expect(originWords({ origin, ...noAddon }, inItalian)).toBe(parole)
+    ['mail', 'from\u00a0mail', "da\u00a0un'e-mail"],
+    ['portal', 'from\u00a0the\u00a0portal', 'dal\u00a0portale'],
+    ['agent', 'by\u00a0an\u00a0agent', 'da\u00a0un\u00a0operatore'],
+  ] as const)('is said for one of origin %s, with spaces that do not break the line', (origin, inEnglish, translated) => {
+    expect(originWords({ origin, ...noAddon }, english)).toBe(inEnglish)
+    expect(originWords({ origin, ...noAddon }, inItalian)).toBe(translated)
   })
 
   it('names the add-on that opened it, by its display name when it gave one', () => {

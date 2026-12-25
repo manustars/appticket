@@ -348,8 +348,8 @@ async fn opened_tickets(
 }
 
 /// A ticket as an add-on reads it: as agents do, without internal notes, announcements, the
-/// customer's key requesters, since when it is the ticket's turn and the sites it is at, and with
-/// the add-on's own ticket reference.
+/// customer's key requesters, how it came to be, since when it is the ticket's turn and the sites
+/// it is at, and with the add-on's own ticket reference.
 #[derive(Serialize, ToSchema)]
 pub struct AddonTicket {
     #[serde(flatten)]

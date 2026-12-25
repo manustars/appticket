@@ -34,3 +34,18 @@ ALTER TABLE tickets
     ADD CONSTRAINT tickets_origin_check CHECK (origin IN ('mail', 'portal', 'addon', 'agent')),
     ADD CONSTRAINT tickets_from_an_addon_name_it
         CHECK ((origin = 'addon') = (opened_by_addon_id IS NOT NULL));
+
+-- What opened a ticket stays what opened it: nothing changes its origin afterwards.
+CREATE FUNCTION tickets_keep_their_origin() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.origin IS DISTINCT FROM OLD.origin THEN
+        RAISE EXCEPTION 'a ticket keeps the origin it was opened with'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+CREATE TRIGGER tickets_keep_their_origin
+    AFTER UPDATE OF origin ON tickets
+    FOR EACH ROW EXECUTE FUNCTION tickets_keep_their_origin();
