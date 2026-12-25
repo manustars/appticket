@@ -9,6 +9,7 @@ import { useI18n } from './i18n/context'
 import { inLocale } from './i18n/locale'
 import { Problem } from './Problem'
 import { chainTo, type PickableTopic } from './topicTree'
+import { CompactSelect } from './CompactSelect'
 import { useLoad } from './useAction'
 
 const loadTopics = () => listTopics()
@@ -21,8 +22,8 @@ export function TopicPath({ topic }: { topic: TicketTopic }) {
 }
 
 interface Props {
-  /** The id of the first field, which the label beside it names. */
-  id: string
+  /** The id of the first field, which the label beside it names; a compact one holds its label. */
+  id?: string
   /**
    * The topic chosen: a ticket's, with the path to show it by before the list arrives or while the
    * list lacks it, or one chosen from the list, as in the form of a new ticket.
@@ -37,11 +38,13 @@ interface Props {
   load?: () => Promise<PickableTopic[]>
   /** A topic must be chosen: the first field asks for one rather than offering none. */
   required?: boolean
+  /** The fields as compact selects in a row, each with its label inside: the open ticket's controls. */
+  compact?: boolean
   /** Told of the topics each time they are read (keep it stable). */
   onTopics?: (topics: PickableTopic[]) => void
 }
 
-export function TopicPicker({ id, topic, busy, onChoose, onSignedOut, load = loadTopics, required = false, onTopics }: Props) {
+export function TopicPicker({ id, topic, busy, onChoose, onSignedOut, load = loadTopics, required = false, compact = false, onTopics }: Props) {
   const { t, locale } = useI18n()
   const topics = useLoad(load, onSignedOut)
   useEffect(() => {
@@ -85,29 +88,42 @@ export function TopicPicker({ id, topic, busy, onChoose, onSignedOut, load = loa
   }
 
   return (
-    <div className="topic-picker">
-      {levels.map(({ options, above }, level) => (
-        <select key={above?.id ?? 'top'} id={level === 0 ? id : undefined}
-          aria-label={above ? t('ticket.topicUnder', { name: nameOf(above) }) : undefined}
-          required={required && level === 0}
-          value={chain[level]?.id ?? (level === 0 && topic ? topic.id : '')} disabled={busy || !topics.data}
-          onChange={(e) => choose(e.target.value || (above ? above.id : null))}>
-          {/* Stopping at a level gives the ticket the topic above, which the core refuses once
-              retired unless it is the ticket's own. */}
-          {(!above?.retired_at || above.id === topic?.id) && (
-            <option value="">
-              {above ? t('ticket.topicNoMore') : required ? t('ticket.topicChoose') : t('ticket.noTopic')}
-            </option>
-          )}
-          {options.map((x) => (
-            <option key={x.id} value={x.id}>
-              {x.retired_at ? t('ticket.topicRetired', { name: nameOf(x) }) : nameOf(x)}
-            </option>
-          ))}
-          {/* The ticket's topic before the list arrives, or one the list does not have yet: by its path. */}
-          {level === 0 && topic?.path && !found && <option value={topic.id}>{inLocale(topic.path, locale)}</option>}
-        </select>
-      ))}
+    <div className={compact ? 'topic-picker compact' : 'topic-picker'}>
+      {levels.map(({ options, above }, level) => {
+        const under = above ? t('ticket.topicUnder', { name: nameOf(above) }) : undefined
+        const value = chain[level]?.id ?? (level === 0 && topic ? topic.id : '')
+        const chosen = (topicId: string) => choose(topicId || (above ? above.id : null))
+        const choices = (
+          <>
+            {/* Stopping at a level gives the ticket the topic above, which the core refuses once
+                retired unless it is the ticket's own. */}
+            {(!above?.retired_at || above.id === topic?.id) && (
+              <option value="">
+                {above ? t('ticket.topicNoMore') : required ? t('ticket.topicChoose') : t('ticket.noTopic')}
+              </option>
+            )}
+            {options.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.retired_at ? t('ticket.topicRetired', { name: nameOf(x) }) : nameOf(x)}
+              </option>
+            ))}
+            {/* The ticket's topic before the list arrives, or one the list does not have yet: by its path. */}
+            {level === 0 && topic?.path && !found && <option value={topic.id}>{inLocale(topic.path, locale)}</option>}
+          </>
+        )
+        const key = above?.id ?? 'top'
+        return compact ? (
+          <CompactSelect key={key} label={above ? <span aria-hidden="true">›</span> : t('ticket.topic')} name={under}
+            value={value} disabled={!topics.data} busy={busy} onChange={chosen}>
+            {choices}
+          </CompactSelect>
+        ) : (
+          <select key={key} id={level === 0 ? id : undefined} aria-label={under} required={required && level === 0}
+            value={value} disabled={busy || !topics.data} onChange={(e) => chosen(e.target.value)}>
+            {choices}
+          </select>
+        )
+      })}
       <Problem error={topics.error} />
     </div>
   )

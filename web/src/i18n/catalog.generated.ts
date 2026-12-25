@@ -217,6 +217,12 @@ export interface Messages {
   "bench.row.noRequester": { plural: false; placeholders: never; tags: never }
   "bench.row.assetProblem": { plural: false; placeholders: never; tags: never }
   "bench.row.unassigned": { plural: false; placeholders: never; tags: never }
+  "bench.band.open": { plural: false; placeholders: "time"; tags: never }
+  "bench.band.waiting": { plural: false; placeholders: "time"; tags: never }
+  "bench.band.resolved": { plural: false; placeholders: "time"; tags: never }
+  "bench.band.closed": { plural: false; placeholders: "time"; tags: never }
+  "bench.band.reply": { plural: false; placeholders: never; tags: never }
+  "bench.band.note": { plural: false; placeholders: never; tags: never }
   "bench.wait.underMinute": { plural: false; placeholders: never; tags: never }
   "bench.wait.minutes": { plural: false; placeholders: "minutes"; tags: never }
   "bench.wait.hours": { plural: false; placeholders: "hours"; tags: never }
@@ -262,6 +268,7 @@ export interface Messages {
   "ticket.changeCustomer": { plural: false; placeholders: never; tags: never }
   "ticket.requester": { plural: false; placeholders: never; tags: never }
   "ticket.noRequester": { plural: false; placeholders: never; tags: never }
+  "ticket.controls": { plural: false; placeholders: never; tags: never }
   "ticket.state": { plural: false; placeholders: never; tags: never }
   "ticket.priority": { plural: false; placeholders: never; tags: never }
   "ticket.topic": { plural: false; placeholders: never; tags: never }

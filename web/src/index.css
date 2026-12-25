@@ -381,7 +381,8 @@ select.language, select.theme { font-size: 0.8667rem; color: var(--muted); }
 .page-title > * { grid-column: 1; }
 :is(.page-head, .sign-in) h1 { overflow-wrap: anywhere; }
 .page-head h1 { margin: 0; }
-.page-head h1 .number { color: var(--muted); font-weight: 600; }
+/* What the page's subject is of, above its title. */
+.page-above { margin: 0; color: var(--muted); font-size: 0.8667rem; overflow-wrap: anywhere; }
 .page-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.4rem; margin: 0.15rem 0 0; color: var(--muted); }
 .page-title > .page-actions { grid-column: 2; grid-row: 1 / span 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem; }
 /* A table wider than the window scrolls here, and so does what is placed in it out of sight
@@ -409,8 +410,8 @@ td:nth-child(2) { white-space: normal; }
 /* A ticket's state is a small shape and its word, the word in its row's colour: open a filled dot
    in the accent, waiting a ring, resolved a small filled square, closed a hollow square, the last
    three muted. Wherever a state is shown as text: the ticket list's rows, the requester page's
-   tickets and a related ticket's state in the ticket view; beside the ticket view's state field,
-   whose word is in the field, the shape alone. */
+   tickets and a related ticket's state in the ticket view; on the open ticket's band, whose words
+   say it, the shape alone. */
 span.state { display: inline-flex; align-items: center; gap: 0.45em; white-space: nowrap; }
 span.state::before {
   content: '';
@@ -521,16 +522,11 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
 .label-values > div { display: contents; }
 .label-values dt { color: var(--muted); font-size: 0.8667rem; }
 .label-values dd { margin: 0; overflow-wrap: break-word; }
-.ticket-facts select { width: 100%; max-width: 22rem; }
 /* A topic's levels, one field each, under one another. */
 .topic-picker { display: flex; flex-direction: column; gap: 0.35rem; }
-/* The state's shape beside its field; the field ends where the priority and assignee fields do. */
-.field-with-state { display: flex; align-items: center; gap: 0.5rem; }
-.field-with-state select { flex: 1 1 auto; width: auto; min-width: 0; max-width: calc(22rem - 8px - 0.5rem); }
-/* Priority: Low and Normal a plain field; High and Urgent take the priority badge's colours (with
-   the badge, below); the list of choices stays plain. */
-.ticket-facts select.priority { font-size: inherit; color: var(--text); }
-.ticket-facts select.priority option { background: var(--surface); color: var(--text); font-weight: 400; }
+/* On the open ticket, compact ones that go on in the row of its other controls. */
+.topic-picker.compact { display: contents; }
+.topic-picker.compact > .error { flex-basis: 100%; margin: 0; }
 
 /* The conversation. What came in sits on the surface; a reply sent is tinted in the reply colours
    and set in, on the help desk's side; a note is in the note colours with a dashed border, so that
@@ -1181,16 +1177,16 @@ button.link.danger { color: var(--danger); }
 
 /* Priority: low and normal are quiet text; only high and urgent are a badge, in the colours of
    what asks for attention soon, urgent bolder and outlined, so that the word and the shape tell
-   them apart, not a colour. The ticket view's priority field takes the same colours for high and
-   urgent, from the same rules. */
+   them apart, not a colour. The open ticket's priority control takes the same colours for high and
+   urgent (.compact-select.attention). */
 .priority { font-size: 0.8667rem; color: var(--muted); white-space: nowrap; }
 span.priority:is(.high, .urgent) { padding: 0.05em 0.6em; border: 1px solid transparent; border-radius: 999px; }
-:is(span.priority, .ticket-facts select.priority):is(.high, .urgent) {
+span.priority:is(.high, .urgent) {
   background: var(--warn-bg);
   color: var(--warn);
   font-weight: 600;
 }
-:is(span.priority, .ticket-facts select.priority).urgent { border-color: var(--warn); font-weight: 700; }
+span.priority.urgent { border-color: var(--warn); font-weight: 700; }
 
 /* Proposals of add-ons: marked as suggestions, with their reason, never loud. */
 .suggestion-tag {
@@ -1538,6 +1534,11 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 .compact-select:has(select:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .compact-select select:focus-visible { outline: none; }
 .compact-select:has(select:disabled) { opacity: 0.6; }
+/* A value that asks for attention, as a High or Urgent priority does: the badge's colours, the
+   stronger of the two outlined in them. */
+.compact-select.attention { background: var(--warn-bg); }
+.compact-select.attention select { color: var(--warn); }
+.compact-select.attention.strong { border-color: var(--warn); }
 
 /* The avatar of initials (Avatar.tsx): a circle in the tint of its name, 34 px across, or 48 px
    where it stands for the person the page is about. Forced colours drop the fill: its line shows
@@ -1623,6 +1624,27 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
   .bench .ticket { display: contents; }
   .bench .ticket > .ticket-side { grid-column: 2; grid-row: 1 / span 3; }
 }
+/* The top of the open ticket (TicketHead.tsx): what it is of, on a line above its title; the band
+   that says whose turn it is, in the colour of what asks for attention while the help desk has
+   been owing the next step for long, which its words say; and the controls, as many on a line as
+   there is room for. */
+.bench-ticket .page-above a { color: inherit; }
+.bench-ticket .page-above a:hover { color: var(--accent); }
+.bench-ticket .page-head h1 { font-size: 1.7333rem; line-height: 1.2; }
+.turn-band { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem 1rem; padding: 0.7rem 0.8rem 0.7rem 1rem; border: 1px solid var(--line); border-radius: 14px; background: var(--sunk); }
+.turn-band p { flex: 1 1 14rem; display: flex; align-items: baseline; gap: 0.6rem; min-width: 0; margin: 0; }
+.turn-band.long { border-color: var(--warn-line); background: var(--warn-bg); }
+.turn-band.long strong { color: var(--warn); }
+.turn-band.long span.state::before { border-color: var(--warn); background: var(--warn); }
+.turn-actions { display: flex; gap: 0.5rem; }
+.ticket-controls { display: flex; flex-wrap: wrap; gap: 0.5rem; min-width: 0; }
+/* What cannot be changed, on a closed ticket or by an agent whose role does not allow it, is still
+   to be read: it loses the outline of a control and keeps its colour. */
+.ticket-controls .compact-select:is(.fixed, :has(select:disabled)) { border-color: var(--line); opacity: 1; }
+.ticket-controls .compact-select:not(.attention) select:disabled { color: var(--text); opacity: 1; }
+.ticket-controls .compact-select.attention select:disabled { opacity: 1; }
+.compact-select.fixed { padding: 0.3rem 0.7rem; white-space: normal; }
+.compact-select.fixed strong { color: var(--text); font-size: 0.8667rem; overflow-wrap: anywhere; }
 /* Whose tickets, and the new ticket: side by side while there is room. */
 .bench-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
 .bench-filters > summary { justify-self: start; color: var(--muted); font-size: 0.8667rem; cursor: pointer; }

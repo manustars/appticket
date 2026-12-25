@@ -2,7 +2,7 @@
 // how a page of rows joins those already read, which ticket is open beside it, the count above its
 // groups, the words for how long a ticket has waited, since when it waits and when it was resolved,
 // in the agent's language, and which of its filters are in force.
-import type { TicketState, TicketSummary } from './api/client'
+import type { TicketDetail, TicketState, TicketSummary } from './api/client'
 import { shortTime } from './dates'
 import { formattingLocale, type Locale } from './i18n/locale'
 import type { I18n } from './i18n/translate'
@@ -209,15 +209,88 @@ export function whenWords(at: string, now: number, locale: Locale, t: I18n['t'])
   return on === 'yesterday' ? t('bench.when.yesterday') : shortTime(at, now, locale)
 }
 
+/** What the queue and the open ticket's page both know of a ticket's turn. */
+type Turn = Pick<TicketSummary, 'state' | 'turn_since'>
+
+/**
+ * The time of a ticket's turn: how long an open one has waited, when any other came to its state.
+ * The row and the open ticket's band both say it through here, so that they never disagree.
+ */
+const turnTime = (ticket: Turn, now: number, locale: Locale, t: I18n['t']): string =>
+  ticket.state === 'open' ? waitWords(ticket.turn_since, now, t) : whenWords(ticket.turn_since, now, locale, t)
+
 /**
  * What a row says of its ticket's turn: an open ticket for how long it has waited ("for 2 h 10"), a
  * waiting one since when it waits ("since yesterday", "since 2 Dec"), a resolved or closed one when
  * it became so ("resolved 7 Dec"). The words of a language go before any day alike, so they need
  * no article that would change with the day's number.
  */
-export function rowWhen(row: TicketSummary, now: number, locale: Locale, t: I18n['t']): string {
-  if (row.state === 'open') return t('bench.row.for', { wait: waitWords(row.turn_since, now, t) })
-  const when = whenWords(row.turn_since, now, locale, t)
-  if (row.state === 'waiting') return t('bench.row.since', { when })
-  return t(row.state === 'resolved' ? 'bench.row.resolved' : 'bench.row.closed', { when })
+export function rowWhen(row: Turn, now: number, locale: Locale, t: I18n['t']): string {
+  const time = turnTime(row, now, locale, t)
+  if (row.state === 'open') return t('bench.row.for', { wait: time })
+  if (row.state === 'waiting') return t('bench.row.since', { when: time })
+  return t(row.state === 'resolved' ? 'bench.row.resolved' : 'bench.row.closed', { when: time })
+}
+
+const bandKeys = {
+  open: 'bench.band.open', waiting: 'bench.band.waiting', resolved: 'bench.band.resolved', closed: 'bench.band.closed',
+} as const
+
+/**
+ * What the band of the open ticket says of its turn: the message that says whose it is, and the
+ * time to put in it, the one the ticket's row names.
+ */
+export const turnWords = (ticket: Turn, now: number, locale: Locale, t: I18n['t']) =>
+  ({ key: bandKeys[ticket.state], time: turnTime(ticket, now, locale, t) })
+
+/**
+ * The rows read with the open ticket as its page has just read it, so that a change made there, or
+ * a message come meanwhile, shows on its row before the queue is read again: in place while its
+ * turn is the same, else where the order of the bench puts it in the group of its state. It leaves
+ * the queue where that state is not asked for, and where its place is after the last row of a group
+ * with more to read, as it would when read again. What only the list says, a problem of its assets,
+ * stays as the row had it. A ticket the queue has no row for changes nothing: whether it belongs
+ * there is the core's to say.
+ */
+export function withTicket(readings: Readings, ticket: TicketDetail): Readings {
+  const held = Object.values(readings).flatMap((reading) => reading.rows).find((row) => row.id === ticket.id)
+  if (!held) return readings
+  const row: TicketSummary = {
+    ...held,
+    title: ticket.title,
+    state: ticket.state,
+    priority: ticket.priority,
+    topic: ticket.topic,
+    customer_name: ticket.customer.name,
+    requester_name: ticket.requester?.name ?? null,
+    requester_email: ticket.requester?.email ?? null,
+    requester_departed: ticket.requester?.departed ?? false,
+    assignee_name: ticket.assignee?.name ?? null,
+    sites: ticket.sites ?? held.sites,
+    turn_since: ticket.turn_since,
+    updated_at: ticket.updated_at,
+  }
+  const sameTurn = row.state === held.state && row.turn_since === held.turn_since
+  const after: Readings = {}
+  for (const [state, { rows, next }] of Object.entries(readings) as [TicketState, Reading][]) {
+    if (sameTurn) {
+      after[state] = { rows: rows.map((other) => (other === held ? row : other)), next }
+      continue
+    }
+    const others = rows.filter((other) => other !== held)
+    if (state === row.state) {
+      const place = others.findIndex((other) => comesBefore(row, other))
+      if (place >= 0) others.splice(place, 0, row)
+      else if (next === null) others.push(row)
+    }
+    after[state] = { rows: others, next }
+  }
+  return after
+}
+
+/** Whether `a` is before `b`, of the same state, in the order of the bench. */
+function comesBefore(a: TicketSummary, b: TicketSummary): boolean {
+  const later = Date.parse(a.turn_since) - Date.parse(b.turn_since)
+  if (later === 0) return a.number < b.number
+  return a.state === 'open' || a.state === 'waiting' ? later < 0 : later > 0
 }

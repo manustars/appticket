@@ -2,10 +2,10 @@
 // ticket is open beside it, the count above its groups, the positions of its switch, which filters
 // are in force, and the words of a row for its time, in English and in Italian.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { TicketState, TicketSummary } from './api/client'
+import type { TicketDetail, TicketState, TicketSummary } from './api/client'
 import {
-  chooseOpen, countsOf, filtersInForce, filtersInForceCount, groupRows, isLongWait, isOnSwitch, rowWhen, switchChoices, waitWords, whenWords,
-  withoutBarFilters, withPage, type Readings,
+  chooseOpen, countsOf, filtersInForce, filtersInForceCount, groupRows, isLongWait, isOnSwitch, rowWhen, switchChoices, turnWords, waitWords, whenWords,
+  withoutBarFilters, withPage, withTicket, type Readings,
 } from './queue'
 import { parseRoute, type TicketFilters } from './route'
 import type { Catalog } from './i18n/catalog'
@@ -265,6 +265,83 @@ describe('what a row says of its time', () => {
     const t = words()
     expect(rowWhen(ticket, now, 'en', t.en)).toBe(english)
     expect(rowWhen(ticket, now, 'it', t.it)).toBe(inItalian)
+  })
+})
+
+describe("what the open ticket's band says of its turn", () => {
+  const { en: english, it: inItalian } = words()
+  it.each([
+    ['open', ago(2 * hour + 10 * minute), 'Waiting for the help desk for 2 h 10', "Aspetta l'help desk da 2 h 10"],
+    ['open', ago(0), 'Waiting for the help desk for less than 1 min', "Aspetta l'help desk da meno di 1 min"],
+    ['waiting', local(2026, 12, 8, 17), 'The help desk has been waiting since yesterday', "L'help desk è in attesa da: ieri"],
+    ['waiting', local(2026, 11, 8, 17), 'The help desk has been waiting since 8 Nov', "L'help desk è in attesa da: 8 nov"],
+    ['resolved', local(2026, 12, 9, 8, 32), 'Resolved today, 08:32', 'Risolto: oggi, 08:32'],
+    ['closed', local(2025, 6, 14, 9), 'Closed 14/06/2025', 'Chiuso: 14/06/25'],
+  ] as const)('%s since %s', (state, since, inEnglish, italianWords) => {
+    const ticket = { state, turn_since: since }
+    const en = turnWords(ticket, now, 'en', english)
+    expect(english(en.key, { time: en.time })).toBe(inEnglish)
+    const it = turnWords(ticket, now, 'it', inItalian)
+    expect(inItalian(it.key, { time: it.time })).toBe(italianWords)
+  })
+
+  it.each(['open', 'waiting', 'resolved', 'closed'] as const)('names the same time as the row of a ticket that is %s', (state) => {
+    for (const ms of [0, 5 * minute, 3 * hour, 26 * hour, 40 * day]) {
+      const ticket = row(1, state, ms)
+      expect(rowWhen(ticket, now, 'en', english)).toContain(turnWords(ticket, now, 'en', english).time)
+    }
+  })
+})
+
+describe('the open ticket as its page has just read it, on the queue', () => {
+  /** The facts of `ticket`'s own page that its row shows too. */
+  const page = (ticket: TicketSummary, more: Partial<TicketDetail> = {}) => ({
+    ...ticket, customer: { id: 'c', name: ticket.customer_name, is_help_desk: false }, ...more,
+  }) as TicketDetail
+  const readings: Readings = {
+    open: { rows: [row(3, 'open', 3 * hour), row(1, 'open', hour)], next: null },
+    waiting: { rows: [row(4, 'waiting', 2 * day)], next: 'w' },
+    resolved: { rows: [row(5, 'resolved', hour), row(2, 'resolved', 3 * day)], next: 'r' },
+  }
+  const places = (after: Readings) => Object.fromEntries(
+    Object.entries(after).map(([state, reading]) => [state, numbers(reading.rows)]))
+
+  it('takes its new priority and assignee in its place', () => {
+    const changed = page(row(3, 'open', 3 * hour), { priority: 'urgent', assignee: { id: 'a', name: 'Marco Reyes' } })
+    const after = withTicket(readings, changed)
+    expect(places(after)).toEqual({ open: [3, 1], waiting: [4], resolved: [5, 2] })
+    expect(after.open?.rows[0]).toMatchObject({ priority: 'urgent', assignee_name: 'Marco Reyes' })
+    expect(after.open?.next).toBe(null)
+  })
+
+  it('loses the assignee it no longer has', () => {
+    const held: Readings = { open: { rows: [{ ...row(3, 'open'), assignee_name: 'Marco Reyes' }], next: null } }
+    expect(withTicket(held, page(row(3, 'open'))).open?.rows[0].assignee_name).toBe(null)
+  })
+
+  it('goes to the group of its new state, in the order of the list', () => {
+    expect(places(withTicket(readings, page(row(3, 'resolved'))))).toEqual({ open: [1], waiting: [4], resolved: [3, 5, 2] })
+    expect(places(withTicket(readings, page(row(5, 'open'))))).toEqual({ open: [3, 1, 5], waiting: [4], resolved: [2] })
+  })
+
+  it('goes on in its group when its turn starts anew', () => {
+    expect(places(withTicket(readings, page(row(3, 'open', minute)))).open).toEqual([1, 3])
+  })
+
+  it('leaves the queue where its new place is not read, or not asked for', () => {
+    // Last of a group with more to read: the pages between are not there yet.
+    expect(places(withTicket(readings, page(row(3, 'waiting'))))).toEqual({ open: [1], waiting: [4], resolved: [5, 2] })
+    expect(places(withTicket(readings, page(row(3, 'closed'))))).toEqual({ open: [1], waiting: [4], resolved: [5, 2] })
+  })
+
+  it('stays last in a group with more to read while its turn is the same', () => {
+    expect(places(withTicket(readings, page(row(4, 'waiting', 2 * day), { priority: 'high' }))).waiting).toEqual([4])
+  })
+
+  it('changes nothing when the queue has no row for it, or the same one', () => {
+    expect(withTicket(readings, page(row(9, 'open')))).toBe(readings)
+    expect(withTicket(withTicket(readings, page(row(3, 'open', 3 * hour))), page(row(3, 'open', 3 * hour)))).toEqual(
+      withTicket(readings, page(row(3, 'open', 3 * hour))))
   })
 })
 

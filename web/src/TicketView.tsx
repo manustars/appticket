@@ -8,19 +8,15 @@ import {
   listCustomerServices,
   moveTicket,
   reply,
-  setAssignee,
-  setPriority,
-  setState,
-  setTopic,
   Unauthorized,
   type AgentEntry,
   type CustomerEntry,
   type Moved,
   type OwnRefresh,
-  type Priority,
   type Service,
   type TicketDetail,
   type TicketState,
+  type TicketSummary,
   type TimelineEntry,
 } from './api/client'
 import { useI18n } from './i18n/context'
@@ -31,33 +27,39 @@ import { PageHead } from './PageHead'
 import { TicketProposals } from './Proposals'
 import { DepartedMarker } from './DepartedMarker'
 import { FollowedTicket } from './FollowedTicket'
-import { TicketStateMark } from './StateMark'
 import { breakAfterAt, requesterLabel } from './people'
 import { remoteSessionEnd } from './remoteSession'
 import { assetHref, requesterHref } from './route'
 import { useSession } from './session'
+import { TicketAbout, TicketControls, TurnBand } from './TicketHead'
 import { TicketAssets, TicketFamily, TicketServices } from './TicketLinks'
-import { TopicPath, TopicPicker } from './TopicPicker'
 import { RequesterMoveWarnings, UnlinkWarning } from './MoveWarnings'
 import { useMovePreview } from './movePreview'
 import { useLoad } from './useAction'
 import { usePoll } from './usePoll'
 
-const states: TicketState[] = ['open', 'waiting', 'resolved', 'closed']
-const priorities: Priority[] = ['low', 'normal', 'high', 'urgent']
-
 interface Props {
   number: number
   /** Where "back" goes: the ticket list as it was last filtered. */
   backHref: string
+  /** The instant the queue counts its waits from, so that the ticket says of its turn what its row does. */
+  now: number
+  /** The ticket's row on the queue, when it has one. */
+  row: TicketSummary | null
+  /** Called with the ticket each time it is read, so that its row shows what the ticket does. */
+  onRead: (ticket: TicketDetail) => void
   /** Called after a change, so the lists follow it. */
   onChanged: () => void
   onSignedOut: () => void
 }
 
-export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) {
+/** What a ticket's row and its page both show of what the agents change and wait for. */
+const shownFacts = (of: TicketSummary | TicketDetail, assignee: string | null | undefined) =>
+  [of.state, of.turn_since, of.priority, assignee ?? ''].join(' ')
+
+export function TicketView({ number, backHref, now, row, onRead, onChanged, onSignedOut }: Props) {
   const { t, formatTime, errorText } = useI18n()
-  const { agent, can, allCustomers } = useSession()
+  const { can, allCustomers } = useSession()
   const canWork = can('tickets.work')
   const [ticket, setTicket] = useState<TicketDetail | null>(null)
   // Failures are kept as they came and put into words when shown, so they follow the language.
@@ -66,8 +68,10 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
   const [agents, setAgents] = useState<AgentEntry[]>([])
   // Customers that can get tickets, for moving the ticket to one of them.
   const [customers, setCustomers] = useState<CustomerEntry[] | null>(null)
-  // A failed change, or a failed read of what the details offer (customers to move to, agents to
-  // assign): shown in the details. A failed read of the agent's draft: shown by the composer.
+  // A failed change of the controls under the title, or a failed read of the agents to assign: shown
+  // under them. A failed move, or a failed read of the customers to move to: shown in the details. A
+  // failed read of the agent's draft: shown by the composer.
+  const [controlError, setControlError] = useState<unknown>(null)
   const [actionError, setActionError] = useState<unknown>(null)
   const [draftError, setDraftError] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
@@ -87,9 +91,13 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
   const [caretAsked, setCaretAsked] = useState<CaretRequest | null>(null)
   // The composer's text is kept on the core as the agent's draft.
   const keeper = useDraftKeeper(number, onSignedOut)
-  const { known } = keeper
-  // Set once the agent types or picks a mode: a draft loaded after that does not overwrite it.
+  const { known, changed: keep } = keeper
+  // Set once the agent types: a draft loaded after that does not overwrite the text.
   const touched = useRef(false)
+  // Set once the agent's draft is read, and the mode the agent picked: one picked before the draft
+  // is read stays, and the draft's text goes in it, never lost to an empty one saved over it.
+  const draftRead = useRef(false)
+  const pickedMode = useRef<Mode | null>(null)
   const id = useId()
 
   const fail = useCallback((error: unknown, show: (error: unknown) => void) => {
@@ -104,10 +112,11 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
       if (mine !== latest.current) return
       setTicket(detail)
       setLoadError(null)
+      onRead(detail)
     } catch (error) {
       if (mine === latest.current) fail(error, setLoadError)
     }
-  }, [number, fail])
+  }, [number, fail, onRead])
 
   useEffect(() => {
     // Opening the ticket is the agent's doing.
@@ -117,22 +126,35 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
   // Polled like the lists, so that a queued reply shows when it leaves.
   usePoll(load)
 
+  // The queue is read on its own, and may know of a change before the ticket does: the ticket is
+  // then read at once, so that its band and its row do not say two things.
+  const onRow = row && shownFacts(row, row.assignee_name)
+  const onPage = ticket && shownFacts(ticket, ticket.assignee?.name)
+  useEffect(() => {
+    if (onRow === null || onPage === null || onRow === onPage) return
+    const again = setTimeout(() => void load(true), 0)
+    return () => clearTimeout(again)
+  }, [onRow, onPage, load])
+
   useEffect(() => {
     // The agent's unsent text, from when they last left this ticket.
     let gone = false
     getDraft(number).then((saved) => {
       if (gone || touched.current) return
+      draftRead.current = true
       if (saved) {
+        const picked = pickedMode.current
         setDraft(saved.body)
-        setChosen(saved.mode)
+        setChosen(picked ?? saved.mode)
         setCaretAsked((r) => ({ seq: (r?.seq ?? 0) + 1, focus: false }))
         known({ mode: saved.mode, body: saved.body })
+        if (picked !== null) keep({ mode: picked, body: saved.body })
       } else {
         known({ mode: 'reply', body: '' })
       }
     }, (error) => fail(error, setDraftError))
     return () => { gone = true }
-  }, [number, fail, known])
+  }, [number, fail, known, keep])
 
   useEffect(() => {
     listCustomers().then(setCustomers, (error) => fail(error, setActionError))
@@ -145,7 +167,7 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
     let gone = false
     listAssignableAgents(number).then((offered) => {
       if (!gone) setAgents(offered)
-    }, (error) => fail(error, setActionError))
+    }, (error) => fail(error, setControlError))
     return () => { gone = true }
   }, [number, customerId, fail])
 
@@ -155,15 +177,18 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
     onChanged()
   }, [load, onChanged])
 
-  /** Runs a change, then reloads the ticket and the lists. Returns whether it succeeded. */
-  async function change(action: () => Promise<void>): Promise<boolean> {
+  /**
+   * Runs a change, then reloads the ticket and the lists. Returns whether it succeeded; `show` shows
+   * why it did not, where the change was asked for.
+   */
+  async function change(action: () => Promise<void>, show: (error: unknown) => void): Promise<boolean> {
     setBusy(true)
-    setActionError(null)
+    show(null)
     try {
       await action()
       return true
     } catch (error) {
-      fail(error, setActionError)
+      fail(error, show)
       return false
     } finally {
       setBusy(false)
@@ -179,14 +204,9 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
     setDraftFrom(addon)
     // Accepting saved it as this agent's draft; saving it again, after any save still on its way,
     // makes sure an older text typed before cannot land last.
-    keeper.changed({ mode: 'reply', body })
+    keep({ mode: 'reply', body })
     keeper.flush()
     setCaretAsked((r) => ({ seq: (r?.seq ?? 0) + 1, focus: true }))
-  }
-
-  function changeState(state: TicketState) {
-    if (state === 'closed' && !window.confirm(t('ticket.confirmClose', { number }))) return
-    void change(() => setState(number, state))
   }
 
   if (!ticket) {
@@ -200,30 +220,38 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
 
   const closed = ticket.state === 'closed'
   const requester = ticket.requester
-  const assigneeId = ticket.assignee?.id ?? null
-  /**
-   * Whether the agent may make `target` the assignee (null: nobody). Taking the ticket, or giving
-   * back one's own, is working on it; anything else is assigning it to others.
-   */
-  const mayAssign = (target: string | null) => {
-    const own = target === null ? assigneeId === null || assigneeId === agent.id : target === agent.id
-    return can(own ? 'tickets.work' : 'tickets.assign')
-  }
-  // The agents the role lets the agent pick, and the current assignee whoever it is.
-  const assignable = agents.filter((a) => a.id === assigneeId || mayAssign(a.id))
-  const canChangeAssignee = mayAssign(null) || agents.some((a) => a.id !== assigneeId && mayAssign(a.id))
   // Notes on a parent are about every customer the failure affects: a limited agent neither sees
   // nor writes them there.
   const notesClosed = ticket.is_parent && !allCustomers
   const allowed: Allowed = { reply: can('tickets.reply'), note: canWork && !notesClosed }
-  const writable = allowed.note || replyPossible(ticket, allowed)
+  const canReply = replyPossible(ticket, allowed)
+  const writable = allowed.note || canReply
+
+  /** Makes the composer write a reply or a note, with the text that is in it. */
+  function choose(picked: Mode) {
+    if (!ticket) return
+    const mode = composerMode(ticket, picked, allowed)
+    pickedMode.current = mode
+    setChosen(picked)
+    // Until the agent's draft is read the text in the composer is not theirs to save.
+    if (touched.current || draftRead.current) keep({ mode, body: draft })
+  }
+
   return (
     <div className="ticket">
       <PageHead back={{ href: backHref, label: t('ticket.back') }}
-        title={<><span className="number">#{ticket.number}</span> {ticket.title}</>} />
+        above={<TicketAbout ticket={ticket} />} title={ticket.title} />
       {loadError !== null && <p className="error" role="alert">{errorText(loadError)}</p>}
 
       <div className="conversation">
+        <TurnBand ticket={ticket} now={now} write={writable ? { reply: canReply, note: allowed.note } : null}
+          onWrite={(mode) => {
+            choose(mode)
+            setCaretAsked((r) => ({ seq: (r?.seq ?? 0) + 1, focus: true }))
+          }} />
+        <TicketControls ticket={ticket} agents={agents} busy={busy}
+          onChange={(action) => change(action, setControlError)} onSignedOut={onSignedOut} />
+        {controlError !== null && <p className="error" role="alert">{errorText(controlError)}</p>}
         <AssetsOnTicket ticket={ticket} onChanged={changed} onSignedOut={onSignedOut} />
         <ol className="timeline">
           {ticket.timeline.map((entry) => <Entry key={`${entry.kind}-${entry.id}`} entry={entry} />)}
@@ -242,13 +270,9 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
               touched.current = true
               setDraft(body)
               if (!body.trim()) setDraftFrom(null)
-              keeper.changed({ mode: composerMode(ticket, chosen, allowed), body })
+              keep({ mode: composerMode(ticket, chosen, allowed), body })
             }}
-            onChoose={(mode) => {
-              touched.current = true
-              setChosen(mode)
-              keeper.changed({ mode: composerMode(ticket, mode, allowed), body: draft })
-            }}
+            onChoose={choose}
             onLeave={keeper.flush}
             onDone={(mode) => {
               // Sending cleared the draft on the core.
@@ -300,56 +324,6 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
               </dd>
             </div>
             <div>
-              <dt><label htmlFor="ticket-state">{t('ticket.state')}</label></dt>
-              {/* The state's shape beside the field that holds its word, as in the ticket list. */}
-              <dd className="field-with-state">
-                <TicketStateMark state={ticket.state} shapeOnly />
-                <select id="ticket-state" value={ticket.state}
-                  disabled={closed || busy || !canWork} onChange={(e) => changeState(e.target.value as TicketState)}>
-                  {states.map((s) => <option key={s} value={s}>{t(`state.${s}`)}</option>)}
-                </select>
-              </dd>
-            </div>
-            <div>
-              <dt><label htmlFor="ticket-priority">{t('ticket.priority')}</label></dt>
-              <dd>
-                <select id="ticket-priority" className={`priority ${ticket.priority}`} value={ticket.priority}
-                  disabled={closed || busy || !canWork}
-                  onChange={(e) => void change(() => setPriority(number, e.target.value as Priority))}>
-                  {priorities.map((p) => <option key={p} value={p}>{t(`priority.${p}`)}</option>)}
-                </select>
-              </dd>
-            </div>
-            {/* Fields to choose it with for an agent who may change it, else its path. */}
-            {!closed && canWork ? (
-              <div>
-                <dt><label htmlFor="ticket-topic">{t('ticket.topic')}</label></dt>
-                <dd>
-                  <TopicPicker id="ticket-topic" topic={ticket.topic ?? null} busy={busy}
-                    onChoose={(topicId) => change(() => setTopic(number, topicId))} onSignedOut={onSignedOut} />
-                </dd>
-              </div>
-            ) : (
-              <div>
-                <dt>{t('ticket.topic')}</dt>
-                <dd>{ticket.topic ? <TopicPath topic={ticket.topic} /> : <span className="muted">{t('ticket.noTopic')}</span>}</dd>
-              </div>
-            )}
-            <div>
-              <dt><label htmlFor="ticket-assignee">{t('ticket.assignee')}</label></dt>
-              <dd>
-                <select id="ticket-assignee" value={assigneeId ?? ''} disabled={closed || busy || !canChangeAssignee}
-                  onChange={(e) => void change(() => setAssignee(number, e.target.value || null))}>
-                  {(assigneeId === null || mayAssign(null)) && <option value="">{t('ticket.unassigned')}</option>}
-                  {/* The current assignee stays visible even before the agents list arrives. */}
-                  {ticket.assignee && !agents.some((a) => a.id === assigneeId) && (
-                    <option value={ticket.assignee.id}>{ticket.assignee.name}</option>
-                  )}
-                  {assignable.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-                </select>
-              </dd>
-            </div>
-            <div>
               <dt>{t('ticket.opened')}</dt>
               <dd className="when">
                 {formatTime(ticket.created_at)}
@@ -382,7 +356,7 @@ export function TicketView({ number, backHref, onChanged, onSignedOut }: Props) 
                 let result: Moved | null = null
                 const ok = await change(async () => {
                   result = await moveTicket(number, customerId, requesterMove)
-                })
+                }, setActionError)
                 if (ok) {
                   setMoving(false)
                   setMoved(result)

@@ -1125,8 +1125,20 @@ pub struct TicketDetail {
     pub followed_by: Vec<FollowedTicket>,
     /// Open proposals of add-ons such as the Assistant.
     pub proposals: Vec<crate::proposals::ProposalView>,
+    /// The sites the ticket is at, as the ticket list gives them: those of the assets it links,
+    /// else its requester's; a closed ticket stays at the sites it was at when it was closed. By
+    /// name. Given to agents only: add-ons never get it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sites: Option<Vec<SiteRef>>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
+    /// Since when it is the turn the state says, as the ticket list gives it. On an open ticket,
+    /// since when the help desk owes the next step: the last of its opening, its return to Open
+    /// and the last message received on it, an automatic one that joined it by itself aside; an
+    /// agent's reply does not change it. On a waiting ticket, since when it waits; on a resolved
+    /// or closed one, when it was resolved or closed.
+    #[serde(with = "time::serde::rfc3339")]
+    pub turn_since: OffsetDateTime,
     #[serde(with = "time::serde::rfc3339")]
     pub updated_at: OffsetDateTime,
     /// Messages, notes, announcements and remote sessions opened from the ticket, oldest first.
@@ -1315,6 +1327,7 @@ async fn detail_of(
         follows_number: Option<i64>,
         follows_title: Option<String>,
         created_at: OffsetDateTime,
+        turn_since: OffsetDateTime,
         updated_at: OffsetDateTime,
     }
     // The ticket followed is judged by the customer it has now, which may since have moved out of
@@ -1331,7 +1344,7 @@ async fn detail_of(
                 f.number AS follows_number, ",
         title_within_access!("f"),
         " AS follows_title,
-                t.created_at, t.updated_at
+                t.created_at, t.turn_since, t.updated_at
          FROM tickets t
          JOIN customers c ON c.id = t.customer_id
          LEFT JOIN requesters r ON r.id = t.requester_id
@@ -1431,6 +1444,10 @@ async fn detail_of(
         Some(id) => crate::topics::by_id(db).await?.remove(&id),
         None => None,
     };
+    let sites = sites(db, &[row.id])
+        .await?
+        .remove(&row.id)
+        .unwrap_or_default();
 
     Ok(TicketDetail {
         id: row.id,
@@ -1478,7 +1495,9 @@ async fn detail_of(
         }),
         followed_by,
         proposals,
+        sites: Some(sites),
         created_at: row.created_at,
+        turn_since: row.turn_since,
         updated_at: row.updated_at,
         timeline: timeline.into_iter().map(|(_, entry)| entry).collect(),
     })

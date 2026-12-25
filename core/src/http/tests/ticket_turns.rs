@@ -399,6 +399,87 @@ async fn a_message_attached_from_the_inbox_counts_from_when_it_was_received(db: 
     assert_eq!(instant(&row["turn_since"]), desk.updated_at().await);
 }
 
+/// The ticket's own page says what its row says, whichever pages of the list were read: whose turn
+/// it is and since when, and the sites the ticket is at.
+#[sqlx::test]
+async fn the_ticket_gives_the_turn_and_the_sites_its_row_gives(db: PgPool) {
+    let desk = Desk::new(&db).await;
+    let agrees = async |state: &str| {
+        let (ticket, row) = (desk.ticket().await, desk.row(desk.number).await);
+        assert_eq!(ticket["state"], state);
+        for fact in ["state", "turn_since", "sites"] {
+            assert_eq!(
+                ticket[fact], row[fact],
+                "{fact} of a ticket that is {state}"
+            );
+        }
+        ticket
+    };
+
+    let opened = agrees("open").await;
+    assert_eq!(opened["turn_since"], opened["created_at"]);
+    assert_eq!(opened["sites"], json!([]));
+
+    let depot = crate::sites::create(&db, desk.brightfield, "Depot", "Via dei Tigli 1")
+        .await
+        .unwrap();
+    let requester: Uuid = opened["requester"]["id"].as_str().unwrap().parse().unwrap();
+    let there = crate::requesters::RequesterDetails {
+        site_id: Some(depot),
+        ..Default::default()
+    };
+    crate::requesters::update(&db, requester, &there)
+        .await
+        .unwrap();
+    let at_the_depot = agrees("open").await;
+    assert_eq!(
+        at_the_depot["sites"],
+        json!([{"id": depot, "name": "Depot"}])
+    );
+
+    for state in ["waiting", "resolved", "open", "closed"] {
+        let before = instant(&desk.ticket().await["turn_since"]);
+        desk.move_to(state).await;
+        assert!(instant(&agrees(state).await["turn_since"]) > before);
+    }
+}
+
+/// An agent whose customer access holds the ticket's customer reads its turn and its sites as any
+/// other does; for one whose access leaves it out, there is no such ticket.
+#[sqlx::test]
+async fn an_agent_limited_to_some_customers_reads_the_turn_of_their_tickets(db: PgPool) {
+    let desk = Desk::new(&db).await;
+    let oakmont = testing::customer(&db, "Oakmont").await;
+    let role = super::role_with(&db, "Front desk", &[]).await;
+    let limited = async |email: &str, customer: Uuid| {
+        let access = CustomerAccess::Only(vec![customer]);
+        Client::with_access(&db, email, role, &access).await
+    };
+    let uri = format!("/api/tickets/{}", desk.number);
+
+    let read = limited("lena@northgate.test", desk.brightfield).await;
+    let read = read.get(&uri).await;
+    let seen_by_all = desk.ticket().await;
+    assert_eq!(read["turn_since"], seen_by_all["turn_since"]);
+    assert_eq!(read["sites"], seen_by_all["sites"]);
+
+    let outside = limited("omar@northgate.test", oakmont).await;
+    let (status, _) = outside.call("GET", &uri, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+/// An add-on reads the turn too, but not the sites, which say where a requester is.
+#[sqlx::test]
+async fn an_addon_reads_the_turn_of_a_ticket_and_not_its_sites(db: PgPool) {
+    let desk = Desk::new(&db).await;
+    let addon = super::addon(&db, &desk.agent, "watchtower", &["tickets:read"]).await;
+    let read = addon
+        .get(&format!("/api/addon/tickets/{}", desk.number))
+        .await;
+    assert_eq!(read["turn_since"], desk.ticket().await["turn_since"]);
+    assert!(read.get("sites").is_none(), "{read}");
+}
+
 /// The database as it was before the upgrade that gave tickets their turn, and what upgrades it.
 async fn before_the_upgrade(db: &PgPool) -> sqlx::migrate::Migrator {
     let migrator = sqlx::migrate!();
