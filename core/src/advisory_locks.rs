@@ -86,7 +86,10 @@ pub const ADDON_NAMES: i32 = 9;
 /// An import, alone, and the changes that lock several customers, together: these do not wait for one
 /// another, only for the import, and it for them.
 pub const SEVERAL_CUSTOMERS: i32 = 10;
-/// The list of SLAs: every change to it, so that while any SLA exists exactly one is the default.
+/// The SLAs: every change of one, making, renaming, editing, making the default and retiring, so
+/// that each reads the SLAs as the change before it left them. That is what keeps exactly one
+/// default while any SLA exists, makes a name another SLA has just taken a refusal rather than an
+/// error of the database, and gives the versions of an SLA their numbers one after the other.
 pub const SLAS: i32 = 11;
 
 /// Takes the turn of `key` among those of the class `class` until the transaction of `tx` ends.

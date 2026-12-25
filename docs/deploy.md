@@ -225,9 +225,9 @@ upgrade, and only the Administrator manages them until a role is given the permi
 
 No help desk starts with an [SLA](../GLOSSARY.md#slas-and-statistics), a new one or one whose
 database was already there: the upgrade that brings SLAs makes none, so nothing changes until
-the first is made, which becomes the default. The installation's country is Italy and its time
-zone `Europe/Rome`, by whose clock the hours of every SLA's coverage are read and whose national
-holidays an SLA can count as closed days; the share of deadlines to respect is 90% and a ticket
+the first is made, which becomes the default. The installation's country is Italy, whose national
+holidays an SLA can count as closed days, and its time zone `Europe/Rome`, by whose clock the
+hours of every SLA's coverage are read; the share of deadlines to respect is 90% and a ticket
 is at risk with less than 25% of a deadline's time left. The core carries its own time-zone
 database, so the host's time zone and its `TZ` change nothing. Agents who manage SLAs
 (`slas.manage`) and have access to all customers make, rename, edit and retire SLAs, choose the
@@ -294,8 +294,8 @@ Administrator always has access to all customers: an agent added with the Admini
 it whatever the default, and giving an agent the Administrator role, in the UI or with
 `hd agent set-role`, gives it to them too. What belongs to the whole installation needs access to
 all customers, whatever the role allows: an agent with a list of customers has no administration
-(agents, roles, asset kinds, topics, add-ons, the state of the mail and of signing in, the record
-of remote sessions), does not add, import, offboard or bring back customers, does not register
+(agents, roles, asset kinds, topics, SLAs and the settings that go with them, add-ons, the state
+of the mail and of signing in, the record of remote sessions), does not add, import, offboard or bring back customers, does not register
 mail domains, and does not add, change or retire services. They give a requester of their customers
 a new address only at a mail domain registered on that customer, also when opening a ticket by hand
 or from the inbox, and pass to one the address of a requester who departed from another of their

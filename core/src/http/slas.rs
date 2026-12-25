@@ -111,12 +111,12 @@ async fn edit_sla(
     Json(content): Json<Content>,
 ) -> Result<(StatusCode, Json<Created>), ApiError> {
     require_managing(&agent)?;
-    let id = slas::edit(&state.db, id, &content, state.clock.now()).await?;
-    Ok((StatusCode::CREATED, Json(Created { id })))
+    let version = slas::edit(&state.db, id, &content, state.clock.now()).await?;
+    Ok((StatusCode::CREATED, Json(Created { id: version })))
 }
 
 /// Makes an SLA that is not retired the default, taking it from the one before.
-#[utoipa::path(post, path = "/api/slas/{id}/make-default", tag = "slas",
+#[utoipa::path(post, path = "/api/slas/{id}/default", tag = "slas",
     params(("id" = Uuid, Path, description = "The SLA")),
     responses((status = NO_CONTENT), (status = NOT_FOUND, body = Problem),
         (status = CONFLICT, body = Problem), (status = FORBIDDEN, body = Problem),
