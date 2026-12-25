@@ -9,8 +9,8 @@
 // when a pair names a colour that is not there, or when a colour's value cannot be parsed.
 //
 // Lines that only separate (--line, --accent-line, --note-line, --suggest-line, --danger-line,
-// --warn-line) carry nothing to read and are not checked; the borders of fields and
-// buttons are, as --field-line.
+// --warn-line) carry nothing to read and are not checked; the borders of fields and buttons are, as
+// --field-line.
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -65,14 +65,23 @@ export const pairs = [
   // A toast's words on its fill, and on its button under the pointer; its button's outline, its
   // focus ring and the line of its time are in the words' colour too.
   ['toast-text', ['toast-bg', 'toast-hover'], TEXT],
+  // The bar at the top, whose fill lets the page show through: the wordmark and a section under the
+  // pointer, the other sections and their counts, and the count of assets with a problem, on that
+  // fill over the darkest and over the lightest a page can hold. (The current section's words are
+  // on its own tint, above.)
+  ['text', ['bar-darkest', 'bar-lightest'], TEXT],
+  ['muted', ['bar-darkest', 'bar-lightest'], TEXT],
+  ['danger', ['bar-darkest', 'bar-lightest'], TEXT],
   // Graphics. The border of fields and buttons, on every fill it goes around (the surface for
   // fields, buttons and filter pills, raised for a menu, the warning's tint for the field of a High
-  // priority) and on the ground, what is sunk and every soft tint they stand on. It
-  // is not checked on the ground's glows: in light the ground itself leaves it barely 3:1, and any
-  // tint over that takes it under. So whatever it outlines has a fill of its own, on which the
-  // border shows wherever the control stands. A switch that is off is outlined in the secondary
-  // text's colour instead, which shows on its track (below) and on every surface (above).
+  // priority) and on the ground, what is sunk and every soft tint they stand on. It is not checked
+  // on the ground's glows: in light the ground itself leaves it barely 3:1, and any tint over that
+  // takes it under. So whatever it outlines has a fill of its own, on which the border shows
+  // wherever the control stands. A switch that is off is outlined in the secondary text's colour
+  // instead, which shows on its track (below) and on every surface (above).
   ['field-line', ['bg', 'surface', 'raised', 'sunk', ...tints], GRAPHIC],
+  // The focus ring of a section in the bar, on the bar's fill.
+  ['accent', ['bar-darkest', 'bar-lightest'], GRAPHIC],
   // The add-on switch's knob and outline on its track, off; its knob, on.
   ['muted', ['line'], GRAPHIC],
   ['surface', ['accent'], GRAPHIC],

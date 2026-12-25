@@ -1,13 +1,13 @@
 // The bar at the top of every page of the agents' UI (.bar in index.css): the wordmark, the
 // sections with their counts, the theme switch and the agent's own menu. Between the sections and
 // the theme switch is the place of the field that finds things, which is not here yet.
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { countAssetProblems } from './api/client'
 import { Avatar } from './Avatar'
 import { useI18n } from './i18n/context'
 import { LanguageSwitcher } from './i18n/LanguageSwitcher'
 import { accountHref, adminHref, assetsHref, customersHref, inboxHref, servicesHref } from './route'
-import { scrollToShow, type Section } from './sections'
+import { moreToShow, scrollToShow, type Section } from './sections'
 import { allowedAdminTabs, roleLabel, useSession } from './session'
 import { ThemeSwitcher } from './ThemeSwitcher'
 import { useLoad } from './useAction'
@@ -18,30 +18,34 @@ interface Props {
   /** The section the page is in, if any. */
   section: Section | null
   /** Whether the page is the agent's account, which their menu leads to. */
-  onAccount: boolean
+  accountCurrent: boolean
   /** The ticket list as last filtered. */
   listHref: string
-  /** How many tickets that list has, and how many messages the inbox; null while not known. */
+  /** How many tickets that list has; null while not known. */
   tickets: number | null
+  /** How many messages wait in the inbox; null while not known. */
   inbox: number | null
-  onSignOut: () => void
+  /** The agent asks to sign out. */
+  onLeave: () => void
+  /** The core no longer knows the session. */
   onSignedOut: () => void
 }
 
-export function Bar({ section, onAccount, listHref, tickets, inbox, onSignOut, onSignedOut }: Props) {
+export function Bar({ section, accountCurrent, listHref, tickets, inbox, onLeave, onSignedOut }: Props) {
   const { t, formatNumber } = useI18n()
   const session = useSession()
   const admin = allowedAdminTabs(session).length > 0
   const current = (s: Section) => (section === s ? 'page' : undefined)
-  const sections = useCurrentInView(`${section} ${admin}`)
+  const { box, more } = useSectionsInView(section, admin)
 
   return (
     <header className="bar">
       <p className="wordmark">{t('app.title')}</p>
       {/* The section the keyboard comes to is shown whole: a browser leaves one that is half in view
-          where it is, its focus ring cut. */}
-      <nav className="sections" aria-label={t('desk.sections')} ref={sections}
-        onFocus={(e) => bringIntoView(e.currentTarget, e.target)}>
+          where it is, its focus ring cut. Not one the pointer presses, which would go from under
+          the pointer before its release; the page it opens brings it into view. */}
+      <nav className="sections" aria-label={t('desk.sections')} ref={box} data-more={more}
+        onFocus={(e) => { if (e.target.matches(':focus-visible')) bringIntoView(e.currentTarget, e.target) }}>
         {/* The count is of the list as filtered, as the list itself shows it. */}
         <a href={listHref} aria-current={current('tickets')}>
           {t('desk.tickets')} {tickets !== null && <span className="section-count">{formatNumber(tickets)}</span>}
@@ -55,51 +59,86 @@ export function Bar({ section, onAccount, listHref, tickets, inbox, onSignOut, o
         {admin && <a href={adminHref()} aria-current={current('admin')}>{t('desk.admin')}</a>}
       </nav>
       <ThemeSwitcher />
-      <AgentMenu onAccount={onAccount} onSignOut={onSignOut} />
+      <AgentMenu accountCurrent={accountCurrent} onLeave={onLeave} />
     </header>
   )
 }
 
-/** The room kept around a section when the sections' box scrolls to show it, in px. */
-const roomAround = 8
+/**
+ * The room kept around a section when the sections' box scrolls to show it, in px: more than the
+ * fade at the box's ends (1.25rem in index.css), so that the section shown is clear of it.
+ */
+const roomAround = 24
 
 /** Scrolls the sections' box, sideways only, by the least that shows `section` whole. */
-function bringIntoView(sections: HTMLElement, section: HTMLElement) {
+function bringIntoView(sections: HTMLElement, section: Element) {
   const start = section.getBoundingClientRect().left - sections.getBoundingClientRect().left
     + sections.scrollLeft - sections.clientLeft
   sections.scrollLeft = scrollToShow(
     { scrolled: sections.scrollLeft, shown: sections.clientWidth },
-    { start, size: section.offsetWidth },
+    { start, size: section.getBoundingClientRect().width },
     roomAround,
   )
 }
 
+/** At which ends of the sections' box sections are out of view. */
+const endsWithMore = (sections: HTMLElement) => moreToShow({
+  scrolled: sections.scrollLeft, shown: sections.clientWidth, whole: sections.scrollWidth,
+})
+
 /**
- * Keeps the current section in view in a window too narrow for all the sections, where their box
- * scrolls sideways: when the page changes (`shown` says what is shown), and whenever the box or a
- * section changes size, as when the window does or a count arrives. A change of size leaves the box
- * where it is while the focus is on a section, which is the one in view then (the bar's onFocus);
- * a change of page does not, since the focus stays on the section last pressed when the browser's
- * back shows another. Gives the ref of the box.
+ * The sections' box in a window too narrow for all the sections, where it scrolls sideways. Gives
+ * the ref of the box and `more`, at which of its ends sections are out of view, for the stylesheet
+ * to fade those ends.
+ *
+ * The current section is brought into view when the page changes, also while the focus is on
+ * another section: a section pressed keeps the focus, and the browser's back then shows a page of
+ * another. When the box or a section changes size, as when the window does or a count arrives, the
+ * section the keyboard is on is brought into view if there is one, else the current one. The wheel
+ * scrolls the box sideways, since it has no scrollbar to drag.
  */
-function useCurrentInView(shown: string) {
+function useSectionsInView(section: Section | null, admin: boolean) {
   const box = useRef<HTMLElement>(null)
+  const [more, setMore] = useState<ReturnType<typeof moreToShow>>('')
+
   useEffect(() => {
     const sections = box.current
     if (!sections) return
-    const show = () => {
-      const current = sections.querySelector<HTMLElement>('[aria-current="page"]')
-      if (current) bringIntoView(sections, current)
+    const measure = () => setMore(endsWithMore(sections))
+    const wheel = (e: WheelEvent) => {
+      // A wheel that already goes sideways, as a touchpad's, scrolls the box by itself.
+      if (e.ctrlKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return
+      const before = sections.scrollLeft
+      sections.scrollLeft += e.deltaY
+      // At the box's end the wheel scrolls the page, as anywhere else.
+      if (sections.scrollLeft !== before) e.preventDefault()
     }
-    show()
-    const sizes = new ResizeObserver(() => {
-      if (!sections.contains(document.activeElement)) show()
-    })
+    sections.addEventListener('scroll', measure, { passive: true })
+    sections.addEventListener('wheel', wheel, { passive: false })
+    return () => {
+      sections.removeEventListener('scroll', measure)
+      sections.removeEventListener('wheel', wheel)
+    }
+  }, [])
+
+  // `section`: the page changed, and its section comes into view. `admin`: Administration came or
+  // went, and the observer takes the sections there are now.
+  useEffect(() => {
+    const sections = box.current
+    if (!sections) return
+    const current = () => sections.querySelector('[aria-current="page"]')
+    const show = (which: Element | null) => {
+      if (which) bringIntoView(sections, which)
+      setMore(endsWithMore(sections))
+    }
+    show(current())
+    const sizes = new ResizeObserver(() => show(sections.querySelector(':focus-visible') ?? current()))
     sizes.observe(sections)
     for (const each of sections.children) sizes.observe(each)
     return () => sizes.disconnect()
-  }, [shown])
-  return box
+  }, [section, admin])
+
+  return { box, more }
 }
 
 /**
@@ -131,7 +170,7 @@ function AssetsSection({ current, onSignedOut }: { current: 'page' | undefined; 
  * commands (it holds words and a field), so it is what its button shows and hides, and the Tab key
  * goes through it.
  */
-function AgentMenu({ onAccount, onSignOut }: { onAccount: boolean; onSignOut: () => void }) {
+function AgentMenu({ accountCurrent, onLeave }: { accountCurrent: boolean; onLeave: () => void }) {
   const { t } = useI18n()
   const { agent } = useSession()
   const { open, wrapper, button, id, toggle, close, onBlur } = useMenu()
@@ -149,8 +188,8 @@ function AgentMenu({ onAccount, onSignOut }: { onAccount: boolean; onSignOut: ()
             <span className="role">{roleLabel(t, { administrator: agent.administrator, name: agent.role_name })}</span>
           </p>
           <label className="agent-language">{t('language.label')} <LanguageSwitcher /></label>
-          <a href={accountHref} aria-current={onAccount ? 'page' : undefined} onClick={close}>{t('desk.account')}</a>
-          <button type="button" onClick={() => { close(); onSignOut() }}>{t('desk.signOut')}</button>
+          <a href={accountHref} aria-current={accountCurrent ? 'page' : undefined} onClick={close}>{t('desk.account')}</a>
+          <button type="button" onClick={() => { close(); onLeave() }}>{t('desk.signOut')}</button>
         </div>
       )}
     </div>

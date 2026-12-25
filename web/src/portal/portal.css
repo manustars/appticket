@@ -17,16 +17,17 @@
   gap: 0.5rem 1.25rem;
   padding: 0.6rem 1.5rem;
   background: var(--surface);
-  color: var(--text);
   border-bottom: 1px solid var(--line);
 }
-.portal-bar :focus-visible { outline-color: var(--accent); }
-.portal-bar .wordmark { margin: 0; font-size: 1.25rem; }
+.portal-bar .wordmark { font-size: 1.25rem; }
 .portal-bar .who { margin: 0 0 0 auto; display: grid; text-align: right; }
 .portal-bar .who .name { font-weight: 600; overflow-wrap: anywhere; }
 .portal-bar .who .customer { color: var(--muted); font-size: 0.8667rem; }
 .portal-bar .preferences { display: flex; flex-wrap: wrap; gap: 0.4rem; }
-.portal-bar select { background: var(--surface); color: var(--muted); }
+/* The way out: secondary text, underlined, in the text's colour under the pointer. */
+.portal-bar .leave { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 1rem; color: var(--muted); font-size: 0.8667rem; }
+.portal-bar .leave button.link { color: inherit; font-size: inherit; text-decoration: underline; }
+.portal-bar .leave button.link:hover { color: var(--text); }
 .portal-page {
   width: min(48rem, 100%);
   margin: 0 auto;

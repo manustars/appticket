@@ -1,7 +1,7 @@
 // Which section of the bar a page belongs to, and how far the sections scroll to show one.
 import { describe, expect, it } from 'vitest'
 import { parseRoute } from './route'
-import { scrollToShow, sectionOf } from './sections'
+import { moreToShow, scrollToShow, sectionOf } from './sections'
 
 describe('the section a page belongs to', () => {
   it.each([
@@ -34,7 +34,7 @@ describe('how far the sections scroll to show one', () => {
   const shown = 200
 
   it('stays where it is when the section is in view', () => {
-    expect(scrollToShow({ scrolled: 50, shown }, { start: 60, size: 80 })).toBe(50)
+    expect(scrollToShow({ scrolled: 50, shown }, { start: 60, size: 80 }, 0)).toBe(50)
   })
 
   it('goes on until the section\'s end is in view, with the room asked around it', () => {
@@ -49,7 +49,27 @@ describe('how far the sections scroll to show one', () => {
     expect(scrollToShow({ scrolled: 40, shown }, { start: 2, size: 80 }, 8)).toBe(0)
   })
 
+  it('keeps less room than asked around a section that would not fit with it: the same at both ends', () => {
+    expect(scrollToShow({ scrolled: 0, shown }, { start: 300, size: 180 }, 24)).toBe(290)
+    expect(scrollToShow({ scrolled: 600, shown }, { start: 300, size: 180 }, 24)).toBe(290)
+  })
+
   it('shows the start of a section wider than the box', () => {
-    expect(scrollToShow({ scrolled: 0, shown }, { start: 300, size: 260 })).toBe(300)
+    expect(scrollToShow({ scrolled: 0, shown }, { start: 300, size: 260 }, 0)).toBe(300)
+  })
+})
+
+describe('at which ends the sections go on out of view', () => {
+  // The sections are 600 px long in all.
+  const whole = 600
+
+  it.each([
+    ['all of them show: at neither', { scrolled: 0, shown: 600 }, ''],
+    ['at the start of a box too narrow: at its end', { scrolled: 0, shown: 200 }, 'end'],
+    ['in the middle: at both', { scrolled: 150, shown: 200 }, 'start end'],
+    ['scrolled to the end: at its start', { scrolled: 400, shown: 200 }, 'start'],
+    ['a fraction of a pixel short of the end, as a zoomed window leaves it: at its start', { scrolled: 399.5, shown: 200 }, 'start'],
+  ])('%s', (_, box, ends) => {
+    expect(moreToShow({ ...box, whole })).toBe(ends)
   })
 })

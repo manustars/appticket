@@ -338,10 +338,10 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
   return (
     <SessionContext value={session}>
       <PageHeadSlot value={headSlot}>
-        <div className="desk">
-          <Bar section={sectionOf(route)} onAccount={route.view === 'account'} listHref={listHref}
-            tickets={tickets && tickets.length} inbox={inbox && inbox.length}
-            onSignOut={leave} onSignedOut={onSignedOut} />
+        <>
+          <Bar section={sectionOf(route)} accountCurrent={route.view === 'account'} listHref={listHref}
+            tickets={tickets?.length ?? null} inbox={inbox?.length ?? null}
+            onLeave={leave} onSignedOut={onSignedOut} />
           <main>
             {/* What the page declares with <PageHead> is drawn here. */}
             <div className="page-head" ref={setHeadSlot} />
@@ -379,7 +379,7 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
               )}
             </div>
           </main>
-        </div>
+        </>
       </PageHeadSlot>
     </SessionContext>
   )
