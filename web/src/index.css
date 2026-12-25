@@ -778,7 +778,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
    the focus ring of what sits at its edges within it. A requester's tickets, the ticket list's
    columns in a panel, wrap in every column, so that the title is not left a word wide. What a
    table places out of sight (.visually-hidden) stays in its panel too, rather than widening the
-   page in a narrow window. The customer's assets, the asset list in a panel, keep to its width
+   page in a narrow window. The customer's assets, the asset list in a card, keep to its width
    likewise, their table scrolling on its own. */
 :is(.card, .panel):has(> table) { position: relative; grid-template-columns: minmax(0, 1fr); overflow-x: auto; }
 /* A table in a card: its column headings at the smallest labels' size, bolder, since no border of
@@ -790,7 +790,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 @media (width < 600px) {
   .card > table.opening td:first-child { white-space: normal; }
 }
-:is(.card, .panel):has(> .asset-list) { grid-template-columns: minmax(0, 1fr); }
+.card:has(> .asset-list) { grid-template-columns: minmax(0, 1fr); }
 .panel > table.tickets td { white-space: normal; }
 .hint { margin: 0; color: var(--muted); font-size: 0.8667rem; }
 /* What a page or a panel says of the state of what it shows (offboarded, retired, a preview): quiet,
@@ -1113,17 +1113,12 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
 .figure { text-align: right; font-variant-numeric: tabular-nums; }
 .row-actions { text-align: right; }
 .row-actions > * + * { margin-left: 0.7rem; }
-/* A list of customers or services, a row each, as a card: the cards' radius, which a collapsed
-   table cannot have, its rows clipped to it, and their shadow. */
-table.rows { border-collapse: separate; border-spacing: 0; border-radius: var(--radius-card); box-shadow: var(--card-shadow); overflow: hidden; }
-.rows tr:last-child td { border-bottom: 0; }
-/* Rows that open what they list, in such a table or in one that stands in a card (.opening): the
-   whole row answers the pointer, and the name in it is the link. In a card the name is bolder. */
-:is(.rows, .opening) tbody tr { cursor: pointer; }
-:is(.rows, .opening) tbody tr:hover { background: var(--bg); }
-:is(.rows, .opening) td a { color: inherit; text-decoration: none; }
-:is(.rows, .opening) td a:is(:hover, :focus-visible) { text-decoration: underline; }
-.opening td a { font-weight: 700; }
+/* Rows that open what they list, in a table that stands in a card (.opening), as the customers'
+   and the services': the whole row answers the pointer, and the name in it, bolder, is the link. */
+.opening tbody tr { cursor: pointer; }
+.opening tbody tr:hover { background: var(--bg); }
+.opening td a { color: inherit; font-weight: 700; text-decoration: none; }
+.opening td a:is(:hover, :focus-visible) { text-decoration: underline; }
 button.link.danger { color: var(--danger); }
 
 /* Domains and addresses: pills a step above the panel. */
@@ -1300,6 +1295,12 @@ span.priority:is(.high, .urgent) { padding: 0.05em 0.6em; border: 1px solid tran
 /* A customer's page, the Details tab: two columns of cards, the details and offboarding in one,
    the mail domains and the external references in the other, each card as tall as what it holds;
    one column where two would be narrower than a card reads well. */
+/* The four parts of a customer's page, one for each tab: all are kept while the page is open, so
+   that what is typed in one is still there after a look at another, and only the tab's own is
+   shown. A part is laid out as the page is; one not shown takes no room and no focus, which the
+   rule says again since a part's own display would otherwise undo `hidden`. */
+.customer-part { display: grid; gap: 0.9rem; min-width: 0; }
+.customer-part[hidden] { display: none; }
 .customer-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); align-items: start; gap: 0.9rem; }
 .customer-details > div { display: grid; gap: 0.9rem; min-width: 0; }
 /* A mail domain as a removable pill: the cross that removes it is a round button at the pill's

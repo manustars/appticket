@@ -1,4 +1,4 @@
-// A customer's page: which tab an address opens, and the address of each tab.
+// The addresses of a customer's page: which tab an address opens, and the address of each tab.
 import { describe, expect, it } from 'vitest'
 import { customerHref, customerTabs, parseRoute } from './route'
 
@@ -16,8 +16,19 @@ describe('the tab of a customer\'s page an address opens', () => {
     expect(parseRoute(hash)).toEqual({ view: 'customer', id: 'c1', tab })
   })
 
-  it('a tab the page does not have names none, and still opens the customer', () => {
-    expect(parseRoute('#/customers/c1/sla')).toEqual({ view: 'customer', id: 'c1', tab: null })
+  it.each([
+    ['in small letters', '#/customers/c1/sla'],
+    ['in capitals', '#/customers/c1/SLA'],
+    ['with a digit', '#/customers/c1/tab2'],
+    ['one of the page\'s in other letters', '#/customers/c1/Details'],
+    ['empty', '#/customers/c1/'],
+  ])('a tab the page does not have, %s, names none and still opens the customer', (_, hash) => {
+    expect(parseRoute(hash)).toEqual({ view: 'customer', id: 'c1', tab: null })
+  })
+
+  it('a slash after the tab changes nothing', () => {
+    expect(parseRoute('#/customers/c1/details/')).toEqual({ view: 'customer', id: 'c1', tab: 'details' })
+    expect(parseRoute('#/customers/c1/sla/')).toEqual({ view: 'customer', id: 'c1', tab: null })
   })
 
   it('the import is still the import, not a customer', () => {
