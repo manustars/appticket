@@ -1138,6 +1138,8 @@ pub(crate) fn ticket_subject(title: &str, number: i64) -> String {
 pub struct AgentTicket {
     #[serde(flatten)]
     detail: TicketDetail,
+    /// How the ticket came to be.
+    origin: TicketOrigin,
     /// Since when it is the turn the state says, as the ticket list gives it. On an open ticket,
     /// since when the help desk owes the next step: the last of its opening, its return to Open
     /// and the last message received on it, an automatic one that joined it by itself aside; an
@@ -1169,8 +1171,9 @@ pub struct TicketDetail {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key_requesters: Option<Vec<crate::key_requesters::KeyRequester>>,
     pub assignee: Option<Party>,
-    /// How the ticket came to be.
-    pub origin: TicketOrigin,
+    // Given to agents only, by `AgentTicket`.
+    #[serde(skip)]
+    origin: TicketOrigin,
     /// The add-on that opened the ticket, by name, when an add-on did; empty for a ticket an agent
     /// or a message opened.
     pub opened_by_addon: Option<String>,
@@ -1367,6 +1370,7 @@ pub async fn detail_within(
     let detail = detail_of(db, number, access, Some(now)).await?;
     let sites = sites(db, &[detail.id]).await?.remove(&detail.id);
     Ok(AgentTicket {
+        origin: detail.origin,
         turn_since: detail.turn_since,
         sites: sites.unwrap_or_default(),
         detail,

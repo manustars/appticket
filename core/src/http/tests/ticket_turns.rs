@@ -522,26 +522,28 @@ async fn before_the_upgrade(db: &PgPool) -> sqlx::migrate::Migrator {
 }
 
 /// An hour of the day the tickets of before the upgrade were opened on.
-fn at(hour: u8) -> String {
+pub(super) fn at(hour: u8) -> String {
     format!("2026-03-02T{hour:02}:00:00Z")
 }
 
-/// A ticket as the database held it before the upgrade: opened at 8, in `state` now and last
-/// changed, in any way, at `changed`. Its number.
-async fn ticket_there_was(
+/// A ticket titled `title` as the database held it before the upgrade: opened at 8, in `state` now
+/// and last changed, in any way, at `changed`. Its number.
+pub(super) async fn ticket_there_was(
     db: &PgPool,
     customer: Uuid,
     requester: Option<Uuid>,
+    title: &str,
     state: &str,
     changed: u8,
 ) -> i64 {
     sqlx::query_scalar(
         "INSERT INTO tickets (id, customer_id, requester_id, title, state, created_at, updated_at)
-         VALUES (gen_random_uuid(), $1, $2, 'Printer jams', $3, $4::timestamptz, $5::timestamptz)
+         VALUES (gen_random_uuid(), $1, $2, $3, $4, $5::timestamptz, $6::timestamptz)
          RETURNING number",
     )
     .bind(customer)
     .bind(requester)
+    .bind(title)
     .bind(state)
     .bind(at(8))
     .bind(at(changed))
@@ -562,7 +564,9 @@ async fn the_upgrade_gives_the_tickets_there_are_their_turn(db: PgPool) {
     let agent = testing::agent(&db, "omar@northgate.test").await;
 
     // A ticket of Ada's that is in `state` now and last changed, in any way, at 20.
-    let ticket = async |state: &str| ticket_there_was(&db, brightfield, Some(ada), state, 20).await;
+    let ticket = async |state: &str| {
+        ticket_there_was(&db, brightfield, Some(ada), "Printer jams", state, 20).await
+    };
     // The ticket went from the state `from` to `to` at `hour`, as recorded for the add-ons.
     let changed = async |number: i64, from: &str, to: &str, hour: u8| {
         let by = json!({"kind": "agent", "agent": {"id": agent, "name": "omar"}});
@@ -690,14 +694,15 @@ async fn the_upgrade_changes_nothing_else_of_the_tickets_there_are(db: PgPool) {
 
     // Closed while Ada was at the head office; she is at the depot since.
     ada_is_at(sites[0]).await;
-    let closed = ticket_there_was(&db, brightfield, Some(ada), "closed", 10).await;
+    let closed = ticket_there_was(&db, brightfield, Some(ada), "Printer jams", "closed", 10).await;
     ada_is_at(sites[1]).await;
-    let departed = ticket_there_was(&db, brightfield, Some(ben), "waiting", 11).await;
+    let departed =
+        ticket_there_was(&db, brightfield, Some(ben), "Printer jams", "waiting", 11).await;
     crate::requesters::depart(&db, ben).await.unwrap();
-    let offboarded = ticket_there_was(&db, oakmont, Some(otto), "open", 12).await;
+    let offboarded = ticket_there_was(&db, oakmont, Some(otto), "Printer jams", "open", 12).await;
     crate::customers::offboard(&db, oakmont).await.unwrap();
-    let parent = ticket_there_was(&db, brightfield, None, "open", 13).await;
-    let child = ticket_there_was(&db, brightfield, Some(ada), "resolved", 14).await;
+    let parent = ticket_there_was(&db, brightfield, None, "Printer jams", "open", 13).await;
+    let child = ticket_there_was(&db, brightfield, Some(ada), "Printer jams", "resolved", 14).await;
     sqlx::query(
         "UPDATE tickets SET parent_id = (SELECT id FROM tickets WHERE number = $2) WHERE number = $1",
     )

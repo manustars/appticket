@@ -9,6 +9,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::portal_messages::e_mail;
+use super::ticket_turns::{at, ticket_there_was};
 use super::{ADA, Client, addon, agent_with};
 use crate::addons::{PROPOSALS_WRITE, TICKETS_READ, TICKETS_WRITE};
 use crate::customer_access::CustomerAccess;
@@ -34,16 +35,39 @@ async fn opened(client: &Client, uri: &str, body: Value) -> i64 {
     answer["number"].as_i64().unwrap()
 }
 
-/// The Message-ID of the message that opened ticket `number`, for another to answer it.
-async fn message_id(db: &PgPool, number: i64) -> String {
-    sqlx::query_scalar(
-        "SELECT m.rfc_message_id FROM messages m JOIN tickets t ON t.id = m.ticket_id
-         WHERE t.number = $1",
-    )
-    .bind(number)
-    .fetch_one(db)
-    .await
-    .unwrap()
+/// A message that waits in the inbox, with `headers` beside those it always has; its id.
+async fn waiting(db: &PgPool, agent: &Client, headers: &str) -> Uuid {
+    let raw = format!(
+        "To: helpdesk@helpdesk.test\r\nMessage-ID: <{}@mail.test>\r\n{headers}\r\n\r\nIt jams.\r\n",
+        Uuid::new_v4()
+    );
+    let incoming = crate::mail::Incoming::parse(raw.as_bytes()).unwrap();
+    let mut tx = db.begin().await.unwrap();
+    let routed = crate::mail::route(&mut tx, &incoming).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(routed, crate::mail::Routed::Inbox, "{headers}");
+    let inbox = agent.get("/api/inbox").await;
+    assert_eq!(inbox.as_array().unwrap().len(), 1, "{inbox}");
+    inbox[0]["id"].as_str().unwrap().parse().unwrap()
+}
+
+/// The number of the ticket `agent` opens for `customer` by accepting what `assistant` proposes on
+/// the inbox message `message`.
+async fn proposed(agent: &Client, assistant: &Client, message: Uuid, customer: Uuid) -> i64 {
+    let proposal = json!({
+        "message_id": message,
+        "content": {"kind": "triage", "action": "open_ticket", "customer_id": customer},
+        "rationale": "The sender works there.",
+    });
+    let made = StatusCode::CREATED;
+    assistant
+        .does("POST", "/api/addon/proposals", proposal, made)
+        .await;
+    let inbox = agent.get("/api/inbox").await;
+    let id = inbox[0]["proposal"]["id"].as_str().unwrap();
+    let uri = format!("/api/proposals/{id}/accept");
+    let accepted = agent.does("POST", &uri, json!({}), StatusCode::OK).await;
+    accepted["ticket_number"].as_i64().unwrap()
 }
 
 /// A ticket Ada's e-mail opens comes from mail, and so does one an agent opens from a message in
@@ -64,29 +88,16 @@ async fn every_way_of_opening_a_ticket_sets_its_origin(db: PgPool) {
     let from_the_inbox = opened(&agent, &uri, json!({"customer_id": brightfield})).await;
     assert_eq!(origin(&agent, from_the_inbox).await, "mail");
 
-    let message = testing::inbox_message(&db, "visitor@elsewhere.test").await;
+    let headers = format!("From: {ADA}\r\nAuto-Submitted: auto-replied\r\nSubject: Out of office");
+    let message = waiting(&db, &agent, &headers).await;
+    let uri = format!("/api/inbox/{message}/ticket");
+    let automatic = opened(&agent, &uri, json!({"customer_id": brightfield})).await;
+    assert_eq!(origin(&agent, automatic).await, "mail");
+
     let assistant = addon(&db, &agent, "assistant", &[PROPOSALS_WRITE]).await;
-    let proposal = json!({
-        "message_id": message,
-        "content": {"kind": "triage", "action": "open_ticket", "customer_id": brightfield},
-        "rationale": "The sender works for Brightfield.",
-    });
-    assistant
-        .does(
-            "POST",
-            "/api/addon/proposals",
-            proposal,
-            StatusCode::CREATED,
-        )
-        .await;
-    let inbox = agent.get("/api/inbox").await;
-    let uri = format!(
-        "/api/proposals/{}/accept",
-        inbox[0]["proposal"]["id"].as_str().unwrap()
-    );
-    let accepted = agent.does("POST", &uri, json!({}), StatusCode::OK).await;
-    let proposed = accepted["ticket_number"].as_i64().unwrap();
-    assert_eq!(origin(&agent, proposed).await, "mail");
+    let message = testing::inbox_message(&db, "visitor@elsewhere.test").await;
+    let accepted = proposed(&agent, &assistant, message, brightfield).await;
+    assert_eq!(origin(&agent, accepted).await, "mail");
 
     let names = json!({"names": {"en": "Hardware", "it": "Hardware"}});
     let topic = agent
@@ -115,7 +126,8 @@ async fn every_way_of_opening_a_ticket_sets_its_origin(db: PgPool) {
 }
 
 /// A ticket that follows a closed one has the origin of the way it came, not that of the closed
-/// ticket: by e-mail, in the portal, or opened by an agent from the inbox.
+/// ticket: by e-mail, in the portal, or opened by an agent from the inbox, by hand or by accepting
+/// a proposal.
 #[sqlx::test]
 async fn a_ticket_that_follows_a_closed_one_has_an_origin_of_its_own(db: PgPool) {
     let agent = Client::new(&db).await;
@@ -124,7 +136,10 @@ async fn a_ticket_that_follows_a_closed_one_has_an_origin_of_its_own(db: PgPool)
     let ada = Client::requester(&db, ADA).await;
 
     let by_mail = e_mail(&db, ADA, "Ada Fenwright", "Printer jams", None).await;
-    let first = message_id(&db, by_mail).await;
+    let first: String = sqlx::query_scalar("SELECT rfc_message_id FROM messages")
+        .fetch_one(&db)
+        .await
+        .unwrap();
     agent.moves(by_mail, "closed").await;
     let uri = |number: i64| format!("/api/portal/tickets/{number}/messages");
     let body = json!({"body": "It jams again."});
@@ -163,20 +178,20 @@ async fn a_ticket_that_follows_a_closed_one_has_an_origin_of_its_own(db: PgPool)
     agent.moves(in_the_portal, "closed").await;
     crate::requesters::depart(&db, requester).await.unwrap();
     // From one who departed, so that it waits in the inbox.
-    let raw = format!(
-        "From: {ADA}\r\nTo: helpdesk@helpdesk.test\r\nMessage-ID: <late@mail.test>\r\n\
-         In-Reply-To: {first}\r\nSubject: Re: Printer jams\r\n\r\nStill jams.\r\n"
-    );
-    let incoming = crate::mail::Incoming::parse(raw.as_bytes()).unwrap();
-    let mut tx = db.begin().await.unwrap();
-    crate::mail::route(&mut tx, &incoming).await.unwrap();
-    tx.commit().await.unwrap();
-    let waiting = agent.get("/api/inbox").await[0]["id"].clone();
-    let uri = format!("/api/inbox/{}/ticket", waiting.as_str().unwrap());
+    let headers = format!("From: {ADA}\r\nIn-Reply-To: <{first}>\r\nSubject: Re: Printer jams");
     let oakmont = testing::customer(&db, "Oakmont").await;
+    let message = waiting(&db, &agent, &headers).await;
+    let uri = format!("/api/inbox/{message}/ticket");
     let from_the_inbox = opened(&agent, &uri, json!({"customer_id": oakmont})).await;
-    assert_eq!(follows(from_the_inbox).await, by_mail);
-    assert_eq!(origin(&agent, from_the_inbox).await, "mail");
+    let assistant = addon(&db, &agent, "assistant", &[PROPOSALS_WRITE]).await;
+    // Ada is a requester of Oakmont since: from someone the core does not know.
+    let headers = headers.replace(ADA, "guest@elsewhere.test");
+    let message = waiting(&db, &agent, &headers).await;
+    let accepted = proposed(&agent, &assistant, message, brightfield).await;
+    for number in [from_the_inbox, accepted] {
+        assert_eq!(follows(number).await, by_mail);
+        assert_eq!(origin(&agent, number).await, "mail");
+    }
 }
 
 /// What happens to a ticket afterwards leaves its origin as it was: a message from the portal or
@@ -213,10 +228,10 @@ async fn nothing_changes_a_ticket_s_origin(db: PgPool) {
     assert_eq!(origin(&agent, by_hand).await, "agent");
 }
 
-/// Who reads the origin: an agent limited to some customers on the tickets they see, and an add-on
-/// on the ticket it reads; the portal gives requesters nothing of it.
+/// Who reads the origin: agents, one limited to some customers on the tickets they see. Add-ons and
+/// requesters in the portal are given nothing of it.
 #[sqlx::test]
-async fn the_origin_is_for_agents_and_add_ons(db: PgPool) {
+async fn the_origin_is_for_agents_only(db: PgPool) {
     let agent = Client::new(&db).await;
     let brightfield = testing::customer(&db, "Brightfield").await;
     let oakmont = testing::customer(&db, "Oakmont").await;
@@ -242,7 +257,8 @@ async fn the_origin_is_for_agents_and_add_ons(db: PgPool) {
 
     let reader = addon(&db, &agent, "reader", &[TICKETS_READ]).await;
     let read = reader.get(&format!("/api/addon/tickets/{number}")).await;
-    assert_eq!(read["origin"], "mail");
+    assert_eq!(read["number"], number);
+    assert_eq!(read.get("origin"), None, "{read}");
 
     let ada = Client::requester(&db, ADA).await;
     let list = ada.get("/api/portal/tickets").await;
@@ -253,8 +269,8 @@ async fn the_origin_is_for_agents_and_add_ons(db: PgPool) {
     assert_eq!(read.get("origin"), None, "{read}");
 }
 
-/// The API description gives the origin as one of four values, always there, on the ticket and on
-/// its row of the list, and on nothing requesters read.
+/// The API description gives the origin as one of four values, always there, on the ticket as
+/// agents read it and on its row of the list, and on nothing requesters read.
 #[test]
 fn the_specification_describes_the_origin() {
     let spec = serde_json::to_value(crate::http::openapi()).unwrap();
@@ -263,45 +279,22 @@ fn the_specification_describes_the_origin() {
         schemas["TicketOrigin"]["enum"],
         json!(["mail", "portal", "addon", "agent"])
     );
-    for name in ["TicketDetail", "TicketSummary"] {
-        let required = schemas[name]["required"].as_array().unwrap();
-        assert!(required.contains(&json!("origin")), "{name}");
+    // The ticket as agents read it: what add-ons read too, and what only agents are given.
+    let for_agents = &schemas["AgentTicket"]["allOf"][1];
+    for (name, schema) in [
+        ("the ticket", for_agents),
+        ("its row", &schemas["TicketSummary"]),
+    ] {
+        let required = schema["required"].as_array().unwrap();
+        assert!(required.contains(&json!("origin")), "{name}: {schema}");
     }
+    assert_eq!(schemas["TicketDetail"]["properties"].get("origin"), None);
     for (name, schema) in schemas
         .iter()
         .filter(|(name, _)| name.starts_with("Portal"))
     {
         assert_eq!(schema["properties"].get("origin"), None, "{name}");
     }
-}
-
-/// An hour of the day the tickets of before the upgrade were opened on.
-fn at(hour: u8) -> String {
-    format!("2026-03-02T{hour:02}:00:00Z")
-}
-
-/// A ticket titled `title` as release 0.13.0 held it, opened at 10 and last changed at 20.
-async fn ticket_there_was(
-    db: &PgPool,
-    customer: Uuid,
-    requester: Option<Uuid>,
-    title: &str,
-    state: &str,
-) -> i64 {
-    sqlx::query_scalar(
-        "INSERT INTO tickets (id, customer_id, requester_id, title, state, created_at, updated_at)
-         VALUES (gen_random_uuid(), $1, $2, $3, $4, $5::timestamptz, $6::timestamptz)
-         RETURNING number",
-    )
-    .bind(customer)
-    .bind(requester)
-    .bind(title)
-    .bind(state)
-    .bind(at(10))
-    .bind(at(20))
-    .fetch_one(db)
-    .await
-    .unwrap()
 }
 
 /// The upgrade from release 0.13.0 fills the origin of the tickets there are by what opened them:
@@ -325,7 +318,7 @@ async fn the_upgrade_fills_the_origin_of_the_tickets_there_are(db: PgPool) {
     let agent = testing::agent(&db, "omar@northgate.test").await;
 
     let ticket =
-        async |title: &str| ticket_there_was(&db, brightfield, Some(ada), title, "open").await;
+        async |title: &str| ticket_there_was(&db, brightfield, Some(ada), title, "open", 20).await;
     // A message received at `hour`, by e-mail or written in the portal, that is on the ticket.
     let received = async |number: i64, subject: &str, in_portal: bool, hour: u8| {
         sqlx::query(
@@ -346,35 +339,43 @@ async fn the_upgrade_fills_the_origin_of_the_tickets_there_are(db: PgPool) {
     let mut expected = Vec::new();
 
     let routed = ticket("Printer jams").await;
-    received(routed, "Printer jams", false, 10).await;
-    received(routed, "Printer jams", true, 11).await;
+    received(routed, "Printer jams", false, 8).await;
+    received(routed, "Printer jams", true, 9).await;
     expected.push((routed, "mail", "an e-mail, then a message in the portal"));
     let no_subject = ticket("(no subject)").await;
-    received(no_subject, "", false, 10).await;
+    received(no_subject, "", false, 8).await;
     expected.push((no_subject, "mail", "an e-mail without a subject"));
     let in_portal = ticket("Scanner offline").await;
-    received(in_portal, "Scanner offline", true, 10).await;
-    received(in_portal, "Re: Scanner offline", false, 11).await;
+    received(in_portal, "Scanner offline", true, 8).await;
+    received(in_portal, "Re: Scanner offline", false, 9).await;
     expected.push((in_portal, "portal", "the portal, then an e-mail"));
     let sorted = ticket("Mouse broken").await;
-    received(sorted, " Mouse broken ", false, 9).await;
-    received(sorted, "Mouse broken", true, 11).await;
+    received(sorted, " Mouse broken ", false, 7).await;
+    received(sorted, "Mouse broken", true, 9).await;
     expected.push((sorted, "mail", "a message in the inbox"));
     let sorted_no_subject = ticket("(no subject)").await;
-    received(sorted_no_subject, " ", false, 9).await;
+    received(sorted_no_subject, " ", false, 7).await;
     expected.push((sorted_no_subject, "mail", "one without a subject"));
     let by_hand = ticket("Called about the VPN").await;
     expected.push((by_hand, "agent", "an agent"));
     let answered = ticket("Called about the fax").await;
-    received(answered, "Called about the fax", false, 11).await;
-    received(answered, "Called about the fax", true, 12).await;
+    received(answered, "Called about the fax", false, 9).await;
+    received(answered, "Called about the fax", true, 10).await;
     expected.push((answered, "agent", "an agent, then the requester wrote"));
     let attached = ticket("Called about the lift").await;
-    received(attached, "The lift again", false, 9).await;
+    received(attached, "The lift again", false, 7).await;
     expected.push((
         attached,
         "agent",
         "an agent, then an older message joined it",
+    ));
+    // What the database cannot tell from a ticket opened from that message.
+    let same_title = ticket("Called about the badge").await;
+    received(same_title, "Called about the badge", false, 7).await;
+    expected.push((
+        same_title,
+        "mail",
+        "an agent, then an older message of its title joined it",
     ));
     let replied = ticket("Called about the door").await;
     sqlx::query(
@@ -392,26 +393,26 @@ async fn the_upgrade_fills_the_origin_of_the_tickets_there_are(db: PgPool) {
     expected.push((replied, "agent", "an agent, who replied"));
 
     // Tickets that change no more, or whose people and customers left.
-    let closed = ticket_there_was(&db, brightfield, Some(ada), "Old one", "closed").await;
-    received(closed, "Old one", false, 10).await;
+    let closed = ticket_there_was(&db, brightfield, Some(ada), "Old one", "closed", 20).await;
+    received(closed, "Old one", false, 8).await;
     expected.push((closed, "mail", "an e-mail, closed since"));
-    let departed = ticket_there_was(&db, brightfield, Some(ben), "Ben's", "waiting").await;
+    let departed = ticket_there_was(&db, brightfield, Some(ben), "Ben's", "waiting", 20).await;
     crate::requesters::depart(&db, ben).await.unwrap();
     expected.push((departed, "agent", "an agent, for one who departed"));
-    let offboarded = ticket_there_was(&db, oakmont, Some(otto), "Otto's", "resolved").await;
+    let offboarded = ticket_there_was(&db, oakmont, Some(otto), "Otto's", "resolved", 20).await;
     crate::customers::offboard(&db, oakmont).await.unwrap();
     expected.push((offboarded, "agent", "an agent, for one offboarded"));
 
     // Opened by an add-on, then attached an older message with its very title.
     let watchtower = testing::addon(&db, "watchtower").await;
-    let by_addon = ticket_there_was(&db, brightfield, None, "Disk full", "open").await;
+    let by_addon = ticket_there_was(&db, brightfield, None, "Disk full", "open", 20).await;
     sqlx::query("UPDATE tickets SET opened_by_addon_id = $2 WHERE number = $1")
         .bind(by_addon)
         .bind(watchtower.id)
         .execute(&db)
         .await
         .unwrap();
-    received(by_addon, "Disk full", false, 9).await;
+    received(by_addon, "Disk full", false, 7).await;
     expected.push((by_addon, "addon", "an add-on"));
 
     migrator.run(&db).await.unwrap();

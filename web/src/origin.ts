@@ -9,6 +9,7 @@ export function originWords(
   t: I18n['t'],
 ): string {
   if (ticket.origin === 'addon') {
+    // The core names the add-on on every ticket from one; only the type allows none.
     return t('ticket.origin.addon', { addon: addonName(ticket.opened_by_addon ?? '', ticket.opened_by_addon_display_name) })
   }
   return t(`ticket.origin.${ticket.origin}`)

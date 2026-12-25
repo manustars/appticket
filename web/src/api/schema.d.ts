@@ -3370,8 +3370,8 @@ export interface components {
         };
         /**
          * @description A ticket as an add-on reads it: as agents do, without internal notes, announcements, the
-         *     customer's key requesters, since when it is the ticket's turn and the sites it is at, and with
-         *     the add-on's own ticket reference.
+         *     customer's key requesters, how it came to be, since when it is the ticket's turn and the sites
+         *     it is at, and with the add-on's own ticket reference.
          */
         AddonTicket: components["schemas"]["TicketDetail"] & {
             /**
@@ -3465,6 +3465,8 @@ export interface components {
         };
         /** @description A ticket as agents read it: with everything written on it, and what only they are given. */
         AgentTicket: components["schemas"]["TicketDetail"] & {
+            /** @description How the ticket came to be. */
+            origin: components["schemas"]["TicketOrigin"];
             /**
              * @description The sites the ticket is at, as the ticket list gives them: those of the assets it links,
              *     else its requester's; a closed ticket stays at the sites it was at when it was closed. By
@@ -5518,8 +5520,6 @@ export interface components {
             opened_by_addon?: string | null;
             /** @description The display name that add-on gave, if any: agents read it in place of its name. */
             opened_by_addon_display_name?: string | null;
-            /** @description How the ticket came to be. */
-            origin: components["schemas"]["TicketOrigin"];
             parent?: components["schemas"]["ParentTicket"] | null;
             priority: components["schemas"]["Priority"];
             /** @description Open proposals of add-ons such as the Assistant. */
