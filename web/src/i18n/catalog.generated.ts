@@ -485,6 +485,7 @@ export interface Messages {
   "customers.count": { plural: true; placeholders: "count"; tags: never }
   "customers.name": { plural: false; placeholders: never; tags: never }
   "customers.domains": { plural: false; placeholders: never; tags: never }
+  "customers.sla": { plural: false; placeholders: never; tags: never }
   "customers.requesters": { plural: false; placeholders: never; tags: never }
   "customers.activeTickets": { plural: false; placeholders: never; tags: never }
   "customers.add": { plural: false; placeholders: never; tags: never }
@@ -532,6 +533,7 @@ export interface Messages {
   "customer.tab.sitesAndRequesters": { plural: false; placeholders: never; tags: never }
   "customer.tab.assets": { plural: false; placeholders: never; tags: never }
   "customer.tab.services": { plural: false; placeholders: never; tags: never }
+  "customer.tab.sla": { plural: false; placeholders: never; tags: never }
   "customer.details": { plural: false; placeholders: never; tags: never }
   "customer.name": { plural: false; placeholders: never; tags: never }
   "customer.legalName": { plural: false; placeholders: never; tags: never }
@@ -579,6 +581,50 @@ export interface Messages {
   "customer.bringBackHint": { plural: false; placeholders: never; tags: never }
   "customer.bringBack": { plural: false; placeholders: never; tags: never }
   "customer.confirmBringBack": { plural: false; placeholders: "name"; tags: never }
+  "customer.slaDefault": { plural: false; placeholders: "name"; tags: never }
+  "customer.slaDefaultNoneYet": { plural: false; placeholders: never; tags: never }
+  "customer.slaNone": { plural: false; placeholders: never; tags: never }
+  "customer.sla": { plural: false; placeholders: never; tags: never }
+  "customer.slaHint": { plural: false; placeholders: never; tags: never }
+  "customer.slaLabel": { plural: false; placeholders: never; tags: never }
+  "customer.slaChoice.default": { plural: false; placeholders: "name"; tags: never }
+  "customer.slaChoice.defaultNoneYet": { plural: false; placeholders: never; tags: never }
+  "customer.slaChoice.none": { plural: false; placeholders: never; tags: never }
+  "customer.slaChoice.retired": { plural: false; placeholders: "name"; tags: never }
+  "customer.slaNoneExists": { plural: false; placeholders: never; tags: never }
+  "customer.slaRetired": { plural: false; placeholders: "name"; tags: never }
+  "customer.slaNoTimes": { plural: false; placeholders: never; tags: never }
+  "customer.slaCoverage": { plural: false; placeholders: never; tags: never }
+  "customer.slaClosedDays": { plural: false; placeholders: never; tags: never }
+  "customer.slaTimes": { plural: false; placeholders: never; tags: never }
+  "customer.slaChangeHint": { plural: false; placeholders: never; tags: never }
+  "customer.slaSaved": { plural: false; placeholders: never; tags: never }
+  "customer.slaValues": { plural: false; placeholders: never; tags: never }
+  "customer.slaValuesHint": { plural: false; placeholders: never; tags: never }
+  "customer.slaShare": { plural: false; placeholders: "value"; tags: never }
+  "customer.slaAtRisk": { plural: false; placeholders: "value"; tags: never }
+  "customer.slaValueStandard": { plural: false; placeholders: never; tags: never }
+  "customer.slaValueOwn": { plural: false; placeholders: "standard"; tags: never }
+  "customer.slaValueBack": { plural: false; placeholders: never; tags: never }
+  "customer.slaValuesSaved": { plural: false; placeholders: never; tags: never }
+  "sla.everyDay": { plural: false; placeholders: never; tags: never }
+  "sla.dayToDay": { plural: false; placeholders: "from" | "to"; tags: never }
+  "sla.hours": { plural: false; placeholders: "closes" | "days" | "opens"; tags: never }
+  "sla.hoursToMidnight": { plural: false; placeholders: "days" | "opens"; tags: never }
+  "sla.wholeDay": { plural: false; placeholders: "days"; tags: never }
+  "sla.noHours": { plural: false; placeholders: never; tags: never }
+  "sla.atAllHours": { plural: false; placeholders: "priorities"; tags: never }
+  "sla.closed.none": { plural: false; placeholders: never; tags: never }
+  "sla.closed.holidays": { plural: false; placeholders: never; tags: never }
+  "sla.closed.holidaysAndOthers": { plural: true; placeholders: "count"; tags: never }
+  "sla.closed.others": { plural: true; placeholders: "count"; tags: never }
+  "sla.time.minutes": { plural: true; placeholders: "count"; tags: never }
+  "sla.time.hours": { plural: true; placeholders: "count"; tags: never }
+  "sla.time.working_days": { plural: true; placeholders: "count"; tags: never }
+  "sla.times.both": { plural: false; placeholders: "first" | "solution"; tags: never }
+  "sla.times.firstOnly": { plural: false; placeholders: "first"; tags: never }
+  "sla.times.solutionOnly": { plural: false; placeholders: "solution"; tags: never }
+  "sla.times.none": { plural: false; placeholders: never; tags: never }
   "requester.back": { plural: false; placeholders: "customer"; tags: never }
   "requester.details": { plural: false; placeholders: never; tags: never }
   "requester.name": { plural: false; placeholders: never; tags: never }

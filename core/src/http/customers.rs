@@ -1,4 +1,4 @@
-//! Managing customers, their mail domains, their sites, their external references and their
+//! Managing customers, their SLA, their mail domains, their sites, their external references and their
 //! requesters with their addresses.
 //!
 //! A customer outside the agent's customer access, and its requesters and sites, are not found,
@@ -20,7 +20,9 @@ use uuid::Uuid;
 
 use super::{ApiError, AppState, Problem};
 use crate::auth::SignedIn;
-use crate::customers::{self, CustomerDetail, CustomerDetails, CustomerSummary};
+use crate::customers::{
+    self, ChosenSla, CustomerDetail, CustomerDetails, CustomerSlaValues, CustomerSummary,
+};
 use crate::external_references;
 use crate::key_requesters;
 use crate::name_lists::{self, NameList};
@@ -33,6 +35,8 @@ pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(list_all, create))
         .routes(routes!(get_customer, update_customer))
+        .routes(routes!(choose_sla))
+        .routes(routes!(set_sla_values))
         .routes(routes!(add_domain))
         .routes(routes!(remove_domain))
         .routes(routes!(add_requester))
@@ -127,6 +131,48 @@ async fn update_customer(
     agent.customer_access.require_customer(id, "customer")?;
     agent.grant.require(Permission::ManageCustomers)?;
     customers::update(&state.db, id, &details).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Gives a customer the default SLA, whichever it is at the time, an SLA by name, which is not
+/// retired, or none. It holds for the tickets opened from then on: those there are stay as they
+/// are.
+#[utoipa::path(put, path = "/api/customers/{id}/sla", tag = "customers",
+    params(("id" = Uuid, Path, description = "The customer")), request_body = ChosenSla,
+    responses((status = NO_CONTENT),
+        (status = NOT_FOUND, body = Problem, description = "The customer, or the SLA, is not found"),
+        (status = CONFLICT, body = Problem), (status = FORBIDDEN, body = Problem),
+        (status = UNAUTHORIZED, body = Problem)))]
+async fn choose_sla(
+    State(state): State<AppState>,
+    agent: SignedIn,
+    Path(id): Path<Uuid>,
+    Json(chosen): Json<ChosenSla>,
+) -> Result<StatusCode, ApiError> {
+    agent.customer_access.require_customer(id, "customer")?;
+    agent.grant.require(Permission::ManageCustomers)?;
+    customers::choose_sla(&state.db, id, chosen).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Gives a customer its own share of deadlines to respect and threshold for at risk, in place of
+/// the installation's standard values (`/api/sla-settings`), or gives it back to them: both
+/// together, null for the standard. A value equal to the standard is still the customer's own, and
+/// stays when the standard changes.
+#[utoipa::path(put, path = "/api/customers/{id}/sla-values", tag = "customers",
+    params(("id" = Uuid, Path, description = "The customer")), request_body = CustomerSlaValues,
+    responses((status = NO_CONTENT), (status = NOT_FOUND, body = Problem),
+        (status = CONFLICT, body = Problem), (status = FORBIDDEN, body = Problem),
+        (status = UNAUTHORIZED, body = Problem)))]
+async fn set_sla_values(
+    State(state): State<AppState>,
+    agent: SignedIn,
+    Path(id): Path<Uuid>,
+    Json(own): Json<CustomerSlaValues>,
+) -> Result<StatusCode, ApiError> {
+    agent.customer_access.require_customer(id, "customer")?;
+    agent.grant.require(Permission::ManageCustomers)?;
+    customers::set_sla_values(&state.db, id, &own).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

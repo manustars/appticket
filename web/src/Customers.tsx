@@ -30,6 +30,7 @@ import { addonName } from './addon'
 import { CustomerAssets } from './Assets'
 import { Card } from './Card'
 import { countries, countryName } from './countries'
+import { CustomerSla } from './CustomerSla'
 import { useI18n } from './i18n/context'
 import type { Key } from './i18n/catalog'
 import { DepartedMarker } from './DepartedMarker'
@@ -44,6 +45,7 @@ import { canInstallationWide, useSession } from './session'
 import { Tabs } from './Tabs'
 import { Tag } from './Tag'
 import { useAction, useLoad } from './useAction'
+import { customerSlaWords } from './slaWords'
 import { usePoll } from './usePoll'
 
 /** Domains typed into one box, separated by spaces, commas or semicolons. */
@@ -86,6 +88,7 @@ export function Customers({ onSignedOut }: { onSignedOut: () => void }) {
             <thead>
               <tr>
                 <th>{t('customers.name')}</th><th>{t('customers.domains')}</th>
+                <th>{t('customers.sla')}</th>
                 <th className="figure">{t('customers.requesters')}</th>
                 <th className="figure">{t('customers.activeTickets')}</th>
               </tr>
@@ -100,6 +103,10 @@ export function Customers({ onSignedOut }: { onSignedOut: () => void }) {
                     {c.offboarded_at && <> <Tag tone="ended">{t('marker.offboarded')}</Tag></>}
                   </td>
                   <td className="wrap">{c.domains.length ? c.domains.join(', ') : <span className="muted">—</span>}</td>
+                  <td className="wrap">
+                    <span className={c.sla.name === null ? 'muted' : undefined}>{customerSlaWords(c.sla, t)}</span>
+                    {c.sla.retired && <> <Tag tone="ended">{t('marker.retired')}</Tag></>}
+                  </td>
                   <td className="figure">{formatNumber(c.requesters)}</td>
                   <td className="figure">{formatNumber(c.active_tickets)}</td>
                 </tr>
@@ -164,6 +171,7 @@ const tabLabel = {
   'sites-and-requesters': 'customer.tab.sitesAndRequesters',
   assets: 'customer.tab.assets',
   services: 'customer.tab.services',
+  sla: 'customer.tab.sla',
 } as const satisfies Record<CustomerTab, Key>
 
 export function CustomerPage({ id, tab: named, onChanged, onSignedOut }: PageProps) {
@@ -248,11 +256,14 @@ export function CustomerPage({ id, tab: named, onChanged, onSignedOut }: PagePro
       <div className="customer-part" hidden={shown !== 'services'}>
         <CustomerServices customer={c} readOnly={catalogReadOnly} onSignedOut={onSignedOut} />
       </div>
+      <div className="customer-part" hidden={shown !== 'sla'}>
+        <CustomerSla {...partProps} />
+      </div>
     </div>
   )
 }
 
-interface PartProps {
+export interface PartProps {
   customer: CustomerDetail
   readOnly: boolean
   onChanged: () => Promise<void>

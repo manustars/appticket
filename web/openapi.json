@@ -4417,6 +4417,147 @@
         }
       }
     },
+    "/api/customers/{id}/sla": {
+      "put": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Gives a customer the default SLA, whichever it is at the time, an SLA by name, which is not\nretired, or none. It holds for the tickets opened from then on: those there are stay as they\nare.",
+        "operationId": "choose_sla",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The customer",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChosenSla"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The customer, or the SLA, is not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/customers/{id}/sla-values": {
+      "put": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Gives a customer its own share of deadlines to respect and threshold for at risk, in place of\nthe installation's standard values (`/api/sla-settings`), or gives it back to them: both\ntogether, null for the standard. A value equal to the standard is still the customer's own, and\nstays when the standard changes.",
+        "operationId": "set_sla_values",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The customer",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomerSlaValues"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/external-references/names": {
       "get": {
         "tags": [
@@ -11169,6 +11310,61 @@
           "type": "string"
         }
       },
+      "ChosenSla": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The default, whichever SLA that is at the time.",
+            "required": [
+              "choice"
+            ],
+            "properties": {
+              "choice": {
+                "type": "string",
+                "enum": [
+                  "default"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "One SLA by name, which is not retired.",
+            "required": [
+              "sla_id",
+              "choice"
+            ],
+            "properties": {
+              "choice": {
+                "type": "string",
+                "enum": [
+                  "named"
+                ]
+              },
+              "sla_id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "No SLA.",
+            "required": [
+              "choice"
+            ],
+            "properties": {
+              "choice": {
+                "type": "string",
+                "enum": [
+                  "none"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "The SLA an agent chooses for a customer."
+      },
       "Conflict": {
         "type": "object",
         "description": "A conflict an add-on reports.",
@@ -11540,6 +11736,22 @@
                 ],
                 "description": "The customer's postal address; it can span several lines."
               },
+              "at_risk_below_percent": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "description": "The customer's own threshold for a ticket at risk, in hundredths; null for the\ninstallation's."
+              },
+              "deadlines_to_respect_percent": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "description": "The customer's own share of deadlines to respect, in hundredths; null for the\ninstallation's."
+              },
               "external_references": {
                 "type": "array",
                 "items": {
@@ -11699,6 +11911,73 @@
           }
         }
       },
+      "CustomerSla": {
+        "type": "object",
+        "description": "Which SLA a customer has.",
+        "required": [
+          "choice",
+          "retired"
+        ],
+        "properties": {
+          "choice": {
+            "$ref": "#/components/schemas/CustomerSlaChoice"
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The SLA the choice comes to now: for the default, the one that is the default. None for no\nSLA, and for the default while no SLA exists."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its name."
+          },
+          "retired": {
+            "type": "boolean",
+            "description": "Whether it was retired after it was chosen: it stays the customer's until another choice is\nmade."
+          }
+        }
+      },
+      "CustomerSlaChoice": {
+        "type": "string",
+        "description": "How a customer's SLA is chosen.",
+        "enum": [
+          "default",
+          "named",
+          "none"
+        ]
+      },
+      "CustomerSlaValues": {
+        "type": "object",
+        "description": "A customer's own values in place of the installation's standard ones. Both are required, so\nthat a body that forgets one does not give it back to the standard.",
+        "required": [
+          "deadlines_to_respect_percent",
+          "at_risk_below_percent"
+        ],
+        "properties": {
+          "at_risk_below_percent": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "A ticket is at risk when less than this share of a deadline's time is left, in hundredths,\nfrom 0 to 100; null for the installation's."
+          },
+          "deadlines_to_respect_percent": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The share of deadlines to respect, in hundredths, from 1 to 100; null for the\ninstallation's."
+          }
+        }
+      },
       "CustomerSummary": {
         "type": "object",
         "required": [
@@ -11707,7 +11986,8 @@
           "is_help_desk",
           "domains",
           "requesters",
-          "active_tickets"
+          "active_tickets",
+          "sla"
         ],
         "properties": {
           "active_tickets": {
@@ -11742,6 +12022,9 @@
           "requesters": {
             "type": "integer",
             "format": "int64"
+          },
+          "sla": {
+            "$ref": "#/components/schemas/CustomerSla"
           }
         }
       },

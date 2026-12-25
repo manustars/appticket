@@ -21,7 +21,11 @@ export type CustomerAccessView = Schemas['CustomerAccessView']
 export type CustomerAccessChange = Schemas['CustomerAccessChange']
 export type CustomerDetail = Schemas['CustomerDetail']
 export type CustomerEntry = Schemas['CustomerEntry']
+export type ChosenSla = Schemas['ChosenSla']
+export type CustomerSla = Schemas['CustomerSla']
+export type CustomerSlaValues = Schemas['CustomerSlaValues']
 export type CustomerSummary = Schemas['CustomerSummary']
+export type DayOfCoverage = Schemas['DayOfCoverage']
 export type DefaultCustomerAccess = Schemas['DefaultCustomerAccess']
 export type DetailField = Schemas['DetailField']
 export type DetailMeasure = Schemas['DetailMeasure']
@@ -56,6 +60,11 @@ export type ResolvedChildren = Schemas['ResolvedChildren']
 export type Role = Schemas['Role']
 export type Service = Schemas['Service']
 export type ServiceDetail = Schemas['ServiceDetail']
+export type Sla = Schemas['Sla']
+export type SlaContent = Schemas['SlaContent']
+export type SlaPriorityTimes = Schemas['SlaPriorityTimes']
+export type SlaSettings = Schemas['SlaSettings']
+export type SlaTime = Schemas['SlaTime']
 export type TicketDetail = Schemas['AgentTicket']
 export type TicketState = Schemas['TicketState']
 export type TicketSummary = Schemas['TicketSummary']
@@ -470,6 +479,26 @@ export function getCustomer(id: string, ownRefresh: OwnRefresh = false): Promise
 /** Corrects the customer's name and details; a detail left empty is cleared. */
 export async function updateCustomer(id: string, details: Schemas['CustomerDetails']): Promise<void> {
   await call('PUT', customerPath(id), details)
+}
+
+/** Gives the customer the default SLA, one by name that is not retired, or none. */
+export async function chooseCustomerSla(id: string, chosen: ChosenSla): Promise<void> {
+  await call('PUT', `${customerPath(id)}/sla`, chosen)
+}
+
+/** Gives the customer its own values in place of the standard ones; null for the standard. */
+export async function setCustomerSlaValues(id: string, own: CustomerSlaValues): Promise<void> {
+  await call('PUT', `${customerPath(id)}/sla-values`, own)
+}
+
+/** Every SLA as it reads now, the retired ones last. */
+export function listSlas(ownRefresh: OwnRefresh = false): Promise<Sla[]> {
+  return json('GET', '/api/slas', undefined, { ownRefresh })
+}
+
+/** What the installation says for every SLA, the two standard values among it. */
+export function getSlaSettings(ownRefresh: OwnRefresh = false): Promise<SlaSettings> {
+  return json('GET', '/api/sla-settings', undefined, { ownRefresh })
 }
 
 /** Mail from the domain then opens tickets for this customer. */

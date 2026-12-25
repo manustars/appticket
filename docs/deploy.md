@@ -235,6 +235,11 @@ default and change these four values, through the API for now
 (`/api/slas`, `/api/sla-settings`); every agent reads them. Changing a value counts nothing
 again. Only the Administrator manages SLAs until a role is given the permission.
 
+Every customer starts on the default SLA, those already there at the upgrade too, whichever SLA
+that is at the time. Agents who manage customers (`customers.manage`) choose another one, or none,
+on the customer's page, in the tab SLA, where they also give the customer a share of deadlines to
+respect and a threshold for at risk of its own in place of the installation's.
+
 ### Agents and roles
 
 Every agent has one role ([ADR 0007](adr/0007-roles-and-permissions.md)). The first agent gets

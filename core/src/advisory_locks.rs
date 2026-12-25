@@ -39,7 +39,8 @@
 //! 9. What is written on tickets or after them: services, topics (of two changes of the list of topics
 //!    that cross, one is refused, to be tried again), an add-on's references to assets, proposals
 //!    closed with the change, the author's draft; the list of SLAs ([`SLAS`]), then the SLAs and
-//!    their versions; last the mailbox's cursor, after the message read.
+//!    their versions, or one SLA alone, shared, as it is chosen for a customer taken before; last
+//!    the mailbox's cursor, after the message read.
 //!
 //! Writing a row that refers to another one locks that one too (`FOR KEY SHARE`), which waits only for
 //! whoever holds it `FOR UPDATE`: what is written after the tickets refers to rows taken before

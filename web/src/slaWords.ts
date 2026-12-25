@@ -1,0 +1,112 @@
+// What an SLA says, in words for agents: its coverage, its closed days and its times by priority;
+// and which SLA a customer has.
+import type { CustomerSla, DayOfCoverage, Priority, SlaContent, SlaTime } from './api/client'
+import { formattingLocale, type Locale } from './i18n/locale'
+import type { I18n } from './i18n/translate'
+
+// The API's description lets a request leave out what the core then takes as nothing; it answers
+// with all of it.
+const timesOf = ({ times }: SlaContent, priority: Priority) => times?.[priority] ?? {}
+
+type Words = Pick<I18n, 't' | 'locale'>
+
+const week = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] as const
+/** The most urgent first, as it is the one asked about first. */
+const priorities: readonly Priority[] = ['urgent', 'high', 'normal', 'low']
+
+/** The name of a day of the week, by its place in `week`. */
+const dayName = (day: number, locale: Locale) =>
+  // 1 January 2024 was a Monday.
+  new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' }).format(Date.UTC(2024, 0, 1 + day))
+
+const listed = (words: string[], locale: Locale) => new Intl.ListFormat(locale).format(words)
+
+/** Days of the week by their places, in order: "Monday to Friday", "Monday and Tuesday", "every day". */
+function daysWords(days: number[], { t, locale }: Words): string {
+  if (days.length === week.length) return t('sla.everyDay')
+  const words: string[] = []
+  for (let first = 0; first < days.length;) {
+    let last = first
+    while (days[last + 1] === days[last] + 1) last++
+    // Two days are as short by their names as from one to the other.
+    if (last - first >= 2) {
+      words.push(t('sla.dayToDay', { from: dayName(days[first], locale), to: dayName(days[last], locale) }))
+    } else {
+      words.push(...days.slice(first, last + 1).map((day) => dayName(day, locale)))
+    }
+    first = last + 1
+  }
+  return listed(words, locale)
+}
+
+function hoursWords(days: string, { opens, closes }: DayOfCoverage, { t }: Words): string {
+  // 00:00 closes a day at its end.
+  if (closes !== '00:00') return t('sla.hours', { days, opens, closes })
+  return opens === '00:00' ? t('sla.wholeDay', { days }) : t('sla.hoursToMidnight', { days, opens })
+}
+
+/**
+ * When the times count: the hours, the days that have the same ones said together, and the
+ * priorities that count at all hours instead.
+ */
+export function coverageWords(content: SlaContent, words: Words): string {
+  const { t, locale } = words
+  // By hours, in the order of the first day that has them.
+  const byHours = new Map<string, { hours: DayOfCoverage; days: number[] }>()
+  for (const [place, name] of week.entries()) {
+    const hours = content.coverage.find((c) => c.day === name)
+    if (!hours) continue
+    const key = `${hours.opens}-${hours.closes}`
+    const same = byHours.get(key)
+    if (same) same.days.push(place)
+    else byHours.set(key, { hours, days: [place] })
+  }
+  const said = [...byHours.values()].map(({ hours, days }) => hoursWords(daysWords(days, words), hours, words))
+  const atAllHours = priorities.filter((p) => {
+    const { at_all_hours, first_response, solution } = timesOf(content, p)
+    return at_all_hours && (first_response || solution)
+  })
+  if (atAllHours.length) {
+    said.push(t('sla.atAllHours', { priorities: listed(atAllHours.map((p) => t(`priority.${p}`)), locale) }))
+  }
+  return said.length ? said.join('; ') : t('sla.noHours')
+}
+
+/** Which days are closed; those listed by hand are counted, and listed by `closedDates`. */
+export function closedDaysWords({ national_holidays_closed: holidays, closed_days: others = [] }: SlaContent, { t }: Words): string {
+  if (!others.length) return t(holidays ? 'sla.closed.holidays' : 'sla.closed.none')
+  return t(holidays ? 'sla.closed.holidaysAndOthers' : 'sla.closed.others', { count: others.length })
+}
+
+/** The closed days listed by hand, as dates. */
+export function closedDates({ closed_days: days = [] }: SlaContent, locale: Locale): string {
+  // A date without a time is read as midnight UTC, and written by the same clock.
+  const format = new Intl.DateTimeFormat(formattingLocale(locale), { dateStyle: 'medium', timeZone: 'UTC' })
+  return days.map((day) => format.format(new Date(day))).join(', ')
+}
+
+const timeWords = ({ amount, unit }: SlaTime, { t }: Words) => t(`sla.time.${unit}`, { count: amount })
+
+/** The times of each priority, the most urgent first: "first response in 1 hour, solution in 8 hours". */
+export function timesWords(content: SlaContent, words: Words): { priority: Priority; words: string }[] {
+  const { t } = words
+  return priorities.map((priority) => {
+    const { first_response: first, solution } = timesOf(content, priority)
+    if (first && solution) {
+      return { priority, words: t('sla.times.both', { first: timeWords(first, words), solution: timeWords(solution, words) }) }
+    }
+    if (first) return { priority, words: t('sla.times.firstOnly', { first: timeWords(first, words) }) }
+    if (solution) return { priority, words: t('sla.times.solutionOnly', { solution: timeWords(solution, words) }) }
+    return { priority, words: t('sla.times.none') }
+  })
+}
+
+/**
+ * Which SLA a customer has, as a list of customers says it. That it is retired is said beside it,
+ * with a tag.
+ */
+export function customerSlaWords({ choice, name }: Pick<CustomerSla, 'choice' | 'name'>, t: I18n['t']): string {
+  if (choice === 'none') return t('customer.slaNone')
+  if (name == null) return t('customer.slaDefaultNoneYet')
+  return choice === 'default' ? t('customer.slaDefault', { name }) : name
+}

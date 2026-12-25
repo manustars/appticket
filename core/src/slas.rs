@@ -72,6 +72,22 @@ pub async fn settings(db: &PgPool) -> Result<Settings> {
     })
 }
 
+/// Refuses a share of deadlines to respect, the installation's or a customer's own, that is none.
+pub(crate) fn check_share(percent: i16) -> Result<()> {
+    if !(1..=100).contains(&percent) {
+        return rule("the share of deadlines to respect goes from 1 to 100 percent");
+    }
+    Ok(())
+}
+
+/// Refuses a threshold for at risk, the installation's or a customer's own, that is none.
+pub(crate) fn check_threshold(percent: i16) -> Result<()> {
+    if !(0..=100).contains(&percent) {
+        return rule("the threshold for at risk goes from 0 to 100 percent");
+    }
+    Ok(())
+}
+
 /// Changes the installation's country, time zone and standard values. What was worked out before
 /// stays as it was: nothing is counted again.
 pub async fn change_settings(db: &PgPool, settings: &Settings) -> Result<()> {
@@ -81,12 +97,8 @@ pub async fn change_settings(db: &PgPool, settings: &Settings) -> Result<()> {
              database, letter for letter, such as Europe/Rome",
         );
     }
-    if !(1..=100).contains(&settings.deadlines_to_respect_percent) {
-        return rule("the share of deadlines to respect goes from 1 to 100 percent");
-    }
-    if !(0..=100).contains(&settings.at_risk_below_percent) {
-        return rule("the threshold for at risk goes from 0 to 100 percent");
-    }
+    check_share(settings.deadlines_to_respect_percent)?;
+    check_threshold(settings.at_risk_below_percent)?;
     sqlx::query(
         "UPDATE installation_settings
          SET country = $1, time_zone = $2, deadlines_to_respect_percent = $3,
@@ -607,6 +619,22 @@ async fn take(tx: &mut PgConnection, id: Uuid) -> Result<Standing> {
         is_default,
         retired,
     })
+}
+
+/// Shared-locks the SLA an agent chooses for a customer, refused when retired, until the choice is
+/// written: retiring it waits, and a choice that waited for that reads it retired. Taken after the
+/// customer.
+pub(crate) async fn share_for_customer(tx: &mut PgConnection, id: Uuid) -> Result<()> {
+    let retired: Option<bool> =
+        sqlx::query_scalar("SELECT retired_at IS NOT NULL FROM slas WHERE id = $1 FOR SHARE")
+            .bind(id)
+            .fetch_optional(tx)
+            .await?;
+    match retired {
+        None => Err(Error::NotFound("SLA")),
+        Some(true) => rule("a retired SLA cannot be chosen for a customer"),
+        Some(false) => Ok(()),
+    }
 }
 
 /// The answer to a write of an SLA's name. The core cleans the name before it is written; should

@@ -29,6 +29,7 @@ mod automatic_messages;
 mod browser_headers;
 mod crossing_changes;
 mod customer_access;
+mod customer_sla;
 mod customers_narrowed;
 mod default_role;
 mod hardware_uuid;
