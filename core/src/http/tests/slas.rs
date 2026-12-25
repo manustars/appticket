@@ -956,3 +956,23 @@ async fn one_sla_is_the_default_whatever_is_asked_at_the_same_moment(db: PgPool)
     }
     assert_eq!(defaults(&admin).await, (1, 6 - retired));
 }
+
+/// Managing SLAs is one of the permissions the product defines, which the list every role's
+/// permissions are chosen from gives after managing topics.
+#[sqlx::test]
+async fn managing_slas_is_on_the_list_of_permissions(db: PgPool) {
+    let admin = Client::new(&db).await;
+    let permissions = admin.get("/api/admin/permissions").await;
+    let names: Vec<&str> = permissions
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|permission| permission.as_str().unwrap())
+        .collect();
+    let at = names.iter().position(|name| *name == "slas.manage");
+    assert_eq!(
+        at.map(|at| names[at - 1]),
+        Some("topics.manage"),
+        "{names:?}"
+    );
+}
