@@ -498,6 +498,10 @@
     "other": "Queued the announcement to {count} people."
   },
   "customers.title": "Customers",
+  "customers.count": {
+    "one": "{count} customer",
+    "other": "{count} customers"
+  },
   "customers.name": "Name",
   "customers.domains": "Mail domains",
   "customers.requesters": "Requesters",
@@ -577,7 +581,18 @@
   "customer.notesHint": "Only agents see the notes; they are never sent to the customer.",
   "customer.edit": "Edit details",
   "customer.offboardedNotice": "Offboarded on {date}. Its history stays, but it gets no new tickets: every message from its requesters and domains waits in the inbox.",
-  "customer.activeTickets": "Tickets not closed",
+  "customer.activeTicketCount": {
+    "one": "{count} ticket not closed",
+    "other": "{count} tickets not closed"
+  },
+  "customer.requesterCount": {
+    "one": "{count} requester",
+    "other": "{count} requesters"
+  },
+  "customerTabs.details": "Details",
+  "customerTabs.sitesAndRequesters": "Sites and requesters",
+  "customerTabs.assets": "Assets",
+  "customerTabs.services": "Services",
   "customer.requesters": "Requesters",
   "customer.domains": "Mail domains",
   "customer.domainsHint": "Mail from an unknown sender at one of these domains opens a ticket for this customer and registers the sender as a requester.",

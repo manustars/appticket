@@ -67,7 +67,7 @@ export function RequesterPage({ id, onChanged, onSignedOut }: PageProps) {
   const readOnly = r.customer.offboarded || !can('customers.manage')
   return (
     <div className="page">
-      <PageHead back={{ href: customerHref(r.customer.id), label: t('requester.back', { customer: r.customer.name }) }}
+      <PageHead back={{ href: customerHref(r.customer.id, 'sites-and-requesters'), label: t('requester.back', { customer: r.customer.name }) }}
         title={requesterLabel(t, r.name, r.addresses[0])} line={(r.departed_at || r.customer.offboarded) ? <>
           {r.departed_at && (
             <span className="marker departed">{t('requester.departedOn', { date: formatTime(r.departed_at) })}</span>

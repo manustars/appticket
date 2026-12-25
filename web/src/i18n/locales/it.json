@@ -511,6 +511,11 @@
     "other": "Messo in coda l'annuncio per {count} persone."
   },
   "customers.title": "Clienti",
+  "customers.count": {
+    "one": "{count} cliente",
+    "many": "{count} di clienti",
+    "other": "{count} clienti"
+  },
   "customers.name": "Nome",
   "customers.domains": "Domini di posta",
   "customers.requesters": "Richiedenti",
@@ -590,7 +595,20 @@
   "customer.notesHint": "Solo gli operatori vedono le note; non vengono mai inviate al cliente.",
   "customer.edit": "Modifica i dettagli",
   "customer.offboardedNotice": "Dismesso il {date}. Lo storico resta, ma non riceve nuovi ticket: ogni messaggio dei suoi richiedenti e domini attende nella posta in arrivo.",
-  "customer.activeTickets": "Ticket non chiusi",
+  "customer.activeTicketCount": {
+    "one": "{count} ticket non chiuso",
+    "many": "{count} di ticket non chiusi",
+    "other": "{count} ticket non chiusi"
+  },
+  "customer.requesterCount": {
+    "one": "{count} richiedente",
+    "many": "{count} di richiedenti",
+    "other": "{count} richiedenti"
+  },
+  "customerTabs.details": "Dettagli",
+  "customerTabs.sitesAndRequesters": "Sedi e richiedenti",
+  "customerTabs.assets": "Asset",
+  "customerTabs.services": "Servizi",
   "customer.requesters": "Richiedenti",
   "customer.domains": "Domini di posta",
   "customer.domainsHint": "La posta di un mittente sconosciuto da uno di questi domini apre un ticket per questo cliente e registra il mittente come richiedente.",
