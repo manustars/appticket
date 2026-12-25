@@ -68,13 +68,24 @@ export function Bench({ filters, number, listHref, onFilters, onChanged, onSigne
   const [chosenFor, setChosenFor] = useState<string | null>(null)
   const first = readings ? groups.find((group) => group.rows.length > 0)?.rows[0].number ?? null : null
   if (number !== null) {
-    if (last !== number) setLast(number)
+    if (last !== number) {
+      setLast(number)
+      // The form of a new ticket goes to the ticket it opened: it has done its work.
+      setOpening(false)
+    }
     if (chosenFor !== null) setChosenFor(null)
   } else if (readings !== null && chosenFor !== listHref) {
     if (last !== first) setLast(first)
     // An empty queue chooses nothing: the first ticket to come is the one to open.
     if (first !== null) setChosenFor(listHref)
   }
+  // A ticket the address newly asks for may be one just opened, which the queue has not read yet:
+  // it is read again then. The bench's first reading is the queue's own.
+  const asked = useRef(number)
+  useEffect(() => {
+    if (number !== null && number !== asked.current) refresh()
+    asked.current = number
+  }, [number, refresh])
   // In a narrow window the address of the list shows the queue alone.
   const open = number ?? (narrow ? null : last)
 
@@ -214,7 +225,8 @@ function QueueRow({ row, open, withAssignee, now }: {
         {row.priority === 'high' && <Tag tone="warn">{t('priority.high')}</Tag>}
         {row.priority === 'urgent' && <Tag tone="danger">{t('priority.urgent')}</Tag>}
         {row.asset_problem && <Tag tone="danger">{t('bench.row.assetProblem')}</Tag>}
-        {!row.assignee_name && <Tag>{t('bench.row.unassigned')}</Tag>}
+        {/* Nobody assigned asks for attention while there is work left on the ticket. */}
+        {waits && !row.assignee_name && <Tag>{t('bench.row.unassigned')}</Tag>}
         {withAssignee && row.assignee_name && (
           <span className="bench-row-assignee">
             <span className="visually-hidden">{t('tickets.assignee')}: </span>{row.assignee_name}
