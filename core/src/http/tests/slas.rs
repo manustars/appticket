@@ -15,7 +15,7 @@ use crate::testing;
 
 /// Monday to Friday from 08:30 to 18:00, national holidays closed, and a time or two for each
 /// priority.
-fn office_hours() -> Value {
+pub(super) fn office_hours() -> Value {
     let day = |day: &str| json!({"day": day, "opens": "08:30", "closes": "18:00"});
     json!({
         "coverage": [
@@ -58,7 +58,7 @@ fn with_one_time(coverage: Value, solution: Value, at_all_hours: bool) -> Value 
 }
 
 /// Makes an SLA called `name` that says `content`; its id.
-async fn make(api: &Client, name: &str, content: Value) -> String {
+pub(super) async fn make(api: &Client, name: &str, content: Value) -> String {
     let (status, json) = api
         .call(
             "POST",
@@ -102,7 +102,7 @@ async fn read(api: &Client, id: &str) -> Value {
 }
 
 /// What a refused call answers: its status and its sentence.
-async fn refused(
+pub(super) async fn refused(
     api: &Client,
     method: &str,
     uri: &str,
@@ -115,7 +115,7 @@ async fn refused(
     )
 }
 
-fn conflict(sentence: &str) -> (StatusCode, String) {
+pub(super) fn conflict(sentence: &str) -> (StatusCode, String) {
     (StatusCode::CONFLICT, sentence.to_owned())
 }
 

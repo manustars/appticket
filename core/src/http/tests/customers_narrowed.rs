@@ -72,10 +72,15 @@ async fn all_customers(db: &PgPool) -> [Client; 2] {
     ]
 }
 
+/// The SLA of a customer nobody chose one for, while no SLA exists.
+fn no_sla_yet() -> Value {
+    json!({"choice": "default", "id": null, "name": null, "retired": false})
+}
+
 fn brightfield_summary(c: &Customers) -> Value {
     json!({"id": c.brightfield, "name": "Brightfield", "is_help_desk": false,
            "offboarded_at": null, "domains": ["brightfield.test"],
-           "requesters": 1, "active_tickets": 1})
+           "requesters": 1, "active_tickets": 1, "sla": no_sla_yet()})
 }
 
 #[sqlx::test]
@@ -98,10 +103,11 @@ async fn the_list_of_all_customers_holds_only_those_within_the_access(db: PgPool
             json!([
                 brightfield_summary(&c),
                 {"id": c.help_desk, "name": "Northgate", "is_help_desk": true,
-                 "offboarded_at": null, "domains": [], "requesters": 0, "active_tickets": 0},
+                 "offboarded_at": null, "domains": [], "requesters": 0, "active_tickets": 0,
+                 "sla": no_sla_yet()},
                 {"id": c.oakmont, "name": "Oakmont", "is_help_desk": false,
                  "offboarded_at": null, "domains": ["oakmont.test"],
-                 "requesters": 2, "active_tickets": 3},
+                 "requesters": 2, "active_tickets": 3, "sla": no_sla_yet()},
             ])
         );
     }

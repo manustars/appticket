@@ -1287,7 +1287,7 @@ span.priority.urgent { border-color: var(--warn); font-weight: 700; }
    its fields as wide as in a card of the page's measure. */
 .page.customer-page { max-width: none; }
 .customer-page .card > form.stacked { max-width: calc(var(--page-measure) - 2rem - 2px); }
-/* The four parts of a customer's page, one for each tab: all are kept while the page is open, so
+/* The parts of a customer's page, one for each tab: all are kept while the page is open, so
    that what is typed in one is still there after a look at another, and only the tab's own is
    shown. A part is laid out as the page is; one not shown takes no room and no focus, which the
    rule says again since a part's own display would otherwise undo `hidden`. */
@@ -1298,6 +1298,14 @@ span.priority.urgent { border-color: var(--warn); font-weight: 700; }
    one column where two would be narrower than a card reads well. */
 .customer-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); align-items: start; gap: 0.9rem; }
 .customer-details > div { display: grid; gap: 0.9rem; min-width: 0; }
+/* A customer's page, the SLA tab: the choice of the SLA with its Save beside it; the times one
+   under the other, a line for each priority; and the two values, each a sentence with its field in
+   it and under it whose value it is. */
+.sla-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
+.sla-times { display: grid; gap: 0.2rem; margin: 0; padding: 0; list-style: none; }
+.sla-values { display: grid; justify-items: start; gap: 0.9rem; }
+.sla-values > div { display: grid; gap: 0.3rem; }
+.sla-values input { width: 5rem; margin: 0 0.15rem; }
 /* A mail domain as a removable pill: the cross that removes it is a round button at the pill's
    end, quiet until the pointer or the keyboard is on it, then in the danger colour; it is named
    by its label, so the cross is not what says it. */

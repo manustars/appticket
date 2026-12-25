@@ -22,6 +22,40 @@ pub struct CustomerSummary {
     pub requesters: i64,
     /// Tickets that are not closed.
     pub active_tickets: i64,
+    #[sqlx(flatten)]
+    pub sla: CustomerSla,
+}
+
+/// How a customer's SLA is chosen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema, sqlx::Type)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+#[schema(as = CustomerSlaChoice)]
+pub enum SlaChoice {
+    /// The default, whichever SLA that is at the time. Every customer starts on it.
+    Default,
+    /// One SLA by name.
+    Named,
+    /// No SLA.
+    None,
+}
+
+/// Which SLA a customer has.
+#[derive(Serialize, ToSchema, sqlx::FromRow)]
+pub struct CustomerSla {
+    #[sqlx(rename = "sla_choice")]
+    pub choice: SlaChoice,
+    /// The SLA the choice comes to now: for the default, the one that is the default. None for no
+    /// SLA, and for the default while no SLA exists.
+    #[sqlx(rename = "sla_id")]
+    pub id: Option<Uuid>,
+    /// Its name.
+    #[sqlx(rename = "sla_name")]
+    pub name: Option<String>,
+    /// Whether it was retired after it was chosen: it stays the customer's until another choice is
+    /// made.
+    #[sqlx(rename = "sla_retired")]
+    pub retired: bool,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -40,6 +74,12 @@ pub struct CustomerDetail {
     pub website: Option<String>,
     /// Internal notes, seen only by agents.
     pub notes: String,
+    /// The customer's own share of deadlines to respect, in hundredths; null for the
+    /// installation's.
+    pub deadlines_to_respect_percent: Option<i16>,
+    /// The customer's own threshold for a ticket at risk, in hundredths; null for the
+    /// installation's.
+    pub at_risk_below_percent: Option<i16>,
     pub requester_list: Vec<RequesterEntry>,
     /// The customer's sites, active ones first.
     pub sites: Vec<crate::sites::Site>,
@@ -71,8 +111,10 @@ const SUMMARIES: &str = "SELECT c.id, c.name, c.is_help_desk, c.offboarded_at,
                   WHERE d.customer_id = c.id), '{}') AS domains,
         (SELECT count(*) FROM requesters r WHERE r.customer_id = c.id) AS requesters,
         (SELECT count(*) FROM tickets t WHERE t.customer_id = c.id AND t.state <> 'closed')
-            AS active_tickets
+            AS active_tickets,
+        c.sla_choice, s.id AS sla_id, s.name AS sla_name, s.retired_at IS NOT NULL AS sla_retired
      FROM customers c
+     LEFT JOIN slas s ON s.id = c.sla_id OR (c.sla_choice = 'default' AND s.is_default)
      WHERE ($1::uuid IS NULL OR c.id = $1) AND ($2::uuid[] IS NULL OR c.id = ANY($2))
      ORDER BY c.offboarded_at IS NOT NULL, c.name";
 
@@ -120,6 +162,7 @@ pub async fn detail(db: &PgPool, id: Uuid) -> Result<CustomerDetail> {
     .bind(id)
     .fetch_one(db)
     .await?;
+    let own = sla_values(db, id).await?;
     let requester_list = sqlx::query_as(
         "SELECT r.id, r.name, r.site_id, r.departed_at IS NOT NULL AS departed,
                 coalesce((SELECT array_agg(a.address ORDER BY a.created_at, a.address)
@@ -142,10 +185,98 @@ pub async fn detail(db: &PgPool, id: Uuid) -> Result<CustomerDetail> {
         phone: details.phone,
         website: details.website,
         notes: details.notes,
+        deadlines_to_respect_percent: own.deadlines_to_respect_percent,
+        at_risk_below_percent: own.at_risk_below_percent,
         requester_list,
         sites: crate::sites::of(db, id).await?,
         external_references: crate::external_references::of(db, id).await?,
     })
+}
+
+/// The SLA an agent chooses for a customer.
+#[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
+#[serde(tag = "choice", rename_all = "snake_case")]
+#[schema(as = ChosenSla)]
+pub enum ChosenSla {
+    /// The default, whichever SLA that is at the time.
+    Default,
+    /// One SLA by name, which is not retired.
+    Named { sla_id: Uuid },
+    /// No SLA.
+    None,
+}
+
+/// Gives the customer another SLA, for the tickets opened from then on; an offboarded customer's
+/// does not change.
+pub async fn choose_sla(db: &PgPool, id: Uuid, chosen: ChosenSla) -> Result<()> {
+    let mut tx = db.begin().await?;
+    lock_active(&mut tx, id).await?;
+    let (choice, sla) = match chosen {
+        ChosenSla::Default => (SlaChoice::Default, None),
+        ChosenSla::Named { sla_id } => {
+            crate::slas::share_for_customer(&mut tx, sla_id).await?;
+            (SlaChoice::Named, Some(sla_id))
+        }
+        ChosenSla::None => (SlaChoice::None, None),
+    };
+    sqlx::query("UPDATE customers SET sla_choice = $2, sla_id = $3 WHERE id = $1")
+        .bind(id)
+        .bind(choice)
+        .bind(sla)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// A customer's own values in place of the installation's standard ones. Both are required, so
+/// that a body that forgets one does not give it back to the standard.
+#[derive(Debug, Clone, Copy, Deserialize, ToSchema, sqlx::FromRow)]
+pub struct CustomerSlaValues {
+    /// The share of deadlines to respect, in hundredths, from 1 to 100; null for the
+    /// installation's.
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[schema(required = true)]
+    pub deadlines_to_respect_percent: Option<i16>,
+    /// A ticket is at risk when less than this share of a deadline's time is left, in hundredths,
+    /// from 0 to 100; null for the installation's.
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[schema(required = true)]
+    pub at_risk_below_percent: Option<i16>,
+}
+
+async fn sla_values(db: &PgPool, id: Uuid) -> Result<CustomerSlaValues> {
+    Ok(sqlx::query_as(
+        "SELECT deadlines_to_respect_percent, at_risk_below_percent FROM customers WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_one(db)
+    .await?)
+}
+
+/// Replaces the installation's standard values on the customer, or gives it back to them. Which
+/// SLA the customer has is not looked at, so that they change also when it is retired; an
+/// offboarded customer's do not change.
+pub async fn set_sla_values(db: &PgPool, id: Uuid, own: &CustomerSlaValues) -> Result<()> {
+    if let Some(share) = own.deadlines_to_respect_percent {
+        crate::slas::check_share(share)?;
+    }
+    if let Some(threshold) = own.at_risk_below_percent {
+        crate::slas::check_threshold(threshold)?;
+    }
+    let mut tx = db.begin().await?;
+    lock_active(&mut tx, id).await?;
+    sqlx::query(
+        "UPDATE customers SET deadlines_to_respect_percent = $2, at_risk_below_percent = $3
+         WHERE id = $1",
+    )
+    .bind(id)
+    .bind(own.deadlines_to_respect_percent)
+    .bind(own.at_risk_below_percent)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 fn clean_name(name: &str) -> Result<&str> {

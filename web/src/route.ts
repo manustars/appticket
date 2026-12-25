@@ -76,7 +76,7 @@ export const adminTabs = ['agents', 'roles', 'kinds', 'topics', 'addons', 'mail'
 export type AdminTab = (typeof adminTabs)[number]
 
 /** The tabs of a customer's page, in the order they are shown. */
-export const customerTabs = ['details', 'sites-and-requesters', 'assets', 'services'] as const
+export const customerTabs = ['details', 'sites-and-requesters', 'assets', 'services', 'sla'] as const
 export type CustomerTab = (typeof customerTabs)[number]
 
 export const ticketHref = (number: number) => `#/tickets/${number}`

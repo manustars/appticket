@@ -1407,6 +1407,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/customers/{id}/sla": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Gives a customer the default SLA, whichever it is at the time, an SLA by name, which is not
+         *     retired, or none. It holds for the tickets opened from then on: those there are stay as they
+         *     are.
+         */
+        put: operations["choose_sla"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/customers/{id}/sla-values": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Gives a customer its own share of deadlines to respect and threshold for at risk, in place of
+         *     the installation's standard values (`/api/sla-settings`), or gives it back to them: both
+         *     together, null for the standard. A value equal to the standard is still the customer's own, and
+         *     stays when the standard changes.
+         */
+        put: operations["set_sla_values"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/external-references/names": {
         parameters: {
             query?: never;
@@ -3763,6 +3806,19 @@ export interface components {
         BTreeMap: {
             [key: string]: string;
         };
+        /** @description The SLA an agent chooses for a customer. */
+        ChosenSla: {
+            /** @enum {string} */
+            choice: "default";
+        } | {
+            /** @enum {string} */
+            choice: "named";
+            /** Format: uuid */
+            sla_id: string;
+        } | {
+            /** @enum {string} */
+            choice: "none";
+        };
         /** @description A conflict an add-on reports. */
         Conflict: {
             /** @description What is not imported and why, in each language the add-on wrote it in. */
@@ -3869,6 +3925,18 @@ export interface components {
         CustomerDetail: components["schemas"]["CustomerSummary"] & {
             /** @description The customer's postal address; it can span several lines. */
             address?: string | null;
+            /**
+             * Format: int32
+             * @description The customer's own threshold for a ticket at risk, in hundredths; null for the
+             *     installation's.
+             */
+            at_risk_below_percent?: number | null;
+            /**
+             * Format: int32
+             * @description The customer's own share of deadlines to respect, in hundredths; null for the
+             *     installation's.
+             */
+            deadlines_to_respect_percent?: number | null;
             /** @description The names other systems use for the customer, by system and name. */
             external_references: components["schemas"]["ExternalReference"][];
             legal_name?: string | null;
@@ -3918,6 +3986,46 @@ export interface components {
             is_help_desk: boolean;
             name: string;
         };
+        /** @description Which SLA a customer has. */
+        CustomerSla: {
+            choice: components["schemas"]["CustomerSlaChoice"];
+            /**
+             * Format: uuid
+             * @description The SLA the choice comes to now: for the default, the one that is the default. None for no
+             *     SLA, and for the default while no SLA exists.
+             */
+            id?: string | null;
+            /** @description Its name. */
+            name?: string | null;
+            /**
+             * @description Whether it was retired after it was chosen: it stays the customer's until another choice is
+             *     made.
+             */
+            retired: boolean;
+        };
+        /**
+         * @description How a customer's SLA is chosen.
+         * @enum {string}
+         */
+        CustomerSlaChoice: "default" | "named" | "none";
+        /**
+         * @description A customer's own values in place of the installation's standard ones. Both are required, so
+         *     that a body that forgets one does not give it back to the standard.
+         */
+        CustomerSlaValues: {
+            /**
+             * Format: int32
+             * @description A ticket is at risk when less than this share of a deadline's time is left, in hundredths,
+             *     from 0 to 100; null for the installation's.
+             */
+            at_risk_below_percent: number | null;
+            /**
+             * Format: int32
+             * @description The share of deadlines to respect, in hundredths, from 1 to 100; null for the
+             *     installation's.
+             */
+            deadlines_to_respect_percent: number | null;
+        };
         CustomerSummary: {
             /**
              * Format: int64
@@ -3934,6 +4042,7 @@ export interface components {
             offboarded_at?: string | null;
             /** Format: int64 */
             requesters: number;
+            sla: components["schemas"]["CustomerSla"];
         };
         /** @description The hours of one day of a coverage, by the clock of the installation's time zone. */
         DayOfCoverage: {
@@ -9336,6 +9445,119 @@ export interface operations {
                 };
             };
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    choose_sla: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The customer */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChosenSla"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The customer, or the SLA, is not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    set_sla_values: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The customer */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomerSlaValues"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

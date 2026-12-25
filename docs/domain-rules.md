@@ -418,6 +418,10 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
 - Every customer has one SLA by name, the default, whichever SLA that is at the time, or none.
   Several customers can have the same one. A customer has the default until another choice is
   made for it. There is no contract in the product: an agent who manages customers chooses.
+- A retired SLA cannot be chosen for a customer. A customer that has an SLA by name when it is
+  retired keeps it, shown as retired, until another choice is made for it: retiring an SLA neither
+  takes it from a customer nor waits for one to give it up, and until then the tickets opened for
+  the customer take it as it last read. An offboarded customer's SLA and values do not change.
 - An SLA gives each priority a first response time and a solution time; either can be missing,
   and a ticket whose priority has no time has no deadline of that kind. A time is a whole number,
   at least 1, of minutes, hours or working days.
@@ -497,13 +501,15 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
 - Closing a ticket without resolving it stops its times. A deadline missed by then is missed; one
   not missed counts neither as met nor as missed.
 - Apart from a change of priority and a move, a ticket keeps the SLA it was opened with, as it
-  read then: editing an SLA, retiring it, giving a customer another one or making another one the
-  default applies to the tickets opened afterwards.
+  read then: editing an SLA, giving a customer another one or making another one the default
+  applies to the tickets opened afterwards, and retiring one changes no ticket.
 - The installation has two standard values: the share of deadlines to respect, which statistics
   show the share met against, and the threshold under which a ticket with a deadline not yet
   missed is at risk. Each is a whole number of hundredths, the share from 1 to 100 and the
   threshold from 0, under which no ticket is at risk, to 100. Each can be replaced on a single
-  customer, for that customer's tickets.
+  customer, for that customer's tickets, within the same bounds, and given back to the standard. A
+  value replaced is the customer's own also when it equals the standard one, and stays as it is
+  when the standard changes; one not replaced follows it.
 - A deadline missed, or at risk, is shown to agents and counted. It changes nothing by itself:
   not the ticket's state, priority or assignee. No notification is sent and no event goes to
   add-ons for now. Requesters never see a deadline, in the portal or in a message.
