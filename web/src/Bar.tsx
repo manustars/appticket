@@ -38,7 +38,10 @@ export function Bar({ section, onAccount, listHref, tickets, inbox, onSignOut, o
   return (
     <header className="bar">
       <p className="wordmark">{t('app.title')}</p>
-      <nav className="sections" aria-label={t('desk.sections')} ref={sections}>
+      {/* The section the keyboard comes to is shown whole: a browser leaves one that is half in view
+          where it is, its focus ring cut. */}
+      <nav className="sections" aria-label={t('desk.sections')} ref={sections}
+        onFocus={(e) => bringIntoView(e.currentTarget, e.target)}>
         {/* The count is of the list as filtered, as the list itself shows it. */}
         <a href={listHref} aria-current={current('tickets')}>
           {t('desk.tickets')} {tickets !== null && <span className="section-count">{formatNumber(tickets)}</span>}
@@ -57,13 +60,25 @@ export function Bar({ section, onAccount, listHref, tickets, inbox, onSignOut, o
   )
 }
 
-/** The room kept around the current section when its box scrolls to show it, in px. */
+/** The room kept around a section when the sections' box scrolls to show it, in px. */
 const roomAround = 8
+
+/** Scrolls the sections' box, sideways only, by the least that shows `section` whole. */
+function bringIntoView(sections: HTMLElement, section: HTMLElement) {
+  const start = section.getBoundingClientRect().left - sections.getBoundingClientRect().left
+    + sections.scrollLeft - sections.clientLeft
+  sections.scrollLeft = scrollToShow(
+    { scrolled: sections.scrollLeft, shown: sections.clientWidth },
+    { start, size: section.offsetWidth },
+    roomAround,
+  )
+}
 
 /**
  * Keeps the current section in view in a window too narrow for all the sections, where their box
  * scrolls sideways: when the page changes (`shown` says what is shown), and whenever the box or a
- * section changes size, as when the window does or a count arrives. Gives the ref of the box.
+ * section changes size, as when the window does or a count arrives. Not while the keyboard is on a
+ * section, which is the one in view then (the bar's onFocus). Gives the ref of the box.
  */
 function useCurrentInView(shown: string) {
   const box = useRef<HTMLElement>(null)
@@ -72,14 +87,7 @@ function useCurrentInView(shown: string) {
     if (!sections) return
     const show = () => {
       const current = sections.querySelector<HTMLElement>('[aria-current="page"]')
-      if (!current) return
-      const start = current.getBoundingClientRect().left - sections.getBoundingClientRect().left
-        + sections.scrollLeft - sections.clientLeft
-      sections.scrollLeft = scrollToShow(
-        { scrolled: sections.scrollLeft, shown: sections.clientWidth },
-        { start, size: current.offsetWidth },
-        roomAround,
-      )
+      if (current && !sections.contains(document.activeElement)) bringIntoView(sections, current)
     }
     // An observer says the sizes once when it starts, which shows the section of the page opened.
     const sizes = new ResizeObserver(show)
