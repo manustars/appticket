@@ -770,6 +770,27 @@ async fn an_sla_is_looked_for_before_its_new_content_is_read(db: PgPool) {
         .await,
         conflict("A retired SLA is not edited.")
     );
+    // A name is read after the SLA is looked for, likewise.
+    assert_eq!(
+        refused(
+            &admin,
+            "PUT",
+            &format!("/api/slas/{}/name", Uuid::new_v4()),
+            Some(json!({"name": " "}))
+        )
+        .await,
+        (StatusCode::NOT_FOUND, "SLA not found.".to_owned())
+    );
+    assert_eq!(
+        refused(
+            &admin,
+            "PUT",
+            &format!("/api/slas/{premium}/name"),
+            Some(json!({"name": " "}))
+        )
+        .await,
+        conflict("A retired SLA is not renamed.")
+    );
 }
 
 /// An SLA that does not exist is not found, whatever is asked of it.

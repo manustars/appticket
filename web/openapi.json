@@ -16280,7 +16280,7 @@
       },
       "Weekday": {
         "type": "string",
-        "description": "A day of the week, kept in the database by its number: from 1, Monday, to 7, Sunday.",
+        "description": "A day of the week.",
         "enum": [
           "monday",
           "tuesday",

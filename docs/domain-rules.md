@@ -418,9 +418,12 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
   count. It can count a priority at all hours of every day, closed days included. It says whether
   the national holidays of the installation's country are closed days, and lists any other closed
   day by hand, at most 1000 of them.
-- An SLA says only what can be counted: hours that close after they open, and times that have an
-  end in its coverage, within the century the product counts ahead. A coverage with no hours on
-  any day is allowed as long as no time is counted in it.
+- When an SLA is made or edited, what cannot be counted then is refused: hours that do not close
+  after they open, and a time that has no end in the coverage within the century the product
+  counts ahead. A coverage with no hours on any day is allowed as long as no time is counted in
+  it. The check is made once, on the version as it is written: a later change of the
+  installation's country or time zone, or of the list of national holidays, is not checked
+  against the versions there are, so whoever counts a time still allows for no answer.
 - An installation has one country, of the list the product knows (only Italy for now), and one
   time zone, one of the IANA time-zone database by its name there. The product computes the
   national holidays of the country; nobody enters them. A change of either, or of a standard
