@@ -48,14 +48,14 @@ CREATE UNIQUE INDEX slas_name_among_not_retired ON slas (lower(name)) WHERE reti
 -- At most one SLA is the default.
 CREATE UNIQUE INDEX slas_one_default ON slas (is_default) WHERE is_default;
 
--- While any SLA that is not retired exists, one of them is the default: checked when the change
--- ends, so that the default can pass from one SLA to another within it. The core makes every
+-- While any SLA exists, one that is not retired is the default: checked when the change ends,
+-- so that the default can pass from one SLA to another within it. The core makes every
 -- change of the SLAs take its turn (core/src/advisory_locks.rs), which is what holds the rule
 -- between two changes made at the same moment; this is what holds it within one.
 CREATE FUNCTION slas_have_a_default() RETURNS trigger
     LANGUAGE plpgsql AS $$
 BEGIN
-    IF EXISTS (SELECT 1 FROM slas WHERE retired_at IS NULL)
+    IF EXISTS (SELECT 1 FROM slas)
        AND NOT EXISTS (SELECT 1 FROM slas WHERE is_default) THEN
         RAISE EXCEPTION 'while an SLA exists, one is the default'
             USING ERRCODE = 'check_violation', CONSTRAINT = 'slas_have_a_default';
