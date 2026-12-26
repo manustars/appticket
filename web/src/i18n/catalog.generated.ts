@@ -916,8 +916,9 @@ export interface Messages {
   "statistics.sla.missedInPeriod": { plural: false; placeholders: never; tags: never }
   "statistics.sla.toRespect": { plural: false; placeholders: "share"; tags: never }
   "statistics.sla.met": { plural: false; placeholders: "met" | "of"; tags: never }
-  "statistics.sla.share": { plural: false; placeholders: "met" | "percent"; tags: never }
-  "statistics.sla.respected": { plural: false; placeholders: never; tags: never }
+  "statistics.sla.share": { plural: false; placeholders: "met" | "of" | "percent"; tags: never }
+  "statistics.sla.metRespected": { plural: false; placeholders: "met" | "of" | "share"; tags: "verdict" }
+  "statistics.sla.metUnder": { plural: false; placeholders: "met" | "of" | "share"; tags: "verdict" }
   "statistics.sla.under": { plural: false; placeholders: never; tags: never }
   "statistics.sla.noneEnded": { plural: false; placeholders: never; tags: never }
   "statistics.sla.noneEndedInPeriod": { plural: false; placeholders: never; tags: never }
@@ -925,6 +926,11 @@ export interface Messages {
   "statistics.sla.change.down": { plural: false; placeholders: "before"; tags: never }
   "statistics.sla.change.before": { plural: false; placeholders: "before"; tags: never }
   "statistics.sla.change.noneBefore": { plural: false; placeholders: never; tags: never }
+  "statistics.sla.change.littleUp": { plural: false; placeholders: "before"; tags: never }
+  "statistics.sla.change.littleDown": { plural: false; placeholders: "before"; tags: never }
+  "statistics.sla.change.noSlaBefore": { plural: false; placeholders: never; tags: never }
+  "statistics.sla.change.fromNone": { plural: false; placeholders: never; tags: never }
+  "statistics.sla.change.stillNone": { plural: false; placeholders: never; tags: never }
   "statistics.sla.overTime": { plural: false; placeholders: never; tags: never }
   "statistics.sla.noSla": { plural: false; placeholders: never; tags: never }
   "statistics.sla.none": { plural: false; placeholders: never; tags: never }

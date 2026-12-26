@@ -86,6 +86,16 @@ async fn the_ticket_list_its_filters_and_its_search_cover_only_the_customers_wit
     db: PgPool,
 ) {
     let t = two_customers(&db).await;
+    // A deadline of each, past due and open, for the statistics.
+    sqlx::query(
+        "INSERT INTO ticket_deadlines (ticket_id, kind, started_at, working_seconds, at_all_hours,
+                                       due_at)
+         SELECT id, 'solution', now() - interval '2 hours', 3600, true, now() - interval '1 hour'
+         FROM tickets",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
     for agent in [&t.limited_agent, &t.all_customers_agent] {
         sqlx::query("UPDATE tickets SET assignee_id = $1")
             .bind(agent.agent)
@@ -125,6 +135,10 @@ async fn the_ticket_list_its_filters_and_its_search_cover_only_the_customers_wit
                 .get(&format!("/api/statistics/overview?{filter}"))
                 .await;
             assert_eq!(overview["opened"]["value"], tickets.len(), "{filter}");
+            let sla = agent.get(&format!("/api/statistics/sla?{filter}")).await;
+            assert_eq!(sla["missed"]["value"], tickets.len(), "{filter}");
+            let customers = sla["by_customer"].as_array().unwrap();
+            assert_eq!(customers.len(), tickets.len(), "{filter}");
         }
         for filter in ["state=open", "assignee=me", "q=Printer"] {
             assert_eq!(

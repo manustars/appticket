@@ -7,7 +7,7 @@ import italian from './i18n/locales/it.json'
 import { createI18n } from './i18n/translate'
 import { defaultStatisticsFilters, type StatisticsFilters } from './route'
 import {
-  beingTyped, bucketSlot, changeWords, dayWords, filterWords, noneOverTime, overTimeWords, percentWords, periodProblem,
+  beingTyped, bucketSlot, changeWords, dayWords, deadlinesChangeWords, filterWords, noneOverTime, overTimeWords, percentWords, periodProblem,
   periodWords, shareChangeWords, shareWords,
 } from './statisticsWords'
 
@@ -73,9 +73,9 @@ describe('how a figure changed', () => {
     ['the same', { value: 4, before: 4, change_percent: 0 }, null,
       'As in the period before (4)', 'Come nel periodo prima (4)'],
     ['from none', { value: 4, before: 0, change_percent: null }, '▲',
-      'None in the period before', 'Zero nel periodo prima'],
+      'None in the period before', 'Nessuno nel periodo prima'],
     ['none in either', { value: 0, before: 0, change_percent: null }, null,
-      'None in the period before either', 'Zero anche nel periodo prima'],
+      'None in the period before either', 'Nessuno nemmeno nel periodo prima'],
     ['nothing to compare with', { value: 4, before: null, change_percent: null }, null,
       'No comparison: the period before is not complete', 'Nessun confronto: il periodo prima non è completo'],
   ])('%s', (_, figure, arrow, inEnglish, translated) => {
@@ -103,11 +103,31 @@ describe('a share of deadlines met', () => {
     ['up', share(9, 10, 90), share(8, 10, 80), '▲', 'Up from 80% in the period before', 'In aumento: 80% nel periodo prima'],
     ['down', share(8, 10, 80), share(9, 10, 90), '▼', 'Down from 90% in the period before', 'In calo: 90% nel periodo prima'],
     ['the same', share(8, 10, 80), share(4, 5, 80), null, 'As in the period before (80%)', 'Come nel periodo prima (80%)'],
+    ['up, to one that reads the same', share(909, 1000, 90), share(9, 10, 90), '▲',
+      'Up by less than one point from 90% in the period before', 'In aumento di meno di un punto: 90% nel periodo prima'],
+    ['down, to one that reads the same', share(9, 10, 90), share(909, 1000, 90), '▼',
+      'Down by less than one point from 90% in the period before', 'In calo di meno di un punto: 90% nel periodo prima'],
     ['none before', share(8, 10, 80), none, null, 'None ended in the period before', 'Nessuna conclusa nel periodo prima'],
     ['none now', none, share(4, 5, 80), null, '80% in the period before', '80% nel periodo prima'],
   ])('that changed: %s', (_, now, before, arrow, inEnglish, translated) => {
     expect(shareChangeWords({ ...now, before }, english)).toEqual({ arrow, words: inEnglish })
     expect(shareChangeWords({ ...now, before }, inItalian)).toEqual({ arrow, words: translated })
+  })
+})
+
+describe('how the deadlines met or missed changed', () => {
+  it.each<[string, StatisticsFigure, string | null, string, string]>([
+    ['more', { value: 4, before: 3, change_percent: 33 }, '▲',
+      '33% more than in the period before (3)', '33% in più del periodo prima (3)'],
+    ['from none', { value: 4, before: 0, change_percent: null }, '▲', 'None in the period before', 'Nessuna nel periodo prima'],
+    ['none in either', { value: 0, before: 0, change_percent: null }, null,
+      'None in the period before either', 'Nessuna nemmeno nel periodo prima'],
+    ['no SLA before', { value: 4, before: null, change_percent: null }, null,
+      'No comparison: there was no SLA yet when the period before started',
+      "Nessun confronto: all'inizio del periodo prima non c'era ancora un SLA"],
+  ])('%s', (_, figure, arrow, inEnglish, translated) => {
+    expect(deadlinesChangeWords(figure, english)).toEqual({ arrow, words: inEnglish })
+    expect(deadlinesChangeWords(figure, inItalian)).toEqual({ arrow, words: translated })
   })
 })
 

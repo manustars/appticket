@@ -1827,7 +1827,8 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 .chart-grid { stroke: var(--chart-grid); }
 .chart-axis { stroke: var(--chart-axis); }
 .chart-over { pointer-events: none; }
-/* The value the others are measured against, across the chart; its words keep clear of the grid. */
+/* The value the others are measured against, across the chart; its words keep clear of the grid and of the
+   series they are drawn over. */
 .chart-against { stroke: var(--muted); stroke-width: 1.5px; stroke-dasharray: 5 4; }
 .chart .chart-against-words { stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; paint-order: stroke; }
 .chart-slot { outline: none; }
@@ -1838,18 +1839,15 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 .chart-tooltip p { display: flex; align-items: center; gap: 0.4rem; margin: 0; }
 .chart-tooltip .chart-tooltip-name { color: var(--muted); font-weight: 600; }
 .chart-note { color: var(--muted); font-size: 0.8333rem; font-weight: 400; }
-/* The same numbers as a table. */
-.card .chart-table tbody th { color: var(--text); font-size: inherit; font-weight: 400; white-space: normal; }
-.chart-table .chart-note { display: block; }
-.card .chart-table tbody tr:last-child th { border-bottom: 0; }
+/* The same numbers as a table, and the tables that are a chart of their own (.share-table). */
+.card :is(.chart-table, .share-table) tbody th { color: var(--text); font-size: inherit; font-weight: 400; white-space: normal; }
+:is(.chart-table, .share-table) .chart-note { display: block; }
+.card :is(.chart-table, .share-table) tbody tr:last-child th { border-bottom: 0; }
 /* The shares by priority and by customer (StatisticsSlaTab.tsx): two cards beside each other where
    both fit, and in each share a bar with a mark at the share to respect. */
 .share-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 32rem), 1fr)); align-items: start; gap: 0.8rem; }
 .share-cards > .card { grid-template-columns: minmax(0, 1fr); }
-.share-table .chart-note { display: block; }
-.card .share-table tbody tr:last-child th { border-bottom: 0; }
 .share-cards > .card > button { justify-self: start; }
-.card .share-table tbody th { color: var(--text); font-size: inherit; font-weight: 400; white-space: normal; }
 .share { display: flex; align-items: center; gap: 0.45rem; white-space: nowrap; }
 .verdict { display: inline-flex; align-items: center; gap: 0.2rem; font-weight: 700; white-space: nowrap; }
 .verdict.respected { color: var(--good); }

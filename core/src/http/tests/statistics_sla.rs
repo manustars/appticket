@@ -14,6 +14,7 @@ use uuid::Uuid;
 use super::portal_messages::e_mail_by;
 use super::slas::{make, office_hours};
 use super::statistics::Desk;
+use super::ticket_origin::opened;
 use super::{ADA, agent_with};
 use crate::customer_access::CustomerAccess;
 use crate::testing;
@@ -510,6 +511,57 @@ async fn a_moved_ticket_takes_its_deadlines_with_it(db: PgPool) {
         customers[0]["solution"],
         json!({"met": 1, "of": 2, "percent": 50, "respected": true})
     );
+}
+
+/// The priority, the topic and the origin each narrow every figure to the deadlines of the tickets
+/// that have it, and together they all apply.
+#[sqlx::test]
+async fn the_shares_are_filtered_by_priority_topic_and_origin(db: PgPool) {
+    let desk = desk(db).await;
+    let admin = desk.admin().await;
+    let body = json!({"names": {"en": "Badges", "it": "Badge"}});
+    let topic = admin
+        .does("POST", "/api/topics", body, StatusCode::CREATED)
+        .await;
+    let badges = topic["id"].as_str().unwrap();
+    // By mail, both its deadlines met; by hand and on the topic, met; by hand and urgent, missed.
+    let by_mail = desk.writes(ADA, "2026-03-03T08:00:00Z").await;
+    desk.replies(by_mail, "resolved", "2026-03-03T09:00:00Z")
+        .await;
+    let body = json!({"customer_id": desk.brightfield, "title": "Badge", "topic_id": badges});
+    let on_badges = opened(&desk.admin().await, "/api/tickets", body).await;
+    desk.moves(on_badges, &[("resolved", "2026-03-03T10:00:00Z")])
+        .await;
+    let urgent = desk.opens(desk.brightfield, "2026-03-03T10:00:00Z").await;
+    desk.gives(urgent, "urgent", "2026-03-03T10:00:00Z").await;
+    desk.moves(urgent, &[("resolved", "2026-03-03T15:00:00Z")])
+        .await;
+    for (filter, first_response, solution) in [
+        (String::new(), "1/1", "2/3"),
+        ("priority=urgent".to_owned(), "0/0", "0/1"),
+        ("priority=normal".to_owned(), "1/1", "2/2"),
+        (format!("topic={badges}"), "0/0", "1/1"),
+        ("origin=mail".to_owned(), "1/1", "1/1"),
+        ("origin=agent".to_owned(), "0/0", "1/2"),
+        (format!("origin=agent&topic={badges}"), "0/0", "1/1"),
+        (format!("priority=urgent&topic={badges}"), "0/0", "0/0"),
+    ] {
+        let answer = desk
+            .sla(&format!("from=2026-03-03&to=2026-03-03&{filter}"))
+            .await;
+        let expected = [first_response, solution];
+        assert_eq!(both(&answer), expected, "{filter}");
+        assert_eq!(
+            both(&answer["over_time"]["buckets"][0]),
+            expected,
+            "{filter}"
+        );
+        match answer["by_customer"].as_array().unwrap().as_slice() {
+            [] => assert_eq!(expected, ["0/0", "0/0"], "{filter}"),
+            [brightfield] => assert_eq!(both(brightfield), expected, "{filter}"),
+            more => panic!("{filter}: {more:?}"),
+        }
+    }
 }
 
 /// Without an SLA there is no default one and no deadline to count; with one, a period in which none

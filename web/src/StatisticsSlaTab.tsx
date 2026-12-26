@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from 'react'
 import type { SlaPriorityTimes, StatisticsShare, StatisticsShareFigure, StatisticsSla } from './api/client'
 import { Card } from './Card'
-import type { Series } from './chart'
+import type { LineSeries, Series } from './chart'
 import { ChartCard } from './ChartCard'
 import { CountBox } from './CountBox'
 import { FigureBox } from './FigureBox'
@@ -11,7 +11,9 @@ import { useI18n } from './i18n/context'
 import { LineChart } from './LineChart'
 import { MeasureBar } from './MeasureBar'
 import { timeWords } from './slaWords'
-import { bucketSlot, metWords, overTimeWords, percentWords, shareChangeWords, shareWords } from './statisticsWords'
+import {
+  bucketSlot, deadlinesChangeWords, metWords, overTimeWords, percentWords, shareChangeWords, shareWords,
+} from './statisticsWords'
 import { Tag } from './Tag'
 
 /** The customers shown at first, those with the most missed deadlines. */
@@ -24,10 +26,11 @@ export function StatisticsSlaTab({ answer }: { answer: StatisticsSla }) {
   const { bucket_size: size, buckets } = answer.over_time
   const title = t('statistics.sla.overTime')
   if (!defaultSla) return <Card title={title}><p className="empty">{t('statistics.sla.noSla')}</p></Card>
-  const toRespect = t('statistics.sla.toRespect', { share: `${formatNumber(answer.to_respect_percent)}%` })
+  const share = `${formatNumber(answer.to_respect_percent)}%`
+  const toRespect = t('statistics.sla.toRespect', { share })
   const none = first.of === 0 && solution.of === 0
   const slots = buckets.map((bucket) => bucketSlot(bucket, size, null, i18n))
-  const line = (name: string, colour: Series['colour'], shares: StatisticsShare[]): Series => ({
+  const line = (name: string, colour: Series['colour'], shares: StatisticsShare[]): LineSeries => ({
     name, colour, line: true,
     values: shares.map(({ percent }) => percent ?? null),
     words: shares.map((share) => shareWords(share, i18n)),
@@ -39,12 +42,12 @@ export function StatisticsSlaTab({ answer }: { answer: StatisticsSla }) {
   return (
     <>
       <div className="count-boxes">
-        <ShareBox label={t('statistics.sla.firstResponses')} figure={first} toRespect={toRespect} />
-        <ShareBox label={t('statistics.sla.solutions')} figure={solution} toRespect={toRespect} />
-        <FigureBox label={t('statistics.sla.metInPeriod')} figure={answer.met} />
-        <FigureBox label={t('statistics.sla.missedInPeriod')} figure={answer.missed} />
+        <ShareBox label={t('statistics.sla.firstResponses')} figure={first} toRespect={share} />
+        <ShareBox label={t('statistics.sla.solutions')} figure={solution} toRespect={share} />
+        <FigureBox label={t('statistics.sla.metInPeriod')} figure={answer.met} change={deadlinesChangeWords} />
+        <FigureBox label={t('statistics.sla.missedInPeriod')} figure={answer.missed} change={deadlinesChangeWords} />
       </div>
-      <ChartCard title={title} line={<>{toRespect}. {overTimeWords(answer.over_time, i18n)}</>}
+      <ChartCard title={title} line={<>{toRespect}<br />{overTimeWords(answer.over_time, i18n)}</>}
         none={none ? t('statistics.sla.none') : undefined}
         slotHeading={t(`statistics.bucket.${size}`)} slots={slots} series={series}
         chart={<LineChart key={`${answer.period.from} ${answer.period.to}`} name={title} series={series} slots={slots}
@@ -62,18 +65,16 @@ export function StatisticsSlaTab({ answer }: { answer: StatisticsSla }) {
 /** A share in its box: how many of how many, whether it respects the one to respect, and its change. */
 function ShareBox({ label, figure, toRespect }: { label: string; figure: StatisticsShareFigure; toRespect: string }) {
   const i18n = useI18n()
-  const { t } = i18n
+  const { t, rich, formatNumber } = i18n
   const { arrow, words } = shareChangeWords(figure, i18n)
   return (
     <CountBox label={label} value={percentWords(figure, i18n)} empty={figure.of === 0} line={(
       <>
         {figure.of === 0 ? t('statistics.sla.noneEndedInPeriod') : (
-          <>
-            {metWords(figure, i18n)}. {toRespect}{' '}
-            <Verdict respected={figure.respected}>
-              {t(figure.respected ? 'statistics.sla.respected' : 'statistics.sla.under')}
-            </Verdict>
-          </>
+          rich(figure.respected ? 'statistics.sla.metRespected' : 'statistics.sla.metUnder', {
+            met: formatNumber(figure.met), of: formatNumber(figure.of), share: toRespect,
+            verdict: (inner) => <Verdict respected={figure.respected}>{inner}</Verdict>,
+          })
         )}
         <br />
         {arrow && <span aria-hidden="true">{arrow} </span>}{words}
@@ -209,11 +210,8 @@ function ShareCell({ share, toRespect, children }: { share: StatisticsShare; toR
           {!share.respected && <Verdict respected={false}><span className="visually-hidden">{t('statistics.sla.under')}</span></Verdict>}
         </span>
       )}
-      <span className="chart-note">
-        {share.of > 0 && metWords(share, i18n)}
-        {share.of > 0 && children && ', '}
-        {children}
-      </span>
+      {share.of > 0 && <span className="chart-note">{metWords(share, i18n)}</span>}
+      {children && <span className="chart-note">{children}</span>}
     </td>
   )
 }

@@ -289,9 +289,6 @@ pub struct Covered {
 /// Each goes from the first instant of a day to that of the day after its last, so that the two
 /// have nothing between them and share nothing; so do the buckets of the period.
 struct Span {
-    zone: TimeZone,
-    /// The first day of the period before.
-    first: Date,
     /// Where the period before starts.
     before_from: OffsetDateTime,
     /// Where each bucket of the period starts, in order: the first where the period does, and the
@@ -305,9 +302,22 @@ struct Span {
     covered: Covered,
 }
 
+/// What the figures of a tab are counted from, which says from which day they are complete.
+enum CountedFrom<'a> {
+    /// The changes of state, of the tickets that the customer access and the filters leave.
+    ChangesOfState(&'a CustomerAccess, Filters),
+    /// The deadlines: the core kept each there ever was.
+    Deadlines,
+}
+
 impl Span {
-    /// The span of the period `asked` for at `now`.
-    async fn asked(db: &PgPool, asked: Asked, now: OffsetDateTime) -> Result<Span> {
+    /// The span of the period `asked` for at `now`, for figures counted from `from`.
+    async fn asked(
+        db: &PgPool,
+        asked: Asked,
+        from: CountedFrom<'_>,
+        now: OffsetDateTime,
+    ) -> Result<Span> {
         let zone = slas::installation_time_zone(db).await?;
         let days = Days::asked(asked, zone.day_at(now)?)?;
         let Some(before) = days.before() else {
@@ -315,6 +325,12 @@ impl Span {
         };
         let Some(after) = days.to.next_day() else {
             return rule("a period ends on a day that has another after it");
+        };
+        let complete_from = match from {
+            CountedFrom::ChangesOfState(access, filters) => {
+                complete_from(db, &zone, before.from, access, filters).await?
+            }
+            CountedFrom::Deadlines => None,
         };
         let bucket_size = days.bucket_size();
         let mut starts = Vec::new();
@@ -329,15 +345,13 @@ impl Span {
         Ok(Span {
             before_from: zone.start_of(before.from)?,
             end: zone.start_of(after)?,
-            zone,
-            first: before.from,
             starts,
             bucket_size,
             buckets,
             covered: Covered {
                 period: days.period(),
                 period_before: before.period(),
-                complete_from: None,
+                complete_from: complete_from.map(written_day),
             },
         })
     }
@@ -386,10 +400,8 @@ pub async fn overview(
     filters: Filters,
     now: OffsetDateTime,
 ) -> Result<Overview> {
-    let mut span = Span::asked(db, asked, now).await?;
-    span.covered.complete_from = complete_from(db, &span.zone, span.first, access, filters)
-        .await?
-        .map(written_day);
+    let from = CountedFrom::ChangesOfState(access, filters);
+    let span = Span::asked(db, asked, from, now).await?;
     let query = sqlx::query_as(concat!(
         // A solution stands while the ticket leaves Resolved for Closed only.
         "WITH opened AS (
@@ -624,6 +636,23 @@ impl Ended {
     }
 }
 
+/// Deadlines of both kinds that ended.
+#[derive(Debug, Clone, Copy, Default)]
+struct EndedOfBoth {
+    first_response: Ended,
+    solution: Ended,
+}
+
+impl EndedOfBoth {
+    fn met(self) -> i64 {
+        self.first_response.met + self.solution.met
+    }
+
+    fn missed(self) -> i64 {
+        self.first_response.missed + self.solution.missed
+    }
+}
+
 /// The deadlines of one kind that ended in one bucket, or in the period for one priority or one
 /// customer: the one of the three that is said.
 #[derive(Debug, sqlx::FromRow)]
@@ -636,8 +665,8 @@ struct EndedRow {
     missed: i64,
 }
 
-/// Of each kind, the deadlines ended in the rows `of` holds for.
-fn ended(rows: &[EndedRow], of: impl Fn(&EndedRow) -> bool) -> (Ended, Ended) {
+/// The deadlines ended in the rows `of` holds for.
+fn ended(rows: &[EndedRow], of: impl Fn(&EndedRow) -> bool) -> EndedOfBoth {
     let of_kind = |kind: Kind| {
         let rows = rows.iter().filter(|row| row.kind == kind && of(row));
         rows.fold(Ended::default(), |sum, row| Ended {
@@ -645,7 +674,10 @@ fn ended(rows: &[EndedRow], of: impl Fn(&EndedRow) -> bool) -> (Ended, Ended) {
             missed: sum.missed + row.missed,
         })
     };
-    (of_kind(Kind::FirstResponse), of_kind(Kind::Solution))
+    EndedOfBoth {
+        first_response: of_kind(Kind::FirstResponse),
+        solution: of_kind(Kind::Solution),
+    }
 }
 
 pub async fn sla(
@@ -655,7 +687,7 @@ pub async fn sla(
     filters: Filters,
     now: OffsetDateTime,
 ) -> Result<SlaFigures> {
-    let span = Span::asked(db, asked, now).await?;
+    let span = Span::asked(db, asked, CountedFrom::Deadlines, now).await?;
     let default_sla = slas::list(db).await?.into_iter().find(|sla| sla.is_default);
     let first_sla: Option<OffsetDateTime> =
         sqlx::query_scalar("SELECT min(created_at) FROM sla_versions")
@@ -711,18 +743,16 @@ pub async fn sla(
         share: now.share(to_respect_percent),
         before: before.share(to_respect_percent),
     };
-    let both = |of: fn(Ended) -> i64| {
-        let sum = |(first_response, solution)| of(first_response) + of(solution);
-        Figure::new(sum(in_period), compared.then(|| sum(before)))
-    };
+    let figure =
+        |of: fn(EndedOfBoth) -> i64| Figure::new(of(in_period), compared.then(|| of(before)));
     let buckets = (1..)
         .zip(span.buckets)
         .map(|(at, bucket)| {
-            let (first_response, solution) = ended(&rows, |row| row.bucket == Some(at));
+            let ended = ended(&rows, |row| row.bucket == Some(at));
             SharesInBucket {
                 bucket,
-                first_response: first_response.share(to_respect_percent),
-                solution: solution.share(to_respect_percent),
+                first_response: ended.first_response.share(to_respect_percent),
+                solution: ended.solution.share(to_respect_percent),
             }
         })
         .collect();
@@ -735,12 +765,12 @@ pub async fn sla(
     .into_iter()
     .filter(|priority| filters.priority.is_none_or(|asked| asked == *priority))
     .map(|priority| {
-        let (first_response, solution) = ended(&rows, |row| row.priority == Some(priority));
+        let ended = ended(&rows, |row| row.priority == Some(priority));
         SharesOfPriority {
             priority,
-            first_response: first_response.share(to_respect_percent),
-            solution: solution.share(to_respect_percent),
-            missed: first_response.missed + solution.missed,
+            first_response: ended.first_response.share(to_respect_percent),
+            solution: ended.solution.share(to_respect_percent),
+            missed: ended.missed(),
         }
     })
     .collect();
@@ -751,10 +781,10 @@ pub async fn sla(
             times: sla.version.content.times,
         }),
         to_respect_percent,
-        first_response: share_figure(in_period.0, before.0),
-        solution: share_figure(in_period.1, before.1),
-        met: both(|ended| ended.met),
-        missed: both(|ended| ended.missed),
+        first_response: share_figure(in_period.first_response, before.first_response),
+        solution: share_figure(in_period.solution, before.solution),
+        met: figure(EndedOfBoth::met),
+        missed: figure(EndedOfBoth::missed),
         over_time: SharesOverTime {
             bucket_size: span.bucket_size,
             buckets,
@@ -766,15 +796,15 @@ pub async fn sla(
 
 /// The customers that `rows` counts deadlines of, the one with the most missed first, then by name.
 async fn shares_of_customers(db: &PgPool, rows: &[EndedRow]) -> Result<Vec<SharesOfCustomer>> {
-    let mut of_customers: HashMap<Uuid, (Ended, Ended)> = HashMap::new();
+    let mut of_customers: HashMap<Uuid, EndedOfBoth> = HashMap::new();
     for row in rows {
         if let Some(customer) = row.customer_id {
-            let (first_response, solution) = of_customers.entry(customer).or_default();
-            let kind = match row.kind {
-                Kind::FirstResponse => first_response,
-                Kind::Solution => solution,
+            let ended = of_customers.entry(customer).or_default();
+            let of_kind = match row.kind {
+                Kind::FirstResponse => &mut ended.first_response,
+                Kind::Solution => &mut ended.solution,
             };
-            (kind.met, kind.missed) = (row.met, row.missed);
+            (of_kind.met, of_kind.missed) = (row.met, row.missed);
         }
     }
     let ids: Vec<Uuid> = of_customers.keys().copied().collect();
@@ -792,15 +822,15 @@ async fn shares_of_customers(db: &PgPool, rows: &[EndedRow]) -> Result<Vec<Share
     let mut shares: Vec<SharesOfCustomer> = customers
         .into_iter()
         .map(|(id, name, own_sla, to_respect_percent)| {
-            let (first_response, solution) = of_customers.get(&id).copied().unwrap_or_default();
+            let ended = of_customers.get(&id).copied().unwrap_or_default();
             SharesOfCustomer {
                 id,
                 name,
                 own_sla,
                 to_respect_percent,
-                first_response: first_response.share(to_respect_percent),
-                solution: solution.share(to_respect_percent),
-                missed: first_response.missed + solution.missed,
+                first_response: ended.first_response.share(to_respect_percent),
+                solution: ended.solution.share(to_respect_percent),
+                missed: ended.missed(),
             }
         })
         .collect();

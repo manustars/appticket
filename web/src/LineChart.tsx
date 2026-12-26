@@ -1,6 +1,6 @@
 // A chart of shares over time: for each series a line with a point for each slot that has a value,
 // on an axis of hundredths, and across them the share they are measured against, with its words.
-import { linePath, shareTicks, type Series, type Slot } from './chart'
+import { linePath, shareTicks, type LineSeries, type Slot } from './chart'
 import { useI18n } from './i18n/context'
 import { PointMark } from './SeriesMark'
 import { SlotChart } from './SlotChart'
@@ -13,7 +13,7 @@ const WORDS_ROOM = 20
 /** `against`: the share the others are measured against, in hundredths, and how it is said. */
 export function LineChart({ name, series, slots, against }: {
   name: string
-  series: Series[]
+  series: LineSeries[]
   slots: Slot[]
   against: { percent: number; words: string }
 }) {
@@ -24,18 +24,13 @@ export function LineChart({ name, series, slots, against }: {
   return (
     <SlotChart name={`${name}. ${against.words}`} series={series} slots={slots}
       ticks={shareTicks(Math.min(against.percent, ...known))} tickWords={(value) => `${formatNumber(value)}%`}
-      marks={(band) => ({ start: band / 2 - HALF_POINT, end: band / 2 + HALF_POINT })}
+      extent={(band) => ({ start: band / 2 - HALF_POINT, end: band / 2 + HALF_POINT })}
       over={({ left, right, band, start, y }) => {
         const x = (i: number) => start(i) + band / 2
         const at = y(against.percent)
         return (
           <>
             <line className="chart-against" x1={left} x2={right} y1={at} y2={at} />
-            {/* Above its line, or under it where that is at the top of the chart; and behind the
-                series, which it never hides. */}
-            <text className="chart-against-words" x={right} y={at < WORDS_ROOM ? at + 16 : at - 6} textAnchor="end">
-              {against.words}
-            </text>
             {drawn.map((s) => (
               <g key={s.name}>
                 <path className={`series-line-${s.colour}`} d={linePath(s.values, x, y)} />
@@ -44,6 +39,11 @@ export function LineChart({ name, series, slots, against }: {
                 ))}
               </g>
             ))}
+            {/* Above its line, or under it where that is at the top of the chart; over the series, or
+                they would strike its digits. The points it covers are in the tooltip and the table. */}
+            <text className="chart-against-words" x={right} y={at < WORDS_ROOM ? at + 16 : at - 6} textAnchor="end">
+              {against.words}
+            </text>
           </>
         )
       }} />
