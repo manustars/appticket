@@ -14,6 +14,8 @@ use crate::customer_access::CustomerAccess;
 use crate::error::{Error, Result, rule};
 use crate::outbound::Sender;
 use crate::requesters::SiteRef;
+use crate::slas::TicketSla;
+use crate::ticket_deadlines::{self, TicketDeadline};
 use crate::ticket_history::{self, Changer, NewValue};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, sqlx::Type)]
@@ -444,9 +446,10 @@ pub enum StateChangedBy {
 
 /// Moves the ticket to `to`, which counts as an update; when its state changes, records it in the
 /// same transaction, in the ticket's history and as `ticket.state_changed` for the add-ons
-/// registered for that event, and the turn it is counts from then (`turn_since`). `at` is the
-/// instant of the change (`ticket_history::instant_on`). Every change of a ticket's state goes
-/// through here or [`reopen`]. The caller checks that the move is allowed.
+/// registered for that event, and the turn it is counts from then (`turn_since`). Resolving the
+/// ticket ends its solution deadline. `at` is the instant of the change
+/// (`ticket_history::instant_on`). Every change of a ticket's state goes through here or
+/// [`reopen`]. The caller checks that the move is allowed.
 pub(crate) async fn change_state(
     tx: &mut Transaction<'_, Postgres>,
     ticket: Uuid,
@@ -515,6 +518,9 @@ async fn move_state(
     .await?;
     if from == to {
         return Ok(());
+    }
+    if to == TicketState::Resolved {
+        ticket_deadlines::end_solution(tx, ticket, at).await?;
     }
     let changed_by = match by {
         Changer::Agent(id) => {
@@ -966,6 +972,12 @@ pub(crate) struct Opening<'a> {
 /// afterwards, with the error given back for the caller to put into words; it locks the topic
 /// last, after the assets, keeping the order of locks (`advisory_locks`). When it last changed is of
 /// the database's clock, but never before its opening, which is of the core's.
+///
+/// Unless an add-on opens it, the ticket takes the SLA its customer has, as it reads now, with the
+/// deadline that gives it (`ticket_deadlines`). The SLA is read as the ticket is written, in one
+/// statement and without a lock on the SLAs: a version never changes, so that whatever is done to
+/// them at the same moment comes before the ticket or after it, and nothing that opens a ticket, a
+/// received message above all, waits for it.
 pub(crate) async fn insert_opened(
     tx: &mut Transaction<'_, Postgres>,
     ticket: Opening<'_>,
@@ -976,13 +988,20 @@ pub(crate) async fn insert_opened(
         Opener::Addon { id, reference } => (TicketOrigin::Addon, Some(id), reference),
         Opener::Agent => (TicketOrigin::Agent, None, None),
     };
-    sqlx::query_scalar(
+    let (number, sla_version): (i64, Option<Uuid>) = sqlx::query_as(concat!(
         "INSERT INTO tickets (id, origin, customer_id, requester_id, title, priority, topic_id,
                               follows_id, opened_by_addon_id, addon_reference,
-                              created_at, turn_since, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11, greatest(now(), $11))
-         RETURNING number",
-    )
+                              created_at, turn_since, updated_at, sla_version_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11, greatest(now(), $11),
+                 (SELECT v.id FROM customers c
+                  JOIN slas s ON ",
+        crate::customers::is_sla_of_customer!(),
+        "
+                  JOIN sla_versions v ON v.sla_id = s.id
+                  WHERE c.id = $3 AND $2 <> 'addon'
+                  ORDER BY v.number DESC LIMIT 1))
+         RETURNING number, sla_version_id",
+    ))
     .bind(ticket.id)
     .bind(origin)
     .bind(ticket.customer)
@@ -995,7 +1014,11 @@ pub(crate) async fn insert_opened(
     .bind(reference)
     .bind(ticket.at)
     .fetch_one(&mut **tx)
-    .await
+    .await?;
+    if let Some(version) = sla_version {
+        ticket_deadlines::start(tx, ticket.id, version, ticket.priority, ticket.at).await?;
+    }
+    Ok(number)
 }
 
 /// What happens to the ticket's requester when the ticket moves to another customer.
@@ -1257,6 +1280,10 @@ pub struct AgentTicket {
     /// else its requester's; a closed ticket stays at the sites it was at when it was closed. By
     /// name.
     sites: Vec<SiteRef>,
+    /// The SLA the ticket took, as the ticket list gives it.
+    sla: Option<TicketSla>,
+    /// The ticket's deadlines, as the ticket list gives them.
+    deadlines: Vec<TicketDeadline>,
 }
 
 /// A ticket with everything written on it.
@@ -1465,8 +1492,8 @@ pub async fn detail_without_remote_sessions(db: &PgPool, number: i64) -> Result<
 }
 
 /// The ticket as an agent with `access` sees it, the ticket's customer being within it: its
-/// parent, children and announcements are narrowed to the access. Its remote sessions read as
-/// they are at `now`.
+/// parent, children and announcements are narrowed to the access. Its remote sessions and its
+/// deadlines read as they are at `now`.
 pub async fn detail_within(
     db: &PgPool,
     number: i64,
@@ -1474,11 +1501,16 @@ pub async fn detail_within(
     now: OffsetDateTime,
 ) -> Result<AgentTicket> {
     let detail = detail_of(db, number, access, Some(now)).await?;
-    let sites = sites(db, &[detail.id]).await?.remove(&detail.id);
+    let id = [detail.id];
+    let sites = sites(db, &id).await?.remove(&detail.id);
+    let sla = crate::slas::of_tickets(db, &id).await?.remove(&detail.id);
+    let deadlines = ticket_deadlines::of_tickets(db, &id, now).await?;
     Ok(AgentTicket {
         origin: detail.origin,
         turn_since: detail.turn_since,
         sites: sites.unwrap_or_default(),
+        sla,
+        deadlines: deadlines.into_values().flatten().collect(),
         detail,
     })
 }

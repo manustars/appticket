@@ -118,6 +118,8 @@ const row = (number: number, state: TicketState, ms = 0): TicketSummary => ({
   origin: 'mail',
   asset_problem: false,
   sites: [],
+  sla: null,
+  deadlines: [],
   created_at: ago(30 * day),
   turn_since: ago(ms),
   updated_at: ago(ms),

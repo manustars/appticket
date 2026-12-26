@@ -258,7 +258,8 @@ A unit an SLA's times can be given in, worth the hours of the longest day of its
 _Avoid_: Business day, man-day
 
 **At risk**:
-Said of a ticket with a deadline that is near and not yet missed.
+Said of a ticket with a deadline that is near and not yet missed: less of its working time is left
+than the share of it set as the threshold.
 _Avoid_: Expiring, warning, due soon
 
 **Statistics**:

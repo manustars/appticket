@@ -3530,6 +3530,8 @@ export interface components {
         };
         /** @description A ticket as agents read it: with everything written on it, and what only they are given. */
         AgentTicket: components["schemas"]["TicketDetail"] & {
+            /** @description The ticket's deadlines, as the ticket list gives them. */
+            deadlines: components["schemas"]["TicketDeadline"][];
             /** @description How the ticket came to be. */
             origin: components["schemas"]["TicketOrigin"];
             /**
@@ -3538,6 +3540,7 @@ export interface components {
              *     name.
              */
             sites: components["schemas"]["SiteRef"][];
+            sla?: components["schemas"]["TicketSla"] | null;
             /**
              * Format: date-time
              * @description Since when it is the turn the state says, as the ticket list gives it. On an open ticket,
@@ -5658,6 +5661,26 @@ export interface components {
             is_help_desk: boolean;
             name: string;
         };
+        /** @description A deadline of a ticket, as it stands when it is read. */
+        TicketDeadline: {
+            /**
+             * Format: date-time
+             * @description When its time is used up; it does not change once worked out.
+             */
+            due_at: string;
+            kind: components["schemas"]["TicketDeadlineKind"];
+            state: components["schemas"]["TicketDeadlineState"];
+        };
+        /**
+         * @description What a deadline is for.
+         * @enum {string}
+         */
+        TicketDeadlineKind: "solution";
+        /**
+         * @description Where a deadline stands.
+         * @enum {string}
+         */
+        TicketDeadlineState: "running" | "at_risk" | "missed" | "met";
         /** @description A ticket with everything written on it. */
         TicketDetail: {
             /** @description Assets of the ticket's customer the ticket is about. */
@@ -5730,6 +5753,19 @@ export interface components {
          * @enum {string}
          */
         TicketOrigin: "mail" | "portal" | "addon" | "agent";
+        /** @description The SLA a ticket took, in the version it took. */
+        TicketSla: {
+            /** Format: uuid */
+            id: string;
+            /** @description Its name now. */
+            name: string;
+            /**
+             * Format: int32
+             * @description The number of the version the ticket took: what the SLA said then holds for the ticket,
+             *     whatever was edited since.
+             */
+            version: number;
+        };
         /** @enum {string} */
         TicketState: "open" | "waiting" | "resolved" | "closed";
         /** @description The data of `ticket.state_changed`. */
@@ -5775,6 +5811,12 @@ export interface components {
              */
             created_at: string;
             customer_name: string;
+            /**
+             * @description The ticket's deadlines, as they stand now: the solution's, when its SLA gives the priority
+             *     it was opened with a solution time. A ticket closed without being resolved keeps one only
+             *     if it was missed by then.
+             */
+            deadlines: components["schemas"]["TicketDeadline"][];
             /** Format: uuid */
             id: string;
             /**
@@ -5803,6 +5845,7 @@ export interface components {
              *     ticket stays at the sites it was at when it was closed. By name.
              */
             sites: components["schemas"]["SiteRef"][];
+            sla?: components["schemas"]["TicketSla"] | null;
             state: components["schemas"]["TicketState"];
             title: string;
             topic?: components["schemas"]["TicketTopic"] | null;

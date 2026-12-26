@@ -30,13 +30,13 @@ async fn origin(agent: &Client, number: i64) -> Value {
 }
 
 /// Sends `body` to `uri` as `client`, which opens a ticket; its number.
-async fn opened(client: &Client, uri: &str, body: Value) -> i64 {
+pub(super) async fn opened(client: &Client, uri: &str, body: Value) -> i64 {
     let answer = client.does("POST", uri, body, StatusCode::CREATED).await;
     answer["number"].as_i64().unwrap()
 }
 
 /// A message that waits in the inbox, with `headers` beside those it always has; its id.
-async fn waiting(db: &PgPool, agent: &Client, headers: &str) -> Uuid {
+pub(super) async fn waiting(db: &PgPool, agent: &Client, headers: &str) -> Uuid {
     let raw = format!(
         "To: helpdesk@helpdesk.test\r\nMessage-ID: <{}@mail.test>\r\n{headers}\r\n\r\nIt jams.\r\n",
         Uuid::new_v4()
@@ -55,7 +55,12 @@ async fn waiting(db: &PgPool, agent: &Client, headers: &str) -> Uuid {
 
 /// The number of the ticket `agent` opens for `customer` by accepting what `assistant` proposes on
 /// the inbox message `message`.
-async fn proposed(agent: &Client, assistant: &Client, message: Uuid, customer: Uuid) -> i64 {
+pub(super) async fn proposed(
+    agent: &Client,
+    assistant: &Client,
+    message: Uuid,
+    customer: Uuid,
+) -> i64 {
     let proposal = json!({
         "message_id": message,
         "content": {"kind": "triage", "action": "open_ticket", "customer_id": customer},

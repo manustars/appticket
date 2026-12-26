@@ -232,13 +232,24 @@ is at risk with less than 25% of a deadline's time left. The core carries its ow
 database, so the host's time zone and its `TZ` change nothing. Agents who manage SLAs
 (`slas.manage`) and have access to all customers make, rename, edit and retire SLAs, choose the
 default and change these four values, through the API for now
-(`/api/slas`, `/api/sla-settings`); every agent reads them. Changing a value counts nothing
-again. Only the Administrator manages SLAs until a role is given the permission.
+(`/api/slas`, `/api/sla-settings`); every agent reads them. Changing a value counts no due instant
+again, while a new threshold for at risk holds at once for the tickets already open. Only the
+Administrator manages SLAs until a role is given the permission.
 
 Every customer starts on the default SLA, those already there at the upgrade too, whichever SLA
 that is at the time. Agents who manage customers (`customers.manage`) choose another one, or none,
 on the customer's page, in the tab SLA, where they also give the customer a share of deadlines to
 respect and a threshold for at risk of its own in place of the installation's.
+
+A ticket takes its customer's SLA, as it reads then, when it is opened by e-mail, in the portal or
+by an agent, and with it the instant its solution is due, counted from its opening. Agents read
+both through the API for now, on the ticket and in the ticket list, with whether the deadline is
+running, at risk, missed or met; requesters and add-ons are given neither. The tickets add-ons open
+have no SLA, and neither have those opened before their customer had one, those there at the
+upgrade included: giving the customer one changes nothing on them. If the SLA gives a time that
+cannot be counted under the country and the time zone the installation has since, the ticket is
+opened without the deadline and the core's log says so with a warning: set the two again, or edit
+the SLA.
 
 The core keeps the [history](../GLOSSARY.md#work) of every ticket: each change of its state, its
 priority and its customer, with when it was made and who or what made it. Agents read it through

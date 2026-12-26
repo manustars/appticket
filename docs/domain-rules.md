@@ -422,8 +422,8 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
 - The help desk makes any number of SLAs, each with a name. While any exists, exactly one that is
   not retired is the default: the first one made becomes it, making another the default takes it
   from the one before, and the default is not retired until another is. SLAs are retired, never
-  deleted: a retired SLA stays on the tickets that have it and is chosen for no customer. A
-  retired SLA is not renamed, edited or made the default.
+  deleted: a retired SLA stays on the tickets and the customers that have it, and can no longer be
+  chosen for a customer. A retired SLA is not renamed, edited or made the default.
 - A name is of one SLA among those not retired, ignoring case, so that the name of a retired SLA
   is free for another. It is on one line, trimmed, and at most 100 characters long.
 - What an SLA says, its coverage, closed days and times, is kept as versions that are never
@@ -434,7 +434,8 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
   made for it. There is no contract in the product: an agent who manages customers chooses.
 - A retired SLA cannot be chosen for a customer. A customer that has an SLA by name when it is
   retired keeps it, shown as retired, until another choice is made for it: retiring an SLA neither
-  takes it from a customer nor waits for one to give it up. An offboarded customer's SLA and
+  takes it from a customer nor waits for one to give it up. Until then the tickets opened for that
+  customer take the retired SLA, as its latest version reads. An offboarded customer's SLA and
   values do not change.
 - An SLA gives each priority a first response time and a solution time; either can be missing,
   and a ticket whose priority has no time has no deadline of that kind. A time is a whole number,
@@ -492,15 +493,21 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
 - A ticket takes the SLA its customer has when it is opened, and which deadlines it has goes by
   its origin. From mail or from the portal: first response and solution. Opened by an agent by
   hand: only the solution. Opened by an add-on: no SLA, ever, also when its customer has one and
-  when it moves to another customer. A ticket of a customer without an SLA has none.
+  when it moves to another customer. A ticket opened for a customer without an SLA has none, also
+  when the customer has one afterwards.
+- A deadline's due instant is worked out as its time starts, with the installation's country and
+  time zone of that moment. Where it then has no answer, as a later change of either can bring
+  about, the ticket is opened all the same, with its SLA and without that deadline: opening a
+  ticket, by e-mail above all, never fails for it.
 - A child ticket has the SLA of its own customer, whatever its parent has. A ticket that follows
   a closed one is a new ticket, with an SLA and deadlines of its own.
 - Both times count from when the ticket is opened, within the coverage, never from when a message
   arrived: the time a message waited in the inbox is not part of them.
 - The first response time ends with the first reply an agent writes on the ticket. Waiting does
   not stop it.
-- The solution time ends when the ticket is resolved. It stops while the ticket is waiting,
-  whatever the waiting reason, and runs on when the ticket returns to Open.
+- The solution time ends when the ticket is resolved: the deadline is met up to its due instant,
+  that instant included, and missed after it. It stops while the ticket is waiting, whatever the
+  waiting reason, and runs on when the ticket returns to Open.
 - When a resolved ticket is reopened the solution time runs on, the time it spent resolved not
   counted, and the ticket is judged at its last solution. Reopened tickets are counted apart.
 - When the priority of a ticket changes, its solution time starts again from the change, with the
@@ -515,8 +522,8 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
 - Closing a ticket without resolving it stops its times. A deadline missed by then is missed; one
   not missed counts neither as met nor as missed.
 - Apart from a change of priority and a move, a ticket keeps the SLA it was opened with, as it
-  read then: editing an SLA, retiring it, giving a customer another one or making another one the
-  default applies to the tickets opened afterwards.
+  read then: editing an SLA, giving a customer another one or making another one the default applies
+  to the tickets opened afterwards, and retiring an SLA to no ticket, open or to come.
 - The installation has two standard values: the share of deadlines to respect, which statistics
   show the share met against, and the threshold under which a ticket with a deadline not yet
   missed is at risk. Each is a whole number of hundredths, the share from 1 to 100 and the
@@ -524,6 +531,12 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
   customer, for that customer's tickets, within the same bounds, and given back to the standard. A
   value replaced is the customer's own also when it equals the standard one, and stays as it is
   when the standard changes; one not replaced follows it.
+- The threshold is a share of the working time the deadline was given: a ticket is at risk when
+  less than that share of it is left, counted from now to the due instant in the same coverage, or
+  by the clock at all hours. So the hours outside coverage bring no ticket nearer to its deadline.
+  Whether a deadline is at risk, or missed while the ticket is not resolved, is worked out whenever
+  someone looks, by the threshold the ticket's customer has then: a threshold changed counts at
+  once for the tickets already open.
 - A deadline missed, or at risk, is shown to agents and counted. It changes nothing by itself:
   not the ticket's state, priority or assignee. No notification is sent and no event goes to
   add-ons for now. Requesters never see a deadline, in the portal or in a message.
