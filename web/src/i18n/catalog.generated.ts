@@ -589,7 +589,6 @@ export interface Messages {
   "customer.slaLabel": { plural: false; placeholders: never; tags: never }
   "customer.slaChoice.default": { plural: false; placeholders: "name"; tags: never }
   "customer.slaChoice.defaultNoneYet": { plural: false; placeholders: never; tags: never }
-  "customer.slaChoice.none": { plural: false; placeholders: never; tags: never }
   "customer.slaChoice.retired": { plural: false; placeholders: "name"; tags: never }
   "customer.slaNoneExists": { plural: false; placeholders: never; tags: never }
   "customer.slaRetired": { plural: false; placeholders: "name"; tags: never }
