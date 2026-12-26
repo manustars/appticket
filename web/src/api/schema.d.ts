@@ -2616,6 +2616,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/statistics/sla": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The SLA tab: the shares of first response and of solution deadlines met in the period against the
+         *     share to respect, each beside the period before, and through the period, by priority and by
+         *     customer. Only deadlines of tickets of customers within the agent's customer access are counted:
+         *     a filter on another customer counts none, as one on a customer that does not exist.
+         */
+        get: operations["statistics_sla"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tickets": {
         parameters: {
             query?: never;
@@ -5688,12 +5710,18 @@ export interface components {
              * @description The day from which the figures are complete, when the period or the one before starts
              *     earlier: the first whole day on which the core kept every change of a ticket's state. A
              *     ticket resolved before is counted as opened only. Null when nothing is missing, as when no
-             *     ticket counted here was opened before the core kept them.
+             *     ticket counted here was opened before the core kept them, and always for the deadlines, of
+             *     which there is none that the core did not keep.
              */
             complete_from?: string | null;
             period: components["schemas"]["StatisticsPeriod"];
             /** @description The period each figure is compared with. */
             period_before: components["schemas"]["StatisticsPeriod"];
+        };
+        /** @description The default SLA, for the times it gives each priority. */
+        StatisticsDefaultSla: {
+            name: string;
+            times: components["schemas"]["SlaTimes"];
         };
         /**
          * @description A figure over the period, beside the same over the period before, which has as many days and
@@ -5703,7 +5731,7 @@ export interface components {
             /**
              * Format: int64
              * @description Over the period before; null when it cannot be known, as that period starts before the
-             *     day from which the figures are complete.
+             *     day from which the figures are complete, or for deadlines before the help desk had an SLA.
              */
             before?: number | null;
             /**
@@ -5740,6 +5768,112 @@ export interface components {
             from: string;
             /** Format: date */
             to: string;
+        };
+        /** @description How many of the deadlines that ended were met. */
+        StatisticsShare: {
+            /** Format: int64 */
+            met: number;
+            /**
+             * Format: int64
+             * @description The deadlines met and those missed.
+             */
+            of: number;
+            /**
+             * Format: int64
+             * @description The share met in whole hundredths, rounded down, so that it never reads as a share to respect
+             *     that was not reached: 99 for 249 of 250. Null when no deadline ended.
+             */
+            percent?: number | null;
+            /** @description Whether the share met is at least the one to respect. Null when no deadline ended. */
+            respected?: boolean | null;
+        };
+        /** @description A share over the period, beside the same over the period before. */
+        StatisticsShareFigure: components["schemas"]["StatisticsShare"] & {
+            before: components["schemas"]["StatisticsShare"];
+        };
+        /** @description The deadlines that ended in a day, a week or a month. */
+        StatisticsSharesInBucket: components["schemas"]["StatisticsBucket"] & {
+            first_response: components["schemas"]["StatisticsShare"];
+            solution: components["schemas"]["StatisticsShare"];
+        };
+        /** @description The deadlines of the tickets of a customer. */
+        StatisticsSharesOfCustomer: {
+            first_response: components["schemas"]["StatisticsShare"];
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: int64
+             * @description Of both kinds.
+             */
+            missed: number;
+            name: string;
+            /**
+             * @description The name of the SLA chosen for the customer, retired or not; null when it goes by the default
+             *     or has none.
+             */
+            own_sla?: string | null;
+            solution: components["schemas"]["StatisticsShare"];
+            /**
+             * Format: int32
+             * @description The share to respect for this customer, in hundredths: its own, or the installation's.
+             */
+            to_respect_percent: number;
+        };
+        /** @description The deadlines of the tickets of a priority. */
+        StatisticsSharesOfPriority: {
+            first_response: components["schemas"]["StatisticsShare"];
+            /**
+             * Format: int64
+             * @description Of both kinds.
+             */
+            missed: number;
+            priority: components["schemas"]["Priority"];
+            solution: components["schemas"]["StatisticsShare"];
+        };
+        /** @description The shares of deadlines met over the period, day by day, week by week or month by month. */
+        StatisticsSharesOverTime: {
+            bucket_size: components["schemas"]["StatisticsBucketSize"];
+            /** @description All those of the period in order, those in which no deadline ended included. */
+            buckets: components["schemas"]["StatisticsSharesInBucket"][];
+        };
+        /**
+         * @description The second tab of the statistics: whether the help desk keeps the times of its SLAs.
+         *
+         *     A deadline counts where it ended, as met or as missed; one past its due instant that has not ended
+         *     counts as missed today. One that ended as neither met nor missed is not counted, nor one still
+         *     running or stopped. Every deadline counts, also when a ticket has several of a kind, under the
+         *     customer, the topic and the priority its ticket has now.
+         */
+        StatisticsSla: components["schemas"]["StatisticsCovered"] & {
+            /**
+             * @description By the customer the ticket has now, those with a deadline that counts in the period: the one
+             *     with the most missed first, then by name.
+             */
+            by_customer: components["schemas"]["StatisticsSharesOfCustomer"][];
+            /**
+             * @description By the priority the ticket has now, the most urgent first: every one, also with no deadline
+             *     ended, or the one the figures are filtered on.
+             */
+            by_priority: components["schemas"]["StatisticsSharesOfPriority"][];
+            default_sla?: components["schemas"]["StatisticsDefaultSla"] | null;
+            first_response: components["schemas"]["StatisticsShareFigure"];
+            /**
+             * @description The deadlines of both kinds met in the period. They are compared with the period before, as
+             *     those missed are, only when the help desk had an SLA since it started: earlier no ticket could
+             *     have a deadline, and that there were fewer would say nothing.
+             */
+            met: components["schemas"]["StatisticsFigure"];
+            /** @description The deadlines of both kinds missed in the period. */
+            missed: components["schemas"]["StatisticsFigure"];
+            /** @description The same deadlines by when, over the period. */
+            over_time: components["schemas"]["StatisticsSharesOverTime"];
+            solution: components["schemas"]["StatisticsShareFigure"];
+            /**
+             * Format: int32
+             * @description The share of deadlines to respect, in hundredths, as it is now: the customer's own, if it has
+             *     one, when the figures are filtered on a customer, else the installation's.
+             */
+            to_respect_percent: number;
         };
         /** @description The tickets counted in a day, a week or a month: over all of them, the figures of the period. */
         StatisticsTicketsInBucket: components["schemas"]["StatisticsBucket"] & {
@@ -12723,6 +12857,69 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StatisticsOverview"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A period that ends before it starts, is longer than three years or is not within the years 2000 to 2999, or a time zone of the installation that the core does not know */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    statistics_sla: {
+        parameters: {
+            query?: {
+                /**
+                 * @description A ready-made period, which ends today: `7d`, `30d`, `90d` or `12m`; `30d` when no period is
+                 *     asked for. Not together with `from` and `to`.
+                 */
+                period?: "7d" | "30d" | "90d" | "12m";
+                /**
+                 * @description The first day of the period, `2026-11-27`, in the installation's time zone; together with
+                 *     `to`. A period is of at most three years, within the years 2000 to 2999.
+                 */
+                from?: string;
+                /** @description The last day of the period, included. */
+                to?: string;
+                /** @description A customer's id. */
+                customer?: string;
+                /** @description A topic's id, retired ones included: the tickets that have that topic or any topic under it. */
+                topic?: string;
+                priority?: "low" | "normal" | "high" | "urgent";
+                origin?: "mail" | "portal" | "addon" | "agent";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatisticsSla"];
                 };
             };
             400: {

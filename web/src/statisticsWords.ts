@@ -1,7 +1,8 @@
 // What the statistics page says in words: its period, the filters in force, how a figure changed
 // against the period before, the days, weeks or months a chart goes by, and why a period cannot be asked for.
 import type {
-  StatisticsFigure, StatisticsOverview, StatisticsTicketsInBucket, StatisticsTicketsOverTime,
+  StatisticsFigure, StatisticsOverview, StatisticsShare, StatisticsShareFigure, StatisticsTicketsInBucket,
+  StatisticsTicketsOverTime,
 } from './api/client'
 import type { Slot } from './chart'
 import { formattingLocale, type Locale } from './i18n/locale'
@@ -52,8 +53,47 @@ export function changeWords(
   return { arrow, words: t(more ? 'statistics.change.more' : 'statistics.change.fewer', { size, before: than }) }
 }
 
+/** What the figures over time of any tab have. */
+interface ToldOverTime {
+  bucket_size: StatisticsTicketsOverTime['bucket_size']
+  buckets: { whole: boolean }[]
+}
+
+type Numbers = Pick<I18n, 't' | 'formatNumber'>
+
+/** A share of deadlines met: "90%", or a dash when none ended. One of a few met of many is not none. */
+export function percentWords({ met, percent }: Pick<StatisticsShare, 'met' | 'percent'>, { t, formatNumber }: Numbers): string {
+  if (percent === null || percent === undefined) return '–'
+  return percent === 0 && met > 0 ? t('statistics.change.lessThanOne') : `${formatNumber(percent)}%`
+}
+
+/** How many deadlines were met of those ended: "9 of 10". */
+export const metWords = ({ met, of }: Pick<StatisticsShare, 'met' | 'of'>, { t, formatNumber }: Numbers) =>
+  t('statistics.sla.met', { met: formatNumber(met), of: formatNumber(of) })
+
+/** The two together, "90% (9 of 10)", and that there is no share where no deadline ended. */
+export function shareWords(share: StatisticsShare, i18n: Numbers): string {
+  if (share.of === 0) return i18n.t('statistics.sla.noneEnded')
+  return i18n.t('statistics.sla.share', { percent: percentWords(share, i18n), met: metWords(share, i18n) })
+}
+
+/** How a share changed against the period before: an arrow, if it did, and the words that say it. */
+export function shareChangeWords(
+  { before, ...share }: StatisticsShareFigure, i18n: Numbers,
+): { arrow: '▲' | '▼' | null; words: string } {
+  const { t } = i18n
+  if (before.of === 0) return { arrow: null, words: t('statistics.sla.change.noneBefore') }
+  const than = percentWords(before, i18n)
+  if (share.of === 0) return { arrow: null, words: t('statistics.sla.change.before', { before: than }) }
+  const change = (share.percent ?? 0) - (before.percent ?? 0)
+  if (change === 0) return { arrow: null, words: t('statistics.change.same', { before: than }) }
+  return change > 0
+    ? { arrow: '▲', words: t('statistics.sla.change.up', { before: than }) }
+    : { arrow: '▼', words: t('statistics.sla.change.down', { before: than }) }
+}
+
 /** How the figures over time are told, and that a week or a month at an end of the period can be cut. */
-export function overTimeWords({ bucket_size: size, buckets }: StatisticsTicketsOverTime, { t }: Pick<I18n, 't'>): string {
+export function overTimeWords({ bucket_size: size, buckets }: ToldOverTime, { t }: Pick<I18n, 't'>): string {
   const cut = buckets.some(({ whole }) => !whole)
   return size === 'day' || !cut ? t(`statistics.by.${size}`) : t(`statistics.by.${size}Cut`)
 }

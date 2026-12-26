@@ -72,6 +72,9 @@ export type StatisticsTicketsInBucket = Schemas['StatisticsTicketsInBucket']
 export type StatisticsFigure = Schemas['StatisticsFigure']
 export type StatisticsTicketsOverTime = Schemas['StatisticsTicketsOverTime']
 export type StatisticsOverview = Schemas['StatisticsOverview']
+export type StatisticsShare = Schemas['StatisticsShare']
+export type StatisticsShareFigure = Schemas['StatisticsShareFigure']
+export type StatisticsSla = Schemas['StatisticsSla']
 export type TicketDetail = Schemas['AgentTicket']
 export type TicketOrigin = Schemas['TicketOrigin']
 export type TicketState = Schemas['TicketState']
@@ -308,6 +311,11 @@ export type StatisticsQuery = {
 /** The Overview of the statistics: the tickets opened and resolved in the period. */
 export function statisticsOverview(query: StatisticsQuery): Promise<StatisticsOverview> {
   return json('GET', withQuery('/api/statistics/overview', query))
+}
+
+/** The SLA tab of the statistics: the shares of deadlines met in the period. */
+export function statisticsSla(query: StatisticsQuery): Promise<StatisticsSla> {
+  return json('GET', withQuery('/api/statistics/sla', query))
 }
 
 export function listInbox(ownRefresh: OwnRefresh = false): Promise<InboxMessage[]> {

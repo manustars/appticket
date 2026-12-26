@@ -1,12 +1,15 @@
 // What the statistics page says in words, in English and in Italian.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { StatisticsFigure } from './api/client'
+import type { StatisticsFigure, StatisticsShare } from './api/client'
 import type { Catalog } from './i18n/catalog'
 import en from './i18n/locales/en.json'
 import italian from './i18n/locales/it.json'
 import { createI18n } from './i18n/translate'
 import { defaultStatisticsFilters, type StatisticsFilters } from './route'
-import { beingTyped, bucketSlot, changeWords, dayWords, filterWords, noneOverTime, overTimeWords, periodProblem, periodWords } from './statisticsWords'
+import {
+  beingTyped, bucketSlot, changeWords, dayWords, filterWords, noneOverTime, overTimeWords, percentWords, periodProblem,
+  periodWords, shareChangeWords, shareWords,
+} from './statisticsWords'
 
 const english = createI18n({ locale: 'en', catalog: en as Catalog }, () => {})
 const inItalian = createI18n({ locale: 'it', catalog: italian as Catalog }, () => {})
@@ -70,14 +73,41 @@ describe('how a figure changed', () => {
     ['the same', { value: 4, before: 4, change_percent: 0 }, null,
       'As in the period before (4)', 'Come nel periodo prima (4)'],
     ['from none', { value: 4, before: 0, change_percent: null }, '▲',
-      'None in the period before', 'Nessuno nel periodo prima'],
+      'None in the period before', 'Zero nel periodo prima'],
     ['none in either', { value: 0, before: 0, change_percent: null }, null,
-      'None in the period before either', 'Nessuno nemmeno nel periodo prima'],
+      'None in the period before either', 'Zero anche nel periodo prima'],
     ['nothing to compare with', { value: 4, before: null, change_percent: null }, null,
       'No comparison: the period before is not complete', 'Nessun confronto: il periodo prima non è completo'],
   ])('%s', (_, figure, arrow, inEnglish, translated) => {
     expect(changeWords(figure, english)).toEqual({ arrow, words: inEnglish })
     expect(changeWords(figure, inItalian)).toEqual({ arrow, words: translated })
+  })
+})
+
+describe('a share of deadlines met', () => {
+  const share = (met: number, of: number, percent: number | null): StatisticsShare => ({ met, of, percent, respected: null })
+  const none = share(0, 0, null)
+
+  it.each<[StatisticsShare, string, string, string]>([
+    [share(1234, 1300, 94), '94%', '94% (1,234 of 1,300)', '94% (1234 su 1300)'],
+    [share(0, 3, 0), '0%', '0% (0 of 3)', '0% (0 su 3)'],
+    [share(1, 300, 0), 'less than 1%', 'less than 1% (1 of 300)', 'meno dell\'1% (1 su 300)'],
+    [none, '–', 'None ended', 'Nessuna conclusa'],
+  ])('%o', (value, percent, inEnglish, translated) => {
+    expect(percentWords(value, english)).toBe(percent)
+    expect(shareWords(value, english)).toBe(inEnglish)
+    expect(shareWords(value, inItalian)).toBe(translated)
+  })
+
+  it.each<[string, StatisticsShare, StatisticsShare, string | null, string, string]>([
+    ['up', share(9, 10, 90), share(8, 10, 80), '▲', 'Up from 80% in the period before', 'In aumento: 80% nel periodo prima'],
+    ['down', share(8, 10, 80), share(9, 10, 90), '▼', 'Down from 90% in the period before', 'In calo: 90% nel periodo prima'],
+    ['the same', share(8, 10, 80), share(4, 5, 80), null, 'As in the period before (80%)', 'Come nel periodo prima (80%)'],
+    ['none before', share(8, 10, 80), none, null, 'None ended in the period before', 'Nessuna conclusa nel periodo prima'],
+    ['none now', none, share(4, 5, 80), null, '80% in the period before', '80% nel periodo prima'],
+  ])('that changed: %s', (_, now, before, arrow, inEnglish, translated) => {
+    expect(shareChangeWords({ ...now, before }, english)).toEqual({ arrow, words: inEnglish })
+    expect(shareChangeWords({ ...now, before }, inItalian)).toEqual({ arrow, words: translated })
   })
 })
 

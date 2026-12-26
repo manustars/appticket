@@ -6,6 +6,9 @@
 //! (`Span`), as days in the installation's time zone, and the tickets the page is narrowed to
 //! (`ticket_counts!`). The figures of a tab are a read of their own.
 
+use std::cmp::Reverse;
+use std::collections::HashMap;
+
 use serde::Serialize;
 use sqlx::PgPool;
 use time::{Date, Month, OffsetDateTime, Weekday};
@@ -15,7 +18,8 @@ use uuid::Uuid;
 use crate::customer_access::CustomerAccess;
 use crate::error::{Result, rule};
 use crate::migrations;
-use crate::slas::{self, written_day};
+use crate::slas::{self, Times, written_day};
+use crate::ticket_deadlines::Kind;
 use crate::tickets::{Priority, TicketOrigin};
 use crate::topics::topic_or_under;
 use crate::working_time::TimeZone;
@@ -241,7 +245,7 @@ macro_rules! counting {
 pub struct Figure {
     value: i64,
     /// Over the period before; null when it cannot be known, as that period starts before the
-    /// day from which the figures are complete.
+    /// day from which the figures are complete, or for deadlines before the help desk had an SLA.
     before: Option<i64>,
     /// The change from the period before, in hundredths of what it was then, rounded: 50 for half
     /// as many again, -100 for none left and never otherwise. Null without a figure before, or when it was zero.
@@ -273,7 +277,8 @@ pub struct Covered {
     /// The day from which the figures are complete, when the period or the one before starts
     /// earlier: the first whole day on which the core kept every change of a ticket's state. A
     /// ticket resolved before is counted as opened only. Null when nothing is missing, as when no
-    /// ticket counted here was opened before the core kept them.
+    /// ticket counted here was opened before the core kept them, and always for the deadlines, of
+    /// which there is none that the core did not keep.
     #[schema(format = Date)]
     complete_from: Option<String>,
 }
@@ -284,6 +289,9 @@ pub struct Covered {
 /// Each goes from the first instant of a day to that of the day after its last, so that the two
 /// have nothing between them and share nothing; so do the buckets of the period.
 struct Span {
+    zone: TimeZone,
+    /// The first day of the period before.
+    first: Date,
     /// Where the period before starts.
     before_from: OffsetDateTime,
     /// Where each bucket of the period starts, in order: the first where the period does, and the
@@ -298,15 +306,8 @@ struct Span {
 }
 
 impl Span {
-    /// The span of the period `asked` for at `now`; whether its figures are complete is of the
-    /// tickets that `access` and `filters` leave.
-    async fn asked(
-        db: &PgPool,
-        access: &CustomerAccess,
-        asked: Asked,
-        filters: Filters,
-        now: OffsetDateTime,
-    ) -> Result<Span> {
+    /// The span of the period `asked` for at `now`.
+    async fn asked(db: &PgPool, asked: Asked, now: OffsetDateTime) -> Result<Span> {
         let zone = slas::installation_time_zone(db).await?;
         let days = Days::asked(asked, zone.day_at(now)?)?;
         let Some(before) = days.before() else {
@@ -315,7 +316,6 @@ impl Span {
         let Some(after) = days.to.next_day() else {
             return rule("a period ends on a day that has another after it");
         };
-        let complete_from = complete_from(db, &zone, before.from, access, filters).await?;
         let bucket_size = days.bucket_size();
         let mut starts = Vec::new();
         let mut buckets = Vec::new();
@@ -328,14 +328,16 @@ impl Span {
         }
         Ok(Span {
             before_from: zone.start_of(before.from)?,
-            starts,
             end: zone.start_of(after)?,
+            zone,
+            first: before.from,
+            starts,
             bucket_size,
             buckets,
             covered: Covered {
                 period: days.period(),
                 period_before: before.period(),
-                complete_from: complete_from.map(written_day),
+                complete_from: None,
             },
         })
     }
@@ -384,7 +386,10 @@ pub async fn overview(
     filters: Filters,
     now: OffsetDateTime,
 ) -> Result<Overview> {
-    let span = Span::asked(db, access, asked, filters, now).await?;
+    let mut span = Span::asked(db, asked, now).await?;
+    span.covered.complete_from = complete_from(db, &span.zone, span.first, access, filters)
+        .await?
+        .map(written_day);
     let query = sqlx::query_as(concat!(
         // A solution stands while the ticket leaves Resolved for Closed only.
         "WITH opened AS (
@@ -482,4 +487,323 @@ async fn complete_from(
         .fetch_one(db)
         .await?;
     Ok(older_tickets.then_some(day))
+}
+
+/// The second tab of the statistics: whether the help desk keeps the times of its SLAs.
+///
+/// A deadline counts where it ended, as met or as missed; one past its due instant that has not ended
+/// counts as missed today. One that ended as neither met nor missed is not counted, nor one still
+/// running or stopped. Every deadline counts, also when a ticket has several of a kind, under the
+/// customer, the topic and the priority its ticket has now.
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = StatisticsSla)]
+pub struct SlaFigures {
+    #[serde(flatten)]
+    covered: Covered,
+    /// The default SLA as it reads now; null while the help desk has no SLA, when there is no
+    /// deadline to count.
+    default_sla: Option<DefaultSla>,
+    /// The share of deadlines to respect, in hundredths, as it is now: the customer's own, if it has
+    /// one, when the figures are filtered on a customer, else the installation's.
+    to_respect_percent: i16,
+    first_response: ShareFigure,
+    solution: ShareFigure,
+    /// The deadlines of both kinds met in the period. They are compared with the period before, as
+    /// those missed are, only when the help desk had an SLA since it started: earlier no ticket could
+    /// have a deadline, and that there were fewer would say nothing.
+    met: Figure,
+    /// The deadlines of both kinds missed in the period.
+    missed: Figure,
+    /// The same deadlines by when, over the period.
+    over_time: SharesOverTime,
+    /// By the priority the ticket has now, the most urgent first: every one, also with no deadline
+    /// ended, or the one the figures are filtered on.
+    by_priority: Vec<SharesOfPriority>,
+    /// By the customer the ticket has now, those with a deadline that counts in the period: the one
+    /// with the most missed first, then by name.
+    by_customer: Vec<SharesOfCustomer>,
+}
+
+/// The default SLA, for the times it gives each priority.
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = StatisticsDefaultSla)]
+pub struct DefaultSla {
+    name: String,
+    times: Times,
+}
+
+/// How many of the deadlines that ended were met.
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = StatisticsShare)]
+pub struct Share {
+    met: i64,
+    /// The deadlines met and those missed.
+    of: i64,
+    /// The share met in whole hundredths, rounded down, so that it never reads as a share to respect
+    /// that was not reached: 99 for 249 of 250. Null when no deadline ended.
+    percent: Option<i64>,
+    /// Whether the share met is at least the one to respect. Null when no deadline ended.
+    respected: Option<bool>,
+}
+
+/// A share over the period, beside the same over the period before.
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = StatisticsShareFigure)]
+pub struct ShareFigure {
+    #[serde(flatten)]
+    share: Share,
+    before: Share,
+}
+
+/// The shares of deadlines met over the period, day by day, week by week or month by month.
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = StatisticsSharesOverTime)]
+pub struct SharesOverTime {
+    bucket_size: BucketSize,
+    /// All those of the period in order, those in which no deadline ended included.
+    buckets: Vec<SharesInBucket>,
+}
+
+/// The deadlines that ended in a day, a week or a month.
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = StatisticsSharesInBucket)]
+pub struct SharesInBucket {
+    #[serde(flatten)]
+    bucket: Bucket,
+    first_response: Share,
+    solution: Share,
+}
+
+/// The deadlines of the tickets of a priority.
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = StatisticsSharesOfPriority)]
+pub struct SharesOfPriority {
+    priority: Priority,
+    first_response: Share,
+    solution: Share,
+    /// Of both kinds.
+    missed: i64,
+}
+
+/// The deadlines of the tickets of a customer.
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = StatisticsSharesOfCustomer)]
+pub struct SharesOfCustomer {
+    id: Uuid,
+    name: String,
+    /// The name of the SLA chosen for the customer, retired or not; null when it goes by the default
+    /// or has none.
+    own_sla: Option<String>,
+    /// The share to respect for this customer, in hundredths: its own, or the installation's.
+    to_respect_percent: i16,
+    first_response: Share,
+    solution: Share,
+    /// Of both kinds.
+    missed: i64,
+}
+
+/// Deadlines of one kind that ended.
+#[derive(Debug, Clone, Copy, Default)]
+struct Ended {
+    met: i64,
+    missed: i64,
+}
+
+impl Ended {
+    fn share(self, to_respect_percent: i16) -> Share {
+        let of = self.met + self.missed;
+        let percent = (of > 0).then(|| self.met * 100 / of);
+        Share {
+            met: self.met,
+            of,
+            percent,
+            // The share to respect is a whole number of hundredths: a share rounded down reaches it
+            // only if the share itself does.
+            respected: percent.map(|percent| percent >= i64::from(to_respect_percent)),
+        }
+    }
+}
+
+/// The deadlines of one kind that ended in one bucket, or in the period for one priority or one
+/// customer: the one of the three that is said.
+#[derive(Debug, sqlx::FromRow)]
+struct EndedRow {
+    bucket: Option<i32>,
+    priority: Option<Priority>,
+    customer_id: Option<Uuid>,
+    kind: Kind,
+    met: i64,
+    missed: i64,
+}
+
+/// Of each kind, the deadlines ended in the rows `of` holds for.
+fn ended(rows: &[EndedRow], of: impl Fn(&EndedRow) -> bool) -> (Ended, Ended) {
+    let of_kind = |kind: Kind| {
+        let rows = rows.iter().filter(|row| row.kind == kind && of(row));
+        rows.fold(Ended::default(), |sum, row| Ended {
+            met: sum.met + row.met,
+            missed: sum.missed + row.missed,
+        })
+    };
+    (of_kind(Kind::FirstResponse), of_kind(Kind::Solution))
+}
+
+pub async fn sla(
+    db: &PgPool,
+    access: &CustomerAccess,
+    asked: Asked,
+    filters: Filters,
+    now: OffsetDateTime,
+) -> Result<SlaFigures> {
+    let span = Span::asked(db, asked, now).await?;
+    let default_sla = slas::list(db).await?.into_iter().find(|sla| sla.is_default);
+    let first_sla: Option<OffsetDateTime> =
+        sqlx::query_scalar("SELECT min(created_at) FROM sla_versions")
+            .fetch_one(db)
+            .await?;
+    let compared = first_sla.is_some_and(|made| made <= span.before_from);
+    // A customer outside the access has no share of its own, as one that does not exist.
+    let to_respect_percent: i16 = sqlx::query_scalar(
+        "SELECT coalesce(c.deadlines_to_respect_percent, s.deadlines_to_respect_percent)
+         FROM installation_settings s
+         LEFT JOIN customers c ON c.id = $2 AND ($1::uuid[] IS NULL OR c.id = ANY($1))",
+    )
+    .bind(access.narrowing())
+    .bind(filters.customer)
+    .fetch_one(db)
+    .await?;
+    let query = sqlx::query_as(concat!(
+        // One not ended is missed after its due instant, that instant not included, as one ended is.
+        "WITH deadlines AS (
+             SELECT ",
+        bucket_of!("coalesce(d.ended_at, $9)"),
+        " AS bucket, t.priority, t.customer_id, d.kind,
+                    coalesce(d.outcome, 'missed') = 'met' AS met
+             FROM ticket_deadlines d JOIN tickets t ON t.id = d.ticket_id
+             WHERE (d.outcome IN ('met', 'missed') AND d.ended_at >= $6 AND d.ended_at < $8
+                    OR d.ended_at IS NULL AND d.due_at < $9 AND $9 >= $6 AND $9 < $8)
+               AND ",
+        ticket_counts!(),
+        ")
+         SELECT bucket, NULL AS priority, NULL::uuid AS customer_id, kind,
+                count(*) FILTER (WHERE met) AS met, count(*) FILTER (WHERE NOT met) AS missed
+         FROM deadlines GROUP BY bucket, kind
+         UNION ALL
+         SELECT NULL, priority, NULL, kind,
+                count(*) FILTER (WHERE met), count(*) FILTER (WHERE NOT met)
+         FROM deadlines WHERE bucket > 0 GROUP BY priority, kind
+         UNION ALL
+         SELECT NULL, NULL, customer_id, kind,
+                count(*) FILTER (WHERE met), count(*) FILTER (WHERE NOT met)
+         FROM deadlines WHERE bucket > 0 GROUP BY customer_id, kind"
+    ));
+    let rows: Vec<EndedRow> = counting!(query, access, filters)
+        .bind(span.before_from)
+        .bind(span.starts)
+        .bind(span.end)
+        .bind(now)
+        .fetch_all(db)
+        .await?;
+
+    let in_period = ended(&rows, |row| row.bucket.is_some_and(|bucket| bucket > 0));
+    let before = ended(&rows, |row| row.bucket == Some(0));
+    let share_figure = |now: Ended, before: Ended| ShareFigure {
+        share: now.share(to_respect_percent),
+        before: before.share(to_respect_percent),
+    };
+    let both = |of: fn(Ended) -> i64| {
+        let sum = |(first_response, solution)| of(first_response) + of(solution);
+        Figure::new(sum(in_period), compared.then(|| sum(before)))
+    };
+    let buckets = (1..)
+        .zip(span.buckets)
+        .map(|(at, bucket)| {
+            let (first_response, solution) = ended(&rows, |row| row.bucket == Some(at));
+            SharesInBucket {
+                bucket,
+                first_response: first_response.share(to_respect_percent),
+                solution: solution.share(to_respect_percent),
+            }
+        })
+        .collect();
+    let by_priority = [
+        Priority::Urgent,
+        Priority::High,
+        Priority::Normal,
+        Priority::Low,
+    ]
+    .into_iter()
+    .filter(|priority| filters.priority.is_none_or(|asked| asked == *priority))
+    .map(|priority| {
+        let (first_response, solution) = ended(&rows, |row| row.priority == Some(priority));
+        SharesOfPriority {
+            priority,
+            first_response: first_response.share(to_respect_percent),
+            solution: solution.share(to_respect_percent),
+            missed: first_response.missed + solution.missed,
+        }
+    })
+    .collect();
+    Ok(SlaFigures {
+        covered: span.covered,
+        default_sla: default_sla.map(|sla| DefaultSla {
+            name: sla.name,
+            times: sla.version.content.times,
+        }),
+        to_respect_percent,
+        first_response: share_figure(in_period.0, before.0),
+        solution: share_figure(in_period.1, before.1),
+        met: both(|ended| ended.met),
+        missed: both(|ended| ended.missed),
+        over_time: SharesOverTime {
+            bucket_size: span.bucket_size,
+            buckets,
+        },
+        by_priority,
+        by_customer: shares_of_customers(db, &rows).await?,
+    })
+}
+
+/// The customers that `rows` counts deadlines of, the one with the most missed first, then by name.
+async fn shares_of_customers(db: &PgPool, rows: &[EndedRow]) -> Result<Vec<SharesOfCustomer>> {
+    let mut of_customers: HashMap<Uuid, (Ended, Ended)> = HashMap::new();
+    for row in rows {
+        if let Some(customer) = row.customer_id {
+            let (first_response, solution) = of_customers.entry(customer).or_default();
+            let kind = match row.kind {
+                Kind::FirstResponse => first_response,
+                Kind::Solution => solution,
+            };
+            (kind.met, kind.missed) = (row.met, row.missed);
+        }
+    }
+    let ids: Vec<Uuid> = of_customers.keys().copied().collect();
+    let customers: Vec<(Uuid, String, Option<String>, i16)> = sqlx::query_as(
+        "SELECT c.id, c.name, own.name,
+                coalesce(c.deadlines_to_respect_percent, s.deadlines_to_respect_percent)
+         FROM customers c CROSS JOIN installation_settings s
+         LEFT JOIN slas own ON own.id = c.sla_id
+         WHERE c.id = ANY($1)
+         ORDER BY lower(c.name), c.id",
+    )
+    .bind(ids)
+    .fetch_all(db)
+    .await?;
+    let mut shares: Vec<SharesOfCustomer> = customers
+        .into_iter()
+        .map(|(id, name, own_sla, to_respect_percent)| {
+            let (first_response, solution) = of_customers.get(&id).copied().unwrap_or_default();
+            SharesOfCustomer {
+                id,
+                name,
+                own_sla,
+                to_respect_percent,
+                first_response: first_response.share(to_respect_percent),
+                solution: solution.share(to_respect_percent),
+                missed: first_response.missed + solution.missed,
+            }
+        })
+        .collect();
+    shares.sort_by_key(|customer| Reverse(customer.missed));
+    Ok(shares)
 }
