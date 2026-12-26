@@ -8,7 +8,7 @@ import { createI18n } from './i18n/translate'
 import { defaultStatisticsFilters, type StatisticsFilters } from './route'
 import {
   beingTyped, bucketSlot, changeWords, dayWords, deadlinesChangeWords, filterWords, noneOverTime, overTimeWords, percentWords, periodProblem,
-  periodWords, remoteSessionsChangeWords, shareChangeWords, shareWords,
+  feminineChangeWords, periodWords, shareChangeWords, shareWords,
 } from './statisticsWords'
 
 const english = createI18n({ locale: 'en', catalog: en as Catalog }, () => {})
@@ -139,8 +139,8 @@ describe('how the remote sessions opened changed', () => {
     ['none in either', { value: 0, before: 0, change_percent: null }, null,
       'None in the period before either', 'Nessuna nemmeno nel periodo prima'],
   ])('%s', (_, figure, arrow, inEnglish, translated) => {
-    expect(remoteSessionsChangeWords(figure, english)).toEqual({ arrow, words: inEnglish })
-    expect(remoteSessionsChangeWords(figure, inItalian)).toEqual({ arrow, words: translated })
+    expect(feminineChangeWords(figure, english)).toEqual({ arrow, words: inEnglish })
+    expect(feminineChangeWords(figure, inItalian)).toEqual({ arrow, words: translated })
   })
 })
 

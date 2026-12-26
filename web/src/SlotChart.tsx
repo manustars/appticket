@@ -4,10 +4,11 @@
 // a tooltip, under the pointer or when the keyboard is on it: the chart is one stop for Tab, and the
 // arrow keys, Home and End go along it. A screen reader reads each slot with its values, so the
 // tooltip and the axis are not for it.
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useId, type ReactNode } from 'react'
 import { heightOf, isLabelled, tooltipPlace, valueWords, type Series, type Slot } from './chart'
+import { ChartTooltip } from './ChartTooltip'
 import { useI18n } from './i18n/context'
-import { SeriesMark } from './SeriesMark'
+import { useChartSlots, useWidth } from './useChartSlots'
 
 const HEIGHT = 236
 /** Room above the highest line for half its number, and under the axis for the labels. */
@@ -56,34 +57,8 @@ export function SlotChart({ name, slots, series, ticks, tickWords, inSlot, over,
   const { t, formatNumber } = useI18n()
   const [box, width] = useWidth()
   const keys = useId()
-  const marks = useRef<(SVGGElement | null)[]>([])
-  const [pointed, setPointed] = useState<number | null>(null)
-  const [focused, setFocused] = useState<number | null>(null)
-  // Where Tab enters the chart: where the keyboard was, at first on the last slot.
-  const [entry, setEntry] = useState(slots.length - 1)
-  const last = slots.length - 1
-  // The slot the pointer or the keyboard came to last: focus clears where the pointer was left.
-  const shown = pointed ?? focused
-  const isShown = shown !== null
-  // Escape puts the tooltip away, wherever the keyboard is.
-  useEffect(() => {
-    if (!isShown) return
-    const away = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      setPointed(null)
-      setFocused(null)
-    }
-    document.addEventListener('keydown', away)
-    return () => document.removeEventListener('keydown', away)
-  }, [isShown])
-
-  const move = (e: KeyboardEvent, from: number) => {
-    if (e.ctrlKey || e.metaKey || e.altKey) return
-    const to = { ArrowLeft: from - 1, ArrowRight: from + 1, Home: 0, End: last }[e.key]
-    if (to === undefined) return
-    e.preventDefault()
-    marks.current[Math.min(last, Math.max(0, to))]?.focus()
-  }
+  const { shown, leave, slot: slotProps } =
+    useChartSlots(slots.length, { back: 'ArrowLeft', on: 'ArrowRight', first: slots.length - 1 })
 
   const [bottom, top] = [ticks[0], ticks[ticks.length - 1]]
   const plot = HEIGHT - ABOVE - UNDER
@@ -102,7 +77,7 @@ export function SlotChart({ name, slots, series, ticks, tickWords, inSlot, over,
     <div className="chart" ref={box}>
       {width > 0 && (
         <svg viewBox={`0 0 ${width} ${HEIGHT}`} role="group" aria-label={name} aria-describedby={keys}
-          onPointerLeave={() => setPointed(null)}>
+          onPointerLeave={leave}>
           <g aria-hidden="true">
             {ticks.map((tick) => (
               <g key={tick}>
@@ -112,12 +87,8 @@ export function SlotChart({ name, slots, series, ticks, tickWords, inSlot, over,
             ))}
           </g>
           {slots.map((slot, i) => (
-            <g key={slot.name} ref={(mark) => { marks.current[i] = mark }} role="img"
-              className={shown === i ? 'chart-slot shown' : 'chart-slot'} tabIndex={i === Math.min(entry, last) ? 0 : -1}
-              aria-label={[slot.name, ...values(i), slot.note].filter(Boolean).join('. ')}
-              onPointerEnter={() => setPointed(i)}
-              onFocus={() => { setPointed(null); setFocused(i); setEntry(i) }} onBlur={() => setFocused(null)}
-              onKeyDown={(e) => move(e, i)}>
+            <g key={slot.name} {...slotProps(i)}
+              aria-label={[slot.name, ...values(i), slot.note].filter(Boolean).join('. ')}>
               <rect className="chart-band" x={start(i)} y={ABOVE} width={band} height={plot} />
               {inSlot?.(i, places)}
               {isLabelled(i, slots.length, width - left, LABEL_ROOM) && (
@@ -133,31 +104,9 @@ export function SlotChart({ name, slots, series, ticks, tickWords, inSlot, over,
       )}
       <p id={keys} className="visually-hidden">{t('chart.keys')}</p>
       {shown !== null && slots[shown] && (
-        <div className="chart-tooltip" aria-hidden="true"
-          style={tooltipPlace(start(shown) + drawn.start, start(shown) + drawn.end, width)}>
-          <p className="chart-tooltip-name">{slots[shown].name}</p>
-          {series.map((s) => (
-            <p key={s.name}><SeriesMark series={s} /><strong>{valueWords(s, shown, formatNumber)}</strong> {s.name}</p>
-          ))}
-          {slots[shown].note && <p className="chart-note">{slots[shown].note}</p>}
-        </div>
+        <ChartTooltip slot={slots[shown]} series={series} index={shown}
+          place={tooltipPlace(start(shown) + drawn.start, start(shown) + drawn.end, width)} />
       )}
     </div>
   )
-}
-
-/** An element's width, 0 until it is in the page. */
-function useWidth() {
-  const box = useRef<HTMLDivElement>(null)
-  const [width, setWidth] = useState(0)
-  useLayoutEffect(() => {
-    const element = box.current
-    if (!element) return
-    const measure = () => setWidth(element.clientWidth)
-    measure()
-    const sizes = new ResizeObserver(measure)
-    sizes.observe(element)
-    return () => sizes.disconnect()
-  }, [])
-  return [box, width] as const
 }

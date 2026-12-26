@@ -271,8 +271,9 @@ than the share of it set as the threshold.
 _Avoid_: Expiring, warning, due soon
 
 **Statistics**:
-The figures the product draws from tickets and from the inbox, such as volumes, times and
-deadlines met; each agent reads them for the customers of their customer access.
+The figures the product draws from tickets, from the inbox, from the add-ons' proposals and from
+remote sessions, such as volumes, times and deadlines met; each agent reads them for the customers
+of their customer access.
 _Avoid_: Analytics, metrics, dashboard, KPI
 
 **Figures per agent**:

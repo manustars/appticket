@@ -1,6 +1,7 @@
 // The card of a chart: what it shows and how it is told, the legend when there is more than one
 // thing in it, and a switch between the chart and the table of the same numbers (.chart-card in
-// index.css). How the chart is drawn is a piece of its own (ColumnChart.tsx, LineChart.tsx).
+// index.css). How the chart is drawn is a piece of its own (ColumnChart.tsx, LineChart.tsx,
+// BarChart.tsx).
 import { useState, type ReactNode } from 'react'
 import { Card } from './Card'
 import { valueWords, type Series, type Slot } from './chart'

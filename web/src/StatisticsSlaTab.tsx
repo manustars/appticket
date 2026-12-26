@@ -6,7 +6,7 @@ import { Card } from './Card'
 import type { LineSeries, Series } from './chart'
 import { ChartCard } from './ChartCard'
 import { CountBox } from './CountBox'
-import { FigureBox } from './FigureBox'
+import { Change, FigureBox } from './FigureBox'
 import { useI18n } from './i18n/context'
 import { LineChart } from './LineChart'
 import { MeasureBar } from './MeasureBar'
@@ -66,7 +66,6 @@ export function StatisticsSlaTab({ answer }: { answer: StatisticsSla }) {
 function ShareBox({ label, figure, toRespect }: { label: string; figure: StatisticsShareFigure; toRespect: string }) {
   const i18n = useI18n()
   const { t, rich, formatNumber } = i18n
-  const { arrow, words } = shareChangeWords(figure, i18n)
   return (
     <CountBox label={label} value={percentWords(figure, i18n)} empty={figure.of === 0} line={(
       <>
@@ -77,7 +76,7 @@ function ShareBox({ label, figure, toRespect }: { label: string; figure: Statist
           })
         )}
         <br />
-        {arrow && <span aria-hidden="true">{arrow} </span>}{words}
+        <Change {...shareChangeWords(figure, i18n)} />
       </>
     )} />
   )

@@ -1,7 +1,7 @@
 // The numbers behind a chart: the marks of its axis, its columns and the names under it.
 import { describe, expect, it } from 'vitest'
 import {
-  columnHeight, columnPath, columnsIn, countTicks, heightOf, isLabelled, linePath, shareTicks, tooltipPlace, valueWords,
+  barPath, barsIn, columnHeight, columnPath, columnsIn, countTicks, heightOf, isLabelled, linePath, shareTicks, tooltipPlace, valueWords,
 } from './chart'
 
 describe('the marks of the axis of a count', () => {
@@ -82,6 +82,23 @@ describe('the tooltip of a slot', () => {
         expect(place.maxWidth).toBeGreaterThan(100)
       }
     }
+  })
+})
+
+describe('horizontal bars', () => {
+  it('start after the longest name and leave room for the longest value', () => {
+    // Desktop and Terminal: 8 letters of 8 and 14; 120: 3 digits of 8 and 14.
+    expect(barsIn(500, ['Desktop', 'Terminal'], ['120', '3'])).toEqual({ left: 78, room: 384 })
+  })
+
+  it('keep half of a narrow chart whatever the names, and are never less than nothing', () => {
+    expect(barsIn(200, ['A topic with a very long name'], ['12'])).toEqual({ left: 100, room: 70 })
+    expect(barsIn(20, ['Desktop'], ['12'])).toEqual({ left: 10, room: 0 })
+  })
+
+  it('are round at their far end, by no more than they are long', () => {
+    expect(barPath(78, 9, 50, 14)).toBe('M78,9H124Q128,9 128,13V19Q128,23 124,23H78Z')
+    expect(barPath(78, 9, 2, 14)).toBe('M78,9H78Q80,9 80,11V21Q80,23 78,23H78Z')
   })
 })
 

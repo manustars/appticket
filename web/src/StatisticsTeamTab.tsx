@@ -6,10 +6,10 @@ import { Card } from './Card'
 import type { Series } from './chart'
 import { ChartCard } from './ChartCard'
 import { CountBox } from './CountBox'
-import { FigureBox } from './FigureBox'
+import { Change, FigureBox } from './FigureBox'
 import { useI18n } from './i18n/context'
 import { MeasureBar } from './MeasureBar'
-import { percentWords, remoteSessionsChangeWords, shareChangeWords } from './statisticsWords'
+import { feminineChangeWords, metWords, percentWords, shareChangeWords } from './statisticsWords'
 
 /** Proposals as a share says it: those accepted are the ones met of those decided. */
 const asShare = ({ accepted, of, percent }: StatisticsProposals) => ({ met: accepted, of, percent })
@@ -27,11 +27,11 @@ export function StatisticsTeamTab({ answer, query }: { answer: StatisticsTeam; q
         <CountBox label={t('statistics.team.unassigned')} value={formatNumber(openNow.unassigned)}
           empty={openNow.unassigned === 0} tone="warn" line={t('statistics.team.unassignedLine')} />
         <ProposalsBox figure={answer.proposals} />
-        <FigureBox label={t('statistics.team.remoteSessions')} figure={answer.remote_sessions} change={remoteSessionsChangeWords} />
+        <FigureBox label={t('statistics.team.remoteSessions')} figure={answer.remote_sessions} change={feminineChangeWords} />
       </div>
       <p className="muted">{t('statistics.team.nowLine')}</p>
       <div className="share-cards">
-        <Proposals answer={answer} byTicket={byTicket} />
+        <Proposals answer={answer} query={query} byTicket={byTicket} />
         <RemoteSessions answer={answer} byTicket={byTicket} />
       </div>
     </>
@@ -43,21 +43,21 @@ function ProposalsBox({ figure }: { figure: StatisticsTeam['proposals'] }) {
   const i18n = useI18n()
   const { t, formatNumber } = i18n
   const share = asShare(figure)
-  const { arrow, words } = shareChangeWords({ ...share, before: asShare(figure.before) }, i18n, 'statistics.team.noneDecidedBefore')
+  const change = shareChangeWords({ ...share, before: asShare(figure.before) }, i18n, 'statistics.team.noneDecidedBefore')
   return (
     <CountBox label={t('statistics.team.proposalsAccepted')} value={percentWords(share, i18n)} empty={figure.of === 0} line={(
       <>
         {figure.of === 0 ? t('statistics.team.noneDecidedInPeriod')
           : t('statistics.team.ofDecided', { accepted: formatNumber(figure.accepted), of: formatNumber(figure.of) })}
         <br />
-        {arrow && <span aria-hidden="true">{arrow} </span>}{words}
+        <Change {...change} />
       </>
     )} />
   )
 }
 
 /** The proposals decided by kind, with the share accepted of each. */
-function Proposals({ answer, byTicket }: { answer: StatisticsTeam; byTicket: boolean }) {
+function Proposals({ answer, query, byTicket }: { answer: StatisticsTeam; query: StatisticsQuery; byTicket: boolean }) {
   const i18n = useI18n()
   const { t, formatNumber } = i18n
   const title = t('statistics.team.proposals')
@@ -65,6 +65,8 @@ function Proposals({ answer, byTicket }: { answer: StatisticsTeam; byTicket: boo
     <>
       {t('statistics.team.proposalsLine')}
       {byTicket && <><br />{t('statistics.team.proposalsOfTickets')}</>}
+      {!byTicket && query.customer && <><br />{t('statistics.team.proposalsOfCustomer')}</>}
+      {(query.topic || query.priority) && <><br />{t('statistics.team.proposalsAsNow')}</>}
     </>
   )
   if (answer.proposals.of === 0) {
@@ -91,9 +93,7 @@ function Proposals({ answer, byTicket }: { answer: StatisticsTeam; byTicket: boo
                     <span className="share">
                       <MeasureBar fill={ofKind.accepted / ofKind.of} />
                       <strong>{percentWords(asShare(ofKind), i18n)}</strong>
-                      <span className="chart-note">
-                        {t('statistics.team.of', { accepted: formatNumber(ofKind.accepted), of: formatNumber(ofKind.of) })}
-                      </span>
+                      <span className="chart-note">{metWords(asShare(ofKind), i18n)}</span>
                     </span>
                   )}
                 </td>

@@ -5,17 +5,22 @@
 //!
 //! The help desk is in Rome, an hour ahead of UTC on these days of March 2026.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::portal_messages::e_mail_by;
+use super::remote_access::{LinkAnswer, offering, stub};
 use super::statistics::Desk;
 use super::{ADA, Client, addon, agent_with};
 use crate::customer_access::CustomerAccess;
+use crate::proposals::{Content, Kind};
 use crate::roles::Permission;
-use crate::testing;
+use crate::testing::{self, Answer};
 
 const TEAM: &str = "/api/statistics/team";
 const ADMIN: &str = "marco@northgate.test";
@@ -27,7 +32,8 @@ const OK: StatusCode = StatusCode::OK;
 const DAY: &str = "from=2026-03-03&to=2026-03-03";
 const NOON: &str = "2026-03-03T11:00:00Z";
 
-/// A desk with the Assistant, which proposes.
+/// A desk with the Assistant, which proposes, and MeshCentral, which opens every view of its assets
+/// for an hour.
 struct Team {
     desk: Desk,
     assistant: Client,
@@ -48,7 +54,27 @@ impl Team {
         let assistant = addon(&desk.db, &admin, "assistant", &["proposals:write"])
             .await
             .in_state(desk.state.clone());
+        let (clock, opened) = (desk.state.clock.clone(), Arc::new(AtomicUsize::new(0)));
+        let stub = stub(
+            |_| Answer::Json(offering(&["desktop", "terminal", "files"], true)),
+            move |_| LinkAnswer::Opened {
+                id: format!("share-{}", opened.fetch_add(1, Ordering::Relaxed)),
+                ends_at: clock.now() + time::Duration::hours(1),
+            },
+        )
+        .await;
+        crate::addons::register(&desk.db, "meshcentral", &stub.url, &[], &[])
+            .await
+            .unwrap();
         Team { desk, assistant }
+    }
+
+    /// A new topic's id.
+    async fn topic(&self, name: &str) -> String {
+        let body = json!({"parent_id": null, "names": {"en": name, "it": name}});
+        let admin = self.admin().await;
+        let topic = admin.does("POST", "/api/topics", body, MADE).await;
+        topic["id"].as_str().unwrap().to_owned()
     }
 
     async fn team(&self, query: &str) -> Value {
@@ -112,37 +138,22 @@ impl Team {
         self.decides(proposal, decision, NOON).await;
     }
 
-    /// The record of an attempt to open `view` of the asset at `instant`, from the ticket if any:
-    /// a remote session, unless it was refused or is still being opened.
-    async fn attempts(
-        &self,
-        (asset, view): (Uuid, &str),
-        ticket: Option<i64>,
-        instant: &str,
-        outcome: Outcome,
-    ) {
-        let opened = matches!(outcome, Outcome::Opened);
-        sqlx::query(
-            "INSERT INTO remote_sessions (id, agent_id, asset_id, customer_id, view, addon,
-                                          ticket_id, started_at, refused, addon_session_id,
-                                          link_ends_at)
-             SELECT $1, g.id, a.id, a.customer_id, $3, 'assistant',
-                    (SELECT id FROM tickets WHERE number = $4), $5::text::timestamptz, $6,
-                    CASE WHEN $7 THEN $1::text END,
-                    CASE WHEN $7 THEN $5::text::timestamptz + interval '1 hour' END
-             FROM assets a, agents g WHERE a.id = $2 AND g.email = $8",
-        )
-        .bind(Uuid::new_v4())
-        .bind(asset)
-        .bind(view)
-        .bind(ticket)
-        .bind(instant)
-        .bind(matches!(outcome, Outcome::Refused).then_some("device_offline"))
-        .bind(opened)
-        .bind(ADMIN)
-        .execute(&self.db)
-        .await
-        .unwrap();
+    /// An asset of `customer` that MeshCentral reaches.
+    async fn reached(&self, customer: Uuid, name: &str) -> Uuid {
+        testing::supplied_asset(&self.db, customer, name, "meshcentral", name).await
+    }
+
+    /// An agent opens `view` of the asset at `instant`, from the ticket if any, which links it.
+    async fn connects(&self, (asset, view): (Uuid, &str), ticket: Option<i64>, instant: &str) {
+        self.at(instant);
+        let admin = self.admin().await;
+        if let Some(number) = ticket {
+            let uri = format!("/api/tickets/{number}/assets/{asset}");
+            let (status, answer) = admin.call("PUT", &uri, None).await;
+            assert_eq!(status, DONE, "{answer}");
+        }
+        let (status, answer) = asks_for(&admin, asset, view, ticket).await;
+        assert_eq!(status, MADE, "{answer}");
     }
 
     /// The ticket moves to `customer`, with no requester.
@@ -153,12 +164,16 @@ impl Team {
     }
 }
 
-#[derive(Clone, Copy)]
-enum Outcome {
-    Opened,
-    Refused,
-    /// The add-on has not answered yet, or never did.
-    Asked,
+/// Asks MeshCentral to open `view` of the asset, from the ticket if any.
+async fn asks_for(
+    agent: &Client,
+    asset: Uuid,
+    view: &str,
+    ticket: Option<i64>,
+) -> (StatusCode, Value) {
+    let uri = format!("/api/assets/{asset}/remote-sessions");
+    let body = json!({"addon": "meshcentral", "view": view, "ticket_number": ticket});
+    agent.call("POST", &uri, Some(body)).await
 }
 
 fn high() -> Value {
@@ -292,12 +307,7 @@ async fn a_proposal_counts_in_the_period_it_was_decided_in(db: PgPool) {
 async fn a_proposal_nobody_decided_on_counts_nowhere(db: PgPool) {
     let team = Team::new(db).await;
     let admin = team.admin().await;
-    let mut topics = Vec::new();
-    for name in ["Doors", "Badges"] {
-        let body = json!({"parent_id": null, "names": {"en": name, "it": name}});
-        let topic = admin.does("POST", "/api/topics", body, MADE).await;
-        topics.push(topic["id"].clone());
-    }
+    let topics = [team.topic("Doors").await, team.topic("Badges").await];
     let topic = json!({"kind": "topic", "topic_id": topics[0]});
     let by_hand = team.opens(team.brightfield, "2026-03-03T10:00:00Z").await;
     let on = |number: i64| json!({"ticket_number": number});
@@ -312,6 +322,25 @@ async fn a_proposal_nobody_decided_on_counts_nowhere(db: PgPool) {
     team.proposes(on(replaced), draft()).await;
     team.moves(replaced, &[("closed", "2026-03-03T10:30:00Z")])
         .await;
+    // A link proposal, accepted on the day by the core's clock and by the database's.
+    testing::asset(&team.db, team.brightfield, "Laptop", "PC-0042").await;
+    let scope = &["catalog:write"];
+    let supplier = addon(&team.db, &admin, "watchtower", scope).await;
+    let supplied = json!({"reference": "pc", "customer_id": team.brightfield, "kind": "Laptop",
+        "name": "PC-0042"});
+    let proposed = StatusCode::ACCEPTED;
+    let link = supplier
+        .does("POST", "/api/addon/assets", supplied, proposed)
+        .await;
+    let id = link["id"].as_str().unwrap();
+    let uri = format!("/api/asset-link-proposals/{id}/accept");
+    let (status, answer) = admin.call("POST", &uri, None).await;
+    assert!(status.is_success(), "{answer}");
+    sqlx::query("UPDATE asset_link_proposals SET decided_at = $1::text::timestamptz")
+        .bind(NOON)
+        .execute(&team.db)
+        .await
+        .unwrap();
     // Those nobody decided on were closed on the day too.
     sqlx::query(
         "UPDATE proposals SET decided_at = $1::text::timestamptz WHERE state = 'superseded'",
@@ -331,26 +360,36 @@ async fn a_proposal_nobody_decided_on_counts_nowhere(db: PgPool) {
 #[sqlx::test]
 async fn a_remote_session_counts_in_the_period_it_was_opened_in(db: PgPool) {
     let team = Team::new(db).await;
-    let pc = testing::asset(&team.db, team.brightfield, "Desktop", "PC-0042").await;
+    let noon = "2026-03-05T11:00:00Z";
+    let pc = team.reached(team.brightfield, "PC-0042").await;
     let number = team.opens(team.brightfield, "2026-03-02T10:00:00Z").await;
-    for (view, ticket, instant, outcome) in [
-        ("desktop", None, "2026-03-01T22:59:59Z", Outcome::Opened),
-        ("desktop", None, "2026-03-02T22:59:59Z", Outcome::Opened),
-        ("desktop", None, "2026-03-02T23:00:00Z", Outcome::Opened),
-        ("desktop", Some(number), NOON, Outcome::Opened),
-        (
-            "files",
-            Some(number),
-            "2026-03-03T22:59:59Z",
-            Outcome::Opened,
-        ),
-        ("files", None, "2026-03-03T23:00:00Z", Outcome::Opened),
-        ("terminal", None, NOON, Outcome::Refused),
-        ("terminal", None, NOON, Outcome::Asked),
+    for (view, ticket, instant) in [
+        ("desktop", None, "2026-03-03T22:59:59Z"),
+        ("desktop", None, "2026-03-04T22:59:59Z"),
+        ("desktop", None, "2026-03-04T23:00:00Z"),
+        ("desktop", Some(number), noon),
+        ("files", Some(number), "2026-03-05T22:59:59Z"),
+        ("files", None, "2026-03-05T23:00:00Z"),
     ] {
-        team.attempts((pc, view), ticket, instant, outcome).await;
+        team.connects((pc, view), ticket, instant).await;
     }
-    let day = team.team(DAY).await;
+    team.at(noon);
+    let other = team.opens(team.brightfield, noon).await;
+    let admin = team.admin().await;
+    let (status, answer) = asks_for(&admin, pc, "terminal", Some(other)).await;
+    assert_eq!(status, StatusCode::CONFLICT, "not on its ticket: {answer}");
+    // As when the core stopped while it asked the add-on.
+    sqlx::query(
+        "INSERT INTO remote_sessions (id, agent_id, asset_id, customer_id, view, addon, started_at)
+         SELECT $1, agent_id, asset_id, customer_id, 'terminal', addon, $2::text::timestamptz
+         FROM remote_sessions LIMIT 1",
+    )
+    .bind(Uuid::new_v4())
+    .bind(noon)
+    .execute(&team.db)
+    .await
+    .unwrap();
+    let day = team.team("from=2026-03-05&to=2026-03-05").await;
     assert_eq!(by_view(&day), [2, 0, 1]);
     assert_eq!(
         day["remote_sessions"],
@@ -371,24 +410,18 @@ async fn a_remote_session_counts_in_the_period_it_was_opened_in(db: PgPool) {
 async fn the_figures_are_filtered_by_customer_priority_topic_and_origin(db: PgPool) {
     let team = Team::new(db).await;
     let oakmont = testing::customer(&team.db, "Oakmont").await;
-    let admin = team.admin().await;
-    let body = json!({"parent_id": null, "names": {"en": "Badges", "it": "Badge"}});
-    let badges = admin.does("POST", "/api/topics", body, MADE).await["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let badges = team.topic("Badges").await;
     for (customer, pc, sender) in [
         (team.brightfield, "PC-0042", "ada@brightfield.test"),
         (oakmont, "PC-0043", "otto@oakmont.test"),
     ] {
         let departed = testing::requester(&team.db, customer, sender).await;
         crate::requesters::depart(&team.db, departed).await.unwrap();
-        let pc = testing::asset(&team.db, customer, "Desktop", pc).await;
+        let pc = team.reached(customer, pc).await;
         team.at("2026-03-03T09:00:00Z");
         team.sorted(sender, json!({"action": "discard"}), "accept")
             .await;
-        team.attempts((pc, "files"), None, NOON, Outcome::Opened)
-            .await;
+        team.connects((pc, "files"), None, NOON).await;
         if customer == oakmont {
             break;
         }
@@ -397,8 +430,7 @@ async fn the_figures_are_filtered_by_customer_priority_topic_and_origin(db: PgPo
         team.decided(number, high(), "accept", NOON).await;
         let topic = json!({"kind": "topic", "topic_id": badges});
         team.decided(number, topic, "accept", NOON).await;
-        team.attempts((pc, "desktop"), Some(number), NOON, Outcome::Opened)
-            .await;
+        team.connects((pc, "desktop"), Some(number), NOON).await;
     }
     // From a message of someone nobody knows: with the ticket it opened, and discarded, of nobody.
     let opens = json!({"action": "open_ticket", "customer_id": oakmont});
@@ -476,10 +508,11 @@ async fn the_figures_count_only_the_customers_within_the_access(db: PgPool) {
     let works = async |customer: Uuid, sender: &str| {
         let departed = testing::requester(&team.db, customer, sender).await;
         crate::requesters::depart(&team.db, departed).await.unwrap();
-        let pc = testing::asset(&team.db, customer, "Desktop", "PC-0042").await;
+        let pc = team.reached(customer, sender).await;
+        let monitor = testing::asset(&team.db, customer, "Monitor", "MON-0042").await;
         let number = team.opens(customer, "2026-03-03T10:00:00Z").await;
         team.decided(number, high(), "accept", NOON).await;
-        let assets = json!({"kind": "assets", "asset_ids": [pc]});
+        let assets = json!({"kind": "assets", "asset_ids": [pc, monitor]});
         team.decided(number, assets, "accept", NOON).await;
         for (action, decision) in [
             (json!({"action": "discard"}), "accept"),
@@ -494,10 +527,8 @@ async fn the_figures_count_only_the_customers_within_the_access(db: PgPool) {
         ] {
             team.sorted(sender, action, decision).await;
         }
-        team.attempts((pc, "desktop"), Some(number), NOON, Outcome::Opened)
-            .await;
-        team.attempts((pc, "files"), None, NOON, Outcome::Opened)
-            .await;
+        team.connects((pc, "desktop"), Some(number), NOON).await;
+        team.connects((pc, "files"), None, NOON).await;
         (number, pc)
     };
     let ada = "ada@brightfield.test";
@@ -560,15 +591,186 @@ async fn the_figures_count_only_the_customers_within_the_access(db: PgPool) {
     );
     assert_eq!(by_view(&with_theirs), [1, 0, 1]);
 
+    let badges = team.topic("Badges").await;
+    let uri = format!("/api/tickets/{ours}/topic");
+    let on_badges = json!({"topic_id": badges});
+    team.admin().await.does("PUT", &uri, on_badges, DONE).await;
     // Brightfield's goes to Oakmont: the remote session stays with the asset, and no filter tells
     // Lena what the ticket it was opened from is now.
     team.moves_to(ours, oakmont).await;
     assert_eq!(by_view(&team.team_as(LENA, DAY).await), [1, 0, 1]);
-    for (email, sessions) in [(LENA, 0), (ADMIN, 1)] {
-        let query = format!("{}&priority=high", of(team.brightfield));
-        let answer = team.team_as(email, &query).await;
-        assert_eq!(by_view(&answer)[0], sessions, "{email}");
+    for filter in [
+        "priority=high".to_owned(),
+        "origin=agent".to_owned(),
+        format!("topic={badges}"),
+    ] {
+        for (email, sessions) in [(LENA, 0), (ADMIN, 1)] {
+            let query = format!("{}&{filter}", of(team.brightfield));
+            let answer = team.team_as(email, &query).await;
+            assert_eq!(by_view(&answer)[0], sessions, "{email}: {filter}");
+        }
     }
+}
+
+/// On a parent ticket a limited agent is shown only the messages of requesters of their customers,
+/// and a proposal on another one counts for them no more than the message shows. On a ticket that is
+/// no parent they are shown every message.
+#[sqlx::test]
+async fn a_proposal_on_a_message_not_shown_on_a_parent_is_not_counted(db: PgPool) {
+    let team = Team::new(db).await;
+    let northgate = testing::help_desk(&team.db).await;
+    let access = CustomerAccess::Only(vec![northgate]);
+    agent_with(&team.db, LENA, &[], &access).await;
+    testing::requester(&team.db, northgate, "sara@northgate.test").await;
+    testing::requester(&team.db, team.brightfield, ADA).await;
+    let outage = team.opens(northgate, "2026-03-03T10:00:00Z").await;
+    let child = team.opens(team.brightfield, "2026-03-03T10:00:00Z").await;
+    for sender in ["sara@northgate.test", ADA, "ina@elsewhere.test"] {
+        let attach = json!({"action": "attach", "ticket_number": outage});
+        team.sorted(sender, attach, "accept").await;
+    }
+    assert_eq!(by_kind(&team.team_as(LENA, DAY).await), ["triage 3/3"]);
+    let uri = format!("/api/tickets/{child}/parent");
+    let body = json!({"parent_number": outage});
+    team.admin().await.does("PUT", &uri, body, DONE).await;
+    assert_eq!(by_kind(&team.team_as(LENA, DAY).await), ["triage 1/1"]);
+    assert_eq!(by_kind(&team.team(DAY).await), ["triage 3/3"]);
+}
+
+/// A message of a requester of an offboarded customer is that customer's in the inbox, and so is
+/// what was proposed on it.
+#[sqlx::test]
+async fn a_proposal_counts_under_the_offboarded_customer_of_its_sender(db: PgPool) {
+    let team = Team::new(db).await;
+    let access = CustomerAccess::Only(vec![team.brightfield]);
+    agent_with(&team.db, LENA, &[], &access).await;
+    testing::requester(&team.db, team.brightfield, ADA).await;
+    team.sorted(ADA, json!({"action": "discard"}), "accept")
+        .await;
+    assert_eq!(by_kind(&team.team_as(LENA, DAY).await), [""; 0]);
+    crate::customers::offboard(&team.db, team.brightfield)
+        .await
+        .unwrap();
+    assert_eq!(by_kind(&team.team_as(LENA, DAY).await), ["triage 1/1"]);
+}
+
+/// A discarded proposal with a content this version cannot read may name anyone: a limited agent's
+/// figures leave it out, whatever its kind, and count those that can be read. One of a kind this
+/// version does not know counts for nobody.
+#[sqlx::test]
+async fn a_proposal_that_cannot_be_read_counts_for_no_limited_agent(db: PgPool) {
+    let team = Team::new(db).await;
+    let access = CustomerAccess::Only(vec![team.brightfield]);
+    agent_with(&team.db, LENA, &[], &access).await;
+    let number = team.opens(team.brightfield, NOON).await;
+    let pc = testing::asset(&team.db, team.brightfield, "Desktop", "PC-0042").await;
+    let anything = Uuid::new_v4();
+    // As a newer version's migration would for its own kinds.
+    sqlx::query(
+        "ALTER TABLE proposals DROP CONSTRAINT proposals_kind_check,
+                               DROP CONSTRAINT proposals_check1",
+    )
+    .execute(&team.db)
+    .await
+    .unwrap();
+    let discarded = async |kind: &str, on_message: bool, content: Value| {
+        // One on a message is on one that joined Brightfield's ticket.
+        let message = testing::inbox_message(&team.db, ADA).await;
+        sqlx::query(
+            "UPDATE messages SET sorted_at = now(), sorted_as = 'attached',
+                                 ticket_id = (SELECT id FROM tickets WHERE number = $2)
+             WHERE id = $1",
+        )
+        .bind(message)
+        .bind(number)
+        .execute(&team.db)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO proposals (id, addon_id, message_id, ticket_id, kind, content, state,
+                                    decided_at)
+             SELECT $1, a.id, CASE WHEN $2 THEN $3 END,
+                    CASE WHEN NOT $2 THEN (SELECT id FROM tickets WHERE number = $4) END, $5, $6,
+                    'discarded', $7::text::timestamptz
+             FROM addons a WHERE a.name = 'assistant'",
+        )
+        .bind(Uuid::new_v4())
+        .bind(on_message)
+        .bind(message)
+        .bind(number)
+        .bind(kind)
+        .bind(content)
+        .bind(NOON)
+        .execute(&team.db)
+        .await
+        .unwrap();
+    };
+    for kind in Kind::ALL {
+        let (read, not_read) = match kind {
+            Kind::Triage => (
+                vec![
+                    json!({"action": "discard"}),
+                    json!({"action": "attach", "ticket_number": number}),
+                    json!({"action": "open_ticket", "customer_id": team.brightfield}),
+                ],
+                vec![
+                    json!({"action": "forward"}),
+                    json!({"action": "attach", "ticket_number": "the first"}),
+                    json!({"action": "attach", "ticket_number": 1e30}),
+                    json!({"action": "open_ticket"}),
+                ],
+            ),
+            Kind::Priority => (
+                vec![json!({"priority": "low"}), json!({"priority": "urgent"})],
+                vec![json!({"priority": "blocker"}), json!({})],
+            ),
+            Kind::Topic => (
+                vec![json!({"topic_id": anything})],
+                vec![json!({"topic_id": "Badges"}), json!({"path": ["Badges"]})],
+            ),
+            Kind::Assets => (
+                vec![json!({"asset_ids": [pc]}), json!({"asset_ids": [pc, pc]})],
+                vec![
+                    json!({"asset_ids": pc}),
+                    json!({"asset_ids": [pc, "PC-0042"]}),
+                    json!({"asset_ids": {"id": pc}}),
+                ],
+            ),
+            Kind::Services => (
+                vec![json!({"service_ids": [anything, anything]})],
+                vec![json!({"service_ids": "mail"}), json!({})],
+            ),
+            Kind::Reply => (
+                vec![json!({"body": "Restart it."})],
+                vec![json!({"body": {"html": "Restart it."}}), json!({})],
+            ),
+        };
+        let word = kind.as_str();
+        let [counted, not_counted] = [read, not_read].map(|contents| {
+            contents.into_iter().map(|mut content| {
+                content["kind"] = json!(word);
+                content
+            })
+        });
+        let (counted, not_counted): (Vec<_>, Vec<_>) = (counted.collect(), not_counted.collect());
+        for (contents, known) in [(&counted, true), (&not_counted, false)] {
+            for content in contents {
+                let read = serde_json::from_value::<Content>(content.clone()).is_ok();
+                assert_eq!(read, known, "{content}");
+                discarded(word, kind == Kind::Triage, content.clone()).await;
+            }
+        }
+        let of = |team: &Value| {
+            let kinds = team["proposals_by_kind"].as_array().unwrap();
+            kinds.iter().find(|of| of["kind"] == word).unwrap()["of"].clone()
+        };
+        assert_eq!(of(&team.team_as(LENA, DAY).await), counted.len(), "{word}");
+        let all = counted.len() + not_counted.len();
+        assert_eq!(of(&team.team(DAY).await), all, "{word}");
+    }
+    let before = team.team(DAY).await;
+    discarded("merge", false, json!({"kind": "merge", "into": number})).await;
+    assert_eq!(team.team(DAY).await, before);
 }
 
 /// Nothing in the answer says which agent works on the tickets, decided on the proposals or opened
@@ -583,14 +785,13 @@ async fn no_figure_names_an_agent(db: PgPool) {
             .fetch_all(&team.db)
             .await
             .unwrap();
-    let pc = testing::asset(&team.db, team.brightfield, "Desktop", "PC-0042").await;
+    let pc = team.reached(team.brightfield, "PC-0042").await;
     let number = team.opens(team.brightfield, "2026-03-03T10:00:00Z").await;
     let uri = format!("/api/tickets/{number}/assignee");
     let body = json!({"agent_id": agents[1].0});
     team.admin().await.does("PUT", &uri, body, DONE).await;
     team.decided(number, high(), "accept", NOON).await;
-    team.attempts((pc, "desktop"), Some(number), NOON, Outcome::Opened)
-        .await;
+    team.connects((pc, "desktop"), Some(number), NOON).await;
     let answer = team.team(DAY).await;
     assert_eq!(open_now(&answer), [1, 1, 0]);
     let written = answer.to_string();

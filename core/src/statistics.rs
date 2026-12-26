@@ -18,11 +18,12 @@ use uuid::Uuid;
 use crate::customer_access::CustomerAccess;
 use crate::error::{Result, rule};
 use crate::migrations;
+use crate::parents::ticket_is_parent;
 use crate::proposals::{self, proposal_names_only_within};
 use crate::remote_access::View;
 use crate::slas::{self, Times, written_day};
 use crate::ticket_deadlines::Kind;
-use crate::tickets::{Priority, TicketOrigin};
+use crate::tickets::{Priority, TicketOrigin, message_shown};
 use crate::topics::topic_or_under;
 use crate::triage::attributed_customer;
 use crate::working_time::TimeZone;
@@ -643,6 +644,11 @@ pub struct SharesOfCustomer {
     missed: i64,
 }
 
+/// The share `part` is of `of`, in whole hundredths, rounded down; none of nothing.
+fn whole_percent(part: i64, of: i64) -> Option<i64> {
+    (of > 0).then(|| part * 100 / of)
+}
+
 /// Deadlines of one kind that ended.
 #[derive(Debug, Clone, Copy, Default)]
 struct Ended {
@@ -653,7 +659,7 @@ struct Ended {
 impl Ended {
     fn share(self, to_respect_percent: i16) -> Share {
         let of = self.met + self.missed;
-        let percent = (of > 0).then(|| self.met * 100 / of);
+        let percent = whole_percent(self.met, of);
         Share {
             met: self.met,
             of,
@@ -916,9 +922,18 @@ impl Decided {
         Decided {
             accepted,
             of,
-            percent: (of > 0).then(|| accepted * 100 / of),
+            percent: whole_percent(accepted, of),
         }
     }
+}
+
+/// The proposals of a kind decided in the period, or in the one before.
+#[derive(sqlx::FromRow)]
+struct DecidedRow {
+    kind: proposals::Kind,
+    in_period: bool,
+    accepted: i64,
+    of: i64,
 }
 
 /// The proposals decided in the period, beside those decided in the period before.
@@ -964,18 +979,23 @@ pub async fn team(
     let open_now: OpenNow = counting!(query, access, filters).fetch_one(db).await?;
 
     // One on an inbox message counts with the ticket the message is on now; while it is on none,
-    // with the customer it is attributed to, which is whom agents see it by in the inbox.
+    // with the customer it is attributed to, which is whom agents see it by in the inbox. On a
+    // parent a limited agent is not shown every message, nor is a proposal on one counted for them.
+    // A kind this version does not know is counted for nobody.
     let query = sqlx::query_as(concat!(
         "SELECT p.kind, ",
         bucket_of!("p.decided_at"),
-        " > 0 AS in_period, count(*) FILTER (WHERE p.state = 'accepted'), count(*)
+        " > 0 AS in_period, count(*) FILTER (WHERE p.state = 'accepted') AS accepted,
+                count(*) AS of
          FROM proposals p
          LEFT JOIN messages m ON m.id = p.message_id
          LEFT JOIN tickets t ON t.id = coalesce(p.ticket_id, m.ticket_id)
          CROSS JOIN LATERAL (
              SELECT CASE WHEN t.id IS NULL THEN ",
         attributed_customer!(),
-        " ELSE t.customer_id END AS customer_id
+        " ELSE t.customer_id END AS customer_id, ",
+        ticket_is_parent!(),
+        " AS on_parent
          ) counted
          WHERE p.state IN ('accepted', 'discarded')
            AND p.decided_at >= $6 AND p.decided_at < $8
@@ -983,22 +1003,26 @@ pub async fn team(
         customer_counts!("counted.customer_id"),
         " AND ",
         ticket_is_filtered!(),
-        " AND ($1::uuid[] IS NULL OR ",
+        " AND p.kind = ANY ($9)
+           AND ($1::uuid[] IS NULL OR ",
         proposal_names_only_within!("$1"),
-        ")
+        " AND (m.id IS NULL OR t.id IS NULL OR ",
+        message_shown!("$1", "counted.on_parent"),
+        "))
          GROUP BY p.kind, in_period"
     ));
-    let proposals: Vec<(String, bool, i64, i64)> = counting!(query, access, filters)
+    let proposals: Vec<DecidedRow> = counting!(query, access, filters)
         .bind(span.before_from)
         .bind(&span.starts)
         .bind(span.end)
+        .bind(proposals::Kind::ALL.map(proposals::Kind::as_str))
         .fetch_all(db)
         .await?;
     let decided = |kind: proposals::Kind, in_period: bool| {
         proposals
             .iter()
-            .find(|(of, when, ..)| of == kind.as_str() && *when == in_period)
-            .map_or((0, 0), |(_, _, accepted, of)| (*accepted, *of))
+            .find(|row| row.kind == kind && row.in_period == in_period)
+            .map_or((0, 0), |row| (row.accepted, row.of))
     };
     // The figure is the sum of what is told by kind, so that the two cannot differ.
     let of_every_kind = |in_period: bool| {
