@@ -160,6 +160,8 @@ interface DraftProps extends TicketProps {
   held?: boolean
   /** Whether the composer holds text; using a draft asks before replacing it. */
   draftInUse: boolean
+  /** Told when a draft to use is asked for, and when it came or was refused. */
+  onTaking?: (taking: boolean) => void
   /** The draft the agent uses, for the composer, with the add-on that wrote it as agents read it. */
   onUse?: (addon: string, body: string) => void
   /** Called once a draft is discarded, as its buttons, and the keyboard's place on them, go away. */
@@ -172,7 +174,7 @@ export function ReplyDrafts({ ticket, ...rest }: DraftProps) {
     && <ReplyDraft key={p.id} proposal={p} draft={p.content.body} {...rest} />)
 }
 
-function ReplyDraft({ proposal: p, draft, usable, held = false, draftInUse, onUse, onDiscarded, onChanged, onSignedOut }: Omit<DraftProps, 'ticket'> & {
+function ReplyDraft({ proposal: p, draft, usable, held = false, draftInUse, onTaking, onUse, onDiscarded, onChanged, onSignedOut }: Omit<DraftProps, 'ticket'> & {
   proposal: Proposal
   /** What the add-on wrote. */
   draft: string
@@ -186,10 +188,12 @@ function ReplyDraft({ proposal: p, draft, usable, held = false, draftInUse, onUs
 
   function use() {
     if (draftInUse && !window.confirm(t('proposals.replaceDraft', { addon: name }))) return
+    onTaking?.(true)
     let body: string | null = null
     void action.run(async () => {
       body = (await acceptProposal(p.id)).reply_body ?? null
     }).then(async () => {
+      onTaking?.(false)
       if (body !== null) onUse?.(name, body)
       await onChanged()
     })

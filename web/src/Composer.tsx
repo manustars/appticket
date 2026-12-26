@@ -62,6 +62,8 @@ export function Composer({ ticket, mayWrite, body, chosen: picked, draftFrom, ca
   const [busy, setBusy] = useState(false)
   // The same, known at once: a second press of the keys can come before the next render.
   const sending = useRef(false)
+  // An add-on's draft is on its way into the text: a send now would take it away with the text.
+  const [taking, setTaking] = useState(false)
   const [error, setError] = useState<unknown>(null)
   // Sending was asked for with nothing written: said until something is.
   const [nothingToSend, setNothingToSend] = useState(false)
@@ -105,8 +107,8 @@ export function Composer({ ticket, mayWrite, body, chosen: picked, draftFrom, ca
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    if (!canSend({ sending: sending.current, body, mode, addressed })) {
-      if (!sending.current && !body.trim()) setNothingToSend(true)
+    if (!canSend({ sending: sending.current || taking, body, mode, addressed })) {
+      if (!sending.current && !taking && !body.trim()) setNothingToSend(true)
       return
     }
     sending.current = true
@@ -172,7 +174,7 @@ export function Composer({ ticket, mayWrite, body, chosen: picked, draftFrom, ca
           </select>
         </label>
       )}
-      <ReplyDrafts ticket={ticket} usable={canReply} held={busy} draftInUse={body.trim() !== ''} onUse={(addon, text) => {
+      <ReplyDrafts ticket={ticket} usable={canReply} held={busy} draftInUse={body.trim() !== ''} onTaking={setTaking} onUse={(addon, text) => {
           setNothingToSend(false)
           onTakeDraft(addon, text)
         }}
@@ -193,7 +195,7 @@ export function Composer({ ticket, mayWrite, body, chosen: picked, draftFrom, ca
           onBody(e.target.value)
         }} onBlur={onLeave} />
       {/* Always in the page, so that screen readers hear its words when they come. */}
-      <p className="nothing-to-send" role="status">{nothingToSend ? t('composer.nothingToSend') : ''}</p>
+      <p className="nothing-to-send" role="status">{nothingToSend && !body.trim() ? t('composer.nothingToSend') : ''}</p>
       {error !== null && <p className="error" role="alert">{errorText(error)}</p>}
       <div className="composer-foot">
         {saveState?.kind === 'failed' ? (
@@ -213,7 +215,7 @@ export function Composer({ ticket, mayWrite, body, chosen: picked, draftFrom, ca
             </select>
           </label>
         )}
-        <button type="submit" disabled={!canSend({ sending: busy, body, mode, addressed })}
+        <button type="submit" disabled={!canSend({ sending: busy || taking, body, mode, addressed })}
           aria-keyshortcuts="Control+Enter Meta+Enter">
           {mode !== 'reply'
             ? t('composer.addNote')
