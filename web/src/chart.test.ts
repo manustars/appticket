@@ -1,7 +1,7 @@
 // The numbers behind a chart: the marks of its axis, its columns and the names under it.
 import { describe, expect, it } from 'vitest'
 import {
-  barPath, barsIn, columnHeight, columnPath, columnsIn, countTicks, heightOf, isLabelled, linePath, shareTicks, tooltipPlace, valueWords,
+  barPath, barsIn, columnHeight, columnPath, columnsIn, countTicks, cutName, heightOf, isLabelled, linePath, shareTicks, tooltipPlace, valueWords,
 } from './chart'
 
 describe('the marks of the axis of a count', () => {
@@ -88,12 +88,19 @@ describe('the tooltip of a slot', () => {
 describe('horizontal bars', () => {
   it('start after the longest name and leave room for the longest value', () => {
     // Desktop and Terminal: 8 letters of 8 and 14; 120: 3 digits of 8 and 14.
-    expect(barsIn(500, ['Desktop', 'Terminal'], ['120', '3'])).toEqual({ left: 78, room: 384 })
+    expect(barsIn(500, ['Desktop', 'Terminal'], ['120', '3'])).toEqual({ left: 78, room: 384, letters: 8 })
   })
 
   it('keep half of a narrow chart whatever the names, and are never less than nothing', () => {
-    expect(barsIn(200, ['A topic with a very long name'], ['12'])).toEqual({ left: 100, room: 70 })
-    expect(barsIn(20, ['Desktop'], ['12'])).toEqual({ left: 10, room: 0 })
+    expect(barsIn(200, ['A topic with a very long name'], ['12'])).toEqual({ left: 100, room: 70, letters: 10 })
+    expect(barsIn(20, ['Desktop'], ['12'])).toEqual({ left: 10, room: 0, letters: 0 })
+  })
+
+  it('have their names whole where there is room, else cut with an ellipsis', () => {
+    expect(cutName('Terminal', 8)).toBe('Terminal')
+    expect(cutName('A topic with a very long name', 10)).toBe('A topic w…')
+    expect(cutName('A topic with a very long name', 9)).toBe('A topic…')
+    expect(cutName('Desktop', 0)).toBe('…')
   })
 
   it('are round at their far end, by no more than they are long', () => {

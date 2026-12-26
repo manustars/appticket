@@ -1,8 +1,8 @@
-// A breakdown as horizontal bars, one for each slot of a chart's only series: its name before the bar
-// and its value after it (.chart in index.css). A slot has its tooltip as in the charts along time,
+// A breakdown as horizontal bars, one for each slot of a chart's only series: its name before the bar,
+// cut where it takes more than half the chart, and its value after it (.chart in index.css). A slot has its tooltip as in the charts along time,
 // and the up and down arrows go from one to the next.
 import { useId } from 'react'
-import { barPath, barsIn, columnHeight, type Series, type Slot } from './chart'
+import { barPath, barsIn, columnHeight, cutName, type Series, type Slot } from './chart'
 import { ChartTooltip } from './ChartTooltip'
 import { useI18n } from './i18n/context'
 import { useChartSlots, useWidth } from './useChartSlots'
@@ -17,7 +17,7 @@ export function BarChart({ name, slots, series }: { name: string; slots: Slot[];
   const keys = useId()
   const { shown, leave, slot: slotProps } = useChartSlots(slots.length, { back: 'ArrowUp', on: 'ArrowDown', first: 0 })
   const words = series.values.map(formatNumber)
-  const { left, room } = barsIn(width, slots.map(({ label }) => label), words)
+  const { left, room, letters } = barsIn(width, slots.map(({ label }) => label), words)
   // Where nothing is counted there is no bar at all.
   const most = Math.max(1, ...series.values)
   const long = (i: number) => columnHeight(series.values[i], most, room)
@@ -32,7 +32,7 @@ export function BarChart({ name, slots, series }: { name: string; slots: Slot[];
               <g key={slot.name} {...slotProps(i)}
                 aria-label={[slot.name, `${series.name}: ${words[i]}`, slot.note].filter(Boolean).join('. ')}>
                 <rect className="chart-band" x="1" y={ROW * i + 1} width={width - 2} height={ROW - 2} />
-                <text className="chart-name" x="6" y={middle} dy="0.35em">{slot.label}</text>
+                <text className="chart-name" x="6" y={middle} dy="0.35em">{cutName(slot.label, letters)}</text>
                 {series.values[i] > 0 && (
                   <path className={`series-${series.colour}`} d={barPath(left, middle - BAR / 2, long(i), BAR)} />
                 )}

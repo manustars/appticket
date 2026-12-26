@@ -122,13 +122,19 @@ const BESIDE_WORDS = 14
 
 /**
  * Where the bars of a chart `width` wide start, after the longest of their names, which takes no more
- * than half of it, and how long the longest can be, with room for its value after it.
+ * than half of it, how long the longest can be, with room for its value after it, and how many letters
+ * of a name have room before them.
  */
-export function barsIn(width: number, names: string[], values: string[]): { left: number; room: number } {
+export function barsIn(width: number, names: string[], values: string[]):
+{ left: number; room: number; letters: number } {
   const longest = (words: string[]) => LETTER * Math.max(0, ...words.map((word) => word.length)) + BESIDE_WORDS
   const left = Math.min(width / 2, longest(names))
-  return { left, room: Math.max(0, width - left - longest(values)) }
+  return { left, room: Math.max(0, width - left - longest(values)), letters: Math.max(0, Math.floor((left - BESIDE_WORDS) / LETTER)) }
 }
+
+/** The name as it is drawn where `letters` have room: one that is longer ends in an ellipsis. */
+export const cutName = (name: string, letters: number): string =>
+  name.length <= letters ? name : `${name.slice(0, Math.max(0, letters - 1)).trimEnd()}…`
 
 /**
  * The path of a line through the values of a series, each at `x` of its index and `y` of itself: it
