@@ -2,13 +2,14 @@
 // sections with their counts, the theme switch and the agent's own menu. Between the sections and
 // the theme switch is the place of the field that finds things, which is not here yet.
 import { useEffect, useRef, useState } from 'react'
+import { allowedAdminTabs } from './adminTabs'
 import { countAssetProblems } from './api/client'
 import { Avatar } from './Avatar'
 import { useI18n } from './i18n/context'
 import { LanguageSwitcher } from './i18n/LanguageSwitcher'
 import { accountHref, adminHref, assetsHref, customersHref, inboxHref, servicesHref } from './route'
 import { moreToShow, scrollToShow, type Section } from './sections'
-import { allowedAdminTabs, roleLabel, useSession } from './session'
+import { roleLabel, useSession } from './session'
 import { ThemeSwitcher } from './ThemeSwitcher'
 import { useLoad } from './useAction'
 import { useMenu } from './useMenu'

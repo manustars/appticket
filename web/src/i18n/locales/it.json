@@ -1203,7 +1203,6 @@
     "one": "{count} operatore",
     "other": "{count} operatori"
   },
-  "roles.everyPermission": "Tutti i permessi",
   "roles.administratorHint": "Integrato nel prodotto: permette tutto, anche ciò che aggiungeranno le versioni future, e non può essere né modificato né rimosso. Almeno un operatore attivo lo ha sempre.",
   "roles.notYours": "Questo ruolo ha permessi che il tuo ruolo non ha, quindi non puoi modificarlo.",
   "roles.name": "Nome",

@@ -4,7 +4,6 @@
 import { createContext, useContext } from 'react'
 import type { Agent, Permission } from './api/client'
 import type { I18n } from './i18n/translate'
-import { adminTabs, type AdminTab } from './route'
 
 export interface Session {
   agent: Agent
@@ -23,31 +22,6 @@ export function useSession(): Session {
   if (!session) throw new Error('useSession needs a SessionContext above it')
   return session
 }
-
-/**
- * The permission behind each administration screen; none for the record of remote sessions, which
- * every agent with access to all customers reads.
- */
-const adminTabPermission = {
-  agents: 'agents.manage',
-  roles: 'roles.manage',
-  kinds: 'catalog.manage',
-  topics: 'topics.manage',
-  addons: 'addons.manage',
-  mail: 'mail.view',
-  'remote-sessions': null,
-} as const satisfies Record<AdminTab, Permission | null>
-
-/**
- * The administration screens the agent may see, in the order of their tabs: each needs its
- * permission, if any, and all of them access to all customers, as what belongs to the whole
- * installation does (ADR 0012).
- */
-export const allowedAdminTabs = ({ can, allCustomers }: Pick<Session, 'can' | 'allCustomers'>): AdminTab[] =>
-  allCustomers ? adminTabs.filter((tab) => {
-    const permission = adminTabPermission[tab]
-    return permission === null || can(permission)
-  }) : []
 
 /**
  * Whether the agent may do what belongs to the whole installation with `permission`, such as adding

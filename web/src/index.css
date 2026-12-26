@@ -765,6 +765,9 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 }
 /* On the 15 px root, 1.0667rem is the card titles' 16 px. */
 :is(.card, .panel) h2 { margin: 0; font-size: 1.0667rem; }
+/* A card's heading with what can be done from it at its other end, and the line under a heading. */
+.card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.4rem 0.75rem; }
+.card > .card-line { margin: -0.35rem 0 0; color: var(--muted); font-size: 0.8667rem; }
 :is(.card, .panel) :is(.empty, .done) { margin: 0; }
 :is(.card, .panel) table { border: 0; }
 :is(.card, .panel) tr:last-child td { border-bottom: 0; }
@@ -1314,6 +1317,9 @@ span.priority.urgent { border-color: var(--warn); font-weight: 700; }
 .chips.domain-pills li:not(:has(button)) { padding-right: 0.75rem; }
 .chips.domain-pills button { display: grid; place-items: center; width: 1.4rem; height: 1.4rem; padding: 0; border-color: transparent; border-radius: 50%; background: transparent; color: var(--muted); font-size: 1.0667rem; line-height: 1; }
 .chips.domain-pills button:where(:hover:not(:disabled), :focus-visible) { border-color: var(--danger-line); color: var(--danger); }
+/* The administration is wide enough for the agents' table, whichever the tab, so that the line of
+   tabs stays the same from one to the next. */
+.page.admin { max-width: 80rem; }
 /* Administration's forms in a row (adding an agent or an asset kind, an add-on's URL, the record of
    remote sessions' filters): every field one height, since the browser draws a date a few pixels
    taller than a select, and a date only as wide as it needs. */
@@ -1350,11 +1356,15 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; }
 }
 .secret-warning { color: var(--warn); font-weight: 600; }
 
-/* Roles: each permission with what it allows. */
-.permissions { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: 0.5rem 1rem; }
-.permissions label { display: flex; align-items: flex-start; gap: 0.5rem; color: var(--text); font-size: 0.8667rem; cursor: pointer; }
-.permissions label:has(input:disabled) { cursor: default; opacity: 0.7; }
-.permissions input { width: auto; margin: 0.2rem 0 0; }
+/* Checkboxes in columns: the customers of an agent's customer access, in as many as fit, and a
+   role's permissions, each with what it allows, in two or, in a narrow window, one. The words of a
+   box that cannot be changed stay as readable as the others. */
+.checks { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: 0.5rem 1rem; }
+.checks label { display: flex; align-items: flex-start; gap: 0.5rem; color: var(--text); font-size: 0.8667rem; cursor: pointer; }
+.checks label:has(input:disabled) { cursor: default; }
+.checks input { width: auto; margin: 0.2rem 0 0; }
+.permissions { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem 1.4rem; }
+@media (width < 600px) { .permissions { grid-template-columns: minmax(0, 1fr); } }
 .permissions strong { display: block; font-weight: 500; }
 .permissions .hint { display: block; font-size: 0.8333rem; }
 .stacked > label.role-name > input { max-width: 22rem; font-size: 1rem; }
@@ -1452,11 +1462,18 @@ tr.addon-state td { padding-top: 0; white-space: normal; }
 
 /* Agents: long names, addresses and translated actions wrap instead of widening the panel. */
 .data.agents td { white-space: normal; overflow-wrap: anywhere; }
-.data.agents .row-actions button { white-space: nowrap; }
+.data.agents :is(.row-actions, .sign-in-actions) button { white-space: nowrap; }
+/* What can be done about how an agent signs in, under the words that say how. */
+.sign-in-actions { display: flex; flex-wrap: wrap; gap: 0 0.8rem; }
 /* The address under the name breaks before its @, never letter by letter. */
 .data.agents .address { display: block; color: var(--muted); font-size: 0.8667rem; overflow-wrap: break-word; }
-/* An agent's customer access, changed below their row: all customers, or a list of them. */
+/* An agent's customer access, changed below their row: all customers, or a list of them. It is no
+   wider than the window leaves the card, and stays in view when the table is scrolled sideways, as
+   it is to reach the button that opens it in a narrow window. */
 .customer-access {
+  position: sticky;
+  left: 0;
+  max-width: calc(100vw - 6rem);
   display: grid;
   gap: 0.6rem;
   padding: 0.8rem 1rem;
@@ -1464,13 +1481,11 @@ tr.addon-state td { padding-top: 0; white-space: normal; }
   border: 1px solid var(--accent);
   border-radius: var(--radius-card);
 }
-/* A choice of customer access, as radio buttons in a row: an agent's, or what new agents get. */
-.access-choice { display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; margin: 0; padding: 0; border: 0; }
-.access-choice legend { margin-bottom: 0.3rem; color: var(--muted); font-size: 0.8667rem; }
-.access-choice label { display: flex; gap: 0.5rem; align-items: baseline; }
-.access-choice input { width: auto; margin: 0; }
-/* The customer access new agents get, saved beside the choice. */
-.default-access { display: grid; grid-template-columns: 1fr auto; gap: 0.6rem; align-items: center; }
+/* Whose customer access it is, then the choice between all customers and a list. */
+.access-choice { display: grid; justify-items: start; gap: 0.3rem; }
+.access-choice p { margin: 0; font-weight: 600; }
+/* The customer access new agents get, with its Save beside the choice. */
+.default-access { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
 
 /* Importing: the preview before the import, and the reason of each row left out. */
 /* The file fields' buttons (with every button, at the top) sit inside their field, a step in. */

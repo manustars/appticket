@@ -1,6 +1,7 @@
-// The addresses of a customer's page: which tab an address opens, and the address of each tab.
+// The addresses of the pages with tabs, a customer's and the administration: which tab an address
+// opens, and the address of each tab. Which tabs the administration has is in adminTabs.test.ts.
 import { describe, expect, it } from 'vitest'
-import { customerHref, customerTabs, parseRoute } from './route'
+import { adminHref, customerHref, customerTabs, parseRoute } from './route'
 
 describe('the tab of a customer\'s page an address opens', () => {
   it('an address without a tab, as links had before the tabs, names none', () => {
@@ -50,5 +51,26 @@ describe('the address of a customer\'s page', () => {
     for (const tab of customerTabs) {
       expect(parseRoute(customerHref('a b/c', tab))).toEqual({ view: 'customer', id: 'a b/c', tab })
     }
+  })
+})
+
+describe('the tab of the administration an address names', () => {
+  it('none, as the bar\'s link', () => {
+    expect(parseRoute('#/admin')).toEqual({ view: 'admin', tab: null })
+    expect(parseRoute('#/admin/')).toEqual({ view: 'admin', tab: null })
+    expect(adminHref()).toBe('#/admin')
+  })
+
+  it('a tab by its own address', () => {
+    expect(parseRoute('#/admin/remote-sessions')).toEqual({ view: 'admin', tab: 'remote-sessions' })
+    expect(adminHref('remote-sessions')).toBe('#/admin/remote-sessions')
+  })
+
+  it('a slash after the tab changes nothing', () => {
+    expect(parseRoute('#/admin/roles/')).toEqual({ view: 'admin', tab: 'roles' })
+  })
+
+  it.each(['Roles', 'tab2', 'contracts', '%E0'])('%s, not a tab, still opens the administration', (word) => {
+    expect(parseRoute(`#/admin/${word}`)).toEqual({ view: 'admin', tab: word })
   })
 })

@@ -1172,7 +1172,6 @@
     "one": "{count} agent",
     "other": "{count} agents"
   },
-  "roles.everyPermission": "Every permission",
   "roles.administratorHint": "Built in: it allows everything, including what later versions add, and can be neither changed nor removed. At least one active agent always has it.",
   "roles.notYours": "This role has permissions your own role does not have, so you cannot change it.",
   "roles.name": "Name",

@@ -1,5 +1,6 @@
 // The view shown, kept in location.hash so that reload and the back button work.
 import { useSyncExternalStore } from 'react'
+import type { AdminTab } from './adminTabs'
 import type { TicketQuery, TicketState } from './api/client'
 
 export const allStates: TicketState[] = ['open', 'waiting', 'resolved', 'closed']
@@ -68,12 +69,9 @@ export type Route =
   | { view: 'asset'; id: string }
   | { view: 'services' }
   | { view: 'service'; id: string }
-  /** `tab` null: the first tab the agent may see. */
-  | { view: 'admin'; tab: AdminTab | null }
+  /** `tab`: the word in the address, null without one; the page knows its tabs (adminTabs.ts). */
+  | { view: 'admin'; tab: string | null }
   | { view: 'account' }
-
-export const adminTabs = ['agents', 'roles', 'kinds', 'topics', 'addons', 'mail', 'remote-sessions'] as const
-export type AdminTab = (typeof adminTabs)[number]
 
 /** The tabs of a customer's page, in the order they are shown. */
 export const customerTabs = ['details', 'sites-and-requesters', 'assets', 'services', 'sla'] as const
@@ -182,12 +180,9 @@ export function parseRoute(hash: string): Route {
   if (hash === importHref || hash === `${importHref}/`) return { view: 'import' }
   if (hash === servicesHref) return { view: 'services' }
   if (hash === accountHref) return { view: 'account' }
-  if (hash === adminHref()) return { view: 'admin', tab: null }
-  const admin = /^#\/admin\/([a-z-]+)$/.exec(hash)
-  if (admin) {
-    const tab = adminTabs.find((t) => t === admin[1])
-    return { view: 'admin', tab: tab ?? null }
-  }
+  // Whatever tab it names, however spelled, it is the administration; a slash after changes nothing.
+  const admin = /^#\/admin(?:\/([^/?#]*)\/?)?$/.exec(hash)
+  if (admin) return { view: 'admin', tab: admin[1] || null }
   const ticket = /^#\/tickets\/(\d+)$/.exec(hash)
   if (ticket) return { view: 'ticket', number: Number(ticket[1]) }
   // A tab the page does not have, however it is spelled, opens the customer at its first one
