@@ -457,8 +457,8 @@ pub enum StateChangedBy {
 /// history and as `ticket.state_changed` for the add-ons registered for that event, and the turn it
 /// is counts from then (`turn_since`). A waiting ticket that gets another reason or date changes in
 /// that alone: its history records it, but the ticket waits since when it did and no add-on is told.
-/// Resolving the ticket ends its solution deadline. `at` is the instant of the change
-/// (`ticket_history::instant_on`). Every change of a ticket's state goes through here or
+/// The ticket's deadlines follow its state (`ticket_deadlines::follow`). `at` is the instant of the
+/// change (`ticket_history::instant_on`). Every change of a ticket's state goes through here or
 /// [`reopen`]. The caller checks that the move is allowed.
 pub(crate) async fn change_state(
     tx: &mut Transaction<'_, Postgres>,
@@ -533,9 +533,7 @@ async fn move_state(
     if from == to {
         return Ok(());
     }
-    if to == TicketState::Resolved {
-        ticket_deadlines::end(tx, ticket, Kind::Solution, at).await?;
-    }
+    ticket_deadlines::follow(tx, ticket, to, at).await?;
     let changed_by = match by {
         Changer::Agent(id) => {
             let name: String = sqlx::query_scalar("SELECT name FROM agents WHERE id = $1")
@@ -693,8 +691,8 @@ pub async fn reply(
 }
 
 /// Queues `reply` on the ticket, trimmed already, to each of `recipients`, in a message of their
-/// own threaded with the conversation, moves the ticket to its state, ends its first response
-/// deadline and clears the author's draft there, all at the instant `at`
+/// own threaded with the conversation, ends its first response deadline, moves the ticket to its
+/// state and clears the author's draft there, all at the instant `at`
 /// (`ticket_history::instant_on`). Every message an agent sends on a ticket goes through here, but
 /// for announcements, which are no replies. Returns the queued messages. The author is locked by the
 /// caller, before the ticket.
@@ -707,10 +705,11 @@ pub(crate) async fn send(
     at: OffsetDateTime,
 ) -> Result<Vec<Uuid>> {
     let &Reply { author, body, then } = reply;
+    // Before the ticket moves, which would end it as never replied to when the reply closes it.
+    ticket_deadlines::end(tx, ticket, Kind::FirstResponse, at).await?;
     // Moved before the messages, which then find nothing left to record on the ticket.
     let to = NewState::after_a_reply(then);
     change_state(tx, ticket, to, Changer::Agent(author), at).await?;
-    ticket_deadlines::end(tx, ticket, Kind::FirstResponse, at).await?;
     let outgoing = Outgoing::on(tx, ticket, author, body, at).await?;
     let mut queued = Vec::new();
     for to in recipients {
