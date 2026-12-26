@@ -76,6 +76,8 @@ export type FiguresPerAgentRecordEntry = Schemas['FiguresPerAgentRecordEntry']
 export type StatisticsShare = Schemas['StatisticsShare']
 export type StatisticsShareFigure = Schemas['StatisticsShareFigure']
 export type StatisticsSla = Schemas['StatisticsSla']
+export type StatisticsProposals = Schemas['StatisticsProposals']
+export type StatisticsTeam = Schemas['StatisticsTeam']
 export type TicketChange = Schemas['TicketChange']
 export type TicketDetail = Schemas['AgentTicket']
 export type TicketOrigin = Schemas['TicketOrigin']
@@ -329,6 +331,11 @@ export function statisticsOverview(query: StatisticsQuery): Promise<StatisticsOv
 /** The SLA tab of the statistics: the shares of deadlines met in the period. */
 export function statisticsSla(query: StatisticsQuery): Promise<StatisticsSla> {
   return json('GET', withQuery('/api/statistics/sla', query))
+}
+
+/** The Team tab of the statistics: the tickets open now, the proposals accepted and the remote sessions. */
+export function statisticsTeam(query: StatisticsQuery): Promise<StatisticsTeam> {
+  return json('GET', withQuery('/api/statistics/team', query))
 }
 
 export function listInbox(ownRefresh: OwnRefresh = false): Promise<InboxMessage[]> {

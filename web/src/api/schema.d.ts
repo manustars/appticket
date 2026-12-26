@@ -2683,6 +2683,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/statistics/team": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The Team tab, how the help desk works as a whole: the tickets open now, the proposals accepted
+         *     and the remote sessions opened in the period, each beside the period before and by its kinds. It
+         *     names no agent. Only what is of customers within the agent's customer access is counted: a
+         *     filter on another customer counts none, as one on a customer that does not exist. What is of no
+         *     ticket is not counted while a topic, a priority or an origin is filtered on.
+         */
+        get: operations["statistics_team"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tickets": {
         parameters: {
             query?: never;
@@ -5191,6 +5214,11 @@ export interface components {
             /** Format: uuid */
             id: string;
         };
+        /**
+         * @description What a proposal is about, as it is stored and said.
+         * @enum {string}
+         */
+        ProposalKind: "triage" | "priority" | "topic" | "assets" | "services" | "reply";
         /** @description A proposal as agents see it, with the names it refers to. */
         ProposalView: {
             /** @description The add-on that made it. */
@@ -5776,8 +5804,8 @@ export interface components {
              * @description The day from which the figures are complete, when the period or the one before starts
              *     earlier: the first whole day on which the core kept every change of a ticket's state. A
              *     ticket resolved before is counted as opened only. Null when nothing is missing, as when no
-             *     ticket counted here was opened before the core kept them, and always for the deadlines, of
-             *     which there is none that the core did not keep.
+             *     ticket counted here was opened before the core kept them, and always for the deadlines, the
+             *     proposals and the remote sessions, of which there is none that the core did not keep.
              */
             complete_from?: string | null;
             period: components["schemas"]["StatisticsPeriod"];
@@ -5809,6 +5837,24 @@ export interface components {
             /** Format: int64 */
             value: number;
         };
+        /**
+         * @description The tickets open or waiting when the figures are read, whatever the period: they are compared
+         *     with nothing.
+         */
+        StatisticsOpenNow: {
+            /** Format: int64 */
+            tickets: number;
+            /**
+             * Format: int64
+             * @description Those with no assignee.
+             */
+            unassigned: number;
+            /**
+             * Format: int64
+             * @description Those that wait for the help desk, which are the open ones, as on the bench.
+             */
+            waiting_for_help_desk: number;
+        };
         /** @description The first tab of the statistics: how many tickets come in and how many are solved. */
         StatisticsOverview: components["schemas"]["StatisticsCovered"] & {
             /** @description The tickets opened in the period. */
@@ -5834,6 +5880,33 @@ export interface components {
             from: string;
             /** Format: date */
             to: string;
+        };
+        /** @description How many of the proposals decided were accepted. */
+        StatisticsProposals: {
+            /** Format: int64 */
+            accepted: number;
+            /**
+             * Format: int64
+             * @description The proposals accepted and those discarded.
+             */
+            of: number;
+            /**
+             * Format: int64
+             * @description The share accepted in whole hundredths, rounded down. Null when none was decided.
+             */
+            percent?: number | null;
+        };
+        /** @description The proposals decided in the period, beside those decided in the period before. */
+        StatisticsProposalsFigure: components["schemas"]["StatisticsProposals"] & {
+            before: components["schemas"]["StatisticsProposals"];
+        };
+        StatisticsProposalsOfKind: components["schemas"]["StatisticsProposals"] & {
+            kind: components["schemas"]["ProposalKind"];
+        };
+        StatisticsRemoteSessionsOfView: {
+            /** Format: int64 */
+            opened: number;
+            view: components["schemas"]["View"];
         };
         /** @description How many of the deadlines that ended were met. */
         StatisticsShare: {
@@ -5940,6 +6013,28 @@ export interface components {
              *     one, when the figures are filtered on a customer, else the installation's.
              */
             to_respect_percent: number;
+        };
+        /**
+         * @description The last tab of the statistics: how the help desk works as a whole. It names no agent and has no
+         *     figure of one (ADR 0021).
+         */
+        StatisticsTeam: components["schemas"]["StatisticsCovered"] & {
+            open_now: components["schemas"]["StatisticsOpenNow"];
+            /**
+             * @description The add-ons' proposals on inbox messages and on tickets that an agent accepted or discarded
+             *     in the period, by when they did. One replaced by a newer one, or closed as the ticket was
+             *     given a topic by hand, was decided by nobody and is not counted, nor is one still open.
+             */
+            proposals: components["schemas"]["StatisticsProposalsFigure"];
+            /** @description The same proposals by kind: every kind, also with none decided. */
+            proposals_by_kind: components["schemas"]["StatisticsProposalsOfKind"][];
+            /**
+             * @description The remote sessions opened in the period, on the assets of the customers counted. A refused
+             *     attempt is none.
+             */
+            remote_sessions: components["schemas"]["StatisticsFigure"];
+            /** @description The same remote sessions by view: every view, also with none opened. */
+            remote_sessions_by_view: components["schemas"]["StatisticsRemoteSessionsOfView"][];
         };
         /** @description The tickets counted in a day, a week or a month: over all of them, the figures of the period. */
         StatisticsTicketsInBucket: components["schemas"]["StatisticsBucket"] & {
@@ -13103,6 +13198,69 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StatisticsSla"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A period that ends before it starts, is longer than three years or is not within the years 2000 to 2999, or a time zone of the installation that the core does not know */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    statistics_team: {
+        parameters: {
+            query?: {
+                /**
+                 * @description A ready-made period, which ends today: `7d`, `30d`, `90d` or `12m`; `30d` when no period is
+                 *     asked for. Not together with `from` and `to`.
+                 */
+                period?: "7d" | "30d" | "90d" | "12m";
+                /**
+                 * @description The first day of the period, `2026-11-27`, in the installation's time zone; together with
+                 *     `to`. A period is of at most three years, within the years 2000 to 2999.
+                 */
+                from?: string;
+                /** @description The last day of the period, included. */
+                to?: string;
+                /** @description A customer's id. */
+                customer?: string;
+                /** @description A topic's id, retired ones included: the tickets that have that topic or any topic under it. */
+                topic?: string;
+                priority?: "low" | "normal" | "high" | "urgent";
+                origin?: "mail" | "portal" | "addon" | "agent";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatisticsTeam"];
                 };
             };
             400: {

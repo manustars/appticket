@@ -3,10 +3,13 @@
 // owns what all of them share: the period and the filters, the words that say them, the wait for the
 // answer and the day from which the figures are complete.
 import type { ReactNode } from 'react'
-import { statisticsOverview, statisticsSla, type StatisticsOverview, type StatisticsQuery } from './api/client'
+import {
+  statisticsOverview, statisticsSla, statisticsTeam, type StatisticsOverview, type StatisticsQuery,
+} from './api/client'
 import type { PlainKey } from './i18n/catalog'
 import { StatisticsOverviewTab } from './StatisticsOverviewTab'
 import { StatisticsSlaTab } from './StatisticsSlaTab'
+import { StatisticsTeamTab } from './StatisticsTeamTab'
 
 /** What the read of every tab says beside its figures. */
 type Common = Pick<StatisticsOverview, 'period' | 'complete_from'>
@@ -16,7 +19,8 @@ interface Entry<Answer extends Common> {
   id: string
   label: PlainKey
   read: (query: StatisticsQuery) => Promise<Answer>
-  draw: (answer: Answer) => ReactNode
+  /** With what it was asked, for a tab that says what the filters leave out. */
+  draw: (answer: Answer, query: StatisticsQuery) => ReactNode
 }
 
 /** What a tab was answered, with its figures ready to be drawn. */
@@ -41,7 +45,7 @@ const tab = <Answer extends Common>({ id, label, read, draw }: Entry<Answer>): S
     return {
       period: answer.period,
       completeFrom: answer.complete_from ?? null,
-      figures: () => draw(answer),
+      figures: () => draw(answer, query),
     }
   },
 })
@@ -59,6 +63,12 @@ export const statisticsTabs: readonly StatisticsTab[] = [
     label: 'statistics.sla',
     read: statisticsSla,
     draw: (answer) => <StatisticsSlaTab answer={answer} />,
+  }),
+  tab({
+    id: 'team',
+    label: 'statistics.team',
+    read: statisticsTeam,
+    draw: (answer, query) => <StatisticsTeamTab answer={answer} query={query} />,
   }),
 ]
 

@@ -53,15 +53,51 @@ pub enum Triage {
     Discard,
 }
 
-impl Content {
-    fn kind(&self) -> &'static str {
+/// What a proposal is about, as it is stored and said.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+#[schema(as = ProposalKind)]
+pub enum Kind {
+    Triage,
+    Priority,
+    Topic,
+    Assets,
+    Services,
+    Reply,
+}
+
+impl Kind {
+    /// Every kind, in the order they are told: the message first, then what its ticket is.
+    pub const ALL: [Kind; 6] = [
+        Kind::Triage,
+        Kind::Priority,
+        Kind::Topic,
+        Kind::Assets,
+        Kind::Services,
+        Kind::Reply,
+    ];
+
+    pub fn as_str(self) -> &'static str {
         match self {
-            Content::Triage(_) => "triage",
-            Content::Priority { .. } => "priority",
-            Content::Assets { .. } => "assets",
-            Content::Services { .. } => "services",
-            Content::Reply { .. } => "reply",
-            Content::Topic { .. } => "topic",
+            Kind::Triage => "triage",
+            Kind::Priority => "priority",
+            Kind::Topic => "topic",
+            Kind::Assets => "assets",
+            Kind::Services => "services",
+            Kind::Reply => "reply",
+        }
+    }
+}
+
+impl Content {
+    fn kind(&self) -> Kind {
+        match self {
+            Content::Triage(_) => Kind::Triage,
+            Content::Priority { .. } => Kind::Priority,
+            Content::Assets { .. } => Kind::Assets,
+            Content::Services { .. } => Kind::Services,
+            Content::Reply { .. } => Kind::Reply,
+            Content::Topic { .. } => Kind::Topic,
         }
     }
 }
@@ -252,7 +288,7 @@ pub async fn submit(
          WHERE state = 'open' AND kind = $1
            AND (message_id = $2 OR ticket_id = $3)",
     )
-    .bind(content.kind())
+    .bind(content.kind().as_str())
     .bind(message_id)
     .bind(ticket_id)
     .execute(&mut *tx)
@@ -266,7 +302,7 @@ pub async fn submit(
     .bind(addon_id)
     .bind(message_id)
     .bind(ticket_id)
-    .bind(content.kind())
+    .bind(content.kind().as_str())
     .bind(sqlx::types::Json(content))
     .bind(sqlx::types::Json(&rationale))
     .execute(&mut *tx)
@@ -408,7 +444,7 @@ async fn views(db: &PgPool, rows: Vec<(Row, Option<Content>)>) -> Result<Vec<Pro
 /// names none. An assets proposal names assets of the ticket's customer when it is made, but one
 /// made before the ticket moved to another customer names assets of the customer it came from.
 /// What a proposal not known here names cannot be told, and its rationale may tell it: only access
-/// to all customers holds it.
+/// to all customers holds it. [`proposal_names_only_within`] says the same in SQL.
 async fn names_only_within(
     db: &PgPool,
     content: Option<&Content>,
@@ -448,6 +484,38 @@ async fn names_only_within(
         ) => true,
     })
 }
+
+/// The SQL condition that the proposal `p` names nothing outside the customers of `$access`, for
+/// counting many at once: what [`names_only_within`] says of one, but for a content this version
+/// cannot read, which does not hold for a triage or a list of assets and does for the other kinds,
+/// that name no customer. The first asset answers for all: a proposal names assets of the one
+/// customer its ticket had, and an asset never changes customer. Expands to a literal, to put into
+/// `concat!`.
+macro_rules! proposal_names_only_within {
+    ($access:literal) => {
+        concat!(
+            "CASE p.kind
+             WHEN 'triage' THEN CASE p.content ->> 'action'
+                 WHEN 'discard' THEN true
+                 WHEN 'open_ticket' THEN p.content ->> 'customer_id' = ANY (",
+            $access,
+            "::text[])
+                 WHEN 'attach' THEN p.content -> 'ticket_number' IN (
+                     SELECT to_jsonb(named.number) FROM tickets named
+                     WHERE named.customer_id = ANY (",
+            $access,
+            "))
+                 ELSE false END
+             WHEN 'assets' THEN p.content -> 'asset_ids' ->> 0 IN (
+                 SELECT named.id::text FROM assets named
+                 WHERE named.customer_id = ANY (",
+            $access,
+            "))
+             ELSE true END"
+        )
+    };
+}
+pub(crate) use proposal_names_only_within;
 
 /// Of the open proposals `rows`, on tickets or messages shown to an agent with `access`, those
 /// shown to them, each with its content when it is known here.

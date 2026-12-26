@@ -612,7 +612,8 @@ Decided in [ADR 0021](adr/0021-figures-per-agent-are-off-until-the-help-desk-tur
   customer access: a customer outside it changes no figure, and appears in no list, filter or
   export. So too for the inbox: an agent's figures count the messages that agent sees there.
 - Statistics count from what the core keeps: the tickets, their origin and their history, the
-  deadlines met and missed, and the messages of the inbox sorted within its time limit or not.
+  deadlines met and missed, the messages of the inbox sorted within its time limit or not, the
+  add-ons' proposals with how they ended, and the remote sessions.
   They count apart the tickets that were reopened and those whose priority changed, and the time
   tickets waited by waiting reason.
 - Statistics are of a period: whole days of the installation's time zone, the first and the last
@@ -654,6 +655,21 @@ Decided in [ADR 0021](adr/0021-figures-per-agent-are-off-until-the-help-desk-tur
   just under the one to respect as respecting it.
 - How many deadlines were met or missed is compared only with a period that starts after the help
   desk's first SLA was made, as no ticket could have a deadline before.
+- The tickets open now are those open or waiting when the figures are read, whatever the period: the
+  open ones wait for the help desk, as on the bench, and those with no assignee are unassigned.
+- An add-on's proposal on an inbox message or a ticket counts on the day an agent accepted or
+  discarded it. The share of proposals accepted is, of those, how many were accepted, in all and by
+  kind. One that no agent decided on counts nowhere: replaced by a newer one, closed as the ticket
+  was given a topic by hand, or still open, also when it no longer applies. Link proposals, which
+  are about the catalog, are not among them.
+- A proposal on a ticket counts with the ticket, and one on an inbox message with the ticket that
+  message is on now. While the message is on none, it counts under the customer its sender is
+  attributed to for certain, if any, and under no topic, priority or origin. A limited agent's
+  figures leave out a proposal that names a customer outside their access, as their lists do.
+- A remote session counts on the day it was opened, under its asset's customer, by view; a refused
+  attempt is none. Under a topic, a priority or an origin only one opened from a ticket counts, by
+  what that ticket is now, and for a limited agent only while the ticket's customer is within their
+  access.
 - Figures that single out a requester, such as those with the most tickets, are no figures per
   agent and are shown as any other.
 - Figures per agent are the ones that single out an agent: a table by agent, a filter by agent,

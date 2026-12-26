@@ -12,13 +12,14 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 use super::{ApiError, AppState, Problem, optional_id};
 use crate::auth::SignedIn;
 use crate::slas::year_month_day;
-use crate::statistics::{self, Asked, Filters, Overview, SlaFigures};
+use crate::statistics::{self, Asked, Filters, Overview, SlaFigures, TeamFigures};
 use crate::tickets::{Priority, TicketOrigin};
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(statistics_overview))
         .routes(routes!(statistics_sla))
+        .routes(routes!(statistics_team))
 }
 
 /// The ready-made periods, which end today in the installation's time zone.
@@ -176,6 +177,36 @@ async fn statistics_sla(
 ) -> Result<Json<SlaFigures>, ApiError> {
     Ok(Json(
         statistics::sla(
+            &state.db,
+            &agent.customer_access,
+            filter.asked()?,
+            filter.filters()?,
+            state.clock.now(),
+        )
+        .await?,
+    ))
+}
+
+/// The Team tab, how the help desk works as a whole: the tickets open now, the proposals accepted
+/// and the remote sessions opened in the period, each beside the period before and by its kinds. It
+/// names no agent. Only what is of customers within the agent's customer access is counted: a
+/// filter on another customer counts none, as one on a customer that does not exist. What is of no
+/// ticket is not counted while a topic, a priority or an origin is filtered on.
+#[utoipa::path(get, path = "/api/statistics/team", tag = "statistics",
+    params(StatisticsFilter),
+    responses((status = OK, body = TeamFigures), (status = BAD_REQUEST, body = Problem),
+        (status = CONFLICT, body = Problem,
+            description = "A period that ends before it starts, is longer than three years or is \
+                           not within the years 2000 to 2999, or a time zone of the \
+                           installation that the core does not know"),
+        (status = UNAUTHORIZED, body = Problem)))]
+async fn statistics_team(
+    State(state): State<AppState>,
+    agent: SignedIn,
+    Query(filter): Query<StatisticsFilter>,
+) -> Result<Json<TeamFigures>, ApiError> {
+    Ok(Json(
+        statistics::team(
             &state.db,
             &agent.customer_access,
             filter.asked()?,
