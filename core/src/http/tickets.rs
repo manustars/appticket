@@ -16,6 +16,8 @@ use crate::auth::SignedIn;
 use crate::catalog;
 use crate::requesters::SiteRef;
 use crate::roles::Permission;
+use crate::slas::{self, TicketSla};
+use crate::ticket_deadlines::{self, TicketDeadline};
 use crate::ticket_history::{self, TicketChange};
 use crate::tickets::{
     self, AgentTicket, Moved, Priority, RequesterMove, TicketOrigin, TicketState,
@@ -81,6 +83,15 @@ pub struct TicketSummary {
     /// ticket stays at the sites it was at when it was closed. By name.
     #[sqlx(skip)]
     sites: Vec<SiteRef>,
+    /// The SLA the ticket took from its customer when it was opened; none when the customer had
+    /// none, and never one on a ticket an add-on opened.
+    #[sqlx(skip)]
+    sla: Option<TicketSla>,
+    /// The ticket's deadlines, as they stand now: the solution's, when its SLA gives the priority
+    /// it was opened with a solution time. A ticket closed without being resolved keeps one only
+    /// if it was missed by then.
+    #[sqlx(skip)]
+    deadlines: Vec<TicketDeadline>,
     /// When the ticket was opened.
     #[serde(with = "time::serde::rfc3339")]
     created_at: OffsetDateTime,
@@ -569,6 +580,8 @@ async fn list_tickets(
     }
     let ids: Vec<Uuid> = tickets.iter().map(|t| t.id).collect();
     let mut sites = tickets::sites(&state.db, &ids).await?;
+    let mut slas = slas::of_tickets(&state.db, &ids).await?;
+    let mut deadlines = ticket_deadlines::of_tickets(&state.db, &ids, state.clock.now()).await?;
     let topics = topics::by_id(&state.db).await?;
     let with_problem = asset_states::tickets_with_a_problem(
         &state.db,
@@ -582,6 +595,8 @@ async fn list_tickets(
     for ticket in &mut tickets {
         ticket.asset_problem = with_problem.contains(&ticket.id);
         ticket.sites = sites.remove(&ticket.id).unwrap_or_default();
+        ticket.sla = slas.remove(&ticket.id);
+        ticket.deadlines = deadlines.remove(&ticket.id).unwrap_or_default();
         ticket.topic = ticket.topic_id.and_then(|id| topics.get(&id).cloned());
     }
     Ok((headers, Json(tickets)))

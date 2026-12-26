@@ -15,7 +15,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use serde::{Deserialize, Serialize};
 use sqlx::postgres::PgQueryResult;
-use sqlx::{PgConnection, PgPool};
+use sqlx::{PgConnection, PgExecutor, PgPool};
 use time::{Date, Duration, Month, OffsetDateTime, Time, Weekday};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -51,6 +51,12 @@ pub struct Settings {
 
 /// The installation's country, time zone and standard values.
 pub async fn settings(db: &PgPool) -> Result<Settings> {
+    stored_settings(db).await?
+}
+
+/// [`settings`], with the error of the database apart from that of settings the core cannot read,
+/// for who goes on without them.
+pub(crate) async fn stored_settings(db: impl PgExecutor<'_>) -> sqlx::Result<Result<Settings>> {
     let (country, time_zone, deadlines_to_respect_percent, at_risk_below_percent): (
         String,
         String,
@@ -62,14 +68,16 @@ pub async fn settings(db: &PgPool) -> Result<Settings> {
     )
     .fetch_one(db)
     .await?;
-    let country = Country::of_code(&country)
-        .ok_or_else(|| anyhow::anyhow!("the installation's country, {country}, is not known"))?;
-    Ok(Settings {
+    let Some(country) = Country::of_code(&country) else {
+        let unknown = anyhow::anyhow!("the installation's country, {country}, is not known");
+        return Ok(Err(unknown.into()));
+    };
+    Ok(Ok(Settings {
         country,
         time_zone,
         deadlines_to_respect_percent,
         at_risk_below_percent,
-    })
+    }))
 }
 
 /// Refuses a share of deadlines to respect, the installation's or a customer's own, that is none.
@@ -474,28 +482,57 @@ pub async fn list(db: &PgPool) -> Result<Vec<Sla>> {
         version: Uuid,
         number: i32,
         created_at: OffsetDateTime,
-        national_holidays_closed: bool,
-        closed_days: Vec<Date>,
     }
-    // The hours and times of a version are written with it and never change, so that the reads
-    // after the first, which ask for the versions it found, need no view of their own.
+    let mut db = db.acquire().await?;
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT s.id, s.name, s.is_default, s.retired_at,
-                v.id AS version, v.number, v.created_at, v.national_holidays_closed, v.closed_days
+                v.id AS version, v.number, v.created_at
          FROM slas s
          JOIN sla_versions v ON v.sla_id = s.id
          WHERE v.number = (SELECT max(number) FROM sla_versions WHERE sla_id = s.id)
          ORDER BY s.retired_at IS NOT NULL, lower(s.name), s.id",
     )
-    .fetch_all(db)
+    .fetch_all(&mut *db)
     .await?;
     let versions: Vec<Uuid> = rows.iter().map(|row| row.version).collect();
+    let mut contents = contents(&mut db, &versions).await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|row| {
+            Some(Sla {
+                id: row.id,
+                name: row.name,
+                is_default: row.is_default,
+                retired_at: row.retired_at,
+                version: Version {
+                    id: row.version,
+                    number: row.number,
+                    created_at: row.created_at,
+                    content: contents.remove(&row.version)?,
+                },
+            })
+        })
+        .collect())
+}
+
+/// What each of `versions` says. All of a version is written with it and never changes, so that
+/// the reads here need no view of their own.
+pub(crate) async fn contents(
+    db: &mut PgConnection,
+    versions: &[Uuid],
+) -> sqlx::Result<HashMap<Uuid, Content>> {
+    let holidays_and_days: Vec<(Uuid, bool, Vec<Date>)> = sqlx::query_as(
+        "SELECT id, national_holidays_closed, closed_days FROM sla_versions WHERE id = ANY($1)",
+    )
+    .bind(versions)
+    .fetch_all(&mut *db)
+    .await?;
     let hours: Vec<(Uuid, Day, Time, Time)> = sqlx::query_as(
         "SELECT version_id, weekday, opens, closes FROM sla_version_hours
          WHERE version_id = ANY($1) ORDER BY weekday",
     )
-    .bind(&versions)
-    .fetch_all(db)
+    .bind(versions)
+    .fetch_all(&mut *db)
     .await?;
     type TimesRow = (
         Uuid,
@@ -511,46 +548,76 @@ pub async fn list(db: &PgPool) -> Result<Vec<Sla>> {
                 solution_amount, solution_unit, at_all_hours
          FROM sla_version_times WHERE version_id = ANY($1)",
     )
-    .bind(&versions)
-    .fetch_all(db)
+    .bind(versions)
+    .fetch_all(&mut *db)
     .await?;
 
-    let mut coverage_of: HashMap<Uuid, Vec<DayOfCoverage>> = HashMap::new();
+    let mut contents: HashMap<Uuid, Content> = holidays_and_days
+        .into_iter()
+        .map(|(version, national_holidays_closed, closed_days)| {
+            let content = Content {
+                coverage: Vec::new(),
+                national_holidays_closed,
+                closed_days: closed_days.into_iter().map(written_day).collect(),
+                times: Times::default(),
+            };
+            (version, content)
+        })
+        .collect();
     for (version, day, opens, closes) in hours {
-        coverage_of.entry(version).or_default().push(DayOfCoverage {
-            day,
-            opens: written(opens),
-            closes: written(closes),
-        });
+        if let Some(content) = contents.get_mut(&version) {
+            content.coverage.push(DayOfCoverage {
+                day,
+                opens: written(opens),
+                closes: written(closes),
+            });
+        }
     }
-    let mut times_of: HashMap<Uuid, Times> = HashMap::new();
     for (version, priority, first_amount, first_unit, solution_amount, solution_unit, all) in times
     {
-        *times_of.entry(version).or_default().of_mut(priority) = PriorityTimes {
-            first_response: first_amount.zip(first_unit).map(Amount::of),
-            solution: solution_amount.zip(solution_unit).map(Amount::of),
-            at_all_hours: all,
-        };
+        if let Some(content) = contents.get_mut(&version) {
+            *content.times.of_mut(priority) = PriorityTimes {
+                first_response: first_amount.zip(first_unit).map(Amount::of),
+                solution: solution_amount.zip(solution_unit).map(Amount::of),
+                at_all_hours: all,
+            };
+        }
     }
+    Ok(contents)
+}
+
+/// The SLA a ticket took, in the version it took.
+#[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]
+pub struct TicketSla {
+    pub id: Uuid,
+    /// Its name now.
+    pub name: String,
+    /// The number of the version the ticket took: what the SLA said then holds for the ticket,
+    /// whatever was edited since.
+    pub version: i32,
+}
+
+/// The SLA of each of `tickets` that has one.
+pub async fn of_tickets(db: &PgPool, tickets: &[Uuid]) -> Result<HashMap<Uuid, TicketSla>> {
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        ticket_id: Uuid,
+        #[sqlx(flatten)]
+        sla: TicketSla,
+    }
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT t.id AS ticket_id, s.id, s.name, v.number AS version
+         FROM tickets t
+         JOIN sla_versions v ON v.id = t.sla_version_id
+         JOIN slas s ON s.id = v.sla_id
+         WHERE t.id = ANY($1)",
+    )
+    .bind(tickets)
+    .fetch_all(db)
+    .await?;
     Ok(rows
         .into_iter()
-        .map(|row| Sla {
-            id: row.id,
-            name: row.name,
-            is_default: row.is_default,
-            retired_at: row.retired_at,
-            version: Version {
-                id: row.version,
-                number: row.number,
-                created_at: row.created_at,
-                content: Content {
-                    coverage: coverage_of.remove(&row.version).unwrap_or_default(),
-                    national_holidays_closed: row.national_holidays_closed,
-                    closed_days: row.closed_days.into_iter().map(written_day).collect(),
-                    times: times_of.remove(&row.version).unwrap_or_default(),
-                },
-            },
-        })
+        .map(|row| (row.ticket_id, row.sla))
         .collect())
 }
 

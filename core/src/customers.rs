@@ -104,9 +104,20 @@ pub struct RequesterEntry {
     pub contact_address: Option<String>,
 }
 
+/// The SQL condition for `s` being the SLA the customer `c` has now, the default or one by name,
+/// retired or not; no SLA is that of a customer without one. Expands to a literal, to put into
+/// `concat!`.
+macro_rules! is_sla_of_customer {
+    () => {
+        "(s.id = c.sla_id OR (c.sla_choice = 'default' AND s.is_default))"
+    };
+}
+pub(crate) use is_sla_of_customer;
+
 /// Customer summaries: all of them (offboarded ones last), or only `$1` when it is not null; of
 /// those, only the ones within the narrowing `$2` of a customer access when it is not null.
-const SUMMARIES: &str = "SELECT c.id, c.name, c.is_help_desk, c.offboarded_at,
+const SUMMARIES: &str = concat!(
+    "SELECT c.id, c.name, c.is_help_desk, c.offboarded_at,
         coalesce((SELECT array_agg(d.domain ORDER BY d.domain) FROM customer_domains d
                   WHERE d.customer_id = c.id), '{}') AS domains,
         (SELECT count(*) FROM requesters r WHERE r.customer_id = c.id) AS requesters,
@@ -114,9 +125,12 @@ const SUMMARIES: &str = "SELECT c.id, c.name, c.is_help_desk, c.offboarded_at,
             AS active_tickets,
         c.sla_choice, s.id AS sla_id, s.name AS sla_name, s.retired_at IS NOT NULL AS sla_retired
      FROM customers c
-     LEFT JOIN slas s ON s.id = c.sla_id OR (c.sla_choice = 'default' AND s.is_default)
+     LEFT JOIN slas s ON ",
+    is_sla_of_customer!(),
+    "
      WHERE ($1::uuid IS NULL OR c.id = $1) AND ($2::uuid[] IS NULL OR c.id = ANY($2))
-     ORDER BY c.offboarded_at IS NOT NULL, c.name";
+     ORDER BY c.offboarded_at IS NOT NULL, c.name"
+);
 
 /// Every customer within `access`, offboarded ones last.
 pub async fn list(db: &PgPool, access: &CustomerAccess) -> Result<Vec<CustomerSummary>> {

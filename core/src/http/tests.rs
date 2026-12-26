@@ -60,6 +60,7 @@ mod services_within_access;
 pub mod session_limits;
 mod slas;
 mod ticket_actions_within_access;
+mod ticket_deadlines;
 mod ticket_history;
 mod ticket_list_bench_rows;
 mod ticket_list_pages;

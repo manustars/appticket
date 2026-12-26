@@ -36,11 +36,15 @@
 //!    here too (`agents::lock_signed_in`).
 //! 8. Tickets, by number (their numbers follow the order they were opened in), a parent and its
 //!    children included.
-//! 9. What is written on tickets or after them: their history, services, topics (of two changes of
-//!    the list of topics that cross, one is refused, to be tried again), an add-on's references to
-//!    assets, proposals closed with the change, the author's draft; the list of SLAs ([`SLAS`]),
+//! 9. What is written on tickets or after them: their history, deadlines, services, topics (of
+//!    two changes of the list of topics that cross, one is refused, to be tried again), an add-on's
+//!    references to assets, proposals closed with the change, the author's draft; the list of SLAs ([`SLAS`]),
 //!    then the SLAs and their versions, or one SLA alone, shared, as it is chosen for a customer
 //!    taken before; last the mailbox's cursor, after the message read.
+//!
+//! A ticket being opened takes no lock on the SLAs: it reads its customer's in the statement that
+//! writes the ticket (`tickets::insert_opened`), and refers to a version, which nothing locks more
+//! than that.
 //!
 //! Writing a row that refers to another one locks that one too (`FOR KEY SHARE`), which waits only for
 //! whoever holds it `FOR UPDATE`: what is written after the tickets refers to rows taken before

@@ -10602,9 +10602,17 @@
             "required": [
               "origin",
               "turn_since",
-              "sites"
+              "sites",
+              "deadlines"
             ],
             "properties": {
+              "deadlines": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/TicketDeadline"
+                },
+                "description": "The ticket's deadlines, as the ticket list gives them."
+              },
               "origin": {
                 "$ref": "#/components/schemas/TicketOrigin",
                 "description": "How the ticket came to be."
@@ -10615,6 +10623,17 @@
                   "$ref": "#/components/schemas/SiteRef"
                 },
                 "description": "The sites the ticket is at, as the ticket list gives them: those of the assets it links,\nelse its requester's; a closed ticket stays at the sites it was at when it was closed. By\nname."
+              },
+              "sla": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/TicketSla",
+                    "description": "The SLA the ticket took, as the ticket list gives it."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "turn_since": {
                 "type": "string",
@@ -16135,6 +16154,45 @@
           }
         }
       },
+      "TicketDeadline": {
+        "type": "object",
+        "description": "A deadline of a ticket, as it stands when it is read.",
+        "required": [
+          "kind",
+          "due_at",
+          "state"
+        ],
+        "properties": {
+          "due_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When its time is used up; it does not change once worked out."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TicketDeadlineKind"
+          },
+          "state": {
+            "$ref": "#/components/schemas/TicketDeadlineState"
+          }
+        }
+      },
+      "TicketDeadlineKind": {
+        "type": "string",
+        "description": "What a deadline is for.",
+        "enum": [
+          "solution"
+        ]
+      },
+      "TicketDeadlineState": {
+        "type": "string",
+        "description": "Where a deadline stands.",
+        "enum": [
+          "running",
+          "at_risk",
+          "missed",
+          "met"
+        ]
+      },
       "TicketDetail": {
         "type": "object",
         "description": "A ticket with everything written on it.",
@@ -16324,6 +16382,30 @@
           "agent"
         ]
       },
+      "TicketSla": {
+        "type": "object",
+        "description": "The SLA a ticket took, in the version it took.",
+        "required": [
+          "id",
+          "name",
+          "version"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name now."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The number of the version the ticket took: what the SLA said then holds for the ticket,\nwhatever was edited since."
+          }
+        }
+      },
       "TicketState": {
         "type": "string",
         "enum": [
@@ -16408,6 +16490,7 @@
           "origin",
           "asset_problem",
           "sites",
+          "deadlines",
           "created_at",
           "turn_since",
           "updated_at"
@@ -16430,6 +16513,13 @@
           },
           "customer_name": {
             "type": "string"
+          },
+          "deadlines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TicketDeadline"
+            },
+            "description": "The ticket's deadlines, as they stand now: the solution's, when its SLA gives the priority\nit was opened with a solution time. A ticket closed without being resolved keeps one only\nif it was missed by then."
           },
           "id": {
             "type": "string",
@@ -16485,6 +16575,17 @@
               "$ref": "#/components/schemas/SiteRef"
             },
             "description": "The sites the ticket is at: those of the assets it links, else its requester's; a closed\nticket stays at the sites it was at when it was closed. By name."
+          },
+          "sla": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TicketSla",
+                "description": "The SLA the ticket took from its customer when it was opened; none when the customer had\nnone, and never one on a ticket an add-on opened."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "state": {
             "$ref": "#/components/schemas/TicketState"

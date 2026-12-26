@@ -272,6 +272,8 @@ export function withTicket(readings: Readings, ticket: TicketDetail): Readings {
     requester_departed: ticket.requester?.departed ?? false,
     assignee_name: ticket.assignee?.name ?? null,
     sites: ticket.sites,
+    sla: ticket.sla,
+    deadlines: ticket.deadlines,
     turn_since: ticket.turn_since,
     updated_at: ticket.updated_at,
   }
