@@ -6,7 +6,7 @@ import type { Catalog } from './i18n/catalog'
 import en from './i18n/locales/en.json'
 import italian from './i18n/locales/it.json'
 import { createI18n } from './i18n/translate'
-import { changeWords, conversationOf, writtenByRequester } from './talk'
+import { changeWords, conversationOf, writtenByRequester } from './conversationItems'
 
 const english = createI18n({ locale: 'en', catalog: en as Catalog }, () => {}).t
 const inItalian = createI18n({ locale: 'it', catalog: italian as Catalog }, () => {}).t
@@ -61,8 +61,8 @@ describe('a change, in one line', () => {
 
   it('says the customer the ticket moved to, or that the agent has no access to it', () => {
     expect(changeWords({ kind: 'customer', old: null, new: oakmont }, english)).toBe('Moved to Oakmont')
-    expect(changeWords({ kind: 'customer', old: oakmont, new: null }, english)).toBe('Moved to a customer outside your access')
-    expect(changeWords({ kind: 'customer', old: oakmont, new: null }, inItalian)).toBe('Spostato a un cliente fuori dal tuo accesso')
+    expect(changeWords({ kind: 'customer', old: oakmont, new: null }, english)).toBe('Moved to a customer outside your customer access')
+    expect(changeWords({ kind: 'customer', old: oakmont, new: null }, inItalian)).toBe('Spostato a un cliente fuori dal tuo accesso ai clienti')
   })
 })
 

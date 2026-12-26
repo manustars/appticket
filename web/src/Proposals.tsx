@@ -216,9 +216,9 @@ function ReplyDraft({ proposal: p, draft, usable, held = false, draftInUse, onUs
             disabled={busy} onClick={discard}>{t('proposals.discardDraft')}</button>
         )}
       </div>
+      {rationale && <p className="rationale">{rationale}</p>}
       <details>
         <summary>{t('proposals.readDraft')}</summary>
-        {rationale && <p className="rationale">{rationale}</p>}
         <blockquote className="draft">{draft}</blockquote>
       </details>
       <Problem error={action.error} />

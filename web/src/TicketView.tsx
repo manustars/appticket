@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { flushSync } from 'react-dom'
 import {
   getDraft,
   getTicket,
@@ -10,6 +11,7 @@ import {
   Unauthorized,
   type AgentEntry,
   type CustomerEntry,
+  type DraftMode,
   type Moved,
   type OwnRefresh,
   type Service,
@@ -20,7 +22,7 @@ import {
 import { useI18n } from './i18n/context'
 import { AssetsOnTicket } from './AssetsOnTicket'
 import { Composer, type CaretRequest } from './Composer'
-import { composerMode, replyPossible, type Allowed, type Mode } from './writing'
+import { composerMode, replyPossible, type MayWrite } from './composerRules'
 import { Conversation } from './Conversation'
 import { useDraftKeeper } from './drafts'
 import { PageHead } from './PageHead'
@@ -53,6 +55,18 @@ interface Props {
   onSignedOut: () => void
 }
 
+/**
+ * Runs a change of what is above the composer; when the keyboard is in the composer, the page
+ * scrolls by as much as the composer moved, so that what is being typed stays where it is.
+ */
+function keepingTyping(change: () => void) {
+  const focused = document.activeElement
+  const typing = focused?.closest('.composer') ? focused : null
+  const before = typing?.getBoundingClientRect().top ?? 0
+  flushSync(change)
+  if (typing) window.scrollBy(0, typing.getBoundingClientRect().top - before)
+}
+
 export function TicketView({ number, backHref, now, row, onRead, onChanged, onSignedOut }: Props) {
   const { t, formatTime, errorText } = useI18n()
   const { can, allCustomers } = useSession()
@@ -64,6 +78,8 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
   // read leaves the ticket as it is: what was read before stays, and the conversation says so.
   const [history, setHistory] = useState<TicketChange[]>([])
   const [historyError, setHistoryError] = useState<unknown>(null)
+  // The latest load whose history is shown: one slower than the next never overwrites it.
+  const latestHistory = useRef(0)
   // The agents the ticket can be assigned to: those with access to its customer.
   const [agents, setAgents] = useState<AgentEntry[]>([])
   // Customers that can get tickets, for moving the ticket to one of them.
@@ -83,7 +99,7 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
   // The composer's text and mode live here, so that an accepted draft reply can be put into it.
   const [draft, setDraft] = useState('')
   // null until the agent picks: reply when there is a requester, else note.
-  const [chosen, setChosen] = useState<Mode | null>(null)
+  const [chosen, setChosen] = useState<DraftMode | null>(null)
   // The add-on whose accepted draft is in the composer, unsent.
   const [draftFrom, setDraftFrom] = useState<string | null>(null)
   // Asks the composer to put the caret after a text put into it (a restored or accepted draft), and,
@@ -98,7 +114,9 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
   // Set once the agent's draft is read, and the mode the agent picked: one picked before the draft
   // is read stays, and the draft's text goes in it, never lost to an empty one saved over it.
   const draftRead = useRef(false)
-  const pickedMode = useRef<Mode | null>(null)
+  const pickedMode = useRef<DraftMode | null>(null)
+  // What says that nothing can be written: the keyboard goes there when a draft's band goes away.
+  const notice = useRef<HTMLParagraphElement>(null)
   const id = useId()
 
   const fail = useCallback((error: unknown, show: (error: unknown) => void) => {
@@ -112,18 +130,22 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
   /** Reads the ticket; resolves once the latest load has ended, when another began meanwhile. */
   const load = useCallback((ownRefresh: OwnRefresh = false): Promise<void> => {
     const mine = ++latest.current
+    // Asked for beside the ticket, which does not wait for it, nor do the controls.
+    function showHistory(show: () => void) {
+      if (mine <= latestHistory.current) return
+      latestHistory.current = mine
+      keepingTyping(show)
+    }
+    getTicketHistory(number, ownRefresh).then((changes) => showHistory(() => {
+      setHistory(changes)
+      setHistoryError(null)
+    }), (error) => showHistory(() => fail(error, setHistoryError)))
     async function read() {
       try {
-        const [detail, changes] = await Promise.all([
-          getTicket(number, ownRefresh),
-          getTicketHistory(number, ownRefresh).then((read) => ({ read, error: null }), (error: unknown) => ({ read: null, error })),
-        ])
+        const detail = await getTicket(number, ownRefresh)
         if (mine === latest.current) {
           setTicket(detail)
           setLoadError(null)
-          if (changes.read) setHistory(changes.read)
-          if (changes.error instanceof Unauthorized) onSignedOut()
-          else setHistoryError(changes.error)
           onRead(detail)
         }
       } catch (error) {
@@ -133,7 +155,7 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
       else if (loading.current) await loading.current
     }
     return (loading.current = read())
-  }, [number, fail, onRead, onSignedOut])
+  }, [number, fail, onRead])
 
   useEffect(() => {
     // Opening the ticket is the agent's doing.
@@ -241,14 +263,14 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
   // Notes on a parent are about every customer the failure affects: a limited agent neither sees
   // nor writes them there.
   const notesClosed = ticket.is_parent && !allCustomers
-  const allowed: Allowed = { reply: can('tickets.reply'), note: canWork && !notesClosed }
-  const canReply = replyPossible(ticket, allowed)
-  const writable = allowed.note || canReply
+  const mayWrite: MayWrite = { reply: can('tickets.reply'), note: canWork && !notesClosed }
+  const canReply = replyPossible(ticket, mayWrite)
+  const writable = mayWrite.note || canReply
 
   /** Makes the composer write a reply or a note, with the text that is in it. */
-  function choose(picked: Mode) {
+  function choose(picked: DraftMode) {
     if (!ticket) return
-    const mode = composerMode(ticket, picked, allowed)
+    const mode = composerMode(ticket, picked, mayWrite)
     pickedMode.current = mode
     setChosen(picked)
     // Until the agent's draft is read the text in the composer is not theirs to save.
@@ -262,7 +284,7 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
       {loadError !== null && <p className="error" role="alert">{errorText(loadError)}</p>}
 
       <div className="conversation">
-        <TurnBand ticket={ticket} now={now} write={writable ? { reply: canReply, note: allowed.note } : null}
+        <TurnBand ticket={ticket} now={now} write={writable ? { reply: canReply && !keeper.held, note: mayWrite.note && !keeper.held } : null}
           onWrite={(mode) => {
             choose(mode)
             askCaret(true)
@@ -274,29 +296,31 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
         {historyError !== null && (
           <p className="error" role="alert">{t('entry.changesNotRead', { error: errorText(historyError) })}</p>
         )}
-        <Conversation ticket={ticket} history={history} now={now} />
+        <Conversation ticket={ticket} history={history} />
 
         {closed && (
           <p className="closed-notice">{t('ticket.closedNotice')}</p>
         )}
         {draftError !== null && <p className="error" role="alert">{errorText(draftError)}</p>}
-        {!writable && <p className="notice">{t(canWork && notesClosed ? 'composer.parentNotesNeedAllCustomers' : 'composer.notAllowed')}</p>}
+        {!writable && <p className="notice" ref={notice} tabIndex={-1}>{t(canWork && notesClosed ? 'composer.parentNotesNeedAllCustomers' : 'composer.notAllowed')}</p>}
         {/* An add-on's draft is there to read, or to discard, also where nothing can be written. */}
         {!writable && (
-          <ReplyDrafts ticket={ticket} usable={false} draftInUse={false} onChanged={changed} onSignedOut={onSignedOut} />
+          <ReplyDrafts ticket={ticket} usable={false} draftInUse={false}
+            onDiscarded={() => notice.current?.focus()} onChanged={changed} onSignedOut={onSignedOut} />
         )}
         {writable && (
-          <Composer ticket={ticket} allowed={allowed} body={draft} chosen={chosen} draftFrom={draftFrom}
+          <Composer ticket={ticket} mayWrite={mayWrite} body={draft} chosen={chosen} draftFrom={draftFrom}
             caretAsked={caretAsked} saveState={keeper.saveState}
             onBody={(body) => {
               touched.current = true
               setDraft(body)
               if (!body.trim()) setDraftFrom(null)
-              keep({ mode: composerMode(ticket, chosen, allowed), body })
+              keep({ mode: composerMode(ticket, chosen, mayWrite), body })
             }}
             onChoose={choose}
             onLeave={keeper.flush}
-            onBeforeSend={keeper.settled}
+            onBeforeSend={keeper.hold}
+            onSendFailed={keeper.release}
             onDone={(mode) => {
               // Sending cleared the draft on the core.
               known({ mode, body: '' })

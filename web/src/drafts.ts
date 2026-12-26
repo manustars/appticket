@@ -26,10 +26,15 @@ export interface DraftKeeper {
   /** Saves now what is waiting, e.g. when the composer loses the focus. */
   flush: () => void
   /**
-   * Saves now what is waiting, and resolves once no save is on its way, whether they succeeded or
-   * not: one that landed after the text is sent would bring it back as a draft.
+   * Saves now what is waiting, then saves nothing more while the text is sent, until `known` says
+   * that it was or `release` that it was not: a save that landed after it would bring the sent text
+   * back as a draft. Resolves once no save is on its way, whether they succeeded or not.
    */
-  settled: () => Promise<void>
+  hold: () => Promise<void>
+  /** Whether it is held: what is being sent. */
+  held: boolean
+  /** The text was not sent: what changed meanwhile is saved. */
+  release: () => void
   /** The core already holds this: it was loaded, saved by accepting a proposal, or cleared by sending. */
   known: (value: DraftValue) => void
 }
@@ -45,8 +50,14 @@ export function useDraftKeeper(number: number, onSignedOut: () => void): DraftKe
   // Saves run one after another, so that an older text never lands after a newer one.
   const queue = useRef<Promise<void>>(Promise.resolve())
 
+  // While the text is sent nothing is saved, also when the ticket or the page is left; the state
+  // is the same, for what is shown.
+  const holding = useRef(false)
+  const [held, setHeld] = useState(false)
+
   const save = useCallback((keepalive: boolean) => {
     clearTimeout(timer.current)
+    if (holding.current) return
     const next = pending.current
     pending.current = null
     if (!next) return
@@ -72,12 +83,22 @@ export function useDraftKeeper(number: number, onSignedOut: () => void): DraftKe
 
   const flush = useCallback(() => save(false), [save])
 
-  const settled = useCallback(() => {
+  const hold = useCallback(() => {
     save(false)
+    holding.current = true
+    setHeld(true)
     return queue.current
   }, [save])
 
+  const release = useCallback(() => {
+    holding.current = false
+    setHeld(false)
+    save(false)
+  }, [save])
+
   const known = useCallback((value: DraftValue) => {
+    holding.current = false
+    setHeld(false)
     clearTimeout(timer.current)
     pending.current = null
     saved.current = value
@@ -95,5 +116,5 @@ export function useDraftKeeper(number: number, onSignedOut: () => void): DraftKe
     }
   }, [save])
 
-  return { saveState, changed, flush, settled, known }
+  return { saveState, changed, flush, hold, held, release, known }
 }

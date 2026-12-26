@@ -312,10 +312,10 @@ export interface Messages {
   "ticket.closedNotice": { plural: false; placeholders: never; tags: never }
   "entry.reply": { plural: false; placeholders: "address"; tags: never }
   "entry.noteForAgents": { plural: false; placeholders: never; tags: never }
-  "entry.role.agent": { plural: false; placeholders: never; tags: never }
-  "entry.role.addon": { plural: false; placeholders: never; tags: never }
-  "entry.role.requester": { plural: false; placeholders: never; tags: never }
-  "entry.role.sender": { plural: false; placeholders: never; tags: never }
+  "entry.writer.agent": { plural: false; placeholders: never; tags: never }
+  "entry.writer.addon": { plural: false; placeholders: never; tags: never }
+  "entry.writer.requester": { plural: false; placeholders: never; tags: never }
+  "entry.writer.sender": { plural: false; placeholders: never; tags: never }
   "entry.stateChanged": { plural: false; placeholders: "state"; tags: never }
   "entry.customerChanged": { plural: false; placeholders: "customer"; tags: never }
   "entry.customerChangedOutsideAccess": { plural: false; placeholders: never; tags: never }

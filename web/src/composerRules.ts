@@ -1,11 +1,9 @@
 // What the open ticket's composer writes, where a reply goes, and when it sends, apart from how it
 // is drawn (Composer.tsx).
-import type { TicketDetail } from './api/client'
-
-export type Mode = 'reply' | 'note'
+import type { DraftMode, TicketDetail } from './api/client'
 
 /** What the agent's role lets them write: replies to requesters, internal notes. */
-export interface Allowed {
+export interface MayWrite {
   reply: boolean
   note: boolean
 }
@@ -14,13 +12,13 @@ export interface Allowed {
  * Whether a reply can be written: the ticket has a requester, or its customer key requesters, who
  * get the replies on its tickets without one; it is not closed; and the role allows it.
  */
-export const replyPossible = (ticket: TicketDetail, allowed: Allowed) =>
-  allowed.reply && (Boolean(ticket.requester) || (ticket.key_requesters ?? []).length > 0) && ticket.state !== 'closed'
+export const replyPossible = (ticket: TicketDetail, mayWrite: MayWrite) =>
+  mayWrite.reply && (Boolean(ticket.requester) || (ticket.key_requesters ?? []).length > 0) && ticket.state !== 'closed'
 
 /** What the composer writes: the agent's pick when both are possible, else the one that is. */
-export function composerMode(ticket: TicketDetail, picked: Mode | null, allowed: Allowed): Mode {
-  if (!replyPossible(ticket, allowed)) return 'note'
-  if (!allowed.note) return 'reply'
+export function composerMode(ticket: TicketDetail, picked: DraftMode | null, mayWrite: MayWrite): DraftMode {
+  if (!replyPossible(ticket, mayWrite)) return 'note'
+  if (!mayWrite.note) return 'reply'
   return picked ?? 'reply'
 }
 
@@ -46,17 +44,13 @@ export const isSendKey = (event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKe
   && !event.repeat && !event.isComposing
 
 /**
- * Why the composer's text is not sent when asked: it is on its way already, there is none, or a
- * reply has no address to go to yet. Null when it goes. What the ticket is to wait for is never
- * missing: a reply that leaves it waiting makes it wait for the customer.
+ * Whether the composer's text can go: there is some, a reply has an address to go to, and it is not
+ * on its way already. What the ticket is to wait for is never missing: a reply that leaves it
+ * waiting makes it wait for the customer.
  */
-export function whyNotSent({ sending, body, mode, addressed }: {
+export const canSend = ({ sending, body, mode, addressed }: {
   sending: boolean
   body: string
-  mode: Mode
+  mode: DraftMode
   addressed: boolean
-}): 'sending' | 'empty' | 'address' | null {
-  if (sending) return 'sending'
-  if (!body.trim()) return 'empty'
-  return mode === 'reply' && !addressed ? 'address' : null
-}
+}) => !sending && body.trim() !== '' && (mode === 'note' || addressed)
