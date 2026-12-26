@@ -25,6 +25,7 @@ import { notClosed, useHash } from '../route'
 import { useSessionEnd, type Deadlines, type EndReason } from '../sessionEnd'
 import { SessionWarnings } from '../SessionWarnings'
 import { ThemeSwitcher } from '../ThemeSwitcher'
+import { Toasts } from '../Toast'
 import { useSignOut } from '../useSignOut'
 import { NewPortalTicket } from './NewPortalTicket'
 import { Tickets, type ListFilter, type OfCustomer } from './PortalTickets'
@@ -157,10 +158,14 @@ export function Portal() {
     }
     return <AskLink ended={ended} providerError={providerError} />
   }
+  // Toasts of their own, which go with the page: none about a ticket is left on, or comes to, the
+  // sign-in page once the requester is signed out.
   return (
-    <Home requester={requester} ticket={ticketInAddress(hash)} newTicket={newTicketInAddress(hash)}
-      onSignedOut={signedOut} onLeft={left}
-      onDeadlines={noteDeadlines} />
+    <Toasts>
+      <Home requester={requester} ticket={ticketInAddress(hash)} newTicket={newTicketInAddress(hash)}
+        onSignedOut={signedOut} onLeft={left}
+        onDeadlines={noteDeadlines} />
+    </Toasts>
   )
 }
 

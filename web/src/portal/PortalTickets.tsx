@@ -262,8 +262,10 @@ function TicketList({ list, heading, open, filter, onFilter, ofCustomer }: {
  * (`listSettled`, `ticketSettled`), as with a link from an e-mail, unless the requester has gone
  * elsewhere meanwhile.
  */
-function OpenTicket({ heading, listSettled, ticketSettled, ofCustomer, children }: {
+function OpenTicket({ heading, title: given, listSettled, ticketSettled, ofCustomer, children }: {
   heading: ReactNode
+  /** Where the heading is, for who brings the keyboard to it later. */
+  title?: RefObject<HTMLSpanElement | null>
   /** The list has answered, or failed to. */
   listSettled: boolean
   /** So has the ticket, or there is none to read. */
@@ -272,7 +274,8 @@ function OpenTicket({ heading, listSettled, ticketSettled, ofCustomer, children 
   children?: ReactNode
 }) {
   const box = useRef<HTMLDivElement>(null)
-  const title = useRef<HTMLSpanElement>(null)
+  const own = useRef<HTMLSpanElement>(null)
+  const title = given ?? own
   const opened = useRef(false)
   const wayBack = ofCustomer !== undefined
   useEffect(() => {
@@ -282,7 +285,7 @@ function OpenTicket({ heading, listSettled, ticketSettled, ofCustomer, children 
     title.current?.focus({ preventScroll: true })
     if (stacked()) box.current?.scrollIntoView()
     else if (first) window.scrollTo(0, 0)
-  }, [listSettled, ticketSettled, wayBack])
+  }, [listSettled, ticketSettled, wayBack, title])
   return (
     <div className="portal-open" ref={box}>
       <BackToList ofCustomer={ofCustomer} />
@@ -353,14 +356,32 @@ function Ticket({ number, numberInAddress, ofCustomer, listSettled, writings, on
   // Not found also once shown: the ticket became a parent, say, and the requester sees it no more.
   const notFound = error instanceof Refused && error.status === 404
   const ticket = notFound ? null : data
-  const heading = ticket === null
+  // What was typed when it did goes with its form, and the keyboard with it: to the heading, then,
+  // without moving the page. Whoever is elsewhere stays there.
+  const heading = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    if (notFound && document.activeElement === document.body) heading.current?.focus({ preventScroll: true })
+  }, [notFound])
+  // A message sent from here has its answer here, also when the form that sent it has gone and come
+  // back meanwhile: the conversation has it to show.
+  const sending = useSyncExternalStore(writings.subscribe, () => writings.on(number).sending)
+  const wasSending = useRef(sending)
+  useEffect(() => {
+    if (wasSending.current && !sending) void reload()
+    wasSending.current = sending
+  }, [sending, reload])
+  const called = ticket === null
     ? t('portal.ticket.heading', { number: numberInAddress })
     : <><span className="number">#{ticket.number}</span> {ticket.title}</>
   return (
-    <OpenTicket heading={heading} listSettled={listSettled} ticketSettled={data !== null || error !== null}
+    <OpenTicket heading={called} title={heading} listSettled={listSettled} ticketSettled={data !== null || error !== null}
       ofCustomer={ofCustomer}>
-      {notFound ? <NotAmong numberInAddress={numberInAddress} ofCustomer={ofCustomer} />
-        : error !== null && <p className="error" role="alert">{errorText(error)}</p>}
+      {notFound ? (
+        <>
+          <NotAmong numberInAddress={numberInAddress} ofCustomer={ofCustomer} />
+          <NotSent number={number} writings={writings} />
+        </>
+      ) : error !== null && <p className="error" role="alert">{errorText(error)}</p>}
       {ticket !== null && (
         <>
           <dl className="label-values">
@@ -390,10 +411,27 @@ function Ticket({ number, numberInAddress, ofCustomer, listSettled, writings, on
               : <ol>{ticket.conversation.map((message) => <Message key={message.id} message={message} />)}</ol>}
           </section>
           <WriteMessage number={ticket.number} closed={ticket.state === 'closed'} ofCustomer={ofCustomer} writings={writings}
-            onWritten={() => { void reload(); onWritten() }} onSignedOut={onSignedOut} />
+            onWritten={onWritten} onSignedOut={onSignedOut} />
         </>
       )}
     </OpenTicket>
+  )
+}
+
+/**
+ * What the requester wrote on a ticket that is no longer among theirs, to be copied from: it was not
+ * sent, and cannot be. Nothing when they wrote nothing, or while its sending has no answer.
+ */
+function NotSent({ number, writings }: { number: number; writings: Writings }) {
+  const { t } = useI18n()
+  const id = useId()
+  const { body, sending } = useSyncExternalStore(writings.subscribe, () => writings.on(number))
+  if (sending || body.trim() === '') return null
+  return (
+    <div className="portal-write">
+      <p className="warning" role="alert" id={id}>{t('portal.write.notSentKept')}</p>
+      <textarea rows={5} readOnly value={body} aria-labelledby={id} />
+    </div>
   )
 }
 
@@ -439,9 +477,10 @@ function WriteMessage({ number, closed, ofCustomer, writings, onWritten, onSigne
     } catch (refused) {
       if (refused instanceof Unauthorized) onSignedOut()
       else if (!isOpen(number)) {
+        const gone = refused instanceof Refused && refused.status === 404
         showToast({
-          message: t('portal.write.notSent', { number }),
-          action: { label: t('portal.write.openTicket'), run: () => go(portalTicketHref(number)) },
+          message: gone ? t('portal.write.notSentGone', { number }) : t('portal.write.notSent', { number }),
+          action: { label: gone ? t('portal.write.showText') : t('portal.write.openTicket'), run: () => go(portalTicketHref(number)) },
         })
       }
     }

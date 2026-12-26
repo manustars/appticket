@@ -258,9 +258,10 @@ button.instant {
 select.language, select.theme { font-size: 0.8667rem; color: var(--muted); }
 
 /* The bar at the top of every page of the agents' UI, and of the portal, whose stylesheet says what
-   its own does otherwise. It stays there while the page scrolls under it. Its fill lets the page show through, blurred: mostly the surface, in the share the theme's
-   --bar-darkest and --bar-lightest are written with, so that what is written on it is readable
-   whatever scrolls under. Over the page's menus, under a toast. */
+   its own does otherwise. It stays there while the page scrolls under it. Its fill lets the page
+   show through, blurred: mostly the surface, in the share the theme's --bar-darkest and
+   --bar-lightest are written with, so that what is written on it is readable whatever scrolls
+   under. Over the page's menus, under a toast. */
 .bar {
   position: sticky;
   top: 0;
