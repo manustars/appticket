@@ -1,14 +1,10 @@
 // What the statistics page says in words: its period, the filters in force, how a figure changed
 // against the period before, and why a period cannot be asked for.
 import type { StatisticsFigure } from './api/client'
-import { formattingLocale, type Locale } from './i18n/locale'
+import type { Locale } from './i18n/locale'
 import type { I18n } from './i18n/translate'
 import type { StatisticsFilters } from './route'
-
-// A day without a time is read as midnight UTC, and so written by the same clock: the browser's own
-// would write the day before, west of Greenwich.
-const dayFormat = (locale: Locale) =>
-  new Intl.DateTimeFormat(formattingLocale(locale), { dateStyle: 'medium', timeZone: 'UTC' })
+import { dayFormat } from './slaWords'
 
 /** A day, given as `2026-11-27`: "27 Nov 2026". */
 export const dayWords = (day: string, locale: Locale) => dayFormat(locale).format(new Date(day))
@@ -52,6 +48,12 @@ export function changeWords(
   const size = percent === 0 ? t('statistics.change.lessThanOne') : `${formatNumber(Math.abs(percent))}%`
   return { arrow, words: t(more ? 'statistics.change.more' : 'statistics.change.fewer', { size, before: than }) }
 }
+
+/**
+ * Whether a day of a date field is still being typed: the field is empty until the day is whole, and
+ * gives a year as far as its digits go, 0002, 0020 and 0202 on the way to 2026.
+ */
+export const beingTyped = (day: string) => day < '1000'
 
 /**
  * Why the core would refuse a period from a day to another, each a day of the calendar: it ends

@@ -25,6 +25,7 @@ import {
 import { addonName, displayNameOn, inLanguage } from './addon'
 import { WhereItIs } from './Assets'
 import { AssetStateWord } from './AssetStateWord'
+import { CustomerOptions } from './FilterOptions'
 import { useI18n } from './i18n/context'
 import { KindIcon } from './KindIcon'
 import { LiveProblems } from './LiveDetails'
@@ -624,10 +625,6 @@ function AssetFilterBar({ filters, pageCustomer, listed, customers, onFilters, o
     timer.current = setTimeout(() => onFilters({ q: value.trim() }), searchDelay)
   }
 
-  // Offboarded customers keep their assets, so they can be picked too, apart from the others.
-  const active = customers.data?.filter((c) => !c.offboarded_at) ?? []
-  const offboarded = customers.data?.filter((c) => c.offboarded_at) ?? []
-  const knownCustomer = !filters.customer || customers.data?.some((c) => c.id === filters.customer)
   const activeSites = sites?.filter((s) => !s.retired_at) ?? []
   const retiredSites = sites?.filter((s) => s.retired_at) ?? []
   const knownSite = !filters.site || sites?.some((s) => s.id === filters.site)
@@ -651,15 +648,7 @@ function AssetFilterBar({ filters, pageCustomer, listed, customers, onFilters, o
           {t('filters.customer')}
           <select value={filters.customer} onChange={(e) => onFilters({ customer: e.target.value, site: '' })}>
             <option value="">{t('filters.allCustomers')}</option>
-            {active.map((c) => (
-              <option key={c.id} value={c.id}>{c.is_help_desk ? t('customer.helpDesk', { name: c.name }) : c.name}</option>
-            ))}
-            {offboarded.length > 0 && (
-              <optgroup label={t('filters.offboarded')}>
-                {offboarded.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </optgroup>
-            )}
-            {!knownCustomer && customers.data && <option value={filters.customer}>{filters.customer}</option>}
+            <CustomerOptions list={customers.data} chosen={filters.customer} unknown={filters.customer} />
           </select>
         </label>
       )}

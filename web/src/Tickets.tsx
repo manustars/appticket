@@ -12,13 +12,12 @@ import {
   type TicketSummary,
   type Topic,
 } from './api/client'
+import { CustomerOptions, TopicOptions } from './FilterOptions'
 import { useI18n } from './i18n/context'
-import { inLocale } from './i18n/locale'
 import { ShortInstant } from './Instant'
 import { Pill, Pills } from './Pills'
 import { TicketStateMark } from './StateMark'
 import { TopicPath } from './TopicPicker'
-import { flatten, sortedByName } from './topicTree'
 import {
   allStates,
   go,
@@ -92,7 +91,7 @@ export function TicketFilterBar({ filters, onChange, onSignedOut }: {
   onChange: (filters: TicketFilters) => void
   onSignedOut: () => void
 }) {
-  const { t, locale } = useI18n()
+  const { t } = useI18n()
   // The filters and what to tell of them as they are when a change is made, which for the search
   // is a moment after its last key.
   const latest = useRef({ filters, onChange })
@@ -139,21 +138,11 @@ export function TicketFilterBar({ filters, onChange, onSignedOut }: {
     timer.current = setTimeout(() => setFilters({ q: value.trim() }), searchDelay)
   }, [setFilters])
 
-  // Offboarded customers keep their history, so they can be picked too, apart from the others.
-  const active = customers.data?.filter((c) => !c.offboarded_at) ?? []
-  const offboarded = customers.data?.filter((c) => c.offboarded_at) ?? []
-  const knownCustomer = !filters.customer || customers.data?.some((c) => c.id === filters.customer)
   // Retired sites keep the tickets closed at them, so they can be picked too, apart from the others.
   const activeSites = sites.data?.filter((s) => !s.retired_at) ?? []
   const retiredSites = sites.data?.filter((s) => s.retired_at) ?? []
   const knownSite = !filters.site || sites.data?.some((s) => s.id === filters.site)
   const agentName = agents.data?.find((a) => a.id === filters.assignee)?.name
-  // Retired topics stay on their tickets, so they can be picked too, apart from the others; picking
-  // one gives its tickets and those of the topics under it.
-  const allTopics = topics.data ? flatten(sortedByName(topics.data, locale)).map(({ topic }) => topic) : []
-  const activeTopics = allTopics.filter((x) => !x.retired_at)
-  const retiredTopics = allTopics.filter((x) => x.retired_at)
-  const knownTopic = !filters.topic || allTopics.some((x) => x.id === filters.topic)
 
   return (
     <form className="filters" role="search" aria-label={t('filters.label')}
@@ -188,15 +177,7 @@ export function TicketFilterBar({ filters, onChange, onSignedOut }: {
         {t('filters.customer')}
         <select value={filters.customer} onChange={(e) => setFilters({ customer: e.target.value, site: '' })}>
           <option value="">{t('filters.allCustomers')}</option>
-          {active.map((c) => (
-            <option key={c.id} value={c.id}>{c.is_help_desk ? t('customer.helpDesk', { name: c.name }) : c.name}</option>
-          ))}
-          {offboarded.length > 0 && (
-            <optgroup label={t('filters.offboarded')}>
-              {offboarded.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </optgroup>
-          )}
-          {!knownCustomer && customers.data && <option value={filters.customer}>{filters.customer}</option>}
+          <CustomerOptions list={customers.data} chosen={filters.customer} unknown={filters.customer} />
         </select>
       </label>
       {(filters.customer || filters.site) && (
@@ -218,13 +199,7 @@ export function TicketFilterBar({ filters, onChange, onSignedOut }: {
         {t('filters.topic')}
         <select value={filters.topic} onChange={(e) => setFilters({ topic: e.target.value })}>
           <option value="">{t('filters.allTopics')}</option>
-          {activeTopics.map((x) => <option key={x.id} value={x.id}>{inLocale(x.path, locale)}</option>)}
-          {retiredTopics.length > 0 && (
-            <optgroup label={t('filters.retiredTopics')}>
-              {retiredTopics.map((x) => <option key={x.id} value={x.id}>{inLocale(x.path, locale)}</option>)}
-            </optgroup>
-          )}
-          {!knownTopic && topics.data && <option value={filters.topic}>{filters.topic}</option>}
+          <TopicOptions list={topics.data} chosen={filters.topic} unknown={filters.topic} />
         </select>
       </label>
       <label className="search">

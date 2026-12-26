@@ -843,6 +843,12 @@ export interface Messages {
   "services.empty": { plural: false; placeholders: never; tags: never }
   "services.emptyAdd": { plural: false; placeholders: "action"; tags: never }
   "services.line": { plural: false; placeholders: never; tags: never }
+  "services.name": { plural: false; placeholders: never; tags: never }
+  "services.description": { plural: false; placeholders: never; tags: never }
+  "services.customers": { plural: false; placeholders: never; tags: never }
+  "services.add": { plural: false; placeholders: never; tags: never }
+  "services.addHint": { plural: false; placeholders: never; tags: never }
+  "services.addSubmit": { plural: false; placeholders: never; tags: never }
   "statistics.title": { plural: false; placeholders: never; tags: never }
   "statistics.scope": { plural: false; placeholders: "filters" | "period"; tags: never }
   "statistics.noFilters": { plural: false; placeholders: never; tags: never }
@@ -882,12 +888,6 @@ export interface Messages {
   "statistics.change.fromNone": { plural: false; placeholders: never; tags: never }
   "statistics.change.stillNone": { plural: false; placeholders: never; tags: never }
   "statistics.change.unknown": { plural: false; placeholders: never; tags: never }
-  "services.name": { plural: false; placeholders: never; tags: never }
-  "services.description": { plural: false; placeholders: never; tags: never }
-  "services.customers": { plural: false; placeholders: never; tags: never }
-  "services.add": { plural: false; placeholders: never; tags: never }
-  "services.addHint": { plural: false; placeholders: never; tags: never }
-  "services.addSubmit": { plural: false; placeholders: never; tags: never }
   "service.back": { plural: false; placeholders: never; tags: never }
   "service.editTitle": { plural: false; placeholders: "name"; tags: never }
   "service.retire": { plural: false; placeholders: never; tags: never }

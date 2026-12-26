@@ -1,5 +1,6 @@
-// The addresses of the pages with tabs, a customer's and the administration: which tab an address
-// opens, and the address of each tab. Which tabs the administration has is in adminTabs.test.ts.
+// The addresses of the pages with tabs, a customer's, the administration and the statistics: which
+// tab an address opens, and the address of each tab; and the period and the filters the statistics'
+// address keeps. Which tabs the last two have is in adminTabs.test.ts and statisticsTabs.test.ts.
 import { describe, expect, it } from 'vitest'
 import {
   adminHref, customerHref, customerTabs, defaultStatisticsFilters, parseRoute, statisticsHref, statisticsQuery,

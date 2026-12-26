@@ -217,7 +217,10 @@ const isDay = (text: string) => {
 
 const isId = (text: string) => /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(text)
 
-/** What the address asks for; what it cannot be is dropped rather than sent, as the core refuses it. */
+/**
+ * What the address asks for. A word, a day or an id that is none is dropped rather than sent, as the
+ * core refuses it; two days that make no period stay, for the page to say why.
+ */
 function parseStatisticsFilters(search: string): StatisticsFilters {
   const params = new URLSearchParams(search)
   const given = (name: string) => params.get(name)?.trim() ?? ''

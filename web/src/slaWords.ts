@@ -78,10 +78,17 @@ export function closedDaysWords({ national_holidays_closed: holidays, closed_day
   return t(holidays ? 'sla.closed.holidaysAndOthers' : 'sla.closed.others', { count: others.length })
 }
 
+/**
+ * How a day, given as `2026-11-27`, is written: "27 Nov 2026". A date without a time is read as
+ * midnight UTC, and so written by the same clock: the browser's own would write the day before, west
+ * of Greenwich.
+ */
+export const dayFormat = (locale: Locale) =>
+  new Intl.DateTimeFormat(formattingLocale(locale), { dateStyle: 'medium', timeZone: 'UTC' })
+
 /** The closed days listed by hand, as dates. */
 export function closedDates({ closed_days: days = [] }: SlaContent, locale: Locale): string {
-  // A date without a time is read as midnight UTC, and written by the same clock.
-  const format = new Intl.DateTimeFormat(formattingLocale(locale), { dateStyle: 'medium', timeZone: 'UTC' })
+  const format = dayFormat(locale)
   return days.map((day) => format.format(new Date(day))).join(', ')
 }
 

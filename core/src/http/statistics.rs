@@ -133,8 +133,9 @@ fn given(value: &Option<String>) -> Option<&str> {
     params(StatisticsFilter),
     responses((status = OK, body = Overview), (status = BAD_REQUEST, body = Problem),
         (status = CONFLICT, body = Problem,
-            description = "A period that ends before it starts or is too long, or a time zone of \
-                           the installation that the core does not know"),
+            description = "A period that ends before it starts, is longer than three years or is \
+                           not within the years 2000 to 2999, or a time zone of the \
+                           installation that the core does not know"),
         (status = UNAUTHORIZED, body = Problem)))]
 async fn statistics_overview(
     State(state): State<AppState>,

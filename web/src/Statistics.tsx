@@ -1,7 +1,7 @@
 // Statistics: one page with a tab for each group of figures (statisticsTabs.tsx), all read for the
 // period and the filters on top, which the address keeps. The core counts every figure; the page
 // draws what it is answered.
-import { useCallback, useState } from 'react'
+import { useCallback, useId, useState } from 'react'
 import { listAllCustomers, listTopics, type CustomerSummary, type Topic } from './api/client'
 import { CompactSelect } from './CompactSelect'
 import { CustomerOptions, TopicOptions } from './FilterOptions'
@@ -22,7 +22,7 @@ import {
 import { Segmented } from './Segmented'
 import { priorities } from './slaWords'
 import { shownStatisticsTab, statisticsTabs, type TabAnswer } from './statisticsTabs'
-import { dayWords, filterWords, periodProblem, periodWords } from './statisticsWords'
+import { beingTyped, dayWords, filterWords, periodProblem, periodWords } from './statisticsWords'
 import { Tabs } from './Tabs'
 import { flatten } from './topicTree'
 import { useLoad } from './useAction'
@@ -148,24 +148,28 @@ function PeriodDays({ from, to, onChange }: {
     setAsked({ from, to })
     setDays({ from, to })
   }
-  // A field is empty while its day is being typed, or once it is cleared.
-  const problem = days.from && days.to ? periodProblem(days) : null
+  const problemId = useId()
+  // Nothing is said against a day while it is typed; one the address asks for is as it is.
+  const typing = (days.from !== from && beingTyped(days.from)) || (days.to !== to && beingTyped(days.to))
+  const problem = typing ? null : periodProblem(days)
   const change = (part: Partial<typeof days>) => {
     const next = { ...days, ...part }
     setDays(next)
-    if (next.from && next.to && periodProblem(next) === null) onChange(next)
+    if (periodProblem(next) === null) onChange(next)
   }
   return (
     <>
       <label className="compact-select">
         <span>{t('statistics.from')}</span>
-        <input type="date" value={days.from} aria-invalid={problem !== null} onChange={(e) => change({ from: e.target.value })} />
+        <input type="date" value={days.from} aria-invalid={problem !== null}
+          aria-describedby={problem ? problemId : undefined} onChange={(e) => change({ from: e.target.value })} />
       </label>
       <label className="compact-select">
         <span>{t('statistics.to')}</span>
-        <input type="date" value={days.to} aria-invalid={problem !== null} onChange={(e) => change({ to: e.target.value })} />
+        <input type="date" value={days.to} aria-invalid={problem !== null}
+          aria-describedby={problem ? problemId : undefined} onChange={(e) => change({ to: e.target.value })} />
       </label>
-      {problem && <p className="error" role="alert">{t(`statistics.periodProblem.${problem}`)}</p>}
+      {problem && <p id={problemId} className="error" role="alert">{t(`statistics.periodProblem.${problem}`)}</p>}
     </>
   )
 }
