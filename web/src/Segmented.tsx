@@ -1,6 +1,7 @@
 // A segmented control: a few choices side by side in one outline, one of them pressed (.segmented
-// in index.css). For choosing how what is shown is read (by whom, in which order); a filter's
-// choices that can be many are pills (Pills.tsx).
+// in index.css). For choosing how what is shown is read (by whom, in which order), or one of two
+// or three values of a form, saved with its button; a filter's choices that can be many are pills
+// (Pills.tsx).
 
 export interface Segment<T extends string> {
   value: T

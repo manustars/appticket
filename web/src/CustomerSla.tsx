@@ -105,7 +105,7 @@ function Choice({ customer: c, slas, readOnly, onChanged, onSignedOut, outOfDate
       {readOnly ? (
         <p>{choices.find(({ value }) => value === choice)?.label}</p>
       ) : (
-        <form ref={form} className="sla-choice" onSubmit={save}>
+        <form ref={form} className="saved-choice" onSubmit={save}>
           <CompactSelect label={t('customer.slaLabel')} value={choice} busy={action.busy}
             onChange={(value) => { action.clear(); setPicked(value) }}>
             {choices.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}

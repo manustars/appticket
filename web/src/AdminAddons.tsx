@@ -219,7 +219,7 @@ function AddonRows({ addon: a, busy, list, onToggle, url, onEdit, onUrlChange, o
         </td>
       </tr>
       {a.last_error && (
-        <tr className="addon-error">
+        <tr className="row-error">
           <td colSpan={6}>
             <p className="error">{t('addons.lastError', { error: a.last_error })}</p>
           </td>

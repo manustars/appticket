@@ -16,7 +16,7 @@ import { useI18n } from './i18n/context'
 import { Problem } from './Problem'
 import { covers, roleLabel, useSession } from './session'
 import { Tag } from './Tag'
-import { useAction, useLoad } from './useAction'
+import { useAction, useLoad, type Action } from './useAction'
 
 const loadPermissions = () => listPermissions()
 const loadRoles = () => listRoles()
@@ -31,8 +31,11 @@ export function AdminRoles({ onSignedOut }: { onSignedOut: () => void }) {
   // keyboard back to the button.
   const [adding, setAdding] = useState(false)
   const addButton = useRef<HTMLButtonElement>(null)
+  // Held here for the button to know: closing the form before its answer would lose the refusal.
+  const creating = useAction(onSignedOut)
   function closeForm() {
     setAdding(false)
+    creating.clear()
     addButton.current?.focus()
   }
 
@@ -54,10 +57,15 @@ export function AdminRoles({ onSignedOut }: { onSignedOut: () => void }) {
               : <RoleEditor key={`${r.id}-${r.name}-${r.permissions.join()}`} role={r} all={permissions.data ?? []}
                 onChanged={changed} onSignedOut={onSignedOut} />
           ))}
-          {adding && <NewRole all={permissions.data} onClose={closeForm} onChanged={changed} onSignedOut={onSignedOut} />}
+          {adding && <NewRole all={permissions.data} action={creating} onClose={closeForm} onChanged={changed} />}
           <div>
             <button ref={addButton} type="button" aria-expanded={adding}
-              onClick={() => { if (adding) closeForm(); else setAdding(true) }}>
+              aria-disabled={creating.busy || undefined}
+              onClick={() => {
+                if (creating.busy) return
+                if (adding) closeForm()
+                else setAdding(true)
+              }}>
               {t('roles.add')}
             </button>
           </div>
@@ -191,15 +199,14 @@ function RoleEditor({ role: r, all, onChanged, onSignedOut }: {
   )
 }
 
-function NewRole({ all, onClose, onChanged, onSignedOut }: {
+function NewRole({ all, action, onClose, onChanged }: {
   all: Permission[]
+  action: Action
   onClose: () => void
   onChanged: () => Promise<void>
-  onSignedOut: () => void
 }) {
   const { t } = useI18n()
   const { agent } = useSession()
-  const action = useAction(onSignedOut)
   const [name, setName] = useState('')
   const [chosen, setChosen] = useState<Permission[]>([])
 
@@ -226,7 +233,7 @@ function NewRole({ all, onClose, onChanged, onSignedOut }: {
         <Problem error={action.error} />
         <div className="role-actions">
           <button type="submit" disabled={action.busy || !name.trim()}>{t('roles.addSubmit')}</button>
-          <button type="button" className="quiet" onClick={onClose}>{t('action.cancel')}</button>
+          <button type="button" className="quiet" disabled={action.busy} onClick={onClose}>{t('action.cancel')}</button>
         </div>
       </form>
     </Card>

@@ -1,6 +1,6 @@
 // The help desk's agents: their role, their customer access, how they sign in and whether they still
 // work there, and the customer access new agents get.
-import { Fragment, useRef, useState, type FormEvent } from 'react'
+import { Fragment, useId, useRef, useState, type FormEvent } from 'react'
 import {
   addAgent,
   deactivateAgent,
@@ -64,12 +64,18 @@ function canGive(session: Session, role: Role): boolean {
   return covers(session.agent.permissions, role.permissions)
 }
 
+/** Brings a refusal into view as it comes, when its row is the last one in the window. */
+const showWhole = (refusal: HTMLElement | null) => refusal?.scrollIntoView({ block: 'nearest' })
+
 export function AdminAgents({ onSignedOut }: { onSignedOut: () => void }) {
   const { t, formatTime } = useI18n()
   const session = useSession()
   const agents = useLoad(loadAgents, onSignedOut)
   const roles = useLoad(loadRoles, onSignedOut)
+  // One for the whole card, so that one change runs at a time.
   const action = useAction(onSignedOut)
+  // Whose change the last one was, an agent's id or 'add': its refusal shows there.
+  const [changing, setChanging] = useState<string | null>(null)
   // Kept above the list, so that reloading it after the change does not lose the password.
   const [secret, setSecret] = useState<Secret | null>(null)
   const [done, setDone] = useState<Done | null>(null)
@@ -89,6 +95,18 @@ export function AdminAgents({ onSignedOut }: { onSignedOut: () => void }) {
   function canActOn(a: AgentAccount): boolean {
     const role = roles.data?.find((r) => r.id === a.role_id)
     return role ? canGive(session, role) : false
+  }
+
+  /** The card's action, for a change of `whose`: only their part of the card has its refusal. */
+  function actionOf(whose: string): Action {
+    return {
+      ...action,
+      error: changing === whose ? action.error : null,
+      run: (change) => {
+        setChanging(whose)
+        return action.run(change)
+      },
+    }
   }
 
   function closeAdding() {
@@ -113,14 +131,14 @@ export function AdminAgents({ onSignedOut }: { onSignedOut: () => void }) {
     const own = a.id === session.agent.id
     if (own && !window.confirm(t('agents.confirmOwnRole'))) return
     setDone(null)
-    void action.run(() => setAgentRole(a.id, roleId)).then(() => changed(own))
+    void actionOf(a.id).run(() => setAgentRole(a.id, roleId)).then(() => changed(own))
   }
 
   function reset(a: AgentAccount) {
     if (!window.confirm(t('agents.confirmReset', { name: a.name }))) return
     setDone(null)
     let password = ''
-    void action.run(async () => {
+    void actionOf(a.id).run(async () => {
       password = await resetAgentPassword(a.id)
     }).then(async (ok) => {
       if (ok) setSecret({ kind: 'reset', name: a.name, email: a.email, password })
@@ -132,7 +150,7 @@ export function AdminAgents({ onSignedOut }: { onSignedOut: () => void }) {
   function deactivate(a: AgentAccount) {
     if (!window.confirm(t('agents.confirmDeactivate', { name: a.name }))) return
     let unassigned = 0
-    void action.run(async () => {
+    void actionOf(a.id).run(async () => {
       unassigned = await deactivateAgent(a.id)
     }).then(async (ok) => {
       if (ok) setDone({ kind: 'deactivated', name: a.name, unassigned })
@@ -141,7 +159,7 @@ export function AdminAgents({ onSignedOut }: { onSignedOut: () => void }) {
   }
 
   function reactivate(a: AgentAccount) {
-    void action.run(() => reactivateAgent(a.id)).then(async (ok) => {
+    void actionOf(a.id).run(() => reactivateAgent(a.id)).then(async (ok) => {
       if (ok) setDone({ kind: 'reactivated', name: a.name })
       await changed(false)
     })
@@ -150,7 +168,7 @@ export function AdminAgents({ onSignedOut }: { onSignedOut: () => void }) {
   function removePassword(a: AgentAccount) {
     if (!window.confirm(t('agents.confirmRemovePassword', { name: a.name }))) return
     setDone(null)
-    void action.run(() => removeAgentPassword(a.id)).then(async (ok) => {
+    void actionOf(a.id).run(() => removeAgentPassword(a.id)).then(async (ok) => {
       if (ok) setDone({ kind: 'passwordRemoved', name: a.name })
       await changed(false)
     })
@@ -159,7 +177,7 @@ export function AdminAgents({ onSignedOut }: { onSignedOut: () => void }) {
   function unlink(a: AgentAccount) {
     if (!window.confirm(t('agents.confirmUnlink', { name: a.name }))) return
     setDone(null)
-    void action.run(() => unlinkAgentIdentity(a.id)).then(async (ok) => {
+    void actionOf(a.id).run(() => unlinkAgentIdentity(a.id)).then(async (ok) => {
       if (ok) setDone({ kind: 'unlinked', name: a.name })
       await changed(false)
     })
@@ -177,14 +195,21 @@ export function AdminAgents({ onSignedOut }: { onSignedOut: () => void }) {
         </p>
       )}
       <Card title={t('agents.title')} actions={
+        // Not disabled during a change, so that it keeps the keyboard, but it does nothing then: a
+        // form closed before its answer would lose the refusal.
         <button ref={addButton} type="button" className="primary" aria-expanded={adding}
-          onClick={() => { if (adding) closeAdding(); else { action.clear(); setAdding(true) } }}>
+          aria-disabled={action.busy || undefined}
+          onClick={() => {
+            if (action.busy) return
+            if (adding) closeAdding()
+            else { action.clear(); setAdding(true) }
+          }}>
           {t('agents.add')}
         </button>
       }>
         <Problem error={agents.error ?? roles.error} />
         {adding && (
-          <AddAgent roles={roles.data} session={session} action={action} onCancel={closeAdding}
+          <AddAgent roles={roles.data} session={session} action={actionOf('add')} onCancel={closeAdding}
             onAdded={async (added) => {
               setDone(null)
               setSecret(added)
@@ -192,8 +217,8 @@ export function AdminAgents({ onSignedOut }: { onSignedOut: () => void }) {
               await agents.reload()
             }} />
         )}
-        <Problem error={action.error} />
         {rows && rows.length > 0 && (
+          <div className="table-scroll">
           <table className="data agents">
             <thead>
               <tr>
@@ -212,6 +237,8 @@ export function AdminAgents({ onSignedOut }: { onSignedOut: () => void }) {
                 // deactivated agent's is hidden as their role is: the core accepts both, but neither
                 // matters until they are reactivated.
                 const mayChangeAccess = may && !own && !a.administrator && !a.deactivated_at
+                // The editor, while open, shows the refusals of the agent's changes itself.
+                const accessOpen = mayChangeAccess && editingAccess === a.id
                 return (
                   <Fragment key={a.id}>
                   <tr className={a.deactivated_at ? 'retired' : ''}>
@@ -239,10 +266,10 @@ export function AdminAgents({ onSignedOut }: { onSignedOut: () => void }) {
                       {mayChangeAccess && (
                         <>
                           {' '}
-                          <button ref={editingAccess === a.id ? accessButton : undefined} type="button" className="link"
-                            disabled={action.busy} aria-expanded={editingAccess === a.id}
+                          <button ref={accessOpen ? accessButton : undefined} type="button" className="link"
+                            disabled={action.busy} aria-expanded={accessOpen}
                             onClick={() => {
-                              if (editingAccess === a.id) { closeAccess(); return }
+                              if (accessOpen) { closeAccess(); return }
                               setDone(null)
                               action.clear()
                               setEditingAccess(a.id)
@@ -291,10 +318,17 @@ export function AdminAgents({ onSignedOut }: { onSignedOut: () => void }) {
                       )}
                     </td>
                   </tr>
-                  {mayChangeAccess && editingAccess === a.id && (
+                  {actionOf(a.id).error !== null && !accessOpen && (
+                    <tr className="row-error">
+                      <td colSpan={6}>
+                        <div ref={showWhole}><Problem error={action.error} /></div>
+                      </td>
+                    </tr>
+                  )}
+                  {accessOpen && (
                     <tr>
                       <td colSpan={6}>
-                        <CustomerAccessEditor agent={a} action={action} onSignedOut={onSignedOut}
+                        <CustomerAccessEditor agent={a} action={actionOf(a.id)} onSignedOut={onSignedOut}
                           onCancel={closeAccess}
                           onSaved={async (unassigned) => {
                             const button = accessButton.current
@@ -313,6 +347,7 @@ export function AdminAgents({ onSignedOut }: { onSignedOut: () => void }) {
               })}
             </tbody>
           </table>
+          </div>
         )}
         <p className="hint">{t('agents.handOutHint')}</p>
         <p className="hint">{t('agents.customerAccessHint')}</p>
@@ -327,7 +362,6 @@ export function AdminAgents({ onSignedOut }: { onSignedOut: () => void }) {
 function AddAgent({ roles, session, action, onCancel, onAdded }: {
   roles: Role[] | null
   session: Session
-  /** Shared with the list, so that one change runs at a time. */
   action: Action
   onCancel: () => void
   onAdded: (secret: Secret) => Promise<void>
@@ -379,8 +413,9 @@ function AddAgent({ roles, session, action, onCancel, onAdded }: {
         <button type="submit" disabled={action.busy || !email.trim() || !name.trim() || !roleId}>
           {t('agents.addSubmit')}
         </button>
-        <button type="button" className="quiet" onClick={onCancel}>{t('action.cancel')}</button>
+        <button type="button" className="quiet" disabled={action.busy} onClick={onCancel}>{t('action.cancel')}</button>
       </form>
+      <Problem error={action.error} />
       <p className="hint">{t('agents.addHint')}</p>
     </>
   )
@@ -417,7 +452,7 @@ function DefaultAccess({ saved, onSignedOut, onSaved }: {
       <Problem error={stored.error} />
       {saved && chosen === null && <p className="done" role="status">{t('agents.defaultAccessChanged')}</p>}
       {stored.data && kind ? (
-        <form className="default-access" onSubmit={save}>
+        <form className="saved-choice" onSubmit={save}>
           <Segmented label={t('agents.defaultAccess')} value={kind} onChange={setChosen} segments={[
             { value: 'all', label: t('agents.allCustomers') },
             { value: 'none', label: t('agents.noCustomers') },
@@ -442,7 +477,6 @@ function CustomerAccessSummary({ access }: { access: CustomerAccessView }) {
 /** The choice between all customers and a list of customers, for one agent. */
 function CustomerAccessEditor({ agent: a, action, onCancel, onSaved, onSignedOut }: {
   agent: AgentAccount
-  /** Shared with the list, so that one change runs at a time. */
   action: Action
   onCancel: () => void
   /** Told how many of the agent's tickets lost them as their assignee. */
@@ -454,6 +488,7 @@ function CustomerAccessEditor({ agent: a, action, onCancel, onSaved, onSignedOut
   const [all, setAll] = useState(a.customer_access.kind === 'all')
   const [chosen, setChosen] = useState<string[]>(
     a.customer_access.kind === 'list' ? a.customer_access.customers.map((c) => c.id) : [])
+  const id = useId()
 
   function save(event: FormEvent) {
     event.preventDefault()
@@ -467,10 +502,10 @@ function CustomerAccessEditor({ agent: a, action, onCancel, onSaved, onSignedOut
   }
 
   return (
-    <form className="customer-access" aria-label={t('agents.customerAccessOf', { name: a.name })} onSubmit={save}>
+    <form className="customer-access" aria-labelledby={`${id}-of`} onSubmit={save}>
       <div className="access-choice">
-        <p>{t('agents.customerAccessOf', { name: a.name })}</p>
-        <Segmented label={t('agents.customerAccessOf', { name: a.name })} value={all ? 'all' : 'list'}
+        <p id={`${id}-of`}>{t('agents.customerAccessOf', { name: a.name })}</p>
+        <Segmented label={t('agents.customerAccess')} value={all ? 'all' : 'list'}
           onChange={(kind) => setAll(kind === 'all')} segments={[
             { value: 'all', label: t('agents.allCustomers') },
             { value: 'list', label: t('agents.listOfCustomers') },
@@ -499,8 +534,9 @@ function CustomerAccessEditor({ agent: a, action, onCancel, onSaved, onSignedOut
           {chosen.length === 0 && <p className="hint">{t('agents.noCustomersHint')}</p>}
         </>
       )}
+      <Problem error={action.error} />
       <div className="move-foot">
-        <button type="button" className="quiet" onClick={onCancel}>{t('action.cancel')}</button>
+        <button type="button" className="quiet" disabled={action.busy} onClick={onCancel}>{t('action.cancel')}</button>
         <button type="submit" disabled={action.busy}>{t('action.save')}</button>
       </div>
     </form>

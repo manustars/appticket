@@ -13,13 +13,12 @@ import {
   type CustomerDetail,
 } from './api/client'
 import { addonName } from './addon'
-import { allowedAdminTabs } from './adminTabs'
 import { CustomerAssetList, type AssetListHandle } from './AssetList'
 import { useI18n } from './i18n/context'
 import type { I18n } from './i18n/translate'
 import { Problem } from './Problem'
 import { adminHref, assetHref } from './route'
-import { useSession } from './session'
+import { canInstallationWide, useSession } from './session'
 import { useAction, useLoad } from './useAction'
 
 const none = <span className="muted">—</span>
@@ -253,7 +252,7 @@ export function DecidedLinkProposals({ proposals, readOnly, onAccepted, onDiscar
 export function CustomerAssets({ customer: c, readOnly, onSignedOut }: Props) {
   const { t, rich } = useI18n()
   // Asset kinds are added in the administration, which needs access to all customers.
-  const addsKinds = allowedAdminTabs(useSession()).some((tab) => tab.id === 'kinds')
+  const addsKinds = canInstallationWide(useSession(), 'catalog.manage')
   // Asked again after an asset is added or linked here.
   const list = useRef<AssetListHandle>(null)
   const loadProposals = useCallback(() => listAssetLinkProposals(c.id), [c])
