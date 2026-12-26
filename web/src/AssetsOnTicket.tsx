@@ -20,9 +20,9 @@ import {
   type OwnRefresh,
   type TicketDetail,
 } from './api/client'
-import { addonName, addonSays, detailsFrom, displayNameOn, inLanguage } from './addon'
+import { addonName, addonSays, detailsFrom, displayNameOn } from './addon'
 import { AddonPanel } from './AddonPanel'
-import { AssetStateWord } from './AssetStateWord'
+import { AddonSaying, AssetStateWord } from './AssetStateWord'
 import { AssetTickets } from './AssetTickets'
 import { Card } from './Card'
 import { useI18n } from './i18n/context'
@@ -47,7 +47,7 @@ import { useRemoteAccess, type RemoteAccessOpener } from './useRemoteAccess'
 const refreshMs = 60_000
 
 /** How many of the asset's other tickets its details show. */
-const otherTickets = 5
+const otherTicketsShown = 5
 
 /** How far up an asset comes: a problem, then a warning, then the others in the ticket's order. */
 const rank = (a: AssetWithState | null) => (a?.state === 'problem' ? 0 : a?.state === 'warning' ? 1 : 2)
@@ -80,7 +80,7 @@ export function AssetsOnTicket({ ticket, onChanged, onAttempted, onSignedOut }: 
   }
 
   return (
-    <section className="ticket-context" aria-label={t('ticketAssets.label')} ref={section} tabIndex={-1}>
+    <section className="context-part" aria-label={t('ticketAssets.label')} ref={section} tabIndex={-1}>
       {linked && <h2>{t('links.assets')}</h2>}
       {linked && (
         <LinkedAssets ticket={ticket} unlinking={action.busy} onUnlink={locked ? null : unlink}
@@ -191,25 +191,24 @@ function LinkedAssets({ ticket, unlinking, onUnlink, onAttempted, onSignedOut }:
 
   return (
     <div className="context-assets" aria-busy={states.data === null && states.error === null}>
+      <Problem error={states.error} />
       {rows.map(({ linked: l, asset }) => (
-        <TicketAsset key={l.id} linked={l} asset={asset} live={liveOf(l.id)} now={now} answeredAt={answeredAt}
+        <TicketAsset key={l.id} linked={l} asset={asset} live={liveOf(l.id)} now={now}
           ticketNumber={number} unlinking={unlinking} onUnlink={onUnlink} onAttempted={onAttempted} onSignedOut={onSignedOut} />
       ))}
-      <Problem error={states.error ?? live.error} />
     </div>
   )
 }
 
 /** The card of one of the ticket's assets. */
-function TicketAsset({ linked, asset: a, live, now, answeredAt, ticketNumber, unlinking, onUnlink, onAttempted, onSignedOut }: {
+function TicketAsset({ linked, asset: a, live, now, ticketNumber, unlinking, onUnlink, onAttempted, onSignedOut }: {
   linked: TicketDetail['assets'][number]
   /** What the asset list says of it; null until it comes, or when it could not be read. */
   asset: AssetWithState | null
   /** Its live details, one entry per add-on asked, from the ticket's read of all its assets'. */
   live: { data: AssetLiveDetails[] | null; error: unknown }
-  /** What "16 minutes ago" is counted from, and when the live details came. */
+  /** What "16 minutes ago" is counted from. */
   now: number
-  answeredAt: number
   ticketNumber: number
   unlinking: boolean
   onUnlink: ((assetId: string) => void) | null
@@ -255,11 +254,14 @@ function TicketAsset({ linked, asset: a, live, now, answeredAt, ticketNumber, un
       </div>
       {a?.retired_at && <p className="hint">{t('asset.retiredHint')}</p>}
       {notAsked && <p className="hint">{t('asset.notAsked')}</p>}
+      {/* Once the read failed the lines say what they did without it: a problem it named, or a disk it
+          showed full, may be over since. */}
       {asked && (
         <ul className="addon-lines">
-          {addons.map((addon) => <AddonLine key={addon} asset={a} addon={addon} details={detailsFrom(live, addon)} now={now} />)}
+          {addons.map((addon) => <AddonLine key={addon} asset={a} addon={addon} details={live.error === null ? detailsFrom(live, addon) : null} now={now} />)}
         </ul>
       )}
+      {asks && <Problem error={live.error} />}
       {offers.length > 0 && <HeadRemoteAccess assetId={linked.id} offers={offers} opener={fromTicket} />}
       <RemoteAccessProblem opener={opener} />
       {/* The button that opens the details stays where it is, and keeps the focus. */}
@@ -281,7 +283,7 @@ function TicketAsset({ linked, asset: a, live, now, answeredAt, ticketNumber, un
           {a && addons.length === 0 && <p className="hint">{t('asset.noAddons')}</p>}
           {asked && addons.map((addon) => (
             <AddonPanel key={addon} asset={a} addon={addon} details={detailsFrom(live, addon)} onTicket
-              answeredAt={answeredAt} onSignedOut={onSignedOut} />
+              now={now} onSignedOut={onSignedOut} />
           ))}
           <OtherTickets assetId={linked.id} ticketNumber={ticketNumber} onSignedOut={onSignedOut} />
         </div>
@@ -297,18 +299,13 @@ function AddonLine({ asset: a, addon, details, now }: {
   details: Details
   now: number
 }) {
-  const { t, locale } = useI18n()
+  const { t } = useI18n()
   const name = addonName(addon, displayNameOn(a, addon))
   const says = addonSays(a.state_by_addon.find((e) => e.addon === addon), details)
   return (
     <li>
       <strong>{name}</strong>{' '}
-      {says.state && (
-        <span className={`asset-state addon-says state-${says.state}`}>
-          <span className="visually-hidden">{t(`assetState.${says.state}`)}: </span>
-          {(says.summary && inLanguage(says.summary, locale)) ?? t(`assetState.${says.state}`)}
-        </span>
-      )}
+      {says.state && <AddonSaying state={says.state} summary={says.summary} />}
       {says.answer === 'asked' && <> <span className="muted">{t('liveDetails.asking', { addon: name })}</span></>}
       {says.answer === 'none' && <> <span className="marker unavailable">{t('asset.unavailable')}</span></>}
       {details && <LiveProblems details={details} brief />}
@@ -326,7 +323,7 @@ function OtherTickets({ assetId, ticketNumber, onSignedOut }: {
   const { t } = useI18n()
   const load = useCallback(
     (ownRefresh: OwnRefresh) => ticketsOfAsset(assetId, ownRefresh)
-      .then((tickets) => tickets.filter((other) => other.number !== ticketNumber).slice(0, otherTickets)),
+      .then((tickets) => tickets.filter((other) => other.number !== ticketNumber).slice(0, otherTicketsShown)),
     [assetId, ticketNumber])
   const tickets = useLoad(load, onSignedOut)
   usePoll(tickets.reload, refreshMs)

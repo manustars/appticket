@@ -568,7 +568,7 @@ async fn open_ticket(agent: &Client, customer: Uuid, assets: &[Uuid]) -> i64 {
     opened["number"].as_i64().unwrap()
 }
 
-/// The ticket filter lists the assets a ticket links, as a ticket shows them above its
+/// The ticket filter lists the assets a ticket links, as a ticket shows them beside its
 /// conversation: a retired one only when retired assets are asked for, as in the rest of the list,
 /// and combined with the other filters. A ticket of a customer outside the access finds none, as a
 /// number no ticket has and a ticket linking no asset do, as other filters naming what is outside

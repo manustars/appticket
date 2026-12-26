@@ -277,16 +277,17 @@ const benchPageTimeoutMs = 30_000
 const ticketTimeoutMs = benchPageTimeoutMs
 
 /**
- * A page of the tickets of one state in the order of the bench, the longest wait first among the
- * open and the waiting ones and the latest first among the resolved and the closed ones: at most
+ * A page of the tickets of one state, or of several in the order of the bench, the longest wait
+ * first among the open and the waiting ones and the latest first among the resolved and the closed
+ * ones: at most
  * `limit` rows (1 to 200), after `cursor` when given, and the cursor of the page after it, null on
  * the last page. Given up, as a failure, when no answer comes in 30 seconds.
  */
 export async function listBenchPage(
-  query: TicketQuery, state: TicketState, limit: number, cursor: string | null, ownRefresh: OwnRefresh = false,
+  query: TicketQuery, state: TicketState | readonly TicketState[], limit: number, cursor: string | null, ownRefresh: OwnRefresh = false,
 ): Promise<{ rows: TicketSummary[]; next: string | null }> {
   const path = withQuery('/api/tickets', {
-    ...query, state, order: 'bench', limit: String(limit), cursor: cursor ?? undefined,
+    ...query, state: [state].flat().join(','), order: 'bench', limit: String(limit), cursor: cursor ?? undefined,
   })
   const response = await call('GET', path, undefined, { ownRefresh, timeoutMs: benchPageTimeoutMs })
   return { rows: (await response.json()) as TicketSummary[], next: response.headers.get('hd-next-cursor') }

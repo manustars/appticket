@@ -149,7 +149,7 @@ function AddonProposals({ addon, proposals, onChanged, onSignedOut }: Omit<Ticke
   }
 
   return (
-    <section className="ticket-context proposals" aria-labelledby={`${id}-title`} ref={section} tabIndex={-1}>
+    <section className="context-part" aria-labelledby={`${id}-title`} ref={section} tabIndex={-1}>
       <h2 id={`${id}-title`}>{t('proposals.title', { addon: name })}</h2>
       <p className="hint">{t('proposals.hint', { addon: name })}</p>
       <ul className="proposal-list">

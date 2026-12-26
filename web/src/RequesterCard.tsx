@@ -1,15 +1,16 @@
 // The card of the open ticket's requester, at the top of its context: who the agent answers, where
-// they are, and what else they are waiting for (.requester-card in index.css).
+// they are, and what else they are waiting for (.requester-who and
+// .requester-tickets in index.css).
 import { useCallback, useState } from 'react'
-import { getRequester, listTickets, type OwnRefresh, type TicketDetail } from './api/client'
+import { getRequester, type OwnRefresh, type TicketDetail } from './api/client'
 import { Avatar } from './Avatar'
 import { Card } from './Card'
 import { DepartedMarker } from './DepartedMarker'
 import { useI18n } from './i18n/context'
 import { breakAfterAt, requesterLabel } from './people'
 import { Problem } from './Problem'
-import { otherTickets } from './requesterTickets'
-import { customerHref, notClosed, requesterHref, ticketHref } from './route'
+import { otherTickets, ticketsOfRequester } from './requesterTickets'
+import { customerHref, requesterHref, ticketHref } from './route'
 import { TicketStateMark } from './StateMark'
 import { useLoad } from './useAction'
 import { usePoll } from './usePoll'
@@ -36,16 +37,16 @@ export function RequesterCard({ ticket, requester, onSignedOut }: {
     (ownRefresh: OwnRefresh) => getRequester(id, ownRefresh).then((r) => (r.customer.id === customer.id ? r.site ?? null : null)),
     [id, customer.id])
   const site = useLoad(loadSite, onSignedOut)
-  const loadTickets = useCallback(
-    (ownRefresh: OwnRefresh) => listTickets({ requester: id, state: notClosed.join(',') }, ownRefresh), [id])
+  const loadTickets = useCallback((ownRefresh: OwnRefresh) => ticketsOfRequester(id, ownRefresh), [id])
   const tickets = useLoad(loadTickets, onSignedOut)
   usePoll((ownRefresh) => Promise.all([site.reload(ownRefresh), tickets.reload(ownRefresh)]), refreshMs)
   const [all, setAll] = useState(false)
   const { shown, more } = otherTickets(tickets.data ?? [], ticket.number, all)
+  const reading = tickets.data === null && tickets.error === null
   const name = requesterLabel(t, requester.name, requester.email)
 
   return (
-    <Card title={t('ticket.requester')} className="requester-card">
+    <Card title={t('ticket.requester')}>
       <div className="requester-who">
         <Avatar name={name} large />
         <div>
@@ -63,6 +64,13 @@ export function RequesterCard({ ticket, requester, onSignedOut }: {
           </p>
         </div>
       </div>
+      {/* Said before they are read too, so that the card never seems to say that there are none. */}
+      {reading && (
+        <>
+          <h3>{t('requesterCard.otherTickets')}</h3>
+          <p className="muted">{t('links.loading')}</p>
+        </>
+      )}
       {shown.length > 0 && (
         <>
           <h3>{t('requesterCard.otherTickets')}</h3>

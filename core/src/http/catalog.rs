@@ -144,7 +144,7 @@ pub struct AssetListFilter {
     kind: Option<String>,
     /// An add-on's name: the assets it is the source of or is linked to.
     addon: Option<String>,
-    /// A ticket's number: the assets it links, which the ticket shows above its conversation.
+    /// A ticket's number: the assets it links, which the ticket shows beside its conversation.
     // A string parsed by the handler, as include_retired below, so that a bad number is refused
     // with a Problem body.
     #[param(value_type = Option<i64>)]

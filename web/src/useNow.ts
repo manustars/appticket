@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react'
 /**
  * Now, again every minute, and never before `since`: a panel opens before its
  * add-on answers, and an answer read at the minute's end would otherwise count 40 minutes ago as
- * 39. An add-on's panel reads it once for all its values, and so do a ticket's assets. In the lists
+ * 39. An asset's page reads it once for all its add-ons, and so do a ticket's assets. In the lists
  * each short time reads it by itself (ShortInstant).
  */
 export function useNow(since = 0): number {
