@@ -52,6 +52,12 @@ const otherTicketsShown = 5
 /** How far up an asset comes: a problem, then a warning, then the others in the ticket's order. */
 const rank = (a: AssetWithState | null) => (a?.state === 'problem' ? 0 : a?.state === 'warning' ? 1 : 2)
 
+/**
+ * An asset's add-ons are asked about it while it is active and an add-on supplies it or is linked to
+ * it, as on its page.
+ */
+const asksAddons = (a: AssetWithState | null): a is AssetWithState => a !== null && !a.retired_at && addonsOf(a).length > 0
+
 /** What an add-on says of an asset now: undefined while it is asked, null when it did not say. */
 type Details = AssetLiveDetails['details'] | undefined
 
@@ -173,12 +179,14 @@ function LinkedAssets({ ticket, unlinking, onUnlink, onAttempted, onSignedOut }:
   usePoll((ownRefresh) => Promise.all([states.reload(ownRefresh), live.reload(ownRefresh)]), refreshMs)
   // The last answers stay while the assets are asked again after a link changed, so that the cards
   // do not go back to being asked meanwhile; an asset just linked shows by its name and kind until
-  // it comes.
+  // it comes. Live details do not stay once they failed to be read again: what they said may be over.
   const [last, setLast] = useState<AssetWithState[] | null>(null)
   if (states.data && states.data !== last) setLast(states.data)
   const known = states.data ?? last
   const [lastLive, setLastLive] = useState<{ linked: string; data: AssetLiveDetails[] } | null>(null)
-  if (live.data && live.data !== lastLive?.data) setLastLive({ linked, data: live.data })
+  if (live.error !== null) {
+    if (lastLive) setLastLive(null)
+  } else if (live.data && live.data !== lastLive?.data) setLastLive({ linked, data: live.data })
   const liveOf = (id: string) => {
     const read = live.data ?? (lastLive?.linked.split(' ').includes(id) ? lastLive.data : null)
     return { data: read && read.filter((d) => d.asset_id === id), error: live.error }
@@ -192,6 +200,8 @@ function LinkedAssets({ ticket, unlinking, onUnlink, onAttempted, onSignedOut }:
   return (
     <div className="context-assets" aria-busy={states.data === null && states.error === null}>
       <Problem error={states.error} />
+      {/* Once for all the cards, each of whose lines says that its live details are missing. */}
+      {rows.some((r) => asksAddons(r.asset)) && <Problem error={live.error} />}
       {rows.map(({ linked: l, asset }) => (
         <TicketAsset key={l.id} linked={l} asset={asset} live={liveOf(l.id)} now={now}
           ticketNumber={number} unlinking={unlinking} onUnlink={onUnlink} onAttempted={onAttempted} onSignedOut={onSignedOut} />
@@ -220,12 +230,14 @@ function TicketAsset({ linked, asset: a, live, now, ticketNumber, unlinking, onU
   const id = useId()
   const [open, setOpen] = useState(false)
   const addons = a ? addonsOf(a) : []
-  // Its add-ons are asked about it while it is active and an add-on supplies it or is linked to
-  // it, as on its page; the core answers nothing at all when it asks none of them, as for an
-  // offboarded customer's assets.
-  const asks = a !== null && !a.retired_at && addons.length > 0
+  // The core answers nothing at all when it asks none of the add-ons, as for an offboarded
+  // customer's assets.
+  const asks = asksAddons(a)
   const notAsked = asks && live.data?.length === 0
   const asked = asks && !notAsked
+  // Once the read failed the card says what it did without it: a problem the live details named, or
+  // a disk they showed full, may be over since.
+  const detailsOf = (addon: string): Details => (live.error === null ? detailsFrom(live, addon) : null)
   const opener = useRemoteAccess(onSignedOut)
   const offers = asked && can('assets.remote_control')
     ? offersByView(addons, (addon) => detailsFrom(live, addon)?.remote_access, (addon) => displayNameOn(a, addon))
@@ -254,14 +266,11 @@ function TicketAsset({ linked, asset: a, live, now, ticketNumber, unlinking, onU
       </div>
       {a?.retired_at && <p className="hint">{t('asset.retiredHint')}</p>}
       {notAsked && <p className="hint">{t('asset.notAsked')}</p>}
-      {/* Once the read failed the lines say what they did without it: a problem it named, or a disk it
-          showed full, may be over since. */}
       {asked && (
         <ul className="addon-lines">
-          {addons.map((addon) => <AddonLine key={addon} asset={a} addon={addon} details={live.error === null ? detailsFrom(live, addon) : null} now={now} />)}
+          {addons.map((addon) => <AddonLine key={addon} asset={a} addon={addon} details={detailsOf(addon)} now={now} />)}
         </ul>
       )}
-      {asks && <Problem error={live.error} />}
       {offers.length > 0 && <HeadRemoteAccess assetId={linked.id} offers={offers} opener={fromTicket} />}
       <RemoteAccessProblem opener={opener} />
       {/* The button that opens the details stays where it is, and keeps the focus. */}
@@ -282,7 +291,7 @@ function TicketAsset({ linked, asset: a, live, now, ticketNumber, unlinking, onU
         <div id={`${id}-details`} className="context-asset-details">
           {a && addons.length === 0 && <p className="hint">{t('asset.noAddons')}</p>}
           {asked && addons.map((addon) => (
-            <AddonPanel key={addon} asset={a} addon={addon} details={detailsFrom(live, addon)} onTicket
+            <AddonPanel key={addon} asset={a} addon={addon} details={detailsOf(addon)} onTicket
               now={now} onSignedOut={onSignedOut} />
           ))}
           <OtherTickets assetId={linked.id} ticketNumber={ticketNumber} onSignedOut={onSignedOut} />
