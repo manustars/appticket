@@ -2,13 +2,13 @@
 //! from what the core keeps, never stored, over a period and within the reading agent's customer
 //! access.
 //!
-//! What every figure is read by is here once: the period and the one before it (`Span`), as days in
-//! the installation's time zone, and the tickets the page is narrowed to (`ticket_counts!`). The
-//! figures of a tab are a read of their own.
+//! What every figure is read by is here once: the period, its buckets and the period before it
+//! (`Span`), as days in the installation's time zone, and the tickets the page is narrowed to
+//! (`ticket_counts!`). The figures of a tab are a read of their own.
 
 use serde::Serialize;
 use sqlx::PgPool;
-use time::{Date, Month, OffsetDateTime};
+use time::{Date, Month, OffsetDateTime, Weekday};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -93,6 +93,29 @@ impl Days {
         })
     }
 
+    /// How long the buckets of the period are, by how many days it has.
+    fn bucket_size(self) -> BucketSize {
+        match (self.to - self.from).whole_days() + 1 {
+            0..=31 => BucketSize::Day,
+            32..=182 => BucketSize::Week,
+            _ => BucketSize::Month,
+        }
+    }
+
+    /// The days, weeks or months of the period in order, each cut to its days that are in it, and
+    /// whether none was cut off.
+    fn buckets(self, size: BucketSize) -> Vec<(Days, bool)> {
+        let mut buckets = Vec::new();
+        let mut next = Some(self.from);
+        while let Some(from) = next.filter(|from| *from <= self.to) {
+            let last = size.last_day(from);
+            let to = last.min(self.to);
+            buckets.push((Days { from, to }, size.starts_on(from) && to == last));
+            next = to.next_day();
+        }
+        buckets
+    }
+
     fn period(self) -> Period {
         Period {
             from: written_day(self.from),
@@ -111,6 +134,50 @@ pub struct Period {
     from: String,
     #[schema(format = Date)]
     to: String,
+}
+
+/// How the figures over time are told: by day up to 31 days, by week up to 26 weeks and by month
+/// beyond. Weeks go from Monday to Sunday, and months are the calendar's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+#[schema(as = StatisticsBucketSize)]
+pub enum BucketSize {
+    Day,
+    Week,
+    Month,
+}
+
+impl BucketSize {
+    /// Whether a whole one starts on `day`.
+    fn starts_on(self, day: Date) -> bool {
+        match self {
+            BucketSize::Day => true,
+            BucketSize::Week => day.weekday() == Weekday::Monday,
+            BucketSize::Month => day.day() == 1,
+        }
+    }
+
+    /// The last day of the one that `day` is in.
+    fn last_day(self, day: Date) -> Date {
+        let left = match self {
+            BucketSize::Day => 0,
+            BucketSize::Week => 6 - day.weekday().number_days_from_monday(),
+            BucketSize::Month => day.month().length(day.year()) - day.day(),
+        };
+        day.saturating_add(time::Duration::days(i64::from(left)))
+    }
+}
+
+/// A day, a week or a month of the period: its first and its last day, both included, of those
+/// that are in the period.
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = StatisticsBucket)]
+pub struct Bucket {
+    #[serde(flatten)]
+    days: Period,
+    /// Whether all the days of the week or of the month are in the period: the first and the last
+    /// can be cut by where it starts and ends, and then count less than the others for that.
+    whole: bool,
 }
 
 /// Which tickets are counted, beside those of the customer access: together, all the filters
@@ -137,6 +204,15 @@ macro_rules! ticket_counts {
              AND ",
             topic_or_under!("t.topic_id", "$5")
         )
+    };
+}
+
+/// The SQL of the bucket of a [`Span`] that an instant from `$6` on is in, with the span's instants
+/// bound as `$6`, `$7` and `$8`: 0 for the period before, then 1 for the first bucket and so on.
+/// Expands to a literal, to put into `concat!`.
+macro_rules! bucket_of {
+    ($instant:literal) => {
+        concat!("width_bucket(", $instant, ", $7::timestamptz[])")
     };
 }
 
@@ -206,14 +282,18 @@ pub struct Covered {
 /// answer says them.
 ///
 /// Each goes from the first instant of a day to that of the day after its last, so that the two
-/// have nothing between them and share nothing.
+/// have nothing between them and share nothing; so do the buckets of the period.
 struct Span {
     /// Where the period before starts.
     before_from: OffsetDateTime,
-    /// Where the period before ends and the period starts.
-    from: OffsetDateTime,
+    /// Where each bucket of the period starts, in order: the first where the period does, and the
+    /// period before ends.
+    starts: Vec<OffsetDateTime>,
     /// Where the period ends, which is no instant of its own.
     end: OffsetDateTime,
+    bucket_size: BucketSize,
+    /// One for each of `starts`.
+    buckets: Vec<Bucket>,
     covered: Covered,
 }
 
@@ -236,10 +316,22 @@ impl Span {
             return rule("a period ends on a day that has another after it");
         };
         let complete_from = complete_from(db, &zone, before.from, access, filters).await?;
+        let bucket_size = days.bucket_size();
+        let mut starts = Vec::new();
+        let mut buckets = Vec::new();
+        for (bucket, whole) in days.buckets(bucket_size) {
+            starts.push(zone.start_of(bucket.from)?);
+            buckets.push(Bucket {
+                days: bucket.period(),
+                whole,
+            });
+        }
         Ok(Span {
             before_from: zone.start_of(before.from)?,
-            from: zone.start_of(days.from)?,
+            starts,
             end: zone.start_of(after)?,
+            bucket_size,
+            buckets,
             covered: Covered {
                 period: days.period(),
                 period_before: before.period(),
@@ -261,6 +353,28 @@ pub struct Overview {
     /// not among them until it is resolved again; one closed after it was resolved is, and one
     /// closed without being resolved never is.
     resolved: Figure,
+    /// The same tickets by when, over the period.
+    over_time: OverTime,
+}
+
+/// The tickets opened and the tickets resolved over the period, day by day, week by week or month
+/// by month.
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = StatisticsOverTime)]
+pub struct OverTime {
+    bucket: BucketSize,
+    /// All those of the period in order, those with no ticket included.
+    buckets: Vec<BucketCounts>,
+}
+
+/// The tickets counted in a day, a week or a month: over all of them, the figures of the period.
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = StatisticsBucketCounts)]
+pub struct BucketCounts {
+    #[serde(flatten)]
+    bucket: Bucket,
+    opened: i64,
+    resolved: i64,
 }
 
 pub async fn overview(
@@ -274,14 +388,17 @@ pub async fn overview(
     let query = sqlx::query_as(concat!(
         // A solution stands while the ticket leaves Resolved for Closed only.
         "WITH opened AS (
-             SELECT count(*) FILTER (WHERE t.created_at >= $7) AS value,
-                    count(*) FILTER (WHERE t.created_at < $7) AS before
+             SELECT ",
+        bucket_of!("t.created_at"),
+        " AS bucket, count(*) AS tickets
              FROM tickets t
              WHERE t.created_at >= $6 AND t.created_at < $8 AND ",
         ticket_counts!(),
-        "), resolved AS (
-             SELECT count(*) FILTER (WHERE h.changed_at >= $7) AS value,
-                    count(*) FILTER (WHERE h.changed_at < $7) AS before
+        " GROUP BY bucket
+         ), resolved AS (
+             SELECT ",
+        bucket_of!("h.changed_at"),
+        " AS bucket, count(*) AS tickets
              FROM ticket_history h JOIN tickets t ON t.id = h.ticket_id
              WHERE h.new_state = 'resolved' AND h.changed_at >= $6 AND h.changed_at < $8
                AND NOT EXISTS (SELECT 1 FROM ticket_history later
@@ -289,23 +406,48 @@ pub async fn overview(
                                  AND later.new_state <> 'closed')
                AND ",
         ticket_counts!(),
-        ")
-         SELECT opened.value, opened.before, resolved.value, resolved.before
-         FROM opened, resolved"
+        " GROUP BY bucket
+         )
+         SELECT bucket, coalesce(opened.tickets, 0), coalesce(resolved.tickets, 0)
+         FROM opened FULL JOIN resolved USING (bucket)"
     ));
-    let (opened, opened_before, resolved, resolved_before): (i64, i64, i64, i64) =
-        counting!(query, access, filters)
-            .bind(span.before_from)
-            .bind(span.from)
-            .bind(span.end)
-            .fetch_one(db)
-            .await?;
+    let counted: Vec<(i32, i64, i64)> = counting!(query, access, filters)
+        .bind(span.before_from)
+        .bind(span.starts)
+        .bind(span.end)
+        .fetch_all(db)
+        .await?;
+    // The figures are the sums of what is told over time, so that the two cannot differ.
+    let in_bucket = |bucket: usize| {
+        counted
+            .iter()
+            .find(|(counted, ..)| usize::try_from(*counted) == Ok(bucket))
+            .map_or((0, 0), |(_, opened, resolved)| (*opened, *resolved))
+    };
+    let (opened_before, resolved_before) = in_bucket(0);
+    let buckets: Vec<BucketCounts> = (1..)
+        .zip(span.buckets)
+        .map(|(at, bucket)| {
+            let (opened, resolved) = in_bucket(at);
+            BucketCounts {
+                bucket,
+                opened,
+                resolved,
+            }
+        })
+        .collect();
+    let opened = buckets.iter().map(|bucket| bucket.opened).sum();
+    let resolved = buckets.iter().map(|bucket| bucket.resolved).sum();
     // The history is needed whole to compare what is counted from it.
     let compared = span.covered.complete_from.is_none();
     Ok(Overview {
         covered: span.covered,
         opened: Figure::new(opened, Some(opened_before)),
         resolved: Figure::new(resolved, compared.then_some(resolved_before)),
+        over_time: OverTime {
+            bucket: span.bucket_size,
+            buckets,
+        },
     })
 }
 

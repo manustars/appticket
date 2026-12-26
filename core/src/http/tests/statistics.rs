@@ -474,6 +474,231 @@ async fn the_figures_count_only_the_customers_within_the_access(db: PgPool) {
     assert_eq!(counts(&as_agent(admin, &of_oakmont).await), [(2, 1); 2]);
 }
 
+/// The first and the last day of a bucket, whether it is a whole one, and the tickets opened and
+/// resolved in it.
+type Counted = (String, String, bool, i64, i64);
+
+/// How long the buckets of an answer are, and each. Together they are the figures over the period,
+/// whatever it is.
+fn over_time(overview: &Value) -> (String, Vec<Counted>) {
+    let text = |value: &Value| value.as_str().unwrap().to_owned();
+    let series = &overview["over_time"];
+    let buckets: Vec<_> = series["buckets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|bucket| {
+            (
+                text(&bucket["from"]),
+                text(&bucket["to"]),
+                bucket["whole"].as_bool().unwrap(),
+                bucket["opened"].as_i64().unwrap(),
+                bucket["resolved"].as_i64().unwrap(),
+            )
+        })
+        .collect();
+    let figures = ["opened", "resolved"].map(|figure| overview[figure]["value"].as_i64().unwrap());
+    let sums = buckets
+        .iter()
+        .fold((0, 0), |(o, r), bucket| (o + bucket.3, r + bucket.4));
+    assert_eq!(sums, figures.into(), "{}", overview["period"]);
+    (text(&series["bucket"]), buckets)
+}
+
+/// The figures over time are by day up to 31 days, by week up to 26 weeks and by month beyond.
+/// Weeks go from Monday to Sunday and months are the calendar's, so that the first and the last
+/// hold only their days that are in the period, and say so; a bucket with no ticket is there too.
+#[sqlx::test]
+async fn a_period_is_told_by_day_by_week_or_by_month(db: PgPool) {
+    let desk = Desk::new(db).await;
+    // 1 March 2026 is a Sunday. Each: the size, how many, the first, the second and the last.
+    for (query, size, how_many, some) in [
+        (
+            "from=2026-03-01&to=2026-03-01",
+            "day",
+            1,
+            [("2026-03-01", "2026-03-01", true); 3],
+        ),
+        (
+            "from=2026-03-01&to=2026-03-31",
+            "day",
+            31,
+            [
+                ("2026-03-01", "2026-03-01", true),
+                ("2026-03-02", "2026-03-02", true),
+                ("2026-03-31", "2026-03-31", true),
+            ],
+        ),
+        // 32 days, of which the first and the last three are of weeks that are not whole.
+        (
+            "from=2026-03-01&to=2026-04-01",
+            "week",
+            6,
+            [
+                ("2026-03-01", "2026-03-01", false),
+                ("2026-03-02", "2026-03-08", true),
+                ("2026-03-30", "2026-04-01", false),
+            ],
+        ),
+        // 26 weeks from a Monday, and as many days from a Tuesday.
+        (
+            "from=2026-03-02&to=2026-08-30",
+            "week",
+            26,
+            [
+                ("2026-03-02", "2026-03-08", true),
+                ("2026-03-09", "2026-03-15", true),
+                ("2026-08-24", "2026-08-30", true),
+            ],
+        ),
+        (
+            "from=2026-03-03&to=2026-08-31",
+            "week",
+            27,
+            [
+                ("2026-03-03", "2026-03-08", false),
+                ("2026-03-09", "2026-03-15", true),
+                ("2026-08-31", "2026-08-31", false),
+            ],
+        ),
+        // 26 weeks and a day.
+        (
+            "from=2026-03-02&to=2026-08-31",
+            "month",
+            6,
+            [
+                ("2026-03-02", "2026-03-31", false),
+                ("2026-04-01", "2026-04-30", true),
+                ("2026-08-01", "2026-08-31", true),
+            ],
+        ),
+        // Three years, with a 29 February in them.
+        (
+            "from=2025-02-15&to=2028-02-14",
+            "month",
+            37,
+            [
+                ("2025-02-15", "2025-02-28", false),
+                ("2025-03-01", "2025-03-31", true),
+                ("2028-02-01", "2028-02-14", false),
+            ],
+        ),
+    ] {
+        let (told, buckets) = over_time(&desk.overview(query).await);
+        assert_eq!((told.as_str(), buckets.len()), (size, how_many), "{query}");
+        let last = buckets.len() - 1;
+        for (at, (from, to, whole)) in [0, 1.min(last), last].into_iter().zip(some) {
+            let bucket = (from.to_owned(), to.to_owned(), whole, 0, 0);
+            assert_eq!(buckets[at], bucket, "{query}, {at}");
+        }
+    }
+}
+
+/// A ticket is in the bucket of its day where the installation is, on the days the clock changes
+/// too: in Rome 29 March 2026 is 23 hours and 25 October 25. Each instant is the first or the last
+/// second of its day, the last ones an hour from where they would be without the change.
+#[sqlx::test]
+async fn a_ticket_is_in_the_bucket_of_its_day(db: PgPool) {
+    let desk = Desk::new(db).await;
+    for instant in [
+        "2026-03-28T22:59:59Z",
+        "2026-03-28T23:00:00Z",
+        "2026-03-29T21:59:59Z",
+        "2026-03-29T22:00:00Z",
+        "2026-10-24T21:59:59Z",
+        "2026-10-24T22:00:00Z",
+        "2026-10-25T22:59:59Z",
+        "2026-10-25T23:00:00Z",
+    ] {
+        let number = desk.opens(desk.brightfield, instant).await;
+        desk.moves(number, &[("resolved", instant)]).await;
+    }
+    let counted = async |query: &str| {
+        let (_, buckets) = over_time(&desk.overview(query).await);
+        let held = buckets
+            .iter()
+            .filter(|bucket| (bucket.3, bucket.4) != (0, 0));
+        held.map(|bucket| (bucket.0.clone(), bucket.3, bucket.4))
+            .collect::<Vec<_>>()
+    };
+    let expected = |held: &[(&str, i64)]| {
+        held.iter()
+            .map(|(from, tickets)| ((*from).to_owned(), *tickets, *tickets))
+            .collect::<Vec<_>>()
+    };
+    // By day; by week, where each of those Sundays closes a week; and by month.
+    for (query, held) in [
+        (
+            "from=2026-03-27&to=2026-03-31",
+            &[("2026-03-28", 1), ("2026-03-29", 2), ("2026-03-30", 1)][..],
+        ),
+        (
+            "from=2026-10-24&to=2026-10-26",
+            &[("2026-10-24", 1), ("2026-10-25", 2), ("2026-10-26", 1)],
+        ),
+        (
+            "from=2026-03-01&to=2026-04-15",
+            &[("2026-03-23", 3), ("2026-03-30", 1)],
+        ),
+        (
+            "from=2026-10-01&to=2026-11-15",
+            &[("2026-10-19", 3), ("2026-10-26", 1)],
+        ),
+        (
+            "from=2026-01-01&to=2026-12-31",
+            &[("2026-03-01", 4), ("2026-10-01", 4)],
+        ),
+    ] {
+        assert_eq!(counted(query).await, expected(held), "{query}");
+    }
+}
+
+/// A ticket opened in a bucket and resolved in another is in each for what it did there; what came
+/// before the period is in none. The figures over time are of the tickets the filters and the
+/// agent's customer access leave, as the others: an agent limited to Brightfield reads those of a
+/// help desk without Oakmont.
+#[sqlx::test]
+async fn the_buckets_count_what_the_figures_count(db: PgPool) {
+    let desk = Desk::new(db).await;
+    let oakmont = testing::customer(&desk.db, "Oakmont").await;
+    let limited = "lena@northgate.test";
+    let access = CustomerAccess::Only(vec![desk.brightfield]);
+    agent_with(&desk.db, limited, &[], &access).await;
+    let days = "from=2026-03-03&to=2026-03-05";
+    let read = async |email: &str, filter: &str| {
+        let uri = format!("{OVERVIEW}?{days}&{filter}");
+        desk.signed_in(email).await.get(&uri).await
+    };
+    let by_day = |overview: &Value| {
+        let (_, buckets) = over_time(overview);
+        let held = buckets.iter().map(|bucket| (bucket.3, bucket.4));
+        held.collect::<Vec<_>>()
+    };
+    let admin = "marco@northgate.test";
+
+    let before = desk.opens(desk.brightfield, "2026-03-02T10:00:00Z").await;
+    desk.moves(before, &[("resolved", "2026-03-04T10:00:00Z")])
+        .await;
+    let number = desk.opens(desk.brightfield, "2026-03-03T10:00:00Z").await;
+    desk.moves(number, &[("resolved", "2026-03-05T10:00:00Z")])
+        .await;
+    let only_brightfield = read(admin, "").await;
+    assert_eq!(by_day(&only_brightfield), [(1, 0), (0, 1), (0, 1)]);
+
+    let number = desk.opens(oakmont, "2026-03-05T11:00:00Z").await;
+    desk.moves(number, &[("resolved", "2026-03-05T12:00:00Z")])
+        .await;
+    assert_eq!(by_day(&read(admin, "").await), [(1, 0), (0, 1), (1, 2)]);
+    let of_oakmont = format!("customer={oakmont}");
+    assert_eq!(
+        by_day(&read(admin, &of_oakmont).await),
+        [(0, 0), (0, 0), (1, 1)]
+    );
+    assert_eq!(by_day(&read(admin, "priority=urgent").await), [(0, 0); 3]);
+    assert_eq!(read(limited, "").await, only_brightfield);
+    assert_eq!(by_day(&read(limited, &of_oakmont).await), [(0, 0); 3]);
+}
+
 /// A period or a filter that cannot be is refused with a sentence that says what to give.
 #[sqlx::test]
 async fn what_cannot_be_asked_is_refused_with_a_sentence(db: PgPool) {
@@ -583,6 +808,10 @@ async fn the_figures_say_from_which_day_they_are_complete(db: PgPool) {
     let whole = desk.overview("from=2026-03-01&to=2026-03-05").await;
     assert_eq!(whole["complete_from"], "2026-03-04");
     assert_eq!(whole["opened"]["value"], 3);
+    let (_, by_day) = over_time(&whole);
+    let on = |day: &str| by_day.iter().find(|bucket| bucket.0 == day).unwrap();
+    assert_eq!((on("2026-03-02").3, on("2026-03-02").4), (2, 0));
+    assert_eq!((on("2026-03-05").3, on("2026-03-05").4), (1, 1));
     assert_eq!(
         whole["resolved"],
         json!({"value": 1, "before": null, "change_percent": null})

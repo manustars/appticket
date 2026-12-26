@@ -123,7 +123,7 @@ export function Statistics({ tab: named, filters, onSignedOut }: {
       {figures && shown?.completeFrom && (
         <p className="notice">{t('statistics.completeFrom', { day: dayWords(shown.completeFrom, locale) })}</p>
       )}
-      {figures && <div aria-busy={loading}>{figures}</div>}
+      {figures && <div className="statistics-figures" aria-busy={loading}>{figures}</div>}
     </div>
   )
 }

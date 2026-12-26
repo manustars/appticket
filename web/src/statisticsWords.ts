@@ -1,7 +1,8 @@
 // What the statistics page says in words: its period, the filters in force, how a figure changed
-// against the period before, and why a period cannot be asked for.
-import type { StatisticsFigure } from './api/client'
-import type { Locale } from './i18n/locale'
+// against the period before, the days, weeks or months a chart goes by, and why a period cannot be asked for.
+import type { StatisticsBucketCounts, StatisticsFigure, StatisticsOverTime } from './api/client'
+import type { Slot } from './chart'
+import { formattingLocale, type Locale } from './i18n/locale'
 import type { I18n } from './i18n/translate'
 import type { StatisticsFilters } from './route'
 import { dayFormat } from './slaWords'
@@ -47,6 +48,38 @@ export function changeWords(
   // A change that rounds to nothing is still one.
   const size = percent === 0 ? t('statistics.change.lessThanOne') : `${formatNumber(Math.abs(percent))}%`
   return { arrow, words: t(more ? 'statistics.change.more' : 'statistics.change.fewer', { size, before: than }) }
+}
+
+/** How the figures over time are told, and that a week or a month at an end of the period can be cut. */
+export function overTimeWords({ bucket, buckets }: StatisticsOverTime, { t }: Pick<I18n, 't'>): string {
+  const cut = buckets.some(({ whole }) => !whole)
+  return bucket === 'day' || !cut ? t(`statistics.by.${bucket}`) : t(`statistics.by.${bucket}Cut`)
+}
+
+/**
+ * A day, a week or a month as a chart names it: "Sun 29 Nov 2026", "23 – 29 Nov 2026", "November
+ * 2026", and one that is cut by its days in the period. Its note says that it is, and that what was
+ * resolved in it is not all known, when it starts before the day the figures are complete from.
+ */
+export function bucketSlot(
+  { from, to, whole }: Pick<StatisticsBucketCounts, 'from' | 'to' | 'whole'>,
+  size: StatisticsOverTime['bucket'],
+  completeFrom: string | null | undefined,
+  { t, locale }: Pick<I18n, 't' | 'locale'>,
+): Slot {
+  const first = (options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat(formattingLocale(locale), { ...options, timeZone: 'UTC' }).format(new Date(from))
+  const notes = [
+    size !== 'day' && !whole && t(`statistics.bucket.${size}Cut`),
+    completeFrom && from < completeFrom && t('statistics.bucket.incomplete'),
+  ].filter(Boolean)
+  return {
+    label: first(size === 'month' ? { month: 'short', year: 'numeric' } : { day: 'numeric', month: 'short' }),
+    name: size === 'day' ? first({ weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+      : size === 'month' && whole ? first({ month: 'long', year: 'numeric' })
+        : periodWords({ from, to }, locale),
+    note: notes.join('. ') || undefined,
+  }
 }
 
 /**
