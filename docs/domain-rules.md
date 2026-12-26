@@ -637,8 +637,22 @@ Decided in [ADR 0021](adr/0021-figures-per-agent-are-off-until-the-help-desk-tur
   compared is not.
 - A ticket's times are counted in the coverage of its SLA, and of the default SLA for a ticket
   without one; they can be read in clock hours instead.
+- A deadline counts on the day it ended, as met or as missed. One past its due instant that has not
+  ended counts as missed today, however long ago it was due, so in a period that reaches today and in
+  no other, until it ends. One that ended as neither met nor missed counts nowhere, nor does one that
+  is running or stopped. Every deadline of a ticket counts, so that one missed before a change of
+  priority is counted beside the one that took its place; a deadline met counts nowhere while the
+  solution that met it is undone.
+- The share of deadlines met is, of those that ended as met or as missed, how many were met: of first
+  responses and of solutions apart, by when they ended, by priority and by customer. Where none ended
+  there is no share, which is neither none nor all of them.
 - The share of deadlines met is shown against the share to respect: the installation's standard
-  value over several customers, the customer's own over one customer.
+  value over several customers, the customer's own over one customer, also where customers are told
+  one by one. It is the share to respect as it is when the figures are read, also for the past.
+- A share is told in whole hundredths, rounded down, so that 99.6% never reads as all, nor a share
+  just under the one to respect as respecting it.
+- How many deadlines were met or missed is compared only with a period that starts after the help
+  desk's first SLA was made, as no ticket could have a deadline before.
 - Figures that single out a requester, such as those with the most tickets, are no figures per
   agent and are shown as any other.
 - Figures per agent are the ones that single out an agent: a table by agent, a filter by agent,

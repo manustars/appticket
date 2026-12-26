@@ -23,18 +23,19 @@ use crate::http::AppState;
 use crate::testing;
 
 const OVERVIEW: &str = "/api/statistics/overview";
+const SLA: &str = "/api/statistics/sla";
 const DONE: StatusCode = StatusCode::NO_CONTENT;
 
 /// A core on the test clock and an Administrator, with a customer.
-struct Desk {
-    db: PgPool,
-    state: AppState,
-    brightfield: Uuid,
+pub(super) struct Desk {
+    pub(super) db: PgPool,
+    pub(super) state: AppState,
+    pub(super) brightfield: Uuid,
 }
 
 impl Desk {
     /// The core kept every change of a ticket's state since long before the tickets.
-    async fn new(db: PgPool) -> Desk {
+    pub(super) async fn new(db: PgPool) -> Desk {
         let state = AppState {
             clock: Clock::test(),
             ..AppState::for_tests(&db)
@@ -71,7 +72,7 @@ impl Desk {
     }
 
     /// The clock reads `instant`, before or after what it read.
-    fn at(&self, instant: &str) {
+    pub(super) fn at(&self, instant: &str) {
         let on = OffsetDateTime::parse(instant, &Rfc3339).unwrap() - self.state.clock.now();
         match on.try_into() {
             Ok(on) => self.state.clock.advance(on),
@@ -80,7 +81,7 @@ impl Desk {
     }
 
     /// The agent with this address, in a session opened just now by the clock.
-    async fn signed_in(&self, email: &str) -> Client {
+    pub(super) async fn signed_in(&self, email: &str) -> Client {
         let agent: Uuid = sqlx::query_scalar("SELECT id FROM agents WHERE email = $1")
             .bind(email)
             .fetch_one(&self.db)
@@ -93,19 +94,19 @@ impl Desk {
         Client::with_cookie(self.state.clone(), &format!("{SESSION_COOKIE}={token}"))
     }
 
-    async fn admin(&self) -> Client {
+    pub(super) async fn admin(&self) -> Client {
         self.signed_in("marco@northgate.test").await
     }
 
     /// The number of a ticket opened by hand for `customer` at `instant`.
-    async fn opens(&self, customer: Uuid, instant: &str) -> i64 {
+    pub(super) async fn opens(&self, customer: Uuid, instant: &str) -> i64 {
         self.at(instant);
         let body = json!({"customer_id": customer, "title": "VPN down"});
         opened(&self.admin().await, "/api/tickets", body).await
     }
 
     /// The ticket moves to each state at its instant.
-    async fn moves(&self, number: i64, changes: &[(&str, &str)]) {
+    pub(super) async fn moves(&self, number: i64, changes: &[(&str, &str)]) {
         for (state, instant) in changes {
             self.at(instant);
             self.admin().await.moves(number, state).await;
@@ -879,8 +880,12 @@ async fn only_agents_read_statistics(db: PgPool) {
     let watchtower = addon(&db, &api, "watchtower", &[TICKETS_READ]).await;
     let nobody = Client::anonymous(AppState::for_tests(&db));
     for client in [&ada, &watchtower, &nobody] {
-        let (status, _) = client.call("GET", OVERVIEW, None).await;
-        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        for tab in [OVERVIEW, SLA] {
+            let (status, _) = client.call("GET", tab, None).await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED, "{tab}");
+        }
     }
-    api.get(OVERVIEW).await;
+    for tab in [OVERVIEW, SLA] {
+        api.get(tab).await;
+    }
 }

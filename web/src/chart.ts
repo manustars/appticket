@@ -1,6 +1,7 @@
 // The numbers behind a chart: the values its axis is marked at, where a column stands and how far it
-// goes, and which of the labels under the axis fit. The core counts, and the pieces that draw
-// (ColumnChart.tsx, ChartCard.tsx) ask here where. Lengths are in pixels.
+// goes, how a line goes through its points, and which of the labels under the axis fit. The core
+// counts, and the pieces that draw (SlotChart.tsx, ColumnChart.tsx, LineChart.tsx, ChartCard.tsx) ask
+// here where. Lengths are in pixels.
 
 /** What a chart shows under one name: a day, a week, a month. */
 export interface Slot {
@@ -12,15 +13,26 @@ export interface Slot {
   note?: string
 }
 
-/** The values of one thing over the slots of a chart, one for each. */
-export interface Series {
+/** The values of one thing over the slots of a chart, one for each; null for a slot that has none. */
+export interface Series<Value extends number | null = number | null> {
   name: string
   /**
    * Its colour among the two of the charts (--series-1 and --series-2): the same thing has the same
-   * one in every chart. The second has a hatching too, so that the colour never tells them apart alone.
+   * one in every chart. The second has a hatching too, or hollow squares for points on a line, so
+   * that the colour never tells them apart alone.
    */
   colour: 1 | 2
-  values: number[]
+  /** Drawn as a line through a point for each value, instead of as columns. */
+  line?: true
+  values: Value[]
+  /** Each value as it is said, where its number alone does not say it: "90% (9 of 10)". */
+  words?: string[]
+}
+
+/** The value of a series in the slot at `index`, in words. */
+export function valueWords({ values, words }: Series, index: number, formatNumber: (value: number) => string): string {
+  const value = values[index]
+  return words?.[index] ?? (value === null ? '–' : formatNumber(value))
 }
 
 /** The most lines an axis is marked with above its zero. */
@@ -38,6 +50,18 @@ export function countTicks(max: number): number[] {
     step = [power, 2 * power, 5 * power].find((s) => s * MOST_STEPS >= top) ?? 10 * power
   }
   return Array.from({ length: Math.ceil(top / step) + 1 }, (_, i) => i * step)
+}
+
+/** The steps an axis of shares is marked at, in hundredths. */
+const SHARE_STEP = 20
+
+/**
+ * The values to mark the axis of shares at, up to 100: from the step at or under `least`, so that
+ * the shares of a help desk that keeps most of its times are told apart, and never from above 60.
+ */
+export function shareTicks(least: number): number[] {
+  const foot = Math.min(60, Math.floor(least / SHARE_STEP) * SHARE_STEP)
+  return Array.from({ length: (100 - foot) / SHARE_STEP + 1 }, (_, i) => foot + i * SHARE_STEP)
 }
 
 /** How high a value stands on an axis `height` high that ends at `top`: 0 at its foot. */
@@ -79,6 +103,18 @@ export function columnPath(x: number, foot: number, width: number, height: numbe
   const right = x + width
   return `M${x},${foot}V${top + round}Q${x},${top} ${x + round},${top}`
     + `H${right - round}Q${right},${top} ${right},${top + round}V${foot}Z`
+}
+
+/**
+ * The path of a line through the values of a series, each at `x` of its index and `y` of itself: it
+ * stops at a slot without a value and goes on from the next that has one, so that nothing is drawn
+ * where nothing is known.
+ */
+export function linePath(values: (number | null)[], x: (index: number) => number, y: (value: number) => number): string {
+  return values.map((value, i) => {
+    if (value === null) return ''
+    return `${(values[i - 1] ?? null) === null ? 'M' : 'L'}${x(i)},${y(value)}`
+  }).join('')
 }
 
 const BESIDE_COLUMNS = 10
