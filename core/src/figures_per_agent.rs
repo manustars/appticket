@@ -5,12 +5,12 @@
 //! are never on without a record of who turned them on.
 
 use serde::Serialize;
-use sqlx::{PgConnection, PgExecutor, PgPool};
+use sqlx::{PgExecutor, PgPool};
 use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::advisory_locks::FIGURES_PER_AGENT;
+use crate::advisory_locks::{FIGURES_PER_AGENT, take_the_turn};
 use crate::clock::Clock;
 use crate::error::{Result, rule};
 
@@ -43,7 +43,7 @@ pub async fn state(db: impl PgExecutor<'_>) -> Result<FiguresPerAgent> {
 
 /// One time figures per agent were turned on or off.
 #[derive(Debug, Serialize, ToSchema, sqlx::FromRow)]
-pub struct FiguresPerAgentSwitch {
+pub struct FiguresPerAgentRecordEntry {
     /// Whether they were turned on, or off.
     pub on: bool,
     #[serde(with = "time::serde::rfc3339")]
@@ -54,7 +54,7 @@ pub struct FiguresPerAgentSwitch {
 }
 
 /// Every time figures per agent were turned on or off, the latest first.
-pub async fn record(db: &PgPool) -> Result<Vec<FiguresPerAgentSwitch>> {
+pub async fn record(db: &PgPool) -> Result<Vec<FiguresPerAgentRecordEntry>> {
     Ok(sqlx::query_as(
         r#"SELECT s.turned_on AS "on", s.at, s.agent_id, a.name AS agent_name
            FROM figures_per_agent_switches s JOIN agents a ON a.id = s.agent_id
@@ -82,14 +82,17 @@ pub async fn switch(
         );
     }
     let mut tx = db.begin().await?;
-    // As they are now: the record names no one who was deactivated or narrowed meanwhile.
+    // Whether they are active and their access, as they are now: the record names no one who was
+    // deactivated or narrowed meanwhile. What their role allows is as the request found it.
     crate::agents::lock_signed_in(&mut tx, agent)
         .await?
         .require_all(SWITCH)?;
-    take_the_turn(&mut tx).await?;
+    take_the_turn(&mut tx, FIGURES_PER_AGENT).await?;
     if state(&mut *tx).await?.on != on {
+        // Never before the last one, also when the server's clock was corrected back since.
         sqlx::query(
-            "INSERT INTO figures_per_agent_switches (turned_on, at, agent_id) VALUES ($1, $2, $3)",
+            "INSERT INTO figures_per_agent_switches (turned_on, at, agent_id)
+             SELECT $1, greatest($2, (SELECT max(at) FROM figures_per_agent_switches)), $3",
         )
         .bind(on)
         .bind(clock.now())
@@ -98,14 +101,5 @@ pub async fn switch(
         .await?;
     }
     tx.commit().await?;
-    Ok(())
-}
-
-/// One switch at a time, so that each finds them as the one before it left them.
-async fn take_the_turn(tx: &mut PgConnection) -> Result<()> {
-    sqlx::query("SELECT pg_advisory_xact_lock($1, 0)")
-        .bind(FIGURES_PER_AGENT)
-        .execute(tx)
-        .await?;
     Ok(())
 }

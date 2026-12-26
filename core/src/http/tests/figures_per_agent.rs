@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use super::{Client, agent_with, before_the_upgrade, crossed};
+use crate::advisory_locks::FIGURES_PER_AGENT;
 use crate::clock::Clock;
 use crate::customer_access::CustomerAccess;
 use crate::http::AppState;
@@ -231,6 +232,28 @@ async fn asking_for_what_is_already_so_changes_and_records_nothing(db: PgPool) {
     );
 }
 
+/// The server's clock corrected back between two switches does not put the later one before the
+/// other: it has the same instant, and they are on since then.
+#[sqlx::test]
+async fn the_record_s_instants_never_go_back(db: PgPool) {
+    let state = core(&db);
+    let admin = Client::new(&db).await.in_state(state.clone());
+    admin.does("PUT", FIGURES, turn_on(), DONE).await;
+    state.clock.advance(Duration::from_secs(3600));
+    admin.does("PUT", FIGURES, turn_off(), DONE).await;
+    state.clock.set_back(Duration::from_secs(240));
+    admin.does("PUT", FIGURES, turn_on(), DONE).await;
+    assert_eq!(admin.get(FIGURES).await, on_since("2026-03-02T10:00:00Z"));
+    assert_eq!(
+        record(&admin).await,
+        [
+            switch(true, "2026-03-02T10:00:00Z", "marco"),
+            switch(false, "2026-03-02T10:00:00Z", "marco"),
+            switch(true, "2026-03-02T09:00:00Z", "marco"),
+        ]
+    );
+}
+
 /// Two agents who turn them on at the same moment are both answered that they are on, and the
 /// record names the one who did it.
 #[sqlx::test]
@@ -245,19 +268,21 @@ async fn turned_on_twice_at_the_same_moment_they_are_recorded_once(db: PgPool) {
     )
     .await
     .in_state(state);
-    // The turn the two take, `advisory_locks::FIGURES_PER_AGENT`; the id is only for `crossed`.
-    let turn = (
-        "SELECT pg_advisory_xact_lock(12, 0) WHERE $1::uuid IS NOT NULL",
-        admin.agent,
-    );
-    let (one, other) = crossed(
-        &db,
-        turn,
-        true,
+    let mut holder = db.begin().await.unwrap();
+    crate::advisory_locks::take_the_turn(&mut holder, FIGURES_PER_AGENT)
+        .await
+        .unwrap();
+    let (one, other, ()) = tokio::join!(
         admin.call("PUT", FIGURES, Some(turn_on())),
-        ines.call("PUT", FIGURES, Some(turn_on())),
-    )
-    .await;
+        async {
+            assert!(testing::some_statement_waits_for_a_lock(&db).await);
+            ines.call("PUT", FIGURES, Some(turn_on())).await
+        },
+        async {
+            assert!(testing::statements_wait_for_locks(&db, 2).await);
+            holder.commit().await.unwrap();
+        },
+    );
     assert_eq!((one.0, other.0), (DONE, DONE), "{one:?} {other:?}");
     assert_eq!(
         record(&admin).await,
@@ -292,4 +317,30 @@ async fn an_agent_narrowed_meanwhile_does_not_turn_them_on(db: PgPool) {
     assert_eq!(narrowed.0, StatusCode::OK, "{}", narrowed.1);
     assert_eq!(asked.0, StatusCode::FORBIDDEN, "{}", asked.1);
     assert_eq!(admin.get(FIGURES).await, off());
+}
+
+/// Nor does one deactivated while their request waits for them, who is no longer signed in.
+#[sqlx::test]
+async fn an_agent_deactivated_meanwhile_does_not_turn_them_on(db: PgPool) {
+    let admin = Client::new(&db).await;
+    let ines = agent_with(
+        &db,
+        "ines@northgate.test",
+        &[Permission::ManageRoles],
+        &CustomerAccess::All,
+    )
+    .await;
+    let deactivate = format!("/api/admin/agents/{}/deactivate", ines.agent);
+    let (deactivated, asked) = crossed(
+        &db,
+        ("SELECT 1 FROM agents WHERE id = $1 FOR UPDATE", ines.agent),
+        true,
+        admin.call("POST", &deactivate, None),
+        ines.call("PUT", FIGURES, Some(turn_on())),
+    )
+    .await;
+    assert!(deactivated.0.is_success(), "{}", deactivated.1);
+    assert_eq!(asked.0, StatusCode::UNAUTHORIZED, "{}", asked.1);
+    assert_eq!(admin.get(FIGURES).await, off());
+    assert_eq!(record(&admin).await, []);
 }

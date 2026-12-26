@@ -101,6 +101,16 @@ pub const SLAS: i32 = 11;
 /// the record has no two in a row that did the same.
 pub const FIGURES_PER_AGENT: i32 = 12;
 
+/// Takes the turn of the class `class`, which has one for everything, until the transaction of `tx`
+/// ends.
+pub(crate) async fn take_the_turn(tx: &mut PgConnection, class: i32) -> sqlx::Result<()> {
+    sqlx::query("SELECT pg_advisory_xact_lock($1, 0)")
+        .bind(class)
+        .execute(tx)
+        .await?;
+    Ok(())
+}
+
 /// Takes the turn of `key` among those of the class `class` until the transaction of `tx` ends.
 pub(crate) async fn take_turn(tx: &mut PgConnection, class: i32, key: &str) -> sqlx::Result<()> {
     sqlx::query("SELECT pg_advisory_xact_lock($1, hashtext($2))")

@@ -72,7 +72,7 @@ export type StatisticsTicketsInBucket = Schemas['StatisticsTicketsInBucket']
 export type StatisticsFigure = Schemas['StatisticsFigure']
 export type StatisticsTicketsOverTime = Schemas['StatisticsTicketsOverTime']
 export type StatisticsOverview = Schemas['StatisticsOverview']
-export type FiguresPerAgentSwitch = Schemas['FiguresPerAgentSwitch']
+export type FiguresPerAgentRecordEntry = Schemas['FiguresPerAgentRecordEntry']
 export type TicketDetail = Schemas['AgentTicket']
 export type TicketOrigin = Schemas['TicketOrigin']
 export type TicketState = Schemas['TicketState']
@@ -295,7 +295,7 @@ function withQuery(path: string, query: Readonly<Record<string, string | undefin
 }
 
 /** Every time figures per agent were turned on or off, the latest first; for who manages roles. */
-export function figuresPerAgentRecord(): Promise<FiguresPerAgentSwitch[]> {
+export function figuresPerAgentRecord(): Promise<FiguresPerAgentRecordEntry[]> {
   return json('GET', '/api/figures-per-agent/record')
 }
 

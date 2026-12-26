@@ -4763,7 +4763,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/FiguresPerAgentSwitch"
+                    "$ref": "#/components/schemas/FiguresPerAgentRecordEntry"
                   }
                 }
               }
@@ -12933,7 +12933,7 @@
           }
         }
       },
-      "FiguresPerAgentSwitch": {
+      "FiguresPerAgentRecordEntry": {
         "type": "object",
         "description": "One time figures per agent were turned on or off.",
         "required": [

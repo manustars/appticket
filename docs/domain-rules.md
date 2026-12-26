@@ -135,9 +135,9 @@ Decided in [ADR 0012](adr/0012-customer-access-is-on-the-agent-apart-from-the-ro
   caused by it never names it.
 - Needs access to all customers, whatever the role allows: managing agents and roles, add-ons,
   viewing the state of the mail and of signing in, reading the record of remote sessions,
-  importing, asset kinds, topics, SLAs and the inbox time limit, turning the figures per agent on,
-  creating, changing and removing services, creating, offboarding and
-  bringing back customers, mapping a name of an add-on's system that no customer has yet,
+  importing, asset kinds, topics, SLAs and the inbox time limit, turning figures per agent on and
+  off and reading the record of it, creating, changing and removing services, creating, offboarding
+  and bringing back customers, mapping a name of an add-on's system that no customer has yet,
   registering a customer's mail domain, sending an announcement from a parent ticket and resolving
   its children.
 - A limited agent gives a requester of their customers, new or already there, an address nobody has
@@ -646,7 +646,9 @@ Decided in [ADR 0021](adr/0021-figures-per-agent-are-off-until-the-help-desk-tur
 - An agent who manages roles and has access to all customers turns them on, with a step that says
   that laws on monitoring workers may apply (in Italy, article 4 of law 300/1970) and that the
   help desk must check its own obligations; the product keeps who turned them on and when. The
-  same agents turn them off again, which is kept too.
+  same agents turn them off again, which is kept too. Only they read this record, which is never
+  changed or deleted.
+- Every agent can read whether figures per agent are on, and since when.
 - While they are on, the statistics page says so to every agent, and every agent sees their own
   figures. The figures of other agents need the permission to see them, within the agent's
   customer access. While they are off nobody sees any, whatever their role.
