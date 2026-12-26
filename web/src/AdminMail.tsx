@@ -1,6 +1,7 @@
-// How reading and sending mail goes, what waits in the outbox, how agents sign in and how requesters
-// sign in to the portal: a card each, with every state as a mark with its word. It only shows: the
-// settings live in the server's configuration and the command line, not here.
+// The inbox time limit, for who manages SLAs to set; and how reading and sending mail goes, what
+// waits in the outbox, how agents sign in and how requesters sign in to the portal: a card each,
+// with every state as a mark with its word. These are only shown: their settings live in the
+// server's configuration and the command line, not here.
 import { useCallback, type ReactNode } from 'react'
 import {
   getIdentityProviderState,
@@ -13,9 +14,11 @@ import {
 } from './api/client'
 import { Card } from './Card'
 import { useI18n } from './i18n/context'
+import { InboxTimeLimitCard } from './InboxTimeLimit'
 import { activityState, emailLinkState, localSignInState, outboxState } from './mailStates'
 import { Problem } from './Problem'
 import { ticketHref } from './route'
+import { useSession } from './session'
 import { WorkingStateMark } from './StateMark'
 import { useLoad } from './useAction'
 import { usePoll } from './usePoll'
@@ -24,6 +27,16 @@ const loadMail = (ownRefresh: OwnRefresh) => getMailState(ownRefresh)
 const loadIdentityProvider = (ownRefresh: OwnRefresh) => getIdentityProviderState(ownRefresh)
 
 export function AdminMail({ onSignedOut }: { onSignedOut: () => void }) {
+  const { can } = useSession()
+  return (
+    <>
+      <InboxTimeLimitCard onSignedOut={onSignedOut} />
+      {can('mail.view') && <MailAndSignIn onSignedOut={onSignedOut} />}
+    </>
+  )
+}
+
+function MailAndSignIn({ onSignedOut }: { onSignedOut: () => void }) {
   const { t } = useI18n()
   const mail = useLoad(loadMail, onSignedOut)
   const provider = useLoad(loadIdentityProvider, onSignedOut)

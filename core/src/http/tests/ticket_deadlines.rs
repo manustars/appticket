@@ -218,7 +218,7 @@ fn solution_in(amount: i32, unit: &str, at_all_hours: bool) -> Value {
 
 /// Leaves the installation with a time zone the core does not know, as one with another time-zone
 /// database can.
-async fn forget_the_time_zone(db: &PgPool) {
+pub(super) async fn forget_the_time_zone(db: &PgPool) {
     sqlx::query("UPDATE installation_settings SET time_zone = 'Europe/Atlantis'")
         .execute(db)
         .await

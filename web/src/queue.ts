@@ -172,15 +172,18 @@ type Turn = Pick<TicketSummary, 'state' | 'turn_since'>
 export function waitWords(since: string, now: number, t: I18n['t']): string {
   const ms = now - Date.parse(since)
   if (ms < minute) return t('bench.wait.underMinute')
-  if (ms < hour) return t('bench.wait.minutes', { minutes: Math.floor(ms / minute) })
-  if (ms < day) {
-    const hours = Math.floor(ms / hour)
-    const minutes = Math.floor((ms % hour) / minute)
-    return minutes === 0
-      ? t('bench.wait.hours', { hours })
-      : t('bench.wait.hoursMinutes', { hours, minutes: String(minutes).padStart(2, '0') })
-  }
+  if (ms < day) return hoursAndMinutes(ms, t)
   return t('bench.wait.days', { count: Math.floor(ms / day) })
+}
+
+/** A time of a minute or more, in short and in whole minutes: "20 min", "1 h 05", "30 h". */
+export function hoursAndMinutes(ms: number, t: I18n['t']): string {
+  if (ms < hour) return t('bench.wait.minutes', { minutes: Math.floor(ms / minute) })
+  const hours = Math.floor(ms / hour)
+  const minutes = Math.floor((ms % hour) / minute)
+  return minutes === 0
+    ? t('bench.wait.hours', { hours })
+    : t('bench.wait.hoursMinutes', { hours, minutes: String(minutes).padStart(2, '0') })
 }
 
 /** Whether an open ticket has waited long enough to ask for attention: more than 2 hours. */

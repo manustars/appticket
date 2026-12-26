@@ -4850,6 +4850,82 @@
         }
       }
     },
+    "/api/inbox-time-limit": {
+      "get": {
+        "tags": [
+          "inbox"
+        ],
+        "summary": "The inbox time limit, one for the installation. It counts from when a message arrived, in the\ncoverage of the default SLA, and by the clock while no SLA exists.",
+        "operationId": "inbox_time_limit",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxTimeLimit"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "inbox"
+        ],
+        "summary": "Sets the inbox time limit, or takes it away with null, for the messages waiting now too. It\nneeds the permission to manage SLAs and access to all customers. A limit in working days, and\none that cannot be counted, is refused with a sentence.",
+        "operationId": "set_inbox_time_limit",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InboxTimeLimit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/inbox/{id}": {
       "get": {
         "tags": [
@@ -13036,8 +13112,72 @@
           },
           "subject": {
             "type": "string"
+          },
+          "time_limit": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/InboxMessageTimeLimit",
+                "description": "By when the message should be sorted, and where it stands now, by the inbox time limit;\nempty when none is set, and when it cannot be counted, as in the coverage of a default SLA\nwith no hours on any day."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
+      },
+      "InboxMessageTimeLimit": {
+        "type": "object",
+        "description": "By when a message waiting in the inbox should be sorted, and where it stands as it is read.",
+        "required": [
+          "due_at",
+          "state",
+          "seconds_left"
+        ],
+        "properties": {
+          "due_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the limit is used up, counted from when the message arrived."
+          },
+          "seconds_left": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How much of the limit is left, in seconds, counted as the limit is: in the coverage of the\ndefault SLA, or by the clock. Once past, by how much, as a negative number; 0 while none of\nthe coverage has gone by since."
+          },
+          "state": {
+            "$ref": "#/components/schemas/InboxTimeLimitState"
+          }
+        }
+      },
+      "InboxTimeLimit": {
+        "type": "object",
+        "description": "The time within which a message waiting in the inbox should be sorted.",
+        "required": [
+          "limit"
+        ],
+        "properties": {
+          "limit": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SlaTime",
+                "description": "In minutes or hours, at least 1; null for no limit."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "InboxTimeLimitState": {
+        "type": "string",
+        "description": "Where a message waiting in the inbox stands by the inbox time limit.",
+        "enum": [
+          "in_time",
+          "near",
+          "past"
+        ]
       },
       "KeyRequester": {
         "type": "object",

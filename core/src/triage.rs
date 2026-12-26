@@ -4,6 +4,7 @@
 use std::collections::HashSet;
 
 use sqlx::{PgExecutor, PgPool, Postgres, Transaction};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::clock::Clock;
@@ -164,6 +165,42 @@ async fn lock_waiting(
     })
 }
 
+/// What sorting a message does with it, naming the ticket it is on from then on.
+enum Sorted {
+    Opened(Uuid),
+    Attached(Uuid),
+    Discarded,
+}
+
+/// Takes a message locked by [`lock_waiting`] out of the inbox, sorted `at` that instant, or as it
+/// arrived when the clock of the replica that received it runs ahead. Every way out of the inbox
+/// goes through here, so that when and how is always kept; the database refuses one that does not.
+async fn leave_inbox(
+    tx: &mut Transaction<'_, Postgres>,
+    message: Uuid,
+    sorted: Sorted,
+    at: OffsetDateTime,
+) -> sqlx::Result<()> {
+    let (how, ticket) = match sorted {
+        Sorted::Opened(ticket) => ("opened", Some(ticket)),
+        Sorted::Attached(ticket) => ("attached", Some(ticket)),
+        Sorted::Discarded => ("discarded", None),
+    };
+    sqlx::query(
+        "UPDATE messages
+         SET ticket_id = $2, sorted_as = $3, sorted_at = greatest($4, created_at),
+             discarded_at = CASE WHEN $3 = 'discarded' THEN greatest($4, created_at) END
+         WHERE id = $1",
+    )
+    .bind(message)
+    .bind(ticket)
+    .bind(how)
+    .bind(at)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 /// Of `senders`, those of messages waiting in the inbox, the ones from whose messages only an
 /// agent with access to all customers can open a ticket: they belong to nobody, and [`open_ticket`]
 /// would refuse an agent with `access` to register them with any customer they can choose. Any
@@ -241,6 +278,7 @@ pub async fn open_ticket(
     } else {
         subject.trim()
     };
+    let at = clock.now();
     let number = crate::tickets::insert_opened(
         &mut tx,
         Opening {
@@ -252,15 +290,11 @@ pub async fn open_ticket(
             priority: Priority::Normal,
             topic: None,
             follows,
-            at: clock.now(),
+            at,
         },
     )
     .await?;
-    sqlx::query("UPDATE messages SET ticket_id = $2 WHERE id = $1")
-        .bind(message)
-        .bind(ticket)
-        .execute(&mut *tx)
-        .await?;
+    leave_inbox(&mut tx, message, Sorted::Opened(ticket), at).await?;
     crate::tickets::emit_opened(&mut tx, number).await?;
     tx.commit().await?;
     Ok(number)
@@ -294,11 +328,7 @@ pub async fn attach(
     if state == "closed" {
         return rule("the ticket is closed; open a new ticket instead");
     }
-    sqlx::query("UPDATE messages SET ticket_id = $2 WHERE id = $1")
-        .bind(message)
-        .bind(ticket)
-        .execute(&mut *tx)
-        .await?;
+    leave_inbox(&mut tx, message, Sorted::Attached(ticket), clock.now()).await?;
     let at = crate::ticket_history::instant_on(&mut tx, ticket, clock).await?;
     crate::tickets::reopen(&mut tx, ticket, message, Some(agent), at).await?;
     tx.commit().await?;
@@ -306,13 +336,15 @@ pub async fn attach(
 }
 
 /// Discards the message, as an agent with `access`, which holds it or it is not found.
-pub async fn discard(db: &PgPool, message: Uuid, access: &CustomerAccess) -> Result<()> {
+pub async fn discard(
+    db: &PgPool,
+    clock: &Clock,
+    message: Uuid,
+    access: &CustomerAccess,
+) -> Result<()> {
     let mut tx = db.begin().await?;
     lock_waiting(&mut tx, message, access).await?;
-    sqlx::query("UPDATE messages SET discarded_at = now() WHERE id = $1")
-        .bind(message)
-        .execute(&mut *tx)
-        .await?;
+    leave_inbox(&mut tx, message, Sorted::Discarded, clock.now()).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -342,7 +374,7 @@ mod tests {
         assert_eq!((customer, email.as_str()), (c, "new.person@mail.test"));
         // The message has left the inbox.
         assert!(matches!(
-            discard(&db, m, &CustomerAccess::All).await,
+            discard(&db, &Clock::system(), m, &CustomerAccess::All).await,
             Err(Error::Rule(_))
         ));
     }
@@ -520,7 +552,9 @@ mod tests {
     #[sqlx::test]
     async fn a_discarded_message_leaves_the_inbox(db: PgPool) {
         let m = testing::inbox_message(&db, "someone@elsewhere.test").await;
-        discard(&db, m, &CustomerAccess::All).await.unwrap();
+        discard(&db, &Clock::system(), m, &CustomerAccess::All)
+            .await
+            .unwrap();
         let waiting: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM messages WHERE ticket_id IS NULL AND discarded_at IS NULL",
         )

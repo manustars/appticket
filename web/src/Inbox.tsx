@@ -13,6 +13,7 @@ import { Card } from './Card'
 import { DepartedMarker } from './DepartedMarker'
 import { FollowedTicket } from './FollowedTicket'
 import { useI18n } from './i18n/context'
+import { InboxTimeLimitLine, TimeLimitTag } from './InboxTimeLimit'
 import { ShortInstant } from './Instant'
 import { PageHead } from './PageHead'
 import { InboxProposal, type TriageDone } from './Proposals'
@@ -83,6 +84,7 @@ export function Inbox({ messages, onChanged, onSignedOut }: Props) {
         </p>
       )}
       {!canSort && messages.length > 0 && <p className="notice">{t('inbox.readOnly')}</p>}
+      {messages.length > 0 && <InboxTimeLimitLine onSignedOut={onSignedOut} />}
       {messages.length === 0 ? (
         <Card>
           <p className="empty">{t('inbox.empty')}</p>
@@ -217,6 +219,7 @@ function InboxItem({ message: m, customers, canSort, onDone, onChanged, onSigned
           {m.from_name && <> &lt;{m.from_address}&gt;</>}
           {m.automatic && <> <Tag>{t('inbox.automatic')}</Tag></>}
           {m.departed_from && <DepartedMarker from={m.departed_from} />}
+          {m.time_limit && <> <TimeLimitTag standing={m.time_limit} /></>}
         </span>
         <span className="when"><ShortInstant at={m.received_at} /></span>
       </div>

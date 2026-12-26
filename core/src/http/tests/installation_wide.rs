@@ -1,7 +1,7 @@
 //! What belongs to the whole installation needs access to all customers, whatever the role allows
 //! (ADR 0012): add-ons and their conflicts, the state of the mail and of signing in, the record of
-//! remote sessions, imports, asset kinds, topics, SLAs and the settings that go with them,
-//! creating, changing and retiring services, creating, offboarding and bringing back customers,
+//! remote sessions, imports, asset kinds, topics, SLAs, the settings that go with them and the
+//! inbox time limit, creating, changing and retiring services, creating, offboarding and bringing back customers,
 //! registering their mail domains, and sending announcements from a parent ticket and resolving
 //! its children. Managing agents and roles, which need it too, are walked in `customer_access`.
 
@@ -29,9 +29,8 @@ fn refusal(method: &str, path: &str) -> Option<&'static str> {
             Some("manage asset kinds")
         }
         ("POST" | "PUT", path) if path.starts_with("/api/topics") => Some("manage topics"),
-        ("POST" | "PUT", path) if path.starts_with("/api/slas") || path == "/api/sla-settings" => {
-            Some("manage SLAs")
-        }
+        ("POST" | "PUT", path) if path.starts_with("/api/slas") => Some("manage SLAs"),
+        ("PUT", "/api/sla-settings" | "/api/inbox-time-limit") => Some("manage SLAs"),
         // Exact paths: linking a service to a customer or an asset is not installation-wide.
         ("POST", "/api/services") => Some("add services"),
         ("PUT", "/api/services/{id}") => Some("change services"),
@@ -58,13 +57,14 @@ fn refusal(method: &str, path: &str) -> Option<&'static str> {
 
 /// What the installation-wide functions read and change, as an agent with access to all customers
 /// reads it.
-async fn installation(admin: &Client) -> [Value; 7] {
+async fn installation(admin: &Client) -> [Value; 8] {
     [
         admin.get("/api/admin/addons").await,
         admin.get("/api/asset-kinds").await,
         admin.get("/api/topics").await,
         admin.get("/api/slas").await,
         admin.get("/api/sla-settings").await,
+        admin.get("/api/inbox-time-limit").await,
         admin.get("/api/services").await,
         admin.get("/api/customers/all").await,
     ]
@@ -233,6 +233,7 @@ async fn a_limited_agent_is_refused_on_every_installation_wide_function(db: PgPo
             "PUT /api/admin/addons/{name}/enabled",
             "PUT /api/admin/addons/{name}/url",
             "PUT /api/asset-kinds/{id}",
+            "PUT /api/inbox-time-limit",
             "PUT /api/services/{id}",
             "PUT /api/sla-settings",
             "PUT /api/slas/{id}/name",
@@ -357,6 +358,15 @@ async fn an_agent_with_access_to_all_customers_uses_every_installation_wide_func
         )
         .await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+
+    let limit = json!({"limit": null});
+    ines.does(
+        "PUT",
+        "/api/inbox-time-limit",
+        limit,
+        StatusCode::NO_CONTENT,
+    )
+    .await;
 
     let (status, created) = ines
         .call(

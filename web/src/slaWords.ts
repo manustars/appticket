@@ -45,12 +45,8 @@ function hoursWords(days: string, { opens, closes }: DayOfCoverage, { t }: Words
   return opens === '00:00' ? t('sla.wholeDay', { days }) : t('sla.hoursToMidnight', { days, opens })
 }
 
-/**
- * When the times count: the hours, the days that have the same ones said together, and the
- * priorities that count at all hours instead.
- */
-export function coverageWords(content: SlaContent, words: Words): string {
-  const { t, locale } = words
+/** The hours of a coverage, the days that have the same ones said together; none without any. */
+function hoursOfCoverage(content: SlaContent, words: Words): string[] {
   // By hours, in the order of the first day that has them.
   const byHours = new Map<string, { hours: DayOfCoverage; days: number[] }>()
   for (const [place, name] of week.entries()) {
@@ -61,7 +57,18 @@ export function coverageWords(content: SlaContent, words: Words): string {
     if (same) same.days.push(place)
     else byHours.set(key, { hours, days: [place] })
   }
-  const said = [...byHours.values()].map(({ hours, days }) => hoursWords(daysWords(days, words), hours, words))
+  return [...byHours.values()].map(({ hours, days }) => hoursWords(daysWords(days, words), hours, words))
+}
+
+/** When what has no priority counts, as the inbox time limit does: the hours alone. */
+export function coverageHoursWords(content: SlaContent, words: Words): string {
+  return hoursOfCoverage(content, words).join('; ') || words.t('sla.noHours')
+}
+
+/** When the times count: the hours, and the priorities that count at all hours instead. */
+export function coverageWords(content: SlaContent, words: Words): string {
+  const { t, locale } = words
+  const said = hoursOfCoverage(content, words)
   const atAllHours = priorities.filter((p) => {
     const { at_all_hours, first_response, solution } = timesOf(content, p)
     return at_all_hours && (first_response || solution)
@@ -92,7 +99,7 @@ export function closedDates({ closed_days: days = [] }: SlaContent, locale: Loca
   return days.map((day) => format.format(new Date(day))).join(', ')
 }
 
-const timeWords = ({ amount, unit }: SlaTime, { t }: Words) => t(`sla.time.${unit}`, { count: amount })
+export const timeWords = ({ amount, unit }: SlaTime, { t }: Words) => t(`sla.time.${unit}`, { count: amount })
 
 /** The times of each priority, the most urgent first: "first response in 1 hour, solution in 8 hours". */
 export function timesWords(content: SlaContent, words: Words): { priority: Priority; words: string }[] {
