@@ -3,6 +3,7 @@
 // draws what it is answered.
 import { useCallback, useId, useState } from 'react'
 import { listAllCustomers, listTopics, type CustomerSummary, type Topic } from './api/client'
+import { CompactDate } from './CompactDate'
 import { CompactSelect } from './CompactSelect'
 import { CustomerOptions, TopicOptions } from './FilterOptions'
 import { useI18n } from './i18n/context'
@@ -78,7 +79,7 @@ export function Statistics({ tab: named, filters, onSignedOut }: {
         })} />
       <Tabs label={t('statistics.title')} tabs={statisticsTabs.map(({ id, label }) => (
         { href: statisticsHref(id, filters), label: t(label), current: id === tab.id }))} />
-      <div className="statistics-filters" role="group" aria-label={t('statistics.filters')}>
+      <div className="filter-row" role="group" aria-label={t('statistics.filters')}>
         <Segmented label={t('statistics.period')} value={filters.period}
           segments={statisticsPeriods.map((value) => (
             { value, label: t(`statistics.period.${value}`), disabled: value === 'dates' && filters.period !== 'dates' && !days }))}
@@ -159,16 +160,10 @@ function PeriodDays({ from, to, onChange }: {
   }
   return (
     <>
-      <label className="compact-select">
-        <span>{t('statistics.from')}</span>
-        <input type="date" value={days.from} aria-invalid={problem !== null}
-          aria-describedby={problem ? problemId : undefined} onChange={(e) => change({ from: e.target.value })} />
-      </label>
-      <label className="compact-select">
-        <span>{t('statistics.to')}</span>
-        <input type="date" value={days.to} aria-invalid={problem !== null}
-          aria-describedby={problem ? problemId : undefined} onChange={(e) => change({ to: e.target.value })} />
-      </label>
+      <CompactDate label={t('statistics.from')} value={days.from} invalid={problem !== null}
+        describedBy={problem ? problemId : undefined} onChange={(from) => change({ from })} />
+      <CompactDate label={t('statistics.to')} value={days.to} invalid={problem !== null}
+        describedBy={problem ? problemId : undefined} onChange={(to) => change({ to })} />
       {problem && <p id={problemId} className="error" role="alert">{t(`statistics.periodProblem.${problem}`)}</p>}
     </>
   )

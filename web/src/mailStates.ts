@@ -24,15 +24,20 @@ export function localSignInState(state: IdentityProviderState): 'on' | 'off' | '
 
 /**
  * The portal's e-mail link: on, though no link can go out without an address and a server for the
- * help desk's mail, or switched off. The core does not say here whether the public address, which
- * links need too, is set. `mail`: null while it is not known.
+ * help desk's mail, or though it is not known whether there are, or switched off. The core does not
+ * say here whether the public address, which links need too, is set. `mail`: null when it could not
+ * be read.
  */
-export function emailLinkState(on: boolean, mail: MailState | null): 'on' | 'off' | 'cannotSend' {
+export function emailLinkState(on: boolean, mail: MailState | null): 'on' | 'off' | 'cannotSend' | 'notKnown' {
   if (!on) return 'off'
-  return mail && (!mail.sending || !mail.from_address) ? 'cannotSend' : 'on'
+  if (!mail) return 'notKnown'
+  return mail.sending && mail.from_address ? 'on' : 'cannotSend'
 }
 
-/** The worst there is among the replies not sent: one given up on, one to be tried again, one that only waits. */
+/**
+ * The worst there is among the replies not sent: one given up on, one to be tried again, one that
+ * only waits.
+ */
 export function outboxState({ waiting, failing }: OutboxState): 'gaveUp' | 'retrying' | 'waiting' | 'empty' {
   if (failing.some((reply) => reply.given_up)) return 'gaveUp'
   if (failing.length > 0) return 'retrying'

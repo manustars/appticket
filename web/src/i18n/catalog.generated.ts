@@ -1023,6 +1023,7 @@ export interface Messages {
   "remoteSessions.clear": { plural: false; placeholders: never; tags: never }
   "remoteSessions.empty": { plural: false; placeholders: never; tags: never }
   "remoteSessions.noMatch": { plural: false; placeholders: never; tags: never }
+  "remoteSessions.loadingOthers": { plural: false; placeholders: never; tags: never }
   "remoteSessions.loading": { plural: false; placeholders: never; tags: never }
   "remoteSessions.started": { plural: false; placeholders: never; tags: never }
   "remoteSessions.view": { plural: false; placeholders: never; tags: never }
@@ -1184,6 +1185,7 @@ export interface Messages {
   "portalSignIn.emailLink": { plural: false; placeholders: never; tags: never }
   "portalSignIn.emailLinkOn": { plural: false; placeholders: never; tags: never }
   "portalSignIn.emailLinkOff": { plural: false; placeholders: never; tags: never }
+  "portalSignIn.emailLinkNotKnown": { plural: false; placeholders: never; tags: never }
   "portalSignIn.emailLinkCannotSend": { plural: false; placeholders: never; tags: never }
   "portalSignIn.provider": { plural: false; placeholders: never; tags: never }
   "portalSignIn.providerOff": { plural: false; placeholders: never; tags: never }
@@ -1194,6 +1196,7 @@ export interface Messages {
   "mailState.configured": { plural: false; placeholders: never; tags: never }
   "mailState.on": { plural: false; placeholders: never; tags: never }
   "mailState.off": { plural: false; placeholders: never; tags: never }
+  "mailState.notKnown": { plural: false; placeholders: never; tags: never }
   "mailState.cannotSendLinks": { plural: false; placeholders: never; tags: never }
   "outboxState.empty": { plural: false; placeholders: never; tags: never }
   "outboxState.waiting": { plural: false; placeholders: never; tags: never }
