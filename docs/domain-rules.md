@@ -523,11 +523,14 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
   waits meets it. One already past its due instant when the ticket starts to wait is missed, and
   does not stop.
 - When a resolved ticket is reopened the solution time runs on, the time it spent resolved not
-  counted, and the ticket is judged at its last solution. Reopened tickets are counted apart.
-- What is left is counted as the ticket changes state, under the country and the time zone of that
-  moment. Where it then has no answer the ticket changes state all the same, and its solution
-  deadline stays as it was, running until its due instant, stopped or met, until the ticket next
-  changes state.
+  counted, and the ticket is judged at its last solution. Put in Waiting from resolved, it stops
+  with what was left when it was resolved. Reopened tickets are counted apart.
+- What is left of a time in the coverage is counted as the ticket changes state, under the country
+  and the time zone of that moment. Where it then has no answer the ticket changes state all the
+  same, and its solution deadline stays as it was. One left running is due when it was, and that
+  wait is not given back; one left stopped runs on after the next wait; one left met stays so,
+  whenever the ticket is resolved again, unless it waits or is reopened once more. A time that
+  counts at all hours always has an answer.
 - When the priority of a ticket changes, its solution time starts again from the change, with the
   time its SLA gives the new priority as the SLA reads at that moment; its first response time
   starts again too, if no reply was written yet. Every change is in the ticket's history, and
@@ -540,8 +543,10 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
   stopped has no part in it, and a ticket whose deadlines have all ended or stopped has none.
 - A deadline that was missed stays missed, whatever happens to the ticket afterwards: a change of
   priority, a move, a reopening.
-- Closing a ticket without resolving it, or one nobody replied to, stops the times still running. A
-  deadline missed by then is missed; one not missed counts neither as met nor as missed.
+- Closing a ticket without resolving it, or one nobody replied to, ends the deadlines that have not
+  ended, stopped or not. One missed by then is missed; one not missed counts neither as met nor as
+  missed. The same holds for a ticket reopened and then closed without another solution, though it
+  met its deadline at the one before.
 - Apart from a change of priority and a move, a ticket keeps the SLA it was opened with, as it
   read then: editing an SLA, giving a customer another one or making another one the default applies
   to the tickets opened afterwards, and retiring an SLA to no ticket, open or to come.

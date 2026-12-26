@@ -1635,7 +1635,7 @@ async fn closing_a_waiting_ticket_ends_its_deadline(db: PgPool) {
 /// When what is left cannot be counted, as with a time zone the core does not know any more, a ticket
 /// changes state all the same, a requester's e-mail reopening it included, and the log says so. A
 /// deadline that was running keeps its due instant while the ticket waits, and one that was stopped
-/// stays so on the open ticket, until the next change of state once the settings are right again.
+/// stays so on the open ticket; each stops and runs on with the next wait once the settings are right.
 #[sqlx::test]
 async fn a_ticket_whose_time_left_cannot_be_counted_changes_state_all_the_same(db: PgPool) {
     let desk = Desk::new(db.clone()).await;
@@ -1665,7 +1665,7 @@ async fn a_ticket_whose_time_left_cannot_be_counted_changes_state_all_the_same(d
     }
     let told = logs.text();
     for number in [stopped, running] {
-        let named = format!("ticket={number} deadline=Solution ");
+        let named = format!("ticket={number} deadline=Solution sla_version=");
         assert!(told.contains(&named), "{told}");
     }
     let state = async |number: i64| {
@@ -1699,6 +1699,38 @@ async fn a_ticket_whose_time_left_cannot_be_counted_changes_state_all_the_same(d
         desk.admin.moves(number, "open").await;
         stands(number, &format!("by {due} running")).await;
     }
+}
+
+/// A ticket reopened when what is left cannot be counted stays met at its first solution, however late
+/// the second. Reopened once more with the settings right, it runs on with the 19 hours left at the
+/// first: from Friday at 10:00, until Tuesday at 10:00.
+#[sqlx::test]
+async fn a_reopened_ticket_whose_time_left_cannot_be_counted_stays_met(db: PgPool) {
+    let desk = Desk::new(db.clone()).await;
+    make(&desk.admin, "Standard", office_hours()).await;
+    let number = desk.opens(desk.brightfield).await;
+    desk.at("2026-03-03T09:00:00Z");
+    desk.admin.moves(number, "resolved").await;
+    forget_the_time_zone(&db).await;
+    let logs = super::Logs::default();
+    {
+        let _capturing = logs.capture();
+        desk.admin.moves(number, "open").await;
+    }
+    let told = logs.text();
+    let named = format!("ticket={number} deadline=Solution sla_version=");
+    assert!(told.contains(&named), "{told}");
+    let met = format!("by {DUE} met");
+    desk.all_stand(&[number], &met).await;
+    desk.at("2026-03-06T08:00:00Z");
+    desk.admin.moves(number, "resolved").await;
+    desk.all_stand(&[number], &met).await;
+
+    desk.threshold(25).await;
+    desk.at("2026-03-06T09:00:00Z");
+    desk.admin.moves(number, "open").await;
+    desk.all_stand(&[number], "by 2026-03-10T09:00:00Z running")
+        .await;
 }
 
 /// An agent and a requester's message that reopen a waiting ticket at the same moment count what was

@@ -16,6 +16,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::error::Result;
+use crate::slas::Content;
 use crate::tickets::{Priority, TicketOrigin, TicketState};
 use crate::working_time::{Calculator, Counting, NoAnswer};
 
@@ -93,10 +94,7 @@ pub(crate) async fn start(
     priority: Priority,
     at: OffsetDateTime,
 ) -> sqlx::Result<()> {
-    let content = crate::slas::contents(tx, &[version])
-        .await?
-        .remove(&version)
-        .ok_or_else(|| sqlx::Error::Decode("a version of an SLA says nothing".into()))?;
+    let content = content_of(tx, version).await?;
     let times = content.times.of(priority);
     let first_response = match origin {
         TicketOrigin::Mail | TicketOrigin::Portal => times.first_response,
@@ -106,10 +104,7 @@ pub(crate) async fn start(
         return Ok(());
     }
     let counting = times.counting();
-    let calculator = crate::slas::stored_settings(&mut **tx)
-        .await?
-        .and_then(|settings| content.calculator(&settings))
-        .map_err(|e| e.to_string());
+    let calculator = calculator_of(tx, &content).await?;
     for (kind, time) in [
         (Kind::FirstResponse, first_response),
         (Kind::Solution, times.solution),
@@ -181,8 +176,8 @@ pub(crate) async fn follow(
     at: OffsetDateTime,
 ) -> sqlx::Result<()> {
     match to {
-        TicketState::Open => stop_or_run_on(tx, ticket, false, at).await,
-        TicketState::Waiting => stop_or_run_on(tx, ticket, true, at).await,
+        TicketState::Open => stop_or_run_on(tx, ticket, Turn::RunsOn, at).await,
+        TicketState::Waiting => stop_or_run_on(tx, ticket, Turn::Stops, at).await,
         TicketState::Resolved => end(tx, ticket, Kind::Solution, at).await,
         TicketState::Closed => close(tx, ticket, at).await,
     }
@@ -207,18 +202,35 @@ async fn close(
     Ok(())
 }
 
+/// What the time of a solution deadline does as its ticket changes state.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Turn {
+    Stops,
+    RunsOn,
+}
+
+/// The time of a deadline, as its row keeps it.
+enum TimeKept {
+    /// It is used up at this instant.
+    Until(OffsetDateTime),
+    /// It is stopped, with this much of it used.
+    Used(Duration),
+}
+
 /// Stops the time of the ticket's solution deadline at `at`, or has it run on from then with what
 /// was left. One that was met did not use the time since, and has not ended any more; one missed,
 /// also when it has not ended, stays missed.
 ///
-/// What is left is counted by the version the ticket took, under the installation's settings as they
-/// are. When that has no answer, as in [`start`], the deadline stays as it is, running, stopped or
-/// met, until the ticket next changes state, and the log says so: what changes a ticket, a received
-/// message above all, never waits for the settings to be put right.
+/// What is left of a time in the coverage is counted by the version the ticket took, under the
+/// installation's settings as they are. When that has no answer, as in [`start`], the deadline stays
+/// as it is and the log says so: what changes a ticket, a received message above all, never waits
+/// for the settings to be put right. One left running is due when it was, and that wait is not given
+/// back; one left stopped runs on after the next wait; one left met stays so, whenever the ticket is
+/// resolved again, unless it waits or is reopened once more.
 async fn stop_or_run_on(
     tx: &mut Transaction<'_, Postgres>,
     ticket: Uuid,
-    stop: bool,
+    turn: Turn,
     at: OffsetDateTime,
 ) -> sqlx::Result<()> {
     #[derive(sqlx::FromRow)]
@@ -245,44 +257,58 @@ async fn stop_or_run_on(
     let Some(row) = row else {
         return Ok(());
     };
+    let kept = match (row.due_at, row.used_microseconds) {
+        (Some(due_at), None) => TimeKept::Until(due_at),
+        (None, Some(used)) => TimeKept::Used(Duration::microseconds(used)),
+        _ => {
+            let why = "a deadline is neither running nor stopped";
+            return Err(sqlx::Error::Decode(why.into()));
+        }
+    };
     if row.ended_at.is_none() {
-        let as_it_is = match row.due_at {
-            None => stop,
-            Some(due_at) => !stop || at > due_at,
+        let as_it_is = match kept {
+            TimeKept::Until(due_at) => turn == Turn::RunsOn || at > due_at,
+            TimeKept::Used(_) => turn == Turn::Stops,
         };
         if as_it_is {
             return Ok(());
         }
     }
-    let counted_by = if row.at_all_hours {
-        Ok(CountedBy::TheClock)
-    } else {
-        counted_by_version(tx, row.version).await?
+    let counted_by = match row.version {
+        _ if row.at_all_hours => Ok(CountedBy::TheClock),
+        Some(version) => {
+            let content = content_of(tx, version).await?;
+            calculator_of(tx, &content)
+                .await?
+                .map(CountedBy::the_coverage_of)
+        }
+        None => Err("the ticket has no SLA".to_owned()),
     };
-    let counted_by = || counted_by.as_ref().map_err(String::clone);
     let given = Duration::seconds(row.working_seconds);
-    let left = match row.due_at {
+    let left = match (&kept, &counted_by) {
+        (TimeKept::Used(used), _) => Ok(given - *used),
         // Its time was used until now or, on one that was met, until then. Under settings changed
         // since, what is left can come to more than it was given.
-        Some(due_at) => counted_by()
-            .and_then(|by| by.between(row.ended_at.unwrap_or(at), due_at))
+        (TimeKept::Until(due_at), Ok(counted_by)) => counted_by
+            .between(row.ended_at.unwrap_or(at), *due_at)
             .map(|left| left.min(given)),
-        None => Ok(given - Duration::microseconds(row.used_microseconds.unwrap_or(0))),
+        (TimeKept::Until(_), Err(why)) => Err(why.clone()),
     };
-    let stands = left.and_then(|left| {
-        if stop {
-            let used = i64::try_from((given - left).whole_microseconds());
-            return Ok((None, Some(used.map_err(|e| e.to_string())?)));
-        }
-        let due_at = counted_by()?.ends_at(at, left)?;
-        Ok((Some(due_at), None))
+    let changed = left.and_then(|left| match turn {
+        Turn::Stops => Ok(TimeKept::Used(given - left)),
+        Turn::RunsOn => counted_by?.ends_at(at, left).map(TimeKept::Until),
     });
-    let (due_at, used) = match stands {
-        Ok(stands) => stands,
+    let (due_at, used) = match changed {
+        Ok(TimeKept::Until(due_at)) => (Some(due_at), None),
+        Ok(TimeKept::Used(used)) => {
+            let used = i64::try_from(used.whole_microseconds());
+            (None, Some(used.map_err(|e| sqlx::Error::Encode(e.into()))?))
+        }
         Err(why) => {
-            tracing::warn!(ticket = row.number, deadline = ?Kind::Solution, why,
-                "what is left of a deadline of a ticket cannot be worked out: the deadline stays as \
-                 it is until the ticket next changes state");
+            tracing::warn!(ticket = row.number, deadline = ?Kind::Solution,
+                sla_version = row.version.map(tracing::field::display), why,
+                "what is left of a deadline of a ticket cannot be worked out: the ticket changes \
+                 state and the deadline stays as it was");
             return Ok(());
         }
     };
@@ -299,14 +325,18 @@ async fn stop_or_run_on(
     Ok(())
 }
 
-/// How the working time of a deadline is counted, for one whose ticket changes state. What has no
-/// answer says why, for the log.
+/// How the working time of a deadline that has started is counted. What has no answer says why, for
+/// the log.
 enum CountedBy {
     TheClock,
     ACoverage(Box<Calculator>),
 }
 
 impl CountedBy {
+    fn the_coverage_of(calculator: Calculator) -> CountedBy {
+        CountedBy::ACoverage(Box::new(calculator))
+    }
+
     fn between(
         &self,
         from: OffsetDateTime,
@@ -335,22 +365,22 @@ impl CountedBy {
     }
 }
 
-/// The coverage of `version`, under the installation's settings as they are now.
-async fn counted_by_version(
-    tx: &mut Transaction<'_, Postgres>,
-    version: Option<Uuid>,
-) -> sqlx::Result<std::result::Result<CountedBy, String>> {
-    let Some(version) = version else {
-        return Ok(Err("the ticket has no SLA".to_owned()));
-    };
-    let content = crate::slas::contents(tx, &[version])
+/// What the version `version` of an SLA says.
+async fn content_of(tx: &mut Transaction<'_, Postgres>, version: Uuid) -> sqlx::Result<Content> {
+    crate::slas::contents(tx, &[version])
         .await?
         .remove(&version)
-        .ok_or_else(|| sqlx::Error::Decode("a version of an SLA says nothing".into()))?;
+        .ok_or_else(|| sqlx::Error::Decode("a version of an SLA says nothing".into()))
+}
+
+/// What `content` counts by under the installation's settings as they are now, or why it cannot.
+async fn calculator_of(
+    tx: &mut Transaction<'_, Postgres>,
+    content: &Content,
+) -> sqlx::Result<std::result::Result<Calculator, String>> {
     Ok(crate::slas::stored_settings(&mut **tx)
         .await?
         .and_then(|settings| content.calculator(&settings))
-        .map(|calculator| CountedBy::ACoverage(Box::new(calculator)))
         .map_err(|e| e.to_string()))
 }
 
@@ -396,7 +426,7 @@ pub async fn of_tickets(
         .collect();
     versions.sort_unstable();
     versions.dedup();
-    let calculators = calculators(db, &versions).await?;
+    let coverages = coverages(db, &versions).await?;
     // What a deadline comes in the order of; one that ended, or is stopped, has no part in it.
     let due_first = |row: &Row| {
         let due_at = row.due_at.filter(|_| row.outcome.is_none())?;
@@ -419,16 +449,12 @@ pub async fn of_tickets(
             (None, None) => State::Stopped,
             (None, Some(due_at)) if now > due_at => State::Missed,
             (None, Some(due_at)) => {
-                let left = if row.at_all_hours {
-                    Some(due_at - now)
+                let counted_by = if row.at_all_hours {
+                    Some(&CountedBy::TheClock)
                 } else {
-                    row.version
-                        .and_then(|version| calculators.get(&version))
-                        .and_then(|counted_by| {
-                            let in_coverage = Counting::InCoverage;
-                            counted_by.between(in_coverage, now, due_at).ok()
-                        })
+                    row.version.and_then(|version| coverages.get(&version))
                 };
+                let left = counted_by.and_then(|by| by.between(now, due_at).ok());
                 match left {
                     Some(left)
                         if is_at_risk(left, row.working_seconds, row.at_risk_below_percent) =>
@@ -462,7 +488,7 @@ fn is_at_risk(left: Duration, given_seconds: i64, below_percent: i16) -> bool {
 
 /// What each of `versions` counts by, under the installation's settings as they are now; without
 /// those that can count nothing under them.
-async fn calculators(db: &PgPool, versions: &[Uuid]) -> Result<HashMap<Uuid, Calculator>> {
+async fn coverages(db: &PgPool, versions: &[Uuid]) -> Result<HashMap<Uuid, CountedBy>> {
     if versions.is_empty() {
         return Ok(HashMap::new());
     }
@@ -473,6 +499,9 @@ async fn calculators(db: &PgPool, versions: &[Uuid]) -> Result<HashMap<Uuid, Cal
     Ok(crate::slas::contents(&mut db, versions)
         .await?
         .into_iter()
-        .filter_map(|(version, content)| Some((version, content.calculator(&settings).ok()?)))
+        .filter_map(|(version, content)| {
+            let calculator = content.calculator(&settings).ok()?;
+            Some((version, CountedBy::the_coverage_of(calculator)))
+        })
         .collect())
 }

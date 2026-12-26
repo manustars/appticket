@@ -257,9 +257,10 @@ one of the two, which a time that counts at all hours needs as well, the ticket 
 that deadline and the core's log says so with a warning for each, which names the ticket by its
 number and the deadline: set the two again, or edit the SLA. A ticket opened meanwhile does not get
 that deadline afterwards. A ticket that starts to wait, or is open again, meanwhile changes state
-all the same, and its solution deadline stays as it was until the next change of state, with a
-warning in the log too. While the time left cannot be counted either, a deadline already running in
-the hours of a coverage reads as running until its due instant, never as at risk.
+all the same. A solution deadline in the hours of a coverage then stays as it was, with a warning in
+the log too, and a wait that did not stop it is not given back afterwards; one at all hours stops
+and runs on by the clock. While the time left cannot be counted either, a deadline already running
+in the hours of a coverage reads as running until its due instant, never as at risk.
 
 A ticket is put in Waiting only with a [waiting reason](../GLOSSARY.md#work): for the customer, for a
 supplier or another third party, or for an intervention agreed for a date, which must not be past by
