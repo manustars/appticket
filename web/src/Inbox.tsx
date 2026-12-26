@@ -33,6 +33,9 @@ type Done =
   | { kind: 'attached'; ticket: number }
   | { kind: 'discarded'; sender: string }
 
+/** The core lists at most this many messages, the oldest: more may be waiting then. */
+const listLimit = 200
+
 export function Inbox({ messages, onChanged, onSignedOut }: Props) {
   const { t, errorText } = useI18n()
   const [customers, setCustomers] = useState<CustomerEntry[] | null>(null)
@@ -62,7 +65,9 @@ export function Inbox({ messages, onChanged, onSignedOut }: Props) {
 
   const head = (
     <PageHead title={t('desk.inbox')}
-      line={messages && messages.length > 0 && t('inbox.count', { count: messages.length })} />
+      line={messages && messages.length > 0 && (messages.length < listLimit
+        ? t('inbox.count', { count: messages.length })
+        : t('inbox.countOldest', { limit: listLimit }))} />
   )
   if (messages === null) return head
   return (
@@ -122,8 +127,19 @@ function InboxItem({ message: m, customers, canSort, onDone, onChanged, onSigned
   // Closing a form gives the keyboard back to the button that opened it.
   const openButton = useRef<HTMLButtonElement>(null)
   const attachButton = useRef<HTMLButtonElement>(null)
+  const customerField = useRef<HTMLSelectElement>(null)
   const canOpen = !m.opening_needs_all_customers
   const sender = m.from_name ? `${m.from_name} <${m.from_address}>` : m.from_address
+  /** Names the message for a screen reader, on its card and on each of the buttons all cards have. */
+  const named = t('inbox.messageNamed', {
+    subject: m.subject || t('inbox.noSubject'), sender: m.from_name || m.from_address,
+  })
+
+  // The customers may come after the form is opened: the keyboard goes to their field once it can
+  // be used, if it is still on the button that opened the form.
+  useEffect(() => {
+    if (action === 'open' && customers && document.activeElement === openButton.current) customerField.current?.focus()
+  }, [action, customers])
 
   async function run(work: () => Promise<Done>) {
     setBusy(true)
@@ -183,6 +199,8 @@ function InboxItem({ message: m, customers, canSort, onDone, onChanged, onSigned
   function choose(next: Action) {
     setAction(next)
     setError(null)
+    // Not every browser gives the keyboard to a button that is clicked.
+    if (next === 'open') openButton.current?.focus()
   }
 
   function cancel() {
@@ -192,7 +210,7 @@ function InboxItem({ message: m, customers, canSort, onDone, onChanged, onSigned
   }
 
   return (
-    <Card className="inbox-message">
+    <Card label={named} className="inbox-message">
       <div className="from">
         <span className="who">
           <span className="name">{m.from_name || m.from_address}</span>
@@ -208,10 +226,10 @@ function InboxItem({ message: m, customers, canSort, onDone, onChanged, onSigned
           {rich('inbox.answersClosed', { ticket: <FollowedTicket followed={m.answers_closed} /> })}
         </p>
       )}
-      <MessageText message={m} sender={sender} onSignedOut={onSignedOut} />
+      <MessageText message={m} named={named} sender={sender} onSignedOut={onSignedOut} />
 
       {m.proposal && (
-        <InboxProposal proposal={m.proposal} canOpenTicket={canOpen} sender={sender}
+        <InboxProposal proposal={m.proposal} canOpenTicket={canOpen} named={named} sender={sender}
           onSignedOut={onSignedOut} onDiscarded={onChanged}
           onDone={(done) => onDone(triageDone(done))} />
       )}
@@ -221,19 +239,22 @@ function InboxItem({ message: m, customers, canSort, onDone, onChanged, onSigned
         <div className="actions">
           {canOpen && (
             <button ref={openButton} type="button" className={action === 'open' ? 'current' : ''}
-              aria-expanded={action === 'open'} disabled={busy} onClick={() => choose(action === 'open' ? null : 'open')}>{t('inbox.open')}</button>
+              aria-expanded={action === 'open'} aria-label={t('inbox.openNamed', { message: named })}
+              disabled={busy} onClick={() => choose(action === 'open' ? null : 'open')}>{t('inbox.open')}</button>
           )}
           <button ref={attachButton} type="button" className={action === 'attach' ? 'current' : ''}
-            aria-expanded={action === 'attach'} disabled={busy} onClick={() => choose(action === 'attach' ? null : 'attach')}>{t('inbox.attach')}</button>
-          <button type="button" className="quiet" disabled={busy} onClick={discard}>{t('inbox.discard')}</button>
+            aria-expanded={action === 'attach'} aria-label={t('inbox.attachNamed', { message: named })}
+            disabled={busy} onClick={() => choose(action === 'attach' ? null : 'attach')}>{t('inbox.attach')}</button>
+          <button type="button" className="quiet" aria-label={t('inbox.discardNamed', { message: named })}
+            disabled={busy} onClick={discard}>{t('inbox.discard')}</button>
         </div>
       )}
 
       {canSort && canOpen && action === 'open' && (
-        <form className="inline-form" onSubmit={open}>
+        <form className="inline-form" onSubmit={open} aria-label={t('inbox.openNamed', { message: named })}>
           <label>
             {t('inbox.customer')}
-            <select required autoFocus value={customerId} disabled={!customers}
+            <select ref={customerField} required value={customerId} disabled={!customers}
               onChange={(e) => setCustomerId(e.target.value)}>
               <option value="">{customers ? t('customer.choose') : t('customer.loading')}</option>
               {customers?.map((c) => (
@@ -242,18 +263,18 @@ function InboxItem({ message: m, customers, canSort, onDone, onChanged, onSigned
             </select>
           </label>
           <button type="submit" disabled={busy || !customerId}>{t('inbox.openSubmit')}</button>
-          <button type="button" className="quiet" onClick={cancel}>{t('inbox.cancel')}</button>
+          <button type="button" className="quiet" disabled={busy} onClick={cancel}>{t('inbox.cancel')}</button>
         </form>
       )}
       {canSort && action === 'attach' && (
-        <form className="inline-form" onSubmit={attach}>
+        <form className="inline-form" onSubmit={attach} aria-label={t('inbox.attachNamed', { message: named })}>
           <label>
             {t('inbox.ticketNumber')}
             <input type="number" min={1} step={1} required autoFocus inputMode="numeric"
               value={ticketNumber} onChange={(e) => setTicketNumber(e.target.value)} />
           </label>
           <button type="submit" disabled={busy || !ticketNumber}>{t('inbox.attachSubmit')}</button>
-          <button type="button" className="quiet" onClick={cancel}>{t('inbox.cancel')}</button>
+          <button type="button" className="quiet" disabled={busy} onClick={cancel}>{t('inbox.cancel')}</button>
         </form>
       )}
       {error !== null && (
@@ -268,8 +289,10 @@ function InboxItem({ message: m, customers, canSort, onDone, onChanged, onSigned
  * whole of it below. It is read once, when the agent first opens it: a message's text never
  * changes, so the list's refreshes neither close it nor read it again.
  */
-function MessageText({ message: m, sender, onSignedOut }: {
+function MessageText({ message: m, named, sender, onSignedOut }: {
   message: InboxMessage
+  /** The message in words, for the button's name. */
+  named: string
   sender: string
   onSignedOut: () => void
 }) {
@@ -314,6 +337,7 @@ function MessageText({ message: m, sender, onSignedOut }: {
       )}
       <p className="read-whole">
         <button type="button" className="link" aria-expanded={open} aria-controls={open ? id : undefined}
+          aria-label={t(open ? 'inbox.showPreviewNamed' : 'inbox.showWholeNamed', { message: named })}
           onClick={() => void toggle()}>{t(open ? 'inbox.showPreview' : 'inbox.showWhole')}</button>
         <span role="status">{loading && t('inbox.loadingWhole')}</span>
       </p>

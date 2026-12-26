@@ -929,6 +929,8 @@ export interface Messages {
   "service.noAssets": { plural: false; placeholders: never; tags: never }
   "service.linkAsset": { plural: false; placeholders: never; tags: never }
   "inbox.count": { plural: true; placeholders: "count"; tags: never }
+  "inbox.countOldest": { plural: false; placeholders: "limit"; tags: never }
+  "inbox.messageNamed": { plural: false; placeholders: "sender" | "subject"; tags: never }
   "inbox.empty": { plural: false; placeholders: never; tags: never }
   "inbox.emptyHint": { plural: false; placeholders: never; tags: never }
   "inbox.emptyHintLimited": { plural: false; placeholders: never; tags: never }
@@ -938,6 +940,8 @@ export interface Messages {
   "inbox.answersClosed": { plural: false; placeholders: "ticket"; tags: never }
   "inbox.showWhole": { plural: false; placeholders: never; tags: never }
   "inbox.showPreview": { plural: false; placeholders: never; tags: never }
+  "inbox.showWholeNamed": { plural: false; placeholders: "message"; tags: never }
+  "inbox.showPreviewNamed": { plural: false; placeholders: "message"; tags: never }
   "inbox.loadingWhole": { plural: false; placeholders: never; tags: never }
   "inbox.wholeText": { plural: false; placeholders: "sender"; tags: never }
   "inbox.goToTicket": { plural: false; placeholders: "number"; tags: never }
@@ -947,9 +951,12 @@ export interface Messages {
   "inbox.confirmDiscard": { plural: false; placeholders: "sender"; tags: never }
   "inbox.notATicket": { plural: false; placeholders: never; tags: never }
   "inbox.open": { plural: false; placeholders: never; tags: never }
+  "inbox.openNamed": { plural: false; placeholders: "message"; tags: never }
   "inbox.cannotOpen": { plural: false; placeholders: never; tags: never }
   "inbox.attach": { plural: false; placeholders: never; tags: never }
+  "inbox.attachNamed": { plural: false; placeholders: "message"; tags: never }
   "inbox.discard": { plural: false; placeholders: never; tags: never }
+  "inbox.discardNamed": { plural: false; placeholders: "message"; tags: never }
   "inbox.customer": { plural: false; placeholders: never; tags: never }
   "inbox.openSubmit": { plural: false; placeholders: never; tags: never }
   "inbox.ticketNumber": { plural: false; placeholders: never; tags: never }
@@ -960,7 +967,9 @@ export interface Messages {
   "proposals.suggestedBy": { plural: false; placeholders: "addon"; tags: never }
   "proposals.hint": { plural: false; placeholders: "addon"; tags: never }
   "proposals.accept": { plural: false; placeholders: never; tags: never }
+  "proposals.acceptNamed": { plural: false; placeholders: "message"; tags: never }
   "proposals.discard": { plural: false; placeholders: never; tags: never }
+  "proposals.discardNamed": { plural: false; placeholders: "message"; tags: never }
   "proposals.openTicket": { plural: false; placeholders: "customer"; tags: never }
   "proposals.someCustomer": { plural: false; placeholders: never; tags: never }
   "proposals.attach": { plural: false; placeholders: "number"; tags: never }
