@@ -623,7 +623,7 @@ pub struct TicketSla {
     /// Its name now.
     pub name: String,
     /// The number of the version the ticket took: what the SLA said then holds for the ticket,
-    /// whatever was edited since.
+    /// whatever was edited since, until its priority changes or it moves to another customer.
     pub version: i32,
 }
 

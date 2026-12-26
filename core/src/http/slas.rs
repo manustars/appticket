@@ -98,7 +98,8 @@ async fn rename_sla(
 }
 
 /// Edits an SLA that is not retired: what is given becomes its new version, and the versions
-/// before stay as they were, on the tickets that took them. Refused as making an SLA is.
+/// before stay as they were, on the tickets that took them: each takes the current one when its
+/// priority changes. Refused as making an SLA is.
 #[utoipa::path(post, path = "/api/slas/{id}/versions", tag = "slas",
     params(("id" = Uuid, Path, description = "The SLA")), request_body = Content,
     responses((status = CREATED, body = Created, description = "The new version"),

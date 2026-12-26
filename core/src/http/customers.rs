@@ -135,8 +135,8 @@ async fn update_customer(
 }
 
 /// Gives a customer the default SLA, whichever it is at the time, an SLA by name, which is not
-/// retired, or none. It holds for the tickets opened from then on: those there are stay as they
-/// are.
+/// retired, or none. It holds for the tickets opened for the customer, or moved to it, from then on:
+/// those it has stay as they are.
 #[utoipa::path(put, path = "/api/customers/{id}/sla", tag = "customers",
     params(("id" = Uuid, Path, description = "The customer")), request_body = ChosenSla,
     responses((status = NO_CONTENT),
@@ -383,8 +383,9 @@ async fn preview_requester_move(
 
 /// Moves a requester identified with the wrong customer to the right one, under the rule for
 /// moving tickets: all their tickets move with them, closed ones included, and linked assets and
-/// services that do not fit the new customer are unlinked. They leave their site, and the assets
-/// they hold stay with the old customer without a holder.
+/// services that do not fit the new customer are unlinked. Each ticket takes the new customer's SLA, and
+/// its deadlines start again, as when it moves on its own; those of a closed one stay as they ended.
+/// They leave their site, and the assets they hold stay with the old customer without a holder.
 #[utoipa::path(post, path = "/api/requesters/{id}/move", tag = "customers",
     params(("id" = Uuid, Path, description = "The requester")), request_body = RequesterMoveTarget,
     responses((status = OK, body = Moved), (status = NOT_FOUND, body = Problem),

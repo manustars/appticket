@@ -242,8 +242,8 @@ pub enum ChosenSla {
     None,
 }
 
-/// Gives the customer another SLA, for the tickets opened from then on; an offboarded customer's
-/// does not change.
+/// Gives the customer another SLA, for the tickets opened for it, or moved to it, from then on; an
+/// offboarded customer's does not change.
 pub async fn choose_sla(db: &PgPool, id: Uuid, chosen: ChosenSla) -> Result<()> {
     let mut tx = db.begin().await?;
     lock_active(&mut tx, id).await?;

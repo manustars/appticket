@@ -250,7 +250,10 @@ closing a ticket not resolved ends it, as missed if it was past, else as neither
 When a ticket's priority changes, its times start again from the change, with those its SLA gives the
 new priority as the SLA reads then; when it moves to another customer they start again under that
 customer's SLA, or it has none from then on. The first response's starts again only while no agent
-has replied, and a deadline missed before stays on the ticket beside the new one.
+has replied. The solution's is stopped while the ticket waits, and on a resolved ticket it starts,
+whole, only once the ticket is reopened or put in Waiting: until then the ticket stays judged as it
+was resolved. A closed ticket that moves with its requester takes the SLA and starts no time. A
+deadline missed before stays on the ticket beside the new one.
 Agents read the SLA and the deadlines through the API for now, on the ticket and in the ticket list,
 with whether each deadline is running, at risk, stopped, missed or met and which is the nearest;
 requesters and add-ons are given neither the SLA nor the deadlines. The tickets add-ons open have no
@@ -258,14 +261,15 @@ SLA, and neither have those opened before their customer had one, those there at
 included: giving the customer one changes nothing on them, until they move to another customer. If
 the SLA gives a time that cannot be counted under the country and the time zone the installation has
 since, or the core does not know one of the two, which a time that counts at all hours needs as
-well, the ticket is opened, changes priority or moves without that deadline and the core's log says
-so with a warning for each, which names the ticket by its number and the deadline: set the two
-again, or edit the SLA. The ticket does not get that deadline afterwards, unless its priority
-changes or it moves once more. A ticket that starts to wait, or is open again, meanwhile changes
-state all the same. A solution deadline in the hours of a coverage then stays as it was, with a
-warning in the log too, and a wait that did not stop it is not given back afterwards; one at all
-hours stops and runs on by the clock. While the time left cannot be counted either, a deadline
-already running in the hours of a coverage reads as running until its due instant, never as at risk.
+well, the ticket is opened, changes priority, moves or, after either, is reopened without that
+deadline and the core's log says so with a warning for each, which names the ticket by its number
+and the deadline: set the two again, or edit the SLA. The ticket does not get that deadline
+afterwards, unless its priority changes or it moves once more. A ticket that starts to wait, or is
+open again, meanwhile changes state all the same. A solution deadline that does not start again, in
+the hours of a coverage, then stays as it was, with a warning in the log too, and a wait that did
+not stop it is not given back afterwards; one at all hours stops and runs on by the clock. While the
+time left cannot be counted either, a deadline already running in the hours of a coverage reads as
+running until its due instant, never as at risk.
 
 A ticket is put in Waiting only with a [waiting reason](../GLOSSARY.md#work): for the customer, for a
 supplier or another third party, or for an intervention agreed for a date, which must not be past by

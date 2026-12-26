@@ -98,10 +98,10 @@ pub struct TicketSummary {
     sla: Option<TicketSla>,
     /// The ticket's deadlines, as they stand now: the first response's, on a ticket from mail or
     /// from the portal, and the solution's, each when its SLA gives the ticket's priority a time for
-    /// it. When the priority changes, or the ticket moves to another customer, they start again: one
-    /// missed by then is given still, so that there can be several of a kind, in the order they
-    /// started in, of which at most the last has not ended. One that had neither ended nor been
-    /// missed by then, or when the ticket was closed, is given no more.
+    /// it. A change of priority, or a move to another customer, replaces those that have not ended,
+    /// and the solution's of a resolved ticket once it is reopened or put in Waiting. One replaced,
+    /// or not ended when the ticket was closed, is given only if it was missed: there can then be
+    /// several of a kind, in the order they started in, of which at most the last has not ended.
     #[sqlx(skip)]
     deadlines: Vec<TicketDeadline>,
     /// When the ticket was opened.
@@ -851,7 +851,7 @@ pub struct CustomerChange {
 }
 
 /// Moves the ticket to another customer, for when it was assigned to the wrong one. It takes that
-/// customer's SLA, or none, and its deadlines start again from the move.
+/// customer's SLA as it reads now, or none, and its deadlines are replaced as on a change of priority.
 #[utoipa::path(put, path = "/api/tickets/{number}/customer", tag = "tickets",
     params(("number" = i64, Path, description = "The ticket's number")),
     request_body = CustomerChange,
@@ -1079,8 +1079,8 @@ pub struct PriorityChange {
     priority: Priority,
 }
 
-/// Changes the ticket's priority. Its deadlines start again from the change, with the time its SLA
-/// gives the new priority as it reads now; the same priority given again changes none.
+/// Changes the ticket's priority. Its deadlines are replaced, as `deadlines` of the ticket says, by
+/// those its SLA gives the new priority as it reads now; the same priority given again changes none.
 #[utoipa::path(put, path = "/api/tickets/{number}/priority", tag = "tickets",
     params(("number" = i64, Path, description = "The ticket's number")),
     request_body = PriorityChange,
