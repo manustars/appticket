@@ -1,7 +1,7 @@
 // The record of remote sessions (ADR 0014): every remote session and refused attempt, which nobody
 // changes or deletes, for agents with access to all customers, narrowed by agent, customer, asset
 // and period. The add-on's identifier matches a session to its system's own log.
-import { useCallback, useId, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { addonName } from './addon'
 import {
   listAgents,
@@ -14,10 +14,13 @@ import {
   type RemoteSession,
   type RemoteSessionQuery,
 } from './api/client'
+import { Card } from './Card'
+import { CompactSelect } from './CompactSelect'
+import { CustomerOptions } from './FilterOptions'
 import { useI18n } from './i18n/context'
 import { Problem } from './Problem'
 import { remoteSessionEnd } from './remoteSession'
-import { ticketHref } from './route'
+import { assetHref, ticketHref } from './route'
 import { useLoad } from './useAction'
 
 /** The most the core lists at once (`remote_access::MAX_LISTED`). */
@@ -59,7 +62,6 @@ function query(filters: Filters): RemoteSessionQuery {
 
 export function AdminRemoteSessions({ onSignedOut }: { onSignedOut: () => void }) {
   const { t } = useI18n()
-  const id = useId()
   const [filters, setFilters] = useState<Filters>(noFilters)
   const load = useCallback(() => listRemoteSessions(query(filters)), [filters])
   const sessions = useLoad(load, onSignedOut)
@@ -72,81 +74,85 @@ export function AdminRemoteSessions({ onSignedOut }: { onSignedOut: () => void }
   const assets = useLoad<Asset[]>(loadAssets, onSignedOut)
   const change = (part: Partial<Filters>) => setFilters((before) => ({ ...before, ...part }))
 
-  // Agents who left the help desk are no longer listed as agents, but stay in the record.
-  const agentChoices = new Map((agents.data ?? []).map((a) => [a.id, a.name]))
-  for (const s of sessions.data ?? []) if (!agentChoices.has(s.agent_id)) agentChoices.set(s.agent_id, s.agent_name)
+  // While the sessions of other filters load, the last ones stay, so that the page does not jump;
+  // not when they fail to load. Agents who left the help desk are no longer listed as agents, but
+  // stay in the record: those met in it stay among the choices, whatever is listed next, so that
+  // the agent chosen always has its name in the filter.
+  const [last, setLast] = useState<RemoteSession[] | null>(null)
+  const [met, setMet] = useState<ReadonlyMap<string, string>>(new Map())
+  if (sessions.data && sessions.data !== last) {
+    setLast(sessions.data)
+    setMet(new Map([...met, ...sessions.data.map((s) => [s.agent_id, s.agent_name] as const)]))
+  }
+  const shown = sessions.data ?? (sessions.error === null ? last : null)
+  const loading = sessions.data === null && sessions.error === null
+  const agentChoices = new Map([...(agents.data ?? []).map((a) => [a.id, a.name] as const), ...met])
+  const narrowed = Object.values(filters).some(Boolean)
 
   return (
-    <section className="panel" aria-labelledby={`${id}-title`}>
-      <div className="title-row">
-        <h2 id={`${id}-title`}>{t('remoteSessions.title')}</h2>
-        <button type="button" className="link" onClick={() => void sessions.reload()}>
-          {t('admin.refresh')}
-        </button>
-      </div>
+    <Card title={t('remoteSessions.title')} actions={(
+      <button type="button" className="link" onClick={() => void sessions.reload()}>{t('admin.refresh')}</button>
+    )}>
       <p className="hint">{t('remoteSessions.hint')}</p>
-      <form className="inline-form" role="search" aria-label={t('remoteSessions.filters')}
+      <form className="remote-session-filters" role="search" aria-label={t('remoteSessions.filters')}
         onSubmit={(e) => e.preventDefault()}>
-        <label>
-          {t('remoteSessions.agent')}
-          <select value={filters.agent} onChange={(e) => change({ agent: e.target.value })}>
-            <option value="">{t('remoteSessions.anyAgent')}</option>
-            {[...agentChoices].map(([agentId, name]) => <option key={agentId} value={agentId}>{name}</option>)}
-          </select>
-        </label>
-        <label>
-          {t('remoteSessions.customer')}
-          <select value={filters.customer} onChange={(e) => change({ customer: e.target.value, asset: '' })}>
-            <option value="">{t('filters.allCustomers')}</option>
-            {customers.data?.map((c) => (
-              <option key={c.id} value={c.id}>{c.is_help_desk ? t('customer.helpDesk', { name: c.name }) : c.name}</option>
-            ))}
-          </select>
-        </label>
+        <CompactSelect label={t('remoteSessions.agent')} value={filters.agent} onChange={(agent) => change({ agent })}>
+          <option value="">{t('remoteSessions.anyAgent')}</option>
+          {[...agentChoices].map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+        </CompactSelect>
+        <CompactSelect label={t('remoteSessions.customer')} value={filters.customer}
+          onChange={(customer) => change({ customer, asset: '' })}>
+          <option value="">{t('filters.allCustomers')}</option>
+          <CustomerOptions list={customers.data} chosen={filters.customer} unknown={t('statistics.notFound')} />
+        </CompactSelect>
         {filters.customer && (
-          <label>
-            {t('remoteSessions.asset')}
-            <select value={filters.asset} onChange={(e) => change({ asset: e.target.value })}>
-              <option value="">{t('remoteSessions.anyAsset')}</option>
-              {assets.data?.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-            </select>
-          </label>
+          <CompactSelect label={t('remoteSessions.asset')} value={filters.asset} onChange={(asset) => change({ asset })}>
+            <option value="">{t('remoteSessions.anyAsset')}</option>
+            {assets.data?.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+          </CompactSelect>
         )}
-        <label>
-          {t('remoteSessions.from')}
+        <label className="compact-select">
+          <span>{t('remoteSessions.from')}</span>
           <input type="date" value={filters.from} max={filters.to || undefined}
             onChange={(e) => change({ from: e.target.value })} />
         </label>
-        <label>
-          {t('remoteSessions.to')}
+        <label className="compact-select">
+          <span>{t('remoteSessions.to')}</span>
           <input type="date" value={filters.to} min={filters.from || undefined}
             onChange={(e) => change({ to: e.target.value })} />
         </label>
-        {Object.values(filters).some(Boolean) && (
-          <button type="button" className="link" onClick={() => setFilters(noFilters)}>
-            {t('remoteSessions.clear')}
-          </button>
+        {narrowed && (
+          <button type="button" className="quiet" onClick={() => setFilters(noFilters)}>{t('remoteSessions.clear')}</button>
         )}
       </form>
       <Problem error={sessions.error ?? agents.error ?? customers.error ?? assets.error} />
-      {sessions.data?.length === 0 && <p className="empty">{t('remoteSessions.empty')}</p>}
-      {sessions.data && sessions.data.length > 0 && (
-        <table className="data">
-          <thead>
-            <tr>
-              <th>{t('remoteSessions.started')}</th><th>{t('remoteSessions.agent')}</th>
-              <th>{t('remoteSessions.asset')}</th><th>{t('remoteSessions.view')}</th>
-              <th>{t('remoteSessions.ticket')}</th><th>{t('remoteSessions.outcome')}</th>
-              <th>{t('remoteSessions.sessionId')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {sessions.data.map((s) => <Row key={s.id} session={s} />)}
-          </tbody>
-        </table>
+      {/* Always in the page, so that screen readers hear its words when they come; seen only while
+          there is no table to look at. */}
+      <p className={shown?.length ? 'visually-hidden' : 'muted loading-line'} role="status">
+        {loading ? t('remoteSessions.loading') : ''}
+      </p>
+      {sessions.data?.length === 0 && (
+        <p className="empty">{narrowed ? t('remoteSessions.noMatch') : t('remoteSessions.empty')}</p>
       )}
-      {sessions.data?.length === listed && <p className="hint">{t('remoteSessions.limit', { count: listed })}</p>}
-    </section>
+      {shown && shown.length > 0 && (
+        <div className="table-scroll" aria-busy={loading}>
+          <table className="data remote-session-record">
+            <thead>
+              <tr>
+                <th>{t('remoteSessions.started')}</th><th>{t('remoteSessions.agent')}</th>
+                <th>{t('remoteSessions.asset')}</th><th>{t('remoteSessions.view')}</th>
+                <th>{t('remoteSessions.ticket')}</th><th>{t('remoteSessions.outcome')}</th>
+                <th>{t('remoteSessions.sessionId')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((s) => <Row key={s.id} session={s} />)}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {shown?.length === listed && <p className="hint">{t('remoteSessions.limit', { count: listed })}</p>}
+    </Card>
   )
 }
 
@@ -154,19 +160,19 @@ function Row({ session: s }: { session: RemoteSession }) {
   const { t, formatTime } = useI18n()
   const none = <span className="muted">—</span>
   return (
-    <tr className={s.refused ? 'refused' : ''}>
+    <tr>
       <td><time dateTime={s.started_at}>{formatTime(s.started_at)}</time></td>
-      <td>{s.agent_name}</td>
-      <td>
-        {s.asset_name} <span className="muted">{s.customer_name}</span>
+      <td className="name">{s.agent_name}</td>
+      <td className="asset">
+        <a href={assetHref(s.asset_id)}>{s.asset_name}</a> <span className="muted">{s.customer_name}</span>
       </td>
       <td>
         {t(`remoteAccess.${s.view}`)}
         {s.addon && <> <span className="muted">{addonName(s.addon, s.addon_display_name)}</span></>}
       </td>
       <td>{s.ticket_number ? <a href={ticketHref(s.ticket_number)}>#{s.ticket_number}</a> : none}</td>
-      <td><Outcome session={s} /></td>
-      <td>{s.addon_session_id ? <code>{s.addon_session_id}</code> : none}</td>
+      <td className={s.refused ? 'outcome refused' : 'outcome'}><Outcome session={s} /></td>
+      <td className="identifier">{s.addon_session_id ? <code>{s.addon_session_id}</code> : none}</td>
     </tr>
   )
 }
