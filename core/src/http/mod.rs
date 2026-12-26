@@ -45,6 +45,7 @@ mod portal;
 mod portal_identity_provider;
 mod remote_access;
 mod slas;
+mod statistics;
 mod tickets;
 mod topics;
 mod web;
@@ -505,6 +506,7 @@ fn api_router() -> OpenApiRouter<AppState> {
         .merge(catalog::routes())
         .merge(topics::routes())
         .merge(slas::routes())
+        .merge(statistics::routes())
         .merge(remote_access::routes())
         .merge(addon::routes())
         .merge(admin::routes())

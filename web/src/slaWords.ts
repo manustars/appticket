@@ -12,7 +12,7 @@ type Words = Pick<I18n, 't' | 'locale'>
 
 const week = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] as const
 /** The most urgent first, as it is the one asked about first. */
-const priorities: readonly Priority[] = ['urgent', 'high', 'normal', 'low']
+export const priorities: readonly Priority[] = ['urgent', 'high', 'normal', 'low']
 
 /** The name of a day of the week, by its place in `week`. */
 const dayName = (day: number, locale: Locale) =>

@@ -80,19 +80,28 @@ pub(crate) async fn stored_settings(db: impl PgExecutor<'_>) -> sqlx::Result<Res
     }))
 }
 
-/// Which day it is at `now` by the installation's time zone. One the core does not know, as after
-/// its database of time zones changed, is refused with what to do.
-pub(crate) async fn today(db: impl PgExecutor<'_>, now: OffsetDateTime) -> Result<Date> {
+/// The installation's time zone, for who counts by its days and needs none of the other settings.
+pub(crate) async fn installation_time_zone(db: impl PgExecutor<'_>) -> Result<TimeZone> {
     let name: String = sqlx::query_scalar("SELECT time_zone FROM installation_settings")
         .fetch_one(db)
         .await?;
-    match TimeZone::named(&name) {
-        Some(zone) => Ok(zone.day_at(now)?),
-        None => rule(format!(
+    known_time_zone(&name)
+}
+
+/// The installation's time zone by the name it is kept with. One the core does not know, as after
+/// its database of time zones changed, is refused with what to do.
+fn known_time_zone(name: &str) -> Result<TimeZone> {
+    TimeZone::named(name).ok_or_else(|| {
+        Error::Rule(format!(
             "the help desk's time zone, {name}, is not one the core knows, so it cannot tell what \
              day it is: someone who manages SLAs has to set it again"
-        )),
-    }
+        ))
+    })
+}
+
+/// Which day it is at `now` by the installation's time zone.
+pub(crate) async fn today(db: impl PgExecutor<'_>, now: OffsetDateTime) -> Result<Date> {
+    Ok(installation_time_zone(db).await?.day_at(now)?)
 }
 
 /// Refuses a share of deadlines to respect, the installation's or a customer's own, that is none.
@@ -361,12 +370,7 @@ impl Content {
     /// What working time is counted by under this content, in the installation's country and time
     /// zone.
     pub fn calculator(&self, settings: &Settings) -> Result<Calculator> {
-        let Some(time_zone) = TimeZone::named(&settings.time_zone) else {
-            return rule(
-                "the installation's time zone is not one the product knows: set it again, where \
-                 the SLAs are administered",
-            );
-        };
+        let time_zone = known_time_zone(&settings.time_zone)?;
         Ok(Calculator {
             coverage: self.coverage()?,
             closed_days: self

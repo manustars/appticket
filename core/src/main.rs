@@ -55,6 +55,7 @@ mod sentences;
 mod sign_in_limits;
 mod sites;
 mod slas;
+mod statistics;
 mod supplied_assets;
 #[cfg(test)]
 mod testing;

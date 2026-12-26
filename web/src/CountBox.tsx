@@ -1,5 +1,6 @@
-// A count box: a number under what it counts, in a row of them (.count-boxes in index.css). One
-// that narrows what is shown below it is a button, pressed while it does.
+// A count box: a number under what it counts, with a line under it if any, in a row of them
+// (.count-boxes in index.css). One that narrows what is shown below it is a button, pressed while it
+// does.
 import type { ReactNode } from 'react'
 
 interface Props {
@@ -7,6 +8,8 @@ interface Props {
   label: ReactNode
   /** The count, already formatted for the language. */
   value: ReactNode
+  /** A line under the count: its change, or what it is of. */
+  line?: ReactNode
   /**
    * What the count asks for: attention soon (`warn`) or now (`danger`). The label says what is
    * counted, so the colour never says it alone.
@@ -20,12 +23,13 @@ interface Props {
   disabled?: boolean
 }
 
-export function CountBox({ label, value, tone, empty = false, onPress, pressed = false, disabled = false }: Props) {
+export function CountBox({ label, value, line, tone, empty = false, onPress, pressed = false, disabled = false }: Props) {
   const classes = ['count-box', !empty && tone, empty && 'none'].filter(Boolean).join(' ')
   const content = (
     <>
       <span className="count-label">{label}</span>
       <span className="count-value">{value}</span>
+      {line && <span className="count-line">{line}</span>}
     </>
   )
   if (!onPress) return <div className={classes}>{content}</div>

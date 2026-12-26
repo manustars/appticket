@@ -2,7 +2,7 @@
 // keep one in view in a window too narrow for them all, and at which ends they go on out of view.
 import type { Route } from './route'
 
-export type Section = 'tickets' | 'inbox' | 'assets' | 'customers' | 'services' | 'admin'
+export type Section = 'tickets' | 'inbox' | 'assets' | 'customers' | 'services' | 'statistics' | 'admin'
 
 /** The section the page is in; none for the agent's account, which their menu leads to. */
 export function sectionOf(route: Route): Section | null {

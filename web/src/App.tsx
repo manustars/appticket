@@ -41,6 +41,7 @@ import { ServicePage, Services } from './Services'
 import { SessionContext, type Session } from './session'
 import { useSessionEnd, type Deadlines, type EndReason } from './sessionEnd'
 import { SessionWarnings } from './SessionWarnings'
+import { Statistics } from './Statistics'
 import { ThemeSwitcher } from './ThemeSwitcher'
 import { RequesterPage } from './Requester'
 import { usePoll } from './usePoll'
@@ -374,6 +375,8 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
                 <Services onSignedOut={onSignedOut} />
               ) : route.view === 'service' ? (
                 <ServicePage key={route.id} id={route.id} onSignedOut={onSignedOut} />
+              ) : route.view === 'statistics' ? (
+                <Statistics tab={route.tab} filters={route.filters} onSignedOut={onSignedOut} />
               ) : route.view === 'admin' ? (
                 <Admin tab={route.tab} onSignedOut={onSignedOut} />
               ) : route.view === 'account' ? (

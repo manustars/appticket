@@ -65,7 +65,10 @@ export type SlaContent = Schemas['SlaContent']
 export type SlaPriorityTimes = Schemas['SlaPriorityTimes']
 export type SlaSettings = Schemas['SlaSettings']
 export type SlaTime = Schemas['SlaTime']
+export type StatisticsFigure = Schemas['StatisticsFigure']
+export type StatisticsOverview = Schemas['StatisticsOverview']
 export type TicketDetail = Schemas['AgentTicket']
+export type TicketOrigin = Schemas['TicketOrigin']
 export type TicketState = Schemas['TicketState']
 export type WaitingReason = Schemas['WaitingReason']
 export type TicketSummary = Schemas['TicketSummary']
@@ -283,6 +286,23 @@ function withQuery(path: string, query: Readonly<Record<string, string | undefin
   for (const [name, value] of Object.entries(query)) if (value) params.set(name, value)
   const search = params.toString()
   return search ? `${path}?${search}` : path
+}
+
+/** The period and the filters of the statistics; one left out does not narrow. */
+export type StatisticsQuery = {
+  /** `7d`, `30d`, `90d` or `12m`, which end today; or else both `from` and `to`. */
+  period?: string
+  from?: string
+  to?: string
+  customer?: string
+  topic?: string
+  priority?: string
+  origin?: string
+}
+
+/** The Overview of the statistics: the tickets opened and resolved in the period. */
+export function statisticsOverview(query: StatisticsQuery): Promise<StatisticsOverview> {
+  return json('GET', withQuery('/api/statistics/overview', query))
 }
 
 export function listInbox(ownRefresh: OwnRefresh = false): Promise<InboxMessage[]> {

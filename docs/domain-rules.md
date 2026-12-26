@@ -570,6 +570,21 @@ Decided in [ADR 0021](adr/0021-figures-per-agent-are-off-until-the-help-desk-tur
   deadlines met and missed, and the messages of the inbox sorted within its time limit or not.
   They count apart the tickets that were reopened and those whose priority changed, and the time
   tickets waited by waiting reason.
+- Statistics are of a period: whole days of the installation's time zone, the first and the last
+  included, three years at most. The ready-made ones end today: 7, 30 or 90 days, or 12 months. A
+  figure is compared with the period of as many days that ends the day before.
+- A ticket counts as opened on the day of its opening, and as resolved on the day of its last
+  solution, while that stands: one reopened since does not count as resolved until it is resolved
+  again, one closed after it was resolved still does, and one closed without being resolved never
+  does.
+- A ticket counts under the customer, the topic and the priority it has when the figures are read,
+  as in the ticket list: moved to another customer, it counts there with its past, and no longer
+  where it was.
+- When a ticket was resolved is known only from when the core keeps changes of state. A ticket
+  resolved before counts as opened and not as resolved. While the period, or the one it is
+  compared with, starts before the first whole day on which they were kept, and a ticket counted
+  is older than that, the page says from which day the figures are complete, and what cannot be
+  compared is not.
 - A ticket's times are counted in the coverage of its SLA, and of the default SLA for a ticket
   without one; they can be read in clock hours instead.
 - The share of deadlines met is shown against the share to respect: the installation's standard

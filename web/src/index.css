@@ -1520,6 +1520,7 @@ input[type='file']::file-selector-button { margin-right: 0.75rem; padding: 0.3re
 .count-box { display: grid; align-content: start; gap: 0.1rem; min-width: 0; padding: 0.8rem 1rem; font-weight: 400; text-align: left; }
 .count-label { color: var(--muted); font-size: 0.8667rem; overflow-wrap: anywhere; }
 .count-value { font-size: 1.9333rem; font-weight: 800; line-height: 1.15; }
+.count-line { color: var(--muted); font-size: 0.8667rem; overflow-wrap: anywhere; }
 .count-box.warn { border-color: var(--warn-line); background: var(--warn-bg); }
 .count-box.warn .count-value { color: var(--warn); }
 .count-box.danger { border-color: var(--danger-line); background: var(--danger-bg); }
@@ -1728,3 +1729,15 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 @media (forced-colors: active) {
   .bench-row[aria-current] { border-color: Highlight; border-inline-start-width: 4px; }
 }
+
+/* The statistics: the period and the filters in one row that wraps, then the tab's figures. */
+.page.statistics { grid-template-columns: minmax(0, 1fr); max-width: 80rem; }
+.page.statistics > p { margin: 0; }
+.page.statistics > [role='status']:empty { position: absolute; }
+.statistics-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.6rem; }
+.statistics-filters > .error { flex-basis: 100%; margin: 0; }
+/* A day in a pill as the choices beside it. */
+.compact-select input[type='date'] { width: auto; margin: 0; padding: 0.2rem 0.6rem 0.2rem 0.15rem; border: 0; border-radius: 0 999px 999px 0; background: transparent; font-size: 0.8667rem; font-weight: 700; }
+.compact-select input:focus-visible { outline: none; }
+.compact-select:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.compact-select:has(input[aria-invalid='true']) { border-color: var(--danger); }

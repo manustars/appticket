@@ -7,7 +7,7 @@ import { countAssetProblems } from './api/client'
 import { Avatar } from './Avatar'
 import { useI18n } from './i18n/context'
 import { LanguageSwitcher } from './i18n/LanguageSwitcher'
-import { accountHref, adminHref, assetsHref, customersHref, inboxHref, servicesHref } from './route'
+import { accountHref, adminHref, assetsHref, customersHref, inboxHref, servicesHref, statisticsHref } from './route'
 import { moreToShow, scrollToShow, type Section } from './sections'
 import { roleLabel, useSession } from './session'
 import { ThemeSwitcher } from './ThemeSwitcher'
@@ -57,6 +57,7 @@ export function Bar({ section, accountCurrent, listHref, tickets, inbox, onLeave
         <AssetsSection current={current('assets')} onSignedOut={onSignedOut} />
         <a href={customersHref} aria-current={current('customers')}>{t('desk.customers')}</a>
         <a href={servicesHref} aria-current={current('services')}>{t('desk.services')}</a>
+        <a href={statisticsHref()} aria-current={current('statistics')}>{t('desk.statistics')}</a>
         {admin && <a href={adminHref()} aria-current={current('admin')}>{t('desk.admin')}</a>}
       </nav>
       <ThemeSwitcher />
