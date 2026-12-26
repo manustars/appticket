@@ -1,9 +1,10 @@
 //! What belongs to the whole installation needs access to all customers, whatever the role allows
 //! (ADR 0012): add-ons and their conflicts, the state of the mail and of signing in, the record of
 //! remote sessions, imports, asset kinds, topics, SLAs, the settings that go with them and the
-//! inbox time limit, creating, changing and retiring services, creating, offboarding and bringing back customers,
-//! registering their mail domains, and sending announcements from a parent ticket and resolving
-//! its children. Managing agents and roles, which need it too, are walked in `customer_access`.
+//! inbox time limit, creating, changing and retiring services, creating, offboarding and bringing
+//! back customers, registering their mail domains, and sending announcements from a parent ticket
+//! and resolving its children. Managing agents and roles, which need it too, are walked in
+//! `customer_access`.
 
 use axum::http::StatusCode;
 use serde_json::{Value, json};

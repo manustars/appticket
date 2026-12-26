@@ -45,7 +45,8 @@ pub struct Settings {
     /// The share of deadlines the help desk means to respect, in hundredths: from 1 to 100.
     pub deadlines_to_respect_percent: i16,
     /// A ticket is at risk when less than this share of a deadline's time is left, in hundredths:
-    /// from 0, with which no ticket is, to 100.
+    /// from 0, with which no ticket is, to 100. A message waiting in the inbox is near the inbox time
+    /// limit when less than this share of it is left.
     pub at_risk_below_percent: i16,
 }
 
@@ -194,16 +195,17 @@ pub struct DayOfCoverage {
 #[sqlx(type_name = "text", rename_all = "snake_case")]
 #[schema(as = SlaTimeUnit)]
 pub enum Unit {
-    /// Minutes of coverage, or of the clock for a priority that counts at all hours.
+    /// Minutes of coverage, or of the clock for a priority that counts at all hours and for the
+    /// inbox time limit while no SLA exists.
     Minutes,
-    /// Hours of coverage, or of the clock for a priority that counts at all hours.
+    /// Hours of coverage, or of the clock as for minutes.
     Hours,
     /// Each worth the hours of the longest day of the coverage, and 24 hours for a priority that
-    /// counts at all hours.
+    /// counts at all hours. Not a unit of the inbox time limit.
     WorkingDays,
 }
 
-/// A time an SLA gives: a number with its unit.
+/// A time an SLA gives, or the inbox time limit, which is part of no SLA: a number with its unit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[schema(as = SlaTime)]
 pub struct Amount {

@@ -65,6 +65,7 @@ export type Sla = Schemas['Sla']
 export type SlaContent = Schemas['SlaContent']
 export type SlaPriorityTimes = Schemas['SlaPriorityTimes']
 export type SlaSettings = Schemas['SlaSettings']
+export type CurrentInboxTimeLimit = Schemas['CurrentInboxTimeLimit']
 export type InboxMessageTimeLimit = Schemas['InboxMessageTimeLimit']
 export type SlaTime = Schemas['SlaTime']
 export type StatisticsTicketsInBucket = Schemas['StatisticsTicketsInBucket']
@@ -529,10 +530,9 @@ export function getSlaSettings(ownRefresh: OwnRefresh = false): Promise<SlaSetti
   return json('GET', '/api/sla-settings', undefined, { ownRefresh })
 }
 
-/** The time within which a message waiting in the inbox should be sorted; null when none is set. */
-export async function getInboxTimeLimit(ownRefresh: OwnRefresh = false): Promise<SlaTime | null> {
-  const { limit } = await json<Schemas['InboxTimeLimit']>('GET', '/api/inbox-time-limit', undefined, { ownRefresh })
-  return limit
+/** The time within which a message waiting in the inbox should be sorted, and whether it can be counted now. */
+export function getInboxTimeLimit(ownRefresh: OwnRefresh = false): Promise<CurrentInboxTimeLimit> {
+  return json('GET', '/api/inbox-time-limit', undefined, { ownRefresh })
 }
 
 /** Sets the inbox time limit, or takes it away with null. */

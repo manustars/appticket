@@ -236,16 +236,17 @@ default and change these four values, through the API for now
 again, while a new threshold for at risk holds at once for the tickets already open. Only the
 Administrator manages SLAs until a role is given the permission.
 
-Messages that wait in the inbox can have a time limit of their own, the
-[inbox time limit](../GLOSSARY.md#work), which is not set until the help desk sets it.
-Agents who manage SLAs and have access to all customers set it in the UI, under Administration, Mail
-and signing in, in minutes or hours (`/api/inbox-time-limit` in the API). It counts from when a
+Messages that wait in the inbox can have a time limit of their own, the [inbox time
+limit](../GLOSSARY.md#work), which is not set until the help desk sets it. Agents who manage SLAs
+and have access to all customers set it in the UI, under Administration, Mail and signing in, in
+minutes or hours, 720 hours at most (`/api/inbox-time-limit` in the API). It counts from when a
 message arrived, in the hours of the default SLA, and by the clock while no SLA exists; each message
 in the inbox then shows how much is left or by how much it is past, and nothing else happens to it.
 A limit cannot be set while the default SLA has no hours on any day, and one set before is not
 counted. From the upgrade that brings it, the core also keeps when each message was sorted and
 whether it opened a ticket, was attached to one or was discarded. For messages sorted before, it
-fills this in only where the database tells: not for one attached to a ticket by hand.
+fills this in only where the database tells: for those discarded, and for those sorted by accepting
+a proposal, not for one a ticket was opened from, or attached to one, by hand.
 
 Every customer starts on the default SLA, those already there at the upgrade too, whichever SLA
 that is at the time. Agents who manage customers (`customers.manage`) choose another one, or none,

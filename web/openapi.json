@@ -4862,7 +4862,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InboxTimeLimit"
+                  "$ref": "#/components/schemas/CurrentInboxTimeLimit"
                 }
               }
             }
@@ -4882,7 +4882,7 @@
         "tags": [
           "inbox"
         ],
-        "summary": "Sets the inbox time limit, or takes it away with null, for the messages waiting now too. It\nneeds the permission to manage SLAs and access to all customers. A limit in working days, and\none that cannot be counted, is refused with a sentence.",
+        "summary": "Sets the inbox time limit, or takes it away with null, for the messages waiting now too. It\nneeds the permission to manage SLAs and access to all customers. A limit in working days, one\nlonger than 720 hours and one that cannot be counted are refused with a sentence.",
         "operationId": "set_inbox_time_limit",
         "requestBody": {
           "content": {
@@ -11918,6 +11918,26 @@
           }
         }
       },
+      "CurrentInboxTimeLimit": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/InboxTimeLimit"
+          },
+          {
+            "type": "object",
+            "required": [
+              "can_be_counted"
+            ],
+            "properties": {
+              "can_be_counted": {
+                "type": "boolean",
+                "description": "Whether a limit can be counted now: not in the coverage of a default SLA with no hours on any\nday, nor while the core does not know the installation's country or time zone. While it\ncannot, the messages in the inbox carry none."
+              }
+            }
+          }
+        ],
+        "description": "The inbox time limit as it holds now."
+      },
       "CustomerAccessChange": {
         "oneOf": [
           {
@@ -13161,7 +13181,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/SlaTime",
-                "description": "In minutes or hours, at least 1; null for no limit."
+                "description": "In minutes or hours, at least 1 and at most 720 hours, 43,200 minutes; null for no limit."
               },
               {
                 "type": "null"
@@ -15967,7 +15987,7 @@
           "at_risk_below_percent": {
             "type": "integer",
             "format": "int32",
-            "description": "A ticket is at risk when less than this share of a deadline's time is left, in hundredths:\nfrom 0, with which no ticket is, to 100."
+            "description": "A ticket is at risk when less than this share of a deadline's time is left, in hundredths:\nfrom 0, with which no ticket is, to 100. A message waiting in the inbox is near the inbox time\nlimit when less than this share of it is left."
           },
           "country": {
             "$ref": "#/components/schemas/Country",
@@ -15986,7 +16006,7 @@
       },
       "SlaTime": {
         "type": "object",
-        "description": "A time an SLA gives: a number with its unit.",
+        "description": "A time an SLA gives, or the inbox time limit, which is part of no SLA: a number with its unit.",
         "required": [
           "amount",
           "unit"

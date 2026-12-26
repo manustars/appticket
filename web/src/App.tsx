@@ -378,7 +378,7 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
               ) : route.view === 'statistics' ? (
                 <Statistics tab={route.tab} filters={route.filters} onSignedOut={onSignedOut} />
               ) : route.view === 'admin' ? (
-                <Admin tab={route.tab} onSignedOut={onSignedOut} />
+                <Admin tab={route.tab} onChanged={changed} onSignedOut={onSignedOut} />
               ) : route.view === 'account' ? (
                 <Account onSignedOut={onSignedOut} />
               ) : (

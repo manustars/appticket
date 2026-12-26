@@ -18,6 +18,10 @@ use crate::slas::{Amount, Unit};
 use crate::ticket_deadlines::{CountedBy, is_at_risk};
 use crate::working_time::{Counting, Coverage};
 
+/// The longest limit, 720 hours: a bound on the days each reading of the inbox counts through for
+/// every message in it.
+const MAX_LIMIT: Duration = Duration::hours(720);
+
 /// Where a message waiting in the inbox stands by the inbox time limit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -70,7 +74,12 @@ pub async fn set_limit(db: &PgPool, limit: Option<Amount>, now: OffsetDateTime) 
             return rule("the inbox time limit is in minutes or in hours, not in working days");
         }
         if limit.amount < 1 {
-            return rule("the inbox time limit must be at least 1: leave it out for no limit");
+            return rule(
+                "the inbox time limit must be at least 1: give null in its place for no limit",
+            );
+        }
+        if working_time(limit).is_ok_and(|time| time > MAX_LIMIT) {
+            return rule("the inbox time limit is at most 720 hours, which is 43,200 minutes");
         }
         let counted_by = counted_by(&mut *db.acquire().await?).await??;
         let counted = working_time(limit).and_then(|time| counted_by.ends_at(now, time));
@@ -135,6 +144,13 @@ pub async fn counted(db: &PgPool) -> Result<Option<Counted>> {
         by,
         near_below_percent,
     }))
+}
+
+/// Whether a limit can be counted now: not in the coverage of a default SLA with no hours on any
+/// day, nor while the core does not know the installation's country or time zone.
+pub async fn can_be_counted(db: &PgPool, now: OffsetDateTime) -> Result<bool> {
+    let counted_by = counted_by(&mut *db.acquire().await?).await?;
+    Ok(counted_by.is_ok_and(|by| by.ends_at(now, Duration::MINUTE).is_ok()))
 }
 
 impl Counted {

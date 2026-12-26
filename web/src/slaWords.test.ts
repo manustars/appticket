@@ -5,7 +5,7 @@ import type { Catalog } from './i18n/catalog'
 import en from './i18n/locales/en.json'
 import italian from './i18n/locales/it.json'
 import { createI18n } from './i18n/translate'
-import { closedDates, closedDaysWords, coverageWords, customerSlaWords, timesWords } from './slaWords'
+import { closedDates, closedDaysWords, coverageHoursWords, coverageWords, customerSlaWords, timesWords } from './slaWords'
 
 const english = createI18n({ locale: 'en', catalog: en as Catalog }, () => {})
 const inItalian = createI18n({ locale: 'it', catalog: italian as Catalog }, () => {})
@@ -57,6 +57,9 @@ describe('the coverage', () => {
     const content = says({ coverage: on(week.slice(0, 5), office), times: { high: onCall, urgent: onCall } })
     expect(coverageWords(content, english)).toBe('Monday to Friday from 08:30 to 18:00; Urgent and High at all hours of every day')
     expect(coverageWords(content, inItalian)).toBe('da lunedì a venerdì dalle 08:30 alle 18:00; Urgente e Alta a tutte le ore di ogni giorno')
+    // Not where nothing has a priority.
+    expect(coverageHoursWords(content, english)).toBe('Monday to Friday from 08:30 to 18:00')
+    expect(coverageHoursWords(says({ times: { urgent: onCall } }), inItalian)).toBe('nessuna ora in nessun giorno')
   })
 
   it('does not say it of a priority without a time, which counts nothing', () => {
