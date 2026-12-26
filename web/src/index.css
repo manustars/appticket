@@ -1476,6 +1476,13 @@ tr.addon-state td { padding-top: 0; white-space: normal; }
   .mail-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .mail-cards > .outbox { grid-column: 1 / -1; }
 }
+/* Figures per agent where they are turned on: their state with who made it so, the notice before,
+   which takes the keyboard's place without being a control, and the record. */
+.figures-state { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.9rem; }
+.figures-state .hint, .figures-record li { overflow-wrap: anywhere; }
+.figures-notice { display: grid; gap: 0.6rem; }
+.figures-notice h3 { margin: 0; color: var(--text); font-size: 1rem; font-weight: 700; }
+.figures-record { margin: 0.4rem 0 0; padding-left: 1.2rem; }
 /* The inbox time limit where it is set: the sentence with its two fields, then what is done. */
 .inbox-limit { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 0.75rem; }
 .inbox-limit :is(input, select) { width: auto; height: 2.4rem; margin: 0.15rem; }

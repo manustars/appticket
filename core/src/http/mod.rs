@@ -37,6 +37,7 @@ mod catalog;
 mod client_address;
 mod customers;
 mod directory;
+mod figures_per_agent;
 mod identity_provider;
 mod imports;
 mod inbox;
@@ -507,6 +508,7 @@ fn api_router() -> OpenApiRouter<AppState> {
         .merge(topics::routes())
         .merge(slas::routes())
         .merge(statistics::routes())
+        .merge(figures_per_agent::routes())
         .merge(remote_access::routes())
         .merge(addon::routes())
         .merge(admin::routes())

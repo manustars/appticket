@@ -1146,6 +1146,26 @@ export interface Messages {
   "roles.inUse": { plural: false; placeholders: never; tags: never }
   "roles.add": { plural: false; placeholders: never; tags: never }
   "roles.addSubmit": { plural: false; placeholders: never; tags: never }
+  "figuresPerAgent.title": { plural: false; placeholders: never; tags: never }
+  "figuresPerAgent.who": { plural: false; placeholders: never; tags: never }
+  "figuresPerAgent.loading": { plural: false; placeholders: never; tags: never }
+  "figuresPerAgent.on": { plural: false; placeholders: never; tags: never }
+  "figuresPerAgent.off": { plural: false; placeholders: never; tags: never }
+  "figuresPerAgent.onBy": { plural: false; placeholders: "date" | "name"; tags: never }
+  "figuresPerAgent.offBy": { plural: false; placeholders: "date" | "name"; tags: never }
+  "figuresPerAgent.whileOn": { plural: false; placeholders: never; tags: never }
+  "figuresPerAgent.whileOff": { plural: false; placeholders: never; tags: never }
+  "figuresPerAgent.turnOn": { plural: false; placeholders: never; tags: never }
+  "figuresPerAgent.turnOff": { plural: false; placeholders: never; tags: never }
+  "figuresPerAgent.notice": { plural: false; placeholders: never; tags: never }
+  "figuresPerAgent.noticeFollowed": { plural: false; placeholders: never; tags: never }
+  "figuresPerAgent.noticeLaws": { plural: false; placeholders: never; tags: never }
+  "figuresPerAgent.noticeObligations": { plural: false; placeholders: never; tags: never }
+  "figuresPerAgent.confirm": { plural: false; placeholders: never; tags: never }
+  "figuresPerAgent.confirmOff": { plural: false; placeholders: never; tags: never }
+  "figuresPerAgent.turnedOn": { plural: false; placeholders: never; tags: never }
+  "figuresPerAgent.turnedOff": { plural: false; placeholders: never; tags: never }
+  "figuresPerAgent.record": { plural: false; placeholders: never; tags: never }
   "addons.title": { plural: false; placeholders: never; tags: never }
   "addons.empty": { plural: false; placeholders: never; tags: never }
   "addons.name": { plural: false; placeholders: never; tags: never }

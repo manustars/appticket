@@ -32,6 +32,7 @@ mod customer_access;
 mod customer_sla;
 mod customers_narrowed;
 mod default_role;
+mod figures_per_agent;
 mod hardware_uuid;
 mod inbound_mail_limits;
 mod inbox_time_limit;
@@ -1620,6 +1621,7 @@ async fn an_agent_without_permissions_changes_nothing(db: PgPool) {
         "/api/admin/addons/live-details-order",
         "/api/admin/mail",
         "/api/admin/identity-provider",
+        "/api/figures-per-agent/record",
     ] {
         let (status, _) = api.call("GET", uri, None).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "GET {uri}");
@@ -1630,6 +1632,7 @@ async fn an_agent_without_permissions_changes_nothing(db: PgPool) {
     api.get("/api/topics").await;
     api.get(&format!("/api/tickets/{number}")).await;
     api.get("/api/inbox").await;
+    api.get("/api/figures-per-agent").await;
     let me = api.get("/api/session").await;
     assert_eq!(me["role_name"], "Reader");
     assert_eq!(me["permissions"], serde_json::json!([]));

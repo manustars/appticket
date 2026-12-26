@@ -1512,6 +1512,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/figures-per-agent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whether figures per agent, the statistics that single out an agent, are on, and since when. They
+         *     are off after installing and after upgrading.
+         */
+        get: operations["figures_per_agent"];
+        /**
+         * Turns figures per agent on or off, and records who did it and when. It needs the permission to
+         *     manage roles and access to all customers, and turning them on the acknowledgement. Where they are
+         *     so already nothing changes and nothing is recorded.
+         */
+        put: operations["switch_figures_per_agent"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/figures-per-agent/record": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every time figures per agent were turned on or off, with who did it and when, the latest first,
+         *     for the agents who can turn them on. Nobody changes or deletes it.
+         */
+        get: operations["figures_per_agent_record"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -4323,6 +4368,27 @@ export interface components {
             ticket_number?: number | null;
             to_address?: string | null;
         };
+        /** @description Whether figures per agent are on, as every agent reads it. */
+        FiguresPerAgent: {
+            /** @description Off until the help desk turns them on; while off no agent gets any, whatever their role. */
+            on: boolean;
+            /**
+             * Format: date-time
+             * @description Since when they are on; empty while they are off.
+             */
+            since?: string | null;
+        };
+        /** @description One time figures per agent were turned on or off. */
+        FiguresPerAgentSwitch: {
+            /** Format: uuid */
+            agent_id: string;
+            /** @description The name of the agent who did it, as it is now, also when they are deactivated. */
+            agent_name: string;
+            /** Format: date-time */
+            at: string;
+            /** @description Whether they were turned on, or off. */
+            on: boolean;
+        };
         /** @description The token of a sign-in link, as the portal's page found it in the link. */
         FollowedLink: {
             /**
@@ -5797,6 +5863,16 @@ export interface components {
         SuppliedUpdate: components["schemas"]["SuppliedDetails"];
         Switch: {
             enabled: boolean;
+        };
+        SwitchFiguresPerAgent: {
+            /**
+             * @description True to turn them on: the agent knows that figures per agent let single people be followed,
+             *     that laws on monitoring workers may apply, and that the help desk must check its own
+             *     obligations, which the product cannot do for it. Not needed to turn them off.
+             */
+            acknowledged?: boolean;
+            /** @description Whether to turn them on, or off. */
+            on: boolean;
         };
         /**
          * @description A name of the add-on's system as the add-on sends it, such as a host group of a monitoring
@@ -10038,6 +10114,113 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    figures_per_agent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FiguresPerAgent"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    switch_figures_per_agent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SwitchFiguresPerAgent"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    figures_per_agent_record: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FiguresPerAgentSwitch"][];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
