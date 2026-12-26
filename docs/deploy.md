@@ -321,6 +321,15 @@ in has it, `hd agent set-role <e-mail> Administrator` gives it back; the command
 limited by roles. Upgrading from a version without roles makes every existing agent an
 Administrator.
 
+A second ready-made role, `Supervisor`, holds what the `Agent` role starts with and the permission
+to see the figures of other agents (`agents.view_figures`) on the customers of one's customer
+access. New help desks start with it, and the upgrade that brings it makes it too, unless a role of
+that name, in whatever case, exists already, which stays as it is. The upgrade gives the role to no
+agent and the permission to no other role; the help desk changes, renames or removes `Supervisor`
+as any other role. Figures per agent are off
+([ADR 0021](adr/0021-figures-per-agent-are-off-until-the-help-desk-turns-them-on.md)), and while
+they are nobody sees any, whatever their role.
+
 Controlling assets remotely (`assets.remote_control`) opens the desktop, terminal or files of an
 asset, beside its live details, through an add-on that offers remote access
 ([ADR 0014](adr/0014-remote-access-by-short-lived-links-an-add-on-makes-for-one-device.md)). Only

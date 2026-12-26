@@ -63,10 +63,14 @@ pub enum Permission {
     /// (ADR 0014).
     #[serde(rename = "assets.remote_control")]
     ControlAssetsRemotely,
+    /// Seeing the figures per agent of the other agents, while the help desk has them on
+    /// (ADR 0021).
+    #[serde(rename = "agents.view_figures")]
+    ViewFiguresOfOtherAgents,
 }
 
 impl Permission {
-    pub const ALL: [Permission; 15] = [
+    pub const ALL: [Permission; 16] = [
         Permission::WorkTickets,
         Permission::Reply,
         Permission::OpenTickets,
@@ -82,6 +86,7 @@ impl Permission {
         Permission::ManageAddons,
         Permission::ViewMail,
         Permission::ControlAssetsRemotely,
+        Permission::ViewFiguresOfOtherAgents,
     ];
 
     /// The name stored in the database and used in the API.
@@ -102,6 +107,7 @@ impl Permission {
             Permission::ManageAddons => "addons.manage",
             Permission::ViewMail => "mail.view",
             Permission::ControlAssetsRemotely => "assets.remote_control",
+            Permission::ViewFiguresOfOtherAgents => "agents.view_figures",
         }
     }
 
@@ -127,6 +133,7 @@ impl Permission {
             Permission::ManageAddons => "managing add-ons",
             Permission::ViewMail => "seeing the state of the mail",
             Permission::ControlAssetsRemotely => "controlling assets remotely",
+            Permission::ViewFiguresOfOtherAgents => "seeing the figures of other agents",
         }
     }
 }
@@ -482,11 +489,12 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn the_database_accepts_every_permission_and_seeds_two_roles(db: PgPool) {
+    async fn the_database_accepts_every_permission_and_seeds_three_roles(db: PgPool) {
         let roles = list(&db).await.unwrap();
-        assert_eq!(roles.len(), 2);
+        assert_eq!(roles.len(), 3);
         assert!(roles[0].administrator && !roles[0].default);
         assert!(roles[1].default && !roles[1].administrator);
+        assert!(!roles[2].default && !roles[2].administrator);
         let id = create(&db, &Grant::command_line(), "Everything", &Permission::ALL)
             .await
             .unwrap();
@@ -568,6 +576,7 @@ mod tests {
                     Permission::ControlAssetsRemotely,
                     Permission::ManageTopics,
                     Permission::ManageSlas,
+                    Permission::ViewFiguresOfOtherAgents,
                 ]
                 .contains(p)
             })
@@ -584,7 +593,7 @@ mod tests {
 
         migrator.run(&db).await.unwrap();
         let roles = list(&db).await.unwrap();
-        assert_eq!(roles.len(), 3);
+        assert_eq!(roles.len(), 4);
         for role in roles {
             let grant = Grant {
                 administrator: role.administrator,
@@ -611,10 +620,17 @@ mod tests {
             .unwrap()
             .version;
         migrator.run_to(this - 1, &db).await.unwrap();
-        // Without the permission a later version adds, which this schema does not know either.
+        // Without the permissions later versions add, which this schema does not know either.
         let before: Vec<String> = Permission::ALL
             .into_iter()
-            .filter(|p| ![Permission::ManageTopics, Permission::ManageSlas].contains(p))
+            .filter(|p| {
+                ![
+                    Permission::ManageTopics,
+                    Permission::ManageSlas,
+                    Permission::ViewFiguresOfOtherAgents,
+                ]
+                .contains(p)
+            })
             .map(|p| p.as_str().to_owned())
             .collect();
         // Written directly: the code of today knows a permission this schema does not have yet.
@@ -628,7 +644,7 @@ mod tests {
 
         migrator.run(&db).await.unwrap();
         let roles = list(&db).await.unwrap();
-        assert_eq!(roles.len(), 3);
+        assert_eq!(roles.len(), 4);
         for role in roles {
             let grant = Grant {
                 administrator: role.administrator,
@@ -663,9 +679,10 @@ mod tests {
             .unwrap()
             .version;
         migrator.run_to(this - 1, &db).await.unwrap();
+        // Without the permission a later version adds, which this schema does not know either.
         let before: Vec<String> = Permission::ALL
             .into_iter()
-            .filter(|p| *p != Permission::ManageSlas)
+            .filter(|p| ![Permission::ManageSlas, Permission::ViewFiguresOfOtherAgents].contains(p))
             .map(|p| p.as_str().to_owned())
             .collect();
         // Written directly: the code of today knows a permission this schema does not have yet.
@@ -679,7 +696,7 @@ mod tests {
 
         migrator.run(&db).await.unwrap();
         let roles = list(&db).await.unwrap();
-        assert_eq!(roles.len(), 3);
+        assert_eq!(roles.len(), 4);
         for role in roles {
             let grant = Grant {
                 administrator: role.administrator,

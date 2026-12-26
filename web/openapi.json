@@ -14193,7 +14193,8 @@
           "roles.manage",
           "addons.manage",
           "mail.view",
-          "assets.remote_control"
+          "assets.remote_control",
+          "agents.view_figures"
         ]
       },
       "PortalAsset": {
