@@ -1452,6 +1452,19 @@ fn sample(spec: &Value, schema: &Value) -> Value {
     }
 }
 
+/// The database as it was before the upgrade whose migration is named `description`, and what
+/// upgrades it.
+async fn before_the_upgrade(db: &PgPool, description: &str) -> sqlx::migrate::Migrator {
+    let migrator = sqlx::migrate!();
+    let this = migrator
+        .iter()
+        .find(|m| &*m.description == description)
+        .unwrap()
+        .version;
+    migrator.run_to(this - 1, db).await.unwrap();
+    migrator
+}
+
 async fn role_with(db: &PgPool, name: &str, permissions: &[crate::roles::Permission]) -> Uuid {
     crate::roles::create(db, &crate::roles::Grant::command_line(), name, permissions)
         .await

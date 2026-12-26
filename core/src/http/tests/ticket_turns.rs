@@ -11,7 +11,7 @@ use time::format_description::well_known::Rfc3339;
 use uuid::Uuid;
 
 use super::portal_messages::e_mail;
-use super::{ADA, Client};
+use super::{ADA, Client, before_the_upgrade};
 use crate::customer_access::CustomerAccess;
 use crate::testing;
 
@@ -515,18 +515,6 @@ async fn an_addon_reads_neither_the_turn_of_a_ticket_nor_its_sites(db: PgPool) {
     }
 }
 
-/// The database as it was before the upgrade that gave tickets their turn, and what upgrades it.
-async fn before_the_upgrade(db: &PgPool) -> sqlx::migrate::Migrator {
-    let migrator = sqlx::migrate!();
-    let this = migrator
-        .iter()
-        .find(|m| &*m.description == "ticket turns")
-        .unwrap()
-        .version;
-    migrator.run_to(this - 1, db).await.unwrap();
-    migrator
-}
-
 /// An hour of the day the tickets of before the upgrade were opened on.
 pub(super) fn at(hour: u8) -> String {
     format!("2026-03-02T{hour:02}:00:00Z")
@@ -564,7 +552,7 @@ pub(super) async fn ticket_there_was(
 /// before changes of state were recorded has when it last changed.
 #[sqlx::test(migrations = false)]
 async fn the_upgrade_gives_the_tickets_there_are_their_turn(db: PgPool) {
-    let migrator = before_the_upgrade(&db).await;
+    let migrator = before_the_upgrade(&db, "ticket turns").await;
     let brightfield = testing::customer(&db, "Brightfield").await;
     let ada = testing::requester(&db, brightfield, ADA).await;
     let agent = testing::agent(&db, "omar@northgate.test").await;
@@ -679,7 +667,7 @@ async fn the_upgrade_gives_the_tickets_there_are_their_turn(db: PgPool) {
 /// are in the list's own order by when they last changed, as before.
 #[sqlx::test(migrations = false)]
 async fn the_upgrade_changes_nothing_else_of_the_tickets_there_are(db: PgPool) {
-    let migrator = before_the_upgrade(&db).await;
+    let migrator = before_the_upgrade(&db, "ticket turns").await;
     let brightfield = testing::customer(&db, "Brightfield").await;
     let oakmont = testing::customer(&db, "Oakmont").await;
     let ada = testing::requester(&db, brightfield, ADA).await;
