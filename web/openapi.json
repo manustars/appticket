@@ -4673,6 +4673,123 @@
         }
       }
     },
+    "/api/figures-per-agent": {
+      "get": {
+        "tags": [
+          "statistics"
+        ],
+        "summary": "Whether figures per agent, the statistics that single out an agent, are on, and since when. They\nare off after installing and after upgrading.",
+        "operationId": "figures_per_agent",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FiguresPerAgent"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "statistics"
+        ],
+        "summary": "Turns figures per agent on or off, and records who did it and when. It needs the permission to\nmanage roles and access to all customers, and turning them on the acknowledgement. Where they are\nso already nothing changes and nothing is recorded.",
+        "operationId": "switch_figures_per_agent",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwitchFiguresPerAgent"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/figures-per-agent/record": {
+      "get": {
+        "tags": [
+          "statistics"
+        ],
+        "summary": "Every time figures per agent were turned on or off, with who did it and when, the latest first,\nfor the agents who can turn them on. Nobody changes or deletes it.",
+        "operationId": "figures_per_agent_record",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FiguresPerAgentSwitch"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/health": {
       "get": {
         "tags": [
@@ -12795,6 +12912,55 @@
           }
         }
       },
+      "FiguresPerAgent": {
+        "type": "object",
+        "description": "Whether figures per agent are on, as every agent reads it.",
+        "required": [
+          "on"
+        ],
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "description": "Off until the help desk turns them on; while off no agent gets any, whatever their role."
+          },
+          "since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Since when they are on; empty while they are off."
+          }
+        }
+      },
+      "FiguresPerAgentSwitch": {
+        "type": "object",
+        "description": "One time figures per agent were turned on or off.",
+        "required": [
+          "on",
+          "at",
+          "agent_id",
+          "agent_name"
+        ],
+        "properties": {
+          "agent_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "agent_name": {
+            "type": "string",
+            "description": "The name of the agent who did it, as it is now, also when they are deactivated."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "on": {
+            "type": "boolean",
+            "description": "Whether they were turned on, or off."
+          }
+        }
+      },
       "FollowedLink": {
         "type": "object",
         "description": "The token of a sign-in link, as the portal's page found it in the link.",
@@ -16427,6 +16593,22 @@
         "properties": {
           "enabled": {
             "type": "boolean"
+          }
+        }
+      },
+      "SwitchFiguresPerAgent": {
+        "type": "object",
+        "required": [
+          "on"
+        ],
+        "properties": {
+          "acknowledged": {
+            "type": "boolean",
+            "description": "True to turn them on: the agent knows that figures per agent let single people be followed,\nthat laws on monitoring workers may apply, and that the help desk must check its own\nobligations, which the product cannot do for it. Not needed to turn them off."
+          },
+          "on": {
+            "type": "boolean",
+            "description": "Whether to turn them on, or off."
           }
         }
       },

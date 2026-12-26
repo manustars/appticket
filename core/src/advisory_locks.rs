@@ -40,7 +40,8 @@
 //!    changes of the list of topics that cross, one is refused, to be tried again), an add-on's
 //!    references to assets, proposals closed with the change, the author's draft; the list of SLAs
 //!    ([`SLAS`]), then the SLAs and their versions, or one SLA alone, shared, as it is chosen for a
-//!    customer taken before; last the mailbox's cursor, after the message read.
+//!    customer taken before; [`FIGURES_PER_AGENT`], with nothing else after the agent who turns
+//!    them on or off; last the mailbox's cursor, after the message read.
 //!
 //! A ticket being opened takes no lock on the SLAs, and nor does one that moves to another customer or
 //! changes priority: it reads its customer's, or its own, in the statement that writes the ticket
@@ -96,6 +97,9 @@ pub const SEVERAL_CUSTOMERS: i32 = 10;
 /// default while any SLA exists, makes a name another SLA has just taken a refusal rather than an
 /// error of the database, and gives the versions of an SLA their numbers one after the other.
 pub const SLAS: i32 = 11;
+/// Turning figures per agent on and off, so that each finds them as the one before it left them and
+/// the record has no two in a row that did the same.
+pub const FIGURES_PER_AGENT: i32 = 12;
 
 /// Takes the turn of `key` among those of the class `class` until the transaction of `tx` ends.
 pub(crate) async fn take_turn(tx: &mut PgConnection, class: i32, key: &str) -> sqlx::Result<()> {

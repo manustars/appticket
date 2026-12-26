@@ -1,5 +1,6 @@
 // The help desk's roles: named sets of the permissions the product defines. The Administrator role
-// is built in, allows everything and is neither changed nor removed.
+// is built in, allows everything and is neither changed nor removed. Above them, whether figures per
+// agent are on (FiguresPerAgent.tsx), which who manages roles decides.
 import { useId, useRef, useState, type FormEvent } from 'react'
 import {
   createRole,
@@ -12,6 +13,7 @@ import {
   type Role,
 } from './api/client'
 import { Card } from './Card'
+import { FiguresPerAgentCard } from './FiguresPerAgent'
 import { useI18n } from './i18n/context'
 import { Problem } from './Problem'
 import { covers, roleLabel, useSession } from './session'
@@ -47,6 +49,7 @@ export function AdminRoles({ onSignedOut }: { onSignedOut: () => void }) {
 
   return (
     <>
+      <FiguresPerAgentCard onSignedOut={onSignedOut} />
       <p className="hint">{t('roles.hint')}</p>
       <Problem error={permissions.error ?? roles.error} />
       {roles.data && permissions.data && (

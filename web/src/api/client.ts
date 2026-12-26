@@ -72,6 +72,7 @@ export type StatisticsTicketsInBucket = Schemas['StatisticsTicketsInBucket']
 export type StatisticsFigure = Schemas['StatisticsFigure']
 export type StatisticsTicketsOverTime = Schemas['StatisticsTicketsOverTime']
 export type StatisticsOverview = Schemas['StatisticsOverview']
+export type FiguresPerAgentSwitch = Schemas['FiguresPerAgentSwitch']
 export type TicketDetail = Schemas['AgentTicket']
 export type TicketOrigin = Schemas['TicketOrigin']
 export type TicketState = Schemas['TicketState']
@@ -291,6 +292,17 @@ function withQuery(path: string, query: Readonly<Record<string, string | undefin
   for (const [name, value] of Object.entries(query)) if (value) params.set(name, value)
   const search = params.toString()
   return search ? `${path}?${search}` : path
+}
+
+/** Every time figures per agent were turned on or off, the latest first; for who manages roles. */
+export function figuresPerAgentRecord(): Promise<FiguresPerAgentSwitch[]> {
+  return json('GET', '/api/figures-per-agent/record')
+}
+
+/** Turns figures per agent on, as an agent who has read the notice, or off. */
+export async function switchFiguresPerAgent(on: boolean): Promise<void> {
+  const request: Schemas['SwitchFiguresPerAgent'] = { on, acknowledged: on }
+  await call('PUT', '/api/figures-per-agent', request)
 }
 
 /** The period and the filters of the statistics; one left out does not narrow. */

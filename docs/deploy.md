@@ -339,9 +339,22 @@ access. New help desks start with it, and the upgrade that brings it makes it to
 that name, in whatever case, exists already, which stays as it is. The upgrade gives the role to no
 agent and the permission to no role there before: besides `Supervisor` only the Administrator has
 it, until another role is given it. The help desk changes, renames or removes `Supervisor` as any
-other role, and no later start makes it again. For now the permission shows nothing more to whoever
-has it: the help desk has no figures that single out an agent yet
-([ADR 0021](adr/0021-figures-per-agent-are-off-until-the-help-desk-turns-them-on.md)).
+other role, and no later start makes it again. While figures per agent are off the permission shows
+nothing more to whoever has it.
+
+Figures per agent, the statistics that single out an agent, are off after installing and after
+upgrading ([ADR 0021](adr/0021-figures-per-agent-are-off-until-the-help-desk-turns-them-on.md)). An
+agent who manages roles and has access to all customers turns them on, and off again, in the UI
+under Administration, Roles. They let the work of single people be followed, and laws on monitoring
+workers may apply: in Italy, article 4 of
+[law 300/1970](https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:legge:1970-05-20;300~art4) can
+ask for an agreement with the workers' representatives or an authorisation of the labour
+inspectorate, and for workers to be informed. The UI says so before turning them on, and the
+product cannot check it: the help desk answers for its own obligations, to look into with its own
+labour consultant first. The help desk records who turned them on or off and when each time, which
+nobody changes or deletes and only those who can turn them on read; every agent can read
+(`GET /api/figures-per-agent`) whether they are on and since when. For now turning them on shows no
+more in the statistics, which have no figures that single out an agent yet.
 
 Controlling assets remotely (`assets.remote_control`) opens the desktop, terminal or files of an
 asset, beside its live details, through an add-on that offers remote access

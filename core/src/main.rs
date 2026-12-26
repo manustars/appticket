@@ -27,6 +27,7 @@ mod drafts;
 mod email_link;
 mod error;
 mod external_references;
+mod figures_per_agent;
 mod http;
 mod http_client;
 mod identities;
