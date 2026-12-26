@@ -24,6 +24,7 @@ use crate::testing;
 
 const OVERVIEW: &str = "/api/statistics/overview";
 const SLA: &str = "/api/statistics/sla";
+const TEAM: &str = "/api/statistics/team";
 const DONE: StatusCode = StatusCode::NO_CONTENT;
 
 /// A core on the test clock and an Administrator, with a customer.
@@ -880,12 +881,12 @@ async fn only_agents_read_statistics(db: PgPool) {
     let watchtower = addon(&db, &api, "watchtower", &[TICKETS_READ]).await;
     let nobody = Client::anonymous(AppState::for_tests(&db));
     for client in [&ada, &watchtower, &nobody] {
-        for tab in [OVERVIEW, SLA] {
+        for tab in [OVERVIEW, SLA, TEAM] {
             let (status, _) = client.call("GET", tab, None).await;
             assert_eq!(status, StatusCode::UNAUTHORIZED, "{tab}");
         }
     }
-    for tab in [OVERVIEW, SLA] {
+    for tab in [OVERVIEW, SLA, TEAM] {
         api.get(tab).await;
     }
 }

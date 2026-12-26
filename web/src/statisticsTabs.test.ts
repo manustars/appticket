@@ -4,14 +4,14 @@ import { shownStatisticsTab, statisticsTabs } from './statisticsTabs'
 
 describe('the tabs of the statistics', () => {
   it('are these, in order, by the words of their addresses', () => {
-    expect(statisticsTabs.map(({ id }) => id)).toEqual(['overview', 'sla'])
+    expect(statisticsTabs.map(({ id }) => id)).toEqual(['overview', 'sla', 'team'])
   })
 
   it.each([null, 'overview', 'nowhere', 'Overview'])('the address naming %s opens the overview', (named) => {
     expect(shownStatisticsTab(named).id).toBe('overview')
   })
 
-  it('is the SLA one by its own word', () => {
-    expect(shownStatisticsTab('sla').id).toBe('sla')
+  it.each(['sla', 'team'])('is the one of its own word: %s', (named) => {
+    expect(shownStatisticsTab(named).id).toBe(named)
   })
 })

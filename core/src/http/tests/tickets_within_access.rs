@@ -139,6 +139,8 @@ async fn the_ticket_list_its_filters_and_its_search_cover_only_the_customers_wit
             assert_eq!(sla["missed"]["value"], tickets.len(), "{filter}");
             let customers = sla["by_customer"].as_array().unwrap();
             assert_eq!(customers.len(), tickets.len(), "{filter}");
+            let team = agent.get(&format!("/api/statistics/team?{filter}")).await;
+            assert_eq!(team["open_now"]["tickets"], tickets.len(), "{filter}");
         }
         for filter in ["state=open", "assignee=me", "q=Printer"] {
             assert_eq!(

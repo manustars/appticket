@@ -18,10 +18,13 @@ use uuid::Uuid;
 use crate::customer_access::CustomerAccess;
 use crate::error::{Result, rule};
 use crate::migrations;
+use crate::proposals::{self, proposal_names_only_within};
+use crate::remote_access::View;
 use crate::slas::{self, Times, written_day};
 use crate::ticket_deadlines::Kind;
 use crate::tickets::{Priority, TicketOrigin};
 use crate::topics::topic_or_under;
+use crate::triage::attributed_customer;
 use crate::working_time::TimeZone;
 
 /// The years a period can be in: far more than any help desk has tickets of, and few enough for
@@ -195,18 +198,43 @@ pub struct Filters {
     pub origin: Option<TicketOrigin>,
 }
 
-/// The SQL condition that the ticket `t` is among those counted: `$1` is the customer access and
-/// `$2` to `$5` the [`Filters`], as [`counting`] binds them. Expands to a literal, to put into
-/// `concat!`.
-macro_rules! ticket_counts {
+/// The SQL condition that what is of the customer `$customer` is counted: `$1` is the customer access
+/// and `$2` the customer of the [`Filters`], as [`counting`] binds them. Expands to a literal, to put
+/// into `concat!`.
+macro_rules! customer_counts {
+    ($customer:literal) => {
+        concat!(
+            "($1::uuid[] IS NULL OR ",
+            $customer,
+            " = ANY($1)) AND ($2::uuid IS NULL OR ",
+            $customer,
+            " = $2)"
+        )
+    };
+}
+
+/// The SQL condition that the ticket `t` has the priority, the origin and the topic of the
+/// [`Filters`], bound by [`counting`] as `$3`, `$4` and `$5`: with none of the three it holds also
+/// where there is no ticket, and with one it does not. Expands to a literal, to put into `concat!`.
+macro_rules! ticket_is_filtered {
     () => {
         concat!(
-            "($1::uuid[] IS NULL OR t.customer_id = ANY($1))
-             AND ($2::uuid IS NULL OR t.customer_id = $2)
-             AND ($3::text IS NULL OR t.priority = $3)
+            "($3::text IS NULL OR t.priority = $3)
              AND ($4::text IS NULL OR t.origin = $4)
              AND ",
             topic_or_under!("t.topic_id", "$5")
+        )
+    };
+}
+
+/// The SQL condition that the ticket `t` is among those counted, as [`counting`] binds the customer
+/// access and the [`Filters`]. Expands to a literal, to put into `concat!`.
+macro_rules! ticket_counts {
+    () => {
+        concat!(
+            customer_counts!("t.customer_id"),
+            " AND ",
+            ticket_is_filtered!()
         )
     };
 }
@@ -277,8 +305,8 @@ pub struct Covered {
     /// The day from which the figures are complete, when the period or the one before starts
     /// earlier: the first whole day on which the core kept every change of a ticket's state. A
     /// ticket resolved before is counted as opened only. Null when nothing is missing, as when no
-    /// ticket counted here was opened before the core kept them, and always for the deadlines, of
-    /// which there is none that the core did not keep.
+    /// ticket counted here was opened before the core kept them, and always for the deadlines, the
+    /// proposals and the remote sessions, of which there is none that the core did not keep.
     #[schema(format = Date)]
     complete_from: Option<String>,
 }
@@ -306,8 +334,9 @@ struct Span {
 enum CountedFrom<'a> {
     /// The changes of state, of the tickets that the customer access and the filters leave.
     ChangesOfState(&'a CustomerAccess, Filters),
-    /// The deadlines: the core kept each there ever was.
-    Deadlines,
+    /// What the core kept each of since the first there was: the deadlines, or the proposals and the
+    /// remote sessions.
+    AlwaysKept,
 }
 
 impl Span {
@@ -330,7 +359,7 @@ impl Span {
             CountedFrom::ChangesOfState(access, filters) => {
                 complete_from(db, &zone, before.from, access, filters).await?
             }
-            CountedFrom::Deadlines => None,
+            CountedFrom::AlwaysKept => None,
         };
         let bucket_size = days.bucket_size();
         let mut starts = Vec::new();
@@ -687,7 +716,7 @@ pub async fn sla(
     filters: Filters,
     now: OffsetDateTime,
 ) -> Result<SlaFigures> {
-    let span = Span::asked(db, asked, CountedFrom::Deadlines, now).await?;
+    let span = Span::asked(db, asked, CountedFrom::AlwaysKept, now).await?;
     let default_sla = slas::list(db).await?.into_iter().find(|sla| sla.is_default);
     let first_sla: Option<OffsetDateTime> =
         sqlx::query_scalar("SELECT min(created_at) FROM sla_versions")
@@ -836,4 +865,204 @@ async fn shares_of_customers(db: &PgPool, rows: &[EndedRow]) -> Result<Vec<Share
         .collect();
     shares.sort_by_key(|customer| Reverse(customer.missed));
     Ok(shares)
+}
+
+/// The last tab of the statistics: how the help desk works as a whole. It names no agent and has no
+/// figure of one (ADR 0021).
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = StatisticsTeam)]
+pub struct TeamFigures {
+    #[serde(flatten)]
+    covered: Covered,
+    open_now: OpenNow,
+    /// The add-ons' proposals on inbox messages and on tickets that an agent accepted or discarded
+    /// in the period, by when they did. One replaced by a newer one, or closed as the ticket was
+    /// given a topic by hand, was decided by nobody and is not counted, nor is one still open.
+    proposals: ProposalsFigure,
+    /// The same proposals by kind: every kind, also with none decided.
+    proposals_by_kind: Vec<ProposalsOfKind>,
+    /// The remote sessions opened in the period, on the assets of the customers counted. A refused
+    /// attempt is none.
+    remote_sessions: Figure,
+    /// The same remote sessions by view: every view, also with none opened.
+    remote_sessions_by_view: Vec<RemoteSessionsOfView>,
+}
+
+/// The tickets open or waiting when the figures are read, whatever the period: they are compared
+/// with nothing.
+#[derive(Debug, Serialize, ToSchema, sqlx::FromRow)]
+#[schema(as = StatisticsOpenNow)]
+pub struct OpenNow {
+    tickets: i64,
+    /// Those that wait for the help desk, which are the open ones, as on the bench.
+    waiting_for_help_desk: i64,
+    /// Those with no assignee.
+    unassigned: i64,
+}
+
+/// How many of the proposals decided were accepted.
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = StatisticsProposals)]
+pub struct Decided {
+    accepted: i64,
+    /// The proposals accepted and those discarded.
+    of: i64,
+    /// The share accepted in whole hundredths, rounded down. Null when none was decided.
+    percent: Option<i64>,
+}
+
+impl Decided {
+    fn new(accepted: i64, of: i64) -> Decided {
+        Decided {
+            accepted,
+            of,
+            percent: (of > 0).then(|| accepted * 100 / of),
+        }
+    }
+}
+
+/// The proposals decided in the period, beside those decided in the period before.
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = StatisticsProposalsFigure)]
+pub struct ProposalsFigure {
+    #[serde(flatten)]
+    decided: Decided,
+    before: Decided,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = StatisticsProposalsOfKind)]
+pub struct ProposalsOfKind {
+    kind: proposals::Kind,
+    #[serde(flatten)]
+    decided: Decided,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = StatisticsRemoteSessionsOfView)]
+pub struct RemoteSessionsOfView {
+    view: View,
+    opened: i64,
+}
+
+pub async fn team(
+    db: &PgPool,
+    access: &CustomerAccess,
+    asked: Asked,
+    filters: Filters,
+    now: OffsetDateTime,
+) -> Result<TeamFigures> {
+    let span = Span::asked(db, asked, CountedFrom::AlwaysKept, now).await?;
+    let query = sqlx::query_as(concat!(
+        "SELECT count(*) AS tickets,
+                count(*) FILTER (WHERE t.state = 'open') AS waiting_for_help_desk,
+                count(*) FILTER (WHERE t.assignee_id IS NULL) AS unassigned
+         FROM tickets t
+         WHERE t.state IN ('open', 'waiting') AND ",
+        ticket_counts!(),
+    ));
+    let open_now: OpenNow = counting!(query, access, filters).fetch_one(db).await?;
+
+    // One on an inbox message counts with the ticket the message is on now; while it is on none,
+    // with the customer it is attributed to, which is whom agents see it by in the inbox.
+    let query = sqlx::query_as(concat!(
+        "SELECT p.kind, ",
+        bucket_of!("p.decided_at"),
+        " > 0 AS in_period, count(*) FILTER (WHERE p.state = 'accepted'), count(*)
+         FROM proposals p
+         LEFT JOIN messages m ON m.id = p.message_id
+         LEFT JOIN tickets t ON t.id = coalesce(p.ticket_id, m.ticket_id)
+         CROSS JOIN LATERAL (
+             SELECT CASE WHEN t.id IS NULL THEN ",
+        attributed_customer!(),
+        " ELSE t.customer_id END AS customer_id
+         ) counted
+         WHERE p.state IN ('accepted', 'discarded')
+           AND p.decided_at >= $6 AND p.decided_at < $8
+           AND ",
+        customer_counts!("counted.customer_id"),
+        " AND ",
+        ticket_is_filtered!(),
+        " AND ($1::uuid[] IS NULL OR ",
+        proposal_names_only_within!("$1"),
+        ")
+         GROUP BY p.kind, in_period"
+    ));
+    let proposals: Vec<(String, bool, i64, i64)> = counting!(query, access, filters)
+        .bind(span.before_from)
+        .bind(&span.starts)
+        .bind(span.end)
+        .fetch_all(db)
+        .await?;
+    let decided = |kind: proposals::Kind, in_period: bool| {
+        proposals
+            .iter()
+            .find(|(of, when, ..)| of == kind.as_str() && *when == in_period)
+            .map_or((0, 0), |(_, _, accepted, of)| (*accepted, *of))
+    };
+    // The figure is the sum of what is told by kind, so that the two cannot differ.
+    let of_every_kind = |in_period: bool| {
+        let (accepted, of) = proposals::Kind::ALL
+            .iter()
+            .map(|kind| decided(*kind, in_period))
+            .fold((0, 0), |sum, kind| (sum.0 + kind.0, sum.1 + kind.1));
+        Decided::new(accepted, of)
+    };
+
+    // Of the asset's customer, as recorded. What its ticket is narrows it only where the agent may
+    // read that ticket, which can have moved to a customer outside the access.
+    let query = sqlx::query_as(concat!(
+        "SELECT r.view, ",
+        bucket_of!("r.started_at"),
+        " > 0 AS in_period, count(*)
+         FROM remote_sessions r
+         LEFT JOIN tickets t ON t.id = r.ticket_id
+                            AND ($1::uuid[] IS NULL OR t.customer_id = ANY($1))
+         WHERE r.link_ends_at IS NOT NULL
+           AND r.started_at >= $6 AND r.started_at < $8
+           AND ",
+        customer_counts!("r.customer_id"),
+        " AND ",
+        ticket_is_filtered!(),
+        " GROUP BY r.view, in_period"
+    ));
+    let sessions: Vec<(View, bool, i64)> = counting!(query, access, filters)
+        .bind(span.before_from)
+        .bind(&span.starts)
+        .bind(span.end)
+        .fetch_all(db)
+        .await?;
+    let opened = |of: Option<View>, in_period: bool| {
+        sessions
+            .iter()
+            .filter(|(view, when, _)| *when == in_period && of.is_none_or(|of| of == *view))
+            .map(|(.., opened)| opened)
+            .sum()
+    };
+    Ok(TeamFigures {
+        covered: span.covered,
+        open_now,
+        proposals: ProposalsFigure {
+            decided: of_every_kind(true),
+            before: of_every_kind(false),
+        },
+        proposals_by_kind: proposals::Kind::ALL
+            .into_iter()
+            .map(|kind| {
+                let (accepted, of) = decided(kind, true);
+                ProposalsOfKind {
+                    kind,
+                    decided: Decided::new(accepted, of),
+                }
+            })
+            .collect(),
+        remote_sessions: Figure::new(opened(None, true), Some(opened(None, false))),
+        remote_sessions_by_view: View::ALL
+            .into_iter()
+            .map(|view| RemoteSessionsOfView {
+                view,
+                opened: opened(Some(view), true),
+            })
+            .collect(),
+    })
 }

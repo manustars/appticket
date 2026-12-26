@@ -1,10 +1,10 @@
 // What the statistics page says in words: its period, the filters in force, how a figure changed
 // against the period before, the days, weeks or months a chart goes by, and why a period cannot be asked for.
 import type {
-  StatisticsFigure, StatisticsOverview, StatisticsShare, StatisticsShareFigure, StatisticsTicketsInBucket,
-  StatisticsTicketsOverTime,
+  StatisticsFigure, StatisticsOverview, StatisticsShare, StatisticsTicketsInBucket, StatisticsTicketsOverTime,
 } from './api/client'
 import type { Slot } from './chart'
+import type { PlainKey } from './i18n/catalog'
 import { formattingLocale, type Locale } from './i18n/locale'
 import type { I18n } from './i18n/translate'
 import type { StatisticsFilters } from './route'
@@ -74,6 +74,14 @@ export function deadlinesChangeWords(figure: StatisticsFigure, i18n: Numbers): R
     : { arrow: null, words: i18n.t('statistics.sla.change.stillNone') }
 }
 
+/** How the remote sessions opened changed, in words of their own where there were none before. */
+export function remoteSessionsChangeWords(figure: StatisticsFigure, i18n: Numbers): ReturnType<typeof changeWords> {
+  if (figure.before !== 0) return changeWords(figure, i18n)
+  return figure.value > 0
+    ? { arrow: '▲', words: i18n.t('statistics.team.change.fromNone') }
+    : { arrow: null, words: i18n.t('statistics.team.change.stillNone') }
+}
+
 /** A share of deadlines met: "90%", or a dash when none ended. One of a few met of many is not none. */
 export function percentWords({ met, percent }: Pick<StatisticsShare, 'met' | 'percent'>, { t, formatNumber }: Numbers): string {
   if (percent === null || percent === undefined) return '–'
@@ -93,12 +101,19 @@ export function shareWords(share: StatisticsShare, i18n: Numbers): string {
   })
 }
 
-/** How a share changed against the period before: an arrow, if it did, and the words that say it. */
+/** What of a share its words are made of. */
+type Counted = Pick<StatisticsShare, 'met' | 'of' | 'percent'>
+
+/**
+ * How a share changed against the period before: an arrow, if it did, and the words that say it,
+ * those of `noneBefore` where there was nothing then to have a share of.
+ */
 export function shareChangeWords(
-  { before, ...share }: StatisticsShareFigure, i18n: Numbers,
+  { before, ...share }: Counted & { before: Counted }, i18n: Numbers,
+  noneBefore: PlainKey = 'statistics.sla.change.noneBefore',
 ): { arrow: '▲' | '▼' | null; words: string } {
   const { t } = i18n
-  if (before.of === 0) return { arrow: null, words: t('statistics.sla.change.noneBefore') }
+  if (before.of === 0) return { arrow: null, words: t(noneBefore) }
   const than = percentWords(before, i18n)
   if (share.of === 0) return { arrow: null, words: t('statistics.sla.change.before', { before: than }) }
   // The shares themselves, not as they are rounded: two that differ may read the same.

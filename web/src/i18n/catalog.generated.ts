@@ -958,6 +958,40 @@ export interface Messages {
   "statistics.sla.ownSla": { plural: false; placeholders: "name"; tags: never }
   "statistics.sla.allCustomers": { plural: false; placeholders: "count"; tags: never }
   "statistics.sla.firstCustomers": { plural: false; placeholders: "count"; tags: never }
+  "statistics.team": { plural: false; placeholders: never; tags: never }
+  "statistics.team.openNow": { plural: false; placeholders: never; tags: never }
+  "statistics.team.waitingForHelpDesk": { plural: true; placeholders: "count"; tags: never }
+  "statistics.team.unassigned": { plural: false; placeholders: never; tags: never }
+  "statistics.team.unassignedLine": { plural: false; placeholders: never; tags: never }
+  "statistics.team.nowLine": { plural: false; placeholders: never; tags: never }
+  "statistics.team.proposalsAccepted": { plural: false; placeholders: never; tags: never }
+  "statistics.team.ofDecided": { plural: false; placeholders: "accepted" | "of"; tags: never }
+  "statistics.team.noneDecidedInPeriod": { plural: false; placeholders: never; tags: never }
+  "statistics.team.noneDecidedBefore": { plural: false; placeholders: never; tags: never }
+  "statistics.team.remoteSessions": { plural: false; placeholders: never; tags: never }
+  "statistics.team.change.fromNone": { plural: false; placeholders: never; tags: never }
+  "statistics.team.change.stillNone": { plural: false; placeholders: never; tags: never }
+  "statistics.team.proposals": { plural: false; placeholders: never; tags: never }
+  "statistics.team.proposalsLine": { plural: false; placeholders: never; tags: never }
+  "statistics.team.proposalsOfTickets": { plural: false; placeholders: never; tags: never }
+  "statistics.team.noProposals": { plural: false; placeholders: never; tags: never }
+  "statistics.team.proposal": { plural: false; placeholders: never; tags: never }
+  "statistics.team.decided": { plural: false; placeholders: never; tags: never }
+  "statistics.team.accepted": { plural: false; placeholders: never; tags: never }
+  "statistics.team.of": { plural: false; placeholders: "accepted" | "of"; tags: never }
+  "statistics.team.noneDecided": { plural: false; placeholders: never; tags: never }
+  "statistics.team.kind.triage": { plural: false; placeholders: never; tags: never }
+  "statistics.team.kind.priority": { plural: false; placeholders: never; tags: never }
+  "statistics.team.kind.topic": { plural: false; placeholders: never; tags: never }
+  "statistics.team.kind.assets": { plural: false; placeholders: never; tags: never }
+  "statistics.team.kind.services": { plural: false; placeholders: never; tags: never }
+  "statistics.team.kind.reply": { plural: false; placeholders: never; tags: never }
+  "statistics.team.byView": { plural: false; placeholders: never; tags: never }
+  "statistics.team.byViewLine": { plural: false; placeholders: never; tags: never }
+  "statistics.team.byViewOfTickets": { plural: false; placeholders: never; tags: never }
+  "statistics.team.view": { plural: false; placeholders: never; tags: never }
+  "statistics.team.noRemoteSessions": { plural: false; placeholders: never; tags: never }
+  "statistics.team.noRemoteSessionsOfTickets": { plural: false; placeholders: never; tags: never }
   "chart.table": { plural: false; placeholders: never; tags: never }
   "chart.chart": { plural: false; placeholders: never; tags: never }
   "chart.tableOf": { plural: false; placeholders: "title"; tags: never }
