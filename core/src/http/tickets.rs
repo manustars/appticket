@@ -91,14 +91,17 @@ pub struct TicketSummary {
     /// ticket stays at the sites it was at when it was closed. By name.
     #[sqlx(skip)]
     sites: Vec<SiteRef>,
-    /// The SLA the ticket took from its customer when it was opened; none when the customer had
-    /// none, and never one on a ticket an add-on opened.
+    /// The SLA the ticket took from its customer when it was opened or, since, when it moved to
+    /// another one, in the version it read in then or when the ticket's priority last changed; none
+    /// when the customer had none, and never one on a ticket an add-on opened.
     #[sqlx(skip)]
     sla: Option<TicketSla>,
     /// The ticket's deadlines, as they stand now: the first response's, on a ticket from mail or
-    /// from the portal, and the solution's, each when its SLA gives the priority the ticket was
-    /// opened with a time for it. One that had not ended when the ticket was closed is given only
-    /// if it was missed by then.
+    /// from the portal, and the solution's, each when its SLA gives the ticket's priority a time for
+    /// it. When the priority changes, or the ticket moves to another customer, they start again: one
+    /// missed by then is given still, so that there can be several of a kind, in the order they
+    /// started in, of which at most the last has not ended. One that had neither ended nor been
+    /// missed by then, or when the ticket was closed, is given no more.
     #[sqlx(skip)]
     deadlines: Vec<TicketDeadline>,
     /// When the ticket was opened.
@@ -847,7 +850,8 @@ pub struct CustomerChange {
     requester: RequesterMove,
 }
 
-/// Moves the ticket to another customer, for when it was assigned to the wrong one.
+/// Moves the ticket to another customer, for when it was assigned to the wrong one. It takes that
+/// customer's SLA, or none, and its deadlines start again from the move.
 #[utoipa::path(put, path = "/api/tickets/{number}/customer", tag = "tickets",
     params(("number" = i64, Path, description = "The ticket's number")),
     request_body = CustomerChange,
@@ -1075,7 +1079,8 @@ pub struct PriorityChange {
     priority: Priority,
 }
 
-/// Changes the ticket's priority.
+/// Changes the ticket's priority. Its deadlines start again from the change, with the time its SLA
+/// gives the new priority as it reads now; the same priority given again changes none.
 #[utoipa::path(put, path = "/api/tickets/{number}/priority", tag = "tickets",
     params(("number" = i64, Path, description = "The ticket's number")),
     request_body = PriorityChange,

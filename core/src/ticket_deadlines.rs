@@ -1,9 +1,10 @@
 //! The deadlines of each ticket (docs/domain-rules.md, "SLAs"; ADR 0019): that of the first
-//! response, on a ticket from mail or from the portal, and that of the solution, both counted from
-//! the ticket's opening by the version of the SLA the ticket took. The due instant of each is worked
-//! out as it starts and, for the solution's, whose time stops while the ticket waits or is resolved,
-//! again as it runs on; where a deadline stands is read from that instant whenever someone looks, so
-//! that no job has to run for one to show as at risk or missed.
+//! response, on a ticket from mail or from the portal, and that of the solution, both counted by the
+//! version of the SLA the ticket took: from the ticket's opening and again, as deadlines of their
+//! own, from each change of its priority and each move to another customer. The due instant of each
+//! is worked out as it starts and, for the solution's, whose time stops while the ticket waits or is
+//! resolved, again as it runs on; where a deadline stands is read from that instant whenever someone
+//! looks, so that no job has to run for one to show as at risk or missed.
 //!
 //! Only agents are given them: neither add-ons nor requesters read a ticket's SLA or deadlines.
 
@@ -16,7 +17,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::error::Result;
-use crate::slas::Content;
+use crate::slas::{Amount, Content};
 use crate::tickets::{Priority, TicketOrigin, TicketState};
 use crate::working_time::{Calculator, Counting, NoAnswer};
 
@@ -31,6 +32,10 @@ pub enum Kind {
     FirstResponse,
     /// The ticket's solution: it ends when the ticket is resolved.
     Solution,
+}
+
+impl Kind {
+    pub(crate) const ALL: [Kind; 2] = [Kind::FirstResponse, Kind::Solution];
 }
 
 /// Where a deadline stands.
@@ -78,40 +83,71 @@ enum Outcome {
     Missed,
 }
 
-/// Starts the deadlines of the ticket numbered `number`, opened at `at` from `origin` with
-/// `priority`, which took the version `version` of an SLA: the solution's and, on a ticket from mail
-/// or from the portal, whose requester awaits a reply, the first response's; none of a kind the
-/// version gives the priority no time for. When a due instant cannot be worked out, which a later
-/// change of the installation's settings can bring about, for a time that counts at all hours too
-/// (docs/domain-rules.md, "SLAs"), the ticket goes without that deadline and the log says so: what
-/// opens a ticket, a received message above all, never waits for the settings to be put right.
+/// Starts at `at` those of the deadlines of `kinds` that the ticket has, under the version of an SLA
+/// it holds and with the priority, the origin and the state it has now, as its row says: the
+/// solution's unless it is resolved, stopped while it waits; and, on a ticket from mail or from the
+/// portal, whose requester awaits a reply, the first response's unless an agent replied already; none
+/// of a kind the version gives the priority no time for. The ticket has none of `kinds` that has not
+/// ended, and is locked by the caller, or being opened.
+///
+/// When a due instant cannot be worked out, which a later change of the installation's settings can
+/// bring about, for a time that counts at all hours too (docs/domain-rules.md, "SLAs"), the ticket
+/// goes without that deadline and the log says so: what opens a ticket or changes it, a received
+/// message above all, never waits for the settings to be put right.
 pub(crate) async fn start(
     tx: &mut Transaction<'_, Postgres>,
     ticket: Uuid,
-    number: i64,
-    version: Uuid,
-    origin: TicketOrigin,
-    priority: Priority,
+    kinds: &[Kind],
     at: OffsetDateTime,
 ) -> sqlx::Result<()> {
-    let content = content_of(tx, version).await?;
-    let times = content.times.of(priority);
-    let first_response = match origin {
-        TicketOrigin::Mail | TicketOrigin::Portal => times.first_response,
-        TicketOrigin::Agent | TicketOrigin::Addon => None,
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        number: i64,
+        origin: TicketOrigin,
+        priority: Priority,
+        state: TicketState,
+        version: Option<Uuid>,
+        replied: bool,
+    }
+    // What agents send on a ticket, announcements apart, are its replies (`tickets::send`).
+    let row: Row = sqlx::query_as(
+        "SELECT t.number, t.origin, t.priority, t.state, t.sla_version_id AS version,
+                EXISTS (SELECT 1 FROM messages m
+                        WHERE m.ticket_id = t.id AND m.direction = 'outbound'
+                          AND m.announcement_id IS NULL) AS replied
+         FROM tickets t WHERE t.id = $1",
+    )
+    .bind(ticket)
+    .fetch_one(&mut **tx)
+    .await?;
+    let Some(version) = row.version else {
+        return Ok(());
     };
-    if first_response.is_none() && times.solution.is_none() {
+    let awaits_a_reply = match row.origin {
+        TicketOrigin::Mail | TicketOrigin::Portal => {
+            !row.replied && row.state != TicketState::Closed
+        }
+        TicketOrigin::Agent | TicketOrigin::Addon => false,
+    };
+    let awaits_a_solution = matches!(row.state, TicketState::Open | TicketState::Waiting);
+    let content = content_of(tx, version).await?;
+    let times = content.times.of(row.priority);
+    let starting: Vec<(Kind, Amount)> = kinds
+        .iter()
+        .filter_map(|&kind| {
+            let time = match kind {
+                Kind::FirstResponse => times.first_response.filter(|_| awaits_a_reply),
+                Kind::Solution => times.solution.filter(|_| awaits_a_solution),
+            };
+            Some((kind, time?))
+        })
+        .collect();
+    if starting.is_empty() {
         return Ok(());
     }
     let counting = times.counting();
     let calculator = calculator_of(tx, &content).await?;
-    for (kind, time) in [
-        (Kind::FirstResponse, first_response),
-        (Kind::Solution, times.solution),
-    ] {
-        let Some(time) = time else {
-            continue;
-        };
+    for (kind, time) in starting {
         let counted = calculator.as_ref().map_err(String::clone);
         let counted = counted.and_then(|calculator| {
             let counted = time.counted_from(calculator, counting, at);
@@ -120,25 +156,62 @@ pub(crate) async fn start(
         let (working_time, due_at) = match counted {
             Ok(counted) => counted,
             Err(why) => {
-                tracing::warn!(ticket = number, deadline = ?kind, sla_version = %version, why,
-                    "a deadline of a ticket cannot be worked out: the ticket is opened without it");
+                tracing::warn!(ticket = row.number, deadline = ?kind, sla_version = %version, why,
+                    "a deadline of a ticket cannot be worked out: the ticket goes without it");
                 continue;
             }
         };
+        let stopped = kind == Kind::Solution && row.state == TicketState::Waiting;
         sqlx::query(
             "INSERT INTO ticket_deadlines (ticket_id, kind, started_at, working_seconds,
-                                           at_all_hours, due_at)
-             VALUES ($1, $2, $3, $4, $5, $6)",
+                                           at_all_hours, due_at, used_microseconds)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
         )
         .bind(ticket)
         .bind(kind)
         .bind(at)
         .bind(working_time.whole_seconds())
         .bind(counting == Counting::AtAllHours)
-        .bind(due_at)
+        .bind((!stopped).then_some(due_at))
+        .bind(stopped.then_some(0_i64))
         .execute(&mut **tx)
         .await?;
     }
+    Ok(())
+}
+
+/// The times of a ticket start again at `at`, as its priority has changed or it has moved to another
+/// customer, and it holds the version of an SLA it takes from then on, or none: the deadlines that
+/// have not ended end, and those the ticket has now start. A solution given before stays judged as it
+/// was while the ticket is resolved, and its time starts again if the ticket is reopened ([`follow`]).
+/// A closed ticket has no deadline to end or to start. The ticket is locked by the caller.
+pub(crate) async fn start_again(
+    tx: &mut Transaction<'_, Postgres>,
+    ticket: Uuid,
+    at: OffsetDateTime,
+) -> sqlx::Result<()> {
+    end_all(tx, ticket, at).await?;
+    replace_solution_met(tx, ticket).await?;
+    start(tx, ticket, &Kind::ALL, at).await
+}
+
+/// A solution deadline met by an earlier solution of a ticket that is not resolved any more, and
+/// that another one takes the place of, counts as neither met nor missed: the ticket is judged at
+/// its last solution, and this deadline runs on no more.
+async fn replace_solution_met(
+    tx: &mut Transaction<'_, Postgres>,
+    ticket: Uuid,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE ticket_deadlines d SET outcome = 'neither'
+         FROM tickets t
+         WHERE t.id = d.ticket_id AND t.id = $1 AND t.state IN ('open', 'waiting')
+           AND d.kind = $2 AND d.outcome = 'met'",
+    )
+    .bind(ticket)
+    .bind(Kind::Solution)
+    .execute(&mut **tx)
+    .await?;
     Ok(())
 }
 
@@ -165,27 +238,55 @@ pub(crate) async fn end(
     Ok(())
 }
 
-/// The deadlines of the ticket follow it as its state changes to `to` at `at`: the solution's stops
-/// as the ticket starts to wait, runs on with what was left as it is open again, whether it waited or
-/// was resolved, and ends as it is resolved; closing the ticket ends both. The ticket is locked by
-/// the caller.
+/// The deadlines of the ticket follow it as its state changes from `from` to `to` at `at`: the
+/// solution's stops as the ticket starts to wait, runs on with what was left as it is open again,
+/// whether it waited or was resolved, and ends as it is resolved; closing the ticket ends both. A
+/// resolved ticket whose priority changed, or that moved, since it was resolved has the solution's
+/// start again as it is reopened, or put in Waiting, instead of running on. The ticket is locked by
+/// the caller, and its row and its history have the change already.
 pub(crate) async fn follow(
     tx: &mut Transaction<'_, Postgres>,
     ticket: Uuid,
+    from: TicketState,
     to: TicketState,
     at: OffsetDateTime,
 ) -> sqlx::Result<()> {
     match to {
+        TicketState::Open | TicketState::Waiting
+            if from == TicketState::Resolved && changed_since_resolved(tx, ticket).await? =>
+        {
+            replace_solution_met(tx, ticket).await?;
+            start(tx, ticket, &[Kind::Solution], at).await
+        }
         TicketState::Open => stop_or_run_on(tx, ticket, Turn::RunsOn, at).await,
         TicketState::Waiting => stop_or_run_on(tx, ticket, Turn::Stops, at).await,
         TicketState::Resolved => end(tx, ticket, Kind::Solution, at).await,
-        TicketState::Closed => close(tx, ticket, at).await,
+        TicketState::Closed => end_all(tx, ticket, at).await,
     }
 }
 
-/// Ends the deadlines of a ticket closed at `at` that have not ended: missed after their due
-/// instant, else neither met nor missed.
-async fn close(
+/// Whether the ticket's priority changed, or it moved to another customer, since it was last
+/// resolved. Where the history does not hold that it was, it was so before the core kept one
+/// (migration 0076), and any such change there is came after.
+async fn changed_since_resolved(
+    tx: &mut Transaction<'_, Postgres>,
+    ticket: Uuid,
+) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (
+             SELECT 1 FROM ticket_history h
+             WHERE h.ticket_id = $1 AND num_nonnulls(h.new_priority, h.new_customer_id) = 1
+               AND h.id > coalesce((SELECT max(r.id) FROM ticket_history r
+                                    WHERE r.ticket_id = $1 AND r.new_state = 'resolved'), 0))",
+    )
+    .bind(ticket)
+    .fetch_one(&mut **tx)
+    .await
+}
+
+/// Ends the deadlines of the ticket that have not ended, as it is closed at `at` or as others take
+/// their place then: missed after their due instant, else neither met nor missed.
+async fn end_all(
     tx: &mut Transaction<'_, Postgres>,
     ticket: Uuid,
     at: OffsetDateTime,
@@ -219,7 +320,8 @@ enum TimeKept {
 
 /// Stops the time of the ticket's solution deadline at `at`, or has it run on from then with what
 /// was left. One that was met did not use the time since, and has not ended any more; one missed,
-/// also when it has not ended, stays missed.
+/// also when it has not ended, stays missed. Of several solution deadlines only the last can run on:
+/// it took the place of those before.
 ///
 /// What is left of a time in the coverage is counted by the version the ticket took, under the
 /// installation's settings as they are. When that has no answer, as in [`start`], the deadline stays
@@ -248,7 +350,8 @@ async fn stop_or_run_on(
         "SELECT d.id, d.working_seconds, d.at_all_hours, d.due_at, d.used_microseconds, d.ended_at,
                 t.number, t.sla_version_id AS version
          FROM ticket_deadlines d JOIN tickets t ON t.id = d.ticket_id
-         WHERE d.ticket_id = $1 AND d.kind = $2 AND (d.outcome IS NULL OR d.outcome = 'met')",
+         WHERE d.id = (SELECT max(id) FROM ticket_deadlines WHERE ticket_id = $1 AND kind = $2)
+           AND (d.outcome IS NULL OR d.outcome = 'met')",
     )
     .bind(ticket)
     .bind(Kind::Solution)
@@ -384,8 +487,9 @@ async fn calculator_of(
         .map_err(|e| e.to_string()))
 }
 
-/// The deadlines of each of `tickets` that has any, as they stand at `now`. One that ended as neither
-/// met nor missed is not given.
+/// The deadlines of each of `tickets` that has any, as they stand at `now`, in the order they started
+/// in. One that ended as neither met nor missed, such as one another took the place of before it was
+/// past, is not given.
 pub async fn of_tickets(
     db: &PgPool,
     tickets: &[Uuid],

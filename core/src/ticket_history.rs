@@ -81,6 +81,7 @@ pub(crate) async fn instant_on(
 /// locked by the caller, and so is the agent who makes the change, before them (`advisory_locks`,
 /// "The order of locks"). `at` is the instant of the change: [`instant_on`] the ticket, or, for
 /// several, the core's clock, which each takes its last instant in place of where that is later.
+/// Returns the tickets that change, each with the instant of its change.
 ///
 /// The database refuses a change of a ticket's state, waiting reason, priority or customer that is
 /// not here (migrations 0076 and 0078).
@@ -90,7 +91,7 @@ pub(crate) async fn record(
     to: NewValue,
     by: Changer,
     at: OffsetDateTime,
-) -> sqlx::Result<()> {
+) -> sqlx::Result<Vec<(Uuid, OffsetDateTime)>> {
     let (state, priority, customer) = match to {
         NewValue::State(new) => (Some(new.state()), None, None),
         NewValue::Priority(priority) => (None, Some(priority), None),
@@ -105,7 +106,7 @@ pub(crate) async fn record(
         Changer::Message(id) => (None, Some(id), None),
         Changer::Addon(id) => (None, None, Some(id)),
     };
-    sqlx::query(concat!(
+    sqlx::query_as(concat!(
         "INSERT INTO ticket_history (ticket_id, changed_at, old_state, new_state,
                                      old_priority, new_priority, old_customer_id, new_customer_id,
                                      agent_id, message_id, addon_id,
@@ -128,7 +129,8 @@ pub(crate) async fn record(
            AND (t.state <> $3 OR t.priority <> $4 OR t.customer_id <> $5
                 OR (t.state = $3 AND (t.waiting_reason, t.agreed_date)
                                      IS DISTINCT FROM ($9::text, $10::date)))
-         ORDER BY t.number"
+         ORDER BY t.number
+         RETURNING ticket_id, changed_at"
     ))
     .bind(tickets)
     .bind(at)
@@ -140,9 +142,8 @@ pub(crate) async fn record(
     .bind(addon)
     .bind(waiting.map(Waiting::reason))
     .bind(waiting.and_then(Waiting::agreed_date))
-    .execute(&mut **tx)
-    .await?;
-    Ok(())
+    .fetch_all(&mut **tx)
+    .await
 }
 
 /// A change in a ticket's history.

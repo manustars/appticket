@@ -502,13 +502,15 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
   when the customer has one afterwards.
 - A deadline's due instant is worked out as its time starts, with the installation's country and
   time zone of that moment. Where it then has no answer, as a later change of either can bring
-  about, the ticket is opened all the same, with its SLA and without that deadline: opening a
-  ticket, by e-mail above all, never fails for it. A time that counts at all hours needs the two as
-  well to start: while the core does not know one of them, it gives no deadline either.
+  about, the ticket is opened, changes priority or moves all the same, with its SLA and without
+  that deadline: opening a ticket, by e-mail above all, never fails for it. A time that counts at
+  all hours needs the two as well to start: while the core does not know one of them, it gives no
+  deadline either.
 - A child ticket has the SLA of its own customer, whatever its parent has. A ticket that follows
   a closed one is a new ticket, with an SLA and deadlines of its own.
-- Both times count from when the ticket is opened, within the coverage, never from when a message
-  arrived: the time a message waited in the inbox is not part of them.
+- Both times count from when the ticket is opened, within the coverage, or from the last change of
+  its priority or move to another customer; never from when a message arrived: the time a message
+  waited in the inbox is not part of them.
 - The first response time ends with the first reply an agent writes on the ticket: the deadline is
   met up to its due instant, that instant included, and missed after it, and later replies change
   nothing. Automatic messages, announcements and notes are no reply, nor is a draft not sent. The
@@ -533,11 +535,20 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
   counts at all hours always has an answer.
 - When the priority of a ticket changes, its solution time starts again from the change, with the
   time its SLA gives the new priority as the SLA reads at that moment; its first response time
-  starts again too, if no reply was written yet. Every change is in the ticket's history, and
-  tickets whose priority changed are counted.
+  starts again too, if no reply was written yet, and on a ticket whose requester awaits one. The
+  deadlines that had not ended end then: missed after their due instant, that instant not included,
+  else neither met nor missed, as others take their place. On a ticket that is waiting the new
+  solution deadline is stopped until the ticket is open again, with all its time left. The
+  priority the ticket has already, given again, changes nothing. Every change is in the ticket's
+  history, and tickets whose priority changed are counted.
 - When a ticket moves to another customer it takes that customer's SLA as it reads at that
   moment, and its times start again from the move as on a change of priority; moved to a customer
-  without an SLA, it has none from then on.
+  without an SLA, it has none from then on. A closed ticket that moves with its requester takes the
+  SLA too, but no time starts: the deadlines it has stay as they ended.
+- A change of priority or a move leaves a resolved ticket judged at the solution it had. If it is
+  reopened, or put in Waiting, its solution time starts again then with all the time its SLA gives
+  the priority, as the SLA read at the last such change, and the solution before counts no more,
+  unless it was late.
 - The nearest deadline of a ticket is, of those that have not ended, the one due first, also once
   it is missed; when both are due at the same instant it is the first response's. One that is
   stopped has no part in it, and a ticket whose deadlines have all ended or stopped has none.
