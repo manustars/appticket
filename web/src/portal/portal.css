@@ -1,131 +1,133 @@
 /* The portal's own layout. Every colour is one of the theme's (index.css), on the backgrounds the
-   agents' UI puts it on, so that scripts/contrast.mjs checks the portal's pairs too: the bar's
-   words stand on the surface, the page's on the ground. */
+   agents' UI puts it on, so that scripts/contrast.mjs checks the portal's pairs too. */
 
 /* The pages before signing in are the agents' sign-in panel (.center, .sign-in in index.css); the
    panel's second heading, a card's title, and its introduction, here. */
 .sign-in h2 { margin: 0; font-size: 1.0667rem; }
 .sign-in p { margin: 0; }
 
-/* Signed in: a bar with the portal's name, who is signed in, the preferences and the way out, and
-   the page under it, in a column a phone's width holds. */
+/* Signed in: the bar, and the page under it. The bar has the look of the agents' (.bar in
+   index.css), and holds the portal's name, the preferences, who is signed in and the way out. A
+   long name goes on more lines rather than being cut short. In a window too narrow for the list and
+   the ticket side by side the bar goes away as the page scrolls. */
 .portal { min-height: 100vh; display: grid; grid-template-rows: auto 1fr; }
-.portal-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem 1.25rem;
-  padding: 0.6rem 1.5rem;
-  background: var(--surface);
-  border-bottom: 1px solid var(--line);
-}
 .portal-bar .wordmark { font-size: 1.25rem; }
-.portal-bar .who { margin: 0 0 0 auto; display: grid; text-align: right; }
-.portal-bar .who .name { font-weight: 600; overflow-wrap: anywhere; }
-.portal-bar .who .customer { color: var(--muted); font-size: 0.8667rem; }
-.portal-bar .preferences { display: flex; flex-wrap: wrap; gap: 0.4rem; }
-/* The way out: secondary text, underlined, in the text's colour under the pointer. */
-.portal-bar .leave { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 1rem; color: var(--muted); font-size: 0.8667rem; }
-.portal-bar .leave button.link { color: inherit; font-size: inherit; text-decoration: underline; }
-.portal-bar .leave button.link:hover { color: var(--text); }
+.portal-bar .preferences { flex: none; display: flex; flex-wrap: wrap; gap: 0.4rem; margin-left: auto; }
+.portal-bar select { border-radius: 999px; }
+.portal-bar .who { min-width: 0; margin: 0; color: var(--muted); font-size: 0.8667rem; overflow-wrap: anywhere; }
+.portal-bar button { flex: none; }
+@media (width < 1100px) {
+  .portal-bar { position: static; }
+  :root:has(.portal-bar) { scroll-padding-top: 1rem; }
+}
+/* In a narrower one still, as on a phone, the portal's name and the way out are on the first line,
+   who is signed in and the preferences under them. */
+@media (width < 760px) {
+  .portal-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.4rem 0.6rem; }
+  .portal-bar .wordmark { max-width: none; white-space: normal; }
+  .portal-bar .who { grid-area: 2 / 1 / auto / -1; }
+  .portal-bar .preferences { grid-area: 3 / 1 / auto / -1; margin: 0; }
+}
+
+/* The page: as wide as a form reads well for a new ticket's, wider for the tickets. */
 .portal-page {
   width: min(48rem, 100%);
   margin: 0 auto;
   padding: 1.5rem;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 1rem;
 }
-/* The list's page: the greeting, and beside it, or under it on a phone, the way to a new ticket. */
-.portal-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1rem; }
-/* The page's title, as .page-head h1. */
+.portal-page.wide { width: min(var(--page-wide), 100%); }
 .portal-page h1 { margin: 0; overflow-wrap: anywhere; }
 .portal-page .warning.session-ending { margin-bottom: 0; }
 
-/* The requester's tickets: one link per ticket, its number, title and topic, then its state, and its
-   last change under the state; on a phone both go under the title rather than out of the panel.
-   The last change holds a button, which a link cannot, so it stands beside the link, over the room
-   the link leaves it: the link fills the row, on the row's own tracks. Closed tickets are dimmed,
-   as in the agents' list. */
-.portal-ticket-list { list-style: none; margin: 0; padding: 0; }
-.portal-ticket-list li + li { border-top: 1px solid var(--line); }
-.portal-ticket-list li {
-  display: grid;
-  grid-template: auto 1fr / 3.5rem minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: 0.15rem 0.75rem;
+/* The requester's tickets and the open one: side by side from 1100 px of window up, when the list
+   stays under the bar and scrolls by itself, as the bench's queue does, so that a ticket far down
+   it opens at its top without losing the place in the list; the ticket under the list below that. */
+.portal-desk { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; align-items: start; }
+.portal-list, .portal-tickets, .portal-open { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 0.9rem; min-width: 0; }
+/* The list takes the focus only to have it when the ticket left is not in it. */
+.portal-list:focus { outline: none; }
+@media (width >= 1100px) {
+  .portal-desk { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); }
+  /* It stays where the page puts it, under the bar and the page's padding, and ends a little above
+     the window's bottom, so that beside a short ticket the page itself has nothing to scroll. The
+     room at the sides keeps the cards' focus rings and shadows from being cut. */
+  .portal-list { position: sticky; top: 4.8rem; max-height: calc(100dvh - 6rem); margin: -0.4rem; padding: 0.4rem; overflow-y: auto; }
+  /* The list is beside the ticket: no way back to it is needed. */
+  .portal-open .back { display: none; }
 }
-.portal-ticket-list a {
-  display: grid;
+@media (width < 1100px) {
+  /* Nothing is beside the list, so nothing has to say what the room is for. */
+  .portal-none-open { display: none; }
+  /* A window's height at least, so that a short ticket too opens at the top of the window. */
+  .portal-open { min-height: calc(100dvh - 2rem); }
+}
+/* The greeting, with the way to a new ticket at its other end; under them what the list holds, with
+   the choice of states; each pair on two lines where one has no room for it. */
+.portal-head, .portal-list-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem 1rem; }
+.portal-desk h1 { font-size: 1.7333rem; }
+.portal-list-head h2 { margin: 0; color: var(--muted); font-size: 0.8667rem; font-weight: 500; overflow-wrap: anywhere; }
+
+/* A ticket of the list, a card: its number and title, its topic and whose it is, its state, its last
+   change. All but the last is one link; the last change holds a button, which a link cannot, so it
+   stands beside the link, over the room the link leaves it: the link fills the card, on the card's
+   own rows. A closed ticket is dimmed, as in the agents' list. */
+.portal-tickets ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.75rem; }
+.card.portal-ticket { grid-template: repeat(4, auto) / minmax(0, 1fr); gap: 0.15rem; padding: 0; }
+.portal-ticket a {
   grid-area: 1 / 1 / -1 / -1;
+  display: grid;
   grid-template: subgrid / subgrid;
-  align-items: baseline;
-  padding: 0.65rem 0.4rem;
-  border-radius: var(--radius);
+  padding: 0.7rem 0.95rem;
+  border-radius: inherit;
   color: var(--text);
   text-decoration: none;
 }
-.portal-ticket-list li:hover a { background: var(--bg); }
-.portal-ticket-list a:hover .title, .portal-ticket-list a:focus-visible .title { text-decoration: underline; }
-.portal-ticket-list .number { color: var(--muted); font-variant-numeric: tabular-nums; }
-.portal-ticket-list :is(.number, .main, .whose) { grid-row: 1 / -1; }
-.portal-ticket-list .main { display: grid; gap: 0.15rem; }
-.portal-ticket-list .title { font-weight: 600; overflow-wrap: anywhere; }
-.portal-ticket-list .topic, .portal-ticket-list .when { color: var(--muted); font-size: 0.8667rem; }
-.portal-ticket-list span.state { grid-column: -2; justify-self: end; }
+.portal-ticket a > span.state { justify-self: start; }
+.portal-ticket .title { font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
+.portal-ticket :is(.about, .changed) { color: var(--muted); font-size: 0.8667rem; }
+.portal-ticket .about { display: flex; flex-wrap: wrap; gap: 0 1rem; overflow-wrap: anywhere; }
+.portal-ticket.closed :is(.title, span.state) { color: var(--muted); }
+.portal-ticket:hover { border-color: var(--muted); }
+.portal-ticket a:is(:hover, :focus-visible) .title { text-decoration: underline; }
 /* The words around the time let a press through to the link; only the button takes it, reaching a
-   little past its text, for a finger. Its margin is the link's padding, so that it lines up with
-   what the link holds. */
-.portal-ticket-list .when { grid-area: 2 / -2; justify-self: end; margin: 0 0.4rem 0.65rem 0; pointer-events: none; }
-.portal-ticket-list .when button { position: relative; pointer-events: auto; }
-.portal-ticket-list .when button::after { content: ''; position: absolute; inset: -0.3rem -0.4rem; }
-.portal-ticket-list .closed :is(.title, span.state) { color: var(--muted); }
-/* A key requester's list: whose each ticket is, in a column of its own between the title and the
-   state, its tracks shared by every row so that it lines up whatever each row's last change says;
-   a ticket without a requester says so dimmed. */
-.portal-ticket-list.of-customer {
-  display: grid;
-  grid-template-columns: 3.5rem minmax(0, 1fr) minmax(0, 11rem) auto;
-  column-gap: 0.75rem;
-}
-.portal-ticket-list.of-customer li { grid-column: 1 / -1; grid-template-columns: subgrid; }
-.portal-ticket-list .whose { overflow-wrap: anywhere; }
-.portal-ticket-list .whose.none { color: var(--muted); }
-/* In a wide window, where a pointer hovers, a colleague too long for the column, as a long address,
-   is cut short on one line rather than wrapped over several: in full on hover (its title) and while
-   the row has the keyboard's focus. On a touch screen, and on a phone, where the rows stack, it
-   wraps as before. */
-@media (width >= 600px) and (hover: hover) {
-  .portal-ticket-list .whose { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  .portal-ticket-list a:focus-visible .whose { overflow: visible; white-space: normal; }
+   little past its text, for a finger. The margin is the link's padding. */
+.portal-ticket .changed { grid-area: 4 / 1; margin: 0 0.95rem 0.7rem; pointer-events: none; }
+.portal-ticket .changed button { position: relative; pointer-events: auto; }
+.portal-ticket .changed button::after { content: ''; position: absolute; inset: -0.3rem -0.4rem; }
+/* The open ticket's card, outlined in the accent with an edge on its left, as the bench's open row;
+   aria-current says it too. Forced colours drop the shadow: a thicker border on the left instead. */
+.portal-ticket:has(> a[aria-current]) { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent), var(--card-shadow); }
+@media (forced-colors: active) {
+  .portal-ticket:has(> a[aria-current]) { border-color: Highlight; border-inline-start-width: 4px; }
 }
 
-/* A ticket: how it is called, where it stands, then the conversation in the agents' timeline. */
+/* The open ticket's card: how it is called, where it stands, the conversation, the field to write. */
 .portal-page .back { color: var(--accent); }
-.portal-page h1 .number { color: var(--muted); font-weight: 600; }
-.portal-facts { margin: 0; display: flex; flex-wrap: wrap; gap: 0.6rem 2rem; }
-.portal-facts dt { color: var(--muted); font-size: 0.8667rem; }
-.portal-facts dd { margin: 0.1rem 0 0; }
-.portal-conversation { display: grid; gap: 0.75rem; }
-.portal-conversation h2 { margin: 0; font-size: 1.0667rem; }
-.portal-page > .empty, .portal-conversation .empty { margin: 0; }
+.portal-open h2 { overflow-wrap: anywhere; }
+.portal-open h2 .number { color: var(--muted); }
+/* Where the keyboard is brought as the ticket opens: its heading, which does nothing when pressed. */
+.portal-open h2 > span:focus { outline: none; }
+.portal-open > .card { gap: 0.9rem; padding: 1rem 1.1rem; }
+.portal-open h3 { margin: 0; }
+.portal-conversation, .portal-write { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.6rem; }
+.portal-conversation ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.75rem; }
+/* A message, on the card's surface inside a line; the help desk's reply has an edge in the accent.
+   The tag of each says which it is. */
+.portal-message { min-width: 0; padding: 0.7rem 0.9rem; border: 1px solid var(--line); border-radius: 14px; }
+.portal-message.reply { border-left: 3px solid var(--accent); }
+.portal-message-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.6rem; color: var(--muted); font-size: 0.8667rem; }
+.portal-message-head .author { min-width: 0; color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
+.portal-message-head time { margin-left: auto; }
+.portal-message > p { margin: 0.35rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* A new ticket, and a message under a ticket's conversation: the agents' stacked form, its buttons
    at the end of the last line. */
 .portal-new-ticket-foot, .portal-write-foot { display: flex; justify-content: flex-end; gap: 0.5rem; }
 .portal-write .warning { margin: 0; }
-
-/* On a phone the bar's parts stack from the left, who is signed in under the portal's name. */
 @media (width < 600px) {
-  .portal-bar { padding: 0.6rem 1rem; gap: 0.5rem 1rem; }
-  .portal-bar .who { margin-left: 0; flex-basis: 100%; text-align: left; }
   .portal-page { padding: 1rem; }
-  .portal-ticket-list.of-customer { display: block; }
-  .portal-ticket-list li, .portal-ticket-list.of-customer li { grid-template: auto auto / auto auto minmax(0, 1fr); }
-  .portal-ticket-list.of-customer li { grid-template-rows: auto auto auto; }
-  .portal-ticket-list .number { grid-row: 1; }
-  .portal-ticket-list .main { grid-area: 1 / 2 / auto / -1; }
-  .portal-ticket-list .whose { grid-area: 2 / 2 / auto / -1; }
-  .portal-ticket-list span.state { grid-area: -2 / 2; }
-  .portal-ticket-list .when { grid-area: -2 / 3; justify-self: start; }
 }

@@ -1,4 +1,4 @@
-// A filter's choices as a row of pills: the agents' ticket list and the portal's.
+// A filter's choices as a row of pills: the agents' ticket list's.
 import { useId, type ReactNode } from 'react'
 
 /** A filter's choices as a row of pills, named by the filter's label. */

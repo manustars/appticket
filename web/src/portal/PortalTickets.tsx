@@ -1,28 +1,32 @@
 // The requester's tickets in the portal (docs/domain-rules.md, "Portal"): the list, filtered by
-// state, and each ticket with its conversation, under which the requester writes a message. The
-// core gives the portal only what the requester may read: no notes, nor where the help desk's
-// replies went.
-import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from 'react'
+// state, and beside it, or under it in a narrower window, the ticket the address opens, with its
+// conversation, under which the requester writes a message (.portal-desk in portal.css). The core
+// gives the portal only what the requester may read: no notes, nor where the help desk's replies
+// went.
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
   getPortalTicket,
   listPortalTickets,
   Refused,
   writePortalMessage,
   type PortalMessage,
+  type PortalTicketList,
   type PortalTicketRequester,
   type TicketState,
 } from '../api/client'
+import { Card } from '../Card'
 import { useI18n } from '../i18n/context'
 import { inLocale } from '../i18n/locale'
 import { ShortInstant } from '../Instant'
-import { Pill, Pills } from '../Pills'
+import { Segmented } from '../Segmented'
 import { TicketStateMark } from '../StateMark'
+import { Tag } from '../Tag'
 import { allStates, go, notClosed } from '../route'
-import { useAction, useLoad } from '../useAction'
+import { useAction, useLoad, type Loaded } from '../useAction'
 import { usePoll } from '../usePoll'
-import { portalHomeHref, portalTicketHref, ticketNumber } from './route'
+import { portalHomeHref, portalNewTicketHref, portalTicketHref, ticketInAddress, ticketNumber } from './route'
 
-/** Which tickets the list shows, by state, as the requester picks them with its pills. */
+/** Which tickets the list shows, by state, as the requester picks them. */
 export type ListFilter = 'notClosed' | 'closed' | 'all'
 
 const filterStates: Record<ListFilter, TicketState[]> = {
@@ -37,27 +41,23 @@ const filterLabels = {
   all: 'portal.filter.all',
 } as const
 
+/** What the requester wrote on each ticket, by its number, and has not sent. */
+export type Unsent = Map<number, string>
+
 /** A ticket's topic, by its path in the portal's language. */
 function PortalTopicPath({ path }: { path: Record<string, string> }) {
   const { locale } = useI18n()
   return inLocale(path, locale)
 }
 
-/**
- * Whose a ticket in a key requester's list is: theirs, a colleague's, or nobody's. A colleague
- * too long for the column, as one known only by a long address, is cut short in a wide window
- * (portal.css), and is there in full on hover, to screen readers, and while the ticket's row has
- * the keyboard's focus.
- */
+/** Whose a ticket in the list is: the requester's own, a colleague's in a key requester's list, or nobody's. */
 function Whose({ requester }: { requester: PortalTicketRequester }) {
   const { t } = useI18n()
-  const who = requester.kind === 'you' ? t('portal.tickets.you')
-    : requester.kind === 'none' ? t('portal.tickets.noRequester')
-      : requester.name ?? t('portal.tickets.unnamed')
+  if (requester.kind === 'none') return <span>{t('portal.tickets.noRequester')}</span>
   return (
-    <span className={`whose ${requester.kind}`} title={requester.kind === 'colleague' ? who : undefined}>
-      <span className="visually-hidden">{t('portal.tickets.requester')}: </span>
-      {who}
+    <span>
+      {t('portal.tickets.requester')}:{' '}
+      {requester.kind === 'you' ? t('portal.tickets.you') : requester.name ?? t('portal.tickets.unnamed')}
     </span>
   )
 }
@@ -83,76 +83,172 @@ export function BackToList({ ofCustomer }: { ofCustomer: OfCustomer }) {
 }
 
 /**
- * The tickets the requester sees, in the states picked, the last changed first. A key requester's
- * list holds every ticket of their customer: its heading names the customer, and each ticket says
- * whose it is. A ticket's row is one link to it, but for its last change, in short: the button that
- * shows its exact time stands beside the link, not in it. Whether the list is a key requester's,
- * as the core last said it (`ofCustomer`: their customer's name, null for another requester,
- * undefined before the first answer), is kept by the caller, so that the heading does not change
- * while another filter or the list after a ticket loads.
+ * The requester's tickets and the one the address opens, `ticket` as the address writes it; null
+ * for none, when a wide window says beside the list that one can be chosen.
+ *
+ * Whether the list is a key requester's, as the core last said it (`ofCustomer`: their customer's
+ * name, null for another requester, undefined before the first answer), is kept by the caller, so
+ * that the headings do not change while another filter loads. So is what is written on a ticket and
+ * not sent (`unsent`), since another ticket is one press away.
  */
-export function TicketList({ filter, onFilter, ofCustomer, onOfCustomer, onSignedOut }: {
+export function Tickets({ name, ticket, filter, onFilter, ofCustomer, onOfCustomer, unsent, onSignedOut }: {
+  /** The requester's, for the greeting. */
+  name: string
+  ticket: string | null
   filter: ListFilter
   onFilter: (filter: ListFilter) => void
   ofCustomer: OfCustomer
   onOfCustomer: (customer: string | null) => void
+  unsent: Unsent
   onSignedOut: () => void
 }) {
-  const { t, rich, errorText } = useI18n()
-  const heading = useId()
+  const { t } = useI18n()
   const load = useCallback((ownRefresh: boolean) => listPortalTickets(filterStates[filter], ownRefresh), [filter])
-  const { data: list, error, reload } = useLoad(load, onSignedOut)
-  usePoll(reload)
-  // Read on every answer: becoming a key requester, or stopping, shows at the next one.
-  const answered = list === null ? undefined : list.customer ?? null
+  const list = useLoad(load, onSignedOut)
+  usePoll(list.reload)
+  // Read on every answer: becoming a key requester, or stopping, shows at the next one. A first
+  // list that cannot be read names neither, so that the open ticket has its words all the same.
+  const answered = list.data ? list.data.customer ?? null
+    : list.error !== null && ofCustomer === undefined ? null : undefined
   useEffect(() => {
     if (answered !== undefined && answered !== ofCustomer) onOfCustomer(answered)
   }, [answered, ofCustomer, onOfCustomer])
-  const tickets = list?.tickets ?? null
-  const shownCustomer = answered === undefined ? ofCustomer : answered
+
+  const column = useRef<HTMLDivElement>(null)
+  // Closing a ticket takes away the way back that was pressed: the keyboard, and a phone's screen,
+  // go to the ticket's card, or to the list's top when the list does not show it.
+  const lastOpen = useRef(ticket)
+  useEffect(() => {
+    const left = lastOpen.current
+    lastOpen.current = ticket
+    if (ticket !== null || left === null) return
+    const card = column.current?.querySelector<HTMLElement>(`a[href="${portalTicketHref(Number(left))}"]`)
+    if (card) card.focus()
+    else {
+      column.current?.focus({ preventScroll: true })
+      window.scrollTo(0, 0)
+    }
+  }, [ticket])
 
   return (
-    <section className="panel portal-tickets" aria-labelledby={heading}>
-      <h2 id={heading}>
-        {shownCustomer ? t('portal.tickets.ofCustomer', { customer: shownCustomer }) : t('portal.tickets')}
-      </h2>
-      <Pills label={t('portal.filter.label')}>
-        {(Object.keys(filterLabels) as ListFilter[]).map((choice) => (
-          <Pill key={choice} pressed={filter === choice} onPress={() => onFilter(choice)}>
-            {t(filterLabels[choice])}
-          </Pill>
-        ))}
-      </Pills>
-      {error !== null && <p className="error" role="alert">{errorText(error)}</p>}
+    <div className="portal-desk">
+      <div className="portal-list" ref={column} tabIndex={-1}>
+        <div className="portal-head">
+          <h1>{t('portal.greeting', { name })}</h1>
+          <button type="button" className="new-ticket" onClick={() => go(portalNewTicketHref)}>
+            {t('portal.tickets.new')}
+          </button>
+        </div>
+        <TicketList list={list} open={ticket === null ? null : ticketNumber(ticket)} filter={filter}
+          onFilter={onFilter} ofCustomer={answered === undefined ? ofCustomer : answered} />
+      </div>
+      {ticket !== null ? (
+        <TicketPage key={ticket} numberInAddress={ticket} ofCustomer={ofCustomer}
+          listSettled={list.data !== null || list.error !== null} unsent={unsent}
+          onWritten={list.reload} onSignedOut={onSignedOut} />
+      ) : list.data !== null && list.data.tickets.length > 0 && (
+        <Card className="portal-none-open"><p className="empty">{t('portal.ticket.choose')}</p></Card>
+      )}
+    </div>
+  )
+}
+
+/**
+ * The tickets the requester sees, in the states picked, the last changed first, a card each. A key
+ * requester's list holds every ticket of their customer: its heading names the customer. A card is
+ * one link to its ticket, but for its last change, in short: the button that shows its exact time
+ * stands beside the link, not in it.
+ */
+function TicketList({ list, open, filter, onFilter, ofCustomer }: {
+  list: Loaded<PortalTicketList>
+  /** The number of the open ticket, if any. */
+  open: number | null
+  filter: ListFilter
+  onFilter: (filter: ListFilter) => void
+  ofCustomer: OfCustomer
+}) {
+  const { t, rich, errorText } = useI18n()
+  const heading = useId()
+  const tickets = list.data?.tickets ?? null
+  return (
+    <section className="portal-tickets" aria-labelledby={heading}>
+      <div className="portal-list-head">
+        <h2 id={heading}>
+          {ofCustomer ? t('portal.tickets.ofCustomer', { customer: ofCustomer }) : t('portal.tickets')}
+        </h2>
+        <Segmented<ListFilter> label={t('portal.filter.label')} value={filter} onChange={onFilter}
+          segments={(Object.keys(filterLabels) as ListFilter[]).map((value) => ({ value, label: t(filterLabels[value]) }))} />
+      </div>
+      {list.error !== null && <p className="error" role="alert">{errorText(list.error)}</p>}
       {tickets !== null && tickets.length === 0 && (
         <p className="empty">{filter === 'all' ? t('portal.tickets.none') : t('portal.tickets.noneHere')}</p>
       )}
       {tickets !== null && tickets.length > 0 && (
-        <ul className={answered ? 'portal-ticket-list of-customer' : 'portal-ticket-list'}>
+        <ul>
           {tickets.map((ticket) => (
-            <li key={ticket.number} className={ticket.state}>
-              <a href={portalTicketHref(ticket.number)}>
-                <span className="number">#{ticket.number}</span>
-                <span className="main">
-                  <span className="title">{ticket.title}</span>
-                  {ticket.topic && (
-                    <span className="topic">
-                      <span className="visually-hidden">{t('portal.ticket.topic')}: </span>
-                      <PortalTopicPath path={ticket.topic} />
-                    </span>
-                  )}
-                </span>
-                {answered && <Whose requester={ticket.requester} />}
-                <TicketStateMark state={ticket.state} />
-              </a>
-              <span className="when">
-                {rich('portal.ticket.changed', { time: <ShortInstant at={ticket.updated_at} /> })}
-              </span>
+            <li key={ticket.number}>
+              <Card className={ticket.state === 'closed' ? 'portal-ticket closed' : 'portal-ticket'}>
+                <a href={portalTicketHref(ticket.number)} aria-current={ticket.number === open ? 'true' : undefined}>
+                  <span className="title">#{ticket.number} {ticket.title}</span>
+                  <span className="about">
+                    {ticket.topic && (
+                      <span>
+                        <span className="visually-hidden">{t('portal.ticket.topic')}: </span>
+                        <PortalTopicPath path={ticket.topic} />
+                      </span>
+                    )}
+                    <Whose requester={ticket.requester} />
+                  </span>
+                  <TicketStateMark state={ticket.state} />
+                </a>
+                <p className="changed">
+                  {rich('portal.ticket.changed', { time: <ShortInstant at={ticket.updated_at} /> })}
+                </p>
+              </Card>
             </li>
           ))}
         </ul>
       )}
     </section>
+  )
+}
+
+/** The window is too narrow for the list and the ticket side by side (portal.css). */
+const stacked = '(width < 1100px)'
+
+/**
+ * The open ticket's card, whatever is known of the ticket: the way back, which a wide window has no
+ * need of, then the card with `heading`, the same element from the first moment to the last.
+ *
+ * Opening a ticket shows it from its top, with the keyboard on its heading, so that a screen reader
+ * says it and the Tab key goes on into it. In a narrower window its top is under the list: the page
+ * comes to it, and again as the list above it, the way back and the ticket arrive and move it
+ * (`settled`), as with a link from an e-mail, unless the requester has gone elsewhere meanwhile.
+ */
+function OpenTicket({ heading, settled, ofCustomer, children }: {
+  heading: ReactNode
+  /** Changes as what decides where the ticket stands on the page arrives. */
+  settled: string
+  ofCustomer: OfCustomer
+  children?: ReactNode
+}) {
+  const box = useRef<HTMLDivElement>(null)
+  const title = useRef<HTMLSpanElement>(null)
+  const opened = useRef(false)
+  const wayBack = ofCustomer !== undefined
+  useEffect(() => {
+    const first = !opened.current
+    opened.current = true
+    if (!first && document.activeElement !== title.current) return
+    title.current?.focus({ preventScroll: true })
+    if (window.matchMedia(stacked).matches) box.current?.scrollIntoView()
+    else if (first) window.scrollTo(0, 0)
+  }, [settled, wayBack])
+  return (
+    <div className="portal-open" ref={box}>
+      <BackToList ofCustomer={ofCustomer} />
+      <Card title={<span ref={title} tabIndex={-1}>{heading}</span>}>{children}</Card>
+    </div>
   )
 }
 
@@ -163,46 +259,34 @@ export function TicketList({ filter, onFilter, ofCustomer, onOfCustomer, onSigne
  * (`ofCustomer`, as the list last said it; undefined until it is known, when the page names
  * neither).
  */
-export function TicketPage({ numberInAddress, ofCustomer, onSignedOut }: {
+function TicketPage({ numberInAddress, listSettled, ...rest }: {
   numberInAddress: string
   ofCustomer: OfCustomer
+  /** The list has answered, or failed to. */
+  listSettled: boolean
+  unsent: Unsent
+  /** A message was sent: the list has it to show too. */
+  onWritten: () => Promise<void>
   onSignedOut: () => void
 }) {
-  // A ticket opens at its top, wherever the list was scrolled to.
-  useEffect(() => { window.scrollTo(0, 0) }, [numberInAddress])
   const number = ticketNumber(numberInAddress)
   return number === null
-    ? <NotFound numberInAddress={numberInAddress} ofCustomer={ofCustomer} />
-    : <Ticket number={number} numberInAddress={numberInAddress} ofCustomer={ofCustomer} onSignedOut={onSignedOut} />
-}
-
-/**
- * A ticket's page that knows only its number, while it loads or when it cannot be shown: the way
- * back and a heading naming the ticket by that number, above what is said instead.
- */
-function NumberOnly({ numberInAddress, ofCustomer, children }: {
-  numberInAddress: string
-  ofCustomer: OfCustomer
-  children?: ReactNode
-}) {
-  const { t } = useI18n()
-  return (
-    <>
-      <BackToList ofCustomer={ofCustomer} />
-      <h1>{t('portal.ticket.heading', { number: numberInAddress })}</h1>
-      {children}
-    </>
-  )
+    ? <NotFound numberInAddress={numberInAddress} settled={String(listSettled)} ofCustomer={rest.ofCustomer} />
+    : <Ticket number={number} numberInAddress={numberInAddress} listSettled={listSettled} {...rest} />
 }
 
 /**
  * A ticket that is not among the requester's, whether it exists or not; for a key requester, not
  * among their customer's.
  */
-function NotFound({ numberInAddress, ofCustomer }: { numberInAddress: string; ofCustomer: OfCustomer }) {
+function NotFound({ numberInAddress, settled, ofCustomer }: {
+  numberInAddress: string
+  settled: string
+  ofCustomer: OfCustomer
+}) {
   const { t } = useI18n()
   return (
-    <NumberOnly numberInAddress={numberInAddress} ofCustomer={ofCustomer}>
+    <OpenTicket heading={t('portal.ticket.heading', { number: numberInAddress })} settled={settled} ofCustomer={ofCustomer}>
       {ofCustomer !== undefined && (
         <p className="empty" role="alert">
           {ofCustomer
@@ -210,15 +294,21 @@ function NotFound({ numberInAddress, ofCustomer }: { numberInAddress: string; of
             : t('portal.ticket.notFound', { number: numberInAddress })}
         </p>
       )}
-    </NumberOnly>
+    </OpenTicket>
   )
 }
 
-/** A ticket the requester sees: what it is, where it stands, and its conversation. */
-function Ticket({ number, numberInAddress, ofCustomer, onSignedOut }: {
+/**
+ * A ticket the requester sees: what it is, where it stands, and its conversation. While it loads,
+ * or when it cannot be read, its heading names it by its number alone.
+ */
+function Ticket({ number, numberInAddress, ofCustomer, listSettled, unsent, onWritten, onSignedOut }: {
   number: number
   numberInAddress: string
   ofCustomer: OfCustomer
+  listSettled: boolean
+  unsent: Unsent
+  onWritten: () => Promise<void>
   onSignedOut: () => void
 }) {
   const { t, formatTime, errorText } = useI18n()
@@ -226,94 +316,102 @@ function Ticket({ number, numberInAddress, ofCustomer, onSignedOut }: {
   const load = useCallback((ownRefresh: boolean) => getPortalTicket(number, ownRefresh), [number])
   const { data: ticket, error, reload } = useLoad(load, onSignedOut)
   usePoll(reload)
+  const settled = `${listSettled} ${ticket !== null || error !== null}`
 
   // Not found also once shown: the ticket became a parent, say, and the requester sees it no more.
   if (error instanceof Refused && error.status === 404) {
-    return <NotFound numberInAddress={numberInAddress} ofCustomer={ofCustomer} />
+    return <NotFound numberInAddress={numberInAddress} settled={settled} ofCustomer={ofCustomer} />
   }
-  if (ticket === null) {
-    return (
-      <NumberOnly numberInAddress={numberInAddress} ofCustomer={ofCustomer}>
-        {error !== null && <p className="error" role="alert">{errorText(error)}</p>}
-      </NumberOnly>
-    )
-  }
+  const heading = ticket === null
+    ? t('portal.ticket.heading', { number: numberInAddress })
+    : <><span className="number">#{ticket.number}</span> {ticket.title}</>
   return (
-    <>
-      <BackToList ofCustomer={ofCustomer} />
-      <h1>
-        <span className="number">#{ticket.number}</span> {ticket.title}
-      </h1>
-      <dl className="portal-facts">
-        <div>
-          <dt>{t('portal.ticket.state')}</dt>
-          <dd><TicketStateMark state={ticket.state} /></dd>
-        </div>
-        {ticket.topic && (
-          <div>
-            <dt>{t('portal.ticket.topic')}</dt>
-            <dd><PortalTopicPath path={ticket.topic} /></dd>
-          </div>
-        )}
-        <div>
-          <dt>{t('portal.ticket.opened')}</dt>
-          <dd><time dateTime={ticket.created_at}>{formatTime(ticket.created_at)}</time></dd>
-        </div>
-        <div>
-          <dt>{t('portal.ticket.lastChange')}</dt>
-          <dd><time dateTime={ticket.updated_at}>{formatTime(ticket.updated_at)}</time></dd>
-        </div>
-      </dl>
+    <OpenTicket heading={heading} settled={settled} ofCustomer={ofCustomer}>
       {error !== null && <p className="error" role="alert">{errorText(error)}</p>}
-      <section className="portal-conversation" aria-labelledby={conversation}>
-        <h2 id={conversation}>{t('portal.ticket.conversation')}</h2>
-        {ticket.conversation.length === 0
-          ? <p className="empty">{t('portal.ticket.noMessages')}</p>
-          : (
-            <ol className="timeline">
-              {ticket.conversation.map((message) => <Message key={message.id} message={message} />)}
-            </ol>
-          )}
-      </section>
-      <WriteMessage number={ticket.number} closed={ticket.state === 'closed'} ofCustomer={ofCustomer}
-        onWritten={reload} onSignedOut={onSignedOut} />
-    </>
+      {ticket !== null && (
+        <>
+          <dl className="label-values">
+            <div>
+              <dt>{t('portal.ticket.state')}</dt>
+              <dd><TicketStateMark state={ticket.state} /></dd>
+            </div>
+            {ticket.topic && (
+              <div>
+                <dt>{t('portal.ticket.topic')}</dt>
+                <dd><PortalTopicPath path={ticket.topic} /></dd>
+              </div>
+            )}
+            <div>
+              <dt>{t('portal.ticket.opened')}</dt>
+              <dd><time dateTime={ticket.created_at}>{formatTime(ticket.created_at)}</time></dd>
+            </div>
+            <div>
+              <dt>{t('portal.ticket.lastChange')}</dt>
+              <dd><time dateTime={ticket.updated_at}>{formatTime(ticket.updated_at)}</time></dd>
+            </div>
+          </dl>
+          <section className="portal-conversation" aria-labelledby={conversation}>
+            <h3 id={conversation}>{t('portal.ticket.conversation')}</h3>
+            {ticket.conversation.length === 0
+              ? <p className="empty">{t('portal.ticket.noMessages')}</p>
+              : <ol>{ticket.conversation.map((message) => <Message key={message.id} message={message} />)}</ol>}
+          </section>
+          <WriteMessage number={ticket.number} closed={ticket.state === 'closed'} ofCustomer={ofCustomer} unsent={unsent}
+            onWritten={() => { void reload(); void onWritten() }} onSignedOut={onSignedOut} />
+        </>
+      )}
+    </OpenTicket>
   )
 }
 
 /**
  * The form under the conversation where the requester writes a message on the ticket, which counts
- * as one received by e-mail: on a closed ticket it opens a new ticket, which the portal then shows.
- * What is being written stays while the ticket is read again on its timer, and cannot change while it\n * is being sent, so that clearing the field once it is sent loses nothing.
+ * as one received by e-mail: on a closed ticket it opens a new ticket, which the portal then shows,
+ * unless the requester has gone to another one meanwhile. What is being written stays while the
+ * ticket is read again on its timer, and is found again on coming back from another ticket
+ * (`unsent`). It cannot change while it is being sent, so that clearing the field once it is sent
+ * loses nothing, and leaves `unsent` for that time, so that it is not found, and sent, twice.
  */
-function WriteMessage({ number, closed, ofCustomer, onWritten, onSignedOut }: {
+function WriteMessage({ number, closed, ofCustomer, unsent, onWritten, onSignedOut }: {
   number: number
   closed: boolean
   ofCustomer: OfCustomer
-  onWritten: () => Promise<void>
+  unsent: Unsent
+  onWritten: () => void
   onSignedOut: () => void
 }) {
   const { t, errorText } = useI18n()
   const id = useId()
   const action = useAction(onSignedOut)
-  const [body, setBody] = useState('')
+  const [body, setBody] = useState(() => unsent.get(number) ?? '')
   // The browser asks for an empty message; one of spaces only, it does not.
   const [tried, setTried] = useState(false)
   const empty = body.trim() === ''
+
+  function write(text: string) {
+    setBody(text)
+    unsent.set(number, text)
+  }
 
   function submit(event: FormEvent) {
     event.preventDefault()
     setTried(true)
     if (empty) return
     let landed = number
+    unsent.delete(number)
     void action.run(async () => {
       landed = await writePortalMessage(number, body.trim())
     }).then((ok) => {
-      if (!ok) return
+      if (!ok) {
+        // Something written on it since, on coming back, is not written over.
+        if (!unsent.has(number)) unsent.set(number, body)
+        return
+      }
       setBody('')
       setTried(false)
-      if (landed === number) void onWritten()
-      else go(portalTicketHref(landed))
+      onWritten()
+      const open = ticketInAddress(window.location.hash)
+      if (landed !== number && open !== null && ticketNumber(open) === number) go(portalTicketHref(landed))
     })
   }
 
@@ -324,13 +422,13 @@ function WriteMessage({ number, closed, ofCustomer, onWritten, onSignedOut }: {
         : errorText(action.error)
 
   return (
-    <section className="panel portal-write" aria-labelledby={`${id}-heading`}>
-      <h2 id={`${id}-heading`}>{t('portal.write.heading')}</h2>
+    <section className="portal-write" aria-labelledby={`${id}-heading`}>
+      <h3 id={`${id}-heading`}>{t('portal.write.heading')}</h3>
       <form className="stacked" onSubmit={submit}>
         <p className={closed ? 'warning' : 'hint'}>{closed ? t('portal.write.closed') : t('portal.write.intro')}</p>
         <label>
           {t('portal.write.message')}
-          <textarea required rows={5} value={body} readOnly={action.busy} onChange={(e) => setBody(e.target.value)} />
+          <textarea required rows={5} value={body} readOnly={action.busy} onChange={(e) => write(e.target.value)} />
         </label>
         {refusal !== null && <p className="error" role="alert">{refusal}</p>}
         <div className="portal-write-foot">
@@ -342,8 +440,8 @@ function WriteMessage({ number, closed, ofCustomer, onWritten, onSignedOut }: {
 }
 
 /**
- * A message of the conversation, in the agents' timeline's look: what the help desk received on
- * the surface, its replies tinted and set in on its side. Each says in its tag which it is.
+ * A message of the conversation: what the help desk received, or its reply, marked by an edge in the
+ * accent. Each says in its tag which it is.
  */
 function Message({ message }: { message: PortalMessage }) {
   const { t, formatTime } = useI18n()
@@ -352,16 +450,16 @@ function Message({ message }: { message: PortalMessage }) {
     ? message.author ?? t('portal.message.helpDesk')
     : message.yours ? t('portal.message.you') : message.author ?? '—'
   return (
-    <li className={`entry message ${reply ? 'outbound' : 'inbound'}`}>
-      <div className="entry-head">
-        <span className="tag">
+    <li className={reply ? 'portal-message reply' : 'portal-message'}>
+      <div className="portal-message-head">
+        <Tag tone={reply ? 'accent' : undefined}>
           {reply ? t('portal.message.reply')
             : message.automatic ? t('portal.message.automatic') : t('portal.message.message')}
-        </span>
-        <span className="who">{who}</span>
-        <time className="when" dateTime={message.created_at}>{formatTime(message.created_at)}</time>
+        </Tag>
+        <span className="author">{who}</span>
+        <time dateTime={message.created_at}>{formatTime(message.created_at)}</time>
       </div>
-      <p className="body">{message.body}</p>
+      <p>{message.body}</p>
     </li>
   )
 }
