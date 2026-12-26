@@ -116,6 +116,9 @@ export interface Messages {
   "portal.write.goneOfCustomer": { plural: false; placeholders: "customer"; tags: never }
   "portal.write.notSent": { plural: false; placeholders: "number"; tags: never }
   "portal.write.openTicket": { plural: false; placeholders: never; tags: never }
+  "portal.write.notSentKept": { plural: false; placeholders: never; tags: never }
+  "portal.write.notSentGone": { plural: false; placeholders: "number"; tags: never }
+  "portal.write.showText": { plural: false; placeholders: never; tags: never }
   "portal.tickets.new": { plural: false; placeholders: never; tags: never }
   "portal.new.heading": { plural: false; placeholders: never; tags: never }
   "portal.new.intro": { plural: false; placeholders: "address"; tags: never }

@@ -31,7 +31,8 @@
 
 /* The session's end and a refused sign-out, above the page and in sight wherever it is scrolled to:
    a ticket under the list is far from the page's top. What is brought into view stops under them. */
-.portal-notices { position: sticky; top: 0.5rem; z-index: 10; display: grid; gap: 0.5rem; width: min(var(--page-wide), 100%); margin: 0 auto; padding: 0 1rem; }
+.portal-notices { position: sticky; top: 0.5rem; z-index: 10; display: grid; gap: 0.5rem; width: min(48rem, 100%); margin: 0 auto; padding: 0 1.5rem; }
+.portal-notices:has(+ .portal-page.wide) { width: min(var(--page-wide), 100%); }
 .portal-notices > :is(.warning, .error) { margin: 0.75rem 0 0; }
 .portal-notices > .error { padding: 0.6rem 0.8rem; border: 1px solid var(--danger-line); border-radius: var(--radius); background: var(--danger-bg); }
 @media (width >= 1100px) {
@@ -63,6 +64,8 @@
      the window's bottom, so that beside a short ticket the page itself has nothing to scroll. The
      room at the sides keeps the cards' focus rings and shadows from being cut. */
   .portal-list { position: sticky; top: 4.8rem; max-height: calc(100dvh - 6rem); margin: -0.4rem; padding: 0.4rem; overflow-y: auto; }
+  /* Under the notices, when there are any, so that they never cover the list's top. */
+  :root:has(.portal-notices > :is(.warning, .error)) .portal-list { top: 12rem; max-height: calc(100dvh - 13.2rem); }
   /* The list is beside the ticket: no way back to it is needed. */
   .portal-open .back { display: none; }
 }
@@ -133,5 +136,6 @@
 .portal-new-ticket-foot, .portal-write-foot { display: flex; justify-content: flex-end; gap: 0.5rem; }
 .portal-write .warning { margin: 0; }
 @media (width < 600px) {
+  .portal-notices { padding: 0 1rem; }
   .portal-page { padding: 1rem; }
 }
