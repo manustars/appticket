@@ -4379,7 +4379,7 @@ export interface components {
             since?: string | null;
         };
         /** @description One time figures per agent were turned on or off. */
-        FiguresPerAgentSwitch: {
+        FiguresPerAgentRecordEntry: {
             /** Format: uuid */
             agent_id: string;
             /** @description The name of the agent who did it, as it is now, also when they are deactivated. */
@@ -10209,7 +10209,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["FiguresPerAgentSwitch"][];
+                    "application/json": components["schemas"]["FiguresPerAgentRecordEntry"][];
                 };
             };
             401: {

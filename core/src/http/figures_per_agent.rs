@@ -8,7 +8,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 
 use super::{ApiError, AppState, Problem};
 use crate::auth::SignedIn;
-use crate::figures_per_agent::{self, FiguresPerAgent, FiguresPerAgentSwitch};
+use crate::figures_per_agent::{self, FiguresPerAgent, FiguresPerAgentRecordEntry};
 use crate::roles::Permission;
 
 pub fn routes() -> OpenApiRouter<AppState> {
@@ -62,12 +62,12 @@ async fn switch_figures_per_agent(
 /// Every time figures per agent were turned on or off, with who did it and when, the latest first,
 /// for the agents who can turn them on. Nobody changes or deletes it.
 #[utoipa::path(get, path = "/api/figures-per-agent/record", tag = "statistics",
-    responses((status = OK, body = Vec<FiguresPerAgentSwitch>), (status = FORBIDDEN, body = Problem),
+    responses((status = OK, body = Vec<FiguresPerAgentRecordEntry>), (status = FORBIDDEN, body = Problem),
         (status = UNAUTHORIZED, body = Problem)))]
 async fn figures_per_agent_record(
     State(state): State<AppState>,
     agent: SignedIn,
-) -> Result<Json<Vec<FiguresPerAgentSwitch>>, ApiError> {
+) -> Result<Json<Vec<FiguresPerAgentRecordEntry>>, ApiError> {
     agent
         .customer_access
         .require_all("read the record of figures per agent")?;

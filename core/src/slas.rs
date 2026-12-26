@@ -705,11 +705,7 @@ async fn name_is_free(tx: &mut PgConnection, name: &str, except: Option<Uuid>) -
 /// it first, and nothing but SLAs and their versions afterwards (the order of locks is in
 /// `crate::advisory_locks`, with what the turn is for).
 async fn take_the_turn(tx: &mut PgConnection) -> Result<()> {
-    sqlx::query("SELECT pg_advisory_xact_lock($1, 0)")
-        .bind(SLAS)
-        .execute(tx)
-        .await?;
-    Ok(())
+    Ok(crate::advisory_locks::take_the_turn(tx, SLAS).await?)
 }
 
 /// How an SLA stands, for a change of it.

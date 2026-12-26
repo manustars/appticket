@@ -348,7 +348,7 @@ agent who manages roles and has access to all customers turns them on, and off a
 under Administration, Roles. They let the work of single people be followed, and laws on monitoring
 workers may apply: in Italy, article 4 of
 [law 300/1970](https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:legge:1970-05-20;300~art4) can
-ask for an agreement with the workers' representatives or an authorisation of the labour
+ask for an agreement with the workers' representatives or an authorization of the labour
 inspectorate, and for workers to be informed. The UI says so before turning them on, and the
 product cannot check it: the help desk answers for its own obligations, to look into with its own
 labour consultant first. The help desk records who turned them on or off and when each time, which
@@ -391,9 +391,9 @@ Administrator always has access to all customers: an agent added with the Admini
 it whatever the default, and giving an agent the Administrator role, in the UI or with
 `hd agent set-role`, gives it to them too. What belongs to the whole installation needs access to
 all customers, whatever the role allows: an agent with a list of customers has no administration
-(agents, roles, asset kinds, topics, SLAs and the settings that go with them, the inbox time
-limit, add-ons, the state of the mail and of signing in, the record of remote sessions), does not
-add, import, offboard or bring back customers, does not register mail domains, and does not add,
+(agents, roles, figures per agent and their record, asset kinds, topics, SLAs and the settings that
+go with them, the inbox time limit, add-ons, the state of the mail and of signing in, the record of
+remote sessions), does not add, import, offboard or bring back customers, does not register mail domains, and does not add,
 change or retire services. They give a requester of their customers
 a new address only at a mail domain registered on that customer, also when opening a ticket by hand
 or from the inbox, and pass to one the address of a requester who departed from another of their

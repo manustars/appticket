@@ -94,8 +94,8 @@ export function FiguresPerAgentCard({ onSignedOut }: { onSignedOut: () => void }
               <details>
                 <summary>{t('figuresPerAgent.record')}</summary>
                 <ul className="figures-record">
-                  {record.data.map((s) => (
-                    <li key={`${s.at}-${s.on}`}>
+                  {record.data.map((s, i, all) => (
+                    <li key={all.length - i}>
                       {t(s.on ? 'figuresPerAgent.onBy' : 'figuresPerAgent.offBy', { name: s.agent_name, date: formatTime(s.at) })}
                     </li>
                   ))}
