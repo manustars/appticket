@@ -74,6 +74,7 @@ export interface Messages {
   "portal.ended.maximum": { plural: false; placeholders: never; tags: never }
   "portal.ended.maximumWithoutLink": { plural: false; placeholders: never; tags: never }
   "portal.signOut": { plural: false; placeholders: never; tags: never }
+  "portal.signedInAs": { plural: false; placeholders: "customer" | "name"; tags: never }
   "portal.greeting": { plural: false; placeholders: "name"; tags: never }
   "portal.tickets": { plural: false; placeholders: never; tags: never }
   "portal.tickets.none": { plural: false; placeholders: never; tags: never }
@@ -88,6 +89,7 @@ export interface Messages {
   "portal.filter.closed": { plural: false; placeholders: never; tags: never }
   "portal.filter.all": { plural: false; placeholders: never; tags: never }
   "portal.ticket.heading": { plural: false; placeholders: "number"; tags: never }
+  "portal.ticket.choose": { plural: false; placeholders: never; tags: never }
   "portal.ticket.back": { plural: false; placeholders: never; tags: never }
   "portal.ticket.backToCustomer": { plural: false; placeholders: "customer"; tags: never }
   "portal.ticket.changed": { plural: false; placeholders: "time"; tags: never }

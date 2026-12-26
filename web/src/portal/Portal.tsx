@@ -21,14 +21,14 @@ import {
 import { useI18n } from '../i18n/context'
 import { LanguageSwitcher } from '../i18n/LanguageSwitcher'
 import { browserLocale, type Locale } from '../i18n/locale'
-import { go, notClosed, useHash } from '../route'
+import { notClosed, useHash } from '../route'
 import { useSessionEnd, type Deadlines, type EndReason } from '../sessionEnd'
 import { SessionWarnings } from '../SessionWarnings'
 import { ThemeSwitcher } from '../ThemeSwitcher'
 import { useSignOut } from '../useSignOut'
 import { NewPortalTicket } from './NewPortalTicket'
-import { TicketList, TicketPage, type ListFilter, type OfCustomer } from './PortalTickets'
-import { newTicketInAddress, portalNewTicketHref, ticketInAddress } from './route'
+import { Tickets, type ListFilter, type OfCustomer, type Unsent } from './PortalTickets'
+import { newTicketInAddress, ticketInAddress } from './route'
 
 const linkRoute = '#/sign-in/'
 
@@ -365,12 +365,12 @@ function FollowLink({ token, onSignedIn, onAskAgain }: {
 }
 
 /**
- * The signed-in requester's page: a bar with who they are and the way out, then their tickets, the
- * one the address opens, or the form of a new one.
+ * The signed-in requester's page: a bar with who they are and the way out, then their tickets with
+ * the one the address opens, or the form of a new one.
  */
 function Home({ requester, ticket, newTicket, onSignedOut, onLeft, onDeadlines }: {
   requester: PortalSession
-  /** The number of the ticket the address opens, as written there; null for the list. */
+  /** The number of the ticket the address opens, as written there; null for the list alone. */
   ticket: string | null
   /** The address opens the form of a new ticket. */
   newTicket: boolean
@@ -382,62 +382,46 @@ function Home({ requester, ticket, newTicket, onSignedOut, onLeft, onDeadlines }
 }) {
   const { t } = useI18n()
   const name = requester.name ?? requester.address
-  // Kept while the requester opens a ticket and comes back to the list.
+  // Kept, as what is written on the tickets and not sent, while the requester opens a new ticket
+  // and comes back to the list.
   const [filter, setFilter] = useState<ListFilter>('notClosed')
+  const [unsent] = useState<Unsent>(() => new Map())
   // Whether the list is a key requester's, as it last said: kept so that its heading stays, and
   // so that a ticket and the form of a new one speak of the list as it does.
   const [ofCustomer, setOfCustomer] = useState<OfCustomer>(undefined)
   const { leave, refused: signOutRefused } = useSignOut(portalSignOut, onLeft)
-  // A ticket or the form opened before the list, from a link or on a reload, asks the list once.
-  // A list that cannot be read names neither as a key requester's; the page's own read says what
-  // went wrong.
-  const onList = ticket === null && !newTicket
+  // The form opened before the list, from a link or on a reload, asks the list once. A list that
+  // cannot be read is not named as a key requester's; the form's own reads say what went wrong.
   useEffect(() => {
-    if (onList || ofCustomer !== undefined) return
+    if (!newTicket || ofCustomer !== undefined) return
     let gone = false
     listPortalTickets(notClosed).then(
       (list) => { if (!gone) setOfCustomer(list.customer ?? null) },
       () => { if (!gone) setOfCustomer(null) })
     return () => { gone = true }
-  }, [onList, ofCustomer])
+  }, [newTicket, ofCustomer])
 
   return (
     <div className="portal">
-      <header className="portal-bar">
+      {/* The fill, the line and the wordmark of the agents' bar; what it holds is the portal's own. */}
+      <header className="bar portal-bar">
         <p className="wordmark">{t('portal.title')}</p>
-        <p className="who">
-          <span className="name">{name}</span>
-          <span className="customer">{requester.customer}</span>
-        </p>
         <div className="preferences">
           {/* Kept on the requester too; if the core misses it, the portal still speaks it here. */}
           <LanguageSwitcher onChoose={(chosen) => void choosePortalLanguage(chosen).catch(() => {})} />
           <ThemeSwitcher />
         </div>
-        <div className="leave">
-          <button type="button" className="link" onClick={leave}>{t('portal.signOut')}</button>
-        </div>
+        <p className="who">{t('portal.signedInAs', { name, customer: requester.customer })}</p>
+        <button type="button" className="quiet" onClick={leave}>{t('portal.signOut')}</button>
       </header>
-      <main>
-        <div className="portal-page">
-          <SessionWarnings getTimeLeft={getPortalTimeLeft} onDeadlines={onDeadlines} onSignedOut={onSignedOut} />
-          {signOutRefused && <p className="error" role="alert">{t('error.notFromOwnPages')}</p>}
-          {newTicket ? <NewPortalTicket address={requester.address} ofCustomer={ofCustomer} onSignedOut={onSignedOut} />
-            : ticket === null ? (
-              <>
-                <div className="portal-head">
-                  <h1>{t('portal.greeting', { name })}</h1>
-                  <button type="button" className="new-ticket" onClick={() => go(portalNewTicketHref)}>
-                    {t('portal.tickets.new')}
-                  </button>
-                </div>
-                <TicketList filter={filter} onFilter={setFilter} ofCustomer={ofCustomer}
-                  onOfCustomer={setOfCustomer} onSignedOut={onSignedOut} />
-              </>
-            ) : (
-              <TicketPage numberInAddress={ticket} ofCustomer={ofCustomer} onSignedOut={onSignedOut} />
-            )}
-        </div>
+      <main className={newTicket ? 'portal-page' : 'portal-page wide'}>
+        <SessionWarnings getTimeLeft={getPortalTimeLeft} onDeadlines={onDeadlines} onSignedOut={onSignedOut} />
+        {signOutRefused && <p className="error" role="alert">{t('error.notFromOwnPages')}</p>}
+        {newTicket ? <NewPortalTicket address={requester.address} ofCustomer={ofCustomer} onSignedOut={onSignedOut} />
+          : (
+            <Tickets name={name} ticket={ticket} filter={filter} onFilter={setFilter} ofCustomer={ofCustomer}
+              onOfCustomer={setOfCustomer} unsent={unsent} onSignedOut={onSignedOut} />
+          )}
       </main>
     </div>
   )
