@@ -278,6 +278,7 @@ export interface Messages {
   "filters.reset": { plural: false; placeholders: never; tags: never }
   "ticket.back": { plural: false; placeholders: never; tags: never }
   "ticket.details": { plural: false; placeholders: never; tags: never }
+  "ticket.context": { plural: false; placeholders: never; tags: never }
   "ticket.customer": { plural: false; placeholders: never; tags: never }
   "ticket.changeCustomer": { plural: false; placeholders: never; tags: never }
   "ticket.requester": { plural: false; placeholders: never; tags: never }
@@ -381,7 +382,6 @@ export interface Messages {
   "move.willUnlinkWithRequester": { plural: false; placeholders: never; tags: never }
   "links.assets": { plural: false; placeholders: never; tags: never }
   "links.services": { plural: false; placeholders: never; tags: never }
-  "links.noAssets": { plural: false; placeholders: never; tags: never }
   "links.noServices": { plural: false; placeholders: never; tags: never }
   "links.addAsset": { plural: false; placeholders: "customer"; tags: never }
   "links.addService": { plural: false; placeholders: "customer"; tags: never }
@@ -436,6 +436,7 @@ export interface Messages {
   "asset.allTickets": { plural: false; placeholders: never; tags: never }
   "asset.ticketUnassigned": { plural: false; placeholders: never; tags: never }
   "ticketAssets.label": { plural: false; placeholders: never; tags: never }
+  "ticketAssets.link": { plural: false; placeholders: never; tags: never }
   "ticketAssets.showDetails": { plural: false; placeholders: never; tags: never }
   "ticketAssets.hideDetails": { plural: false; placeholders: never; tags: never }
   "ticketAssets.showDetailsOf": { plural: false; placeholders: "name"; tags: never }
@@ -443,6 +444,9 @@ export interface Messages {
   "ticketAssets.heldBy": { plural: false; placeholders: "holder"; tags: never }
   "ticketAssets.otherTickets": { plural: false; placeholders: never; tags: never }
   "ticketAssets.noOtherTickets": { plural: false; placeholders: never; tags: never }
+  "requesterCard.otherTickets": { plural: false; placeholders: never; tags: never }
+  "requesterCard.showMore": { plural: true; placeholders: "count"; tags: never }
+  "requesterCard.showFewer": { plural: false; placeholders: never; tags: never }
   "assetState.problem": { plural: false; placeholders: never; tags: never }
   "assetState.warning": { plural: false; placeholders: never; tags: never }
   "assetState.no_answer": { plural: false; placeholders: never; tags: never }
@@ -1078,12 +1082,12 @@ export interface Messages {
   "inbox.attachSubmit": { plural: false; placeholders: never; tags: never }
   "inbox.cancel": { plural: false; placeholders: never; tags: never }
   "proposals.title": { plural: false; placeholders: "addon"; tags: never }
-  "proposals.suggestion": { plural: false; placeholders: never; tags: never }
   "proposals.suggestedBy": { plural: false; placeholders: "addon"; tags: never }
   "proposals.hint": { plural: false; placeholders: "addon"; tags: never }
   "proposals.accept": { plural: false; placeholders: never; tags: never }
   "proposals.acceptNamed": { plural: false; placeholders: "message"; tags: never }
   "proposals.discard": { plural: false; placeholders: never; tags: never }
+  "proposals.discardOnTicket": { plural: false; placeholders: never; tags: never }
   "proposals.discardNamed": { plural: false; placeholders: "message"; tags: never }
   "proposals.openTicket": { plural: false; placeholders: "customer"; tags: never }
   "proposals.someCustomer": { plural: false; placeholders: never; tags: never }

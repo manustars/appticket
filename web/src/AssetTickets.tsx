@@ -20,13 +20,13 @@ export function AssetTickets({ assetId, tickets, title, empty, level = 2 }: {
   tickets: Loaded<TicketSummary[]>
   title: string
   empty: string
-  /** Its title's heading level: 3 under the asset's own heading on a ticket. */
-  level?: 2 | 3
+  /** Its title's heading level: 4 under the asset's own heading on a ticket. */
+  level?: 2 | 4
 }) {
   const { t } = useI18n()
   const id = useId()
   const list = tickets.data
-  const Heading = level === 3 ? 'h3' : 'h2'
+  const Heading = level === 4 ? 'h4' : 'h2'
   return (
     <section className="panel" aria-labelledby={`${id}-title`}>
       <Heading id={`${id}-title`}>{title}</Heading>

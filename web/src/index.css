@@ -502,11 +502,11 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
 
 .done { margin: 0 0 0.6rem; }
 
-/* The ticket view: the conversation on the left, under the ticket's assets; on the right the side, in
-   this order: what add-ons suggest, the ticket's details, what it links to. From 1000 px of window
-   up; below, one column, the conversation first, as in the page's order. The side keeps between 18
-   and 22 rem. An asset's page has the same columns: what its add-ons say and its remote sessions on
-   the left, its data on the right. */
+/* The ticket view: the conversation on the left; on the right its context, in this order: the
+   requester, the assets, what add-ons suggest, the ticket's details, the rest it refers to. From
+   1000 px of window up; below, one column, the conversation first, as in the page's order. The side
+   keeps between 18 and 22 rem. An asset's page has the same columns: what its add-ons say and its
+   remote sessions on the left, its data on the right. */
 .ticket, .asset-page { max-width: 80rem; display: grid; gap: 1rem 1.5rem; align-items: start; }
 :is(.ticket, .asset-page) > .error { grid-column: 1 / -1; }
 @media (width >= 1000px) {
@@ -518,7 +518,6 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
    customer chosen to move to) wraps or is cut rather than widening them out of it. */
 :is(.ticket-side, .asset-side) :is(.panel, .move) { grid-template-columns: minmax(0, 1fr); }
 .ticket-side select { max-width: 100%; }
-.ticket-side .panel.proposals h2 { color: var(--suggest); }
 
 /* Labels in one column, values in the other: the ticket's details, the agent's own on the account
    page, and a customer's and a requester's details. The ticket's fields are as wide as their
@@ -916,7 +915,7 @@ tr.offboarded td, tr.retired td { color: var(--muted); }
 }
 /* An add-on's panel: its name, Source or Linked, and its state, in a line. */
 .addon-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.6rem; }
-/* Its typed live details on the asset's page. The state of a problem, a measure or a field is the
+/* Its typed live details, there and on a ticket. The state of a problem, a measure or a field is the
    asset state's shape alone, its word kept for screen readers. */
 .asset-state.state-shape { vertical-align: 0.05em; }
 .label-values dd > .state-shape { margin-inline-end: 0.45em; }
@@ -979,44 +978,69 @@ tr.offboarded td, tr.retired td { color: var(--muted); }
 .asset-tickets .when { color: var(--muted); font-size: 0.8667rem; white-space: nowrap; }
 .asset-tickets p { grid-column: 1 / -1; margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.75rem; font-size: 0.8667rem; }
 .asset-tickets + a { justify-self: start; }
-/* A ticket's assets, above its conversation, each in a box of its own: its head (kind icon, name,
-   asset state, what it is and where, remote access and the button that opens or closes it) and,
-   open, the worst add-on's summary on its state's tint, a panel per add-on side by side where there
-   is room, and its other tickets, each part under a line. An asset with a problem or a warning has
-   a bar in its colour on its left, as in the asset list, as a border so that the summary's tint
-   does not cover it; the state's word says which. Nothing is clipped at the box's edge, so that the
-   menu of a view several add-ons offer opens over what is below. */
-.ticket-assets { display: grid; gap: 0.6rem; min-width: 0; }
-.ticket-assets > .error { margin: 0; }
-.ticket-asset { display: grid; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); box-shadow: var(--card-shadow); }
-.ticket-asset:is(.state-problem, .state-warning) { border-color: color-mix(in srgb, var(--state-colour) 35%, var(--line)); border-left: 4px solid var(--state-colour); }
-.ticket-asset-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; padding: 0.6rem 1rem; }
-.ticket-asset-head > [aria-hidden] { display: inline-flex; color: var(--muted); }
-.ticket-asset-head .kind-icon { width: 1.5rem; height: 1.5rem; }
+/* The top of a ticket's context, on the right of the bench: the requester's card, the assets and the
+   add-ons' proposals, the last two a card each under a heading of their own that stands on the
+   page. */
+.ticket-context { display: grid; gap: 0.6rem; min-width: 0; }
+.ticket-context:not(:first-child) { margin-top: 0.3rem; }
+.ticket-context > h2 { margin: 0; font-size: 1.0667rem; }
+.ticket-context > :is(.hint, .error) { margin: 0; }
+/* The requester's card (RequesterCard.tsx): their avatar beside who they are, a line each, then
+   their other tickets, each with its state at its end. */
+.requester-who { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.85rem; align-items: start; }
+.requester-who p { margin: 0; overflow-wrap: anywhere; }
+.requester-name { font-size: 1.0667rem; font-weight: 700; }
+.requester-name .marker { font-weight: 400; }
+.requester-who a { color: inherit; }
+.requester-who a:hover { color: var(--accent); }
+.requester-tickets { display: grid; gap: 0.35rem; margin: 0; padding: 0; list-style: none; }
+.requester-tickets li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 0.75rem; }
+.requester-tickets a { overflow-wrap: anywhere; }
+.requester-tickets span.state { font-size: 0.8667rem; }
+/* The card of one of the ticket's assets (AssetsOnTicket.tsx): its kind's icon, name and asset
+   state, what it is and where; a line per add-on; the remote access views; and, open, the rest its
+   add-ons say and its other tickets, each part under a line. Nothing is clipped at the card's edge,
+   so that the menu of a view several add-ons offer opens over what is below. */
+.context-assets { display: grid; gap: 0.6rem; min-width: 0; }
+.context-assets > .error { margin: 0; }
+.context-asset { grid-template-columns: minmax(0, 1fr); }
+.context-asset-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0.15rem 0.6rem; }
+.context-asset-head > [aria-hidden] { display: inline-flex; color: var(--muted); }
+.context-asset-head .kind-icon { width: 1.4rem; height: 1.4rem; }
+.card .context-asset-head h3 { grid-column: 2; margin: 0; color: var(--text); font-size: 1.0667rem; font-weight: 700; overflow-wrap: anywhere; }
+.context-asset-head h3 a { color: inherit; text-decoration: none; }
+.context-asset-head h3 a:is(:hover, :focus-visible) { color: var(--accent); text-decoration: underline; }
+.context-asset-head p { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 0.8667rem; overflow-wrap: anywhere; }
 @media (forced-colors: active) {
-  .ticket-asset-head > [aria-hidden] { color: CanvasText; }
+  .context-asset-head > [aria-hidden] { color: CanvasText; }
 }
-.ticket-asset-who { flex: 1 1 14rem; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.1rem 0.6rem; }
-.ticket-asset-who h2 { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
-.ticket-asset-sub { flex-basis: 100%; margin: 0; color: var(--muted); font-size: 0.8667rem; }
-.ticket-asset-toggle { padding: 0.2rem 0.6rem; font-size: 0.8667rem; }
-/* Under a compact row's line, the names of the open problems its add-ons list, as close together as
-   on a customer's page. */
-.ticket-asset-problems { flex-basis: 100%; display: grid; gap: 0.25rem; min-width: 0; font-size: 0.8667rem; }
-.ticket-asset-problems .live-problems { margin-block: 0.1rem 0; }
-.ticket-asset-problems .live-problems ul { gap: 0.15rem; }
-.ticket-asset-problems .live-problems p { margin-block-start: 0.15rem; }
-/* The views' buttons wrap under the name in a narrow column, to the box's left: a view's menu opens
-   from its button's left edge, rather than from its right as at the top of the asset's page, so
-   that it stays in the window. */
-.ticket-asset-head .view-menu-list { right: auto; left: 0; }
-.ticket-asset-body { display: grid; min-width: 0; }
-.ticket-asset-body > :is(.hint, .error) { margin: 0; padding: 0 1rem 0.5rem; }
-.ticket-asset-why { margin: 0; padding: 0.5rem 1rem; border-top: 1px solid var(--line); }
-.ticket-asset.state-problem .ticket-asset-why { background: var(--danger-bg); }
-.ticket-asset.state-warning .ticket-asset-why { background: var(--warn-bg); }
-.ticket-asset-addons { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); }
-.ticket-asset-body .panel { border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; box-shadow: none; }
+.context-asset .addon-lines { gap: 0.6rem; }
+/* An add-on's measures under its line: a column of labels as wide on every add-on, so that all the
+   bars start in line. */
+.context-asset .addon-lines .label-values { grid-template-columns: 5.5rem minmax(0, 1fr); gap: 0.3rem 0.75rem; margin-top: 0.4rem; }
+.context-asset .addon-lines dt { overflow-wrap: anywhere; }
+.context-asset .addon-lines .values-updated { margin-top: 0.4rem; }
+.context-asset .measure-bar { flex: 1 1 4rem; block-size: 0.45rem; }
+/* Beside the bar the percentage, in a column as wide on every line; a value in another unit goes
+   under them. */
+.context-asset .measure:has(.measure-bar) > :is(.measure-reading, .measure-share) { min-width: 3.2rem; justify-content: flex-end; text-align: end; }
+.context-asset .measure:has(.measure-share) > .measure-reading { order: 1; flex: 1 0 100%; justify-content: flex-start; font-size: 0.8667rem; }
+.context-asset .measure > .updated { order: 2; }
+.context-asset .head-remote-access button { padding: 0.3rem 0.7rem; font-size: 0.8667rem; }
+/* The views' buttons wrap in the narrow column, to the card's left: a view's menu opens from its
+   button's left edge, rather than from its right as at the top of the asset's page, so that it
+   stays in the window. */
+.context-asset .view-menu-list { right: auto; left: 0; }
+.context-asset-actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.3rem 1rem; font-size: 0.8667rem; }
+.context-asset-details { display: grid; gap: 0.7rem; min-width: 0; }
+.context-asset-details .panel { padding: 0.7rem 0 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; box-shadow: none; }
+.context-asset-details h4 { margin: 0; font-size: 0.9333rem; }
+/* Linking an asset: quiet until it is asked for, also where no asset is linked. */
+.link-asset summary { inline-size: fit-content; color: var(--accent); font-size: 0.8667rem; cursor: pointer; }
+.link-asset .inline-form { margin-top: 0.5rem; }
+.link-asset label { flex: 1 1 12rem; min-width: 0; }
+.link-asset select { width: 100%; }
+.link-asset .error { margin: 0.5rem 0 0; }
 
 /* A breadcrumb above a page's title, such as Assets / the customer on an asset's page. */
 .trail a { text-decoration: none; }
@@ -1164,7 +1188,7 @@ button.link.danger { color: var(--danger); }
    button's word and its confirmation. */
 :is(.card, .panel).danger-zone { border-color: var(--danger-line); }
 
-/* Linking an asset or a service: the choice takes the panel's width, its button beside or below. */
+/* Linking a service: the choice takes the panel's width, its button beside or below. */
 .ticket-side .panel:not(.family) .inline-form label { flex: 1 1 12rem; min-width: 0; }
 .ticket-side .panel:not(.family) .inline-form select { width: 100%; }
 .resolve { display: grid; gap: 0.5rem; }
@@ -1213,7 +1237,10 @@ span.priority.urgent { border-color: var(--warn); font-weight: 700; }
   font-weight: 600;
   white-space: nowrap;
 }
-.panel.proposals { border-color: var(--suggest-line); background: var(--suggest-bg); }
+/* On a ticket each is a card of its own, in the suggestions' colours. */
+.ticket-context .proposal { gap: 0.5rem; padding: 0.7rem 0.9rem; border: 1px solid var(--suggest-line); border-radius: var(--radius-card); background: var(--suggest-bg); }
+.ticket-context .proposal-what { font-weight: 700; overflow-wrap: anywhere; }
+.ticket-context .proposal-actions button { padding: 0.35rem 0.8rem; font-size: 0.8667rem; }
 .link-proposals {
   display: grid;
   gap: 0.4rem;
@@ -1224,10 +1251,8 @@ span.priority.urgent { border-color: var(--warn); font-weight: 700; }
 }
 .link-proposals h3 { margin: 0; font-size: 1rem; }
 .link-proposals .proposal + .proposal { padding-top: 0.4rem; border-top: 1px solid var(--suggest-line); }
-.proposals-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.4rem 0.6rem; }
 .proposal-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.6rem; }
 .proposal, .proposal-text { display: grid; gap: 0.3rem; min-width: 0; }
-.panel.proposals .proposal + .proposal { padding-top: 0.6rem; border-top: 1px solid var(--suggest-line); }
 .rationale { margin: 0; color: var(--muted); font-size: 0.8667rem; font-style: italic; }
 .proposal-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 /* Accepting is filled in the suggestions' colour, never the accent of something done; discarding

@@ -1,6 +1,6 @@
 // Proposals of add-ons such as the Assistant: suggestions an agent accepts or discards. They are
 // marked as suggestions and carry the add-on's reason, so they never pass for the agent's own work.
-import { useId, type ReactNode } from 'react'
+import { useId, useRef, type ReactNode } from 'react'
 import { addonName, inLanguage } from './addon'
 import { acceptProposal, discardProposal, type Permission, type Proposal, type TicketDetail } from './api/client'
 import { useI18n } from './i18n/context'
@@ -20,11 +20,11 @@ function needs(proposal: Proposal, onMessage: boolean, accepting: boolean): Perm
 }
 
 /** The quiet mark that says: an add-on suggests this, nothing has happened yet. */
-export function SuggestionTag({ by }: { by?: Pick<Proposal, 'addon' | 'addon_display_name'> }) {
+function SuggestionTag({ by }: { by: Pick<Proposal, 'addon' | 'addon_display_name'> }) {
   const { t } = useI18n()
   return (
     <span className="suggestion-tag">
-      {by ? t('proposals.suggestedBy', { addon: addonName(by.addon, by.addon_display_name) }) : t('proposals.suggestion')}
+      {t('proposals.suggestedBy', { addon: addonName(by.addon, by.addon_display_name) })}
     </span>
   )
 }
@@ -62,7 +62,10 @@ export function ProposalWhat({ proposal: p }: { proposal: Proposal }) {
  */
 function ProposalItem({ proposal, message, acceptable = true, busy, onAccept, onDiscard, extra }: {
   proposal: Proposal
-  /** The inbox message it is on, in words, which names its buttons; absent on a ticket. */
+  /**
+   * The inbox message it is on, in words, which names its buttons; absent on a ticket, where what
+   * the proposal would do describes them.
+   */
   message?: string
   /** False when accepting it is not offered: it opens a ticket the agent cannot open from the message. */
   acceptable?: boolean
@@ -73,6 +76,7 @@ function ProposalItem({ proposal, message, acceptable = true, busy, onAccept, on
 }) {
   const { t, locale } = useI18n()
   const { can } = useSession()
+  const whatId = useId()
   const onMessage = message !== undefined
   const canAccept = acceptable && !!proposal.content && can(needs(proposal, onMessage, true))
   const canDiscard = can(needs(proposal, onMessage, false))
@@ -81,7 +85,7 @@ function ProposalItem({ proposal, message, acceptable = true, busy, onAccept, on
   return (
     <li className="proposal">
       <div className="proposal-text">
-        <div className="proposal-what"><ProposalWhat proposal={proposal} /></div>
+        <div className="proposal-what" id={whatId}><ProposalWhat proposal={proposal} /></div>
         {rationale && <p className="rationale">{rationale}</p>}
         {extra}
       </div>
@@ -89,12 +93,17 @@ function ProposalItem({ proposal, message, acceptable = true, busy, onAccept, on
         <div className="proposal-actions">
           {canAccept && (
             <button type="button" aria-label={onMessage ? t('proposals.acceptNamed', { message }) : undefined}
+              aria-describedby={onMessage ? undefined : whatId}
               disabled={busy} onClick={onAccept}>{t('proposals.accept')}</button>
           )}
           {canDiscard && (
             <button type="button" className="quiet"
               aria-label={onMessage ? t('proposals.discardNamed', { message }) : undefined}
-              disabled={busy} onClick={onDiscard}>{t('proposals.discard')}</button>
+              aria-describedby={onMessage ? undefined : whatId}
+              disabled={busy} onClick={onDiscard}>
+              {/* On a message, discarding the message itself is a button nearby. */}
+              {onMessage ? t('proposals.discard') : t('proposals.discardOnTicket')}
+            </button>
           )}
         </div>
       )}
@@ -104,12 +113,15 @@ function ProposalItem({ proposal, message, acceptable = true, busy, onAccept, on
 
 interface TicketProps {
   ticket: TicketDetail
-  /** Called after a change: reloads the ticket and the lists. */
-  onChanged: () => Promise<void>
+  /**
+   * Called after a change: reloads the ticket and the lists. `part` takes the keyboard when what was
+   * pressed went away.
+   */
+  onChanged: (part?: HTMLElement | null) => Promise<void>
   onSignedOut: () => void
 }
 
-/** The open proposals on a ticket, one panel per add-on, but for the draft replies: see ReplyDrafts. */
+/** The open proposals on a ticket, under a heading per add-on, but for the draft replies: see ReplyDrafts. */
 export function TicketProposals({ ticket, ...rest }: TicketProps) {
   const proposals = ticket.proposals.filter((p) => p.content?.kind !== 'reply')
   const addons = [...new Set(proposals.map((p) => p.addon))]
@@ -129,18 +141,16 @@ function AddonProposals({ addon, proposals, onChanged, onSignedOut }: Omit<Ticke
   const { t } = useI18n()
   const action = useAction(onSignedOut)
   const id = useId()
+  const section = useRef<HTMLElement>(null)
   const name = addonName(addon, proposals[0]?.addon_display_name ?? null)
 
   function decide(decision: () => Promise<unknown>) {
-    void action.run(async () => { await decision() }).then(() => onChanged())
+    void action.run(async () => { await decision() }).then(() => onChanged(section.current))
   }
 
   return (
-    <section className="panel proposals" aria-labelledby={`${id}-title`}>
-      <div className="proposals-head">
-        <h2 id={`${id}-title`}>{t('proposals.title', { addon: name })}</h2>
-        <SuggestionTag />
-      </div>
+    <section className="ticket-context proposals" aria-labelledby={`${id}-title`} ref={section} tabIndex={-1}>
+      <h2 id={`${id}-title`}>{t('proposals.title', { addon: name })}</h2>
       <p className="hint">{t('proposals.hint', { addon: name })}</p>
       <ul className="proposal-list">
         {proposals.map((p) => (

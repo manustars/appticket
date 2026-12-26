@@ -1,25 +1,22 @@
-// What a ticket refers to (assets of its customer, services its customer uses) and how it relates
-// to other tickets (its parent, or its children).
+// The services a ticket refers to, among those its customer uses, and how it relates to other tickets
+// (its parent, or its children). Its assets are linked and unlinked where they show
+// (AssetsOnTicket.tsx).
 import { useCallback, useId, useState, type FormEvent } from 'react'
 import {
   announce,
   clearParent,
-  linkTicketAsset,
   linkTicketService,
-  listCustomerAssets,
   listCustomerServices,
   resolveChildren,
   setParent,
-  unlinkTicketAsset,
   unlinkTicketService,
-  type Asset,
   type Service,
   type TicketDetail,
 } from './api/client'
 import { useI18n } from './i18n/context'
 import { Problem } from './Problem'
 import { TicketStateMark } from './StateMark'
-import { assetHref, ticketHref } from './route'
+import { ticketHref } from './route'
 import { canInstallationWide, useSession } from './session'
 import { useAction, useLoad } from './useAction'
 
@@ -32,76 +29,6 @@ interface Props {
 
 /** Nothing to choose from: the links of a closed ticket do not change. */
 const nothing = () => Promise.resolve([])
-
-export function TicketAssets({ ticket, onChanged, onSignedOut }: Props) {
-  const { t } = useI18n()
-  // Changing the links is working the ticket.
-  const canWork = useSession().can('tickets.work')
-  const locked = ticket.state === 'closed' || !canWork
-  const customerId = ticket.customer.id
-  // Reloaded when the ticket moves to another customer.
-  const load = useCallback(
-    (): Promise<Asset[]> => (locked ? nothing() : listCustomerAssets(customerId)), [locked, customerId])
-  const options = useLoad(load, onSignedOut)
-  const action = useAction(onSignedOut)
-  const [chosen, setChosen] = useState('')
-  const id = useId()
-  // Retired assets get no new links.
-  const candidates = options.data?.filter((a) => !a.retired_at && !ticket.assets.some((l) => l.id === a.id)) ?? []
-
-  function link(event: FormEvent) {
-    event.preventDefault()
-    if (!chosen) return
-    void action.run(() => linkTicketAsset(ticket.number, chosen)).then(async (ok) => {
-      if (ok) setChosen('')
-      await onChanged()
-    })
-  }
-
-  function unlink(assetId: string) {
-    void action.run(() => unlinkTicketAsset(ticket.number, assetId)).then(() => onChanged())
-  }
-
-  return (
-    <section className="panel" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>{t('links.assets')}</h2>
-      {ticket.assets.length === 0 ? (
-        <p className="empty">{t('links.noAssets')}</p>
-      ) : (
-        <ul className="items">
-          {ticket.assets.map((a) => (
-            <li key={a.id}>
-              <a href={assetHref(a.id)}>{a.name}</a> <span className="muted">{a.kind}</span>
-              {!locked && (
-                <button type="button" className="link danger" disabled={action.busy}
-                  aria-label={t('links.unlinkNamed', { name: a.name })} onClick={() => unlink(a.id)}>
-                  {t('action.unlink')}
-                </button>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      {!locked && (
-        <form className="inline-form" onSubmit={link}>
-          <label>
-            {t('links.addAsset', { customer: ticket.customer.name })}
-            <select value={chosen} disabled={!options.data || candidates.length === 0}
-              onChange={(e) => setChosen(e.target.value)}>
-              <option value="">
-                {!options.data ? t('links.loading')
-                  : candidates.length === 0 ? t('links.noAssetLeft') : t('asset.choose')}
-              </option>
-              {candidates.map((a) => <option key={a.id} value={a.id}>{a.name} ({a.kind})</option>)}
-            </select>
-          </label>
-          <button type="submit" disabled={action.busy || !chosen}>{t('action.link')}</button>
-        </form>
-      )}
-      <Problem error={options.error ?? action.error} />
-    </section>
-  )
-}
 
 export function TicketServices({ ticket, onChanged, onSignedOut }: Props) {
   const { t } = useI18n()

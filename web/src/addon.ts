@@ -1,4 +1,4 @@
-import type { Asset, AssetLiveDetails, AssetWithState } from './api/client'
+import type { Asset, AssetLiveDetails, AssetWithState, LiveDetails } from './api/client'
 import type { Loaded } from './useAction'
 
 /**
@@ -40,18 +40,32 @@ export function whyOf(a: AssetWithState): AssetWithState['state_by_addon'][numbe
   return a.state_by_addon.find((e) => e.state === state) ?? null
 }
 
+type Entry = Pick<AssetWithState['state_by_addon'][number], 'state' | 'summary'>
+
+/** What one add-on says of an asset in a line. */
+export interface AddonSays {
+  /** Null when neither of its answers gives one. */
+  state: 'ok' | 'warning' | 'problem' | null
+  /** Why, as the add-on wrote it in each language, when it said. */
+  summary: Readonly<Record<string, string>> | null
+  /** Whether its live details came, are still asked, or did not come. */
+  answer: 'given' | 'asked' | 'none'
+}
+
 /**
- * The add-on's word on an asset that a ticket shows beside it: why it has a problem or a warning,
- * or, for an ok one, the first of its add-ons that says something of it in a summary; null for an
- * asset without an answer, without add-ons or retired, which have no state from them.
+ * What an add-on says of an asset on a ticket: `entry` is its answer in the reads of the states of
+ * all its assets, undefined when it gives none, and `details` its live details, undefined while
+ * they are asked and null when they did not come. The live details are the later of the two: where
+ * their state is another, the summary, which is of the state before, goes.
  */
-export function summaryOf(a: AssetWithState): AssetWithState['state_by_addon'][number] | null {
-  if (a.state === 'ok') {
-    const says = (e: AssetWithState['state_by_addon'][number]) =>
-      e.state === 'ok' && Object.values(e.summary ?? {}).some((text) => text.trim())
-    return a.state_by_addon.find(says) ?? null
+export function addonSays(entry: Entry | undefined, details: Pick<LiveDetails, 'state'> | null | undefined): AddonSays {
+  const known = entry && entry.state !== 'no_answer' ? { state: entry.state, summary: entry.summary ?? null } : null
+  if (details && details.state !== known?.state) return { state: details.state, summary: null, answer: 'given' }
+  return {
+    state: known?.state ?? null,
+    summary: known?.summary ?? null,
+    answer: details ? 'given' : details === null ? 'none' : 'asked',
   }
-  return whyOf(a)
 }
 
 /**

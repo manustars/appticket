@@ -1,5 +1,5 @@
-// The typed values of an add-on's live details (ADR 0018), as the asset's page draws them in the
-// add-on's panel: its open problems, then its measures, times and text fields, each as a label and
+// The typed values of an add-on's live details (ADR 0018), as the asset's page and a ticket's assets
+// draw them: its open problems, then its measures, times and text fields, each as a label and
 // a value. A state is always a shape beside its colour, and its word for screen readers.
 import type { DetailField, DetailMeasure, DetailState, LiveDetails } from './api/client'
 import { inLanguage } from './addon'
@@ -85,20 +85,22 @@ export function LiveProblems(props: { details: LiveDetails } & ({ brief?: false;
 }
 
 /**
- * The add-on's measures, times and text fields, in that order, each a label and its value. With
- * `typed` false, as on a ticket, only the text fields as text; an answer with only text fields
- * reads the same either way, unless a field has a state or was read long ago. When most of them
- * were read long ago at the same time, as shown, "updated" says it once above them, and beside a
- * value only when its age differs.
+ * The add-on's measures, times and text fields, in that order, each a label and its value: all of
+ * them on the asset's page; on a ticket the measures alone on the asset's card, and the others in
+ * its details (`part`). When most of those shown were read long ago at the same time, as shown,
+ * "updated" says it once above them, and beside a value only when its age differs.
  */
-export function LiveValues({ details, typed, now }: { details: LiveDetails; typed: boolean; now: number }) {
+export function LiveValues({ details, part, now }: {
+  details: LiveDetails
+  part?: 'measures' | 'others'
+  now: number
+}) {
   const { locale, rich } = useI18n()
-  const measures = typed ? (details.measures ?? []) : []
-  const times = typed ? (details.times ?? []) : []
-  if (measures.length + times.length + details.fields.length === 0) return null
-  const shared = typed
-    ? panelAge([...measures, ...times, ...details.fields].map((v) => v.as_of), now, locale)
-    : null
+  const measures = part === 'others' ? [] : (details.measures ?? [])
+  const times = part === 'measures' ? [] : (details.times ?? [])
+  const fields = part === 'measures' ? [] : details.fields
+  if (measures.length + times.length + fields.length === 0) return null
+  const shared = panelAge([...measures, ...times, ...fields].map((v) => v.as_of), now, locale)
   return (
     <>
       {shared && (
@@ -119,7 +121,7 @@ export function LiveValues({ details, typed, now }: { details: LiveDetails; type
             <dd><When at={time.at} now={now} /><Updated asOf={time.as_of} shared={shared} now={now} /></dd>
           </div>
         ))}
-        {details.fields.map((f, i) => <Field key={i} field={f} typed={typed} shared={shared} now={now} />)}
+        {fields.map((f, i) => <Field key={i} field={f} shared={shared} now={now} />)}
       </dl>
     </>
   )
@@ -143,27 +145,27 @@ function Measure({ measure: m, shared, now }: { measure: DetailMeasure; shared: 
           {reading.max ? t('liveDetails.ofMax', { value: reading.value, max: reading.max }) : reading.value}
         </span>
       </span>
-      {reading.share && <span className="muted">{reading.share}</span>}
+      {reading.share && <span className="muted measure-share">{reading.share}</span>}
       <Updated asOf={m.as_of} shared={shared} now={now} />
     </span>
   )
 }
 
 /**
- * A text field, its label and value in the agent's language, else in English. On the asset's page a
- * field with a state has its label and value in the state's colour, the shape before the value,
- * without changing the asset state; and one read long ago says when.
+ * A text field, its label and value in the agent's language, else in English. One with a state has
+ * its label and value in the state's colour, the shape before the value, without changing the asset
+ * state; and one read long ago says when.
  */
-function Field({ field: f, typed, shared, now }: { field: DetailField; typed: boolean; shared: Shared; now: number }) {
+function Field({ field: f, shared, now }: { field: DetailField; shared: Shared; now: number }) {
   const { locale } = useI18n()
-  const state = typed ? f.state : null
+  const state = f.state
   return (
     <div>
       <dt className={state ? `field-state state-${state}` : undefined}>{inLanguage(f.label, locale)}</dt>
       <dd className={state ? `field-state state-${state}` : undefined}>
         {state && <StateShape state={state} />}
         {inLanguage(f.value, locale)}
-        {typed && <Updated asOf={f.as_of} shared={shared} now={now} />}
+        <Updated asOf={f.as_of} shared={shared} now={now} />
       </dd>
     </div>
   )

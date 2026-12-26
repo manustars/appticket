@@ -27,11 +27,10 @@ export function RemoteAccessProblem({ opener }: { opener: RemoteAccessOpener }) 
  * a view that opened; `onAttempted` follows every attempt, opened or refused, since the help desk
  * records both.
  */
-export function RemoteAccess({ assetId, addon, offered, ticketNumber, onOpened, onAttempted, onSignedOut }: {
+export function RemoteAccess({ assetId, addon, offered, onOpened, onAttempted, onSignedOut }: {
   assetId: string
   addon: string
   offered: Offered
-  ticketNumber?: number
   onOpened?: () => void
   onAttempted?: () => void
   onSignedOut: () => void
@@ -40,7 +39,7 @@ export function RemoteAccess({ assetId, addon, offered, ticketNumber, onOpened, 
   const opener = useRemoteAccess(onSignedOut)
 
   function open(view: RemoteAccessView) {
-    void opener.open(assetId, addon, view, ticketNumber).then((ok) => {
+    void opener.open(assetId, addon, view).then((ok) => {
       if (ok) onOpened?.()
     }).finally(() => onAttempted?.())
   }

@@ -645,8 +645,8 @@ export async function removeExternalReference(id: string): Promise<void> {
 const requesterPath = (id: string) => `/api/requesters/${encodeURIComponent(id)}`
 
 /** A requester's page: their customer, addresses and details. */
-export function getRequester(id: string): Promise<RequesterDetail> {
-  return json('GET', requesterPath(id))
+export function getRequester(id: string, ownRefresh: OwnRefresh = false): Promise<RequesterDetail> {
+  return json('GET', requesterPath(id), undefined, { ownRefresh })
 }
 
 /** Corrects a requester's details; their site is one of their customer's active sites. */
