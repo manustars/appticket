@@ -1,5 +1,6 @@
 // The top of the open ticket on the bench: what it is of, the band that says whose turn it is, and
 // the compact controls that change it (.turn-band and .ticket-controls in index.css).
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import {
   setAssignee,
   setPriority,
@@ -9,8 +10,10 @@ import {
   type Priority,
   type TicketDetail,
   type TicketState,
+  type WaitingReason,
 } from './api/client'
 import { CompactSelect } from './CompactSelect'
+import { dayAt } from './dates'
 import { useI18n } from './i18n/context'
 import { Instant } from './Instant'
 import { isLongWait, turnWords, whenWords } from './queue'
@@ -21,6 +24,7 @@ import { TopicPath, TopicPicker } from './TopicPicker'
 
 const states: TicketState[] = ['open', 'waiting', 'resolved', 'closed']
 const priorities: Priority[] = ['low', 'normal', 'high', 'urgent']
+const waitingReasons: WaitingReason[] = ['customer', 'third_party', 'agreed_intervention']
 
 /**
  * The line above the title: the number, which leads to the ticket's own address also where the
@@ -77,11 +81,13 @@ export function TurnBand({ ticket, now, write, onWrite }: {
 
 /**
  * The ticket's state, priority, assignee and topic as compact selects, each showing what the ticket
- * has: a change refused leaves it so. Only what the agent's role allows can be changed, and nothing
- * on a closed ticket.
+ * has: a change refused leaves it so. Waiting, chosen, asks what the ticket waits for before
+ * anything changes. Only what the agent's role allows can be changed, and nothing on a closed ticket.
  */
-export function TicketControls({ ticket, agents, busy, onChange, onSignedOut }: {
+export function TicketControls({ ticket, now, agents, busy, onChange, onSignedOut }: {
   ticket: TicketDetail
+  /** The instant that says which day today is. */
+  now: number
   /** The agents the ticket can be assigned to: those with access to its customer. */
   agents: AgentEntry[]
   /** While a change is on its way. */
@@ -108,41 +114,120 @@ export function TicketControls({ ticket, agents, busy, onChange, onSignedOut }: 
   const assignable = agents.filter((a) => a.id === assigneeId || mayAssign(a.id))
   const canChangeAssignee = mayAssign(null) || agents.some((a) => a.id !== assigneeId && mayAssign(a.id))
 
+  // Whether what the ticket waits for is being asked: on a ticket that came to wait meanwhile, or was closed,
+  // there is nothing left to ask.
+  const [asking, setAsking] = useState(false)
+  const controls = useRef<HTMLDivElement>(null)
+  if (asking && (closed || ticket.state === 'waiting' || !canWork)) setAsking(false)
+  /** Ends the question, and gives the keyboard back to the state it was opened from. */
+  const answered = () => {
+    setAsking(false)
+    controls.current?.querySelector('select')?.focus()
+  }
+
   function changeState(state: TicketState) {
+    setAsking(state === 'waiting')
+    if (state === 'waiting') return
     if (state === 'closed' && !window.confirm(t('ticket.confirmClose', { number }))) return
-    void onChange(() => setState(number, state))
+    void onChange(() => setState(number, { state }))
   }
 
   return (
-    <div className="ticket-controls" role="group" aria-label={t('ticket.controls')}>
-      <CompactSelect label={t('ticket.state')} value={ticket.state} disabled={closed || !canWork} busy={busy}
-        onChange={(state) => changeState(state as TicketState)}>
-        {states.map((s) => <option key={s} value={s}>{t(`state.${s}`)}</option>)}
-      </CompactSelect>
-      <CompactSelect label={t('ticket.priority')} value={ticket.priority} disabled={closed || !canWork} busy={busy}
-        attention={ticket.priority === 'urgent' ? 'strong' : ticket.priority === 'high' ? 'plain' : undefined}
-        onChange={(priority) => void onChange(() => setPriority(number, priority as Priority))}>
-        {priorities.map((p) => <option key={p} value={p}>{t(`priority.${p}`)}</option>)}
-      </CompactSelect>
-      <CompactSelect label={t('ticket.assignee')} value={assigneeId ?? ''} disabled={closed || !canChangeAssignee}
-        busy={busy} onChange={(id) => void onChange(() => setAssignee(number, id || null))}>
-        {(assigneeId === null || mayAssign(null)) && <option value="">{t('ticket.unassigned')}</option>}
-        {/* The current assignee stays visible even before the agents list arrives. */}
-        {ticket.assignee && !agents.some((a) => a.id === assigneeId) && (
-          <option value={ticket.assignee.id}>{ticket.assignee.name}</option>
+    <>
+      <div className="ticket-controls" role="group" aria-label={t('ticket.controls')} ref={controls}>
+        <CompactSelect label={t('ticket.state')} value={ticket.state} disabled={closed || !canWork} busy={busy}
+          onChange={(state) => changeState(state as TicketState)}>
+          {states.map((s) => <option key={s} value={s}>{t(`state.${s}`)}</option>)}
+        </CompactSelect>
+        <CompactSelect label={t('ticket.priority')} value={ticket.priority} disabled={closed || !canWork} busy={busy}
+          attention={ticket.priority === 'urgent' ? 'strong' : ticket.priority === 'high' ? 'plain' : undefined}
+          onChange={(priority) => void onChange(() => setPriority(number, priority as Priority))}>
+          {priorities.map((p) => <option key={p} value={p}>{t(`priority.${p}`)}</option>)}
+        </CompactSelect>
+        <CompactSelect label={t('ticket.assignee')} value={assigneeId ?? ''} disabled={closed || !canChangeAssignee}
+          busy={busy} onChange={(id) => void onChange(() => setAssignee(number, id || null))}>
+          {(assigneeId === null || mayAssign(null)) && <option value="">{t('ticket.unassigned')}</option>}
+          {/* The current assignee stays visible even before the agents list arrives. */}
+          {ticket.assignee && !agents.some((a) => a.id === assigneeId) && (
+            <option value={ticket.assignee.id}>{ticket.assignee.name}</option>
+          )}
+          {assignable.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+        </CompactSelect>
+        {/* Fields to choose it with for an agent who may change it, else its path. */}
+        {!closed && canWork ? (
+          <TopicPicker compact topic={topic ?? null} busy={busy}
+            onChoose={(topicId) => onChange(() => setTopic(number, topicId))} onSignedOut={onSignedOut} />
+        ) : (
+          <span className="compact-select fixed">
+            <span>{t('ticket.topic')}</span>
+            <strong>{topic ? <TopicPath topic={topic} /> : t('ticket.noTopic')}</strong>
+          </span>
         )}
-        {assignable.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-      </CompactSelect>
-      {/* Fields to choose it with for an agent who may change it, else its path. */}
-      {!closed && canWork ? (
-        <TopicPicker compact topic={topic ?? null} busy={busy}
-          onChoose={(topicId) => onChange(() => setTopic(number, topicId))} onSignedOut={onSignedOut} />
-      ) : (
-        <span className="compact-select fixed">
-          <span>{t('ticket.topic')}</span>
-          <strong>{topic ? <TopicPath topic={topic} /> : t('ticket.noTopic')}</strong>
-        </span>
+      </div>
+      {asking && (
+        <WaitingQuestion today={dayAt(now)} busy={busy} onCancel={answered}
+          onAnswer={async (reason, date) => {
+            const change = { state: 'waiting' as const, waiting_reason: reason, agreed_date: date }
+            if (await onChange(() => setState(number, change))) answered()
+          }} />
       )}
-    </div>
+    </>
+  )
+}
+
+/**
+ * Asks what the ticket is to wait for, and the date of an intervention agreed for one, before it is
+ * put in Waiting. No reason is chosen beforehand: it is the agent who says it. A change refused
+ * leaves the question as it was answered.
+ */
+function WaitingQuestion({ today, busy, onAnswer, onCancel }: {
+  /** The first day an intervention can be agreed for, as a date field writes it. */
+  today: string
+  busy: boolean
+  /** `date` is null for a reason that has none. */
+  onAnswer: (reason: WaitingReason, date: string | null) => void
+  onCancel: () => void
+}) {
+  const { t } = useI18n()
+  const id = useId()
+  const [reason, setReason] = useState<WaitingReason | null>(null)
+  const [date, setDate] = useState('')
+  const first = useRef<HTMLInputElement>(null)
+  useEffect(() => first.current?.focus(), [])
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    if (!busy && reason) onAnswer(reason, reason === 'agreed_intervention' ? date : null)
+  }
+  function leave(event: KeyboardEvent) {
+    if (event.key === 'Escape' && !busy) onCancel()
+  }
+
+  return (
+    <form className="waiting-question" onSubmit={submit} onKeyDown={leave}>
+      <fieldset>
+        <legend>{t('ticket.waiting.reason')}</legend>
+        {waitingReasons.map((r, i) => (
+          <label key={r}>
+            <input type="radio" name={`${id}-reason`} required ref={i === 0 ? first : undefined}
+              checked={reason === r} onChange={() => setReason(r)} />
+            {t(`waitingReason.${r}`)}
+          </label>
+        ))}
+      </fieldset>
+      {reason === 'agreed_intervention' && (
+        <label className="waiting-date">
+          {t('ticket.waiting.date')}
+          <input type="date" required min={today} value={date} onChange={(e) => setDate(e.target.value)} />
+        </label>
+      )}
+      {/* Held, not disabled, while the change is on its way, so that the keyboard keeps its place. */}
+      <div className="waiting-foot">
+        <button type="button" aria-disabled={busy || undefined} onClick={() => { if (!busy) onCancel() }}>
+          {t('action.cancel')}
+        </button>
+        <button type="submit" aria-disabled={busy || undefined}>{t('ticket.waiting.put')}</button>
+      </div>
+    </form>
   )
 }

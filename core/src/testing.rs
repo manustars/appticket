@@ -276,13 +276,14 @@ pub async fn desk(db: &PgPool) -> Uuid {
     .unwrap()
 }
 
-/// Moves the ticket to `state` as [`desk`].
+/// Moves the ticket to `state` as [`desk`], to Waiting for the customer.
 pub async fn set_state(
     db: &PgPool,
     number: i64,
     state: crate::tickets::TicketState,
 ) -> crate::error::Result<()> {
-    crate::tickets::set_state(db, &Clock::system(), number, state, desk(db).await).await
+    let to = crate::waiting::NewState::after_a_reply(state);
+    crate::tickets::set_state(db, &Clock::system(), number, to, desk(db).await).await
 }
 
 /// Lets a test change a ticket's state, priority or customer in the database itself, past the core

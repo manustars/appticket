@@ -17,7 +17,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::ops::ControlFlow;
 
-use time::{Date, Duration, OffsetDateTime, Time, Weekday};
+use time::{Date, Duration, OffsetDateTime, Time, UtcOffset, Weekday};
 
 pub use holidays::Country;
 
@@ -151,6 +151,17 @@ impl TimeZone {
             return None;
         }
         jiff::tz::TimeZone::tzif(its_name, data).ok().map(TimeZone)
+    }
+
+    /// The day of the calendar it is at `instant` by the zone's clock.
+    pub fn day_at(&self, instant: OffsetDateTime) -> Result<Date, NoAnswer> {
+        let there = i64::try_from(self.offset_at(instant.unix_timestamp_nanos())? / SECOND)
+            .map_err(|_| NoAnswer::TooFar)?;
+        instant
+            .to_offset(UtcOffset::UTC)
+            .checked_add(Duration::seconds(there))
+            .map(OffsetDateTime::date)
+            .ok_or(NoAnswer::TooFar)
     }
 }
 

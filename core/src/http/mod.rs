@@ -24,6 +24,7 @@ use crate::auth::{self, Activity, SESSION_COOKIE, SessionLimits, SignedIn};
 use crate::mail_status::MailStatus;
 use crate::outbound::Sender;
 use crate::sign_in_limits::{Guarded, SignInLimits};
+use crate::waiting::WaitingRefused;
 use client_address::ClientAddress;
 
 mod addon;
@@ -537,6 +538,9 @@ pub enum ApiError {
     /// An address outside the customer's mail domains, which an agent with access to all customers
     /// registers.
     AddressOutsideDomains,
+    /// A ticket is not put in Waiting without a reason, or an agreed intervention without its date
+    /// or for a day that is past.
+    Waiting(WaitingRefused),
     /// A change with a session that the browser says another site started.
     NotFromOwnPages,
     /// Too many failed sign-ins: attempts are refused for `retry_after`.
@@ -580,6 +584,14 @@ impl IntoResponse for ApiError {
                     StatusCode::FORBIDDEN,
                     crate::error::Error::AddressOutsideDomains.to_string(),
                 )
+            }
+            ApiError::Waiting(why) => {
+                code = Some(match why {
+                    WaitingRefused::NoReason => ProblemCode::WaitingReasonMissing,
+                    WaitingRefused::NoDate => ProblemCode::AgreedDateMissing,
+                    WaitingRefused::PastDate => ProblemCode::AgreedDatePast,
+                });
+                (StatusCode::CONFLICT, why.to_string())
             }
             ApiError::NotFromOwnPages => {
                 code = Some(ProblemCode::NotFromOwnPages);
@@ -704,6 +716,13 @@ pub enum ProblemCode {
     /// A new address, outside the customer's mail domains, given to a requester by an agent
     /// without access to all customers.
     AddressOutsideDomains,
+    /// A ticket moved to Waiting without a waiting reason.
+    WaitingReasonMissing,
+    /// A ticket waiting for an agreed intervention without the date it is agreed for.
+    AgreedDateMissing,
+    /// A ticket waiting for an agreed intervention on a day before today, by the installation's
+    /// time zone.
+    AgreedDatePast,
     /// A change with a session that, as the browser says, does not come from the installation's
     /// own pages; on any route.
     NotFromOwnPages,
@@ -1026,6 +1045,7 @@ impl From<crate::error::Error> for ApiError {
             crate::error::Error::Rule(why) => ApiError::Conflict(why),
             crate::error::Error::Forbidden(why) => ApiError::Forbidden(why),
             crate::error::Error::AddressOutsideDomains => ApiError::AddressOutsideDomains,
+            crate::error::Error::Waiting(why) => ApiError::Waiting(why),
             crate::error::Error::SessionEnded => ApiError::Unauthorized,
             crate::error::Error::Internal(error) => ApiError::Internal(error),
         }

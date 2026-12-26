@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use crate::waiting::WaitingRefused;
+
 #[derive(Debug)]
 pub enum Error {
     /// The named thing does not exist.
@@ -18,6 +20,8 @@ pub enum Error {
     /// has, outside the mail domains registered on that customer (ADR 0012): the same whatever the
     /// address is, so that it tells nothing of other customers' domains.
     AddressOutsideDomains,
+    /// The ticket is not put in Waiting as asked: a rule as `Rule`, with a code in the API.
+    Waiting(WaitingRefused),
     /// The session the agent asked from has ended since: they are no longer signed in.
     SessionEnded,
     Internal(anyhow::Error),
@@ -64,6 +68,7 @@ impl fmt::Display for Error {
                 "only an agent with access to all customers can register an address outside the \
                  customer's mail domains",
             ),
+            Error::Waiting(why) => write!(f, "{why}"),
             Error::SessionEnded => f.write_str("the session has ended"),
             Error::Internal(error) => write!(f, "{error:#}"),
         }

@@ -68,6 +68,7 @@ mod ticket_origin;
 mod ticket_references;
 mod ticket_topics;
 mod ticket_turns;
+mod ticket_waiting_reason;
 mod tickets_following_closed_ones;
 mod tickets_of_an_asset;
 mod tickets_opened_on_an_asset;
@@ -124,6 +125,14 @@ async fn addon(db: &PgPool, api: &Client, name: &str, scopes: &[&str]) -> Client
         .await
         .unwrap();
     Client::new_with_token(db, &registered.token, api.agent)
+}
+
+/// What an agent sends to move a ticket to `state`: to Waiting, for the customer.
+fn state_change(state: &str) -> Value {
+    match state {
+        "waiting" => serde_json::json!({"state": state, "waiting_reason": "customer"}),
+        _ => serde_json::json!({ "state": state }),
+    }
 }
 
 /// The address of Ada, a requester of Brightfield.
@@ -259,11 +268,11 @@ impl Client {
         answer
     }
 
-    /// The agent moves ticket `number` to `state`.
+    /// The agent moves ticket `number` to `state`, to Waiting for the customer.
     pub async fn moves(&self, number: i64, state: &str) {
         let uri = format!("/api/tickets/{number}/state");
-        let body = serde_json::json!({ "state": state });
-        self.does("PUT", &uri, body, StatusCode::NO_CONTENT).await;
+        self.does("PUT", &uri, state_change(state), StatusCode::NO_CONTENT)
+            .await;
     }
 
     /// The requester writes on their ticket `number` in the portal.

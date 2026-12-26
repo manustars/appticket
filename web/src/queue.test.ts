@@ -319,6 +319,14 @@ describe('the open ticket as its page has just read it, on the queue', () => {
     expect(after.open?.next).toBe(null)
   })
 
+  it('takes what it waits for now, and loses it when it waits no longer', () => {
+    const agreed = page(row(4, 'waiting', 2 * day), { waiting_reason: 'agreed_intervention', agreed_date: '2026-12-14' })
+    const waiting = withTicket(readings, agreed)
+    expect(waiting.waiting?.rows[0]).toMatchObject({ waiting_reason: 'agreed_intervention', agreed_date: '2026-12-14' })
+    const open = withTicket(waiting, page(row(4, 'open'), { waiting_reason: null, agreed_date: null }))
+    expect(open.open?.rows.at(-1)).toMatchObject({ number: 4, waiting_reason: null, agreed_date: null })
+  })
+
   it('loses the assignee it no longer has', () => {
     const held: Readings = { open: { rows: [{ ...row(3, 'open'), assignee_name: 'Marco Reyes' }], next: null } }
     expect(withTicket(held, page(row(3, 'open'))).open?.rows[0].assignee_name).toBe(null)

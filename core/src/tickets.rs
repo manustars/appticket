@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 use sqlx::{PgExecutor, PgPool, Postgres, Transaction};
-use time::OffsetDateTime;
+use time::{Date, OffsetDateTime};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -17,6 +17,7 @@ use crate::requesters::SiteRef;
 use crate::slas::TicketSla;
 use crate::ticket_deadlines::{self, TicketDeadline};
 use crate::ticket_history::{self, Changer, NewValue};
+use crate::waiting::{NewState, Waiting, WaitingReason, WaitingRefused, agreed_date_as_written};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, sqlx::Type)]
 #[serde(rename_all = "lowercase")]
@@ -24,7 +25,7 @@ use crate::ticket_history::{self, Changer, NewValue};
 pub enum TicketState {
     /// Someone has to act on it.
     Open,
-    /// The help desk awaits the requester.
+    /// The help desk cannot go on with it for now, for a stated waiting reason.
     Waiting,
     /// An agent considers the work done; a reply from the requester reopens it.
     Resolved,
@@ -396,18 +397,25 @@ pub(crate) async fn insert_note(
     Ok(id)
 }
 
-/// The agent `agent` moves the ticket to `state`.
+/// The agent `agent` moves the ticket to `state` or, on a waiting ticket put in Waiting again,
+/// changes what it waits for. An intervention is not agreed for a day that is past by the
+/// installation's time zone; today is not past.
 pub async fn set_state(
     db: &PgPool,
     clock: &Clock,
     number: i64,
-    state: TicketState,
+    state: NewState,
     agent: Uuid,
 ) -> Result<()> {
     let mut tx = db.begin().await?;
     let access = crate::agents::lock_signed_in(&mut tx, agent).await?;
     let (ticket_id, current) = lock_within(&mut tx, number, &access).await?;
     not_closed(current)?;
+    if let NewState::Waiting(Waiting::AgreedIntervention(date)) = state
+        && date < crate::slas::today(&mut *tx, clock.now()).await?
+    {
+        return Err(WaitingRefused::PastDate.into());
+    }
     let at = ticket_history::instant_on(&mut tx, ticket_id, clock).await?;
     change_state(&mut tx, ticket_id, state, Changer::Agent(agent), at).await?;
     tx.commit().await?;
@@ -444,16 +452,18 @@ pub enum StateChangedBy {
     Addon { addon: String },
 }
 
-/// Moves the ticket to `to`, which counts as an update; when its state changes, records it in the
-/// same transaction, in the ticket's history and as `ticket.state_changed` for the add-ons
-/// registered for that event, and the turn it is counts from then (`turn_since`). Resolving the
-/// ticket ends its solution deadline. `at` is the instant of the change
+/// Moves the ticket to `to`, which counts as an update, with its waiting reason, which a ticket has
+/// only while it waits. When its state changes, records it in the same transaction, in the ticket's
+/// history and as `ticket.state_changed` for the add-ons registered for that event, and the turn it
+/// is counts from then (`turn_since`). A waiting ticket that gets another reason or date changes in
+/// that alone: its history records it, but the ticket waits since when it did and no add-on is told.
+/// Resolving the ticket ends its solution deadline. `at` is the instant of the change
 /// (`ticket_history::instant_on`). Every change of a ticket's state goes through here or
 /// [`reopen`]. The caller checks that the move is allowed.
 pub(crate) async fn change_state(
     tx: &mut Transaction<'_, Postgres>,
     ticket: Uuid,
-    to: TicketState,
+    to: NewState,
     by: Changer,
     at: OffsetDateTime,
 ) -> Result<()> {
@@ -474,8 +484,8 @@ pub(crate) async fn reopen(
 ) -> Result<()> {
     let by = attached_by.map_or(Changer::Message(message), Changer::Agent);
     move_state(tx, ticket, by, at, Some(message), |from| match from {
-        TicketState::Waiting | TicketState::Resolved => TicketState::Open,
-        other => other,
+        TicketState::Closed => NewState::Closed,
+        TicketState::Open | TicketState::Waiting | TicketState::Resolved => NewState::Open,
     })
     .await
 }
@@ -486,20 +496,22 @@ async fn move_state(
     by: Changer,
     at: OffsetDateTime,
     joined: Option<Uuid>,
-    to: impl FnOnce(TicketState) -> TicketState,
+    to: impl FnOnce(TicketState) -> NewState,
 ) -> Result<()> {
     let (number, from): (i64, TicketState) =
         sqlx::query_as("SELECT number, state FROM tickets WHERE id = $1 FOR UPDATE")
             .bind(ticket)
             .fetch_one(&mut **tx)
             .await?;
-    let to = to(from);
-    ticket_history::record(tx, &[ticket], NewValue::State(to), by, at).await?;
+    let new = to(from);
+    ticket_history::record(tx, &[ticket], NewValue::State(new), by, at).await?;
+    let to = new.state();
     // In the one statement that writes the ticket (`advisory_locks`, "The order of locks"). A
     // change of state starts the turn at its instant; a message joining a ticket that stays open
     // starts it when the message was received, which for one attached from the inbox is earlier.
     sqlx::query(
-        "UPDATE tickets SET state = $2, updated_at = now(),
+        "UPDATE tickets SET state = $2, waiting_reason = $6, agreed_date = $7,
+                updated_at = now(),
                 worked_on_by_agent = worked_on_by_agent OR $3,
                 turn_since = CASE
                     WHEN state <> $2 THEN $5
@@ -514,6 +526,8 @@ async fn move_state(
     .bind(matches!(by, Changer::Agent(_)))
     .bind(joined)
     .bind(at)
+    .bind(new.waiting().map(Waiting::reason))
+    .bind(new.waiting().and_then(Waiting::agreed_date))
     .execute(&mut **tx)
     .await?;
     if from == to {
@@ -605,7 +619,7 @@ pub async fn assign(db: &PgPool, number: i64, agent: Option<Uuid>) -> Result<()>
 pub struct Reply<'a> {
     pub author: Uuid,
     pub body: &'a str,
-    /// The state the ticket goes to.
+    /// The state the ticket goes to; when that is Waiting, for the customer.
     pub then: TicketState,
 }
 
@@ -691,7 +705,8 @@ pub(crate) async fn send(
 ) -> Result<Vec<Uuid>> {
     let &Reply { author, body, then } = reply;
     // Moved before the messages, which then find nothing left to record on the ticket.
-    change_state(tx, ticket, then, Changer::Agent(author), at).await?;
+    let to = NewState::after_a_reply(then);
+    change_state(tx, ticket, to, Changer::Agent(author), at).await?;
     let outgoing = Outgoing::on(tx, ticket, author, body, at).await?;
     let mut queued = Vec::new();
     for to in recipients {
@@ -1269,6 +1284,13 @@ pub struct AgentTicket {
     detail: TicketDetail,
     /// How the ticket came to be.
     origin: TicketOrigin,
+    /// What a waiting ticket waits for; none in any other state.
+    waiting_reason: Option<WaitingReason>,
+    /// The day the intervention the ticket waits for is agreed for, as year, month and day; none
+    /// with any other reason.
+    #[serde(serialize_with = "agreed_date_as_written")]
+    #[schema(value_type = Option<String>, format = Date)]
+    agreed_date: Option<Date>,
     /// Since when it is the turn the state says, as the ticket list gives it. On an open ticket,
     /// since when the help desk owes the next step: the last of its opening, its return to Open
     /// and the last message received on it, an automatic one that joined it by itself aside; an
@@ -1304,9 +1326,14 @@ pub struct TicketDetail {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key_requesters: Option<Vec<crate::key_requesters::KeyRequester>>,
     pub assignee: Option<Party>,
-    // Given to agents only, by `AgentTicket`.
+    // Given to agents only, by `AgentTicket`, as what the ticket waits for is, which is read with
+    // its state.
     #[serde(skip)]
     origin: TicketOrigin,
+    #[serde(skip)]
+    waiting_reason: Option<WaitingReason>,
+    #[serde(skip)]
+    agreed_date: Option<Date>,
     /// The add-on that opened the ticket, by name, when an add-on did; empty for a ticket an agent
     /// or a message opened.
     pub opened_by_addon: Option<String>,
@@ -1507,6 +1534,8 @@ pub async fn detail_within(
     let deadlines = ticket_deadlines::of_tickets(db, &id, now).await?;
     Ok(AgentTicket {
         origin: detail.origin,
+        waiting_reason: detail.waiting_reason,
+        agreed_date: detail.agreed_date,
         turn_since: detail.turn_since,
         sites: sites.unwrap_or_default(),
         sla,
@@ -1541,6 +1570,8 @@ async fn detail_of(
         assignee_id: Option<Uuid>,
         assignee_name: Option<String>,
         origin: TicketOrigin,
+        waiting_reason: Option<WaitingReason>,
+        agreed_date: Option<Date>,
         opened_by_addon: Option<String>,
         opened_by_addon_display_name: Option<String>,
         worked_on_by_agent: bool,
@@ -1560,6 +1591,7 @@ async fn detail_of(
                 (SELECT count(*) FROM tickets o WHERE o.requester_id = r.id) AS requester_tickets,
                 r.departed_at IS NOT NULL AS requester_departed,
                 a.id AS assignee_id, a.name AS assignee_name, t.origin,
+                t.waiting_reason, t.agreed_date,
                 ad.name AS opened_by_addon, ad.display_name AS opened_by_addon_display_name,
                 t.worked_on_by_agent,
                 f.number AS follows_number, ",
@@ -1693,6 +1725,8 @@ async fn detail_of(
             name: row.assignee_name.unwrap_or_default(),
         }),
         origin: row.origin,
+        waiting_reason: row.waiting_reason,
+        agreed_date: row.agreed_date,
         opened_by_addon: row.opened_by_addon,
         opened_by_addon_display_name: row.opened_by_addon_display_name,
         worked_on_by_agent: row.worked_on_by_agent,
@@ -1778,10 +1812,11 @@ mod tests {
         let n = testing::ticket(&db, c, Some(r), "first@brightfield.test").await;
         let by = |agent: Uuid, name: &str| serde_json::json!({"kind": "agent", "agent": {"id": agent, "name": name}});
 
-        set_state(&db, &Clock::system(), n, TicketState::Waiting, marco)
+        let waiting = NewState::Waiting(Waiting::Customer);
+        set_state(&db, &Clock::system(), n, waiting, marco)
             .await
             .unwrap();
-        set_state(&db, &Clock::system(), n, TicketState::Waiting, lena)
+        set_state(&db, &Clock::system(), n, waiting, lena)
             .await
             .unwrap();
         reply(
@@ -1812,7 +1847,7 @@ mod tests {
         )
         .await
         .unwrap();
-        set_state(&db, &Clock::system(), n, TicketState::Closed, marco)
+        set_state(&db, &Clock::system(), n, NewState::Closed, marco)
             .await
             .unwrap();
 

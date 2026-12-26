@@ -301,15 +301,18 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
 - A ticket is waiting only with a waiting reason, and has one only while it waits. The reasons
   are a fixed list of the product, not the help desk's to extend: waiting for the customer,
   waiting for a supplier or another third party, an intervention agreed for a date. The last has
-  its date, which is required and not in the past; the others have none. A requester's message
-  reopens a waiting ticket whatever the reason
+  its date, which is required and not in the past, by the installation's time zone: today is not
+  past. The others have none. Agents change the reason, or the date, while the ticket waits, and it
+  waits since when it did; a reply that leaves it waiting makes it wait for the customer, whatever
+  it waited for before. A requester's message reopens a waiting ticket whatever the reason
   ([ADR 0020](adr/0020-waiting-needs-a-reason-and-the-core-keeps-each-ticket-s-history.md)).
 - A ticket waiting for an intervention agreed for a date returns to Open by itself on that day,
   in the installation's time zone: at the start of that day's coverage of the ticket's SLA, of the
   default SLA for a ticket without one, and at the start of the day when the SLA has no coverage
   that day or no SLA exists. Nobody makes this change: the history and the add-ons told of it say
   that the product did. A ticket that left Waiting before that day does not return anywhere.
-- A ticket that is waiting when an installation upgrades is waiting for the customer.
+- A ticket that is waiting when an installation upgrades is waiting for the customer. The changes
+  to Waiting made before then stay in its history without a reason, as none was asked for.
 - A ticket keeps since when it is the turn its state says. On an open ticket the help desk owes
   the next step since the last of its opening, its return to Open and the last message received
   on it. An agent's reply or note does not change that, nor does an automatic message that joined
@@ -350,7 +353,9 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
   the bench, from when it began among the last changed.
 - The core keeps the history of every ticket: each change of its state and of its priority, and
   each move to another customer, with its time and who or what made it (an agent, a received
-  message, an add-on or the product itself), and, for a change to Waiting, the reason. It lasts
+  message, an add-on or the product itself), and, for a change to Waiting, the reason and its date.
+  Another reason or date while the ticket waits is a change of its own there, with both the old and
+  the new; add-ons are told of none, as the ticket's state is the same. The history lasts
   as long as the ticket, and nobody changes or deletes it. It is apart from the events stored for
   add-ons, and is filled at the upgrade from the changes of state they recorded; changes of
   priority and moves made before the upgrade are not known.

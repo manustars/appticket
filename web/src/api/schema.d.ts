@@ -2780,8 +2780,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The ticket's history: every change of its state, of its priority and of its customer, newest
-         *     first, with who or what made it. A customer outside the agent's customer access that the ticket
+         * The ticket's history: every change of its state, of what it waits for, of its priority and of its
+         *     customer, newest first, with who or what made it. A customer outside the agent's customer access that the ticket
          *     moved from or to is null. Changes made before the help desk ran the release that brought the
          *     history are there only where it had recorded them, which it did for those of state.
          */
@@ -2918,7 +2918,14 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Moves the ticket to another state. A closed ticket never changes. */
+        /**
+         * Moves the ticket to another state. A closed ticket never changes.
+         * @description A ticket is put in `waiting` only with a waiting reason, and an `agreed_intervention` needs its
+         *     date: without them the change is refused with the `code` `waiting_reason_missing` or
+         *     `agreed_date_missing`, and with `agreed_date_past` for a day that is past. Put in `waiting`
+         *     again, a waiting ticket changes its reason, or the date, and waits since when it did. A ticket
+         *     that leaves `waiting` has no reason.
+         */
         put: operations["set_state"];
         post?: never;
         delete?: never;
@@ -3530,6 +3537,12 @@ export interface components {
         };
         /** @description A ticket as agents read it: with everything written on it, and what only they are given. */
         AgentTicket: components["schemas"]["TicketDetail"] & {
+            /**
+             * Format: date
+             * @description The day the intervention the ticket waits for is agreed for, as year, month and day; none
+             *     with any other reason.
+             */
+            agreed_date?: string | null;
             /** @description The ticket's deadlines, as the ticket list gives them. */
             deadlines: components["schemas"]["TicketDeadline"][];
             /** @description How the ticket came to be. */
@@ -3550,6 +3563,7 @@ export interface components {
              *     or closed one, when it was resolved or closed.
              */
             turn_since: string;
+            waiting_reason?: components["schemas"]["WaitingReason"] | null;
         };
         /** @description An announcement sent from a parent ticket, with when it was sent and to whom. */
         Announcement: {
@@ -4983,7 +4997,7 @@ export interface components {
          * @description A refusal the UI recognises, whatever the wording of `error`.
          * @enum {string}
          */
-        ProblemCode: "address_outside_domains" | "not_from_own_pages" | "local_sign_in_off" | "sign_in_links_unavailable" | "sign_in_links_off";
+        ProblemCode: "address_outside_domains" | "waiting_reason_missing" | "agreed_date_missing" | "agreed_date_past" | "not_from_own_pages" | "local_sign_in_off" | "sign_in_links_unavailable" | "sign_in_links_off";
         /** @description The number of assets with a problem. */
         ProblemCount: {
             /** @description The active assets within the agent's customer access whose asset state is `problem`. */
@@ -5530,7 +5544,15 @@ export interface components {
             number: number;
         };
         StateChange: {
+            /**
+             * Format: date
+             * @description The day the intervention is agreed for, as year, month and day: needed with the reason
+             *     `agreed_intervention`, and refused with any other. Not before today, by the installation's
+             *     time zone.
+             */
+            agreed_date?: string | null;
             state: components["schemas"]["TicketState"];
+            waiting_reason?: components["schemas"]["WaitingReason"] | null;
         };
         /**
          * @description Who or what changed a ticket's state. More kinds may come: read `kind` and skip the ones you
@@ -5623,10 +5645,21 @@ export interface components {
         };
         /** @description What changed, from its old value to its new one, which are never the same. */
         TicketChanged: {
+            /**
+             * Format: date
+             * @description The day the intervention it waits for was agreed for, as year, month and day.
+             */
+            agreed_date?: string | null;
             /** @enum {string} */
             kind: "state";
             new: components["schemas"]["TicketState"];
             old: components["schemas"]["TicketState"];
+            waiting_reason?: components["schemas"]["WaitingReason"] | null;
+        } | {
+            /** @enum {string} */
+            kind: "waiting_reason";
+            new: components["schemas"]["WaitedFor"];
+            old: components["schemas"]["WaitedFor"];
         } | {
             /** @enum {string} */
             kind: "priority";
@@ -5798,6 +5831,12 @@ export interface components {
         };
         TicketSummary: {
             /**
+             * Format: date
+             * @description The day the intervention the ticket waits for is agreed for, as year, month and day; none
+             *     with any other reason.
+             */
+            agreed_date?: string | null;
+            /**
              * @description One of the ticket's assets has a problem: its asset state is `problem` in the list of
              *     assets now, from the same bulk reads of the add-ons, for which this list waits no longer
              *     than that one does. False when none has, and when the add-ons that would say so do not
@@ -5860,6 +5899,7 @@ export interface components {
             turn_since: string;
             /** Format: date-time */
             updated_at: string;
+            waiting_reason?: components["schemas"]["WaitingReason"] | null;
         };
         /** @description A ticket's topic, as the ticket and the ticket list give it. */
         TicketTopic: {
@@ -6012,6 +6052,21 @@ export interface components {
          * @enum {string}
          */
         View: "desktop" | "terminal" | "files";
+        /** @description What a ticket waited for. */
+        WaitedFor: {
+            /**
+             * Format: date
+             * @description The day the intervention was agreed for, as year, month and day; null with any other reason.
+             */
+            agreed_date?: string | null;
+            reason: components["schemas"]["WaitingReason"];
+        };
+        /**
+         * @description Why a ticket is waiting: for the `customer`, for a supplier or another `third_party`, or for an
+         *     `agreed_intervention`, one agreed for a date.
+         * @enum {string}
+         */
+        WaitingReason: "customer" | "third_party" | "agreed_intervention";
         /**
          * @description A day of the week.
          * @enum {string}

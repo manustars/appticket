@@ -265,7 +265,7 @@ async fn the_list_is_filtered_by_state(db: PgPool) {
         .call(
             "PUT",
             &format!("/api/tickets/{}/state", desk.ada_child),
-            Some(json!({"state": "waiting"})),
+            Some(super::state_change("waiting")),
         )
         .await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");

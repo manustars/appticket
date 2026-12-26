@@ -8639,7 +8639,7 @@
         "tags": [
           "tickets"
         ],
-        "summary": "The ticket's history: every change of its state, of its priority and of its customer, newest\nfirst, with who or what made it. A customer outside the agent's customer access that the ticket\nmoved from or to is null. Changes made before the help desk ran the release that brought the\nhistory are there only where it had recorded them, which it did for those of state.",
+        "summary": "The ticket's history: every change of its state, of what it waits for, of its priority and of its\ncustomer, newest first, with who or what made it. A customer outside the agent's customer access that the ticket\nmoved from or to is null. Changes made before the help desk ran the release that brought the\nhistory are there only where it had recorded them, which it did for those of state.",
         "operationId": "get_history",
         "parameters": [
           {
@@ -9175,6 +9175,7 @@
           "tickets"
         ],
         "summary": "Moves the ticket to another state. A closed ticket never changes.",
+        "description": "A ticket is put in `waiting` only with a waiting reason, and an `agreed_intervention` needs its\ndate: without them the change is refused with the `code` `waiting_reason_missing` or\n`agreed_date_missing`, and with `agreed_date_past` for a day that is past. Put in `waiting`\nagain, a waiting ticket changes its reason, or the date, and waits since when it did. A ticket\nthat leaves `waiting` has no reason.",
         "operationId": "set_state",
         "parameters": [
           {
@@ -10606,6 +10607,14 @@
               "deadlines"
             ],
             "properties": {
+              "agreed_date": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "description": "The day the intervention the ticket waits for is agreed for, as year, month and day; none\nwith any other reason."
+              },
               "deadlines": {
                 "type": "array",
                 "items": {
@@ -10639,6 +10648,17 @@
                 "type": "string",
                 "format": "date-time",
                 "description": "Since when it is the turn the state says, as the ticket list gives it. On an open ticket,\nsince when the help desk owes the next step: the last of its opening, its return to Open\nand the last message received on it, an automatic one that joined it by itself aside; an\nagent's reply does not change it. On a waiting ticket, since when it waits; on a resolved\nor closed one, when it was resolved or closed."
+              },
+              "waiting_reason": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/WaitingReason",
+                    "description": "What a waiting ticket waits for; none in any other state."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             }
           }
@@ -13681,7 +13701,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/TicketState",
-                "description": "The state the ticket moves to; waiting (for the requester) when omitted."
+                "description": "The state the ticket moves to; waiting when omitted. A reply that leaves the ticket waiting\ngives it the reason `customer`, whatever it waited for before."
               },
               {
                 "type": "null"
@@ -14423,6 +14443,9 @@
         "description": "A refusal the UI recognises, whatever the wording of `error`.",
         "enum": [
           "address_outside_domains",
+          "waiting_reason_missing",
+          "agreed_date_missing",
+          "agreed_date_past",
           "not_from_own_pages",
           "local_sign_in_off",
           "sign_in_links_unavailable",
@@ -15765,8 +15788,27 @@
           "state"
         ],
         "properties": {
+          "agreed_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The day the intervention is agreed for, as year, month and day: needed with the reason\n`agreed_intervention`, and refused with any other. Not before today, by the installation's\ntime zone."
+          },
           "state": {
             "$ref": "#/components/schemas/TicketState"
+          },
+          "waiting_reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WaitingReason",
+                "description": "What the ticket waits for: needed to move it to `waiting`, and refused with any other state."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -15988,6 +16030,14 @@
               "kind"
             ],
             "properties": {
+              "agreed_date": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "description": "The day the intervention it waits for was agreed for, as year, month and day."
+              },
               "kind": {
                 "type": "string",
                 "enum": [
@@ -15999,6 +16049,40 @@
               },
               "old": {
                 "$ref": "#/components/schemas/TicketState"
+              },
+              "waiting_reason": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/WaitingReason",
+                    "description": "What the ticket waits for from then on, when it was put in Waiting. Null with any other\nstate, and on a change made before the help desk ran the release that asks for a reason."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A waiting ticket went on waiting for another reason, or for an intervention agreed for\nanother day.",
+            "required": [
+              "old",
+              "new",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "waiting_reason"
+                ]
+              },
+              "new": {
+                "$ref": "#/components/schemas/WaitedFor"
+              },
+              "old": {
+                "$ref": "#/components/schemas/WaitedFor"
               }
             }
           },
@@ -16496,6 +16580,14 @@
           "updated_at"
         ],
         "properties": {
+          "agreed_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The day the intervention the ticket waits for is agreed for, as year, month and day; none\nwith any other reason."
+          },
           "asset_problem": {
             "type": "boolean",
             "description": "One of the ticket's assets has a problem: its asset state is `problem` in the list of\nassets now, from the same bulk reads of the add-ons, for which this list waits no longer\nthan that one does. False when none has, and when the add-ons that would say so do not\nanswer, do not offer the read or are switched off."
@@ -16612,6 +16704,17 @@
           "updated_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "waiting_reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WaitingReason",
+                "description": "What a waiting ticket waits for; none in any other state."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -16975,6 +17078,35 @@
           "desktop",
           "terminal",
           "files"
+        ]
+      },
+      "WaitedFor": {
+        "type": "object",
+        "description": "What a ticket waited for.",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "agreed_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The day the intervention was agreed for, as year, month and day; null with any other reason."
+          },
+          "reason": {
+            "$ref": "#/components/schemas/WaitingReason"
+          }
+        }
+      },
+      "WaitingReason": {
+        "type": "string",
+        "description": "Why a ticket is waiting: for the `customer`, for a supplier or another `third_party`, or for an\n`agreed_intervention`, one agreed for a date.",
+        "enum": [
+          "customer",
+          "third_party",
+          "agreed_intervention"
         ]
       },
       "Weekday": {
