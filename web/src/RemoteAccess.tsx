@@ -82,6 +82,7 @@ export function HeadRemoteAccess({ assetId, offers, opener }: {
         </button>
       ) : (
         <ViewMenu key={view} view={view} offers={through} busy={opener.busy}
+          saysOffline={!offline && through.every((o) => !o.online)}
           onChoose={(addon) => void opener.open(assetId, addon, view)} />
       ))}
       {offline && <span className="marker unavailable">{t('remoteAccess.offline')}</span>}
@@ -94,21 +95,24 @@ export function HeadRemoteAccess({ assetId, offers, opener }: {
  * choice and on Escape, the focus going back to its button, on a click elsewhere and when the focus
  * leaves it.
  */
-function ViewMenu({ view, offers, busy, onChoose }: {
+function ViewMenu({ view, offers, busy, saysOffline, onChoose }: {
   view: RemoteAccessView
   offers: Offer[]
   busy: boolean
+  /** Its button says that no add-on can open it now, as where another view can be opened. */
+  saysOffline: boolean
   onChoose: (addon: string) => void
 }) {
   const { t } = useI18n()
   const { open, wrapper, button, id, toggle, close, onBlur } = useMenu()
+  const named = saysOffline ? `${t(`remoteAccess.${view}`)} · ${t('remoteAccess.offline')}` : t(`remoteAccess.${view}`)
 
   return (
     <div className="view-menu" ref={wrapper} onBlur={onBlur}>
       <button ref={button} type="button" aria-expanded={open} aria-controls={open ? id : undefined}
-        aria-label={t('asset.viewThrough', { view: t(`remoteAccess.${view}`) })}
+        aria-label={t('asset.viewThrough', { view: named })}
         onClick={toggle}>
-        {t(`remoteAccess.${view}`)} <span aria-hidden="true">▾</span>
+        {named} <span aria-hidden="true">▾</span>
       </button>
       {open && (
         <ul id={id} className="view-menu-list">

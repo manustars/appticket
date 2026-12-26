@@ -1,29 +1,11 @@
 // The bench's queue as read from the core: the tickets of each state asked for, a page at a time in
 // the order of the bench, each state with its own cursor (the ticket list, GET /api/tickets).
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { listBenchPage, Unauthorized, type OwnRefresh, type TicketDetail, type TicketQuery, type TicketState } from './api/client'
-import { ticketsPut, withPage, withTicket, type Reading, type Readings } from './queue'
+import { listBenchPage, Unauthorized, type OwnRefresh, type TicketDetail, type TicketState } from './api/client'
+import { pageSize, readTo } from './benchPages'
+import { ticketsPut, withPage, withTicket, type Readings } from './queue'
 import { ticketQuery, ticketsHref, type TicketFilters } from './route'
 import { usePoll } from './usePoll'
-
-/** How many rows of a state the queue asks for at a time. */
-const pageSize = 30
-/** The most rows the core gives in a page. */
-const largestPage = 200
-
-/**
- * The tickets of `state` from the first page on, until at least `depth` are read or there are no
- * more: the rows a refresh puts in place of those held, as far as they had been read.
- */
-async function readTo(query: TicketQuery, state: TicketState, depth: number, ownRefresh: OwnRefresh): Promise<Reading> {
-  let reading: Reading = { rows: [], next: null }
-  do {
-    const limit = Math.min(largestPage, Math.max(pageSize, depth - reading.rows.length))
-    const page = await listBenchPage(query, state, limit, reading.next, ownRefresh)
-    reading = { rows: withPage(reading.rows, page.rows), next: page.next }
-  } while (reading.next !== null && reading.rows.length < depth)
-  return reading
-}
 
 export interface Queue {
   /** What is read of each state asked for; null until the first answer for these filters. */
