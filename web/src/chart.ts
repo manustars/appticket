@@ -1,5 +1,5 @@
 // The numbers behind a chart: the values its axis is marked at, where a column stands and how far it
-// goes, and which of the names under the axis fit. The core counts, and the pieces that draw
+// goes, and which of the labels under the axis fit. The core counts, and the pieces that draw
 // (ColumnChart.tsx, ChartCard.tsx) ask here where. Lengths are in pixels.
 
 /** What a chart shows under one name: a day, a week, a month. */
@@ -64,10 +64,10 @@ export function columnsIn(band: number, series: number): { starts: number[]; wid
 }
 
 /**
- * Whether the slot at `index` of `count` is named under an axis `width` wide on which a name takes
- * `room`: as many as fit at equal steps, and the last one always.
+ * Whether the slot at `index` of `count` has its label under an axis `width` wide on which a label
+ * takes `room`: as many as fit at equal steps, and the last one always.
  */
-export function isNamed(index: number, count: number, width: number, room: number): boolean {
+export function isLabelled(index: number, count: number, width: number, room: number): boolean {
   const every = Math.ceil(count / Math.max(1, Math.floor(width / room)))
   return (count - 1 - index) % every === 0
 }
@@ -81,6 +81,17 @@ export function columnPath(x: number, foot: number, width: number, height: numbe
     + `H${right - round}Q${right},${top} ${right},${top + round}V${foot}Z`
 }
 
-/** What fills a series: its colour, or the hatching of the second one, defined under `hatching`. */
-export const seriesFill = (colour: Series['colour'], hatching: string) =>
-  colour === 1 ? { className: 'series-1' } : { fill: `url(#${hatching})` }
+const BESIDE_COLUMNS = 10
+
+/**
+ * Where the tooltip of a slot stands in a chart `width` wide: beside its columns, which go from
+ * `start` to `end`, on the side with more room and no wider than that, so that it is never outside
+ * the chart nor over what it tells of. Given as the distance from the chart's left or right.
+ */
+export function tooltipPlace(start: number, end: number, width: number):
+{ left: number; maxWidth: number } | { right: number; maxWidth: number } {
+  const [before, after] = [start - BESIDE_COLUMNS, width - end - BESIDE_COLUMNS]
+  return after >= before
+    ? { left: end + BESIDE_COLUMNS, maxWidth: after }
+    : { right: width - start + BESIDE_COLUMNS, maxWidth: before }
+}

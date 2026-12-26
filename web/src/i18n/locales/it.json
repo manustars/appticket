@@ -1054,6 +1054,7 @@
   "statistics.overTime.opened": "Nuovi",
   "statistics.overTime.resolved": "Risolti",
   "statistics.overTime.none": "Nessun ticket nuovo o risolto in questo periodo.",
+  "statistics.overTime.noneRecorded": "Nessun ticket nuovo in questo periodo. Non tutti i ticket risolti nel periodo sono stati registrati.",
   "statistics.by.day": "Per giorno",
   "statistics.by.week": "Per settimana, dal lunedì alla domenica",
   "statistics.by.month": "Per mese",

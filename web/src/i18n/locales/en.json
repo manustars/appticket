@@ -1023,6 +1023,7 @@
   "statistics.overTime.opened": "Opened",
   "statistics.overTime.resolved": "Resolved",
   "statistics.overTime.none": "No ticket was opened or resolved in this period.",
+  "statistics.overTime.noneRecorded": "No ticket was opened in this period. Not all the tickets resolved in it were recorded.",
   "statistics.by.day": "By day",
   "statistics.by.week": "By week, from Monday to Sunday",
   "statistics.by.month": "By month",

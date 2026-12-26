@@ -1,7 +1,8 @@
 // What tells the series of a chart apart: the sign beside a series' name, filled as its marks are in
 // the chart, and the hatching that shows the second one apart from the first in greys too.
 import { useId } from 'react'
-import { seriesFill, type Series } from './chart'
+import type { Series } from './chart'
+import { seriesFill } from './seriesFill'
 
 /** The sign of a series, in the legend and in a tooltip. */
 export function SeriesMark({ colour }: { colour: Series['colour'] }) {

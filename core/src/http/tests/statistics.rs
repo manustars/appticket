@@ -6,6 +6,7 @@
 //! hour ahead of UTC until 29 March 2026 and from 25 October, two between them.
 
 use axum::http::StatusCode;
+use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use time::OffsetDateTime;
@@ -474,35 +475,35 @@ async fn the_figures_count_only_the_customers_within_the_access(db: PgPool) {
     assert_eq!(counts(&as_agent(admin, &of_oakmont).await), [(2, 1); 2]);
 }
 
-/// The first and the last day of a bucket, whether it is a whole one, and the tickets opened and
-/// resolved in it.
-type Counted = (String, String, bool, i64, i64);
+/// A bucket of an answer: its first and its last day, whether it is a whole one, and the tickets
+/// opened and resolved in it.
+#[derive(Debug, PartialEq, Deserialize)]
+struct Bucket {
+    from: String,
+    to: String,
+    whole: bool,
+    opened: i64,
+    resolved: i64,
+}
+
+impl Bucket {
+    fn counts(&self) -> (i64, i64) {
+        (self.opened, self.resolved)
+    }
+}
 
 /// How long the buckets of an answer are, and each. Together they are the figures over the period,
 /// whatever it is.
-fn over_time(overview: &Value) -> (String, Vec<Counted>) {
-    let text = |value: &Value| value.as_str().unwrap().to_owned();
-    let series = &overview["over_time"];
-    let buckets: Vec<_> = series["buckets"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|bucket| {
-            (
-                text(&bucket["from"]),
-                text(&bucket["to"]),
-                bucket["whole"].as_bool().unwrap(),
-                bucket["opened"].as_i64().unwrap(),
-                bucket["resolved"].as_i64().unwrap(),
-            )
-        })
-        .collect();
+fn over_time(overview: &Value) -> (String, Vec<Bucket>) {
+    let told = &overview["over_time"];
+    let buckets: Vec<Bucket> = serde_json::from_value(told["buckets"].clone()).unwrap();
     let figures = ["opened", "resolved"].map(|figure| overview[figure]["value"].as_i64().unwrap());
-    let sums = buckets
-        .iter()
-        .fold((0, 0), |(o, r), bucket| (o + bucket.3, r + bucket.4));
+    let sums = buckets.iter().fold((0, 0), |(opened, resolved), bucket| {
+        (opened + bucket.opened, resolved + bucket.resolved)
+    });
     assert_eq!(sums, figures.into(), "{}", overview["period"]);
-    (text(&series["bucket"]), buckets)
+    let size = told["bucket_size"].as_str().unwrap().to_owned();
+    (size, buckets)
 }
 
 /// The figures over time are by day up to 31 days, by week up to 26 weeks and by month beyond.
@@ -561,6 +562,17 @@ async fn a_period_is_told_by_day_by_week_or_by_month(db: PgPool) {
                 ("2026-08-31", "2026-08-31", false),
             ],
         ),
+        // Over the end of a year.
+        (
+            "from=2026-12-28&to=2027-01-31",
+            "week",
+            5,
+            [
+                ("2026-12-28", "2027-01-03", true),
+                ("2027-01-04", "2027-01-10", true),
+                ("2027-01-25", "2027-01-31", true),
+            ],
+        ),
         // 26 weeks and a day.
         (
             "from=2026-03-02&to=2026-08-31",
@@ -588,7 +600,13 @@ async fn a_period_is_told_by_day_by_week_or_by_month(db: PgPool) {
         assert_eq!((told.as_str(), buckets.len()), (size, how_many), "{query}");
         let last = buckets.len() - 1;
         for (at, (from, to, whole)) in [0, 1.min(last), last].into_iter().zip(some) {
-            let bucket = (from.to_owned(), to.to_owned(), whole, 0, 0);
+            let bucket = Bucket {
+                from: from.to_owned(),
+                to: to.to_owned(),
+                whole,
+                opened: 0,
+                resolved: 0,
+            };
             assert_eq!(buckets[at], bucket, "{query}, {at}");
         }
     }
@@ -615,10 +633,8 @@ async fn a_ticket_is_in_the_bucket_of_its_day(db: PgPool) {
     }
     let counted = async |query: &str| {
         let (_, buckets) = over_time(&desk.overview(query).await);
-        let held = buckets
-            .iter()
-            .filter(|bucket| (bucket.3, bucket.4) != (0, 0));
-        held.map(|bucket| (bucket.0.clone(), bucket.3, bucket.4))
+        let held = buckets.iter().filter(|bucket| bucket.counts() != (0, 0));
+        held.map(|bucket| (bucket.from.clone(), bucket.opened, bucket.resolved))
             .collect::<Vec<_>>()
     };
     let expected = |held: &[(&str, i64)]| {
@@ -671,7 +687,7 @@ async fn the_buckets_count_what_the_figures_count(db: PgPool) {
     };
     let by_day = |overview: &Value| {
         let (_, buckets) = over_time(overview);
-        let held = buckets.iter().map(|bucket| (bucket.3, bucket.4));
+        let held = buckets.iter().map(Bucket::counts);
         held.collect::<Vec<_>>()
     };
     let admin = "marco@northgate.test";
@@ -809,9 +825,15 @@ async fn the_figures_say_from_which_day_they_are_complete(db: PgPool) {
     assert_eq!(whole["complete_from"], "2026-03-04");
     assert_eq!(whole["opened"]["value"], 3);
     let (_, by_day) = over_time(&whole);
-    let on = |day: &str| by_day.iter().find(|bucket| bucket.0 == day).unwrap();
-    assert_eq!((on("2026-03-02").3, on("2026-03-02").4), (2, 0));
-    assert_eq!((on("2026-03-05").3, on("2026-03-05").4), (1, 1));
+    let on = |day: &str| {
+        by_day
+            .iter()
+            .find(|bucket| bucket.from == day)
+            .unwrap()
+            .counts()
+    };
+    assert_eq!(on("2026-03-02"), (2, 0));
+    assert_eq!(on("2026-03-05"), (1, 1));
     assert_eq!(
         whole["resolved"],
         json!({"value": 1, "before": null, "change_percent": null})

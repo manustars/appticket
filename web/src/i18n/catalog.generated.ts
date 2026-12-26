@@ -892,6 +892,7 @@ export interface Messages {
   "statistics.overTime.opened": { plural: false; placeholders: never; tags: never }
   "statistics.overTime.resolved": { plural: false; placeholders: never; tags: never }
   "statistics.overTime.none": { plural: false; placeholders: never; tags: never }
+  "statistics.overTime.noneRecorded": { plural: false; placeholders: never; tags: never }
   "statistics.by.day": { plural: false; placeholders: never; tags: never }
   "statistics.by.week": { plural: false; placeholders: never; tags: never }
   "statistics.by.month": { plural: false; placeholders: never; tags: never }

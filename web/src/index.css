@@ -1761,23 +1761,21 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 .series-1 { fill: var(--series-1); }
 .series-2 { fill: var(--series-2); }
 .series-cut { fill: var(--surface); }
-/* The chart itself (ColumnChart.tsx), drawn at the width it has: its height is the drawing's, kept
-   while that is measured. */
-.chart { position: relative; min-width: 0; min-height: 236px; }
+/* The chart itself (ColumnChart.tsx), drawn at the width it has. */
+.chart { position: relative; min-width: 0; }
 .chart > svg { display: block; width: 100%; }
-.chart text { fill: var(--muted); font-size: 12px; }
+.chart text { fill: var(--muted); font-size: 0.8333rem; }
 .chart-grid { stroke: var(--chart-grid); }
 .chart-axis { stroke: var(--chart-axis); }
 .chart-slot { outline: none; }
 .chart-band { fill: transparent; }
 .chart-slot.shown .chart-band { fill: var(--sunk); }
 .chart-slot:focus-visible .chart-band { stroke: var(--accent); stroke-width: 2px; }
-.chart-tooltip { position: absolute; top: 0; z-index: 1; max-width: 48%; padding: 0.45rem 0.65rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); box-shadow: var(--card-shadow); font-size: 0.8667rem; pointer-events: none; }
+.chart-tooltip { position: absolute; top: 0; z-index: 1; width: max-content; padding: 0.45rem 0.65rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); box-shadow: var(--card-shadow); font-size: 0.8667rem; pointer-events: none; }
 .chart-tooltip p { display: flex; align-items: center; gap: 0.4rem; margin: 0; }
 .chart-tooltip .chart-tooltip-name { color: var(--muted); font-weight: 600; }
 .chart-note { color: var(--muted); font-size: 0.8333rem; font-weight: 400; }
-/* The same numbers as a table: each under its heading, at the end of their columns. */
-.chart-table :is(td, thead th:not(:first-child)) { text-align: right; }
+/* The same numbers as a table. */
 .card .chart-table tbody th { color: var(--text); font-size: inherit; font-weight: 400; white-space: normal; }
 .chart-table .chart-note { display: block; }
 .card .chart-table tbody tr:last-child th { border-bottom: 0; }
@@ -1786,4 +1784,5 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
   .chart, .series-mark { --series-1: CanvasText; --series-2: CanvasText; --surface: Canvas; --chart-grid: GrayText; --chart-axis: CanvasText; }
   .chart text { fill: CanvasText; }
   .chart-slot.shown .chart-band { fill: transparent; stroke: Highlight; }
+  .chart-slot:focus-visible .chart-band { stroke: Highlight; }
 }

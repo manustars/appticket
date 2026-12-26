@@ -4,20 +4,26 @@
 // chart is one stop for Tab, and the arrow keys, Home and End go along it. A screen reader reads each
 // slot with its values, so the tooltip and the axis are not for it.
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { columnHeight, columnPath, columnsIn, countTicks, heightOf, isNamed, seriesFill, type Series, type Slot } from './chart'
+import { columnHeight, columnPath, columnsIn, countTicks, heightOf, isLabelled, tooltipPlace, type Series, type Slot } from './chart'
 import { useI18n } from './i18n/context'
 import { Hatching, SeriesMark } from './SeriesMark'
+import { seriesFill } from './seriesFill'
 
 const HEIGHT = 236
-/** Room above the highest line for half its number, and under the axis for the names. */
+/** Room above the highest line for half its number, and under the axis for the labels. */
 const ABOVE = 10
 const UNDER = 26
-/** The room a slot's name takes under the axis, with some to keep it apart from the next. */
-const NAME_ROOM = 88
-/** Half of the longest name: closer than this to the end of the chart, a name ends there. */
-const HALF_NAME = 30
+/** The room a slot's label takes under the axis, with some to keep it apart from the next. */
+const LABEL_ROOM = 92
+/** Half of the longest label: closer than this to the end of the chart, a label ends there. */
+const HALF_LABEL = 32
+/** The width of a digit on the axis, at the size of its words. */
+const DIGIT = 7.5
 
-/** `name`: what the chart shows, for screen readers. */
+/**
+ * `name`: what the chart shows, for screen readers. A chart of another period is another one, with a
+ * `key` of its own, so that the keyboard enters it at its last slot again.
+ */
 export function ColumnChart({ name, series, slots }: { name: string; series: Series[]; slots: Slot[] }) {
   const { t, formatNumber } = useI18n()
   const [box, width] = useWidth()
@@ -29,6 +35,7 @@ export function ColumnChart({ name, series, slots }: { name: string; series: Ser
   // Where Tab enters the chart: where the keyboard was, at first on the last slot.
   const [entry, setEntry] = useState(slots.length - 1)
   const last = slots.length - 1
+  // The slot the pointer or the keyboard came to last: focus clears where the pointer was left.
   const shown = pointed ?? focused
   const isShown = shown !== null
   // Escape puts the tooltip away, wherever the keyboard is.
@@ -48,8 +55,6 @@ export function ColumnChart({ name, series, slots }: { name: string; series: Ser
     const to = { ArrowLeft: from - 1, ArrowRight: from + 1, Home: 0, End: last }[e.key]
     if (to === undefined) return
     e.preventDefault()
-    // The keyboard speaks now, wherever the pointer was left.
-    setPointed(null)
     marks.current[Math.min(last, Math.max(0, to))]?.focus()
   }
 
@@ -58,10 +63,11 @@ export function ColumnChart({ name, series, slots }: { name: string; series: Ser
   const plot = HEIGHT - ABOVE - UNDER
   const foot = ABOVE + plot
   // The numbers of the axis stand at its left, the widest of them being the last.
-  const left = Math.max(30, 14 + 7 * formatNumber(top).length)
+  const left = Math.max(32, 14 + DIGIT * formatNumber(top).length)
   const band = Math.max(0, width - left - 1) / slots.length
   const columns = columnsIn(band, series.length)
   const middle = (i: number) => left + band * (i + 0.5)
+  const columnAt = (slot: number, one: number) => left + band * slot + columns.starts[one]
   const values = (i: number) => series.map((s) => `${s.name}: ${formatNumber(s.values[i])}`)
 
   return (
@@ -86,15 +92,15 @@ export function ColumnChart({ name, series, slots }: { name: string; series: Ser
               className={shown === i ? 'chart-slot shown' : 'chart-slot'} tabIndex={i === Math.min(entry, last) ? 0 : -1}
               aria-label={[slot.name, ...values(i), slot.note].filter(Boolean).join('. ')}
               onPointerEnter={() => setPointed(i)}
-              onFocus={() => { setFocused(i); setEntry(i) }} onBlur={() => setFocused(null)}
+              onFocus={() => { setPointed(null); setFocused(i); setEntry(i) }} onBlur={() => setFocused(null)}
               onKeyDown={(e) => move(e, i)}>
               <rect className="chart-band" x={left + band * i} y={ABOVE} width={band} height={plot} />
               {series.map((s, j) => s.values[i] > 0 && (
                 <path key={s.name} {...seriesFill(s.colour, hatching)}
-                  d={columnPath(left + band * i + columns.starts[j], foot, columns.width, columnHeight(s.values[i], top, plot))} />
+                  d={columnPath(columnAt(i, j), foot, columns.width, columnHeight(s.values[i], top, plot))} />
               ))}
-              {isNamed(i, slots.length, width - left, NAME_ROOM) && (
-                middle(i) + HALF_NAME > width
+              {isLabelled(i, slots.length, width - left, LABEL_ROOM) && (
+                middle(i) + HALF_LABEL > width
                   ? <text x={width} y={HEIGHT - 6} textAnchor="end">{slot.label}</text>
                   : <text x={middle(i)} y={HEIGHT - 6} textAnchor="middle">{slot.label}</text>
               )}
@@ -105,10 +111,8 @@ export function ColumnChart({ name, series, slots }: { name: string; series: Ser
       )}
       <p id={keys} className="visually-hidden">{t('chart.keys')}</p>
       {shown !== null && slots[shown] && (
-        // Beside its slot, on the side with more room.
-        <div className="chart-tooltip" aria-hidden="true" style={middle(shown) < width / 2
-          ? { left: middle(shown) + band / 2 + 6 }
-          : { right: width - middle(shown) + band / 2 + 6 }}>
+        <div className="chart-tooltip" aria-hidden="true"
+          style={tooltipPlace(columnAt(shown, 0), columnAt(shown, series.length - 1) + columns.width, width)}>
           <p className="chart-tooltip-name">{slots[shown].name}</p>
           {series.map((s) => (
             <p key={s.name}><SeriesMark colour={s.colour} /><strong>{formatNumber(s.values[shown])}</strong> {s.name}</p>
