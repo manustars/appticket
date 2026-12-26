@@ -2567,6 +2567,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/statistics/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The Overview: the tickets opened and the tickets resolved in the period, each beside the period
+         *     before. Only tickets of customers within the agent's customer access are counted: a filter on
+         *     another customer counts none, as one on a customer that does not exist.
+         */
+        get: operations["statistics_overview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tickets": {
         parameters: {
             query?: never;
@@ -5572,6 +5593,61 @@ export interface components {
             addon: string;
             /** @enum {string} */
             kind: "addon";
+        };
+        /**
+         * @description A figure over the period, beside the same over the period before, which has as many days and
+         *     ends where the period starts.
+         */
+        StatisticsFigure: {
+            /**
+             * Format: int64
+             * @description Over the period before; null when it cannot be known, as that period starts before the
+             *     day from which the figures are complete.
+             */
+            before?: number | null;
+            /**
+             * Format: int64
+             * @description The change from the period before, in hundredths of what it was then, rounded: 50 for half
+             *     as many again, -100 for none left. Null without a figure before, or when it was zero.
+             */
+            change_percent?: number | null;
+            /** Format: int64 */
+            value: number;
+        };
+        /** @description The first tab of the statistics: how many tickets come in and how many are solved. */
+        StatisticsOverview: {
+            /**
+             * Format: date
+             * @description The day from which the figures are complete, when the period or the one before starts
+             *     earlier: the first whole day on which the core kept every change of a ticket's state. A
+             *     ticket resolved before is counted as opened only. Null when nothing is missing, as when no
+             *     ticket counted here was opened before the core kept them.
+             */
+            complete_from?: string | null;
+            /** @description The tickets opened in the period. */
+            opened: components["schemas"]["StatisticsFigure"];
+            period: components["schemas"]["StatisticsPeriod"];
+            /** @description The period each figure is compared with. */
+            period_before: components["schemas"]["StatisticsPeriod"];
+            /**
+             * @description The tickets whose last solution is in the period and still stands. One reopened since is
+             *     not among them until it is resolved again; one closed after it was resolved is, and one
+             *     closed without being resolved never is.
+             */
+            resolved: components["schemas"]["StatisticsFigure"];
+        };
+        /**
+         * @description A period as the API says it: its first and its last day, both included, in the installation's
+         *     time zone.
+         */
+        StatisticsPeriod: {
+            /**
+             * Format: date
+             * @description `2026-11-27`.
+             */
+            from: string;
+            /** Format: date */
+            to: string;
         };
         /** @description An asset as its source supplies it, known by the add-on's own reference. */
         SuppliedAsset: components["schemas"]["SuppliedDetails"] & {
@@ -12411,6 +12487,69 @@ export interface operations {
                     "application/json": components["schemas"]["Problem"];
                 };
             };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    statistics_overview: {
+        parameters: {
+            query?: {
+                /**
+                 * @description A ready-made period, which ends today: `7d`, `30d`, `90d` or `12m`; `30d` when no period is
+                 *     asked for. Not together with `from` and `to`.
+                 */
+                period?: "7d" | "30d" | "90d" | "12m";
+                /**
+                 * @description The first day of the period, `2026-11-27`, in the installation's time zone; together with
+                 *     `to`. A period is of at most three years, within the years 2000 to 2999.
+                 */
+                from?: string;
+                /** @description The last day of the period, included. */
+                to?: string;
+                /** @description A customer's id. */
+                customer?: string;
+                /** @description A topic's id, retired ones included: the tickets that have that topic or any topic under it. */
+                topic?: string;
+                priority?: "low" | "normal" | "high" | "urgent";
+                origin?: "mail" | "portal" | "addon" | "agent";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatisticsOverview"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A period that ends before it starts or is too long, or a time zone of the installation that the core does not know */
             409: {
                 headers: {
                     [name: string]: unknown;

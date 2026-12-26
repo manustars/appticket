@@ -1,0 +1,60 @@
+// The tabs of the statistics, one entry each: its address, its name, the read of the core that
+// answers it and how the answer is drawn. A new tab is one entry here; the page (Statistics.tsx)
+// owns what all of them share: the period and the filters, the words that say them, the wait for the
+// answer and the day from which the figures are complete.
+import type { ReactNode } from 'react'
+import { statisticsOverview, type StatisticsOverview, type StatisticsQuery } from './api/client'
+import type { PlainKey } from './i18n/catalog'
+import { StatisticsOverviewTab } from './StatisticsOverviewTab'
+
+/** What the read of every tab says beside its figures. */
+type Common = Pick<StatisticsOverview, 'period' | 'complete_from'>
+
+interface Entry<Answer extends Common> {
+  /** Its word in the address, `#/statistics/<id>`: links to it are written down, so it does not change. */
+  id: string
+  label: PlainKey
+  read: (query: StatisticsQuery) => Promise<Answer>
+  draw: (answer: Answer) => ReactNode
+}
+
+/** What a tab was answered, with its figures ready to be drawn. */
+export interface TabAnswer {
+  period: Common['period']
+  completeFrom: string | null
+  figures: () => ReactNode
+}
+
+export interface StatisticsTab {
+  id: string
+  label: PlainKey
+  load: (query: StatisticsQuery) => Promise<TabAnswer>
+}
+
+/** A tab whose answer is of its own type, which only its `read` and its `draw` know. */
+const tab = <Answer extends Common>({ id, label, read, draw }: Entry<Answer>): StatisticsTab => ({
+  id,
+  label,
+  load: async (query) => {
+    const answer = await read(query)
+    return {
+      period: answer.period,
+      completeFrom: answer.complete_from ?? null,
+      figures: () => draw(answer),
+    }
+  },
+})
+
+/** The tabs, in the order they are shown. */
+export const statisticsTabs: readonly StatisticsTab[] = [
+  tab({
+    id: 'overview',
+    label: 'statistics.overview',
+    read: statisticsOverview,
+    draw: (answer) => <StatisticsOverviewTab answer={answer} />,
+  }),
+]
+
+/** The tab the page shows for the word its address names: the first when it names none there is. */
+export const shownStatisticsTab = (named: string | null): StatisticsTab =>
+  statisticsTabs.find(({ id }) => id === named) ?? statisticsTabs[0]

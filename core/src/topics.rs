@@ -17,6 +17,34 @@ use crate::error::{Error, Result, crossed_another_change, rule};
 use crate::proposals::UI_LANGUAGES;
 use crate::sentences::{PerLanguage, breaks_the_line};
 
+/// The SQL condition that `$column`, a topic's id, is that of the topic in the parameter `$topic`
+/// or of one under it; it holds for every row when the parameter is null. Expands to a literal, to
+/// put into `concat!`.
+///
+/// The topic and the topics under it are read once, as an array, so that the tickets that have
+/// them are looked up by their index; checked ticket by ticket, as `IN (subquery)` beside other
+/// conditions is, every ticket would be read.
+macro_rules! topic_or_under {
+    ($column:literal, $topic:literal) => {
+        concat!(
+            "(",
+            $topic,
+            "::uuid IS NULL OR ",
+            $column,
+            " = ANY (ARRAY (
+                 WITH RECURSIVE under (id) AS (
+                     SELECT ",
+            $topic,
+            "::uuid
+                     UNION ALL
+                     SELECT tp.id FROM topics tp JOIN under u ON tp.parent_id = u.id
+                 )
+                 SELECT id FROM under)))"
+        )
+    };
+}
+pub(crate) use topic_or_under;
+
 /// The longest name, in characters, in each language.
 const MAX_NAME: usize = 100;
 

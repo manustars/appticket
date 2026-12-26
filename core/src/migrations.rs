@@ -2,6 +2,7 @@
 
 use anyhow::Context;
 use sqlx::PgPool;
+use time::OffsetDateTime;
 
 /// The asset kinds a new help desk starts with, as `(name, moves with its holder)`: the names the
 /// add-ons' example configurations use.
@@ -69,6 +70,20 @@ async fn any_applied(db: &PgPool) -> anyhow::Result<bool> {
         .fetch_one(db)
         .await
         .context(context)
+}
+
+/// The migration since which every change of a ticket's state is recorded, first for the add-ons and
+/// then in the ticket's history, which migration 0076 filled from those records.
+const STATE_CHANGES_RECORDED_SINCE: i64 = 33;
+
+/// Since when the core keeps every change of a ticket's state: when the release that brought it
+/// was installed here, which for a help desk newer than that release is when it was made. By the
+/// database's clock.
+pub async fn state_changes_kept_since(db: &PgPool) -> sqlx::Result<Option<OffsetDateTime>> {
+    sqlx::query_scalar("SELECT installed_on FROM _sqlx_migrations WHERE version = $1")
+        .bind(STATE_CHANGES_RECORDED_SINCE)
+        .fetch_optional(db)
+        .await
 }
 
 /// Adds the asset kinds a new help desk starts with. A kind already there, added by a core that

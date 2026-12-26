@@ -116,6 +116,16 @@ async fn the_ticket_list_its_filters_and_its_search_cover_only_the_customers_wit
                 "{filter}"
             );
         }
+        // The statistics count what the list holds, today being when the tickets were opened.
+        for (filter, tickets) in [
+            (String::new(), &found),
+            (format!("customer={}", t.oakmont), &found_of_oakmont),
+        ] {
+            let overview = agent
+                .get(&format!("/api/statistics/overview?{filter}"))
+                .await;
+            assert_eq!(overview["opened"]["value"], tickets.len(), "{filter}");
+        }
         for filter in ["state=open", "assignee=me", "q=Printer"] {
             assert_eq!(
                 numbers(&agent.get(&format!("/api/tickets?{filter}")).await),

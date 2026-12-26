@@ -21,6 +21,9 @@ export type Vars<K extends Key> = [PlaceholderOf<K>] extends [never]
   ? []
   : [Record<PlaceholderOf<K>, string | number>]
 
+/** The keys of the messages that need nothing, for a name kept as a key and written later. */
+export type PlainKey = { [K in Key]: [PlaceholderOf<K>] extends [never] ? K : never }[Key]
+
 /** What `rich` needs: an element or text per placeholder, a wrapper per tag. */
 export type RichVars<K extends Key> = Record<PlaceholderOf<K>, ReactNode>
   & Record<TagOf<K>, (inner: ReactNode) => ReactNode>

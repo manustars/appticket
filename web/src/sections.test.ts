@@ -18,6 +18,8 @@ describe('the section a page belongs to', () => {
     ['the import', '#/customers/import', 'customers'],
     ['the services', '#/services', 'services'],
     ['a service', '#/services/s1', 'services'],
+    ['the statistics', '#/statistics', 'statistics'],
+    ['a tab of the statistics, filtered', '#/statistics/overview?period=7d', 'statistics'],
     ['the administration', '#/admin', 'admin'],
     ['a tab of the administration', '#/admin/roles', 'admin'],
   ])('%s', (_, hash, section) => {

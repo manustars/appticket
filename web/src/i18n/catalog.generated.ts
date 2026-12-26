@@ -39,6 +39,7 @@ export interface Messages {
   "desk.problems": { plural: true; placeholders: "count"; tags: never }
   "desk.customers": { plural: false; placeholders: never; tags: never }
   "desk.services": { plural: false; placeholders: never; tags: never }
+  "desk.statistics": { plural: false; placeholders: never; tags: never }
   "desk.admin": { plural: false; placeholders: never; tags: never }
   "desk.account": { plural: false; placeholders: never; tags: never }
   "desk.signOut": { plural: false; placeholders: never; tags: never }
@@ -842,6 +843,45 @@ export interface Messages {
   "services.empty": { plural: false; placeholders: never; tags: never }
   "services.emptyAdd": { plural: false; placeholders: "action"; tags: never }
   "services.line": { plural: false; placeholders: never; tags: never }
+  "statistics.title": { plural: false; placeholders: never; tags: never }
+  "statistics.scope": { plural: false; placeholders: "filters" | "period"; tags: never }
+  "statistics.noFilters": { plural: false; placeholders: never; tags: never }
+  "statistics.withCustomer": { plural: false; placeholders: "name"; tags: never }
+  "statistics.withTopic": { plural: false; placeholders: "name"; tags: never }
+  "statistics.withPriority": { plural: false; placeholders: "name"; tags: never }
+  "statistics.withOrigin": { plural: false; placeholders: "name"; tags: never }
+  "statistics.notFound": { plural: false; placeholders: never; tags: never }
+  "statistics.filters": { plural: false; placeholders: never; tags: never }
+  "statistics.period": { plural: false; placeholders: never; tags: never }
+  "statistics.period.7d": { plural: false; placeholders: never; tags: never }
+  "statistics.period.30d": { plural: false; placeholders: never; tags: never }
+  "statistics.period.90d": { plural: false; placeholders: never; tags: never }
+  "statistics.period.12m": { plural: false; placeholders: never; tags: never }
+  "statistics.period.dates": { plural: false; placeholders: never; tags: never }
+  "statistics.from": { plural: false; placeholders: never; tags: never }
+  "statistics.to": { plural: false; placeholders: never; tags: never }
+  "statistics.periodProblem.order": { plural: false; placeholders: never; tags: never }
+  "statistics.periodProblem.length": { plural: false; placeholders: never; tags: never }
+  "statistics.periodProblem.years": { plural: false; placeholders: never; tags: never }
+  "statistics.all": { plural: false; placeholders: never; tags: never }
+  "statistics.any": { plural: false; placeholders: never; tags: never }
+  "statistics.origin": { plural: false; placeholders: never; tags: never }
+  "statistics.origin.mail": { plural: false; placeholders: never; tags: never }
+  "statistics.origin.portal": { plural: false; placeholders: never; tags: never }
+  "statistics.origin.addon": { plural: false; placeholders: never; tags: never }
+  "statistics.origin.agent": { plural: false; placeholders: never; tags: never }
+  "statistics.loading": { plural: false; placeholders: never; tags: never }
+  "statistics.completeFrom": { plural: false; placeholders: "day"; tags: never }
+  "statistics.overview": { plural: false; placeholders: never; tags: never }
+  "statistics.opened": { plural: false; placeholders: never; tags: never }
+  "statistics.resolved": { plural: false; placeholders: never; tags: never }
+  "statistics.change.more": { plural: false; placeholders: "before" | "size"; tags: never }
+  "statistics.change.fewer": { plural: false; placeholders: "before" | "size"; tags: never }
+  "statistics.change.lessThanOne": { plural: false; placeholders: never; tags: never }
+  "statistics.change.same": { plural: false; placeholders: "before"; tags: never }
+  "statistics.change.fromNone": { plural: false; placeholders: never; tags: never }
+  "statistics.change.stillNone": { plural: false; placeholders: never; tags: never }
+  "statistics.change.unknown": { plural: false; placeholders: never; tags: never }
   "services.name": { plural: false; placeholders: never; tags: never }
   "services.description": { plural: false; placeholders: never; tags: never }
   "services.customers": { plural: false; placeholders: never; tags: never }

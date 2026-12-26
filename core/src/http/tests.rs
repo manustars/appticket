@@ -59,6 +59,7 @@ mod requesters_within_access;
 mod services_within_access;
 pub mod session_limits;
 mod slas;
+mod statistics;
 mod ticket_actions_within_access;
 mod ticket_deadlines;
 mod ticket_history;

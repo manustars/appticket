@@ -163,6 +163,19 @@ impl TimeZone {
             .map(OffsetDateTime::date)
             .ok_or(NoAnswer::TooFar)
     }
+
+    /// The first instant of a day in the zone: its midnight, or, where the clock skips midnight,
+    /// the instant it goes on from. So the days follow one another with nothing between them,
+    /// whatever the clock does.
+    pub fn start_of(&self, day: Date) -> Result<OffsetDateTime, NoAnswer> {
+        let civil = |part: u8| i8::try_from(part).map_err(|_| NoAnswer::TooFar);
+        let year = i16::try_from(day.year()).map_err(|_| NoAnswer::TooFar)?;
+        let start = jiff::civil::Date::new(year, civil(day.month().into())?, civil(day.day())?)
+            .and_then(|day| self.0.to_timestamp(day.at(0, 0, 0, 0)))
+            .map_err(|_| NoAnswer::TooFar)?;
+        OffsetDateTime::from_unix_timestamp_nanos(start.as_nanosecond())
+            .map_err(|_| NoAnswer::TooFar)
+    }
 }
 
 /// Which hours a time is counted in: an SLA says it for each priority.

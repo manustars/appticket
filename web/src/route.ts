@@ -1,7 +1,8 @@
 // The view shown, kept in location.hash so that reload and the back button work.
 import { useSyncExternalStore } from 'react'
 import type { AdminTab } from './adminTabs'
-import type { TicketQuery, TicketState } from './api/client'
+import type { Priority, StatisticsQuery, TicketOrigin, TicketQuery, TicketState } from './api/client'
+import { priorities } from './slaWords'
 
 export const allStates: TicketState[] = ['open', 'waiting', 'resolved', 'closed']
 /** What the ticket list shows when nothing else is asked for. */
@@ -56,6 +57,31 @@ export const defaultAssetFilters: AssetFilters = {
   group: '', q: '', customer: '', site: '', kind: '', addon: '', retired: false,
 }
 
+/** The ready-made periods of the statistics, which end today, and `dates`: from a day to another. */
+export const statisticsPeriods = ['7d', '30d', '90d', '12m', 'dates'] as const
+export type StatisticsPeriod = (typeof statisticsPeriods)[number]
+
+/** The period and the filters of the statistics, the same for all its tabs; '' does not narrow. */
+export interface StatisticsFilters {
+  period: StatisticsPeriod
+  /** The first and the last day, `2026-11-27`, of the period `dates`; '' for the others. */
+  from: string
+  to: string
+  /** A customer's id. */
+  customer: string
+  /** A topic's id: the tickets that have it or a topic under it. */
+  topic: string
+  priority: Priority | ''
+  origin: TicketOrigin | ''
+}
+
+export const defaultStatisticsFilters: StatisticsFilters = {
+  period: '30d', from: '', to: '', customer: '', topic: '', priority: '', origin: '',
+}
+
+/** In the order the filter offers them. */
+export const origins: readonly TicketOrigin[] = ['mail', 'portal', 'addon', 'agent']
+
 export type Route =
   | { view: 'tickets'; filters: TicketFilters }
   | { view: 'inbox' }
@@ -69,6 +95,8 @@ export type Route =
   | { view: 'asset'; id: string }
   | { view: 'services' }
   | { view: 'service'; id: string }
+  /** `tab`: the word in the address, null without one; the page knows its tabs (statisticsTabs.tsx). */
+  | { view: 'statistics'; tab: string | null; filters: StatisticsFilters }
   /** `tab`: the word in the address, null without one; the page knows its tabs (adminTabs.ts). */
   | { view: 'admin'; tab: string | null }
   | { view: 'account' }
@@ -152,6 +180,59 @@ function parseAssetFilters(search: string): AssetFilters {
   }
 }
 
+/** The statistics' address, at one of the tabs when given; the default period is left out. */
+export function statisticsHref(tab?: string, filters: StatisticsFilters = defaultStatisticsFilters): string {
+  const params = new URLSearchParams()
+  if (filters.period === 'dates') {
+    params.set('from', filters.from)
+    params.set('to', filters.to)
+  } else if (filters.period !== defaultStatisticsFilters.period) {
+    params.set('period', filters.period)
+  }
+  if (filters.customer) params.set('customer', filters.customer)
+  if (filters.topic) params.set('topic', filters.topic)
+  if (filters.priority) params.set('priority', filters.priority)
+  if (filters.origin) params.set('origin', filters.origin)
+  const query = params.toString()
+  return `#/statistics${tab ? `/${tab}` : ''}${query ? `?${query}` : ''}`
+}
+
+/** What the core is asked for. */
+export function statisticsQuery({ period, from, to, customer, topic, priority, origin }: StatisticsFilters): StatisticsQuery {
+  return {
+    ...(period === 'dates' ? { from, to } : { period }),
+    customer: customer || undefined,
+    topic: topic || undefined,
+    priority: priority || undefined,
+    origin: origin || undefined,
+  }
+}
+
+/** Whether `text` is a day of the calendar written `2026-11-27`. */
+const isDay = (text: string) => {
+  const at = /^\d{4}-\d{2}-\d{2}$/.test(text) ? Date.parse(text) : NaN
+  // The 30th of February is read as a day of March, which is written in another way.
+  return !Number.isNaN(at) && new Date(at).toISOString().startsWith(text)
+}
+
+const isId = (text: string) => /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(text)
+
+/** What the address asks for; what it cannot be is dropped rather than sent, as the core refuses it. */
+function parseStatisticsFilters(search: string): StatisticsFilters {
+  const params = new URLSearchParams(search)
+  const given = (name: string) => params.get(name)?.trim() ?? ''
+  const [from, to] = [given('from'), given('to')]
+  const days = isDay(from) && isDay(to)
+  const period = statisticsPeriods.find((p) => p === given('period') && p !== 'dates')
+  return {
+    ...(days ? { period: 'dates', from, to } : { period: period ?? defaultStatisticsFilters.period, from: '', to: '' }),
+    customer: isId(given('customer')) ? given('customer') : '',
+    topic: isId(given('topic')) ? given('topic') : '',
+    priority: priorities.find((p) => p === given('priority')) ?? '',
+    origin: origins.find((o) => o === given('origin')) ?? '',
+  }
+}
+
 function parseFilters(search: string): TicketFilters {
   const params = new URLSearchParams(search)
   const state = params.get('state')
@@ -183,6 +264,11 @@ export function parseRoute(hash: string): Route {
   // Whatever tab it names, however spelled, it is the administration; a slash after changes nothing.
   const admin = /^#\/admin(?:\/([^/?#]*)\/?)?$/.exec(hash)
   if (admin) return { view: 'admin', tab: admin[1] || null }
+  // Likewise the statistics, with what they are narrowed to after it.
+  const statistics = /^#\/statistics(?:\/([^/?#]*)\/?)?(?:\?(.*))?$/.exec(hash)
+  if (statistics) {
+    return { view: 'statistics', tab: statistics[1] || null, filters: parseStatisticsFilters(statistics[2] ?? '') }
+  }
   const ticket = /^#\/tickets\/(\d+)$/.exec(hash)
   if (ticket) return { view: 'ticket', number: Number(ticket[1]) }
   // A tab the page does not have, however it is spelled, opens the customer at its first one

@@ -1,7 +1,10 @@
 // The addresses of the pages with tabs, a customer's and the administration: which tab an address
 // opens, and the address of each tab. Which tabs the administration has is in adminTabs.test.ts.
 import { describe, expect, it } from 'vitest'
-import { adminHref, customerHref, customerTabs, parseRoute } from './route'
+import {
+  adminHref, customerHref, customerTabs, defaultStatisticsFilters, parseRoute, statisticsHref, statisticsQuery,
+  type StatisticsFilters,
+} from './route'
 
 describe('the tab of a customer\'s page an address opens', () => {
   it('an address without a tab, as links had before the tabs, names none', () => {
@@ -72,5 +75,55 @@ describe('the tab of the administration an address names', () => {
 
   it.each(['Roles', 'tab2', 'contracts', '%E0'])('%s, not a tab, still opens the administration', (word) => {
     expect(parseRoute(`#/admin/${word}`)).toEqual({ view: 'admin', tab: word })
+  })
+})
+
+describe('the statistics\' address', () => {
+  const customer = '0b6f8f3e-52a5-4d0a-9c3e-8d2f1c7a4b10'
+  const topic = '7d1c2b3a-1111-4222-8333-944455566677'
+  const filtersOf = (query: string) => {
+    const route = parseRoute(`#/statistics?${query}`)
+    return route.view === 'statistics' ? route.filters : null
+  }
+
+  it('without anything after it is the last 30 days of every ticket, at no tab by name', () => {
+    expect(parseRoute('#/statistics')).toEqual({ view: 'statistics', tab: null, filters: defaultStatisticsFilters })
+    expect(defaultStatisticsFilters.period).toBe('30d')
+    expect(statisticsHref()).toBe('#/statistics')
+  })
+
+  it.each<[string, Partial<StatisticsFilters>, string]>([
+    ['the period by default', {}, '#/statistics/overview'],
+    ['another ready-made period', { period: '12m' }, '#/statistics/overview?period=12m'],
+    ['two days', { period: 'dates', from: '2026-11-27', to: '2026-12-26' },
+      '#/statistics/overview?from=2026-11-27&to=2026-12-26'],
+    ['every filter', { period: '7d', customer, topic, priority: 'high', origin: 'addon' },
+      `#/statistics/overview?period=7d&customer=${customer}&topic=${topic}&priority=high&origin=addon`],
+  ])('keeps %s', (_, change, href) => {
+    const filters = { ...defaultStatisticsFilters, ...change }
+    expect(statisticsHref('overview', filters)).toBe(href)
+    expect(parseRoute(href)).toEqual({ view: 'statistics', tab: 'overview', filters })
+  })
+
+  it.each([
+    ['a period there is not', 'period=14d'],
+    ['the word for two days without them', 'period=dates'],
+    ['one day alone', 'from=2026-11-27'],
+    ['a day the calendar does not have', 'from=2026-02-30&to=2026-03-05'],
+    ['days written in another way', 'from=27/11/2026&to=26/12/2026'],
+    ['ids that are none, a priority and an origin there are not', 'customer=c1&topic=%22&priority=blocking&origin=phone'],
+  ])('drops what it cannot be: %s', (_, query) => {
+    expect(filtersOf(query)).toEqual(defaultStatisticsFilters)
+  })
+
+  it('opens the statistics with a slash after the tab, before what follows', () => {
+    expect(parseRoute('#/statistics/overview/?period=7d')).toEqual(
+      { view: 'statistics', tab: 'overview', filters: { ...defaultStatisticsFilters, period: '7d' } })
+  })
+
+  it('asks the core for a ready-made period by its name and for two days as they are', () => {
+    expect(statisticsQuery({ ...defaultStatisticsFilters, customer })).toEqual({ period: '30d', customer })
+    expect(statisticsQuery({ ...defaultStatisticsFilters, period: 'dates', from: '2026-11-27', to: '2026-12-26' }))
+      .toEqual({ from: '2026-11-27', to: '2026-12-26' })
   })
 })
