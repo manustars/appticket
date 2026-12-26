@@ -3,9 +3,10 @@
 // owns what all of them share: the period and the filters, the words that say them, the wait for the
 // answer and the day from which the figures are complete.
 import type { ReactNode } from 'react'
-import { statisticsOverview, type StatisticsOverview, type StatisticsQuery } from './api/client'
+import { statisticsOverview, statisticsSla, type StatisticsOverview, type StatisticsQuery } from './api/client'
 import type { PlainKey } from './i18n/catalog'
 import { StatisticsOverviewTab } from './StatisticsOverviewTab'
+import { StatisticsSlaTab } from './StatisticsSlaTab'
 
 /** What the read of every tab says beside its figures. */
 type Common = Pick<StatisticsOverview, 'period' | 'complete_from'>
@@ -52,6 +53,12 @@ export const statisticsTabs: readonly StatisticsTab[] = [
     label: 'statistics.overview',
     read: statisticsOverview,
     draw: (answer) => <StatisticsOverviewTab answer={answer} />,
+  }),
+  tab({
+    id: 'sla',
+    label: 'statistics.sla',
+    read: statisticsSla,
+    draw: (answer) => <StatisticsSlaTab answer={answer} />,
   }),
 ]
 

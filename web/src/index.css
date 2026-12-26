@@ -1808,12 +1808,21 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 .series-1 { fill: var(--series-1); }
 .series-2 { fill: var(--series-2); }
 .series-cut { fill: var(--surface); }
-/* The chart itself (ColumnChart.tsx), drawn at the width it has. */
+/* The lines of a chart: the second series' points are hollow squares, over their line. */
+.series-line-1, .series-line-2 { fill: none; stroke-width: 2px; stroke-linejoin: round; }
+.series-line-1 { stroke: var(--series-1); }
+.series-line-2 { stroke: var(--series-2); }
+.series-point-2 { fill: var(--surface); stroke: var(--series-2); stroke-width: 2px; }
+/* The chart itself (SlotChart.tsx), drawn at the width it has. */
 .chart { position: relative; min-width: 0; }
 .chart > svg { display: block; width: 100%; }
 .chart text { fill: var(--muted); font-size: 0.8333rem; }
 .chart-grid { stroke: var(--chart-grid); }
 .chart-axis { stroke: var(--chart-axis); }
+.chart-over { pointer-events: none; }
+/* The value the others are measured against, across the chart; its words keep clear of the grid. */
+.chart-against { stroke: var(--muted); stroke-width: 1.5px; stroke-dasharray: 5 4; }
+.chart .chart-against-words { stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; paint-order: stroke; }
 .chart-slot { outline: none; }
 .chart-band { fill: transparent; }
 .chart-slot.shown .chart-band { fill: var(--sunk); }
@@ -1826,10 +1835,30 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 .card .chart-table tbody th { color: var(--text); font-size: inherit; font-weight: 400; white-space: normal; }
 .chart-table .chart-note { display: block; }
 .card .chart-table tbody tr:last-child th { border-bottom: 0; }
+/* The shares by priority and by customer (StatisticsSlaTab.tsx): two cards beside each other where
+   both fit, and in each share a bar with a mark at the share to respect. */
+.share-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 32rem), 1fr)); align-items: start; gap: 0.8rem; }
+.share-cards > .card { grid-template-columns: minmax(0, 1fr); }
+.share-table .chart-note { display: block; }
+.card .share-table tbody tr:last-child th { border-bottom: 0; }
+.share-cards > .card > button { justify-self: start; }
+.card .share-table tbody th { color: var(--text); font-size: inherit; font-weight: 400; white-space: normal; }
+.share { display: flex; align-items: center; gap: 0.45rem; white-space: nowrap; }
+.verdict { display: inline-flex; align-items: center; gap: 0.2rem; font-weight: 700; white-space: nowrap; }
+.verdict.respected { color: var(--good); }
+.verdict.under { color: var(--danger); }
+.marked-bar { position: relative; display: inline-block; flex: none; inline-size: 5rem; }
+.marked-bar .measure-bar { display: block; }
+.share.respected .measure-bar > span { background: var(--accent); }
+.share.under .measure-bar > span { background: var(--danger); }
+.measure-mark { position: absolute; inset-block: -0.2rem; inset-inline-start: calc(var(--mark, 0) * 100% - 1px); inline-size: 2px; background: var(--text); box-shadow: 0 0 0 1px var(--surface); }
 /* Forced colours leave a drawing's own as they are: a chart's become the system's. */
 @media (forced-colors: active) {
   .chart, .series-mark { --series-1: CanvasText; --series-2: CanvasText; --surface: Canvas; --chart-grid: GrayText; --chart-axis: CanvasText; }
   .chart text { fill: CanvasText; }
+  .chart .chart-against-words { stroke: Canvas; }
+  .chart-against { stroke: CanvasText; }
   .chart-slot.shown .chart-band { fill: transparent; stroke: Highlight; }
   .chart-slot:focus-visible .chart-band { stroke: Highlight; }
+  .measure-mark { forced-color-adjust: none; background: Highlight; box-shadow: 0 0 0 1px Canvas; }
 }

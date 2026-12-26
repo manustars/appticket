@@ -1,6 +1,8 @@
 // The numbers behind a chart: the marks of its axis, its columns and the names under it.
 import { describe, expect, it } from 'vitest'
-import { columnHeight, columnPath, columnsIn, countTicks, heightOf, isLabelled, tooltipPlace } from './chart'
+import {
+  columnHeight, columnPath, columnsIn, countTicks, heightOf, isLabelled, linePath, shareTicks, tooltipPlace, valueWords,
+} from './chart'
 
 describe('the marks of the axis of a count', () => {
   it.each([
@@ -95,5 +97,43 @@ describe('the labels under the axis', () => {
     ['the last where one fits', 31, 60, [30]],
   ])('%s', (_, count, width, expected) => {
     expect(named(count, width)).toEqual(expected)
+  })
+})
+
+describe('the marks of the axis of shares', () => {
+  it.each([
+    [100, [60, 80, 100]],
+    [66, [60, 80, 100]],
+    [60, [60, 80, 100]],
+    [59, [40, 60, 80, 100]],
+    [20, [20, 40, 60, 80, 100]],
+    [0, [0, 20, 40, 60, 80, 100]],
+  ])('down to %i', (least, ticks) => {
+    expect(shareTicks(least)).toEqual(ticks)
+  })
+})
+
+describe('a line', () => {
+  const path = (values: (number | null)[]) => linePath(values, (i) => i * 10, (value) => 100 - value)
+
+  it('goes through the points of its values', () => {
+    expect(path([90, 100, 0])).toBe('M0,10L10,0L20,100')
+  })
+  it('stops where there is no value and starts again after it', () => {
+    expect(path([null, 90, null, null, 80, 70])).toBe('M10,10M40,20L50,30')
+    expect(path([null, null])).toBe('')
+  })
+})
+
+describe('a value in words', () => {
+  const plain = (value: number) => String(value)
+
+  it('is its number, or a dash where there is none', () => {
+    const series = { name: 'Opened', colour: 1 as const, values: [0, null] }
+    expect([0, 1].map((i) => valueWords(series, i, plain))).toEqual(['0', '–'])
+  })
+  it('is what the series says it is', () => {
+    const series = { name: 'Solution', colour: 2 as const, values: [90, null], words: ['90% (9 of 10)', 'None ended'] }
+    expect([0, 1].map((i) => valueWords(series, i, plain))).toEqual(['90% (9 of 10)', 'None ended'])
   })
 })

@@ -8030,6 +8030,140 @@
         }
       }
     },
+    "/api/statistics/sla": {
+      "get": {
+        "tags": [
+          "statistics"
+        ],
+        "summary": "The SLA tab: the shares of first response and of solution deadlines met in the period against the\nshare to respect, each beside the period before, and through the period, by priority and by\ncustomer. Only deadlines of tickets of customers within the agent's customer access are counted:\na filter on another customer counts none, as one on a customer that does not exist.",
+        "operationId": "statistics_sla",
+        "parameters": [
+          {
+            "name": "period",
+            "in": "query",
+            "description": "A ready-made period, which ends today: `7d`, `30d`, `90d` or `12m`; `30d` when no period is\nasked for. Not together with `from` and `to`.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "The ready-made periods, which end today in the installation's time zone.",
+              "enum": [
+                "7d",
+                "30d",
+                "90d",
+                "12m"
+              ]
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "The first day of the period, `2026-11-27`, in the installation's time zone; together with\n`to`. A period is of at most three years, within the years 2000 to 2999.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "The last day of the period, included.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "customer",
+            "in": "query",
+            "description": "A customer's id.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "topic",
+            "in": "query",
+            "description": "A topic's id, retired ones included: the tickets that have that topic or any topic under it.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "priority",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "How soon a ticket needs attention.",
+              "enum": [
+                "low",
+                "normal",
+                "high",
+                "urgent"
+              ]
+            }
+          },
+          {
+            "name": "origin",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "How a ticket came to be, set as it is opened and never changed: from `mail`, a message received\nby e-mail opened it, by itself or with an agent who opened it from the inbox; from the\n`portal`, a requester opened it there; from an `addon`; or opened by an `agent` by hand.",
+              "enum": [
+                "mail",
+                "portal",
+                "addon",
+                "agent"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatisticsSla"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A period that ends before it starts, is longer than three years or is not within the years 2000 to 2999, or a time zone of the installation that the core does not know",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/tickets": {
       "get": {
         "tags": [
@@ -16213,7 +16347,7 @@
               "null"
             ],
             "format": "date",
-            "description": "The day from which the figures are complete, when the period or the one before starts\nearlier: the first whole day on which the core kept every change of a ticket's state. A\nticket resolved before is counted as opened only. Null when nothing is missing, as when no\nticket counted here was opened before the core kept them."
+            "description": "The day from which the figures are complete, when the period or the one before starts\nearlier: the first whole day on which the core kept every change of a ticket's state. A\nticket resolved before is counted as opened only. Null when nothing is missing, as when no\nticket counted here was opened before the core kept them, and always for the deadlines, of\nwhich there is none that the core did not keep."
           },
           "period": {
             "$ref": "#/components/schemas/StatisticsPeriod"
@@ -16221,6 +16355,22 @@
           "period_before": {
             "$ref": "#/components/schemas/StatisticsPeriod",
             "description": "The period each figure is compared with."
+          }
+        }
+      },
+      "StatisticsDefaultSla": {
+        "type": "object",
+        "description": "The default SLA, for the times it gives each priority.",
+        "required": [
+          "name",
+          "times"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "times": {
+            "$ref": "#/components/schemas/SlaTimes"
           }
         }
       },
@@ -16237,7 +16387,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "Over the period before; null when it cannot be known, as that period starts before the\nday from which the figures are complete."
+            "description": "Over the period before; null when it cannot be known, as that period starts before the\nday from which the figures are complete, or for deadlines before the help desk had an SLA."
           },
           "change_percent": {
             "type": [
@@ -16301,6 +16451,243 @@
             "format": "date"
           }
         }
+      },
+      "StatisticsShare": {
+        "type": "object",
+        "description": "How many of the deadlines that ended were met.",
+        "required": [
+          "met",
+          "of"
+        ],
+        "properties": {
+          "met": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "of": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The deadlines met and those missed."
+          },
+          "percent": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The share met in whole hundredths, rounded down, so that it never reads as a share to respect\nthat was not reached: 99 for 249 of 250. Null when no deadline ended."
+          },
+          "respected": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the share met is at least the one to respect. Null when no deadline ended."
+          }
+        }
+      },
+      "StatisticsShareFigure": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/StatisticsShare"
+          },
+          {
+            "type": "object",
+            "required": [
+              "before"
+            ],
+            "properties": {
+              "before": {
+                "$ref": "#/components/schemas/StatisticsShare"
+              }
+            }
+          }
+        ],
+        "description": "A share over the period, beside the same over the period before."
+      },
+      "StatisticsSharesInBucket": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/StatisticsBucket"
+          },
+          {
+            "type": "object",
+            "required": [
+              "first_response",
+              "solution"
+            ],
+            "properties": {
+              "first_response": {
+                "$ref": "#/components/schemas/StatisticsShare"
+              },
+              "solution": {
+                "$ref": "#/components/schemas/StatisticsShare"
+              }
+            }
+          }
+        ],
+        "description": "The deadlines that ended in a day, a week or a month."
+      },
+      "StatisticsSharesOfCustomer": {
+        "type": "object",
+        "description": "The deadlines of the tickets of a customer.",
+        "required": [
+          "id",
+          "name",
+          "to_respect_percent",
+          "first_response",
+          "solution",
+          "missed"
+        ],
+        "properties": {
+          "first_response": {
+            "$ref": "#/components/schemas/StatisticsShare"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "missed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of both kinds."
+          },
+          "name": {
+            "type": "string"
+          },
+          "own_sla": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of the SLA chosen for the customer, retired or not; null when it goes by the default\nor has none."
+          },
+          "solution": {
+            "$ref": "#/components/schemas/StatisticsShare"
+          },
+          "to_respect_percent": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The share to respect for this customer, in hundredths: its own, or the installation's."
+          }
+        }
+      },
+      "StatisticsSharesOfPriority": {
+        "type": "object",
+        "description": "The deadlines of the tickets of a priority.",
+        "required": [
+          "priority",
+          "first_response",
+          "solution",
+          "missed"
+        ],
+        "properties": {
+          "first_response": {
+            "$ref": "#/components/schemas/StatisticsShare"
+          },
+          "missed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of both kinds."
+          },
+          "priority": {
+            "$ref": "#/components/schemas/Priority"
+          },
+          "solution": {
+            "$ref": "#/components/schemas/StatisticsShare"
+          }
+        }
+      },
+      "StatisticsSharesOverTime": {
+        "type": "object",
+        "description": "The shares of deadlines met over the period, day by day, week by week or month by month.",
+        "required": [
+          "bucket_size",
+          "buckets"
+        ],
+        "properties": {
+          "bucket_size": {
+            "$ref": "#/components/schemas/StatisticsBucketSize"
+          },
+          "buckets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatisticsSharesInBucket"
+            },
+            "description": "All those of the period in order, those in which no deadline ended included."
+          }
+        }
+      },
+      "StatisticsSla": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/StatisticsCovered"
+          },
+          {
+            "type": "object",
+            "required": [
+              "to_respect_percent",
+              "first_response",
+              "solution",
+              "met",
+              "missed",
+              "over_time",
+              "by_priority",
+              "by_customer"
+            ],
+            "properties": {
+              "by_customer": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/StatisticsSharesOfCustomer"
+                },
+                "description": "By the customer the ticket has now, those with a deadline that counts in the period: the one\nwith the most missed first, then by name."
+              },
+              "by_priority": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/StatisticsSharesOfPriority"
+                },
+                "description": "By the priority the ticket has now, the most urgent first: every one, also with no deadline\nended, or the one the figures are filtered on."
+              },
+              "default_sla": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/StatisticsDefaultSla",
+                    "description": "The default SLA as it reads now; null while the help desk has no SLA, when there is no\ndeadline to count."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "first_response": {
+                "$ref": "#/components/schemas/StatisticsShareFigure"
+              },
+              "met": {
+                "$ref": "#/components/schemas/StatisticsFigure",
+                "description": "The deadlines of both kinds met in the period. They are compared with the period before, as\nthose missed are, only when the help desk had an SLA since it started: earlier no ticket could\nhave a deadline, and that there were fewer would say nothing."
+              },
+              "missed": {
+                "$ref": "#/components/schemas/StatisticsFigure",
+                "description": "The deadlines of both kinds missed in the period."
+              },
+              "over_time": {
+                "$ref": "#/components/schemas/StatisticsSharesOverTime",
+                "description": "The same deadlines by when, over the period."
+              },
+              "solution": {
+                "$ref": "#/components/schemas/StatisticsShareFigure"
+              },
+              "to_respect_percent": {
+                "type": "integer",
+                "format": "int32",
+                "description": "The share of deadlines to respect, in hundredths, as it is now: the customer's own, if it has\none, when the figures are filtered on a customer, else the installation's."
+              }
+            }
+          }
+        ],
+        "description": "The second tab of the statistics: whether the help desk keeps the times of its SLAs.\n\nA deadline counts where it ended, as met or as missed; one past its due instant that has not ended\ncounts as missed today. One that ended as neither met nor missed is not counted, nor one still\nrunning or stopped. Every deadline counts, also when a ticket has several of a kind, under the\ncustomer, the topic and the priority its ticket has now."
       },
       "StatisticsTicketsInBucket": {
         "allOf": [
