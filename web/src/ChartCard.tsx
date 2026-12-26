@@ -1,9 +1,9 @@
 // The card of a chart: what it shows and how it is told, the legend when there is more than one
 // thing in it, and a switch between the chart and the table of the same numbers (.chart-card in
-// index.css). The numbers are counts. How the chart is drawn is a piece of its own (ColumnChart.tsx).
+// index.css). How the chart is drawn is a piece of its own (ColumnChart.tsx, LineChart.tsx).
 import { useState, type ReactNode } from 'react'
 import { Card } from './Card'
-import type { Series, Slot } from './chart'
+import { valueWords, type Series, type Slot } from './chart'
 import { useI18n } from './i18n/context'
 import { SeriesMark } from './SeriesMark'
 
@@ -45,7 +45,7 @@ export function ChartCard({ title, line, slotHeading, slots, series, none, chart
 function Legend({ series }: { series: Series[] }) {
   return (
     <ul className="legend">
-      {series.map(({ name, colour }) => <li key={name}><SeriesMark colour={colour} />{name}</li>)}
+      {series.map((s) => <li key={s.name}><SeriesMark series={s} />{s.name}</li>)}
     </ul>
   )
 }
@@ -66,7 +66,7 @@ function ChartTable({ slotHeading, slots, series }: Pick<Props, 'slotHeading' | 
           {slots.map(({ name, note }, i) => (
             <tr key={name}>
               <th scope="row">{name}{note && <span className="chart-note">{note}</span>}</th>
-              {series.map((s) => <td key={s.name} className="figure">{formatNumber(s.values[i])}</td>)}
+              {series.map((s) => <td key={s.name} className="figure">{valueWords(s, i, formatNumber)}</td>)}
             </tr>
           ))}
         </tbody>

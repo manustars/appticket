@@ -906,6 +906,38 @@ export interface Messages {
   "statistics.bucket.weekCut": { plural: false; placeholders: never; tags: never }
   "statistics.bucket.monthCut": { plural: false; placeholders: never; tags: never }
   "statistics.bucket.incomplete": { plural: false; placeholders: never; tags: never }
+  "statistics.sla": { plural: false; placeholders: never; tags: never }
+  "statistics.sla.firstResponse": { plural: false; placeholders: never; tags: never }
+  "statistics.sla.solution": { plural: false; placeholders: never; tags: never }
+  "statistics.sla.missed": { plural: false; placeholders: never; tags: never }
+  "statistics.sla.firstResponses": { plural: false; placeholders: never; tags: never }
+  "statistics.sla.solutions": { plural: false; placeholders: never; tags: never }
+  "statistics.sla.metInPeriod": { plural: false; placeholders: never; tags: never }
+  "statistics.sla.missedInPeriod": { plural: false; placeholders: never; tags: never }
+  "statistics.sla.toRespect": { plural: false; placeholders: "share"; tags: never }
+  "statistics.sla.met": { plural: false; placeholders: "met" | "of"; tags: never }
+  "statistics.sla.share": { plural: false; placeholders: "met" | "percent"; tags: never }
+  "statistics.sla.respected": { plural: false; placeholders: never; tags: never }
+  "statistics.sla.under": { plural: false; placeholders: never; tags: never }
+  "statistics.sla.noneEnded": { plural: false; placeholders: never; tags: never }
+  "statistics.sla.noneEndedInPeriod": { plural: false; placeholders: never; tags: never }
+  "statistics.sla.change.up": { plural: false; placeholders: "before"; tags: never }
+  "statistics.sla.change.down": { plural: false; placeholders: "before"; tags: never }
+  "statistics.sla.change.before": { plural: false; placeholders: "before"; tags: never }
+  "statistics.sla.change.noneBefore": { plural: false; placeholders: never; tags: never }
+  "statistics.sla.overTime": { plural: false; placeholders: never; tags: never }
+  "statistics.sla.noSla": { plural: false; placeholders: never; tags: never }
+  "statistics.sla.none": { plural: false; placeholders: never; tags: never }
+  "statistics.sla.byPriority": { plural: false; placeholders: never; tags: never }
+  "statistics.sla.byPriorityLine": { plural: false; placeholders: "name"; tags: never }
+  "statistics.sla.inTime": { plural: false; placeholders: "time"; tags: never }
+  "statistics.sla.inTimeAtAllHours": { plural: false; placeholders: "time"; tags: never }
+  "statistics.sla.noTime": { plural: false; placeholders: never; tags: never }
+  "statistics.sla.byCustomer": { plural: false; placeholders: never; tags: never }
+  "statistics.sla.byCustomerLine": { plural: false; placeholders: never; tags: never }
+  "statistics.sla.ownSla": { plural: false; placeholders: "name"; tags: never }
+  "statistics.sla.allCustomers": { plural: false; placeholders: "count"; tags: never }
+  "statistics.sla.firstCustomers": { plural: false; placeholders: "count"; tags: never }
   "chart.table": { plural: false; placeholders: never; tags: never }
   "chart.chart": { plural: false; placeholders: never; tags: never }
   "chart.tableOf": { plural: false; placeholders: "title"; tags: never }

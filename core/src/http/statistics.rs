@@ -12,11 +12,13 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 use super::{ApiError, AppState, Problem, optional_id};
 use crate::auth::SignedIn;
 use crate::slas::year_month_day;
-use crate::statistics::{self, Asked, Filters, Overview};
+use crate::statistics::{self, Asked, Filters, Overview, SlaFigures};
 use crate::tickets::{Priority, TicketOrigin};
 
 pub fn routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new().routes(routes!(statistics_overview))
+    OpenApiRouter::new()
+        .routes(routes!(statistics_overview))
+        .routes(routes!(statistics_sla))
 }
 
 /// The ready-made periods, which end today in the installation's time zone.
@@ -145,6 +147,35 @@ async fn statistics_overview(
 ) -> Result<Json<Overview>, ApiError> {
     Ok(Json(
         statistics::overview(
+            &state.db,
+            &agent.customer_access,
+            filter.asked()?,
+            filter.filters()?,
+            state.clock.now(),
+        )
+        .await?,
+    ))
+}
+
+/// The SLA tab: the shares of first response and of solution deadlines met in the period against the
+/// share to respect, each beside the period before, and through the period, by priority and by
+/// customer. Only deadlines of tickets of customers within the agent's customer access are counted:
+/// a filter on another customer counts none, as one on a customer that does not exist.
+#[utoipa::path(get, path = "/api/statistics/sla", tag = "statistics",
+    params(StatisticsFilter),
+    responses((status = OK, body = SlaFigures), (status = BAD_REQUEST, body = Problem),
+        (status = CONFLICT, body = Problem,
+            description = "A period that ends before it starts, is longer than three years or is \
+                           not within the years 2000 to 2999, or a time zone of the \
+                           installation that the core does not know"),
+        (status = UNAUTHORIZED, body = Problem)))]
+async fn statistics_sla(
+    State(state): State<AppState>,
+    agent: SignedIn,
+    Query(filter): Query<StatisticsFilter>,
+) -> Result<Json<SlaFigures>, ApiError> {
+    Ok(Json(
+        statistics::sla(
             &state.db,
             &agent.customer_access,
             filter.asked()?,
