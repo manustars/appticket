@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use sqlx::{PgExecutor, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
+use crate::clock::Clock;
 use crate::customer_access::CustomerAccess;
 use crate::error::{Error, Result, rule};
 use crate::tickets::{FollowedTicket, Opener, Opening, Priority};
@@ -192,6 +193,7 @@ pub async fn senders_needing_all_customers(
 /// `customer` is. Returns the new ticket's number.
 pub async fn open_ticket(
     db: &PgPool,
+    clock: &Clock,
     message: Uuid,
     customer: Uuid,
     access: &CustomerAccess,
@@ -246,6 +248,7 @@ pub async fn open_ticket(
             priority: Priority::Normal,
             topic: None,
             follows,
+            at: clock.now(),
         },
     )
     .await?;
@@ -264,6 +267,7 @@ pub async fn open_ticket(
 /// Their `access` holds both the message and the ticket's customer, or neither is found.
 pub async fn attach(
     db: &PgPool,
+    clock: &Clock,
     message: Uuid,
     number: i64,
     agent: Uuid,
@@ -271,6 +275,8 @@ pub async fn attach(
 ) -> Result<()> {
     let mut tx = db.begin().await?;
     lock_waiting(&mut tx, message, access).await?;
+    // Their access as it is now, which a change of it under way is waited for.
+    let access = crate::agents::lock_signed_in(&mut tx, agent).await?;
     let ticket: Option<(Uuid, String, Uuid)> =
         sqlx::query_as("SELECT id, state, customer_id FROM tickets WHERE number = $1 FOR UPDATE")
             .bind(number)
@@ -288,7 +294,7 @@ pub async fn attach(
         .bind(ticket)
         .execute(&mut *tx)
         .await?;
-    crate::tickets::reopen(&mut tx, ticket, message, Some(agent)).await?;
+    crate::tickets::reopen(&mut tx, ticket, message, Some(agent), clock.now()).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -315,7 +321,9 @@ mod tests {
     async fn opening_a_ticket_registers_the_sender_with_the_customer(db: PgPool) {
         let c = testing::customer(&db, "Brightfield").await;
         let m = testing::inbox_message(&db, "new.person@mail.test").await;
-        let n = open_ticket(&db, m, c, &CustomerAccess::All).await.unwrap();
+        let n = open_ticket(&db, &Clock::system(), m, c, &CustomerAccess::All)
+            .await
+            .unwrap();
         let (customer, email): (Uuid, String) = sqlx::query_as(
             "SELECT t.customer_id, a.address FROM tickets t
              JOIN requester_addresses a ON a.requester_id = t.requester_id
@@ -345,7 +353,9 @@ mod tests {
         .execute(&db)
         .await
         .unwrap();
-        let n = open_ticket(&db, m, c, &CustomerAccess::All).await.unwrap();
+        let n = open_ticket(&db, &Clock::system(), m, c, &CustomerAccess::All)
+            .await
+            .unwrap();
         let ticket = crate::tickets::detail_without_remote_sessions(&db, n)
             .await
             .unwrap();
@@ -359,11 +369,11 @@ mod tests {
         testing::requester(&db, brightfield, "ada@brightfield.test").await;
         let m = testing::inbox_message(&db, "ada@brightfield.test").await;
         assert!(matches!(
-            open_ticket(&db, m, harbor, &CustomerAccess::All).await,
+            open_ticket(&db, &Clock::system(), m, harbor, &CustomerAccess::All).await,
             Err(Error::Rule(_))
         ));
         assert!(
-            open_ticket(&db, m, brightfield, &CustomerAccess::All)
+            open_ticket(&db, &Clock::system(), m, brightfield, &CustomerAccess::All)
                 .await
                 .is_ok()
         );
@@ -379,13 +389,14 @@ mod tests {
         crate::requesters::depart(&db, ada).await.unwrap();
         let m = testing::inbox_message(&db, "ada@brightfield.test").await;
 
-        let Err(Error::Rule(why)) = open_ticket(&db, m, brightfield, &CustomerAccess::All).await
+        let Err(Error::Rule(why)) =
+            open_ticket(&db, &Clock::system(), m, brightfield, &CustomerAccess::All).await
         else {
             panic!("a ticket opened for a departed requester");
         };
         assert!(why.contains("departed"), "{why}");
 
-        let n = open_ticket(&db, m, harbor, &CustomerAccess::All)
+        let n = open_ticket(&db, &Clock::system(), m, harbor, &CustomerAccess::All)
             .await
             .unwrap();
         let requester = crate::tickets::detail_without_remote_sessions(&db, n)
@@ -402,7 +413,9 @@ mod tests {
     async fn an_unreadable_sender_gets_a_ticket_without_requester(db: PgPool) {
         let c = testing::customer(&db, "Brightfield").await;
         let m = testing::inbox_message(&db, "(unreadable)").await;
-        let n = open_ticket(&db, m, c, &CustomerAccess::All).await.unwrap();
+        let n = open_ticket(&db, &Clock::system(), m, c, &CustomerAccess::All)
+            .await
+            .unwrap();
         let requester: Option<Uuid> =
             sqlx::query_scalar("SELECT requester_id FROM tickets WHERE number = $1")
                 .bind(n)
@@ -422,7 +435,7 @@ mod tests {
             .unwrap();
         let m = testing::inbox_message(&db, "ada@brightfield.test").await;
         assert!(matches!(
-            open_ticket(&db, m, c, &CustomerAccess::All).await,
+            open_ticket(&db, &Clock::system(), m, c, &CustomerAccess::All).await,
             Err(Error::Rule(_))
         ));
     }
@@ -430,36 +443,27 @@ mod tests {
     #[sqlx::test]
     async fn attaching_reopens_a_resolved_ticket_but_not_a_closed_one(db: PgPool) {
         let c = testing::customer(&db, "Brightfield").await;
+        let marco = testing::agent(&db, "marco@northgate.test").await;
         let n = testing::ticket(&db, c, None, "first@brightfield.test").await;
-        sqlx::query("UPDATE tickets SET state = 'resolved' WHERE number = $1")
-            .bind(n)
-            .execute(&db)
+        testing::set_state(&db, n, crate::tickets::TicketState::Resolved)
             .await
             .unwrap();
         let m = testing::inbox_message(&db, "ada@brightfield.test").await;
-        attach(
-            &db,
-            m,
-            n,
-            testing::agent(&db, "marco@northgate.test").await,
-            &CustomerAccess::All,
-        )
-        .await
-        .unwrap();
+        attach(&db, &Clock::system(), m, n, marco, &CustomerAccess::All)
+            .await
+            .unwrap();
         assert_eq!(state(&db, n).await, "open");
 
-        sqlx::query("UPDATE tickets SET state = 'closed' WHERE number = $1")
-            .bind(n)
-            .execute(&db)
+        testing::set_state(&db, n, crate::tickets::TicketState::Closed)
             .await
             .unwrap();
         let m2 = testing::inbox_message(&db, "ada@brightfield.test").await;
         assert!(matches!(
-            attach(&db, m2, n, Uuid::new_v4(), &CustomerAccess::All).await,
+            attach(&db, &Clock::system(), m2, n, marco, &CustomerAccess::All).await,
             Err(Error::Rule(_))
         ));
         assert!(matches!(
-            attach(&db, m2, 9999, Uuid::new_v4(), &CustomerAccess::All).await,
+            attach(&db, &Clock::system(), m2, 9999, marco, &CustomerAccess::All).await,
             Err(Error::NotFound(_))
         ));
     }
@@ -472,7 +476,7 @@ mod tests {
         let marco = testing::agent(&db, "marco@northgate.test").await;
         let n = testing::ticket(&db, c, None, "first@brightfield.test").await;
         let first = testing::inbox_message(&db, "ada@brightfield.test").await;
-        attach(&db, first, n, marco, &CustomerAccess::All)
+        attach(&db, &Clock::system(), first, n, marco, &CustomerAccess::All)
             .await
             .unwrap();
         assert_eq!(
@@ -480,15 +484,23 @@ mod tests {
             Vec::<serde_json::Value>::new()
         );
 
+        testing::let_tickets_change_past_the_core(&db).await;
         sqlx::query("UPDATE tickets SET state = 'resolved' WHERE number = $1")
             .bind(n)
             .execute(&db)
             .await
             .unwrap();
         let second = testing::inbox_message(&db, "ada@brightfield.test").await;
-        attach(&db, second, n, marco, &CustomerAccess::All)
-            .await
-            .unwrap();
+        attach(
+            &db,
+            &Clock::system(),
+            second,
+            n,
+            marco,
+            &CustomerAccess::All,
+        )
+        .await
+        .unwrap();
         assert_eq!(
             testing::state_changes(&db).await,
             [

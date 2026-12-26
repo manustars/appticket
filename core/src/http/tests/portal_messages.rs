@@ -13,6 +13,7 @@ use uuid::Uuid;
 use super::portal_open_ticket::deliver;
 use super::portal_sessions::signed_out;
 use super::{Client, agent_with};
+use crate::clock::Clock;
 use crate::customer_access::CustomerAccess;
 use crate::roles::Permission;
 use crate::testing;
@@ -60,6 +61,18 @@ pub(super) async fn e_mail(
     subject: &str,
     in_reply_to: Option<&str>,
 ) -> i64 {
+    e_mail_by(&Clock::system(), db, from, name, subject, in_reply_to).await
+}
+
+/// As [`e_mail`], read by the core at the time of `clock`.
+pub(super) async fn e_mail_by(
+    clock: &Clock,
+    db: &PgPool,
+    from: &str,
+    name: &str,
+    subject: &str,
+    in_reply_to: Option<&str>,
+) -> i64 {
     let reply = in_reply_to.map_or(String::new(), |id| format!("In-Reply-To: {id}\r\n"));
     let raw = format!(
         "From: {name} <{from}>\r\nTo: helpdesk@helpdesk.test\r\nMessage-ID: <{}@mail.test>\r\n\
@@ -68,7 +81,7 @@ pub(super) async fn e_mail(
     );
     let mut tx = db.begin().await.unwrap();
     let incoming = crate::mail::Incoming::parse(raw.as_bytes()).unwrap();
-    let routed = crate::mail::route(&mut tx, &incoming).await.unwrap();
+    let routed = crate::mail::route(&mut tx, clock, &incoming).await.unwrap();
     tx.commit().await.unwrap();
     let ticket = match routed {
         crate::mail::Routed::NewTicket { ticket_id } | crate::mail::Routed::Reply { ticket_id } => {

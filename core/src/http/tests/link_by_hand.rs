@@ -674,6 +674,7 @@ async fn a_ticket_that_drops_the_asset_meanwhile_does_not_get_the_chosen_one(db:
         unreachable!()
     };
 
+    testing::let_tickets_change_past_the_core(&db).await;
     let mut meanwhile = db.begin().await.unwrap();
     sqlx::query("SELECT 1 FROM tickets WHERE number = ANY($1) FOR UPDATE")
         .bind(vec![dropped, moved])

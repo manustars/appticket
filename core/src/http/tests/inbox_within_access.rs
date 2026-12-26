@@ -281,12 +281,15 @@ async fn a_message_that_left_the_inbox_is_not_read_there(db: PgPool) {
     let ticket = testing::ticket(&db, desk.brightfield, Some(dora), "<d@brightfield.test>").await;
     crate::tickets::reply(
         &db,
+        &crate::clock::Clock::system(),
         &testing::sender(),
         ticket,
-        desk.omar.agent,
-        "We are on it.",
-        Some("dora@brightfield.test"),
-        crate::tickets::TicketState::Waiting,
+        &crate::tickets::Reply {
+            author: desk.omar.agent,
+            body: "We are on it.",
+            to: Some("dora@brightfield.test"),
+            then: crate::tickets::TicketState::Waiting,
+        },
     )
     .await
     .unwrap();

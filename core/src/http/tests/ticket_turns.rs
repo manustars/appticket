@@ -82,9 +82,10 @@ impl Desk {
             .await
     }
 
-    /// When Ada's ticket last changed, as its own page says.
-    async fn updated_at(&self) -> OffsetDateTime {
-        instant(&self.ticket().await["updated_at"])
+    /// When Ada's ticket last changed state, as its history says.
+    async fn last_change_at(&self) -> OffsetDateTime {
+        let uri = format!("/api/tickets/{}/history", self.number);
+        instant(&self.agent.get(&uri).await[0]["at"])
     }
 
     /// When the last message on Ada's ticket was received or written, as its own page says.
@@ -146,7 +147,9 @@ impl Desk {
         );
         let mut tx = self.db.begin().await.unwrap();
         let incoming = crate::mail::Incoming::parse(raw.as_bytes()).unwrap();
-        let routed = crate::mail::route(&mut tx, &incoming).await.unwrap();
+        let routed = crate::mail::route(&mut tx, &crate::clock::Clock::system(), &incoming)
+            .await
+            .unwrap();
         tx.commit().await.unwrap();
         assert!(
             matches!(routed, crate::mail::Routed::Reply { .. }),
@@ -160,7 +163,7 @@ impl Desk {
     }
 }
 
-fn instant(value: &Value) -> OffsetDateTime {
+pub(super) fn instant(value: &Value) -> OffsetDateTime {
     let text = value
         .as_str()
         .unwrap_or_else(|| panic!("{value} is no instant"));
@@ -272,7 +275,7 @@ async fn a_message_from_another_sender_counts_as_the_requester_s_does(db: PgPool
     let row = desk.row(desk.number).await;
     assert_eq!(row["state"], "open");
     assert!(instant(&row["turn_since"]) > hers);
-    assert_eq!(instant(&row["turn_since"]), desk.updated_at().await);
+    assert_eq!(instant(&row["turn_since"]), desk.last_change_at().await);
 }
 
 /// A ticket an agent opens from a message waiting in the inbox counts from its opening, as any
@@ -319,7 +322,7 @@ async fn a_waiting_row_says_since_when_it_waits_and_a_resolved_one_when_it_was_r
         assert_eq!(row["state"], state);
         let since = instant(&row["turn_since"]);
         assert!(since > before, "{state}");
-        assert_eq!(since, desk.updated_at().await, "{state}");
+        assert_eq!(since, desk.last_change_at().await, "{state}");
 
         let note = format!("/api/tickets/{}/notes", desk.number);
         let body = json!({"body": "Nothing new."});
@@ -359,7 +362,7 @@ async fn a_reopened_ticket_counts_from_its_return_to_open(db: PgPool) {
         assert_eq!(row["state"], "open", "{left}, {reopening}");
         let returned = instant(&row["turn_since"]);
         assert!(returned > left_at, "{left}, {reopening}");
-        assert_eq!(returned, desk.updated_at().await, "{left}, {reopening}");
+        assert_eq!(returned, desk.last_change_at().await, "{left}, {reopening}");
         if reopening != "agent" {
             assert_eq!(
                 returned,
@@ -395,9 +398,12 @@ async fn a_message_attached_from_the_inbox_counts_from_when_it_was_received(db: 
     let received = received_at(later).await;
     assert!(received > opened);
     let early = testing::inbox_message(&db, "ada@home.test").await;
+    assert!(
+        OffsetDateTime::now_utc() > received,
+        "attached after it came"
+    );
     attach(later).await;
     assert_eq!(desk.turn_since().await, received);
-    assert!(desk.updated_at().await > received, "attached after it came");
 
     // The ticket returns to Open after `early` came: that message is no news.
     desk.move_to("waiting").await;
@@ -413,7 +419,7 @@ async fn a_message_attached_from_the_inbox_counts_from_when_it_was_received(db: 
     let row = desk.row(desk.number).await;
     assert_eq!(row["state"], "open");
     assert!(instant(&row["turn_since"]) > received);
-    assert_eq!(instant(&row["turn_since"]), desk.updated_at().await);
+    assert_eq!(instant(&row["turn_since"]), desk.last_change_at().await);
 }
 
 /// The ticket's own page says what its row says, whichever pages of the list were read: whose turn

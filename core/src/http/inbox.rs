@@ -186,8 +186,14 @@ async fn open_ticket(
         .customer_access
         .require_customer(request.customer_id, "customer")?;
     agent.grant.require(Permission::SortInbox)?;
-    let number =
-        triage::open_ticket(&state.db, id, request.customer_id, &agent.customer_access).await?;
+    let number = triage::open_ticket(
+        &state.db,
+        &state.clock,
+        id,
+        request.customer_id,
+        &agent.customer_access,
+    )
+    .await?;
     Ok((StatusCode::CREATED, Json(OpenedTicket { number })))
 }
 
@@ -215,6 +221,7 @@ async fn attach(
     agent.grant.require(Permission::SortInbox)?;
     triage::attach(
         &state.db,
+        &state.clock,
         id,
         request.ticket_number,
         agent.id,

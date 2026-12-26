@@ -60,6 +60,7 @@ mod services_within_access;
 pub mod session_limits;
 mod slas;
 mod ticket_actions_within_access;
+mod ticket_history;
 mod ticket_list_bench_rows;
 mod ticket_list_pages;
 mod ticket_origin;
@@ -721,9 +722,7 @@ async fn tickets_can_be_filtered(db: PgPool) {
     let a = testing::ticket(&db, brightfield, Some(ada), "a@brightfield.test").await;
     let b = testing::ticket(&db, brightfield, None, "b@brightfield.test").await;
     let c = testing::ticket(&db, harbor, None, "c@harbor.test").await;
-    sqlx::query("UPDATE tickets SET state = 'closed' WHERE number = $1")
-        .bind(b)
-        .execute(&db)
+    testing::set_state(&db, b, crate::tickets::TicketState::Closed)
         .await
         .unwrap();
     sqlx::query("UPDATE tickets SET assignee_id = $2 WHERE number = $1")
@@ -1150,7 +1149,9 @@ async fn an_addon_calls_with_its_token_and_receives_messages(db: PgPool) {
     // A routed message is recorded as an event for the add-on.
     let raw = b"From: Ada <ada@elsewhere.test>\r\nMessage-ID: <e1@elsewhere.test>\r\nSubject: Printer\r\n\r\nIt jams.\r\n";
     let mut tx = db.begin().await.unwrap();
-    crate::mail::store(&mut tx, 1, raw).await.unwrap();
+    crate::mail::store(&mut tx, &crate::clock::Clock::system(), 1, raw)
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
     let (kind, subject, pending): (String, String, i64) = sqlx::query_as(
         "SELECT e.kind, e.data->>'subject',
@@ -1335,9 +1336,15 @@ async fn an_addon_proposes_and_an_agent_accepts(db: PgPool) {
     let bot = Client::new_with_token(&db, &assistant.token, api.agent);
     let customers = bot.get("/api/addon/customers").await;
     let n = testing::ticket(&db, brightfield, None, "n@brightfield.test").await;
-    crate::tickets::add_note(&db, n, api.agent, "Internal: the customer is late paying.")
-        .await
-        .unwrap();
+    crate::tickets::add_note(
+        &db,
+        &crate::clock::Clock::system(),
+        n,
+        api.agent,
+        "Internal: the customer is late paying.",
+    )
+    .await
+    .unwrap();
     let (_, refused) = bot
         .call("GET", &format!("/api/addon/tickets/{n}"), None)
         .await;

@@ -240,6 +240,16 @@ that is at the time. Agents who manage customers (`customers.manage`) choose ano
 on the customer's page, in the tab SLA, where they also give the customer a share of deadlines to
 respect and a threshold for at risk of its own in place of the installation's.
 
+The core keeps the [history](../GLOSSARY.md#work) of every ticket: each change of its state, its
+priority and its customer, with when it was made and who or what made it. Agents read it through
+the API for now (`/api/tickets/{number}/history`), and nobody changes or deletes it. The upgrade
+that brings it fills it with the changes of state the help desk recorded since it ran release 0.5.0.
+Earlier changes of state, and every change of priority and every move to another customer made
+before the upgrade, were never recorded: they stay unknown, and the history of a ticket without
+recorded changes is empty until it changes again. When tickets are opened, written on and changed
+is read from the clock of the machine the core runs on, no longer from the database's: keep it set
+by the network, as Kubernetes nodes and most systems do, on every machine that runs the core.
+
 ### Agents and roles
 
 Every agent has one role ([ADR 0007](adr/0007-roles-and-permissions.md)). The first agent gets

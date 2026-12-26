@@ -43,7 +43,7 @@ async fn received(db: &PgPool, from: &str, body: &str) {
          Content-Transfer-Encoding: 8bit\r\n\r\n{body}"
     );
     let mut tx = db.begin().await.unwrap();
-    crate::mail::store(&mut tx, 1, raw.as_bytes())
+    crate::mail::store(&mut tx, &crate::clock::Clock::system(), 1, raw.as_bytes())
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -337,7 +337,14 @@ async fn serve(
 pub(super) async fn read_once(db: &PgPool, config: MailboxConfig) -> Activity {
     let tracker = Tracker::new("mail".into(), vec![config.password.clone()]);
     let interval = Duration::from_secs(3600);
-    let reader = tokio::spawn(imap::poll(db.clone(), config, interval, tracker.clone()));
+    let clock = crate::clock::Clock::system();
+    let reader = tokio::spawn(imap::poll(
+        db.clone(),
+        config,
+        interval,
+        tracker.clone(),
+        clock,
+    ));
     let read = async {
         loop {
             let activity = tracker.snapshot();
@@ -727,9 +734,7 @@ async fn an_answer_waiting_in_the_inbox_follows_its_closed_ticket_by_the_same_re
     let api = Client::new(&db).await;
     let brightfield = testing::customer(&db, "Brightfield").await;
     let closed = testing::ticket(&db, brightfield, None, "1@brightfield.test").await;
-    sqlx::query("UPDATE tickets SET state = 'closed' WHERE number = $1")
-        .bind(closed)
-        .execute(&db)
+    testing::set_state(&db, closed, crate::tickets::TicketState::Closed)
         .await
         .unwrap();
     let guest = "guest@elsewhere.test";
@@ -1030,6 +1035,7 @@ async fn a_silent_farewell_is_no_failure_and_a_silent_handshake_is_one(db: PgPoo
         config,
         Duration::from_secs(3600),
         tracker.clone(),
+        crate::clock::Clock::system(),
     ));
     let mut api = Client::new(&db).await;
     api.state.mail = MailStatus {

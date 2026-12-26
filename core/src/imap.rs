@@ -23,6 +23,7 @@ use tokio_rustls::rustls::pki_types::pem::PemObject;
 use tokio_rustls::rustls::pki_types::{CertificateDer, ServerName};
 use tokio_rustls::rustls::{self, ClientConfig, RootCertStore};
 
+use crate::clock::Clock;
 use crate::mail::{self, HeadersOnly};
 
 /// The largest message read whole unless HD_MAIL_MAX_MESSAGE_BYTES says otherwise: 25 MiB, what
@@ -154,6 +155,7 @@ pub async fn poll(
     config: MailboxConfig,
     interval: Duration,
     status: crate::mail_status::Tracker,
+    clock: Clock,
 ) {
     let tls = match config
         .tls
@@ -171,7 +173,7 @@ pub async fn poll(
         }
     };
     loop {
-        match read_new(&db, &config, tls.as_ref()).await {
+        match read_new(&db, &clock, &config, tls.as_ref()).await {
             Ok(n) => {
                 status.succeeded();
                 if n > 0 {
@@ -215,6 +217,7 @@ fn tls_connector(ca_file: Option<&PathBuf>) -> anyhow::Result<TlsConnector> {
 /// Reads the messages that arrived since the last run and routes them. Returns how many.
 async fn read_new(
     db: &PgPool,
+    clock: &Clock,
     config: &MailboxConfig,
     tls: Option<&TlsConnector>,
 ) -> anyhow::Result<usize> {
@@ -231,9 +234,9 @@ async fn read_new(
                 .context("the IMAP host is not a valid TLS server name")?;
             let handshake = tls.connect(name, tcp);
             let stream = step("TLS handshake with the IMAP server", connect, handshake).await?;
-            read_mailbox(db, config, stream).await
+            read_mailbox(db, clock, config, stream).await
         }
-        None => read_mailbox(db, config, tcp).await,
+        None => read_mailbox(db, clock, config, tcp).await,
     }
 }
 
@@ -262,6 +265,7 @@ where
 /// next is fetched, so that no more than one is in memory and an error keeps those before it.
 async fn read_mailbox<S: Connection>(
     db: &PgPool,
+    clock: &Clock,
     config: &MailboxConfig,
     stream: S,
 ) -> anyhow::Result<usize> {
@@ -311,10 +315,10 @@ async fn read_mailbox<S: Connection>(
         };
         let mut tx = db.begin().await?;
         match message {
-            Fetched::Whole(raw) => mail::store(&mut tx, uid, &raw).await?,
+            Fetched::Whole(raw) => mail::store(&mut tx, clock, uid, &raw).await?,
             Fetched::Headers(headers, why) => {
                 tracing::warn!(uid, ?why, "a message kept without its body");
-                mail::store_headers(&mut tx, uid, &headers, why).await?;
+                mail::store_headers(&mut tx, clock, uid, &headers, why).await?;
             }
         }
         sqlx::query(
@@ -652,7 +656,12 @@ mod tests {
         let config =
             MailboxConfig::from_url("imap://helpdesk:helpdesk@127.0.0.1:25143/INBOX", None)
                 .unwrap();
-        assert_eq!(read_new(&db, &config, None).await.unwrap(), 0);
+        assert_eq!(
+            read_new(&db, &Clock::system(), &config, None)
+                .await
+                .unwrap(),
+            0
+        );
         let messages: i64 = sqlx::query_scalar("SELECT count(*) FROM messages")
             .fetch_one(&db)
             .await
@@ -708,13 +717,13 @@ mod tests {
         let mut trusted = MailboxConfig::from_url(&url, Some(ca.clone())).unwrap();
         trusted.import_existing = true;
         let connector = tls_connector(trusted.ca_file.as_ref()).unwrap();
-        read_new(&db, &trusted, Some(&connector))
+        read_new(&db, &Clock::system(), &trusted, Some(&connector))
             .await
             .expect("reading over TLS");
 
         let untrusted = MailboxConfig::from_url(&url, None).unwrap();
         let connector = tls_connector(None).unwrap();
-        let error = read_new(&db, &untrusted, Some(&connector))
+        let error = read_new(&db, &Clock::system(), &untrusted, Some(&connector))
             .await
             .unwrap_err();
         assert!(format!("{error:#}").contains("TLS handshake"), "{error:#}");

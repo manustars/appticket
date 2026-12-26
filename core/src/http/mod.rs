@@ -354,8 +354,9 @@ pub struct AppState {
     pub portal_identity_provider: Option<Arc<crate::oidc::Provider>>,
     /// The client the core calls add-ons with ([`crate::addons::http_client`]).
     pub addon_client: reqwest::Client,
-    /// The time remote sessions are recorded and read by, the add-ons' bulk reads of asset states
-    /// kept, and the values of live details told current or old.
+    /// The time tickets are opened, written on and changed at, remote sessions are recorded and read
+    /// by, the add-ons' bulk reads of asset states kept, and the values of live details told current
+    /// or old.
     pub clock: crate::clock::Clock,
     /// The add-ons' bulk reads of asset states, kept in memory and shared by every agent.
     pub asset_states: crate::asset_states::Cache,

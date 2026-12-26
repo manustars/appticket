@@ -58,6 +58,7 @@ mod slas;
 mod supplied_assets;
 #[cfg(test)]
 mod testing;
+mod ticket_history;
 mod tickets;
 mod topics;
 mod triage;
@@ -331,6 +332,7 @@ async fn main() -> anyhow::Result<()> {
                         config,
                         Duration::from_secs(imap_poll_seconds.max(1)),
                         tracker,
+                        clock::Clock::system(),
                     ));
                 }
                 None => tracing::warn!("HD_IMAP_URL is not set: no mail will be read"),

@@ -8634,6 +8634,59 @@
         }
       }
     },
+    "/api/tickets/{number}/history": {
+      "get": {
+        "tags": [
+          "tickets"
+        ],
+        "summary": "The ticket's history: every change of its state, of its priority and of its customer, newest\nfirst, with who or what made it. A customer outside the agent's customer access that the ticket\nmoved from or to is null. Changes made before the help desk ran the release that brought the\nhistory are there only where it had recorded them, which it did for those of state.",
+        "operationId": "get_history",
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "description": "The ticket's number",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TicketChange"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/tickets/{number}/notes": {
       "post": {
         "tags": [
@@ -11310,6 +11363,107 @@
           "type": "string"
         }
       },
+      "Changed": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "old",
+              "new",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "state"
+                ]
+              },
+              "new": {
+                "$ref": "#/components/schemas/TicketState"
+              },
+              "old": {
+                "$ref": "#/components/schemas/TicketState"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "old",
+              "new",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "priority"
+                ]
+              },
+              "new": {
+                "$ref": "#/components/schemas/Priority"
+              },
+              "old": {
+                "$ref": "#/components/schemas/Priority"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The ticket moved to another customer. Either is null when it is outside the agent's\ncustomer access.",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "customer"
+                ]
+              },
+              "new": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ChangedCustomer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "old": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ChangedCustomer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "description": "What changed, from its old value to its new one, which are never the same."
+      },
+      "ChangedCustomer": {
+        "type": "object",
+        "description": "A customer a ticket moved from or to, by the name it has now.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "ChosenSla": {
         "oneOf": [
           {
@@ -13076,6 +13230,75 @@
             "description": "Every add-on's name, each once, the first to speak first."
           }
         }
+      },
+      "MadeBy": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "An agent: by hand, with a reply, by attaching an inbox message to the ticket, by accepting a\nproposal, by moving its requester, or by resolving the children of a parent ticket.",
+            "required": [
+              "agent",
+              "kind"
+            ],
+            "properties": {
+              "agent": {
+                "$ref": "#/components/schemas/Party"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "agent"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A received message that reopened the ticket, one of those on it.",
+            "required": [
+              "message_id",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "message"
+                ]
+              },
+              "message_id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "An add-on that resolved a ticket it opened, by its name and the display name it gave, if\nany, which agents read in place of it.",
+            "required": [
+              "addon",
+              "kind"
+            ],
+            "properties": {
+              "addon": {
+                "type": "string"
+              },
+              "display_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "addon"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "Who or what made a change of a ticket, by the name they have now."
       },
       "MailState": {
         "type": "object",
@@ -15864,6 +16087,33 @@
           "system": {
             "type": "string",
             "description": "The add-on's system, such as a monitoring tool: the external references picked from the\nlist are in it. A system's names come from one add-on, compared ignoring case."
+          }
+        }
+      },
+      "TicketChange": {
+        "type": "object",
+        "description": "A change in a ticket's history.",
+        "required": [
+          "id",
+          "at",
+          "change",
+          "made_by"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was made."
+          },
+          "change": {
+            "$ref": "#/components/schemas/Changed"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "made_by": {
+            "$ref": "#/components/schemas/MadeBy"
           }
         }
       },

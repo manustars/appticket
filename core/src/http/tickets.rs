@@ -16,6 +16,7 @@ use crate::auth::SignedIn;
 use crate::catalog;
 use crate::requesters::SiteRef;
 use crate::roles::Permission;
+use crate::ticket_history::{self, TicketChange};
 use crate::tickets::{
     self, AgentTicket, Moved, Priority, RequesterMove, TicketOrigin, TicketState,
 };
@@ -25,6 +26,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(list_tickets, open_ticket))
         .routes(routes!(get_ticket))
+        .routes(routes!(get_history))
         .routes(routes!(add_note))
         .routes(routes!(reply))
         .routes(routes!(set_state))
@@ -350,7 +352,8 @@ impl Place {
 ///
 /// The four groups stay apart while every `turn_since` is within 500,000 days of the year 2000,
 /// which is until the year 3369: each group then spans less than the million days to the next.
-/// That is enough, as `turn_since` is only ever an instant the database took from its clock.
+/// That is enough, as `turn_since` is only ever an instant the core or the database took from
+/// its clock.
 macro_rules! bench_place {
     ($group:literal, $turn_since:literal) => {
         concat!(
@@ -604,6 +607,24 @@ async fn get_ticket(
     ))
 }
 
+/// The ticket's history: every change of its state, of its priority and of its customer, newest
+/// first, with who or what made it. A customer outside the agent's customer access that the ticket
+/// moved from or to is null. Changes made before the help desk ran the release that brought the
+/// history are there only where it had recorded them, which it did for those of state.
+#[utoipa::path(get, path = "/api/tickets/{number}/history", tag = "tickets",
+    params(("number" = i64, Path, description = "The ticket's number")),
+    responses((status = OK, body = Vec<TicketChange>), (status = NOT_FOUND, body = Problem),
+        (status = UNAUTHORIZED, body = Problem)))]
+async fn get_history(
+    State(state): State<AppState>,
+    agent: SignedIn,
+    Path(number): Path<i64>,
+) -> Result<Json<Vec<TicketChange>>, ApiError> {
+    Ok(Json(
+        ticket_history::of_ticket(&state.db, number, &agent.customer_access).await?,
+    ))
+}
+
 #[derive(Deserialize, ToSchema)]
 pub struct NewNote {
     body: String,
@@ -630,7 +651,7 @@ async fn add_note(
             .require_all(tickets::NOTE_ON_A_PARENT)?;
     }
     agent.grant.require(Permission::WorkTickets)?;
-    tickets::add_note(&state.db, number, agent.id, &note.body).await?;
+    tickets::add_note(&state.db, &state.clock, number, agent.id, &note.body).await?;
     Ok(StatusCode::CREATED)
 }
 
@@ -671,12 +692,15 @@ async fn reply(
     };
     tickets::reply(
         &state.db,
+        &state.clock,
         sender,
         number,
-        agent.id,
-        &reply.body,
-        reply.to.as_deref(),
-        reply.then.unwrap_or(TicketState::Waiting),
+        &tickets::Reply {
+            author: agent.id,
+            body: &reply.body,
+            to: reply.to.as_deref(),
+            then: reply.then.unwrap_or(TicketState::Waiting),
+        },
     )
     .await?;
     Ok(StatusCode::ACCEPTED)
@@ -701,7 +725,7 @@ async fn set_state(
 ) -> Result<StatusCode, ApiError> {
     tickets::require_within(&state.db, number, &agent.customer_access).await?;
     agent.grant.require(Permission::WorkTickets)?;
-    tickets::set_state(&state.db, number, change.state, agent.id).await?;
+    tickets::set_state(&state.db, &state.clock, number, change.state, agent.id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -808,9 +832,11 @@ async fn move_ticket(
     Ok(Json(
         tickets::move_to_customer(
             &state.db,
+            &state.clock,
             number,
             change.customer_id,
             change.requester,
+            agent.id,
             &agent.customer_access,
         )
         .await?,
@@ -901,8 +927,15 @@ async fn resolve_children(
         ));
     };
     Ok(Json(
-        crate::parents::resolve_children(&state.db, sender, number, agent.id, &request.body)
-            .await?,
+        crate::parents::resolve_children(
+            &state.db,
+            &state.clock,
+            sender,
+            number,
+            agent.id,
+            &request.body,
+        )
+        .await?,
     ))
 }
 
@@ -938,8 +971,15 @@ async fn announce(
             "sending mail is not configured on this help desk".into(),
         ));
     };
-    let sent =
-        crate::announcements::send(&state.db, sender, number, agent.id, &request.body).await?;
+    let sent = crate::announcements::send(
+        &state.db,
+        &state.clock,
+        sender,
+        number,
+        agent.id,
+        &request.body,
+    )
+    .await?;
     Ok((StatusCode::CREATED, Json(sent)))
 }
 
@@ -982,7 +1022,14 @@ async fn open_ticket(
     for &asset in &new.asset_ids {
         catalog::require_asset_within(&state.db, asset, &agent.customer_access).await?;
     }
-    let number = tickets::open(&state.db, &new, agent.id, &agent.customer_access).await?;
+    let number = tickets::open(
+        &state.db,
+        &state.clock,
+        &new,
+        agent.id,
+        &agent.customer_access,
+    )
+    .await?;
     Ok((StatusCode::CREATED, Json(OpenedTicket { number })))
 }
 
@@ -1005,7 +1052,7 @@ async fn set_priority(
 ) -> Result<StatusCode, ApiError> {
     tickets::require_within(&state.db, number, &agent.customer_access).await?;
     agent.grant.require(Permission::WorkTickets)?;
-    tickets::set_priority(&state.db, number, change.priority).await?;
+    tickets::set_priority(&state.db, &state.clock, number, change.priority, agent.id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1058,7 +1105,14 @@ async fn accept_proposal(
         .grant
         .require(crate::proposals::needs(&state.db, id, true).await?)?;
     Ok(Json(
-        crate::proposals::accept(&state.db, id, agent.id, &agent.customer_access).await?,
+        crate::proposals::accept(
+            &state.db,
+            &state.clock,
+            id,
+            agent.id,
+            &agent.customer_access,
+        )
+        .await?,
     ))
 }
 

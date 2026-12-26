@@ -31,6 +31,12 @@ enum Work {
     Topic,
     LinkAsset,
     LinkService,
+    /// Moves the ticket to another customer without its requester.
+    MoveAlone,
+    /// Moves the ticket's requester to another customer, with their tickets.
+    MoveRequester,
+    /// Attaches a message of the inbox to the ticket.
+    AttachMessage,
 }
 use Work::*;
 
@@ -42,6 +48,10 @@ struct Tickets {
     topic: Uuid,
     asset: Uuid,
     service: Uuid,
+    /// A message waiting in the inbox.
+    message: Uuid,
+    /// Another customer, to move to.
+    elsewhere: Uuid,
 }
 
 impl Tickets {
@@ -78,6 +88,8 @@ impl Tickets {
             topic,
             asset: testing::asset(db, customer, "Laptop", "PC-0042").await,
             service,
+            message: testing::inbox_message(db, &format!("ben@office{n}.test")).await,
+            elsewhere: testing::customer(db, &format!("Branch {n}")).await,
         };
         if matches!(work, Detach | ResolveChildren | Announce) {
             assert_eq!(tickets.done(api, Attach).await.0, StatusCode::NO_CONTENT);
@@ -141,6 +153,16 @@ impl Tickets {
             ),
             LinkAsset => ("PUT", format!("{child}/assets/{}", self.asset), None),
             LinkService => ("PUT", format!("{child}/services/{}", self.service), None),
+            MoveAlone | MoveRequester => {
+                let requester = if work == MoveAlone { "remove" } else { "move" };
+                let to = json!({"customer_id": self.elsewhere, "requester": requester});
+                ("PUT", format!("{child}/customer"), Some(to))
+            }
+            AttachMessage => {
+                let uri = format!("/api/inbox/{}/attach", self.message);
+                let to = json!({"ticket_number": child});
+                return agent.call("POST", &uri, Some(to)).await;
+            }
         };
         agent
             .call(method, &format!("/api/tickets/{path}"), body)
@@ -153,7 +175,7 @@ impl Tickets {
         sqlx::query_scalar(
             "SELECT jsonb_agg(jsonb_build_array(
                  (SELECT number FROM tickets p WHERE p.id = t.parent_id), t.state, t.priority,
-                 t.topic_id, t.worked_on_by_agent,
+                 t.customer_id, t.topic_id, t.worked_on_by_agent,
                  (SELECT count(*) FROM notes WHERE ticket_id = t.id),
                  (SELECT count(*) FROM messages WHERE ticket_id = t.id),
                  (SELECT count(*) FROM announcements WHERE ticket_id = t.id),
@@ -189,7 +211,12 @@ async fn the_agent_who_works_changes(db: PgPool, work: Work, narrowed: (StatusCo
         let lena = agent_with(
             &db,
             &format!("lena{n}@northgate.test"),
-            &[Permission::WorkTickets, Permission::Reply],
+            &[
+                Permission::WorkTickets,
+                Permission::Reply,
+                Permission::MoveTickets,
+                Permission::SortInbox,
+            ],
             &CustomerAccess::All,
         )
         .await;
@@ -317,6 +344,68 @@ async fn sending_an_announcement_and_a_change_of_its_author_wait_in_turn(db: PgP
     the_agent_who_works_changes(db, Announce, (StatusCode::FORBIDDEN, refused)).await;
 }
 
+#[sqlx::test]
+async fn changing_the_state_and_a_change_of_the_agent_who_does_wait_in_turn(db: PgPool) {
+    the_agent_who_works_changes(db, State, NO_TICKET).await;
+}
+
+#[sqlx::test]
+async fn changing_the_priority_and_a_change_of_the_agent_who_does_wait_in_turn(db: PgPool) {
+    the_agent_who_works_changes(db, Priority, NO_TICKET).await;
+}
+
+#[sqlx::test]
+async fn attaching_a_message_and_a_change_of_the_agent_who_does_wait_in_turn(db: PgPool) {
+    the_agent_who_works_changes(db, AttachMessage, NO_TICKET).await;
+}
+
+#[sqlx::test]
+async fn moving_a_ticket_alone_and_a_change_of_the_agent_who_does_wait_in_turn(db: PgPool) {
+    the_agent_who_works_changes(db, MoveAlone, NO_TICKET).await;
+}
+
+#[sqlx::test]
+async fn moving_a_requester_and_a_change_of_the_agent_who_does_wait_in_turn(db: PgPool) {
+    the_agent_who_works_changes(db, MoveRequester, NO_TICKET).await;
+}
+
+/// A ticket moved alone crosses the move of its requester, from the same customer to the same one,
+/// which takes both customers and then the ticket: whichever is first is done, and the other is
+/// done after it or told that the ticket is there already.
+#[sqlx::test]
+async fn a_ticket_moved_alone_and_its_requester_moved_wait_in_turn(db: PgPool) {
+    let admin = Client::new(&db).await;
+    testing::asset_kind(&db, "Laptop").await;
+    let own = testing::help_desk(&db).await;
+    for (n, alone_first) in [true, false].into_iter().enumerate() {
+        let customer = testing::customer(&db, &format!("Office {n}")).await;
+        let tickets = Tickets::for_work(&admin, MoveAlone, (own, customer), n).await;
+        let ticket = admin.get(&format!("/api/tickets/{}", tickets.child)).await;
+        let uri = format!(
+            "/api/requesters/{}/move",
+            ticket["requester"]["id"].as_str().unwrap()
+        );
+        let to = json!({"customer_id": tickets.elsewhere});
+        let (alone, moved) = crossed(
+            &db,
+            (HOLD_TICKET, ticket_id(&db, tickets.child).await),
+            alone_first,
+            tickets.done(&admin, MoveAlone),
+            admin.call("POST", &uri, Some(to)),
+        )
+        .await;
+        assert_eq!(moved.0, StatusCode::OK, "{}", moved.1);
+        let expected = if alone_first {
+            StatusCode::OK
+        } else {
+            StatusCode::CONFLICT
+        };
+        assert_eq!(alone.0, expected, "{}", alone.1);
+        let ticket = admin.get(&format!("/api/tickets/{}", tickets.child)).await;
+        assert_eq!(ticket["customer"]["id"], json!(tickets.elsewhere));
+    }
+}
+
 /// Whatever an agent does on a ticket assigned to another one crosses the deactivation of that one:
 /// both are done, and the ticket has no assignee.
 #[sqlx::test]
@@ -337,6 +426,9 @@ async fn work_on_a_ticket_and_the_deactivation_of_its_assignee_are_both_done(db:
         Topic,
         LinkAsset,
         LinkService,
+        MoveAlone,
+        MoveRequester,
+        AttachMessage,
     ]
     .into_iter()
     .flat_map(|work| [(work, true), (work, false)])

@@ -345,7 +345,7 @@ async fn write_message(
     Path(number): Path<i64>,
     Json(new): Json<NewPortalMessage>,
 ) -> Result<(StatusCode, Json<WrittenPortalMessage>), ApiError> {
-    let number = portal_tickets::write(&state.db, &requester, number, &new)
+    let number = portal_tickets::write(&state.db, &state.clock, &requester, number, &new)
         .await?
         .ok_or(ApiError::Unauthorized)?;
     Ok((StatusCode::CREATED, Json(WrittenPortalMessage { number })))
@@ -371,7 +371,7 @@ async fn open_ticket(
     State(state): State<AppState>,
     Json(new): Json<NewPortalTicket>,
 ) -> Result<(StatusCode, Json<OpenedPortalTicket>), ApiError> {
-    let number = portal_tickets::open(&state.db, &requester, &new)
+    let number = portal_tickets::open(&state.db, &state.clock, &requester, &new)
         .await?
         .ok_or(ApiError::Unauthorized)?;
     Ok((StatusCode::CREATED, Json(OpenedPortalTicket { number })))

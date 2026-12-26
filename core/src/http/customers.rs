@@ -403,8 +403,15 @@ async fn move_requester(
         .require_customer(target.customer_id, "customer")?;
     agent.grant.require(Permission::MoveTickets)?;
     Ok(Json(
-        requesters::move_to_customer(&state.db, id, target.customer_id, &agent.customer_access)
-            .await?,
+        requesters::move_to_customer(
+            &state.db,
+            &state.clock,
+            id,
+            target.customer_id,
+            agent.id,
+            &agent.customer_access,
+        )
+        .await?,
     ))
 }
 

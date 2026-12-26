@@ -8,8 +8,10 @@ use sqlx::PgPool;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::clock::Clock;
 use crate::error::{Error, Result, rule};
-use crate::tickets::{NoteAuthor, Opener, Opening, Priority, StateChanger, TicketState};
+use crate::ticket_history::Changer;
+use crate::tickets::{NoteAuthor, Opener, Opening, Priority, TicketState};
 
 /// The longest reference an add-on gives a ticket, in characters, once trimmed.
 pub const MAX_REFERENCE_LENGTH: usize = 255;
@@ -78,7 +80,7 @@ async fn find<'e>(
 /// ticket, with a sentence naming it. With a ticket reference the add-on gave before, it opens
 /// nothing and answers the ticket opened then, in any state and unchanged, whatever else `new`
 /// says, also while that ticket is still being opened by another call.
-pub async fn open(db: &PgPool, addon: Uuid, new: &NewTicket) -> Result<Opened> {
+pub async fn open(db: &PgPool, clock: &Clock, addon: Uuid, new: &NewTicket) -> Result<Opened> {
     let reference = new
         .reference
         .as_deref()
@@ -127,6 +129,7 @@ pub async fn open(db: &PgPool, addon: Uuid, new: &NewTicket) -> Result<Opened> {
         crate::catalog::ensure_service_fits(&mut tx, service, new.customer_id).await?;
     }
     let id = Uuid::new_v4();
+    let at = clock.now();
     let number = crate::tickets::insert_opened(
         &mut tx,
         Opening {
@@ -141,6 +144,7 @@ pub async fn open(db: &PgPool, addon: Uuid, new: &NewTicket) -> Result<Opened> {
             priority: new.priority.unwrap_or(Priority::Normal),
             topic: None,
             follows: None,
+            at,
         },
     )
     .await?;
@@ -157,7 +161,7 @@ pub async fn open(db: &PgPool, addon: Uuid, new: &NewTicket) -> Result<Opened> {
     if let Some(description) = new.description.as_deref().map(str::trim)
         && !description.is_empty()
     {
-        crate::tickets::insert_note(&mut tx, id, NoteAuthor::Addon(addon), description).await?;
+        crate::tickets::insert_note(&mut tx, id, NoteAuthor::Addon(addon), description, at).await?;
     }
     crate::tickets::emit_opened(&mut tx, number).await?;
     tx.commit().await?;
@@ -189,15 +193,21 @@ pub async fn reference_of(db: &PgPool, addon: Uuid, number: i64) -> Result<Optio
 }
 
 /// Adds an internal note by `addon` to any ticket, closed ones too.
-pub async fn add_note(db: &PgPool, addon: Uuid, number: i64, body: &str) -> Result<Uuid> {
-    crate::tickets::write_note(db, number, NoteAuthor::Addon(addon), body).await
+pub async fn add_note(
+    db: &PgPool,
+    clock: &Clock,
+    addon: Uuid,
+    number: i64,
+    body: &str,
+) -> Result<Uuid> {
+    crate::tickets::write_note(db, clock, number, NoteAuthor::Addon(addon), body).await
 }
 
 /// Resolves a ticket `addon` opened, open or waiting, with `ticket.state_changed` naming the
 /// add-on; a ticket already resolved stays as it is. A ticket an agent, a message or another
 /// add-on opened is refused, and so is a closed one. Whether an agent has worked on the ticket is
 /// for the add-on to weigh (`worked_on_by_agent` in its view of the ticket), not a refusal.
-pub async fn resolve(db: &PgPool, addon: Uuid, number: i64) -> Result<()> {
+pub async fn resolve(db: &PgPool, clock: &Clock, addon: Uuid, number: i64) -> Result<()> {
     let mut tx = db.begin().await?;
     let (ticket, state) = crate::tickets::lock(&mut tx, number).await?;
     let (opener, name): (Option<Uuid>, String) = sqlx::query_as(
@@ -222,7 +232,8 @@ pub async fn resolve(db: &PgPool, addon: Uuid, number: i64) -> Result<()> {
         &mut tx,
         ticket,
         TicketState::Resolved,
-        StateChanger::Addon(addon),
+        Changer::Addon(addon),
+        clock.now(),
     )
     .await?;
     tx.commit().await?;
@@ -287,6 +298,7 @@ mod tests {
 
         let number = open(
             &db,
+            &Clock::system(),
             watchtower,
             &NewTicket {
                 description: Some("  Disk /var is 97% full.  ".into()),
@@ -328,10 +340,15 @@ mod tests {
             other => panic!("{} entries", other.len()),
         }
 
-        let plain = open(&db, watchtower, &ticket_for(brightfield, "Backup failed"))
-            .await
-            .unwrap()
-            .number;
+        let plain = open(
+            &db,
+            &Clock::system(),
+            watchtower,
+            &ticket_for(brightfield, "Backup failed"),
+        )
+        .await
+        .unwrap()
+        .number;
         let ticket = detail_without_remote_sessions(&db, plain).await.unwrap();
         assert_eq!(ticket.priority, Priority::Normal, "the default");
         assert!(ticket.timeline.is_empty(), "no description, no note");
@@ -411,7 +428,7 @@ mod tests {
             ),
         ];
         for (new, expected) in refusals {
-            match open(&db, watchtower, &new).await {
+            match open(&db, &Clock::system(), watchtower, &new).await {
                 Err(Error::Rule(why)) => assert_eq!(why, expected),
                 other => panic!("{expected}: {other:?}"),
             }
@@ -435,7 +452,7 @@ mod tests {
             ),
         ];
         for (new, what) in missing {
-            match open(&db, watchtower, &new).await {
+            match open(&db, &Clock::system(), watchtower, &new).await {
                 Err(Error::NotFound(found)) => assert_eq!(found, what),
                 other => panic!("{what}: {other:?}"),
             }
@@ -447,9 +464,14 @@ mod tests {
             .unwrap();
         assert_eq!(events, 0);
 
-        open(&db, watchtower, &ticket_for(brightfield, "Disk full"))
-            .await
-            .unwrap();
+        open(
+            &db,
+            &Clock::system(),
+            watchtower,
+            &ticket_for(brightfield, "Disk full"),
+        )
+        .await
+        .unwrap();
         let (kind, number): (String, i64) =
             sqlx::query_as("SELECT kind, (data->>'ticket_number')::bigint FROM events")
                 .fetch_one(&db)
@@ -467,18 +489,24 @@ mod tests {
         let ada = testing::requester(&db, brightfield, "ada@brightfield.test").await;
         let marco = testing::agent(&db, "marco@northgate.test").await;
         let n = testing::ticket(&db, brightfield, Some(ada), "a1@brightfield.test").await;
-        crate::tickets::add_note(&db, n, marco, "Asked Ada to reboot.")
+        crate::tickets::add_note(&db, &Clock::system(), n, marco, "Asked Ada to reboot.")
             .await
             .unwrap();
         let watchtower = addon(&db, "watchtower").await;
 
-        add_note(&db, watchtower, n, "  The disk is back to 60%.  ")
-            .await
-            .unwrap();
+        add_note(
+            &db,
+            &Clock::system(),
+            watchtower,
+            n,
+            "  The disk is back to 60%.  ",
+        )
+        .await
+        .unwrap();
         testing::set_state(&db, n, TicketState::Closed)
             .await
             .unwrap();
-        add_note(&db, watchtower, n, "Recovered again.")
+        add_note(&db, &Clock::system(), watchtower, n, "Recovered again.")
             .await
             .unwrap();
 
@@ -501,11 +529,11 @@ mod tests {
             ]
         );
         assert!(matches!(
-            add_note(&db, watchtower, n, "  ").await,
+            add_note(&db, &Clock::system(), watchtower, n, "  ").await,
             Err(Error::Rule(_))
         ));
         assert!(matches!(
-            add_note(&db, watchtower, 9999, "Recovered.").await,
+            add_note(&db, &Clock::system(), watchtower, 9999, "Recovered.").await,
             Err(Error::NotFound("ticket"))
         ));
     }
@@ -520,19 +548,27 @@ mod tests {
         testing::requester(&db, brightfield, "nora@brightfield.test").await;
         let marco = testing::agent(&db, "marco@northgate.test").await;
         let watchtower = addon(&db, "watchtower").await;
-        let n = open(&db, watchtower, &ticket_for(brightfield, "Backup failed"))
-            .await
-            .unwrap()
-            .number;
+        let n = open(
+            &db,
+            &Clock::system(),
+            watchtower,
+            &ticket_for(brightfield, "Backup failed"),
+        )
+        .await
+        .unwrap()
+        .number;
 
         crate::tickets::reply(
             &db,
+            &Clock::system(),
             &testing::sender(),
             n,
-            marco,
-            "Last night's backup failed; we are rerunning it.",
-            None,
-            TicketState::Waiting,
+            &crate::tickets::Reply {
+                author: marco,
+                body: "Last night's backup failed; we are rerunning it.",
+                to: None,
+                then: TicketState::Waiting,
+            },
         )
         .await
         .unwrap();
@@ -558,7 +594,7 @@ mod tests {
             "From: Lena <lena@brightfield.test>\r\nTo: helpdesk@helpdesk.test\r\nMessage-ID: <l1@brightfield.test>\r\nIn-Reply-To: <{sent}>\r\nSubject: Re: Backup failed\r\n\r\nThanks.\r\n"
         );
         let mut tx = db.begin().await.unwrap();
-        crate::mail::store(&mut tx, 1, raw.as_bytes())
+        crate::mail::store(&mut tx, &Clock::system(), 1, raw.as_bytes())
             .await
             .unwrap();
         tx.commit().await.unwrap();
@@ -632,31 +668,48 @@ mod tests {
         let watchtower = addon(&db, "watchtower").await;
         let disk = open(
             &db,
+            &Clock::system(),
             watchtower,
             &ticket_for(brightfield, "SRV-01: disk full"),
         )
         .await
         .unwrap()
         .number;
-        let backup = open(&db, watchtower, &ticket_for(brightfield, "Backup failed"))
-            .await
-            .unwrap()
-            .number;
+        let backup = open(
+            &db,
+            &Clock::system(),
+            watchtower,
+            &ticket_for(brightfield, "Backup failed"),
+        )
+        .await
+        .unwrap()
+        .number;
         testing::set_state(&db, backup, TicketState::Waiting)
             .await
             .unwrap();
-        let done = open(&db, watchtower, &ticket_for(brightfield, "UPS on battery"))
-            .await
-            .unwrap()
-            .number;
+        let done = open(
+            &db,
+            &Clock::system(),
+            watchtower,
+            &ticket_for(brightfield, "UPS on battery"),
+        )
+        .await
+        .unwrap()
+        .number;
         testing::set_state(&db, done, TicketState::Closed)
             .await
             .unwrap();
         let before = testing::state_changes(&db).await.len();
 
-        resolve(&db, watchtower, disk).await.unwrap();
-        resolve(&db, watchtower, backup).await.unwrap();
-        resolve(&db, watchtower, disk).await.unwrap();
+        resolve(&db, &Clock::system(), watchtower, disk)
+            .await
+            .unwrap();
+        resolve(&db, &Clock::system(), watchtower, backup)
+            .await
+            .unwrap();
+        resolve(&db, &Clock::system(), watchtower, disk)
+            .await
+            .unwrap();
 
         assert_eq!(testing::state(&db, disk).await, "resolved");
         assert_eq!(testing::state(&db, backup).await, "resolved");
@@ -671,7 +724,7 @@ mod tests {
             ],
             "nothing for the second time"
         );
-        match resolve(&db, watchtower, done).await {
+        match resolve(&db, &Clock::system(), watchtower, done).await {
             Err(Error::Rule(why)) => {
                 assert_eq!(why, "the ticket is closed; a closed ticket cannot change");
             }
@@ -679,7 +732,7 @@ mod tests {
         }
         assert_eq!(testing::state(&db, done).await, "closed");
         assert!(matches!(
-            resolve(&db, watchtower, 9999).await,
+            resolve(&db, &Clock::system(), watchtower, 9999).await,
             Err(Error::NotFound("ticket"))
         ));
     }
@@ -703,6 +756,7 @@ mod tests {
         };
         let by_hand = crate::tickets::open(
             &db,
+            &Clock::system(),
             &phone_call,
             marco,
             &crate::customer_access::CustomerAccess::All,
@@ -711,7 +765,7 @@ mod tests {
         .unwrap();
         let raw = "From: Ada <ada@brightfield.test>\r\nTo: helpdesk@helpdesk.test\r\nMessage-ID: <a1@brightfield.test>\r\nSubject: Printer jams\r\n\r\nIt jams.\r\n";
         let mut tx = db.begin().await.unwrap();
-        crate::mail::store(&mut tx, 1, raw.as_bytes())
+        crate::mail::store(&mut tx, &Clock::system(), 1, raw.as_bytes())
             .await
             .unwrap();
         tx.commit().await.unwrap();
@@ -720,13 +774,18 @@ mod tests {
                 .fetch_one(&db)
                 .await
                 .unwrap();
-        let by_another = open(&db, pinger, &ticket_for(brightfield, "Host unreachable"))
-            .await
-            .unwrap()
-            .number;
+        let by_another = open(
+            &db,
+            &Clock::system(),
+            pinger,
+            &ticket_for(brightfield, "Host unreachable"),
+        )
+        .await
+        .unwrap()
+        .number;
 
         for n in [by_hand, by_message, by_another] {
-            match resolve(&db, watchtower, n).await {
+            match resolve(&db, &Clock::system(), watchtower, n).await {
                 Err(Error::Rule(why)) => assert_eq!(
                     why,
                     format!(
@@ -770,6 +829,7 @@ mod tests {
             async move {
                 open(
                     &db,
+                    &Clock::system(),
                     watchtower,
                     &NewTicket {
                         description: Some("Seen at 03:10.".into()),
@@ -783,10 +843,10 @@ mod tests {
         };
 
         let untouched = opened("Disk full").await;
-        add_note(&db, watchtower, untouched, "Still full.")
+        add_note(&db, &Clock::system(), watchtower, untouched, "Still full.")
             .await
             .unwrap();
-        add_note(&db, pinger, untouched, "Host answers.")
+        add_note(&db, &Clock::system(), pinger, untouched, "Host answers.")
             .await
             .unwrap();
         // A key requester's answer, as it joins the ticket by its headers.
@@ -800,7 +860,9 @@ mod tests {
         .execute(&db)
         .await
         .unwrap();
-        resolve(&db, watchtower, untouched).await.unwrap();
+        resolve(&db, &Clock::system(), watchtower, untouched)
+            .await
+            .unwrap();
         assert_eq!(
             detail_without_remote_sessions(&db, untouched)
                 .await
@@ -821,7 +883,7 @@ mod tests {
         assert!(worked_on(assigned).await, "still, once unassigned");
 
         let noted = opened("UPS on battery").await;
-        crate::tickets::add_note(&db, noted, marco, "Called the site.")
+        crate::tickets::add_note(&db, &Clock::system(), noted, marco, "Called the site.")
             .await
             .unwrap();
         assert!(worked_on(noted).await, "an agent's note");
@@ -829,26 +891,31 @@ mod tests {
         let replied = opened("Certificate expiring").await;
         crate::tickets::reply(
             &db,
+            &Clock::system(),
             &testing::sender(),
             replied,
-            marco,
-            "We are renewing it.",
-            None,
-            TicketState::Open,
+            &crate::tickets::Reply {
+                author: marco,
+                body: "We are renewing it.",
+                to: None,
+                then: TicketState::Open,
+            },
         )
         .await
         .unwrap();
         assert!(worked_on(replied).await, "an agent's reply, even unsent");
 
         let reopened = opened("Link down").await;
-        resolve(&db, watchtower, reopened).await.unwrap();
-        crate::tickets::set_state(&db, reopened, TicketState::Open, marco)
+        resolve(&db, &Clock::system(), watchtower, reopened)
+            .await
+            .unwrap();
+        crate::tickets::set_state(&db, &Clock::system(), reopened, TicketState::Open, marco)
             .await
             .unwrap();
         assert!(worked_on(reopened).await, "reopened by hand, with no note");
 
         let urgent = opened("RAID degraded").await;
-        crate::tickets::set_priority(&db, urgent, Priority::Urgent)
+        crate::tickets::set_priority(&db, &Clock::system(), urgent, Priority::Urgent, marco)
             .await
             .unwrap();
         assert!(worked_on(urgent).await, "a priority set by hand");
@@ -876,6 +943,7 @@ mod tests {
         let message = testing::inbox_message(&db, "someone@elsewhere.test").await;
         crate::triage::attach(
             &db,
+            &Clock::system(),
             message,
             attached,
             marco,
@@ -892,27 +960,39 @@ mod tests {
         let moved = opened("Printer offline").await;
         crate::tickets::move_to_customer(
             &db,
+            &Clock::system(),
             moved,
             harbor,
             crate::tickets::RequesterMove::Remove,
+            marco,
             &crate::customer_access::CustomerAccess::All,
         )
         .await
         .unwrap();
         assert!(worked_on(moved).await, "moved to another customer");
 
-        let outage = open(&db, watchtower, &ticket_for(northgate, "Mail relay down"))
-            .await
-            .unwrap()
-            .number;
+        let outage = open(
+            &db,
+            &Clock::system(),
+            watchtower,
+            &ticket_for(northgate, "Mail relay down"),
+        )
+        .await
+        .unwrap()
+        .number;
         let child = opened("Mail bounces").await;
         testing::attach(&db, child, outage).await.unwrap();
         assert!(worked_on(child).await, "attached to a parent by hand");
         assert!(worked_on(outage).await, "a child attached to it by hand");
-        let split = open(&db, watchtower, &ticket_for(northgate, "Relay slow"))
-            .await
-            .unwrap()
-            .number;
+        let split = open(
+            &db,
+            &Clock::system(),
+            watchtower,
+            &ticket_for(northgate, "Relay slow"),
+        )
+        .await
+        .unwrap()
+        .number;
         let leaving = opened("Mail delayed").await;
         let attach = |child: i64, parent: i64| {
             let db = db.clone();
@@ -933,15 +1013,21 @@ mod tests {
         crate::parents::detach(&db, leaving).await.unwrap();
         assert!(worked_on(leaving).await, "detached by hand");
         assert!(worked_on(split).await, "a child detached from it by hand");
-        let announcing = open(&db, watchtower, &ticket_for(northgate, "Backup site down"))
-            .await
-            .unwrap()
-            .number;
+        let announcing = open(
+            &db,
+            &Clock::system(),
+            watchtower,
+            &ticket_for(northgate, "Backup site down"),
+        )
+        .await
+        .unwrap()
+        .number;
         let affected = opened("Backups late").await;
         attach(affected, announcing).await;
         assert!(!worked_on(announcing).await);
         crate::announcements::send(
             &db,
+            &Clock::system(),
             &testing::sender(),
             announcing,
             marco,
@@ -959,6 +1045,7 @@ mod tests {
         // A parent's children resolved by an agent: one is written to, one only resolved.
         let failure = open(
             &db,
+            &Clock::system(),
             watchtower,
             &ticket_for(northgate, "Storage array down"),
         )
@@ -966,15 +1053,21 @@ mod tests {
         .unwrap()
         .number;
         let written = opened("Shares unreachable").await;
-        let quiet = open(&db, watchtower, &ticket_for(harbor, "Shares unreachable"))
-            .await
-            .unwrap()
-            .number;
+        let quiet = open(
+            &db,
+            &Clock::system(),
+            watchtower,
+            &ticket_for(harbor, "Shares unreachable"),
+        )
+        .await
+        .unwrap()
+        .number;
         for child in [written, quiet] {
             attach(child, failure).await;
         }
         crate::parents::resolve_children(
             &db,
+            &Clock::system(),
             &testing::sender(),
             failure,
             marco,
@@ -1203,6 +1296,7 @@ mod tests {
 
         let first = open(
             &db,
+            &Clock::system(),
             watchtower,
             &NewTicket {
                 reference: Some("  4711  ".into()),
@@ -1221,6 +1315,7 @@ mod tests {
 
         let again = open(
             &db,
+            &Clock::system(),
             watchtower,
             &NewTicket {
                 reference: Some("4711".into()),
@@ -1252,9 +1347,14 @@ mod tests {
 
         // Tickets without a reference are opened anew each time, as before.
         for _ in 0..2 {
-            let plain = open(&db, watchtower, &ticket_for(harbor, "Backup failed"))
-                .await
-                .unwrap();
+            let plain = open(
+                &db,
+                &Clock::system(),
+                watchtower,
+                &ticket_for(harbor, "Backup failed"),
+            )
+            .await
+            .unwrap();
             assert!(plain.created);
         }
         assert_eq!(ticket_count(&db).await, 3);
@@ -1272,17 +1372,30 @@ mod tests {
             ..ticket_for(brightfield, "Host unreachable")
         };
 
-        let ours = open(&db, watchtower, &with("4711")).await.unwrap();
-        let theirs = open(&db, pinger, &with("4711")).await.unwrap();
-        assert!(theirs.created);
-        assert_ne!(ours.number, theirs.number);
-        let upper = open(&db, watchtower, &with("host-A")).await.unwrap();
-        let lower = open(&db, watchtower, &with("host-a")).await.unwrap();
-        assert!(lower.created, "case counts");
-        assert_ne!(upper.number, lower.number);
-        let plain = open(&db, watchtower, &ticket_for(brightfield, "Backup failed"))
+        let ours = open(&db, &Clock::system(), watchtower, &with("4711"))
             .await
             .unwrap();
+        let theirs = open(&db, &Clock::system(), pinger, &with("4711"))
+            .await
+            .unwrap();
+        assert!(theirs.created);
+        assert_ne!(ours.number, theirs.number);
+        let upper = open(&db, &Clock::system(), watchtower, &with("host-A"))
+            .await
+            .unwrap();
+        let lower = open(&db, &Clock::system(), watchtower, &with("host-a"))
+            .await
+            .unwrap();
+        assert!(lower.created, "case counts");
+        assert_ne!(upper.number, lower.number);
+        let plain = open(
+            &db,
+            &Clock::system(),
+            watchtower,
+            &ticket_for(brightfield, "Backup failed"),
+        )
+        .await
+        .unwrap();
 
         assert_eq!(
             by_reference(&db, watchtower, " 4711 ").await.unwrap(),
@@ -1345,14 +1458,16 @@ mod tests {
                 format!("a ticket reference is longer than {MAX_REFERENCE_LENGTH} characters"),
             ),
         ] {
-            match open(&db, watchtower, &with(reference.clone())).await {
+            match open(&db, &Clock::system(), watchtower, &with(reference.clone())).await {
                 Err(Error::Rule(why)) => assert_eq!(why, expected),
                 other => panic!("{reference:?}: {other:?}"),
             }
         }
         assert_eq!(ticket_count(&db).await, 0);
         let longest = "é".repeat(MAX_REFERENCE_LENGTH);
-        let opened = open(&db, watchtower, &with(longest.clone())).await.unwrap();
+        let opened = open(&db, &Clock::system(), watchtower, &with(longest.clone()))
+            .await
+            .unwrap();
         assert_eq!(
             by_reference(&db, watchtower, &longest).await.unwrap(),
             opened.number

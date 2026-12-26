@@ -871,9 +871,15 @@ mod tests {
             asset_ids: vec![],
             topic_id: None,
         };
-        crate::tickets::open(&db, &by_hand, agent, &CustomerAccess::All)
-            .await
-            .unwrap();
+        crate::tickets::open(
+            &db,
+            &crate::clock::Clock::system(),
+            &by_hand,
+            agent,
+            &CustomerAccess::All,
+        )
+        .await
+        .unwrap();
     }
 
     #[sqlx::test]
