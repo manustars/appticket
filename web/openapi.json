@@ -16476,7 +16476,8 @@
         "required": [
           "kind",
           "due_at",
-          "state"
+          "state",
+          "nearest"
         ],
         "properties": {
           "due_at": {
@@ -16487,6 +16488,10 @@
           "kind": {
             "$ref": "#/components/schemas/TicketDeadlineKind"
           },
+          "nearest": {
+            "type": "boolean",
+            "description": "Whether it is the nearest of the ticket's deadlines: of those that have not ended, a missed\none included, the one due first; when both are due at the same instant, the first response's.\nNo deadline of a ticket is when all have ended, as on a closed ticket."
+          },
           "state": {
             "$ref": "#/components/schemas/TicketDeadlineState"
           }
@@ -16494,8 +16499,9 @@
       },
       "TicketDeadlineKind": {
         "type": "string",
-        "description": "What a deadline is for.",
+        "description": "What a deadline is for, the first response before the solution.",
         "enum": [
+          "first_response",
           "solution"
         ]
       },
@@ -16843,7 +16849,7 @@
             "items": {
               "$ref": "#/components/schemas/TicketDeadline"
             },
-            "description": "The ticket's deadlines, as they stand now: the solution's, when its SLA gives the priority\nit was opened with a solution time. A ticket closed without being resolved keeps one only\nif it was missed by then."
+            "description": "The ticket's deadlines, as they stand now: the first response's, on a ticket from mail or\nfrom the portal, and the solution's, each when its SLA gives the priority the ticket was\nopened with a time for it. One that had not ended when the ticket was closed is given only\nif it was missed by then."
           },
           "id": {
             "type": "string",

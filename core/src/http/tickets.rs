@@ -95,8 +95,9 @@ pub struct TicketSummary {
     /// none, and never one on a ticket an add-on opened.
     #[sqlx(skip)]
     sla: Option<TicketSla>,
-    /// The ticket's deadlines, as they stand now: the solution's, when its SLA gives the priority
-    /// it was opened with a solution time. A ticket closed without being resolved keeps one only
+    /// The ticket's deadlines, as they stand now: the first response's, on a ticket from mail or
+    /// from the portal, and the solution's, each when its SLA gives the priority the ticket was
+    /// opened with a time for it. One that had not ended when the ticket was closed is given only
     /// if it was missed by then.
     #[sqlx(skip)]
     deadlines: Vec<TicketDeadline>,

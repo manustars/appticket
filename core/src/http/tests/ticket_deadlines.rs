@@ -1,7 +1,7 @@
-//! A ticket's SLA and its solution deadline (docs/domain-rules.md, "SLAs"; ADR 0019): the version of
-//! its customer's SLA the ticket takes as it is opened, by each way of opening one; when its
-//! solution is due, where that stands as time goes by, and how it ends. Read on the ticket and on
-//! its row of the ticket list, as agents read them.
+//! A ticket's SLA and its deadlines (docs/domain-rules.md, "SLAs"; ADR 0019): the version of its
+//! customer's SLA the ticket takes as it is opened, by each way of opening one; when its first
+//! response and its solution are due, where each stands as time goes by, how it ends, and which of
+//! the two is nearest. Read on the ticket and on its row of the ticket list, as agents read them.
 //!
 //! The instants expected are worked out by hand from the calendar. The test clock starts on Monday
 //! 2 March 2026 at 10:00 in Rome, 09:00 in UTC.
@@ -32,6 +32,11 @@ const DONE: StatusCode = StatusCode::NO_CONTENT;
 const DUE: &str = "2026-03-05T09:00:00Z";
 /// Just after it.
 const LATE: &str = "2026-03-05T09:00:01Z";
+/// When the first response to a ticket from mail or the portal opened as the test clock starts is
+/// due under `office_hours`: four hours on, at 14:00 in Rome.
+const REPLY_DUE: &str = "2026-03-02T13:00:00Z";
+/// Just after it.
+const REPLY_LATE: &str = "2026-03-02T13:00:01Z";
 
 /// A core on the test clock, with an Administrator signed in to it.
 struct Desk {
@@ -93,6 +98,28 @@ impl Desk {
     async fn stands(&self, number: i64) -> String {
         stands(&self.admin, number).await
     }
+
+    /// Which deadline of ticket `number` is the nearest, on the ticket as on its row.
+    async fn nearest(&self, number: i64) -> Option<String> {
+        self.stands(number).await;
+        let ticket = self.admin.get(&format!("/api/tickets/{number}")).await;
+        let deadlines = ticket["deadlines"].as_array().unwrap();
+        let mut nearest = deadlines.iter().filter(|d| d["nearest"] == true);
+        let kind = nearest
+            .next()
+            .map(|d| d["kind"].as_str().unwrap().to_owned());
+        assert!(nearest.next().is_none(), "one at most: {ticket}");
+        kind
+    }
+
+    /// The Administrator replies on ticket `number`, which goes to the state `then`.
+    async fn replies(&self, number: i64, then: &str) {
+        let uri = format!("/api/tickets/{number}/replies");
+        let reply = json!({"body": "Restart it.", "then": then});
+        self.admin
+            .does("POST", &uri, reply, StatusCode::ACCEPTED)
+            .await;
+    }
 }
 
 /// The SLA and the deadlines of ticket `number` as `agent` reads them, in a few words:
@@ -138,7 +165,9 @@ async fn forget_the_time_zone(db: &PgPool) {
 
 /// A ticket from mail, from the portal or opened by an agent, by hand or from the inbox, takes its
 /// customer's SLA with a solution deadline counted from its opening, and so does one that follows
-/// a closed ticket, whatever that one had. One an add-on opens takes none.
+/// a closed ticket, whatever that one had. One from mail, which one opened from the inbox is, or
+/// from the portal has a first response deadline too, and one opened by hand has not. One an add-on
+/// opens takes no SLA.
 #[sqlx::test]
 async fn every_way_of_opening_a_ticket_but_an_add_on_s_takes_the_customer_s_sla(db: PgPool) {
     let desk = Desk::new(db.clone()).await;
@@ -159,10 +188,17 @@ async fn every_way_of_opening_a_ticket_but_an_add_on_s_takes_the_customer_s_sla(
     admin.moves(closed, "closed").await;
     make(admin, "Standard", office_hours()).await;
 
-    let mut tickets = vec![
-        ("by hand", desk.opens(brightfield).await),
-        ("by e-mail", desk.ada_writes().await),
-    ];
+    let by_hand = desk.opens(brightfield).await;
+    let for_ada = json!({"customer_id": brightfield, "title": "VPN down", "requester_email": ADA});
+    let for_ada = opened(admin, "/api/tickets", for_ada).await;
+    for number in [by_hand, for_ada] {
+        assert_eq!(
+            desk.stands(number).await,
+            format!("Standard 1: solution by {DUE} running"),
+            "by hand"
+        );
+    }
+    let mut tickets = vec![("by e-mail", desk.ada_writes().await)];
     let clock = &desk.state.clock;
     let follows = Some(format!("<{first}>"));
     let subject = "Re: Printer jams";
@@ -193,7 +229,7 @@ async fn every_way_of_opening_a_ticket_but_an_add_on_s_takes_the_customer_s_sla(
     for (how, number) in tickets {
         assert_eq!(
             desk.stands(number).await,
-            format!("Standard 1: solution by {DUE} running"),
+            format!("Standard 1: first_response by {REPLY_DUE} running, solution by {DUE} running"),
             "{how}"
         );
     }
@@ -474,7 +510,7 @@ async fn at_risk_goes_by_the_threshold_of_the_ticket_s_customer(db: PgPool) {
     assert_eq!(state(ours).await, "at_risk");
 }
 
-/// Resolving a ticket ends its deadline, by hand, with a reply or with the other children of its
+/// Resolving a ticket ends its solution deadline, by hand, with a reply or with the other children of its
 /// parent: met up to its due instant, missed after it. Once ended it stands so as time goes by,
 /// closed as well.
 #[sqlx::test]
@@ -514,7 +550,9 @@ async fn resolving_a_ticket_ends_its_deadline(db: PgPool) {
         for number in tickets {
             assert_eq!(
                 desk.stands(*number).await,
-                format!("Standard 1: solution by {DUE} {state}")
+                format!(
+                    "Standard 1: first_response by {REPLY_DUE} missed, solution by {DUE} {state}"
+                )
             );
         }
     }
@@ -524,7 +562,9 @@ async fn resolving_a_ticket_ends_its_deadline(db: PgPool) {
         for number in tickets {
             assert_eq!(
                 desk.stands(*number).await,
-                format!("Standard 1: solution by {DUE} {state}")
+                format!(
+                    "Standard 1: first_response by {REPLY_DUE} missed, solution by {DUE} {state}"
+                )
             );
         }
     }
@@ -623,7 +663,7 @@ async fn a_wait_a_priority_and_a_move_leave_the_deadline_as_it_was(db: PgPool) {
 }
 
 /// When the due instant cannot be worked out, as with a time zone the core does not know any more,
-/// an e-mail opens its ticket all the same, without the deadline; the deadlines there are keep
+/// an e-mail opens its ticket all the same, without its deadlines; the deadlines there are keep
 /// their due instants, and are missed after them.
 #[sqlx::test]
 async fn a_ticket_whose_deadline_cannot_be_counted_is_opened_without_it(db: PgPool) {
@@ -640,15 +680,20 @@ async fn a_ticket_whose_deadline_cannot_be_counted_is_opened_without_it(db: PgPo
     };
     let told = logs.text();
     assert!(told.contains("cannot be worked out"), "{told}");
-    assert!(told.contains(&format!("ticket={number} ")), "{told}");
+    for deadline in ["FirstResponse", "Solution"] {
+        let named = format!("ticket={number} deadline={deadline} ");
+        assert!(told.contains(&named), "{told}");
+    }
     assert_eq!(desk.stands(number).await, "Standard 1");
     desk.at(DUE);
-    let running = format!("Standard 1: solution by {DUE} running");
+    let running =
+        format!("Standard 1: first_response by {REPLY_DUE} missed, solution by {DUE} running");
     assert_eq!(desk.stands(before).await, running);
     desk.at(LATE);
     desk.admin.moves(before, "resolved").await;
     desk.admin.moves(number, "resolved").await;
-    let missed = format!("Standard 1: solution by {DUE} missed");
+    let missed =
+        format!("Standard 1: first_response by {REPLY_DUE} missed, solution by {DUE} missed");
     assert_eq!(desk.stands(before).await, missed);
     assert_eq!(desk.stands(number).await, "Standard 1");
 }
@@ -708,7 +753,8 @@ async fn an_e_mail_waits_for_no_change_of_the_slas(db: PgPool) {
     .unwrap();
     let number = desk.ada_writes().await;
     change.commit().await.unwrap();
-    let running = format!("Standard 1: solution by {DUE} running");
+    let running =
+        format!("Standard 1: first_response by {REPLY_DUE} running, solution by {DUE} running");
     assert_eq!(desk.stands(number).await, running);
     // Read once it is saved: from then on it is the one tickets take, and it gives no times.
     assert_eq!(desk.stands(desk.ada_writes().await).await, "Standard 2");
@@ -731,7 +777,8 @@ async fn a_ticket_s_sla_and_deadlines_are_for_agents_only(db: PgPool) {
     let limited = agent_with(&db, "lin@northgate.test", &[], &only)
         .await
         .in_state(desk.state.clone());
-    let running = format!("Standard 1: solution by {DUE} running");
+    let running =
+        format!("Standard 1: first_response by {REPLY_DUE} running, solution by {DUE} running");
     assert_eq!(stands(&limited, number).await, running);
     let uri = format!("/api/tickets/{elsewhere}");
     let refused = limited
@@ -766,7 +813,7 @@ async fn a_ticket_s_sla_and_deadlines_are_for_agents_only(db: PgPool) {
         ),
     ] {
         let read = read.to_string();
-        for withheld in ["sla", "deadline", "Standard", DUE] {
+        for withheld in ["sla", "deadline", "Standard", DUE, REPLY_DUE] {
             assert!(!read.contains(withheld), "{who}, {withheld}: {read}");
         }
     }
@@ -782,6 +829,12 @@ fn the_specification_describes_the_sla_and_the_deadlines_for_agents() {
         schemas["TicketDeadlineState"]["enum"],
         json!(["running", "at_risk", "missed", "met"])
     );
+    assert_eq!(
+        schemas["TicketDeadlineKind"]["enum"],
+        json!(["first_response", "solution"])
+    );
+    let required = schemas["TicketDeadline"]["required"].as_array().unwrap();
+    assert!(required.contains(&json!("nearest")), "{required:?}");
     for schema in [
         &schemas["AgentTicket"]["allOf"][1],
         &schemas["TicketSummary"],
@@ -844,4 +897,383 @@ async fn the_database_gives_no_sla_to_a_ticket_an_add_on_opened(db: PgPool) {
         refused.as_database_error().unwrap().constraint(),
         Some("tickets_from_an_addon_have_no_sla")
     );
+}
+
+/// Each time is its own: an SLA that gives a priority no first response time gives its tickets none
+/// from mail either, and one that gives it no solution time leaves them the first response alone.
+#[sqlx::test]
+async fn a_priority_without_one_of_the_times_has_no_deadline_of_it(db: PgPool) {
+    let desk = Desk::new(db.clone()).await;
+    testing::requester(&db, desk.brightfield, ADA).await;
+    make(&desk.admin, "One day", solution_in(24, "hours", true)).await;
+    let mut only_first = office_hours();
+    only_first["times"]["normal"]["solution"] = Value::Null;
+    let only_first = make(&desk.admin, "First replies", only_first).await;
+    assert_eq!(
+        desk.stands(desk.ada_writes().await).await,
+        "One day 1: solution by 2026-03-03T09:00:00Z running"
+    );
+    desk.chooses(json!({"choice": "named", "sla_id": only_first}))
+        .await;
+    assert_eq!(
+        desk.stands(desk.ada_writes().await).await,
+        format!("First replies 1: first_response by {REPLY_DUE} running")
+    );
+}
+
+/// The first response time counts in the coverage, from the next opening for a ticket that comes
+/// outside it, and is at risk under the threshold of the ticket's customer as the solution's is.
+#[sqlx::test]
+async fn the_first_response_counts_in_the_coverage_and_is_at_risk_then_missed(db: PgPool) {
+    let desk = Desk::new(db.clone()).await;
+    testing::requester(&db, desk.brightfield, ADA).await;
+    make(&desk.admin, "Standard", office_hours()).await;
+    // Monday at 20:00 in Rome: four hours from Tuesday at 08:30, of which one is a quarter.
+    desk.at("2026-03-02T19:00:00Z");
+    let number = desk.ada_writes().await;
+    for (instant, state) in [
+        ("2026-03-03T10:30:00Z", "running"),
+        ("2026-03-03T10:30:01Z", "at_risk"),
+        ("2026-03-03T11:30:00Z", "at_risk"),
+        ("2026-03-03T11:30:01Z", "missed"),
+    ] {
+        desk.at(instant);
+        let stands = desk.stands(number).await;
+        let expected = format!("first_response by 2026-03-03T11:30:00Z {state},");
+        assert!(stands.contains(&expected), "{instant}: {stands}");
+    }
+}
+
+/// The first reply an agent writes ends the first response deadline, whatever state it leaves the
+/// ticket in: met up to its due instant, missed after it. The replies that follow change nothing.
+#[sqlx::test]
+async fn the_first_reply_ends_the_first_response(db: PgPool) {
+    let desk = Desk::new(db.clone()).await;
+    testing::requester(&db, desk.brightfield, ADA).await;
+    make(&desk.admin, "Standard", office_hours()).await;
+    let states = ["open", "waiting", "resolved", "closed"];
+    let mut tickets = Vec::new();
+    for (instant, ended) in [(REPLY_DUE, "met"), (REPLY_LATE, "missed")] {
+        for then in states {
+            tickets.push((instant, ended, then, desk.ada_writes().await));
+        }
+    }
+    let resolved = desk.ada_writes().await;
+    desk.admin.moves(resolved, "resolved").await;
+    let first = |ended: &str| format!("Standard 1: first_response by {REPLY_DUE} {ended}");
+    for &(instant, ended, then, number) in &tickets {
+        desk.at(instant);
+        desk.replies(number, then).await;
+        let stands = desk.stands(number).await;
+        assert!(stands.starts_with(&first(ended)), "{then}: {stands}");
+        if instant == REPLY_DUE && then == "closed" {
+            // On a ticket already resolved a reply is as good.
+            desk.replies(resolved, "resolved").await;
+        }
+    }
+    let stands = desk.stands(resolved).await;
+    assert!(stands.starts_with(&first("met")), "{stands}");
+    desk.at("2026-03-04T09:00:00Z");
+    for (_, ended, then, number) in tickets {
+        if then != "closed" {
+            desk.replies(number, "waiting").await;
+        }
+        let stands = desk.stands(number).await;
+        assert!(stands.starts_with(&first(ended)), "{then}: {stands}");
+    }
+}
+
+/// Only a reply an agent writes on the ticket ends its first response deadline: not a note, an
+/// agent's or an add-on's, not an announcement from the ticket or from its parent, not a message
+/// received, an automatic one included, nor a draft reply an add-on proposed that nobody sent. Nor
+/// does what is done to the ticket: a wait, a resolution, another priority or another customer.
+#[sqlx::test]
+async fn nothing_but_a_reply_ends_the_first_response(db: PgPool) {
+    let desk = Desk::new(db.clone()).await;
+    let (admin, brightfield) = (&desk.admin, desk.brightfield);
+    let ada = testing::requester(&db, brightfield, ADA).await;
+    crate::key_requesters::mark(&db, ada, Some(ADA))
+        .await
+        .unwrap();
+    make(admin, "Standard", office_hours()).await;
+    let number = desk.ada_writes().await;
+    let running =
+        format!("Standard 1: first_response by {REPLY_DUE} running, solution by {DUE} running");
+    let still = async |what: &str| assert_eq!(desk.stands(number).await, running, "{what}");
+
+    let made = StatusCode::CREATED;
+    let note = json!({"body": "The toner is new."});
+    let uri = format!("/api/tickets/{number}/notes");
+    let (status, answer) = admin.call("POST", &uri, Some(note.clone())).await;
+    assert!(status.is_success(), "{answer}");
+    let assistant = addon(&db, admin, "assistant", &[PROPOSALS_WRITE, TICKETS_WRITE])
+        .await
+        .in_state(desk.state.clone());
+    let uri = format!("/api/addon/tickets/{number}/notes");
+    let (status, answer) = assistant.call("POST", &uri, Some(note)).await;
+    assert!(status.is_success(), "{answer}");
+    still("a note").await;
+
+    let draft = json!({"ticket_number": number, "rationale": "It helped before.",
+                       "content": {"kind": "reply", "body": "Restart it."}});
+    let proposal = assistant
+        .does("POST", "/api/addon/proposals", draft, made)
+        .await;
+    let uri = format!("/api/proposals/{}/accept", proposal["id"].as_str().unwrap());
+    let accepted = admin.does("POST", &uri, json!({}), StatusCode::OK).await;
+    assert_eq!(accepted["reply_body"], "Restart it.");
+    still("a draft reply not sent").await;
+
+    // From mail too, so that the ticket the announcement is written on has the deadline as well.
+    let northgate = testing::help_desk(&db).await;
+    let sara = "sara@northgate.test";
+    testing::requester(&db, northgate, sara).await;
+    let clock = &desk.state.clock;
+    let parent = e_mail_by(clock, &db, sara, "Sara", "Printers down", None).await;
+    testing::attach(&db, number, parent).await.unwrap();
+    let uri = format!("/api/tickets/{parent}/announcements");
+    let body = json!({"body": "The print server is down."});
+    admin.does("POST", &uri, body, made).await;
+    let on_the_parent = admin.get(&format!("/api/tickets/{parent}")).await;
+    assert!(
+        on_the_parent
+            .to_string()
+            .contains("The print server is down."),
+        "{on_the_parent}"
+    );
+    assert_eq!(desk.stands(parent).await, running, "an announcement");
+    still("an announcement").await;
+
+    let first: String =
+        sqlx::query_scalar("SELECT rfc_message_id FROM messages WHERE from_address = $1")
+            .bind(ADA)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    let first = format!("<{first}>");
+    for subject in [
+        "Re: Printer jams",
+        "Out of office\r\nAuto-Submitted: auto-replied",
+    ] {
+        let clock = &desk.state.clock;
+        let joined = e_mail_by(clock, &db, ADA, "Ada", subject, Some(&first)).await;
+        assert_eq!(joined, number);
+    }
+    let in_the_portal = Client::requester(&db, ADA)
+        .await
+        .in_state(desk.state.clone());
+    in_the_portal.writes_in_the_portal(number).await;
+    still("a message received").await;
+
+    admin.moves(number, "waiting").await;
+    let uri = format!("/api/tickets/{number}/priority");
+    desk.puts(&uri, json!({"priority": "urgent"})).await;
+    still("a wait and another priority").await;
+    admin.moves(number, "resolved").await;
+    let resolved =
+        format!("Standard 1: first_response by {REPLY_DUE} running, solution by {DUE} met");
+    assert_eq!(desk.stands(number).await, resolved);
+
+    // Moved without its requester, it is replied to through the key requester it finds there.
+    let oakmont = testing::customer(&db, "Oakmont").await;
+    let otto = testing::requester(&db, oakmont, "otto@oakmont.test").await;
+    crate::key_requesters::mark(&db, otto, Some("otto@oakmont.test"))
+        .await
+        .unwrap();
+    let uri = format!("/api/tickets/{number}/customer");
+    let to = json!({"customer_id": oakmont, "requester": "remove"});
+    admin.does("PUT", &uri, to, StatusCode::OK).await;
+    assert_eq!(desk.stands(number).await, resolved, "a move");
+    desk.replies(number, "resolved").await;
+    assert_eq!(
+        desk.stands(number).await,
+        format!("Standard 1: first_response by {REPLY_DUE} met, solution by {DUE} met")
+    );
+}
+
+/// The message an agent sends as they resolve the children of a parent is a reply on each child it
+/// is written on. A child resolved without one, its requester written to on another, got no reply:
+/// its first response time runs on.
+#[sqlx::test]
+async fn resolving_the_children_replies_on_those_it_writes_on(db: PgPool) {
+    let desk = Desk::new(db.clone()).await;
+    testing::requester(&db, desk.brightfield, ADA).await;
+    make(&desk.admin, "Standard", office_hours()).await;
+    let parent = desk.opens(testing::help_desk(&db).await).await;
+    let (written_on, other) = (desk.ada_writes().await, desk.ada_writes().await);
+    for child in [written_on, other] {
+        testing::attach(&db, child, parent).await.unwrap();
+    }
+    let uri = format!("/api/tickets/{parent}/resolve-children");
+    let body = json!({"body": "It works again."});
+    desk.admin.does("POST", &uri, body, StatusCode::OK).await;
+    for (number, first) in [(written_on, "met"), (other, "running")] {
+        assert_eq!(
+            desk.stands(number).await,
+            format!("Standard 1: first_response by {REPLY_DUE} {first}, solution by {DUE} met")
+        );
+    }
+}
+
+/// Closing a ticket nobody replied to ends its first response deadline as it was then: missed when
+/// past its due instant, and neither met nor missed, ever, when not.
+#[sqlx::test]
+async fn a_ticket_closed_without_a_reply_is_judged_as_it_was_closed(db: PgPool) {
+    let desk = Desk::new(db.clone()).await;
+    testing::requester(&db, desk.brightfield, ADA).await;
+    make(&desk.admin, "Standard", office_hours()).await;
+    let in_time = desk.ada_writes().await;
+    let late = desk.ada_writes().await;
+    let resolved = desk.ada_writes().await;
+    let resolved_late = desk.ada_writes().await;
+    for number in [resolved, resolved_late] {
+        desk.admin.moves(number, "resolved").await;
+    }
+    desk.at(REPLY_DUE);
+    for number in [in_time, resolved] {
+        desk.admin.moves(number, "closed").await;
+    }
+    desk.at(REPLY_LATE);
+    for number in [late, resolved_late] {
+        desk.admin.moves(number, "closed").await;
+    }
+    for instant in [REPLY_LATE, "2026-06-01T09:00:00Z"] {
+        desk.at(instant);
+        assert_eq!(desk.stands(in_time).await, "Standard 1");
+        assert_eq!(
+            desk.stands(resolved).await,
+            format!("Standard 1: solution by {DUE} met")
+        );
+        assert_eq!(
+            desk.stands(late).await,
+            format!("Standard 1: first_response by {REPLY_DUE} missed")
+        );
+        assert_eq!(
+            desk.stands(resolved_late).await,
+            format!("Standard 1: first_response by {REPLY_DUE} missed, solution by {DUE} met"),
+            "resolved in time, and never replied to"
+        );
+        assert_eq!(desk.nearest(late).await, None, "it has ended");
+    }
+}
+
+/// Of two replies sent at the same moment only the first counts: one in time is not made late by
+/// the other, which comes just after it.
+#[sqlx::test]
+async fn of_two_replies_at_once_the_first_counts(db: PgPool) {
+    let desk = Desk::new(db.clone()).await;
+    testing::requester(&db, desk.brightfield, ADA).await;
+    make(&desk.admin, "Standard", office_hours()).await;
+    let number = desk.ada_writes().await;
+    let uri = format!("/api/tickets/{number}");
+    let id = desk.admin.get(&uri).await["id"].as_str().unwrap().parse();
+    desk.at(REPLY_DUE);
+    let uri = format!("{uri}/replies");
+    let reply = |body: &str| Some(json!({"body": body}));
+    let (one, other) = crossed(
+        &db,
+        (
+            "SELECT 1 FROM tickets WHERE id = $1 FOR UPDATE",
+            id.unwrap(),
+        ),
+        true,
+        desk.admin.call("POST", &uri, reply("Restart it.")),
+        desk.admin.call("POST", &uri, reply("Or change the toner.")),
+    )
+    .await;
+    for (status, answer) in [one, other] {
+        assert_eq!(status, StatusCode::ACCEPTED, "{answer}");
+    }
+    assert_eq!(
+        desk.stands(number).await,
+        format!("Standard 1: first_response by {REPLY_DUE} met, solution by {DUE} running")
+    );
+}
+
+/// The nearest deadline is, of those that have not ended, the one due first, also once it is
+/// missed: the first response's when both are due together, and none when all have ended.
+#[sqlx::test]
+async fn the_nearest_deadline_is_the_one_due_first_of_those_not_ended(db: PgPool) {
+    let desk = Desk::new(db.clone()).await;
+    testing::requester(&db, desk.brightfield, ADA).await;
+    let (first, solution) = (
+        Some("first_response".to_owned()),
+        Some("solution".to_owned()),
+    );
+    assert_eq!(desk.nearest(desk.ada_writes().await).await, None, "no SLA");
+    make(&desk.admin, "Standard", office_hours()).await;
+    let mut equal = office_hours();
+    equal["times"]["normal"]["solution"] = json!({"amount": 4, "unit": "hours"});
+    let equal = make(&desk.admin, "Equal", equal).await;
+    let mut sooner = office_hours();
+    sooner["times"]["normal"]["solution"] = json!({"amount": 3, "unit": "hours"});
+    let sooner = make(&desk.admin, "Sooner", sooner).await;
+
+    assert_eq!(
+        desk.nearest(desk.opens(desk.brightfield).await).await,
+        solution
+    );
+    let replied = desk.ada_writes().await;
+    let unanswered = desk.ada_writes().await;
+    for (sla, nearest) in [(equal, &first), (sooner, &solution)] {
+        desk.chooses(json!({"choice": "named", "sla_id": sla}))
+            .await;
+        assert_eq!(&desk.nearest(desk.ada_writes().await).await, nearest);
+    }
+
+    assert_eq!(desk.nearest(replied).await, first);
+    desk.replies(replied, "waiting").await;
+    assert_eq!(desk.nearest(replied).await, solution);
+    desk.at(LATE);
+    assert_eq!(
+        desk.nearest(replied).await,
+        solution,
+        "missed, and not ended"
+    );
+    assert_eq!(desk.nearest(unanswered).await, first, "both missed");
+    desk.admin.moves(unanswered, "resolved").await;
+    assert_eq!(
+        desk.nearest(unanswered).await,
+        first,
+        "a reply is still owed"
+    );
+    desk.replies(unanswered, "resolved").await;
+    assert_eq!(desk.nearest(unanswered).await, None);
+    desk.admin.moves(replied, "resolved").await;
+    assert_eq!(desk.nearest(replied).await, None);
+}
+
+/// A ticket opened with its solution deadline before the upgrade that brings the first response's
+/// gets none, as if its SLA had not said it, and keeps the one it has.
+#[sqlx::test(migrations = false)]
+async fn a_ticket_open_at_the_upgrade_gets_no_first_response_deadline(db: PgPool) {
+    let migrator = sqlx::migrate!();
+    let this = migrator
+        .iter()
+        .find(|m| &*m.description == "first response deadline")
+        .unwrap()
+        .version;
+    migrator.run_to(this - 1, &db).await.unwrap();
+    let desk = Desk::new(db.clone()).await;
+    let ada = testing::requester(&db, desk.brightfield, ADA).await;
+    let number = testing::ticket(&db, desk.brightfield, Some(ada), "<first@mail.test>").await;
+    make(&desk.admin, "Standard", office_hours()).await;
+    for as_the_core_wrote in [
+        "UPDATE tickets SET sla_version_id = (SELECT id FROM sla_versions)",
+        "INSERT INTO ticket_deadlines
+             (ticket_id, kind, started_at, working_seconds, at_all_hours, due_at)
+         SELECT id, 'solution', '2026-03-02T09:00:00Z', 102600, false, '2026-03-05T09:00:00Z'
+         FROM tickets",
+    ] {
+        sqlx::query(as_the_core_wrote).execute(&db).await.unwrap();
+    }
+    migrator.run(&db).await.unwrap();
+
+    let running = format!("Standard 1: solution by {DUE} running");
+    assert_eq!(desk.stands(number).await, running);
+    let uri = format!("/api/tickets/{number}/replies");
+    let reply = json!({"body": "Restart it.", "to": ADA});
+    let (status, answer) = desk.admin.call("POST", &uri, Some(reply)).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{answer}");
+    assert_eq!(desk.stands(number).await, running);
 }

@@ -509,8 +509,12 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
   a closed one is a new ticket, with an SLA and deadlines of its own.
 - Both times count from when the ticket is opened, within the coverage, never from when a message
   arrived: the time a message waited in the inbox is not part of them.
-- The first response time ends with the first reply an agent writes on the ticket. Waiting does
-  not stop it.
+- The first response time ends with the first reply an agent writes on the ticket: the deadline is
+  met up to its due instant, that instant included, and missed after it, and later replies change
+  nothing. Automatic messages, announcements and notes are no reply, nor is a draft not sent. The
+  message sent as the children of a parent are resolved is a reply on each child it is written on.
+  Until the ticket is closed nothing stops the first response time: not waiting, nor resolving a
+  ticket nobody replied to, which still owes its reply.
 - The solution time ends when the ticket is resolved: the deadline is met up to its due instant,
   that instant included, and missed after it. It stops while the ticket is waiting, whatever the
   waiting reason, and runs on when the ticket returns to Open.
@@ -523,10 +527,13 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
 - When a ticket moves to another customer it takes that customer's SLA as it reads at that
   moment, and its times start again from the move as on a change of priority; moved to a customer
   without an SLA, it has none from then on.
+- The nearest deadline of a ticket is, of those that have not ended, the one due first, also once
+  it is missed; when both are due at the same instant it is the first response's. A ticket whose
+  deadlines have all ended has none.
 - A deadline that was missed stays missed, whatever happens to the ticket afterwards: a change of
   priority, a move, a reopening.
-- Closing a ticket without resolving it stops its times. A deadline missed by then is missed; one
-  not missed counts neither as met nor as missed.
+- Closing a ticket without resolving it, or one nobody replied to, stops the times still running. A
+  deadline missed by then is missed; one not missed counts neither as met nor as missed.
 - Apart from a change of priority and a move, a ticket keeps the SLA it was opened with, as it
   read then: editing an SLA, giving a customer another one or making another one the default applies
   to the tickets opened afterwards, and retiring an SLA to no ticket, open or to come.

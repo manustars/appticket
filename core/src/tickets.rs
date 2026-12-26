@@ -15,7 +15,7 @@ use crate::error::{Error, Result, rule};
 use crate::outbound::Sender;
 use crate::requesters::SiteRef;
 use crate::slas::TicketSla;
-use crate::ticket_deadlines::{self, TicketDeadline};
+use crate::ticket_deadlines::{self, Kind, TicketDeadline};
 use crate::ticket_history::{self, Changer, NewValue};
 use crate::waiting::{NewState, Waiting, WaitingReason, WaitingRefused, agreed_date_as_written};
 
@@ -534,7 +534,7 @@ async fn move_state(
         return Ok(());
     }
     if to == TicketState::Resolved {
-        ticket_deadlines::end_solution(tx, ticket, at).await?;
+        ticket_deadlines::end(tx, ticket, Kind::Solution, at).await?;
     }
     let changed_by = match by {
         Changer::Agent(id) => {
@@ -693,8 +693,11 @@ pub async fn reply(
 }
 
 /// Queues `reply` on the ticket, trimmed already, to each of `recipients`, in a message of their
-/// own threaded with the conversation, moves the ticket to its state and clears the author's draft
-/// there, all at the instant `at` (`ticket_history::instant_on`). Returns the queued messages. The author is locked by the caller, before the ticket.
+/// own threaded with the conversation, moves the ticket to its state, ends its first response
+/// deadline and clears the author's draft there, all at the instant `at`
+/// (`ticket_history::instant_on`). Every message an agent sends on a ticket goes through here, but
+/// for announcements, which are no replies. Returns the queued messages. The author is locked by the
+/// caller, before the ticket.
 pub(crate) async fn send(
     tx: &mut Transaction<'_, Postgres>,
     sender: &Sender,
@@ -707,6 +710,7 @@ pub(crate) async fn send(
     // Moved before the messages, which then find nothing left to record on the ticket.
     let to = NewState::after_a_reply(then);
     change_state(tx, ticket, to, Changer::Agent(author), at).await?;
+    ticket_deadlines::end(tx, ticket, Kind::FirstResponse, at).await?;
     let outgoing = Outgoing::on(tx, ticket, author, body, at).await?;
     let mut queued = Vec::new();
     for to in recipients {
@@ -989,7 +993,7 @@ pub(crate) struct Opening<'a> {
 /// the database's clock, but never before its opening, which is of the core's.
 ///
 /// Unless an add-on opens it, the ticket takes the SLA its customer has, as it reads now, with the
-/// deadline that gives it (`ticket_deadlines`). The SLA is read as the ticket is written, in one
+/// deadlines that gives it (`ticket_deadlines`). The SLA is read as the ticket is written, in one
 /// statement and without a lock on the SLAs: a version never changes, so that whatever is done to
 /// them at the same moment comes before the ticket or after it, and nothing that opens a ticket, a
 /// received message above all, waits for it.
@@ -1031,7 +1035,8 @@ pub(crate) async fn insert_opened(
     .fetch_one(&mut **tx)
     .await?;
     if let Some(version) = sla_version {
-        ticket_deadlines::start(tx, ticket.id, number, version, ticket.priority, ticket.at).await?;
+        let (priority, at) = (ticket.priority, ticket.at);
+        ticket_deadlines::start(tx, ticket.id, number, version, origin, priority, at).await?;
     }
     Ok(number)
 }
