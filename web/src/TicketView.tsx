@@ -1,36 +1,35 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import {
-  addNote,
   getDraft,
   getTicket,
+  getTicketHistory,
   listAssignableAgents,
   listCustomers,
   listCustomerServices,
   moveTicket,
-  reply,
   Unauthorized,
   type AgentEntry,
   type CustomerEntry,
   type Moved,
   type OwnRefresh,
   type Service,
+  type TicketChange,
   type TicketDetail,
-  type TicketState,
   type TicketSummary,
-  type TimelineEntry,
 } from './api/client'
 import { useI18n } from './i18n/context'
-import { addonName } from './addon'
 import { AssetsOnTicket } from './AssetsOnTicket'
-import { useDraftKeeper, type SaveState } from './drafts'
+import { Composer, type CaretRequest } from './Composer'
+import { composerMode, replyPossible, type Allowed, type Mode } from './writing'
+import { Conversation } from './Conversation'
+import { useDraftKeeper } from './drafts'
 import { PageHead } from './PageHead'
-import { TicketProposals } from './Proposals'
+import { ReplyDrafts, TicketProposals } from './Proposals'
 import { DepartedMarker } from './DepartedMarker'
 import { FollowedTicket } from './FollowedTicket'
 import { originWords } from './origin'
 import { breakAfterAt, requesterLabel } from './people'
-import { remoteSessionEnd } from './remoteSession'
-import { assetHref, requesterHref } from './route'
+import { requesterHref } from './route'
 import { useSession } from './session'
 import { TicketAbout, TicketControls, TurnBand } from './TicketHead'
 import { TicketAssets, TicketFamily, TicketServices } from './TicketLinks'
@@ -61,6 +60,10 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
   const [ticket, setTicket] = useState<TicketDetail | null>(null)
   // Failures are kept as they came and put into words when shown, so they follow the language.
   const [loadError, setLoadError] = useState<unknown>(null)
+  // The ticket's history, newest first, for the changes its conversation shows. One that cannot be
+  // read leaves the ticket as it is: what was read before stays, and the conversation says so.
+  const [history, setHistory] = useState<TicketChange[]>([])
+  const [historyError, setHistoryError] = useState<unknown>(null)
   // The agents the ticket can be assigned to: those with access to its customer.
   const [agents, setAgents] = useState<AgentEntry[]>([])
   // Customers that can get tickets, for moving the ticket to one of them.
@@ -111,10 +114,16 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
     const mine = ++latest.current
     async function read() {
       try {
-        const detail = await getTicket(number, ownRefresh)
+        const [detail, changes] = await Promise.all([
+          getTicket(number, ownRefresh),
+          getTicketHistory(number, ownRefresh).then((read) => ({ read, error: null }), (error: unknown) => ({ read: null, error })),
+        ])
         if (mine === latest.current) {
           setTicket(detail)
           setLoadError(null)
+          if (changes.read) setHistory(changes.read)
+          if (changes.error instanceof Unauthorized) onSignedOut()
+          else setHistoryError(changes.error)
           onRead(detail)
         }
       } catch (error) {
@@ -124,7 +133,7 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
       else if (loading.current) await loading.current
     }
     return (loading.current = read())
-  }, [number, fail, onRead])
+  }, [number, fail, onRead, onSignedOut])
 
   useEffect(() => {
     // Opening the ticket is the agent's doing.
@@ -262,16 +271,20 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
           onChange={(action) => change(action, setControlError)} onSignedOut={onSignedOut} />
         {controlError !== null && <p className="error" role="alert">{errorText(controlError)}</p>}
         <AssetsOnTicket ticket={ticket} onChanged={changed} onSignedOut={onSignedOut} />
-        <ol className="timeline">
-          {ticket.timeline.map((entry) => <Entry key={`${entry.kind}-${entry.id}`} entry={entry} />)}
-          {ticket.timeline.length === 0 && <li className="empty">{t('ticket.emptyTimeline')}</li>}
-        </ol>
+        {historyError !== null && (
+          <p className="error" role="alert">{t('entry.changesNotRead', { error: errorText(historyError) })}</p>
+        )}
+        <Conversation ticket={ticket} history={history} now={now} />
 
         {closed && (
           <p className="closed-notice">{t('ticket.closedNotice')}</p>
         )}
         {draftError !== null && <p className="error" role="alert">{errorText(draftError)}</p>}
         {!writable && <p className="notice">{t(canWork && notesClosed ? 'composer.parentNotesNeedAllCustomers' : 'composer.notAllowed')}</p>}
+        {/* An add-on's draft is there to read, or to discard, also where nothing can be written. */}
+        {!writable && (
+          <ReplyDrafts ticket={ticket} usable={false} draftInUse={false} onChanged={changed} onSignedOut={onSignedOut} />
+        )}
         {writable && (
           <Composer ticket={ticket} allowed={allowed} body={draft} chosen={chosen} draftFrom={draftFrom}
             caretAsked={caretAsked} saveState={keeper.saveState}
@@ -283,6 +296,7 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
             }}
             onChoose={choose}
             onLeave={keeper.flush}
+            onBeforeSend={keeper.settled}
             onDone={(mode) => {
               // Sending cleared the draft on the core.
               known({ mode, body: '' })
@@ -291,13 +305,14 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
               void load()
               onChanged()
             }}
+            onTakeDraft={takeDraft}
+            onChanged={changed}
             onSignedOut={onSignedOut} />
         )}
       </div>
 
       <div className="ticket-side">
-        <TicketProposals ticket={ticket} draftInUse={draft.trim() !== ''} onReplyDraft={takeDraft}
-          onChanged={changed} onSignedOut={onSignedOut} />
+        <TicketProposals ticket={ticket} onChanged={changed} onSignedOut={onSignedOut} />
 
         <section className="panel" aria-labelledby={`${id}-details`}>
           <h2 id={`${id}-details`}>{t('ticket.details')}</h2>
@@ -386,323 +401,6 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
       </div>
     </div>
   )
-}
-
-function Entry({ entry }: { entry: TimelineEntry }) {
-  const { t, rich, formatTime } = useI18n()
-  const { allCustomers } = useSession()
-  if (entry.kind === 'note') {
-    return (
-      <li className="entry note">
-        <div className="entry-head">
-          <span className="tag note-tag">{t('entry.note')}</span>
-          <span className="who">{entry.by_addon ? t('entry.byAddon', { addon: addonName(entry.author_name, entry.addon_display_name) }) : entry.author_name}</span>
-          <time className="when" dateTime={entry.created_at}>{formatTime(entry.created_at)}</time>
-        </div>
-        <p className="body">{entry.body}</p>
-      </li>
-    )
-  }
-  if (entry.kind === 'announcement') {
-    // The core lists the recipients of the child's customer only for an announcement of a child's
-    // parent, and of the customers within the agent's access otherwise: the summary says which.
-    const announcedTo = entry.from_parent ? 'entry.announcedToCustomer'
-      : allCustomers ? 'entry.announcedTo' : 'entry.announcedToYours'
-    return (
-      <li className="entry announcement outbound">
-        <div className="entry-head">
-          <span className="tag">{t('entry.announcement')}</span>
-          <span className="who">{entry.author_name}</span>
-          <time className="when" dateTime={entry.created_at}>{formatTime(entry.created_at)}</time>
-        </div>
-        <div className="subject">{entry.subject}</div>
-        <p className="body">{entry.body}</p>
-        {/* A long list starts folded, so that the conversation around it stays readable. */}
-        <details className="recipients" open={entry.recipients.length <= 5}>
-          <summary>{t(announcedTo, { count: entry.recipients.length })}</summary>
-          <ul>
-            {entry.recipients.map((r) => (
-              <li key={r.requester_id}>
-                <span>{r.name ? <>{r.name} <span className="muted">&lt;{r.address}&gt;</span></> : r.address}</span>
-                <span className="muted">{r.customer_name}</span>
-                <SendStatus sentAt={r.sent_at} gaveUp={r.gave_up} />
-              </li>
-            ))}
-          </ul>
-        </details>
-      </li>
-    )
-  }
-  if (entry.kind === 'remote_session') {
-    return (
-      <li className="entry remote-session">
-        <div className="entry-head">
-          <span className="tag">{t('entry.remoteSession')}</span>
-          <span className="who">{entry.agent_name}</span>
-          <time className="when" dateTime={entry.started_at}>{formatTime(entry.started_at)}</time>
-        </div>
-        <p className="body">
-          {rich('entry.remoteSessionBody', {
-            view: t(`remoteAccess.${entry.view}`), asset: entry.asset_name, addon: addonName(entry.addon, entry.addon_display_name),
-            link: (inner) => <a href={assetHref(entry.asset_id)}>{inner}</a>,
-          })}{' '}
-          <span className="muted">{remoteSessionEnd({ t, formatTime }, entry, entry.link_ends_at)}</span>
-        </p>
-      </li>
-    )
-  }
-  const outbound = entry.direction === 'outbound'
-  const sender = entry.from_name ? `${entry.from_name} <${entry.from_address}>` : entry.from_address
-  return (
-    <li className={`entry message ${outbound ? 'outbound' : 'inbound'}`}>
-      <div className="entry-head">
-        <span className="tag">
-          {outbound ? t('entry.outgoing')
-            : entry.written_in_portal ? t('entry.writtenInPortal')
-              : entry.automatic ? t('entry.automatic') : t('entry.incoming')}
-        </span>
-        <span className="who">
-          {outbound ? <>{entry.author_name ?? sender} <span className="muted">{t('entry.to', { address: entry.to_address ?? '—' })}</span></> : sender}
-        </span>
-        {outbound && <SendStatus sentAt={entry.sent_at} gaveUp={entry.gave_up} />}
-        <time className="when" dateTime={entry.created_at}>{formatTime(entry.created_at)}</time>
-      </div>
-      {entry.subject && <div className="subject">{entry.subject}</div>}
-      <p className="body">{entry.body_text}</p>
-      {outbound && !entry.sent_at && entry.gave_up && (
-        <p className="error" role="alert">
-          {t('entry.gaveUp', { error: entry.last_error ?? t('entry.unknownError') })}
-        </p>
-      )}
-      {outbound && !entry.sent_at && !entry.gave_up && entry.last_error && (
-        <p className="error">{t('entry.retrying', { error: entry.last_error })}</p>
-      )}
-    </li>
-  )
-}
-
-/** Where an outgoing message stands: sent, still in the outbox, or given up on. */
-function SendStatus({ sentAt, gaveUp }: { sentAt?: string | null, gaveUp: boolean }) {
-  const { t, formatTime } = useI18n()
-  if (sentAt) return <span className="status sent">{t('entry.sent', { time: formatTime(sentAt) })}</span>
-  return gaveUp
-    ? <span className="status failed">{t('entry.notSent')}</span>
-    : <span className="status queued">{t('entry.queued')}</span>
-}
-
-type Mode = 'reply' | 'note'
-const strong = (inner: ReactNode) => <strong>{inner}</strong>
-// Closed is left out on purpose: closing is final and goes through the state control and its
-// confirmation.
-const thenStates: TicketState[] = ['open', 'waiting', 'resolved']
-
-/** Asks the composer to put the caret at the end of its text; `seq` tells one request from the next. */
-interface CaretRequest {
-  seq: number
-  focus: boolean
-}
-
-/** What the agent's role lets them write: replies to requesters, internal notes. */
-interface Allowed {
-  reply: boolean
-  note: boolean
-}
-
-/**
- * Whether a reply can be written: the ticket has a requester, or its customer key requesters, who
- * get the replies on its tickets without one; it is not closed; and the role allows it.
- */
-const replyPossible = (ticket: TicketDetail, allowed: Allowed) =>
-  allowed.reply && (Boolean(ticket.requester) || (ticket.key_requesters ?? []).length > 0) && ticket.state !== 'closed'
-
-/** What the composer writes: the agent's pick when both are possible, else the one that is. */
-function composerMode(ticket: TicketDetail, picked: Mode | null, allowed: Allowed): Mode {
-  if (!replyPossible(ticket, allowed)) return 'note'
-  if (!allowed.note) return 'reply'
-  return picked ?? 'reply'
-}
-
-/** The tallest the composer grows before it scrolls, in px. */
-const composerMaxHeight = () => Math.min(window.innerHeight * 0.6, 520)
-
-function Composer({ ticket, allowed, body, chosen: picked, draftFrom, caretAsked, saveState, onBody, onChoose, onLeave, onDone, onSignedOut }: {
-  ticket: TicketDetail
-  /** What the agent's role lets them write; the composer is shown only when one of them is possible. */
-  allowed: Allowed
-  body: string
-  /** The mode the agent picked; null for the default. The poll never changes it. */
-  chosen: Mode | null
-  /** The add-on whose accepted draft reply is in the composer, not sent yet, as agents read it. */
-  draftFrom: string | null
-  /** A new request puts the caret after the text, and maybe brings the composer into view with the focus. */
-  caretAsked: CaretRequest | null
-  /** Whether the text is saved as the agent's draft. */
-  saveState: SaveState
-  onBody: (body: string) => void
-  onChoose: (mode: Mode) => void
-  /** The composer lost the focus: save the draft now. */
-  onLeave: () => void
-  /** Sent; `mode` is what was sent. */
-  onDone: (mode: Mode) => void
-  onSignedOut: () => void
-}) {
-  const { t, rich, errorText } = useI18n()
-  const requester = ticket.requester
-  const setChosen = onChoose
-  const setBody = onBody
-  const [then, setThen] = useState<TicketState>('waiting')
-  // The address the agent picked, on a ticket the requester has not written on.
-  const [pickedTo, setPickedTo] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<unknown>(null)
-  const id = useId()
-  // Without a requester there is nobody to reply to, and a closed ticket gets no more replies.
-  const closed = ticket.state === 'closed'
-  const canReply = replyPossible(ticket, allowed)
-  const mode: Mode = composerMode(ticket, picked, allowed)
-  const to = replyTo(requester, pickedTo)
-  // Without a requester, a reply goes to each key requester of the customer, at their contact address.
-  const keyContacts = requester ? [] : (ticket.key_requesters ?? []).map((k) => k.contact_address)
-  const addressed = requester ? to !== null : keyContacts.length > 0
-  // A reply goes to the key requesters: the composer says so instead of naming the requester.
-  const toKeys = !requester && keyContacts.length > 0
-  // The requester has not written on the ticket and has several addresses: the agent picks one.
-  const pickAddress = mode === 'reply' && !!requester && !requester.reply_to && requester.addresses.length > 1
-
-  const textarea = useRef<HTMLTextAreaElement>(null)
-
-  // The text area grows with what is in it, so that a long draft shows whole, up to a limit.
-  useLayoutEffect(() => {
-    const area = textarea.current
-    if (!area) return
-    area.style.height = 'auto'
-    const borders = area.offsetHeight - area.clientHeight
-    area.style.height = `${Math.min(area.scrollHeight + borders, composerMaxHeight())}px`
-  }, [body, mode])
-
-  useEffect(() => {
-    const area = textarea.current
-    if (!caretAsked || !area) return
-    if (caretAsked.focus) {
-      area.scrollIntoView({ block: 'center' })
-      area.focus()
-    }
-    // Typing goes on after the draft; the text stays scrolled to its start, greeting in view.
-    area.setSelectionRange(area.value.length, area.value.length)
-    area.scrollTop = 0
-  }, [caretAsked])
-
-  async function submit(event: FormEvent) {
-    event.preventDefault()
-    if (busy || !body.trim() || (mode === 'reply' && !addressed)) return
-    setBusy(true)
-    setError(null)
-    try {
-      if (mode === 'reply') await reply(ticket.number, body, then, requester && !requester.reply_to ? to : null)
-      else await addNote(ticket.number, body)
-      setBody('')
-      setThen('waiting')
-      onDone(mode)
-    } catch (e) {
-      if (e instanceof Unauthorized) onSignedOut()
-      else setError(e)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <form className={`composer ${mode}`} onSubmit={submit}>
-      <fieldset className="modes">
-        <legend className="visually-hidden">{t('composer.modes')}</legend>
-        <label className={mode === 'reply' ? 'current' : ''}>
-          <input type="radio" name={`${id}-mode`} value="reply" checked={mode === 'reply'}
-            disabled={!canReply} onChange={() => setChosen('reply')} />
-          {toKeys ? t('composer.replyKeyRequesters') : t('composer.reply')}
-        </label>
-        <label className={mode === 'note' ? 'current' : ''}>
-          <input type="radio" name={`${id}-mode`} value="note" checked={mode === 'note'}
-            disabled={!allowed.note} onChange={() => setChosen('note')} />
-          {t('composer.note')}
-        </label>
-      </fieldset>
-      <p className="mode-hint" id={`${id}-hint`}>
-        {mode === 'reply' && requester
-          ? requester.reply_to
-            ? rich('composer.hintReplyWroteFrom', { email: requester.reply_to, strong })
-            : to
-              ? rich('composer.hintReply', { email: to, strong })
-              : t('composer.hintPickAddress')
-          : mode === 'reply'
-            ? rich('composer.hintReplyKeyRequesters', {
-              customer: ticket.customer.name, addresses: keyContacts.join(', '), strong,
-            })
-            : closed
-              ? t('composer.hintClosed')
-              : requester || keyContacts.length > 0
-                ? rich('composer.hintNote', { strong })
-                : t('composer.hintNoRequester')}
-      </p>
-      <label className="visually-hidden" htmlFor={`${id}-body`}>
-        {mode === 'reply' ? t(toKeys ? 'composer.replyKeyRequestersLabel' : 'composer.replyLabel') : t('composer.noteLabel')}
-      </label>
-      {pickAddress && requester && (
-        <label className="reply-to">
-          {t('composer.to')}{' '}
-          <select value={to ?? ''} required onChange={(e) => setPickedTo(e.target.value)}>
-            {!to && <option value="" disabled>{t('composer.chooseAddress')}</option>}
-            {requester.addresses.map((a) => <option key={a} value={a}>{a}</option>)}
-          </select>
-        </label>
-      )}
-      {draftFrom && mode === 'reply' && (
-        <p className="draft-notice" role="status">
-          {rich('proposals.draftReady', { addon: draftFrom, strong })}
-        </p>
-      )}
-      <textarea ref={textarea} id={`${id}-body`} rows={5} value={body} aria-describedby={`${id}-hint`}
-        placeholder={mode === 'reply' ? t(toKeys ? 'composer.replyKeyRequestersPlaceholder' : 'composer.replyPlaceholder') : t('composer.notePlaceholder')}
-        onChange={(e) => setBody(e.target.value)} onBlur={onLeave} />
-      {error !== null && <p className="error" role="alert">{errorText(error)}</p>}
-      <div className="composer-foot">
-        {mode === 'reply' && (
-          <label>
-            {t('composer.then')}{' '}
-            <select value={then} onChange={(e) => setThen(e.target.value as TicketState)}>
-              {thenStates.map((s) => <option key={s} value={s}>{t(`state.${s}`)}</option>)}
-            </select>
-          </label>
-        )}
-        {saveState?.kind === 'saving' && <span className="draft-status">{t('composer.draftSaving')}</span>}
-        {saveState?.kind === 'saved' && <span className="draft-status">{t('composer.draftSaved')}</span>}
-        {saveState?.kind === 'failed' && (
-          <span className="draft-status error" role="alert">
-            {t('composer.draftNotSaved', { error: errorText(saveState.error) })}
-          </span>
-        )}
-        <button type="submit" disabled={busy || !body.trim() || (mode === 'reply' && !addressed)}>
-          {mode !== 'reply'
-            ? t('composer.addNote')
-            : !requester
-              ? t('composer.sendToKeyRequesters', { count: keyContacts.length })
-              : to ? t('composer.sendReply', { email: to }) : t('composer.send')}
-        </button>
-      </div>
-    </form>
-  )
-}
-
-/**
- * Where a reply goes: the address the requester last wrote from on the ticket; else the one the
- * agent picks here, or picked for the last reply, while it is still theirs; else their only one.
- * Null while an agent still has to pick.
- */
-function replyTo(requester: TicketDetail['requester'], picked: string | null): string | null {
-  if (!requester) return null
-  if (requester.reply_to) return requester.reply_to
-  if (picked && requester.addresses.includes(picked)) return picked
-  if (requester.last_picked) return requester.last_picked
-  return requester.addresses.length === 1 ? requester.addresses[0] : null
 }
 
 /** Moves the ticket to the right customer, and says what happens to the requester. */
