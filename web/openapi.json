@@ -16554,22 +16554,24 @@
         "description": "A deadline of a ticket, as it stands when it is read.",
         "required": [
           "kind",
-          "due_at",
           "state",
           "nearest"
         ],
         "properties": {
           "due_at": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "date-time",
-            "description": "When its time is used up; it does not change once worked out."
+            "description": "When its time is used up; null while it is stopped, and on one met while it was. A solution\ndeadline that ran on, after a wait or because the ticket was reopened, has another than\nbefore."
           },
           "kind": {
             "$ref": "#/components/schemas/TicketDeadlineKind"
           },
           "nearest": {
             "type": "boolean",
-            "description": "Whether it is the nearest of the ticket's deadlines: of those that have not ended, a missed\none included, the one due first; when both are due at the same instant, the first response's.\nNo deadline of a ticket is when all have ended, as on a closed ticket."
+            "description": "Whether it is the nearest of the ticket's deadlines: of those that have not ended, a missed\none included, the one due first; when both are due at the same instant, the first response's.\nA stopped one never is, and no deadline of a ticket is when all have ended, as on a closed\nticket."
           },
           "state": {
             "$ref": "#/components/schemas/TicketDeadlineState"
@@ -16591,6 +16593,7 @@
           "running",
           "at_risk",
           "missed",
+          "stopped",
           "met"
         ]
       },

@@ -240,11 +240,13 @@ _Avoid_: Reaction time, time to first answer, resolution time, time to fix
 
 **Deadline**:
 The moment a ticket's first reply or its solution is due under its SLA; it is met or missed, and
-one that was missed stays missed.
+one that was missed stays missed. While a ticket waits its solution deadline is stopped, with no such
+moment until the ticket is open again.
 _Avoid_: Due date, target, expiry, breach (say "missed deadline")
 
 **Nearest deadline**:
-Of a ticket's deadlines that have not ended, the one due first, also once it is missed.
+Of a ticket's deadlines that have not ended and are not stopped, the one due first, also once it is
+missed.
 _Avoid_: Next deadline, most urgent deadline
 
 **Coverage**:

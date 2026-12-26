@@ -5814,14 +5814,17 @@ export interface components {
         TicketDeadline: {
             /**
              * Format: date-time
-             * @description When its time is used up; it does not change once worked out.
+             * @description When its time is used up; null while it is stopped, and on one met while it was. A solution
+             *     deadline that ran on, after a wait or because the ticket was reopened, has another than
+             *     before.
              */
-            due_at: string;
+            due_at?: string | null;
             kind: components["schemas"]["TicketDeadlineKind"];
             /**
              * @description Whether it is the nearest of the ticket's deadlines: of those that have not ended, a missed
              *     one included, the one due first; when both are due at the same instant, the first response's.
-             *     No deadline of a ticket is when all have ended, as on a closed ticket.
+             *     A stopped one never is, and no deadline of a ticket is when all have ended, as on a closed
+             *     ticket.
              */
             nearest: boolean;
             state: components["schemas"]["TicketDeadlineState"];
@@ -5835,7 +5838,7 @@ export interface components {
          * @description Where a deadline stands.
          * @enum {string}
          */
-        TicketDeadlineState: "running" | "at_risk" | "missed" | "met";
+        TicketDeadlineState: "running" | "at_risk" | "missed" | "stopped" | "met";
         /** @description A ticket with everything written on it. */
         TicketDetail: {
             /** @description Assets of the ticket's customer the ticket is about. */

@@ -518,9 +518,16 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
   ticket nobody replied to, which still owes its reply.
 - The solution time ends when the ticket is resolved: the deadline is met up to its due instant,
   that instant included, and missed after it. It stops while the ticket is waiting, whatever the
-  waiting reason, and runs on when the ticket returns to Open.
+  waiting reason, and runs on when the ticket returns to Open: meanwhile the deadline has no due
+  instant, and then it is due after the working time that was left. A ticket resolved while it
+  waits meets it. One already past its due instant when the ticket starts to wait is missed, and
+  does not stop.
 - When a resolved ticket is reopened the solution time runs on, the time it spent resolved not
   counted, and the ticket is judged at its last solution. Reopened tickets are counted apart.
+- What is left is counted as the ticket changes state, under the country and the time zone of that
+  moment. Where it then has no answer the ticket changes state all the same, and its solution
+  deadline stays as it was, running until its due instant, stopped or met, until the ticket next
+  changes state.
 - When the priority of a ticket changes, its solution time starts again from the change, with the
   time its SLA gives the new priority as the SLA reads at that moment; its first response time
   starts again too, if no reply was written yet. Every change is in the ticket's history, and
@@ -529,8 +536,8 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
   moment, and its times start again from the move as on a change of priority; moved to a customer
   without an SLA, it has none from then on.
 - The nearest deadline of a ticket is, of those that have not ended, the one due first, also once
-  it is missed; when both are due at the same instant it is the first response's. A ticket whose
-  deadlines have all ended has none.
+  it is missed; when both are due at the same instant it is the first response's. One that is
+  stopped has no part in it, and a ticket whose deadlines have all ended or stopped has none.
 - A deadline that was missed stays missed, whatever happens to the ticket afterwards: a change of
   priority, a move, a reopening.
 - Closing a ticket without resolving it, or one nobody replied to, stops the times still running. A

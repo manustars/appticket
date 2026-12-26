@@ -1,8 +1,9 @@
 //! The deadlines of each ticket (docs/domain-rules.md, "SLAs"; ADR 0019): that of the first
 //! response, on a ticket from mail or from the portal, and that of the solution, both counted from
 //! the ticket's opening by the version of the SLA the ticket took. The due instant of each is worked
-//! out once, as it starts; where a deadline stands is read from that instant whenever someone looks,
-//! so that no job has to run for one to show as at risk or missed.
+//! out as it starts and, for the solution's, whose time stops while the ticket waits or is resolved,
+//! again as it runs on; where a deadline stands is read from that instant whenever someone looks, so
+//! that no job has to run for one to show as at risk or missed.
 //!
 //! Only agents are given them: neither add-ons nor requesters read a ticket's SLA or deadlines.
 
@@ -15,8 +16,8 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::error::Result;
-use crate::tickets::{Priority, TicketOrigin};
-use crate::working_time::{Calculator, Counting};
+use crate::tickets::{Priority, TicketOrigin, TicketState};
+use crate::working_time::{Calculator, Counting, NoAnswer};
 
 /// What a deadline is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, ToSchema, sqlx::Type)]
@@ -44,7 +45,10 @@ pub enum State {
     AtRisk,
     /// Its due instant passed before it ended, whether or not it has ended since.
     Missed,
-    /// It ended by its due instant.
+    /// Not ended, with its time stopped while the ticket waits: it has no due instant until the
+    /// ticket is open again, when it is due after what was left. Only a solution deadline stops.
+    Stopped,
+    /// It ended by its due instant, or while it was stopped.
     Met,
 }
 
@@ -52,17 +56,20 @@ pub enum State {
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct TicketDeadline {
     pub kind: Kind,
-    /// When its time is used up; it does not change once worked out.
-    #[serde(with = "time::serde::rfc3339")]
-    pub due_at: OffsetDateTime,
+    /// When its time is used up; null while it is stopped, and on one met while it was. A solution
+    /// deadline that ran on, after a wait or because the ticket was reopened, has another than
+    /// before.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub due_at: Option<OffsetDateTime>,
     pub state: State,
     /// Whether it is the nearest of the ticket's deadlines: of those that have not ended, a missed
     /// one included, the one due first; when both are due at the same instant, the first response's.
-    /// No deadline of a ticket is when all have ended, as on a closed ticket.
+    /// A stopped one never is, and no deadline of a ticket is when all have ended, as on a closed
+    /// ticket.
     pub nearest: bool,
 }
 
-/// How a deadline ended.
+/// How a deadline that is given ended. One that ended as neither met nor missed is not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type)]
 #[sqlx(type_name = "text", rename_all = "snake_case")]
 enum Outcome {
@@ -141,8 +148,9 @@ pub(crate) async fn start(
 }
 
 /// Ends the deadline of `kind` of a ticket resolved, or replied to, at `at`, if it has one
-/// that has not ended: met by its due instant, missed after it. One that ended before stays as it
-/// ended, so that only the first reply counts. The ticket is locked by the caller.
+/// that has not ended: missed after its due instant, else met, as one that is stopped is. One that
+/// ended before stays as it ended, so that only the first reply counts. The ticket is locked by the
+/// caller.
 pub(crate) async fn end(
     tx: &mut Transaction<'_, Postgres>,
     ticket: Uuid,
@@ -162,10 +170,192 @@ pub(crate) async fn end(
     Ok(())
 }
 
-/// The deadlines of each of `tickets` that has any, as they stand at `now`. A ticket closed without
-/// being resolved, or without a reply, is judged as it was closed: a deadline that had not ended is
-/// missed when it was past its due instant by then, and else counts as neither met nor missed, and
-/// is not given.
+/// The deadlines of the ticket follow it as its state changes to `to` at `at`: the solution's stops
+/// as the ticket starts to wait, runs on with what was left as it is open again, whether it waited or
+/// was resolved, and ends as it is resolved; closing the ticket ends both. The ticket is locked by
+/// the caller.
+pub(crate) async fn follow(
+    tx: &mut Transaction<'_, Postgres>,
+    ticket: Uuid,
+    to: TicketState,
+    at: OffsetDateTime,
+) -> sqlx::Result<()> {
+    match to {
+        TicketState::Open => stop_or_run_on(tx, ticket, false, at).await,
+        TicketState::Waiting => stop_or_run_on(tx, ticket, true, at).await,
+        TicketState::Resolved => end(tx, ticket, Kind::Solution, at).await,
+        TicketState::Closed => close(tx, ticket, at).await,
+    }
+}
+
+/// Ends the deadlines of a ticket closed at `at` that have not ended: missed after their due
+/// instant, else neither met nor missed.
+async fn close(
+    tx: &mut Transaction<'_, Postgres>,
+    ticket: Uuid,
+    at: OffsetDateTime,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE ticket_deadlines
+         SET ended_at = $2, outcome = CASE WHEN $2 > due_at THEN 'missed' ELSE 'neither' END
+         WHERE ticket_id = $1 AND ended_at IS NULL",
+    )
+    .bind(ticket)
+    .bind(at)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Stops the time of the ticket's solution deadline at `at`, or has it run on from then with what
+/// was left. One that was met did not use the time since, and has not ended any more; one missed,
+/// also when it has not ended, stays missed.
+///
+/// What is left is counted by the version the ticket took, under the installation's settings as they
+/// are. When that has no answer, as in [`start`], the deadline stays as it is, running, stopped or
+/// met, until the ticket next changes state, and the log says so: what changes a ticket, a received
+/// message above all, never waits for the settings to be put right.
+async fn stop_or_run_on(
+    tx: &mut Transaction<'_, Postgres>,
+    ticket: Uuid,
+    stop: bool,
+    at: OffsetDateTime,
+) -> sqlx::Result<()> {
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        id: i64,
+        working_seconds: i64,
+        at_all_hours: bool,
+        due_at: Option<OffsetDateTime>,
+        used_microseconds: Option<i64>,
+        ended_at: Option<OffsetDateTime>,
+        number: i64,
+        version: Option<Uuid>,
+    }
+    let row: Option<Row> = sqlx::query_as(
+        "SELECT d.id, d.working_seconds, d.at_all_hours, d.due_at, d.used_microseconds, d.ended_at,
+                t.number, t.sla_version_id AS version
+         FROM ticket_deadlines d JOIN tickets t ON t.id = d.ticket_id
+         WHERE d.ticket_id = $1 AND d.kind = $2 AND (d.outcome IS NULL OR d.outcome = 'met')",
+    )
+    .bind(ticket)
+    .bind(Kind::Solution)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(row) = row else {
+        return Ok(());
+    };
+    if row.ended_at.is_none() {
+        let as_it_is = match row.due_at {
+            None => stop,
+            Some(due_at) => !stop || at > due_at,
+        };
+        if as_it_is {
+            return Ok(());
+        }
+    }
+    let counted_by = if row.at_all_hours {
+        Ok(CountedBy::TheClock)
+    } else {
+        counted_by_version(tx, row.version).await?
+    };
+    let counted_by = || counted_by.as_ref().map_err(String::clone);
+    let given = Duration::seconds(row.working_seconds);
+    let left = match row.due_at {
+        // Its time was used until now or, on one that was met, until then. Under settings changed
+        // since, what is left can come to more than it was given.
+        Some(due_at) => counted_by()
+            .and_then(|by| by.between(row.ended_at.unwrap_or(at), due_at))
+            .map(|left| left.min(given)),
+        None => Ok(given - Duration::microseconds(row.used_microseconds.unwrap_or(0))),
+    };
+    let stands = left.and_then(|left| {
+        if stop {
+            let used = i64::try_from((given - left).whole_microseconds());
+            return Ok((None, Some(used.map_err(|e| e.to_string())?)));
+        }
+        let due_at = counted_by()?.ends_at(at, left)?;
+        Ok((Some(due_at), None))
+    });
+    let (due_at, used) = match stands {
+        Ok(stands) => stands,
+        Err(why) => {
+            tracing::warn!(ticket = row.number, deadline = ?Kind::Solution, why,
+                "what is left of a deadline of a ticket cannot be worked out: the deadline stays as \
+                 it is until the ticket next changes state");
+            return Ok(());
+        }
+    };
+    sqlx::query(
+        "UPDATE ticket_deadlines
+         SET due_at = $2, used_microseconds = $3, ended_at = NULL, outcome = NULL
+         WHERE id = $1",
+    )
+    .bind(row.id)
+    .bind(due_at)
+    .bind(used)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// How the working time of a deadline is counted, for one whose ticket changes state. What has no
+/// answer says why, for the log.
+enum CountedBy {
+    TheClock,
+    ACoverage(Box<Calculator>),
+}
+
+impl CountedBy {
+    fn between(
+        &self,
+        from: OffsetDateTime,
+        to: OffsetDateTime,
+    ) -> std::result::Result<Duration, String> {
+        match self {
+            CountedBy::TheClock => Ok(to - from),
+            CountedBy::ACoverage(calculator) => calculator
+                .between(Counting::InCoverage, from, to)
+                .map_err(|e| e.to_string()),
+        }
+    }
+
+    fn ends_at(
+        &self,
+        start: OffsetDateTime,
+        working_time: Duration,
+    ) -> std::result::Result<OffsetDateTime, String> {
+        match self {
+            CountedBy::TheClock => start.checked_add(working_time).ok_or(NoAnswer::TooFar),
+            CountedBy::ACoverage(calculator) => {
+                calculator.ends_at(Counting::InCoverage, start, working_time)
+            }
+        }
+        .map_err(|e| e.to_string())
+    }
+}
+
+/// The coverage of `version`, under the installation's settings as they are now.
+async fn counted_by_version(
+    tx: &mut Transaction<'_, Postgres>,
+    version: Option<Uuid>,
+) -> sqlx::Result<std::result::Result<CountedBy, String>> {
+    let Some(version) = version else {
+        return Ok(Err("the ticket has no SLA".to_owned()));
+    };
+    let content = crate::slas::contents(tx, &[version])
+        .await?
+        .remove(&version)
+        .ok_or_else(|| sqlx::Error::Decode("a version of an SLA says nothing".into()))?;
+    Ok(crate::slas::stored_settings(&mut **tx)
+        .await?
+        .and_then(|settings| content.calculator(&settings))
+        .map(|calculator| CountedBy::ACoverage(Box::new(calculator)))
+        .map_err(|e| e.to_string()))
+}
+
+/// The deadlines of each of `tickets` that has any, as they stand at `now`. One that ended as neither
+/// met nor missed is not given.
 pub async fn of_tickets(
     db: &PgPool,
     tickets: &[Uuid],
@@ -175,26 +365,22 @@ pub async fn of_tickets(
     struct Row {
         ticket_id: Uuid,
         kind: Kind,
-        due_at: OffsetDateTime,
+        due_at: Option<OffsetDateTime>,
         working_seconds: i64,
         at_all_hours: bool,
         outcome: Option<Outcome>,
         version: Option<Uuid>,
         at_risk_below_percent: i16,
     }
-    // A closed ticket's turn is since it was closed.
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT d.ticket_id, d.kind, d.due_at, d.working_seconds, d.at_all_hours,
-                CASE WHEN t.state = 'closed' THEN coalesce(d.outcome, 'missed')
-                     ELSE d.outcome END AS outcome,
+        "SELECT d.ticket_id, d.kind, d.due_at, d.working_seconds, d.at_all_hours, d.outcome,
                 t.sla_version_id AS version,
                 coalesce(c.at_risk_below_percent, i.at_risk_below_percent) AS at_risk_below_percent
          FROM ticket_deadlines d
          JOIN tickets t ON t.id = d.ticket_id
          JOIN customers c ON c.id = t.customer_id
          CROSS JOIN installation_settings i
-         WHERE d.ticket_id = ANY($1)
-           AND (d.outcome IS NOT NULL OR t.state <> 'closed' OR t.turn_since > d.due_at)
+         WHERE d.ticket_id = ANY($1) AND d.outcome IS DISTINCT FROM 'neither'
          ORDER BY d.id",
     )
     .bind(tickets)
@@ -202,7 +388,7 @@ pub async fn of_tickets(
     .await?;
     // Only for a deadline still to come is the time left counted, and only in a coverage does that
     // take a calculator.
-    let to_come = |row: &Row| row.outcome.is_none() && now <= row.due_at;
+    let to_come = |row: &Row| row.outcome.is_none() && row.due_at.is_some_and(|due| now <= due);
     let mut versions: Vec<Uuid> = rows
         .iter()
         .filter(|row| to_come(row) && !row.at_all_hours)
@@ -211,28 +397,36 @@ pub async fn of_tickets(
     versions.sort_unstable();
     versions.dedup();
     let calculators = calculators(db, &versions).await?;
+    // What a deadline comes in the order of; one that ended, or is stopped, has no part in it.
+    let due_first = |row: &Row| {
+        let due_at = row.due_at.filter(|_| row.outcome.is_none())?;
+        Some((due_at, row.kind))
+    };
     // A ticket has at most one deadline of a kind that has not ended.
     let mut nearest: HashMap<Uuid, (OffsetDateTime, Kind)> = HashMap::new();
-    for row in rows.iter().filter(|row| row.outcome.is_none()) {
-        let due = (row.due_at, row.kind);
+    for row in &rows {
+        let Some(due) = due_first(row) else {
+            continue;
+        };
         let first = nearest.entry(row.ticket_id).or_insert(due);
         *first = due.min(*first);
     }
     let mut deadlines: HashMap<Uuid, Vec<TicketDeadline>> = HashMap::new();
     for row in rows {
-        let state = match row.outcome {
-            Some(Outcome::Met) => State::Met,
-            Some(Outcome::Missed) => State::Missed,
-            None if !to_come(&row) => State::Missed,
-            None => {
+        let state = match (row.outcome, row.due_at) {
+            (Some(Outcome::Met), _) => State::Met,
+            (Some(Outcome::Missed), _) => State::Missed,
+            (None, None) => State::Stopped,
+            (None, Some(due_at)) if now > due_at => State::Missed,
+            (None, Some(due_at)) => {
                 let left = if row.at_all_hours {
-                    Some(row.due_at - now)
+                    Some(due_at - now)
                 } else {
                     row.version
                         .and_then(|version| calculators.get(&version))
                         .and_then(|counted_by| {
                             let in_coverage = Counting::InCoverage;
-                            counted_by.between(in_coverage, now, row.due_at).ok()
+                            counted_by.between(in_coverage, now, due_at).ok()
                         })
                 };
                 match left {
@@ -246,6 +440,7 @@ pub async fn of_tickets(
                 }
             }
         };
+        let due = due_first(&row);
         deadlines
             .entry(row.ticket_id)
             .or_default()
@@ -253,8 +448,7 @@ pub async fn of_tickets(
                 kind: row.kind,
                 due_at: row.due_at,
                 state,
-                nearest: row.outcome.is_none()
-                    && nearest.get(&row.ticket_id) == Some(&(row.due_at, row.kind)),
+                nearest: due.is_some() && nearest.get(&row.ticket_id) == due.as_ref(),
             });
     }
     Ok(deadlines)
