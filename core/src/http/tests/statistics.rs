@@ -53,7 +53,7 @@ impl Desk {
     }
 
     /// The release that records the changes of a ticket's state was installed at `instant`.
-    async fn keeps_changes_of_state_since(&self, instant: &str) {
+    pub(super) async fn keeps_changes_of_state_since(&self, instant: &str) {
         sqlx::query(
             "UPDATE _sqlx_migrations SET installed_on = $1::text::timestamptz WHERE version = 33",
         )
@@ -64,7 +64,7 @@ impl Desk {
     }
 
     /// The installation's time zone is `zone`.
-    async fn is_in(&self, zone: &str) {
+    pub(super) async fn is_in(&self, zone: &str) {
         sqlx::query("UPDATE installation_settings SET time_zone = $1")
             .bind(zone)
             .execute(&self.db)
@@ -114,7 +114,7 @@ impl Desk {
         }
     }
 
-    async fn overview(&self, query: &str) -> Value {
+    pub(super) async fn overview(&self, query: &str) -> Value {
         self.admin().await.get(&format!("{OVERVIEW}?{query}")).await
     }
 
@@ -379,6 +379,34 @@ async fn the_figures_are_filtered_by_customer_topic_priority_and_origin(db: PgPo
     let (status, json) = admin.call("POST", &uri, None).await;
     assert_eq!(status, DONE, "{json}");
 
+    // By where they come from and by priority: each in its order, or the one asked for alone.
+    let day = "from=2026-03-02&to=2026-03-02";
+    let overview = desk.overview(day).await;
+    assert_eq!(
+        overview["by_origin"],
+        json!([
+            {"origin": "mail", "tickets": 1}, {"origin": "portal", "tickets": 0},
+            {"origin": "addon", "tickets": 1}, {"origin": "agent", "tickets": 3},
+        ])
+    );
+    assert_eq!(
+        overview["by_priority"],
+        json!([
+            {"priority": "urgent", "tickets": 1}, {"priority": "high", "tickets": 0},
+            {"priority": "normal", "tickets": 3}, {"priority": "low", "tickets": 1},
+        ])
+    );
+    let by_hand = desk
+        .overview(&format!("{day}&origin=agent&priority=low"))
+        .await;
+    assert_eq!(
+        (&by_hand["by_origin"], &by_hand["by_priority"]),
+        (
+            &json!([{"origin": "agent", "tickets": 1}]),
+            &json!([{"priority": "low", "tickets": 1}])
+        )
+    );
+
     let nothing = Uuid::new_v4();
     for (filter, opened, resolved) in [
         (String::new(), 5, 2),
@@ -409,6 +437,24 @@ async fn the_figures_are_filtered_by_customer_topic_priority_and_origin(db: PgPo
             [(opened, 0), (resolved, 0)],
             "{filter}"
         );
+        // What the tickets opened are told by holds each of them once, and those open now are the
+        // Team tab's.
+        let overview = desk.overview(&query).await;
+        let sum = |told: &str| {
+            let told = overview[told].as_array().unwrap().iter();
+            told.map(|row| row["tickets"].as_i64().unwrap())
+                .sum::<i64>()
+        };
+        assert_eq!(sum("by_origin"), opened, "{filter}");
+        assert_eq!(sum("by_priority"), opened, "{filter}");
+        assert_eq!(sum("open_by_age"), opened - resolved, "{filter}");
+        assert_eq!(
+            overview["open_now"]["tickets"],
+            opened - resolved,
+            "{filter}"
+        );
+        let team = admin.get(&format!("{TEAM}?{query}")).await;
+        assert_eq!(overview["open_now"], team["open_now"], "{filter}");
     }
 }
 

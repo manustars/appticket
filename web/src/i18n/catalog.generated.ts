@@ -924,6 +924,38 @@ export interface Messages {
   "statistics.bucket.weekCut": { plural: false; placeholders: never; tags: never }
   "statistics.bucket.monthCut": { plural: false; placeholders: never; tags: never }
   "statistics.bucket.incomplete": { plural: false; placeholders: never; tags: never }
+  "statistics.nowLine": { plural: false; placeholders: never; tags: never }
+  "statistics.atRiskNow": { plural: false; placeholders: never; tags: never }
+  "statistics.atRiskNow.line": { plural: false; placeholders: never; tags: never }
+  "statistics.atRiskNow.noSla": { plural: false; placeholders: never; tags: never }
+  "statistics.stillOpen": { plural: false; placeholders: never; tags: never }
+  "statistics.stillOpen.open": { plural: false; placeholders: never; tags: never }
+  "statistics.stillOpen.by.day": { plural: false; placeholders: never; tags: never }
+  "statistics.stillOpen.by.week": { plural: false; placeholders: never; tags: never }
+  "statistics.stillOpen.by.month": { plural: false; placeholders: never; tags: never }
+  "statistics.stillOpen.none": { plural: false; placeholders: never; tags: never }
+  "statistics.stillOpen.noneRecorded": { plural: false; placeholders: never; tags: never }
+  "statistics.stillOpen.allToCome": { plural: false; placeholders: never; tags: never }
+  "statistics.stillOpen.notRecorded": { plural: false; placeholders: never; tags: never }
+  "statistics.stillOpen.toCome": { plural: false; placeholders: never; tags: never }
+  "statistics.age": { plural: false; placeholders: never; tags: never }
+  "statistics.age.line": { plural: false; placeholders: never; tags: never }
+  "statistics.age.open": { plural: false; placeholders: never; tags: never }
+  "statistics.age.opened": { plural: false; placeholders: never; tags: never }
+  "statistics.age.none": { plural: false; placeholders: never; tags: never }
+  "statistics.age.today": { plural: false; placeholders: never; tags: never }
+  "statistics.age.between": { plural: false; placeholders: "from" | "to"; tags: never }
+  "statistics.age.betweenShort": { plural: false; placeholders: "from" | "to"; tags: never }
+  "statistics.age.over": { plural: false; placeholders: "days"; tags: never }
+  "statistics.age.overShort": { plural: false; placeholders: "days"; tags: never }
+  "statistics.arrivals": { plural: false; placeholders: never; tags: never }
+  "statistics.arrivals.line": { plural: false; placeholders: never; tags: never }
+  "statistics.arrivals.hour": { plural: false; placeholders: never; tags: never }
+  "statistics.byOrigin": { plural: false; placeholders: never; tags: never }
+  "statistics.byPriority": { plural: false; placeholders: never; tags: never }
+  "statistics.byPriorityLine": { plural: false; placeholders: never; tags: never }
+  "statistics.openedInPeriod": { plural: false; placeholders: never; tags: never }
+  "statistics.noneOpened": { plural: false; placeholders: never; tags: never }
   "statistics.sla": { plural: false; placeholders: never; tags: never }
   "statistics.sla.firstResponse": { plural: false; placeholders: never; tags: never }
   "statistics.sla.solution": { plural: false; placeholders: never; tags: never }
@@ -1001,6 +1033,9 @@ export interface Messages {
   "chart.chartOf": { plural: false; placeholders: "title"; tags: never }
   "chart.keys": { plural: false; placeholders: never; tags: never }
   "chart.keysUpAndDown": { plural: false; placeholders: never; tags: never }
+  "chart.keysOfGrid": { plural: false; placeholders: never; tags: never }
+  "chart.scaleNone": { plural: false; placeholders: never; tags: never }
+  "chart.scaleMost": { plural: false; placeholders: "count"; tags: never }
   "service.back": { plural: false; placeholders: never; tags: never }
   "service.editTitle": { plural: false; placeholders: "name"; tags: never }
   "service.retire": { plural: false; placeholders: never; tags: never }

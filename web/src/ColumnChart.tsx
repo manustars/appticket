@@ -8,15 +8,20 @@ import { SlotChart } from './SlotChart'
 
 /**
  * `name`: what the chart shows, for screen readers. A chart of another period is another one, with a
- * `key` of its own, so that the keyboard enters it at its last slot again.
+ * `key` of its own, so that the keyboard enters it at its last slot again. `allLabels` as in SlotChart.
  */
-export function ColumnChart({ name, series, slots }: { name: string; series: Series<number>[]; slots: Slot[] }) {
+export function ColumnChart({ name, series, slots, allLabels }: {
+  name: string
+  series: Series<number>[]
+  slots: Slot[]
+  allLabels?: boolean
+}) {
   const { formatNumber } = useI18n()
   const hatching = useId()
   const ticks = countTicks(Math.max(...series.flatMap(({ values }) => values)))
   const top = ticks[ticks.length - 1]
   return (
-    <SlotChart name={name} series={series} slots={slots} ticks={ticks} tickWords={formatNumber}
+    <SlotChart name={name} series={series} slots={slots} ticks={ticks} tickWords={formatNumber} allLabels={allLabels}
       extent={(band) => {
         const { starts, width } = columnsIn(band, series.length)
         return { start: starts[0], end: starts[starts.length - 1] + width }

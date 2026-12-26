@@ -102,6 +102,13 @@ export const pairs = [
   // beside its line, in the tooltip and in the chart's table, so nothing is read from them.
   ['chart-grid', ['surface'], GUIDE],
   ['chart-axis', ['surface', 'sunk'], GUIDE],
+  // The shades of a week's grid, each apart from the one before it, from an empty cell's on: they
+  // show where the most is, and how many each cell counts is in its tooltip and in the table. The
+  // darkest is the first series, which shows on the card and on an empty cell as that does.
+  ['heat-1', ['heat-0', 'surface'], GUIDE],
+  ['heat-2', ['heat-1'], GUIDE],
+  ['heat-3', ['heat-2'], GUIDE],
+  ['heat-4', ['heat-3'], GUIDE],
 ]
 
 export const themes = ['light', 'dark']

@@ -7,8 +7,8 @@ import italian from './i18n/locales/it.json'
 import { createI18n } from './i18n/translate'
 import { defaultStatisticsFilters, type StatisticsFilters } from './route'
 import {
-  beingTyped, bucketSlot, changeWords, dayWords, deadlinesChangeWords, filterWords, noneOverTime, overTimeWords, percentWords, periodProblem,
-  feminineChangeWords, periodWords, shareChangeWords, shareWords,
+  ageSlot, beingTyped, bucketSlot, changeWords, dayWords, deadlinesChangeWords, filterWords, noneOverTime, overTimeWords, percentWords, periodProblem,
+  feminineChangeWords, hourWords, noneStillOpen, periodWords, shareChangeWords, shareWords, stillOpenSlot,
 } from './statisticsWords'
 
 const english = createI18n({ locale: 'en', catalog: en as Catalog }, () => {})
@@ -241,4 +241,48 @@ describe('two days that make no period', () => {
   ])('%s', (_, from, to, problem) => {
     expect(periodProblem({ from, to })).toBe(problem)
   })
+})
+
+describe('the tickets still open', () => {
+  const day = (from: string, open_at_end: number | null) => ({ from, to: from, whole: true, open_at_end })
+  const slot = (open: number | null, completeFrom: string | null, words = english) =>
+    stillOpenSlot(day('2026-03-02', open), 'day', completeFrom, words)
+
+  it('say why a day has no answer', () => {
+    expect(slot(3, null)).toEqual({ label: '2 Mar', name: 'Mon, 2 Mar 2026' })
+    // Known at the end of the day the record started on, though the figures are complete from the next.
+    expect(slot(0, '2026-03-03').note).toBeUndefined()
+    expect(slot(null, '2026-03-03').note).toBe('Not known: not recorded yet')
+    expect(slot(null, '2026-03-02').note).toBe('Still to come')
+    expect(slot(null, null, inItalian).note).toBe('Deve ancora venire')
+  })
+  it('are the same of a week that is cut, which says its days', () => {
+    const cut = { from: '2026-03-01', to: '2026-03-01', whole: false, open_at_end: 2 }
+    expect(stillOpenSlot(cut, 'week', null, english)).toEqual({ label: '1 Mar', name: '1 Mar 2026' })
+  })
+  it('are said to be none only where that is known', () => {
+    const none = (opens: (number | null)[], completeFrom: string | null) =>
+      noneStillOpen(opens.map((open, i) => day(`2026-03-0${i + 1}`, open)), completeFrom, english)
+    expect(none([0, 0], null)).toBe('No ticket was left open in this period.')
+    expect(none([0, null], null)).toBe('No ticket was left open in this period.')
+    expect(none([0, 1], null)).toBeUndefined()
+    expect(none([null, 0], '2026-03-02')).toBeUndefined()
+    expect(none([null, null], '2026-03-05')).toMatch(/^How many tickets were open in this period is not known/)
+    expect(none([null, null], null)).toBe('This period is still to come.')
+  })
+})
+
+describe('how old a ticket is', () => {
+  it.each([
+    [0, 0, 'Today', 'Today', 'Oggi'],
+    [1, 3, '1–3 d', '1 to 3 days ago', 'Da 1 a 3 giorni fa'],
+    [31, null, '> 30 d', 'More than 30 days ago', 'Più di 30 giorni fa'],
+  ])('from %s to %s days', (from_days, to_days, label, name, translated) => {
+    expect(ageSlot({ from_days, to_days }, english)).toEqual({ label, name })
+    expect(ageSlot({ from_days, to_days }, inItalian).name).toBe(translated)
+  })
+})
+
+it('an hour of the day goes to the next, the last to midnight', () => {
+  expect([0, 9, 23].map(hourWords)).toEqual(['00:00–01:00', '09:00–10:00', '23:00–00:00'])
 })

@@ -1,10 +1,14 @@
 // What the slots of a chart do under the pointer and the keyboard, however the chart is drawn
-// (SlotChart.tsx, BarChart.tsx): the one shown has the tooltip, the chart is one stop for Tab, and
-// two arrow keys, Home and End go along it. And how wide the chart is, as its words keep their size.
+// (SlotChart.tsx, BarChart.tsx, WeekGrid.tsx): the one shown has the tooltip, the chart is one stop
+// for Tab, and the arrow keys, Home and End go along it. And how wide the chart is, as its words keep their size.
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { slotOnKey } from './chart'
 
-/** `back` and `on` are the keys to the slot before and to the next; Tab enters first at `first`. */
-export function useChartSlots(count: number, { back, on, first }: { back: string; on: string; first: number }) {
+/**
+ * `back` and `on` are the keys to the slot before and to the next; Tab enters first at `first`. Slots
+ * in rows say how many each has, `across`: the up and down arrows go from row to row.
+ */
+export function useChartSlots(count: number, { first, ...keys }: { back: string; on: string; first: number; across?: number }) {
   const marks = useRef<(SVGGElement | null)[]>([])
   const [pointed, setPointed] = useState<number | null>(null)
   const [focused, setFocused] = useState<number | null>(null)
@@ -28,10 +32,10 @@ export function useChartSlots(count: number, { back, on, first }: { back: string
 
   const move = (e: KeyboardEvent, from: number) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return
-    const to = { [back]: from - 1, [on]: from + 1, Home: 0, End: last }[e.key]
+    const to = slotOnKey(e.key, from, count, keys)
     if (to === undefined) return
     e.preventDefault()
-    marks.current[Math.min(last, Math.max(0, to))]?.focus()
+    marks.current[to]?.focus()
   }
   return {
     shown,

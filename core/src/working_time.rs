@@ -176,6 +176,27 @@ impl TimeZone {
         OffsetDateTime::from_unix_timestamp_nanos(start.as_nanosecond())
             .map_err(|_| NoAnswer::TooFar)
     }
+
+    /// What the zone's clock is ahead of UTC by from `from` to `until`, in whole seconds, behind if
+    /// negative: each with the instant it holds from, in order, the first `from` itself.
+    pub fn offsets(
+        &self,
+        from: OffsetDateTime,
+        until: OffsetDateTime,
+    ) -> Result<Vec<(OffsetDateTime, i32)>, NoAnswer> {
+        let mut offsets = Vec::new();
+        let mut next = Some(from.unix_timestamp_nanos());
+        while let Some(start) = next.filter(|start| *start < until.unix_timestamp_nanos()) {
+            let instant = OffsetDateTime::from_unix_timestamp_nanos(start);
+            let seconds = i32::try_from(self.offset_at(start)? / SECOND);
+            offsets.push((
+                instant.map_err(|_| NoAnswer::TooFar)?,
+                seconds.map_err(|_| NoAnswer::TooFar)?,
+            ));
+            next = self.next_change(start)?;
+        }
+        Ok(offsets)
+    }
 }
 
 /// Which hours a time is counted in: an SLA says it for each priority.

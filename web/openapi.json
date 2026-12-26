@@ -8018,7 +8018,7 @@
         "tags": [
           "statistics"
         ],
-        "summary": "The Overview: the tickets opened and the tickets resolved in the period, each beside the period\nbefore, and through the period by day, by week or by month. Only tickets of customers within the\nagent's customer access are counted: a filter on another customer counts none, as one on a\ncustomer that does not exist.",
+        "summary": "The Overview: the tickets opened and the tickets resolved in the period, each beside the period\nbefore, and through the period by day, by week or by month, with how many were left open; when the\ntickets opened came, from where and with which priority; and, whatever the period, how many are\nopen now, how old they are and how many are at risk. Only tickets of customers within the agent's\ncustomer access are counted: a filter on another customer counts none, as one on a customer that\ndoes not exist.",
         "operationId": "statistics_overview",
         "parameters": [
           {
@@ -16616,6 +16616,29 @@
         ],
         "description": "Who or what changed a ticket's state. More kinds may come: read `kind` and skip the ones you\ndo not know."
       },
+      "StatisticsArrivalsOnDay": {
+        "type": "object",
+        "description": "The tickets opened on a day of the week, over all those of the period.",
+        "required": [
+          "day",
+          "by_hour"
+        ],
+        "properties": {
+          "by_hour": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "By the hour the installation's clock read, one for each from 0 to 23. An hour the clock goes\nthrough twice, as when summer time ends, counts the tickets of both times.",
+            "maxItems": 24,
+            "minItems": 24
+          },
+          "day": {
+            "$ref": "#/components/schemas/Weekday"
+          }
+        }
+      },
       "StatisticsBucket": {
         "allOf": [
           {
@@ -16740,6 +16763,65 @@
           }
         }
       },
+      "StatisticsOpenOfAge": {
+        "type": "object",
+        "description": "Tickets open now, by how many days ago they were opened in the installation's time zone.",
+        "required": [
+          "from_days",
+          "tickets"
+        ],
+        "properties": {
+          "from_days": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The fewest days ago: 0 for today."
+          },
+          "tickets": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "to_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The most days ago, included; null for the last band, which has no end."
+          }
+        }
+      },
+      "StatisticsOpenedFrom": {
+        "type": "object",
+        "required": [
+          "origin",
+          "tickets"
+        ],
+        "properties": {
+          "origin": {
+            "$ref": "#/components/schemas/TicketOrigin"
+          },
+          "tickets": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "StatisticsOpenedWithPriority": {
+        "type": "object",
+        "required": [
+          "priority",
+          "tickets"
+        ],
+        "properties": {
+          "priority": {
+            "$ref": "#/components/schemas/Priority"
+          },
+          "tickets": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "StatisticsOverview": {
         "allOf": [
           {
@@ -16750,16 +16832,61 @@
             "required": [
               "opened",
               "resolved",
-              "over_time"
+              "over_time",
+              "open_now",
+              "open_by_age",
+              "arrivals",
+              "by_origin",
+              "by_priority"
             ],
             "properties": {
+              "arrivals": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/StatisticsArrivalsOnDay"
+                },
+                "description": "The tickets opened in the period by when in the week, from Monday to Sunday."
+              },
+              "at_risk_now": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "Those of them with a deadline at risk, or missed and not ended yet. Null while the help desk\nhas no SLA, when no ticket can have a deadline."
+              },
+              "by_origin": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/StatisticsOpenedFrom"
+                },
+                "description": "The same tickets by where they come from: every origin, also with no ticket, or the one the\nfigures are filtered on."
+              },
+              "by_priority": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/StatisticsOpenedWithPriority"
+                },
+                "description": "The same tickets by the priority they have now, the most urgent first: every one, also with no\nticket, or the one the figures are filtered on."
+              },
+              "open_by_age": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/StatisticsOpenOfAge"
+                },
+                "description": "The tickets open now by how many days ago they were opened, the newest first: every band,\nalso with no ticket."
+              },
+              "open_now": {
+                "$ref": "#/components/schemas/StatisticsOpenNow",
+                "description": "The tickets open or waiting when the figures are read, whatever the period."
+              },
               "opened": {
                 "$ref": "#/components/schemas/StatisticsFigure",
                 "description": "The tickets opened in the period."
               },
               "over_time": {
                 "$ref": "#/components/schemas/StatisticsTicketsOverTime",
-                "description": "The same tickets by when, over the period."
+                "description": "The same tickets by when, over the period, and how many were left open."
               },
               "resolved": {
                 "$ref": "#/components/schemas/StatisticsFigure",
@@ -16768,7 +16895,7 @@
             }
           }
         ],
-        "description": "The first tab of the statistics: how many tickets come in and how many are solved."
+        "description": "The first tab of the statistics: how many tickets come in and how many are solved, how many are\nleft open, and what comes in: when, from where and with which priority."
       },
       "StatisticsPeriod": {
         "type": "object",
@@ -17163,6 +17290,14 @@
               "resolved"
             ],
             "properties": {
+              "open_at_end": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "The tickets that were open or waiting at the end of its last day, or are now while that is\nnot over. Null while it has not started, and when it cannot be known, as it ended before the\ncore kept the changes of a ticket's state and a ticket counted here is that old."
+              },
               "opened": {
                 "type": "integer",
                 "format": "int64"
@@ -17174,7 +17309,7 @@
             }
           }
         ],
-        "description": "The tickets counted in a day, a week or a month: over all of them, the figures of the period."
+        "description": "The tickets counted in a day, a week or a month: those opened and those resolved are, over all\nof them, the figures of the period."
       },
       "StatisticsTicketsOverTime": {
         "type": "object",

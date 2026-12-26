@@ -1,6 +1,7 @@
-// A chart of shares over time: for each series a line with a point for each slot that has a value,
-// on an axis of hundredths, and across them the share they are measured against, with its words.
-import { linePath, shareTicks, type LineSeries, type Slot } from './chart'
+// A chart of lines over time: for each series a line with a point for each slot that has a value. Of
+// counts, on an axis from zero; or of shares, on one of hundredths, and across them the share they
+// are measured against, with its words.
+import { countTicks, linePath, shareTicks, type LineSeries, type Slot } from './chart'
 import { useI18n } from './i18n/context'
 import { PointMark } from './SeriesMark'
 import { SlotChart } from './SlotChart'
@@ -10,27 +11,28 @@ const HALF_POINT = 6
 /** The room the words of the line across take above it. */
 const WORDS_ROOM = 20
 
-/** `against`: the share the others are measured against, in hundredths, and how it is said. */
+/** `against`: of shares, the one they are measured against, in hundredths, and how it is said. */
 export function LineChart({ name, series, slots, against }: {
   name: string
   series: LineSeries[]
   slots: Slot[]
-  against: { percent: number; words: string }
+  against?: { percent: number; words: string }
 }) {
   const { formatNumber } = useI18n()
   const known = series.flatMap(({ values }) => values).filter((value) => value !== null)
   // The first series is drawn last: its points show inside the second's where the two are the same.
   const drawn = [...series].reverse()
   return (
-    <SlotChart name={`${name}. ${against.words}`} series={series} slots={slots}
-      ticks={shareTicks(Math.min(against.percent, ...known))} tickWords={(value) => `${formatNumber(value)}%`}
+    <SlotChart name={against ? `${name}. ${against.words}` : name} series={series} slots={slots}
+      ticks={against ? shareTicks(Math.min(against.percent, ...known)) : countTicks(Math.max(0, ...known))}
+      tickWords={(value) => (against ? `${formatNumber(value)}%` : formatNumber(value))}
       extent={(band) => ({ start: band / 2 - HALF_POINT, end: band / 2 + HALF_POINT })}
       over={({ left, right, band, start, y }) => {
         const x = (i: number) => start(i) + band / 2
-        const at = y(against.percent)
+        const at = against ? y(against.percent) : 0
         return (
           <>
-            <line className="chart-against" x1={left} x2={right} y1={at} y2={at} />
+            {against && <line className="chart-against" x1={left} x2={right} y1={at} y2={at} />}
             {drawn.map((s) => (
               <g key={s.name}>
                 <path className={`series-line-${s.colour}`} d={linePath(s.values, x, y)} />
@@ -41,9 +43,11 @@ export function LineChart({ name, series, slots, against }: {
             ))}
             {/* Above its line, or under it where that is at the top of the chart; over the series, or
                 they would strike its digits. The points it covers are in the tooltip and the table. */}
-            <text className="chart-against-words" x={right} y={at < WORDS_ROOM ? at + 16 : at - 6} textAnchor="end">
-              {against.words}
-            </text>
+            {against && (
+              <text className="chart-against-words" x={right} y={at < WORDS_ROOM ? at + 16 : at - 6} textAnchor="end">
+                {against.words}
+              </text>
+            )}
           </>
         )
       }} />

@@ -9,6 +9,7 @@ import { CountBox } from './CountBox'
 import { Change, FigureBox } from './FigureBox'
 import { useI18n } from './i18n/context'
 import { MeasureBar } from './MeasureBar'
+import { OpenNowBox } from './OpenNowBox'
 import { feminineChangeWords, metWords, percentWords, shareChangeWords } from './statisticsWords'
 
 /** Proposals as a share says it: those accepted are the ones met of those decided. */
@@ -22,8 +23,7 @@ export function StatisticsTeamTab({ answer, query }: { answer: StatisticsTeam; q
   return (
     <>
       <div className="count-boxes">
-        <CountBox label={t('statistics.team.openNow')} value={formatNumber(openNow.tickets)} empty={openNow.tickets === 0}
-          line={t('statistics.team.waitingForHelpDesk', { count: openNow.waiting_for_help_desk })} />
+        <OpenNowBox openNow={openNow} />
         <CountBox label={t('statistics.team.unassigned')} value={formatNumber(openNow.unassigned)}
           empty={openNow.unassigned === 0} tone="warn" line={t('statistics.team.unassignedLine')} />
         <ProposalsBox figure={answer.proposals} />

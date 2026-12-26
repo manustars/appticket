@@ -1,7 +1,7 @@
 // The numbers behind a chart: the marks of its axis, its columns and the names under it.
 import { describe, expect, it } from 'vitest'
 import {
-  barPath, barsIn, columnHeight, columnPath, columnsIn, countTicks, cutName, heightOf, isLabelled, linePath, shareTicks, tooltipPlace, valueWords,
+  barPath, barsIn, columnHeight, columnPath, columnsIn, countTicks, cutName, heightOf, isLabelled, linePath, shareTicks, tooltipPlace, valueWords, hoursEvery, shadeOf, slotOnKey,
 } from './chart'
 
 describe('the marks of the axis of a count', () => {
@@ -159,5 +159,32 @@ describe('a value in words', () => {
   it('is what the series says it is', () => {
     const series = { name: 'Solution', colour: 2 as const, values: [90, null], words: ['90% (9 of 10)', 'None ended'] }
     expect([0, 1].map((i) => valueWords(series, i, plain))).toEqual(['90% (9 of 10)', 'None ended'])
+  })
+})
+
+describe('the grid of a week', () => {
+  it('shades a cell by its share of the fullest, and one that counts anything', () => {
+    expect([0, 1, 25, 26, 50, 75, 76, 100].map((value) => shadeOf(value, 100))).toEqual([0, 1, 1, 2, 2, 3, 4, 4])
+    expect(shadeOf(1, 1000)).toBe(1)
+    expect(shadeOf(1, 1)).toBe(4)
+    expect(shadeOf(0, 0)).toBe(0)
+  })
+  it.each([[45, 1], [22, 1], [12, 2], [10, 3], [5, 6], [2, 12]])('with cells %d wide writes the hours every %d', (cell, every) => {
+    expect(hoursEvery(cell)).toBe(every)
+  })
+})
+
+describe('the keys of a chart', () => {
+  it('go along its slots, and stop at its ends', () => {
+    const go = (key: string, from: number) => slotOnKey(key, from, 5, { back: 'ArrowLeft', on: 'ArrowRight' })
+    expect([go('ArrowRight', 1), go('ArrowRight', 4), go('ArrowLeft', 1), go('ArrowLeft', 0)]).toEqual([2, 4, 0, 0])
+    expect([go('Home', 3), go('End', 3), go('ArrowUp', 3), go('Tab', 3)]).toEqual([0, 4, undefined, undefined])
+  })
+  it('go along a row of a grid and from row to row, never out of it', () => {
+    // Three rows of four.
+    const go = (key: string, from: number) => slotOnKey(key, from, 12, { back: 'ArrowLeft', on: 'ArrowRight', across: 4 })
+    expect([go('ArrowRight', 5), go('ArrowRight', 7), go('ArrowLeft', 4)]).toEqual([6, 7, 4])
+    expect([go('ArrowDown', 5), go('ArrowDown', 9), go('ArrowUp', 5), go('ArrowUp', 2)]).toEqual([9, 9, 1, 2])
+    expect([go('Home', 6), go('End', 6)]).toEqual([0, 11])
   })
 })
