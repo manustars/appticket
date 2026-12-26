@@ -32,5 +32,5 @@ FROM tickets t
 WHERE t.id = d.ticket_id AND t.state = 'closed' AND d.ended_at IS NULL;
 
 -- The solution deadline of a ticket that waits now keeps its due instant, as only the core counts
--- how much of its time was left: it runs until the ticket next changes state, as it did until now,
--- and stops the next time the ticket waits. One met on a ticket reopened since stays met until then.
+-- how much of its time was left: this wait is not given back, and the next ones are. One met on a
+-- ticket reopened since stays met, unless the ticket waits or is reopened once more.

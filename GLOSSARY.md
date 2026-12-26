@@ -239,9 +239,9 @@ is resolved.
 _Avoid_: Reaction time, time to first answer, resolution time, time to fix
 
 **Deadline**:
-The moment a ticket's first reply or its solution is due under its SLA; it is met or missed, and
-one that was missed stays missed. While a ticket waits its solution deadline is stopped, with no such
-moment until the ticket is open again.
+The moment a ticket's first reply or its solution is due under its SLA. It ends met, missed or, when
+the ticket is closed first, neither; one that was missed stays missed. While a ticket waits, its
+solution deadline is stopped, with no such moment, unless it was missed already.
 _Avoid_: Due date, target, expiry, breach (say "missed deadline")
 
 **Nearest deadline**:
