@@ -486,13 +486,36 @@ async fn names_only_within(
     })
 }
 
+/// The regular expression of an id as jsonb writes it, with its quotes.
+macro_rules! id_in_json {
+    () => {
+        "\"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\""
+    };
+}
+
+/// The SQL condition that `$list`, a jsonb value, is a list of ids and of nothing else.
+macro_rules! is_list_of_ids {
+    ($list:literal) => {
+        concat!(
+            "(",
+            $list,
+            ")::text ~* '^\\[(",
+            $crate::proposals::id_in_json!(),
+            "(, ",
+            $crate::proposals::id_in_json!(),
+            ")*)?\\]$'"
+        )
+    };
+}
+
 /// The SQL condition that the proposal `p` names nothing outside the customers of `$access`, for
 /// counting many at once: what [`names_only_within`] says of one. It holds for no content this
 /// version cannot read, nor for a kind it does not name: a new kind is added here too. The first
 /// asset answers for all: a proposal names assets of the one customer its ticket had, and an asset
-/// never changes customer. What a proposal names is looked up by its key, one proposal at a time:
-/// the list of all that is in the access can be too long for the database to keep at hand. Expands
-/// to a literal, to put into `concat!`.
+/// never changes customer. What a content names is compared as jsonb writes it, type and all, before
+/// it is cast, so that one that cannot be read never fails the query. The tickets and the assets are
+/// asked for so that the database can look each up by its key where those in the access are too many
+/// to keep at hand. Expands to a literal, to put into `concat!`.
 macro_rules! proposal_names_only_within {
     ($access:literal) => {
         concat!(
@@ -503,7 +526,7 @@ macro_rules! proposal_names_only_within {
             $access,
             "::text[])
                  WHEN 'attach' THEN CASE
-                     WHEN pg_input_is_valid(p.content ->> 'ticket_number', 'bigint') THEN EXISTS (
+                     WHEN (p.content -> 'ticket_number')::text ~ '^[0-9]{1,18}$' THEN EXISTS (
                          SELECT 1 FROM tickets named
                          WHERE named.number = (p.content ->> 'ticket_number')::bigint
                            AND named.customer_id = ANY (",
@@ -511,23 +534,27 @@ macro_rules! proposal_names_only_within {
             ")) END
                  END
              WHEN 'assets' THEN CASE
-                 WHEN pg_input_is_valid(translate(p.content ->> 'asset_ids', '[]\"', '{}'), 'uuid[]')
-                 THEN EXISTS (
+                 WHEN ",
+            $crate::proposals::is_list_of_ids!("p.content -> 'asset_ids'"),
+            " THEN EXISTS (
                      SELECT 1 FROM assets named
                      WHERE named.id = (p.content -> 'asset_ids' ->> 0)::uuid
                        AND named.customer_id = ANY (",
             $access,
             ")) END
-             WHEN 'services' THEN
-                 pg_input_is_valid(translate(p.content ->> 'service_ids', '[]\"', '{}'), 'uuid[]')
+             WHEN 'services' THEN ",
+            $crate::proposals::is_list_of_ids!("p.content -> 'service_ids'"),
+            "
              WHEN 'priority' THEN p.content ->> 'priority' IN ('low', 'normal', 'high', 'urgent')
-             WHEN 'topic' THEN pg_input_is_valid(p.content ->> 'topic_id', 'uuid')
+             WHEN 'topic' THEN (p.content -> 'topic_id')::text ~* '^",
+            $crate::proposals::id_in_json!(),
+            "$'
              WHEN 'reply' THEN jsonb_typeof(p.content -> 'body') = 'string'
              ELSE false END)"
         )
     };
 }
-pub(crate) use proposal_names_only_within;
+pub(crate) use {id_in_json, is_list_of_ids, proposal_names_only_within};
 
 /// Of the open proposals `rows`, on tickets or messages shown to an agent with `access`, those
 /// shown to them, each with its content when it is known here.

@@ -221,11 +221,8 @@ fn by_view(team: &Value) -> Vec<i64> {
 #[sqlx::test]
 async fn open_now_are_the_tickets_open_or_waiting_whatever_the_period(db: PgPool) {
     let team = Team::new(db).await;
-    let marco = sqlx::query_scalar::<_, Uuid>("SELECT id FROM agents WHERE email = $1")
-        .bind(ADMIN)
-        .fetch_one(&team.db)
-        .await
-        .unwrap();
+    let agents = team.admin().await.get("/api/agents").await;
+    let marco = &agents[0]["id"];
     for (state, assigned) in [
         ("open", true),
         ("open", true),
@@ -717,7 +714,11 @@ async fn a_proposal_that_cannot_be_read_counts_for_no_limited_agent(db: PgPool) 
                     json!({"action": "forward"}),
                     json!({"action": "attach", "ticket_number": "the first"}),
                     json!({"action": "attach", "ticket_number": 1e30}),
+                    json!({"action": "attach", "ticket_number": number.to_string()}),
+                    json!({"action": "attach", "ticket_number": [number]}),
+                    json!({"action": "attach", "ticket_number": null}),
                     json!({"action": "open_ticket"}),
+                    json!({"action": "open_ticket", "customer_id": [team.brightfield]}),
                 ],
             ),
             Kind::Priority => (
@@ -726,7 +727,12 @@ async fn a_proposal_that_cannot_be_read_counts_for_no_limited_agent(db: PgPool) 
             ),
             Kind::Topic => (
                 vec![json!({"topic_id": anything})],
-                vec![json!({"topic_id": "Badges"}), json!({"path": ["Badges"]})],
+                vec![
+                    json!({"topic_id": "Badges"}),
+                    json!({"topic_id": [anything]}),
+                    json!({"topic_id": null}),
+                    json!({"path": ["Badges"]}),
+                ],
             ),
             Kind::Assets => (
                 vec![json!({"asset_ids": [pc]}), json!({"asset_ids": [pc, pc]})],
@@ -734,11 +740,24 @@ async fn a_proposal_that_cannot_be_read_counts_for_no_limited_agent(db: PgPool) 
                     json!({"asset_ids": pc}),
                     json!({"asset_ids": [pc, "PC-0042"]}),
                     json!({"asset_ids": {"id": pc}}),
+                    json!({"asset_ids": [[pc]]}),
+                    json!({"asset_ids": [pc, [pc]]}),
+                    json!({"asset_ids": ["null"]}),
+                    json!({"asset_ids": [null]}),
+                    json!({"asset_ids": [pc, null]}),
+                    json!({"asset_ids": json!([pc]).to_string()}),
                 ],
             ),
             Kind::Services => (
                 vec![json!({"service_ids": [anything, anything]})],
-                vec![json!({"service_ids": "mail"}), json!({})],
+                vec![
+                    json!({"service_ids": "mail"}),
+                    json!({"service_ids": [[anything]]}),
+                    json!({"service_ids": ["null"]}),
+                    json!({"service_ids": [null]}),
+                    json!({"service_ids": json!([anything]).to_string()}),
+                    json!({}),
+                ],
             ),
             Kind::Reply => (
                 vec![json!({"body": "Restart it."})],
@@ -780,24 +799,23 @@ async fn no_figure_names_an_agent(db: PgPool) {
     let team = Team::new(db).await;
     let everywhere = &CustomerAccess::All;
     agent_with(&team.db, LENA, &[Permission::WorkTickets], everywhere).await;
-    let agents: Vec<(Uuid, String, String)> =
-        sqlx::query_as("SELECT id, name, email FROM agents ORDER BY email")
-            .fetch_all(&team.db)
-            .await
-            .unwrap();
+    let agents = team.admin().await.get("/api/agents").await;
+    let agents = agents.as_array().unwrap();
+    assert_eq!(agents.len(), 2);
     let pc = team.reached(team.brightfield, "PC-0042").await;
     let number = team.opens(team.brightfield, "2026-03-03T10:00:00Z").await;
     let uri = format!("/api/tickets/{number}/assignee");
-    let body = json!({"agent_id": agents[1].0});
+    let body = json!({"agent_id": agents[0]["id"]});
     team.admin().await.does("PUT", &uri, body, DONE).await;
     team.decided(number, high(), "accept", NOON).await;
     team.connects((pc, "desktop"), Some(number), NOON).await;
     let answer = team.team(DAY).await;
     assert_eq!(open_now(&answer), [1, 1, 0]);
     let written = answer.to_string();
-    for (id, name, email) in &agents {
-        for word in [&id.to_string(), name, email] {
-            assert!(!written.contains(word.as_str()), "{word} in {written}");
+    for agent in agents {
+        let [id, name, email] = ["id", "name", "email"].map(|of| agent[of].as_str().unwrap());
+        for word in [id, name, email] {
+            assert!(!written.contains(word), "{word} in {written}");
         }
         for parameter in ["agent", "assignee"] {
             let query = format!("{DAY}&{parameter}={id}");
