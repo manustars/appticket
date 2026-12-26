@@ -1,5 +1,5 @@
 -- The figures of other agents can be seen by whoever has a permission for it, and a ready-made role
--- holds it (docs/domain-rules.md, "Agents and roles"; ADR 0021).
+-- holds it (docs/domain-rules.md, "Agents, roles and permissions"; ADR 0021).
 
 -- No role there before the upgrade gets the permission, the default one included, while the
 -- Administrator, which stores none, allows it as it allows every other.
