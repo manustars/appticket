@@ -2,8 +2,9 @@
 //! from what the core keeps, never stored, over a period and within the reading agent's customer
 //! access.
 //!
-//! What every figure is read by is here once: the period, as days in the installation's time zone,
-//! and the tickets the page is narrowed to. The figures of a tab are a read of their own.
+//! What every figure is read by is here once: the period and the one before it (`Span`), as days in
+//! the installation's time zone, and the tickets the page is narrowed to (`ticket_counts!`). The
+//! figures of a tab are a read of their own.
 
 use serde::Serialize;
 use sqlx::PgPool;
@@ -140,6 +141,11 @@ macro_rules! ticket_counts {
 }
 
 /// A query with the parameters of `ticket_counts!` bound; its own start at `$6`.
+///
+/// It is planned each time it runs, not kept prepared on its connection: after a few runs the
+/// database would take one plan for any parameters, which for these conditions, each of which may
+/// not narrow, expects hardly a ticket and is many times slower on a large help desk. Planning takes
+/// far less than counting.
 macro_rules! counting {
     ($query:expr, $access:expr, $filters:expr) => {
         $query
@@ -148,6 +154,7 @@ macro_rules! counting {
             .bind($filters.priority)
             .bind($filters.origin)
             .bind($filters.topic)
+            .persistent(false)
     };
 }
 
@@ -161,7 +168,7 @@ pub struct Figure {
     /// day from which the figures are complete.
     before: Option<i64>,
     /// The change from the period before, in hundredths of what it was then, rounded: 50 for half
-    /// as many again, -100 for none left. Null without a figure before, or when it was zero.
+    /// as many again, -100 for none left and never otherwise. Null without a figure before, or when it was zero.
     change_percent: Option<i64>,
 }
 
@@ -171,18 +178,19 @@ impl Figure {
             value,
             before,
             change_percent: before.filter(|before| *before > 0).map(|before| {
-                // Halves away from zero, as people round.
+                // Halves away from zero, as people round; but a few left of many are not none.
                 let (change, half) = ((value - before) * 100, before / 2);
-                (change + if change < 0 { -half } else { half }) / before
+                let percent = (change + if change < 0 { -half } else { half }) / before;
+                if value > 0 { percent.max(-99) } else { percent }
             }),
         }
     }
 }
 
-/// The first tab of the statistics: how many tickets come in and how many are solved.
+/// What the figures of a tab are of, which the read of every tab says beside them.
 #[derive(Debug, Serialize, ToSchema)]
-#[schema(as = StatisticsOverview)]
-pub struct Overview {
+#[schema(as = StatisticsCovered)]
+pub struct Covered {
     period: Period,
     /// The period each figure is compared with.
     period_before: Period,
@@ -192,6 +200,61 @@ pub struct Overview {
     /// ticket counted here was opened before the core kept them.
     #[schema(format = Date)]
     complete_from: Option<String>,
+}
+
+/// A period to count in and the one before it: as the instants that a query binds, and as the
+/// answer says them.
+///
+/// Each goes from the first instant of a day to that of the day after its last, so that the two
+/// have nothing between them and share nothing.
+struct Span {
+    /// Where the period before starts.
+    before_from: OffsetDateTime,
+    /// Where the period before ends and the period starts.
+    from: OffsetDateTime,
+    /// Where the period ends, which is no instant of its own.
+    end: OffsetDateTime,
+    covered: Covered,
+}
+
+impl Span {
+    /// The span of the period `asked` for at `now`; whether its figures are complete is of the
+    /// tickets that `access` and `filters` leave.
+    async fn asked(
+        db: &PgPool,
+        access: &CustomerAccess,
+        asked: Asked,
+        filters: Filters,
+        now: OffsetDateTime,
+    ) -> Result<Span> {
+        let zone = slas::installation_time_zone(db).await?;
+        let days = Days::asked(asked, zone.day_at(now)?)?;
+        let Some(before) = days.before() else {
+            return rule("a period has a period of the same length before it");
+        };
+        let Some(after) = days.to.next_day() else {
+            return rule("a period ends on a day that has another after it");
+        };
+        let complete_from = complete_from(db, &zone, before.from, access, filters).await?;
+        Ok(Span {
+            before_from: zone.start_of(before.from)?,
+            from: zone.start_of(days.from)?,
+            end: zone.start_of(after)?,
+            covered: Covered {
+                period: days.period(),
+                period_before: before.period(),
+                complete_from: complete_from.map(written_day),
+            },
+        })
+    }
+}
+
+/// The first tab of the statistics: how many tickets come in and how many are solved.
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = StatisticsOverview)]
+pub struct Overview {
+    #[serde(flatten)]
+    covered: Covered,
     /// The tickets opened in the period.
     opened: Figure,
     /// The tickets whose last solution is in the period and still stands. One reopened since is
@@ -207,21 +270,7 @@ pub async fn overview(
     filters: Filters,
     now: OffsetDateTime,
 ) -> Result<Overview> {
-    let zone = slas::installation_time_zone(db).await?;
-    let days = Days::asked(asked, zone.day_at(now)?)?;
-    let Some(days_before) = days.before() else {
-        return rule("a period has a period of the same length before it");
-    };
-    // From the first instant of a day to that of the day after the last, so that the two periods
-    // have nothing between them and share nothing.
-    let from = zone.start_of(days.from)?;
-    let before_from = zone.start_of(days_before.from)?;
-    let end = match days.to.next_day() {
-        Some(after) => zone.start_of(after)?,
-        None => return rule("a period ends on a day that has another after it"),
-    };
-    let complete_from = complete_from(db, &zone, days_before.from, access, filters).await?;
-
+    let span = Span::asked(db, access, asked, filters, now).await?;
     let query = sqlx::query_as(concat!(
         // A solution stands while the ticket leaves Resolved for Closed only.
         "WITH opened AS (
@@ -246,17 +295,17 @@ pub async fn overview(
     ));
     let (opened, opened_before, resolved, resolved_before): (i64, i64, i64, i64) =
         counting!(query, access, filters)
-            .bind(before_from)
-            .bind(from)
-            .bind(end)
+            .bind(span.before_from)
+            .bind(span.from)
+            .bind(span.end)
             .fetch_one(db)
             .await?;
+    // The history is needed whole to compare what is counted from it.
+    let compared = span.covered.complete_from.is_none();
     Ok(Overview {
-        period: days.period(),
-        period_before: days_before.period(),
-        complete_from: complete_from.map(written_day),
+        covered: span.covered,
         opened: Figure::new(opened, Some(opened_before)),
-        resolved: Figure::new(resolved, complete_from.is_none().then_some(resolved_before)),
+        resolved: Figure::new(resolved, compared.then_some(resolved_before)),
     })
 }
 

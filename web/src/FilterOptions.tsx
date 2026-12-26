@@ -1,5 +1,5 @@
 // The options of the selects that narrow a page to a customer or to a topic, those with only a past
-// apart from the others: an offboarded customer and a retired topic keep their tickets, so they can
+// apart from the others: an offboarded customer keeps its tickets and assets, and a retired topic its tickets, so they can
 // be picked too. What the address asks for and the list does not have, as a customer outside the
 // agent's customer access, has an option of its own, called `unknown`.
 import type { CustomerSummary, Topic } from './api/client'

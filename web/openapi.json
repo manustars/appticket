@@ -7942,7 +7942,7 @@
             }
           },
           "409": {
-            "description": "A period that ends before it starts or is too long, or a time zone of the installation that the core does not know",
+            "description": "A period that ends before it starts, is longer than three years or is not within the years 2000 to 2999, or a time zone of the installation that the core does not know",
             "content": {
               "application/json": {
                 "schema": {
@@ -16009,6 +16009,31 @@
         ],
         "description": "Who or what changed a ticket's state. More kinds may come: read `kind` and skip the ones you\ndo not know."
       },
+      "StatisticsCovered": {
+        "type": "object",
+        "description": "What the figures of a tab are of, which the read of every tab says beside them.",
+        "required": [
+          "period",
+          "period_before"
+        ],
+        "properties": {
+          "complete_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The day from which the figures are complete, when the period or the one before starts\nearlier: the first whole day on which the core kept every change of a ticket's state. A\nticket resolved before is counted as opened only. Null when nothing is missing, as when no\nticket counted here was opened before the core kept them."
+          },
+          "period": {
+            "$ref": "#/components/schemas/StatisticsPeriod"
+          },
+          "period_before": {
+            "$ref": "#/components/schemas/StatisticsPeriod",
+            "description": "The period each figure is compared with."
+          }
+        }
+      },
       "StatisticsFigure": {
         "type": "object",
         "description": "A figure over the period, beside the same over the period before, which has as many days and\nends where the period starts.",
@@ -16030,7 +16055,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "The change from the period before, in hundredths of what it was then, rounded: 50 for half\nas many again, -100 for none left. Null without a figure before, or when it was zero."
+            "description": "The change from the period before, in hundredths of what it was then, rounded: 50 for half\nas many again, -100 for none left and never otherwise. Null without a figure before, or when it was zero."
           },
           "value": {
             "type": "integer",
@@ -16039,39 +16064,29 @@
         }
       },
       "StatisticsOverview": {
-        "type": "object",
-        "description": "The first tab of the statistics: how many tickets come in and how many are solved.",
-        "required": [
-          "period",
-          "period_before",
-          "opened",
-          "resolved"
-        ],
-        "properties": {
-          "complete_from": {
-            "type": [
-              "string",
-              "null"
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/StatisticsCovered"
+          },
+          {
+            "type": "object",
+            "required": [
+              "opened",
+              "resolved"
             ],
-            "format": "date",
-            "description": "The day from which the figures are complete, when the period or the one before starts\nearlier: the first whole day on which the core kept every change of a ticket's state. A\nticket resolved before is counted as opened only. Null when nothing is missing, as when no\nticket counted here was opened before the core kept them."
-          },
-          "opened": {
-            "$ref": "#/components/schemas/StatisticsFigure",
-            "description": "The tickets opened in the period."
-          },
-          "period": {
-            "$ref": "#/components/schemas/StatisticsPeriod"
-          },
-          "period_before": {
-            "$ref": "#/components/schemas/StatisticsPeriod",
-            "description": "The period each figure is compared with."
-          },
-          "resolved": {
-            "$ref": "#/components/schemas/StatisticsFigure",
-            "description": "The tickets whose last solution is in the period and still stands. One reopened since is\nnot among them until it is resolved again; one closed after it was resolved is, and one\nclosed without being resolved never is."
+            "properties": {
+              "opened": {
+                "$ref": "#/components/schemas/StatisticsFigure",
+                "description": "The tickets opened in the period."
+              },
+              "resolved": {
+                "$ref": "#/components/schemas/StatisticsFigure",
+                "description": "The tickets whose last solution is in the period and still stands. One reopened since is\nnot among them until it is resolved again; one closed after it was resolved is, and one\nclosed without being resolved never is."
+              }
+            }
           }
-        }
+        ],
+        "description": "The first tab of the statistics: how many tickets come in and how many are solved."
       },
       "StatisticsPeriod": {
         "type": "object",

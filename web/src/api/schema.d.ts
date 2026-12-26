@@ -5594,6 +5594,20 @@ export interface components {
             /** @enum {string} */
             kind: "addon";
         };
+        /** @description What the figures of a tab are of, which the read of every tab says beside them. */
+        StatisticsCovered: {
+            /**
+             * Format: date
+             * @description The day from which the figures are complete, when the period or the one before starts
+             *     earlier: the first whole day on which the core kept every change of a ticket's state. A
+             *     ticket resolved before is counted as opened only. Null when nothing is missing, as when no
+             *     ticket counted here was opened before the core kept them.
+             */
+            complete_from?: string | null;
+            period: components["schemas"]["StatisticsPeriod"];
+            /** @description The period each figure is compared with. */
+            period_before: components["schemas"]["StatisticsPeriod"];
+        };
         /**
          * @description A figure over the period, beside the same over the period before, which has as many days and
          *     ends where the period starts.
@@ -5608,27 +5622,16 @@ export interface components {
             /**
              * Format: int64
              * @description The change from the period before, in hundredths of what it was then, rounded: 50 for half
-             *     as many again, -100 for none left. Null without a figure before, or when it was zero.
+             *     as many again, -100 for none left and never otherwise. Null without a figure before, or when it was zero.
              */
             change_percent?: number | null;
             /** Format: int64 */
             value: number;
         };
         /** @description The first tab of the statistics: how many tickets come in and how many are solved. */
-        StatisticsOverview: {
-            /**
-             * Format: date
-             * @description The day from which the figures are complete, when the period or the one before starts
-             *     earlier: the first whole day on which the core kept every change of a ticket's state. A
-             *     ticket resolved before is counted as opened only. Null when nothing is missing, as when no
-             *     ticket counted here was opened before the core kept them.
-             */
-            complete_from?: string | null;
+        StatisticsOverview: components["schemas"]["StatisticsCovered"] & {
             /** @description The tickets opened in the period. */
             opened: components["schemas"]["StatisticsFigure"];
-            period: components["schemas"]["StatisticsPeriod"];
-            /** @description The period each figure is compared with. */
-            period_before: components["schemas"]["StatisticsPeriod"];
             /**
              * @description The tickets whose last solution is in the period and still stands. One reopened since is
              *     not among them until it is resolved again; one closed after it was resolved is, and one
@@ -12549,7 +12552,7 @@ export interface operations {
                     "application/json": components["schemas"]["Problem"];
                 };
             };
-            /** @description A period that ends before it starts or is too long, or a time zone of the installation that the core does not know */
+            /** @description A period that ends before it starts, is longer than three years or is not within the years 2000 to 2999, or a time zone of the installation that the core does not know */
             409: {
                 headers: {
                     [name: string]: unknown;

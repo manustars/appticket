@@ -397,10 +397,6 @@ macro_rules! bench_place {
 /// after the place a later page starts at, in the order `$order`. The first page and the later
 /// ones are queries of their own, so that the database starts a later page at its place in the
 /// order's index however it plans the query.
-///
-/// The topic and the topics under it are read once, as an array, so that the tickets that have
-/// them are looked up by their index; checked ticket by ticket, as `IN (subquery)` beside the
-/// other filters is, every ticket would be read.
 macro_rules! list_query {
     ($after:expr, $order:expr) => {
         concat!(
@@ -430,14 +426,8 @@ macro_rules! list_query {
                AND ($9::uuid[] IS NULL OR t.customer_id = ANY($9))
                AND ($10::uuid IS NULL
                     OR EXISTS (SELECT 1 FROM ticket_assets ta WHERE ta.ticket_id = t.id AND ta.asset_id = $10))
-               AND ($11::uuid IS NULL
-                    OR t.topic_id = ANY (ARRAY (
-                           WITH RECURSIVE under (id) AS (
-                               SELECT $11::uuid
-                               UNION ALL
-                               SELECT tp.id FROM topics tp JOIN under u ON tp.parent_id = u.id
-                           )
-                           SELECT id FROM under)))",
+               AND ",
+            topics::topic_or_under!("t.topic_id", "$11"),
             $after,
             " ORDER BY ",
             $order,

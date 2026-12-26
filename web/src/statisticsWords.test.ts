@@ -6,7 +6,7 @@ import en from './i18n/locales/en.json'
 import italian from './i18n/locales/it.json'
 import { createI18n } from './i18n/translate'
 import { defaultStatisticsFilters, type StatisticsFilters } from './route'
-import { changeWords, dayWords, filterWords, periodProblem, periodWords } from './statisticsWords'
+import { beingTyped, changeWords, dayWords, filterWords, periodProblem, periodWords } from './statisticsWords'
 
 const english = createI18n({ locale: 'en', catalog: en as Catalog }, () => {})
 const inItalian = createI18n({ locale: 'it', catalog: italian as Catalog }, () => {})
@@ -78,6 +78,15 @@ describe('how a figure changed', () => {
   ])('%s', (_, figure, arrow, inEnglish, translated) => {
     expect(changeWords(figure, english)).toEqual({ arrow, words: inEnglish })
     expect(changeWords(figure, inItalian)).toEqual({ arrow, words: translated })
+  })
+})
+
+describe('a day of a date field', () => {
+  it.each([
+    ['', true], ['0002-03-02', true], ['0020-03-02', true], ['0202-03-02', true],
+    ['2026-03-02', false], ['1999-12-31', false],
+  ])('%s: still being typed is %s', (day, typing) => {
+    expect(beingTyped(day)).toBe(typing)
   })
 })
 

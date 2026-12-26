@@ -227,14 +227,15 @@ async fn a_ready_made_period_ends_today_in_the_installation_s_time_zone(db: PgPo
     }
     desk.at("2028-02-29T12:00:00Z");
     let leap = desk.overview("period=12m").await;
+    // 366 days, as many as from 28 February 2026.
     assert_eq!(
-        leap["period"],
-        json!({"from": "2027-03-01", "to": "2028-02-29"})
+        days(&leap),
+        expected("2027-03-01", "2028-02-29", "2026-02-28", "2027-02-28")
     );
 }
 
-/// The change is in hundredths of the figure of the period before, rounded; there is none from
-/// zero.
+/// The change is in hundredths of the figure of the period before, rounded, but never says that
+/// none are left while one is; there is none from zero.
 #[sqlx::test]
 async fn a_figure_says_its_change_against_the_period_before(db: PgPool) {
     let desk = Desk::new(db).await;
@@ -255,6 +256,21 @@ async fn a_figure_says_its_change_against_the_period_before(db: PgPool) {
         let query = format!("from=2026-03-0{day}&to=2026-03-0{day}");
         assert_eq!(desk.overview(&query).await["opened"], figure, "{query}");
     }
+    sqlx::query(
+        "INSERT INTO tickets (id, customer_id, title, origin, created_at)
+         SELECT gen_random_uuid(), $1, 'VPN down', 'agent',
+                CASE WHEN n = 0 THEN timestamptz '2026-03-09T10:00:00Z'
+                     ELSE '2026-03-08T10:00:00Z' END
+         FROM generate_series(0, 1000) n",
+    )
+    .bind(desk.brightfield)
+    .execute(&desk.db)
+    .await
+    .unwrap();
+    assert_eq!(
+        desk.overview("from=2026-03-09&to=2026-03-09").await["opened"],
+        json!({"value": 1, "before": 1000, "change_percent": -99})
+    );
 }
 
 /// A ticket counts as resolved once, on the day of its last solution, while that stands: not when
