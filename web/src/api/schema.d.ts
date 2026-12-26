@@ -1592,6 +1592,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/inbox-time-limit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The inbox time limit, one for the installation. It counts from when a message arrived, in the
+         *     coverage of the default SLA, and by the clock while no SLA exists.
+         */
+        get: operations["inbox_time_limit"];
+        /**
+         * Sets the inbox time limit, or takes it away with null, for the messages waiting now too. It
+         *     needs the permission to manage SLAs and access to all customers. A limit in working days, and
+         *     one that cannot be counted, is refused with a sentence.
+         */
+        put: operations["set_inbox_time_limit"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/inbox/{id}": {
         parameters: {
             query?: never;
@@ -4422,7 +4447,33 @@ export interface components {
             /** Format: date-time */
             received_at: string;
             subject: string;
+            time_limit?: components["schemas"]["InboxMessageTimeLimit"] | null;
         };
+        /** @description By when a message waiting in the inbox should be sorted, and where it stands as it is read. */
+        InboxMessageTimeLimit: {
+            /**
+             * Format: date-time
+             * @description When the limit is used up, counted from when the message arrived.
+             */
+            due_at: string;
+            /**
+             * Format: int64
+             * @description How much of the limit is left, in seconds, counted as the limit is: in the coverage of the
+             *     default SLA, or by the clock. Once past, by how much, as a negative number; 0 while none of
+             *     the coverage has gone by since.
+             */
+            seconds_left: number;
+            state: components["schemas"]["InboxTimeLimitState"];
+        };
+        /** @description The time within which a message waiting in the inbox should be sorted. */
+        InboxTimeLimit: {
+            limit: components["schemas"]["SlaTime"] | null;
+        };
+        /**
+         * @description Where a message waiting in the inbox stands by the inbox time limit.
+         * @enum {string}
+         */
+        InboxTimeLimitState: "in_time" | "near" | "past";
         /** @description A requester who speaks for their customer. */
         KeyRequester: {
             /** @description The address the messages for key requesters go to, one of the requester's. */
@@ -10137,6 +10188,78 @@ export interface operations {
                 };
             };
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    inbox_time_limit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxTimeLimit"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    set_inbox_time_limit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InboxTimeLimit"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

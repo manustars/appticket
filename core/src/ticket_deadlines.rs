@@ -439,17 +439,17 @@ async fn stop_or_run_on(
 
 /// How the working time of a deadline that has started is counted. What has no answer says why, for
 /// the log.
-enum CountedBy {
+pub(crate) enum CountedBy {
     TheClock,
     ACoverage(Box<Calculator>),
 }
 
 impl CountedBy {
-    fn the_coverage_of(calculator: Calculator) -> CountedBy {
+    pub(crate) fn the_coverage_of(calculator: Calculator) -> CountedBy {
         CountedBy::ACoverage(Box::new(calculator))
     }
 
-    fn between(
+    pub(crate) fn between(
         &self,
         from: OffsetDateTime,
         to: OffsetDateTime,
@@ -462,7 +462,7 @@ impl CountedBy {
         }
     }
 
-    fn ends_at(
+    pub(crate) fn ends_at(
         &self,
         start: OffsetDateTime,
         working_time: Duration,
@@ -594,7 +594,7 @@ pub async fn of_tickets(
 }
 
 /// Whether the working time left is less than `below_percent` hundredths of the working time given.
-fn is_at_risk(left: Duration, given_seconds: i64, below_percent: i16) -> bool {
+pub(crate) fn is_at_risk(left: Duration, given_seconds: i64, below_percent: i16) -> bool {
     let given = i128::from(given_seconds) * 1_000_000_000;
     left.whole_nanoseconds() * 100 < given * i128::from(below_percent)
 }

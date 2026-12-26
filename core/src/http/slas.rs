@@ -30,7 +30,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
 
 /// Refuses an agent who may not manage SLAs: one limited to some customers, whatever their role
 /// allows, then one whose role does not allow it.
-fn require_managing(agent: &SignedIn) -> Result<(), ApiError> {
+pub(super) fn require_managing(agent: &SignedIn) -> Result<(), ApiError> {
     agent.customer_access.require_all("manage SLAs")?;
     agent.grant.require(Permission::ManageSlas)?;
     Ok(())

@@ -32,6 +32,7 @@ mod http_client;
 mod identities;
 mod imap;
 mod import;
+mod inbox_time_limit;
 mod key_requesters;
 mod linked_addons;
 mod live_details;

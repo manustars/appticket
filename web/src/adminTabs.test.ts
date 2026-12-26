@@ -28,6 +28,7 @@ describe('the tabs an agent sees', () => {
     ['topics.manage', 'topics'],
     ['addons.manage', 'addons'],
     ['mail.view', 'mail'],
+    ['slas.manage', 'mail'],
   ] as const)('%s alone opens %s, beside the record of remote sessions', (permission, tab) => {
     expect(ids(agent([permission]))).toEqual([tab, 'remote-sessions'])
   })

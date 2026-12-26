@@ -932,6 +932,29 @@ export interface Messages {
   "service.linkAsset": { plural: false; placeholders: never; tags: never }
   "inbox.count": { plural: true; placeholders: "count"; tags: never }
   "inbox.countOldest": { plural: false; placeholders: "limit"; tags: never }
+  "inbox.limit.left": { plural: false; placeholders: "time"; tags: never }
+  "inbox.limit.leftUnderMinute": { plural: false; placeholders: never; tags: never }
+  "inbox.limit.pastBy": { plural: false; placeholders: "time"; tags: never }
+  "inbox.limit.past": { plural: false; placeholders: never; tags: never }
+  "inbox.limit.each": { plural: false; placeholders: "limit"; tags: never }
+  "inbox.limit.byTheClock": { plural: false; placeholders: never; tags: never }
+  "inbox.limit.inCoverage": { plural: false; placeholders: "name"; tags: never }
+  "inbox.limit.notCounted": { plural: false; placeholders: "name"; tags: never }
+  "inbox.limit.change": { plural: false; placeholders: never; tags: never }
+  "inboxLimit.title": { plural: false; placeholders: never; tags: never }
+  "inboxLimit.hint": { plural: false; placeholders: never; tags: never }
+  "inboxLimit.none": { plural: false; placeholders: never; tags: never }
+  "inboxLimit.field": { plural: false; placeholders: "amount" | "unit"; tags: never }
+  "inboxLimit.set": { plural: false; placeholders: "limit"; tags: never }
+  "inboxLimit.amount": { plural: false; placeholders: never; tags: never }
+  "inboxLimit.unit": { plural: false; placeholders: never; tags: never }
+  "inboxLimit.unit.minutes": { plural: false; placeholders: never; tags: never }
+  "inboxLimit.unit.hours": { plural: false; placeholders: never; tags: never }
+  "inboxLimit.coverage": { plural: false; placeholders: "days" | "hours" | "name"; tags: never }
+  "inboxLimit.remove": { plural: false; placeholders: never; tags: never }
+  "inboxLimit.saved": { plural: false; placeholders: never; tags: never }
+  "inboxLimit.removed": { plural: false; placeholders: never; tags: never }
+  "inboxLimit.whoChanges": { plural: false; placeholders: never; tags: never }
   "inbox.messageNamed": { plural: false; placeholders: "sender" | "subject"; tags: never }
   "inbox.empty": { plural: false; placeholders: never; tags: never }
   "inbox.emptyHint": { plural: false; placeholders: never; tags: never }

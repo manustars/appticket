@@ -1,0 +1,158 @@
+//! The inbox time limit (docs/domain-rules.md, "SLAs"; ADR 0019): the time within which a message
+//! waiting in the inbox should be sorted, one for the installation and part of no SLA. It counts
+//! from when the message arrived, in the coverage of the default SLA, and by the clock while no SLA
+//! exists.
+//!
+//! Where a message stands is worked out whenever the inbox is read, from the limit, the default SLA
+//! and the settings as they are then: nothing of it is kept, and no job has to run. That a limit
+//! cannot be counted, as in the coverage of a default SLA with no hours on any day, never keeps
+//! anyone from reading the inbox: its messages are then without it.
+
+use serde::Serialize;
+use sqlx::{PgConnection, PgExecutor, PgPool};
+use time::{Duration, OffsetDateTime};
+use utoipa::ToSchema;
+
+use crate::error::{Result, rule};
+use crate::slas::{Amount, Unit};
+use crate::ticket_deadlines::{CountedBy, is_at_risk};
+use crate::working_time::{Counting, Coverage};
+
+/// Where a message waiting in the inbox stands by the inbox time limit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+#[schema(as = InboxTimeLimitState)]
+pub enum State {
+    /// Within the limit, and not near it.
+    InTime,
+    /// Within the limit, with less of it left than the installation's standard threshold for a
+    /// ticket at risk.
+    Near,
+    /// The instant it should have been sorted by has passed.
+    Past,
+}
+
+/// By when a message waiting in the inbox should be sorted, and where it stands as it is read.
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[schema(as = InboxMessageTimeLimit)]
+pub struct Standing {
+    /// When the limit is used up, counted from when the message arrived.
+    #[serde(with = "time::serde::rfc3339")]
+    pub due_at: OffsetDateTime,
+    pub state: State,
+    /// How much of the limit is left, in seconds, counted as the limit is: in the coverage of the
+    /// default SLA, or by the clock. Once past, by how much, as a negative number; 0 while none of
+    /// the coverage has gone by since.
+    pub seconds_left: i64,
+}
+
+/// The inbox time limit; none when the help desk has set none.
+pub async fn limit(db: &PgPool) -> Result<Option<Amount>> {
+    Ok(stored(db).await?.0)
+}
+
+/// The limit, and the standard threshold under which a message is near it, in hundredths.
+async fn stored(db: impl PgExecutor<'_>) -> sqlx::Result<(Option<Amount>, i16)> {
+    let (amount, unit, near_below_percent): (Option<i32>, Option<Unit>, i16) = sqlx::query_as(
+        "SELECT inbox_time_limit_amount, inbox_time_limit_unit, at_risk_below_percent
+         FROM installation_settings",
+    )
+    .fetch_one(db)
+    .await?;
+    Ok((amount.zip(unit).map(Amount::of), near_below_percent))
+}
+
+/// Sets the inbox time limit, or takes it away with none. One that cannot be counted from `now` is
+/// refused with the calculator's sentence, as a time of an SLA is.
+pub async fn set_limit(db: &PgPool, limit: Option<Amount>, now: OffsetDateTime) -> Result<()> {
+    if let Some(limit) = limit {
+        if limit.unit == Unit::WorkingDays {
+            return rule("the inbox time limit is in minutes or in hours, not in working days");
+        }
+        if limit.amount < 1 {
+            return rule("the inbox time limit must be at least 1: leave it out for no limit");
+        }
+        let counted_by = counted_by(&mut *db.acquire().await?).await??;
+        let counted = working_time(limit).and_then(|time| counted_by.ends_at(now, time));
+        if let Err(no_answer) = counted {
+            let hours = match counted_by {
+                CountedBy::TheClock => "",
+                CountedBy::ACoverage(_) => " in the hours of the default SLA",
+            };
+            return rule(format!(
+                "the inbox time limit cannot be counted{hours}: {no_answer}"
+            ));
+        }
+    }
+    sqlx::query(
+        "UPDATE installation_settings SET inbox_time_limit_amount = $1, inbox_time_limit_unit = $2",
+    )
+    .bind(limit.map(|limit| limit.amount))
+    .bind(limit.map(|limit| limit.unit))
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// The working time `limit` comes to, which in minutes and hours is the same in every coverage.
+fn working_time(limit: Amount) -> std::result::Result<Duration, String> {
+    limit
+        .working_time(&Coverage::default(), Counting::AtAllHours)
+        .map_err(|e| e.to_string())
+}
+
+/// What the limit counts by now: the coverage of the default SLA, or the clock while no SLA exists.
+/// The error of the database is apart from that of a coverage the core cannot count in, as with a
+/// time zone it does not know, for who goes on without the limit.
+async fn counted_by(db: &mut PgConnection) -> sqlx::Result<Result<CountedBy>> {
+    let Some(content) = crate::slas::default_content(db).await? else {
+        return Ok(Ok(CountedBy::TheClock));
+    };
+    Ok(crate::slas::stored_settings(db)
+        .await?
+        .and_then(|settings| content.calculator(&settings))
+        .map(CountedBy::the_coverage_of))
+}
+
+/// The limit with what it counts by, to say where messages stand.
+pub struct Counted {
+    working_time: Duration,
+    by: CountedBy,
+    near_below_percent: i16,
+}
+
+/// The limit as it counts now; none when none is set, or when it cannot be counted.
+pub async fn counted(db: &PgPool) -> Result<Option<Counted>> {
+    let mut db = db.acquire().await?;
+    let (Some(limit), near_below_percent) = stored(&mut *db).await? else {
+        return Ok(None);
+    };
+    let Ok(by) = counted_by(&mut db).await? else {
+        return Ok(None);
+    };
+    Ok(working_time(limit).ok().map(|working_time| Counted {
+        working_time,
+        by,
+        near_below_percent,
+    }))
+}
+
+impl Counted {
+    /// Where a message that arrived at `arrived_at` stands at `now`; none when it cannot be counted.
+    pub fn standing(&self, arrived_at: OffsetDateTime, now: OffsetDateTime) -> Option<Standing> {
+        let due_at = self.by.ends_at(arrived_at, self.working_time).ok()?;
+        let (state, left) = if now > due_at {
+            (State::Past, -self.by.between(due_at, now).ok()?)
+        } else {
+            let left = self.by.between(now, due_at).ok()?;
+            let given = self.working_time.whole_seconds();
+            let near = is_at_risk(left, given, self.near_below_percent);
+            (if near { State::Near } else { State::InTime }, left)
+        };
+        Some(Standing {
+            due_at,
+            state,
+            seconds_left: left.whole_seconds(),
+        })
+    }
+}

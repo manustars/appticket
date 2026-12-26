@@ -213,7 +213,7 @@ pub struct Amount {
 }
 
 impl Amount {
-    fn of((amount, unit): (i32, Unit)) -> Amount {
+    pub(crate) fn of((amount, unit): (i32, Unit)) -> Amount {
         Amount { amount, unit }
     }
 
@@ -543,6 +543,20 @@ pub async fn list(db: &PgPool) -> Result<Vec<Sla>> {
             })
         })
         .collect()
+}
+
+/// What the default SLA says now; nothing while no SLA exists.
+pub(crate) async fn default_content(db: &mut PgConnection) -> sqlx::Result<Option<Content>> {
+    let version: Option<Uuid> = sqlx::query_scalar(
+        "SELECT v.id FROM slas s JOIN sla_versions v ON v.sla_id = s.id
+         WHERE s.is_default ORDER BY v.number DESC LIMIT 1",
+    )
+    .fetch_optional(&mut *db)
+    .await?;
+    let Some(version) = version else {
+        return Ok(None);
+    };
+    Ok(contents(db, &[version]).await?.remove(&version))
 }
 
 /// What each of `versions` says. All of a version is written with it and never changes, so that

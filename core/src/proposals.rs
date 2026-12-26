@@ -600,7 +600,7 @@ pub async fn accept(
                 crate::triage::attach(db, clock, message, ticket_number, agent, access).await?;
                 accepted.ticket_number = Some(ticket_number);
             }
-            Triage::Discard => crate::triage::discard(db, message, access).await?,
+            Triage::Discard => crate::triage::discard(db, clock, message, access).await?,
         },
         (Content::Priority { priority }, _, Some(number)) => {
             crate::tickets::set_priority(db, clock, number, priority, agent).await?;

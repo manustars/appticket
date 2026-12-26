@@ -16,8 +16,11 @@ interface Entry {
   /** Its word in the address, `#/admin/<id>`: links to it are written down, so it does not change. */
   id: string
   label: Key
-  /** The permission it needs; null for one that every agent with access to all customers sees. */
-  permission: Permission | null
+  /**
+   * The permission it needs, or those of which any is enough, where the screen shows each agent
+   * their part; null for one that every agent with access to all customers sees.
+   */
+  permission: Permission | readonly Permission[] | null
   Screen: ComponentType<{ onSignedOut: () => void }>
 }
 
@@ -28,7 +31,7 @@ export const adminTabs = [
   { id: 'kinds', label: 'admin.kinds', permission: 'catalog.manage', Screen: AdminKinds },
   { id: 'topics', label: 'admin.topics', permission: 'topics.manage', Screen: AdminTopics },
   { id: 'addons', label: 'admin.addons', permission: 'addons.manage', Screen: AdminAddons },
-  { id: 'mail', label: 'admin.mail', permission: 'mail.view', Screen: AdminMail },
+  { id: 'mail', label: 'admin.mail', permission: ['mail.view', 'slas.manage'], Screen: AdminMail },
   { id: 'remote-sessions', label: 'admin.remoteSessions', permission: null, Screen: AdminRemoteSessions },
 ] as const satisfies readonly Entry[]
 
@@ -40,7 +43,7 @@ export type AdminTab = Tab['id']
  * customers, as what belongs to the whole installation does (ADR 0012).
  */
 export const allowedAdminTabs = ({ can, allCustomers }: Pick<Session, 'can' | 'allCustomers'>): Tab[] =>
-  allCustomers ? adminTabs.filter(({ permission }) => permission === null || can(permission)) : []
+  allCustomers ? adminTabs.filter(({ permission }) => permission === null || [permission].flat().some(can)) : []
 
 /**
  * The tab the page shows for the word its address names: the first the agent may see when it names

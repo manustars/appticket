@@ -1,0 +1,19 @@
+// Where a message waiting in the inbox stands by the inbox time limit, in words for agents.
+import type { InboxMessageTimeLimit } from './api/client'
+import type { I18n } from './i18n/translate'
+import { hoursAndMinutes } from './queue'
+
+/**
+ * How much of the limit is left, or by how much the message is past it: "20 min left", "Past the
+ * limit by 1 h 05". The core counts it as the limit is counted, in the hours of the default SLA, so
+ * that of a limit of an hour never more than an hour is left. Nothing of those hours may have gone
+ * by since, as at night: then it is only past.
+ */
+export function timeLimitWords({ state, seconds_left: left }: InboxMessageTimeLimit, t: I18n['t']): string {
+  const ms = Math.abs(left) * 1000
+  const underMinute = ms < 60_000
+  if (state === 'past') {
+    return underMinute ? t('inbox.limit.past') : t('inbox.limit.pastBy', { time: hoursAndMinutes(ms, t) })
+  }
+  return underMinute ? t('inbox.limit.leftUnderMinute') : t('inbox.limit.left', { time: hoursAndMinutes(ms, t) })
+}

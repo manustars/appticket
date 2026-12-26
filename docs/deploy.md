@@ -236,6 +236,17 @@ default and change these four values, through the API for now
 again, while a new threshold for at risk holds at once for the tickets already open. Only the
 Administrator manages SLAs until a role is given the permission.
 
+Messages that wait in the inbox can have a time limit of their own, the
+[inbox time limit](../GLOSSARY.md#work), which is not set until the help desk sets it.
+Agents who manage SLAs and have access to all customers set it in the UI, under Administration, Mail
+and signing in, in minutes or hours (`/api/inbox-time-limit` in the API). It counts from when a
+message arrived, in the hours of the default SLA, and by the clock while no SLA exists; each message
+in the inbox then shows how much is left or by how much it is past, and nothing else happens to it.
+A limit cannot be set while the default SLA has no hours on any day, and one set before is not
+counted. From the upgrade that brings it, the core also keeps when each message was sorted and
+whether it opened a ticket, was attached to one or was discarded. For messages sorted before, it
+fills this in only where the database tells: not for one attached to a ticket by hand.
+
 Every customer starts on the default SLA, those already there at the upgrade too, whichever SLA
 that is at the time. Agents who manage customers (`customers.manage`) choose another one, or none,
 on the customer's page, in the tab SLA, where they also give the customer a share of deadlines to
@@ -366,9 +377,10 @@ Administrator always has access to all customers: an agent added with the Admini
 it whatever the default, and giving an agent the Administrator role, in the UI or with
 `hd agent set-role`, gives it to them too. What belongs to the whole installation needs access to
 all customers, whatever the role allows: an agent with a list of customers has no administration
-(agents, roles, asset kinds, topics, SLAs and the settings that go with them, add-ons, the state
-of the mail and of signing in, the record of remote sessions), does not add, import, offboard or bring back customers, does not register
-mail domains, and does not add, change or retire services. They give a requester of their customers
+(agents, roles, asset kinds, topics, SLAs and the settings that go with them, the inbox time
+limit, add-ons, the state of the mail and of signing in, the record of remote sessions), does not
+add, import, offboard or bring back customers, does not register mail domains, and does not add,
+change or retire services. They give a requester of their customers
 a new address only at a mail domain registered on that customer, also when opening a ticket by hand
 or from the inbox, and pass to one the address of a requester who departed from another of their
 customers; an agent with access to all customers registers any other address. They see

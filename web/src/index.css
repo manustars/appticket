@@ -446,6 +446,13 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
    it, whose forms open under a line. */
 .page.inbox-page { grid-template-columns: minmax(0, 1fr); max-width: var(--page-wide); }
 .inbox-page > .done { margin: 0; overflow-wrap: anywhere; }
+/* The inbox time limit above the messages: what it is, in which hours it counts and, at the other
+   end, where it is set. */
+.inbox-limit-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.9rem; padding: 0.6rem 0.9rem; border: 1px solid var(--line); border-radius: 14px; background: var(--sunk); }
+.inbox-limit-line p { margin: 0; overflow-wrap: anywhere; }
+.inbox-limit-line a { margin-left: auto; font-weight: 600; }
+/* A tag's icon beside its words. */
+.time-limit svg { margin-right: 0.35em; vertical-align: -0.15em; }
 .inbox { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.9rem; }
 .inbox-message { grid-template-columns: minmax(0, 1fr); gap: 0.5rem; }
 .inbox-message .from { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 1rem; color: var(--muted); }
@@ -1469,6 +1476,10 @@ tr.addon-state td { padding-top: 0; white-space: normal; }
   .mail-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .mail-cards > .outbox { grid-column: 1 / -1; }
 }
+/* The inbox time limit where it is set: the sentence with its two fields, then what is done. */
+.inbox-limit { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 0.75rem; }
+.inbox-limit :is(input, select) { width: auto; height: 2.4rem; margin: 0.15rem; }
+.inbox-limit input { width: 5rem; }
 /* A server's name or an issuer has no space to break at. */
 .mail-cards .label-values dd { overflow-wrap: anywhere; }
 /* In a narrow window each label stands over its value, which leaves a long error the card's width. */
