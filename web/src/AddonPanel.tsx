@@ -6,7 +6,6 @@ import { useI18n } from './i18n/context'
 import { LiveProblems, LiveValues } from './LiveDetails'
 import { RemoteAccess } from './RemoteAccess'
 import { useSession } from './session'
-import { useNow } from './useNow'
 
 /**
  * What one add-on says of the asset now, as its live details: its state, every value and link it
@@ -14,14 +13,14 @@ import { useNow } from './useNow'
  * (`onTicket`) the asset's card has said its problems and its measures and has the views' buttons
  * (AssetsOnTicket.tsx): the panel says the rest, under the card's heading.
  */
-export function AddonPanel({ asset: a, addon, details, onTicket = false, answeredAt, onAttempted, onSignedOut }: {
+export function AddonPanel({ asset: a, addon, details, onTicket = false, now, onAttempted, onSignedOut }: {
   asset: AssetWithState
   addon: string
   /** Undefined while it is asked; null when it did not answer in time, or could not. */
   details: AssetLiveDetails['details'] | undefined
   onTicket?: boolean
-  /** When the answer that brought `details` reached the page: its times are counted from then. */
-  answeredAt: number
+  /** What its times are counted from: one instant for the whole page or card. */
+  now: number
   /** A view was asked of the add-on, whether it opened or was refused: both are recorded. */
   onAttempted?: () => void
   onSignedOut: () => void
@@ -29,7 +28,6 @@ export function AddonPanel({ asset: a, addon, details, onTicket = false, answere
   const { t, locale } = useI18n()
   const { can } = useSession()
   const id = useId()
-  const now = useNow(answeredAt)
   const name = addonName(addon, displayNameOn(a, addon))
   const Heading = onTicket ? 'h4' : 'h2'
   return (

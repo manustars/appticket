@@ -981,10 +981,10 @@ tr.offboarded td, tr.retired td { color: var(--muted); }
 /* The top of a ticket's context, on the right of the bench: the requester's card, the assets and the
    add-ons' proposals, the last two a card each under a heading of their own that stands on the
    page. */
-.ticket-context { display: grid; gap: 0.6rem; min-width: 0; }
-.ticket-context:not(:first-child) { margin-top: 0.3rem; }
-.ticket-context > h2 { margin: 0; font-size: 1.0667rem; }
-.ticket-context > :is(.hint, .error) { margin: 0; }
+.context-part { display: grid; gap: 0.6rem; min-width: 0; }
+.context-part:not(:first-child) { margin-top: 0.3rem; }
+.context-part > h2 { margin: 0; font-size: 1.0667rem; }
+.context-part > :is(.hint, .error) { margin: 0; }
 /* The requester's card (RequesterCard.tsx): their avatar beside who they are, a line each, then
    their other tickets, each with its state at its end. */
 .requester-who { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.85rem; align-items: start; }
@@ -1034,12 +1034,10 @@ tr.offboarded td, tr.retired td { color: var(--muted); }
 .context-asset-actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.3rem 1rem; font-size: 0.8667rem; }
 .context-asset-details { display: grid; gap: 0.7rem; min-width: 0; }
 .context-asset-details .panel { padding: 0.7rem 0 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; box-shadow: none; }
-.context-asset-details h4 { margin: 0; font-size: 0.9333rem; }
+.context-asset-details h4 { margin: 0; font-size: 1rem; }
 /* Linking an asset: quiet until it is asked for, also where no asset is linked. */
 .link-asset summary { inline-size: fit-content; color: var(--accent); font-size: 0.8667rem; cursor: pointer; }
 .link-asset .inline-form { margin-top: 0.5rem; }
-.link-asset label { flex: 1 1 12rem; min-width: 0; }
-.link-asset select { width: 100%; }
 .link-asset .error { margin: 0.5rem 0 0; }
 
 /* A breadcrumb above a page's title, such as Assets / the customer on an asset's page. */
@@ -1188,9 +1186,9 @@ button.link.danger { color: var(--danger); }
    button's word and its confirmation. */
 :is(.card, .panel).danger-zone { border-color: var(--danger-line); }
 
-/* Linking a service: the choice takes the panel's width, its button beside or below. */
-.ticket-side .panel:not(.family) .inline-form label { flex: 1 1 12rem; min-width: 0; }
-.ticket-side .panel:not(.family) .inline-form select { width: 100%; }
+/* Linking an asset or a service: the choice takes the width there is, its button beside or below. */
+:is(.link-asset, .ticket-side .panel:not(.family)) .inline-form label { flex: 1 1 12rem; min-width: 0; }
+:is(.link-asset, .ticket-side .panel:not(.family)) .inline-form select { width: 100%; }
 .resolve { display: grid; gap: 0.5rem; }
 .resolve > label { color: var(--muted); font-size: 0.8667rem; }
 
@@ -1238,9 +1236,9 @@ span.priority.urgent { border-color: var(--warn); font-weight: 700; }
   white-space: nowrap;
 }
 /* On a ticket each is a card of its own, in the suggestions' colours. */
-.ticket-context .proposal { gap: 0.5rem; padding: 0.7rem 0.9rem; border: 1px solid var(--suggest-line); border-radius: var(--radius-card); background: var(--suggest-bg); }
-.ticket-context .proposal-what { font-weight: 700; overflow-wrap: anywhere; }
-.ticket-context .proposal-actions button { padding: 0.35rem 0.8rem; font-size: 0.8667rem; }
+.context-part .proposal { gap: 0.5rem; padding: 0.7rem 0.9rem; border: 1px solid var(--suggest-line); border-radius: var(--radius-card); background: var(--suggest-bg); }
+.context-part .proposal-what { font-weight: 700; overflow-wrap: anywhere; }
+.context-part .proposal-actions button { padding: 0.35rem 0.8rem; font-size: 0.8667rem; }
 .link-proposals {
   display: grid;
   gap: 0.4rem;

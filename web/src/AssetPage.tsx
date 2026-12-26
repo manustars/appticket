@@ -42,6 +42,7 @@ import { assetHref, assetsHref, customerHref, requesterHref } from './route'
 import { useSession } from './session'
 import { ticketsOfAsset } from './ticketsOfAsset'
 import { useAction, useLoad } from './useAction'
+import { useNow } from './useNow'
 import { usePoll } from './usePoll'
 import { useAssetRemoteSessions } from './useAssetRemoteSessions'
 import { useRemoteAccess, type RemoteAccessOpener } from './useRemoteAccess'
@@ -76,6 +77,7 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
   // Asked apart, so that the asset shows at once and what its add-ons say when they have answered;
   // null when they are not asked. When their answer came is kept, for its times to be counted from.
   const [answeredAt, setAnsweredAt] = useState(0)
+  const now = useNow(answeredAt)
   const loadLive = useCallback(
     (ownRefresh: OwnRefresh) => (asking.current
       ? getAssetLiveDetails(id, ownRefresh).then((details) => {
@@ -218,7 +220,7 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
         )}
         <div className="asset-main">
           {asks && !notAsked && addons.map((addon) => (
-            <AddonPanel key={addon} asset={a} addon={addon} details={detailsOf(addon)} answeredAt={answeredAt}
+            <AddonPanel key={addon} asset={a} addon={addon} details={detailsOf(addon)} now={now}
               onAttempted={() => void reloadSessions()} onSignedOut={onSignedOut} />
           ))}
           <AssetTickets assetId={a.id} tickets={tickets} title={t('asset.tickets')} empty={t('asset.noTickets')} />

@@ -62,7 +62,8 @@ export function RemoteAccess({ assetId, addon, offered, onOpened, onAttempted, o
 /**
  * Desktop, Terminal and Files at the head of an asset: a button opens the view through the one
  * add-on that offers it; when several do, it opens a small menu naming them, so that the agent can
- * fall back on another when one does not work.
+ * fall back on another when one does not work. One that cannot be reached now says so: once beside
+ * the buttons when no view can be opened, else on each that cannot.
  */
 export function HeadRemoteAccess({ assetId, offers, opener }: {
   assetId: string
@@ -77,6 +78,7 @@ export function HeadRemoteAccess({ assetId, offers, opener }: {
         <button key={view} type="button" disabled={!through[0].online || opener.busy}
           onClick={() => void opener.open(assetId, through[0].addon, view)}>
           {t(`remoteAccess.${view}`)}
+          {!offline && !through[0].online && <> · {t('remoteAccess.offline')}</>}
         </button>
       ) : (
         <ViewMenu key={view} view={view} offers={through} busy={opener.busy}

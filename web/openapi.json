@@ -2973,7 +2973,7 @@
           {
             "name": "ticket",
             "in": "query",
-            "description": "A ticket's number: the assets it links, which the ticket shows above its conversation.",
+            "description": "A ticket's number: the assets it links, which the ticket shows beside its conversation.",
             "required": false,
             "schema": {
               "type": "integer",

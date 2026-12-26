@@ -22,9 +22,9 @@ import {
   type OwnRefresh,
   Unauthorized,
 } from './api/client'
-import { addonName, displayNameOn, inLanguage } from './addon'
+import { addonName, displayNameOn } from './addon'
 import { WhereItIs } from './Assets'
-import { AssetStateWord } from './AssetStateWord'
+import { AddonSaying, AssetStateWord } from './AssetStateWord'
 import { CustomerOptions } from './FilterOptions'
 import { useI18n } from './i18n/context'
 import { KindIcon } from './KindIcon'
@@ -507,7 +507,7 @@ function AddonLines({ asset: a, addons, offboarded, live }: {
   /** The asset's live details, by add-on; null when they are not read. */
   live: AssetLiveDetails[] | null
 }) {
-  const { t, locale } = useI18n()
+  const { t } = useI18n()
   if (addons.length === 0) return <span className="muted">{t('asset.enteredHere')}</span>
   if (a.retired_at) return <span className="muted">{t('assetList.retiredNotAsked')}</span>
   if (a.state_by_addon.length === 0 && offboarded !== false) {
@@ -517,7 +517,6 @@ function AddonLines({ asset: a, addons, offboarded, live }: {
     <ul className="addon-lines">
       {addons.map((addon) => {
         const entry = a.state_by_addon.find((e) => e.addon === addon)
-        const summary = entry?.summary ? inLanguage(entry.summary, locale) : null
         const details = live?.find((d) => d.addon === addon)?.details
         return (
           <li key={addon}>
@@ -527,10 +526,7 @@ function AddonLines({ asset: a, addons, offboarded, live }: {
             ) : entry.state === 'no_answer' ? (
               <AssetStateMark state="no_answer">{t('assetList.addonNoAnswer')}</AssetStateMark>
             ) : (
-              <span className={`asset-state addon-says state-${entry.state}`}>
-                <span className="visually-hidden">{t(`assetState.${entry.state}`)}: </span>
-                {summary ?? t(`assetState.${entry.state}`)}
-              </span>
+              <AddonSaying state={entry.state} summary={entry.summary} />
             )}
             {details && <LiveProblems details={details} brief />}
           </li>

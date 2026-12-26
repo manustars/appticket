@@ -48,7 +48,7 @@ const namedElsewhere = 3
  * shape and its name (a link to it when the add-on gives one); then how many more are open when
  * not all are listed. On the asset's page every problem the add-on lists, with its severity in the
  * add-on's words, in the agent's language as a label is, and since when, counted from `now`;
- * elsewhere, `brief`, the first three by name alone, as their times would not be kept current there.
+ * elsewhere, `brief`, the first three by name alone.
  */
 export function LiveProblems(props: { details: LiveDetails } & ({ brief?: false; now: number } | { brief: true })) {
   const { t, rich, locale } = useI18n()

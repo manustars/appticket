@@ -1,5 +1,7 @@
-// An asset's state in a word, in the asset list and on a ticket's assets.
+// An asset's state in a word, and what one add-on says of it, in the asset list and on a ticket's
+// assets.
 import type { AssetWithState } from './api/client'
+import { inLanguage } from './addon'
 import { useI18n } from './i18n/context'
 import { addonsOf } from './remoteViews'
 import { AssetStateMark } from './StateMark'
@@ -20,5 +22,24 @@ export function AssetStateWord({ asset: a, named = false }: { asset: AssetWithSt
       {named && <span className="visually-hidden">{t('asset.stateLabel')} </span>}
       {t(`assetState.${a.state}`)}
     </AssetStateMark>
+  )
+}
+
+/**
+ * What an add-on says of an asset: its state's shape, then its summary, or the state's word when it
+ * gives none; to screen readers the word before a summary too.
+ */
+export function AddonSaying({ state, summary }: {
+  state: 'ok' | 'warning' | 'problem'
+  /** As the add-on wrote it in each language. */
+  summary: Readonly<Record<string, string>> | null | undefined
+}) {
+  const { t, locale } = useI18n()
+  const words = summary && inLanguage(summary, locale)
+  return (
+    <span className={`asset-state addon-says state-${state}`}>
+      {words && <span className="visually-hidden">{t(`assetState.${state}`)}: </span>}
+      {words || t(`assetState.${state}`)}
+    </span>
   )
 }

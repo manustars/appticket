@@ -89,8 +89,8 @@ export const pairs = [
   // The add-on switch's knob and outline on its track, off; its knob, on.
   ['muted', ['line'], GRAPHIC],
   ['surface', ['accent'], GRAPHIC],
-  // A measure's bar on the asset's page: its fill, in each state's colour (or muted without one,
-  // above), on its track; and a share's in the statistics, in the accent.
+  // A measure's bar, on the asset's page and on a ticket: its fill, in each state's colour (or muted
+  // without one, above), on its track; and a share's in the statistics, in the accent.
   ['accent', ['line'], GRAPHIC],
   ['warn', ['line'], GRAPHIC],
   ['danger', ['line'], GRAPHIC],
