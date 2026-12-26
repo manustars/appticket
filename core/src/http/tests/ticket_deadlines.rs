@@ -510,11 +510,11 @@ async fn at_risk_goes_by_the_threshold_of_the_ticket_s_customer(db: PgPool) {
     assert_eq!(state(ours).await, "at_risk");
 }
 
-/// Resolving a ticket ends its solution deadline, by hand, with a reply or with the other children of its
-/// parent: met up to its due instant, missed after it. Once ended it stands so as time goes by,
-/// closed as well.
+/// Resolving a ticket ends its solution deadline, by hand, with a reply or with the other children
+/// of its parent: met up to its due instant, missed after it. Once ended it stands so as time goes
+/// by, closed as well.
 #[sqlx::test]
-async fn resolving_a_ticket_ends_its_deadline(db: PgPool) {
+async fn resolving_a_ticket_ends_its_solution_deadline(db: PgPool) {
     let desk = Desk::new(db.clone()).await;
     let northgate = testing::help_desk(&db).await;
     testing::requester(&db, desk.brightfield, ADA).await;
@@ -958,21 +958,13 @@ async fn the_first_reply_ends_the_first_response(db: PgPool) {
             tickets.push((instant, ended, then, desk.ada_writes().await));
         }
     }
-    let resolved = desk.ada_writes().await;
-    desk.admin.moves(resolved, "resolved").await;
     let first = |ended: &str| format!("Standard 1: first_response by {REPLY_DUE} {ended}");
     for &(instant, ended, then, number) in &tickets {
         desk.at(instant);
         desk.replies(number, then).await;
         let stands = desk.stands(number).await;
         assert!(stands.starts_with(&first(ended)), "{then}: {stands}");
-        if instant == REPLY_DUE && then == "closed" {
-            // On a ticket already resolved a reply is as good.
-            desk.replies(resolved, "resolved").await;
-        }
     }
-    let stands = desk.stands(resolved).await;
-    assert!(stands.starts_with(&first("met")), "{stands}");
     desk.at("2026-03-04T09:00:00Z");
     for (_, ended, then, number) in tickets {
         if then != "closed" {
@@ -980,6 +972,36 @@ async fn the_first_reply_ends_the_first_response(db: PgPool) {
         }
         let stands = desk.stands(number).await;
         assert!(stands.starts_with(&first(ended)), "{then}: {stands}");
+    }
+}
+
+/// The first response time runs on while the ticket waits or is resolved, as time goes by: it is due
+/// when it was, at risk and then missed meanwhile, also on a ticket that waited and is open again.
+#[sqlx::test]
+async fn the_first_response_time_never_stops(db: PgPool) {
+    let desk = Desk::new(db.clone()).await;
+    testing::requester(&db, desk.brightfield, ADA).await;
+    make(&desk.admin, "Standard", office_hours()).await;
+    let mut tickets = Vec::new();
+    for state in ["waiting", "resolved", "waiting"] {
+        let number = desk.ada_writes().await;
+        desk.admin.moves(number, state).await;
+        tickets.push(number);
+    }
+    for (instant, state) in [
+        ("2026-03-02T11:00:00Z", "running"),
+        (REPLY_DUE, "at_risk"),
+        (REPLY_LATE, "missed"),
+    ] {
+        desk.at(instant);
+        if state == "running" {
+            desk.admin.moves(tickets[2], "open").await;
+        }
+        for number in &tickets {
+            let stands = desk.stands(*number).await;
+            let expected = format!("Standard 1: first_response by {REPLY_DUE} {state},");
+            assert!(stands.starts_with(&expected), "{instant}: {stands}");
+        }
     }
 }
 

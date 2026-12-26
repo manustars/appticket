@@ -512,7 +512,8 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
 - The first response time ends with the first reply an agent writes on the ticket: the deadline is
   met up to its due instant, that instant included, and missed after it, and later replies change
   nothing. Automatic messages, announcements and notes are no reply, nor is a draft not sent. The
-  message sent as the children of a parent are resolved is a reply on each child it is written on.
+  message sent as the children of a parent are resolved is a reply on each child it is written on,
+  whether it goes there to the requester or to a key requester.
   Until the ticket is closed nothing stops the first response time: not waiting, nor resolving a
   ticket nobody replied to, which still owes its reply.
 - The solution time ends when the ticket is resolved: the deadline is met up to its due instant,
@@ -547,11 +548,11 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
 - The threshold is a share of the working time the deadline was given: a ticket is at risk when
   less than that share of it is left, counted from now to the due instant in the same coverage, or
   by the clock at all hours. So the hours outside coverage bring no ticket nearer to its deadline.
-  Whether a deadline is at risk, or missed while the ticket is not resolved, is worked out whenever
-  someone looks, by the threshold the ticket's customer has then: a threshold changed counts at
-  once for the tickets already open. Where the time left in the coverage has no answer, under a
-  country or a time zone set since, the deadline is not said to be at risk: it runs until its due
-  instant, which holds.
+  Whether a deadline that has not ended is at risk or missed is worked out whenever someone looks,
+  by the threshold the ticket's customer has then: a threshold changed counts at once for the
+  tickets already open. Where the time left in the coverage has no answer, under a country or a
+  time zone set since, the deadline is not said to be at risk: it runs until its due instant, which
+  holds.
 - A deadline missed, or at risk, is shown to agents and counted. It changes nothing by itself:
   not the ticket's state, priority or assignee. No notification is sent and no event goes to
   add-ons for now. Requesters never see a deadline, in the portal or in a message.

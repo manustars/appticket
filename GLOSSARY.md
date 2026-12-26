@@ -204,7 +204,7 @@ _Avoid_: Auto-reply, system message
 
 **Reply**:
 A message an agent writes to the requester of a ticket, or to the key requesters of its customer
-on a ticket without one; it is sent through the outbox.
+on a ticket without one or as the children of a parent are resolved; it is sent through the outbox.
 _Avoid_: Answer, response
 
 **Outbox**:
@@ -242,6 +242,10 @@ _Avoid_: Reaction time, time to first answer, resolution time, time to fix
 The moment a ticket's first reply or its solution is due under its SLA; it is met or missed, and
 one that was missed stays missed.
 _Avoid_: Due date, target, expiry, breach (say "missed deadline")
+
+**Nearest deadline**:
+Of a ticket's deadlines that have not ended, the one due first, also once it is missed.
+_Avoid_: Next deadline, most urgent deadline
 
 **Coverage**:
 The days and hours in which an SLA's times count, such as Monday to Friday from 9 to 18, less its

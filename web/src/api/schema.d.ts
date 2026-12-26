@@ -5791,7 +5791,7 @@ export interface components {
             state: components["schemas"]["TicketDeadlineState"];
         };
         /**
-         * @description What a deadline is for, the first response before the solution.
+         * @description What a deadline is for.
          * @enum {string}
          */
         TicketDeadlineKind: "first_response" | "solution";
