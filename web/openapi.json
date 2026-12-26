@@ -10370,7 +10370,7 @@
             }
           }
         ],
-        "description": "A ticket as an add-on reads it: as agents do, without internal notes, announcements, the\ncustomer's key requesters, how it came to be, since when it is the ticket's turn and the sites\nit is at, and with the add-on's own ticket reference."
+        "description": "A ticket as an add-on reads it: as agents do, without internal notes, announcements, the\ncustomer's key requesters, how it came to be, since when it is the ticket's turn, the sites it is\nat, its SLA and its deadlines, and with the add-on's own ticket reference."
       },
       "AddonTicketOpened": {
         "type": "object",

@@ -498,7 +498,8 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
 - A deadline's due instant is worked out as its time starts, with the installation's country and
   time zone of that moment. Where it then has no answer, as a later change of either can bring
   about, the ticket is opened all the same, with its SLA and without that deadline: opening a
-  ticket, by e-mail above all, never fails for it.
+  ticket, by e-mail above all, never fails for it. A time that counts at all hours needs the two as
+  well to start: while the core does not know one of them, it gives no deadline either.
 - A child ticket has the SLA of its own customer, whatever its parent has. A ticket that follows
   a closed one is a new ticket, with an SLA and deadlines of its own.
 - Both times count from when the ticket is opened, within the coverage, never from when a message
@@ -536,7 +537,9 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
   by the clock at all hours. So the hours outside coverage bring no ticket nearer to its deadline.
   Whether a deadline is at risk, or missed while the ticket is not resolved, is worked out whenever
   someone looks, by the threshold the ticket's customer has then: a threshold changed counts at
-  once for the tickets already open.
+  once for the tickets already open. Where the time left in the coverage has no answer, under a
+  country or a time zone set since, the deadline is not said to be at risk: it runs until its due
+  instant, which holds.
 - A deadline missed, or at risk, is shown to agents and counted. It changes nothing by itself:
   not the ticket's state, priority or assignee. No notification is sent and no event goes to
   add-ons for now. Requesters never see a deadline, in the portal or in a message.

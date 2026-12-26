@@ -208,6 +208,18 @@ impl Amount {
         };
         one.checked_mul(self.amount).ok_or(NoAnswer::TooFar)
     }
+
+    /// The working time it comes to by `calculator`, and when that is used up from `start`.
+    pub(crate) fn counted_from(
+        self,
+        calculator: &Calculator,
+        counting: Counting,
+        start: OffsetDateTime,
+    ) -> std::result::Result<(Duration, OffsetDateTime), NoAnswer> {
+        let working_time = self.working_time(&calculator.coverage, counting)?;
+        let ends_at = calculator.ends_at(counting, start, working_time)?;
+        Ok((working_time, ends_at))
+    }
 }
 
 /// The times an SLA gives the tickets of one priority.
@@ -376,11 +388,7 @@ impl Content {
                          no deadline"
                     ));
                 }
-                let counting = times.counting();
-                let ends = time
-                    .working_time(&calculator.coverage, counting)
-                    .and_then(|working_time| calculator.ends_at(counting, now, working_time));
-                if let Err(no_answer) = ends {
+                if let Err(no_answer) = time.counted_from(&calculator, times.counting(), now) {
                     return rule(format!(
                         "the {which} time of {name} tickets cannot be counted: {no_answer}"
                     ));
@@ -496,10 +504,10 @@ pub async fn list(db: &PgPool) -> Result<Vec<Sla>> {
     .await?;
     let versions: Vec<Uuid> = rows.iter().map(|row| row.version).collect();
     let mut contents = contents(&mut db, &versions).await?;
-    Ok(rows
-        .into_iter()
-        .filter_map(|row| {
-            Some(Sla {
+    rows.into_iter()
+        .map(|row| {
+            let content = contents.remove(&row.version);
+            Ok(Sla {
                 id: row.id,
                 name: row.name,
                 is_default: row.is_default,
@@ -508,11 +516,12 @@ pub async fn list(db: &PgPool) -> Result<Vec<Sla>> {
                     id: row.version,
                     number: row.number,
                     created_at: row.created_at,
-                    content: contents.remove(&row.version)?,
+                    content: content
+                        .ok_or_else(|| anyhow::anyhow!("a version of an SLA says nothing"))?,
                 },
             })
         })
-        .collect())
+        .collect()
 }
 
 /// What each of `versions` says. All of a version is written with it and never changes, so that

@@ -32,7 +32,9 @@ pub enum Kind {
 #[serde(rename_all = "snake_case")]
 #[schema(as = TicketDeadlineState)]
 pub enum State {
-    /// Not ended and not near.
+    /// Not ended, and not at risk as far as can be told: a deadline whose time left cannot be
+    /// counted in the coverage, under a country or a time zone set since, is running until its due
+    /// instant.
     Running,
     /// Not ended, and less of its time is left than the threshold of the ticket's customer.
     AtRisk,
@@ -60,49 +62,41 @@ enum Outcome {
     Missed,
 }
 
-/// Starts the solution deadline of a ticket opened at `at` with `priority`, which took the version
-/// `version` of an SLA; none when the version gives the priority no solution time. When its due
-/// instant cannot be worked out, which a later change of the installation's settings can bring
-/// about (docs/domain-rules.md, "SLAs"), the ticket goes without the deadline and the log says so:
-/// what opens a ticket, a received message above all, never waits for the settings to be put right.
+/// Starts the solution deadline of the ticket numbered `number`, opened at `at` with `priority`,
+/// which took the version `version` of an SLA; none when the version gives the priority no solution
+/// time. When its due instant cannot be worked out, which a later change of the installation's
+/// settings can bring about, for a time that counts at all hours too (docs/domain-rules.md, "SLAs"),
+/// the ticket goes without the deadline and the log says so: what opens a ticket, a received message
+/// above all, never waits for the settings to be put right.
 pub(crate) async fn start(
     tx: &mut Transaction<'_, Postgres>,
     ticket: Uuid,
+    number: i64,
     version: Uuid,
     priority: Priority,
     at: OffsetDateTime,
 ) -> sqlx::Result<()> {
-    let Some(content) = crate::slas::contents(tx, &[version])
+    let content = crate::slas::contents(tx, &[version])
         .await?
         .remove(&version)
-    else {
-        return Ok(());
-    };
+        .ok_or_else(|| sqlx::Error::Decode("a version of an SLA says nothing".into()))?;
     let times = content.times.of(priority);
     let Some(solution) = times.solution else {
         return Ok(());
     };
     let counting = times.counting();
-    let counted = match crate::slas::stored_settings(&mut **tx).await? {
-        Ok(settings) => content
-            .calculator(&settings)
-            .map_err(|e| e.to_string())
-            .and_then(|calculator| {
-                let count = || {
-                    let working_time = solution.working_time(&calculator.coverage, counting)?;
-                    Ok((
-                        working_time,
-                        calculator.ends_at(counting, at, working_time)?,
-                    ))
-                };
-                count().map_err(|e: crate::working_time::NoAnswer| e.to_string())
-            }),
-        Err(unknown) => Err(unknown.to_string()),
-    };
+    let counted = crate::slas::stored_settings(&mut **tx)
+        .await?
+        .and_then(|settings| content.calculator(&settings))
+        .map_err(|e| e.to_string())
+        .and_then(|calculator| {
+            let counted = solution.counted_from(&calculator, counting, at);
+            counted.map_err(|e| e.to_string())
+        });
     let (working_time, due_at) = match counted {
         Ok(counted) => counted,
         Err(why) => {
-            tracing::warn!(%ticket, sla_version = %version, why,
+            tracing::warn!(ticket = number, sla_version = %version, why,
                 "the solution deadline of a ticket cannot be worked out: the ticket is opened \
                  without it");
             return Ok(());
@@ -182,11 +176,12 @@ pub async fn of_tickets(
     .bind(tickets)
     .fetch_all(db)
     .await?;
-    // Only a deadline still to come needs its time left counted.
+    // Only for a deadline still to come is the time left counted, and only in a coverage does that
+    // take a calculator.
     let to_come = |row: &Row| row.outcome.is_none() && now <= row.due_at;
     let mut versions: Vec<Uuid> = rows
         .iter()
-        .filter(|row| to_come(row))
+        .filter(|row| to_come(row) && !row.at_all_hours)
         .filter_map(|row| row.version)
         .collect();
     versions.sort_unstable();
@@ -199,15 +194,16 @@ pub async fn of_tickets(
             Some(Outcome::Missed) => State::Missed,
             None if !to_come(&row) => State::Missed,
             None => {
-                let counting = if row.at_all_hours {
-                    Counting::AtAllHours
+                let left = if row.at_all_hours {
+                    Some(row.due_at - now)
                 } else {
-                    Counting::InCoverage
+                    row.version
+                        .and_then(|version| calculators.get(&version))
+                        .and_then(|counted_by| {
+                            let in_coverage = Counting::InCoverage;
+                            counted_by.between(in_coverage, now, row.due_at).ok()
+                        })
                 };
-                let left = row
-                    .version
-                    .and_then(|version| calculators.get(&version))
-                    .and_then(|calculator| calculator.between(counting, now, row.due_at).ok());
                 match left {
                     Some(left)
                         if is_at_risk(left, row.working_seconds, row.at_risk_below_percent) =>
