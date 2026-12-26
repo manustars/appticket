@@ -84,6 +84,12 @@
   --toast-bg: var(--text);
   --toast-text: var(--bg);
   --toast-hover: color-mix(in srgb, var(--toast-bg) 84%, var(--toast-text));
+  /* Charts: the two colours of what they compare, the same thing always in the same one, the lines
+     that mark the values and the line their columns stand on. Their words are in the text's colours. */
+  --series-1: light-dark(#00917f, #19b3a0);
+  --series-2: light-dark(#6a4ce2, #9887ef);
+  --chart-grid: light-dark(#ece8f4, #2a2044);
+  --chart-axis: light-dark(#c4bbd8, #4a3e69);
   /* Corners: buttons and fields, and cards. Pills are fully rounded. */
   --radius: 9px;
   --radius-card: 16px;
@@ -1734,6 +1740,7 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 .page.statistics { grid-template-columns: minmax(0, 1fr); max-width: 80rem; }
 .page.statistics > p { margin: 0; }
 .page.statistics > [role='status']:empty { position: absolute; }
+.statistics-figures { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.8rem; }
 .statistics-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.6rem; }
 .statistics-filters > .error { flex-basis: 100%; margin: 0; }
 /* A day in a pill as the choices beside it. */
@@ -1741,3 +1748,42 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 .compact-select input:focus-visible { outline: none; }
 .compact-select:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .compact-select:has(input[aria-invalid='true']) { border-color: var(--danger); }
+
+/* A chart in its card (ChartCard.tsx): the legend and the switch to the table at the end of its
+   heading, then the chart or the table. */
+.chart-card { grid-template-columns: minmax(0, 1fr); }
+.chart-card .card-head > div { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.8rem; }
+.chart-card .card-head button { font-size: 0.8667rem; }
+.chart-card > .card-line { margin-top: -0.7rem; }
+.legend { display: flex; flex-wrap: wrap; gap: 0.2rem 0.9rem; margin: 0; padding: 0; list-style: none; color: var(--muted); font-size: 0.8667rem; }
+.legend li { display: flex; align-items: center; gap: 0.4rem; }
+.series-mark { flex: none; }
+.series-1 { fill: var(--series-1); }
+.series-2 { fill: var(--series-2); }
+.series-cut { fill: var(--surface); }
+/* The chart itself (ColumnChart.tsx), drawn at the width it has: its height is the drawing's, kept
+   while that is measured. */
+.chart { position: relative; min-width: 0; min-height: 236px; }
+.chart > svg { display: block; width: 100%; }
+.chart text { fill: var(--muted); font-size: 12px; }
+.chart-grid { stroke: var(--chart-grid); }
+.chart-axis { stroke: var(--chart-axis); }
+.chart-slot { outline: none; }
+.chart-band { fill: transparent; }
+.chart-slot.shown .chart-band { fill: var(--sunk); }
+.chart-slot:focus-visible .chart-band { stroke: var(--accent); stroke-width: 2px; }
+.chart-tooltip { position: absolute; top: 0; z-index: 1; max-width: 48%; padding: 0.45rem 0.65rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); box-shadow: var(--card-shadow); font-size: 0.8667rem; pointer-events: none; }
+.chart-tooltip p { display: flex; align-items: center; gap: 0.4rem; margin: 0; }
+.chart-tooltip .chart-tooltip-name { color: var(--muted); font-weight: 600; }
+.chart-note { color: var(--muted); font-size: 0.8333rem; font-weight: 400; }
+/* The same numbers as a table: each under its heading, at the end of their columns. */
+.chart-table :is(td, thead th:not(:first-child)) { text-align: right; }
+.card .chart-table tbody th { color: var(--text); font-size: inherit; font-weight: 400; white-space: normal; }
+.chart-table .chart-note { display: block; }
+.card .chart-table tbody tr:last-child th { border-bottom: 0; }
+/* Forced colours leave a drawing's own as they are: a chart's become the system's. */
+@media (forced-colors: active) {
+  .chart, .series-mark { --series-1: CanvasText; --series-2: CanvasText; --surface: Canvas; --chart-grid: GrayText; --chart-axis: CanvasText; }
+  .chart text { fill: CanvasText; }
+  .chart-slot.shown .chart-band { fill: transparent; stroke: Highlight; }
+}

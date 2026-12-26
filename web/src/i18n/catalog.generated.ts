@@ -888,6 +888,26 @@ export interface Messages {
   "statistics.change.fromNone": { plural: false; placeholders: never; tags: never }
   "statistics.change.stillNone": { plural: false; placeholders: never; tags: never }
   "statistics.change.unknown": { plural: false; placeholders: never; tags: never }
+  "statistics.overTime": { plural: false; placeholders: never; tags: never }
+  "statistics.overTime.opened": { plural: false; placeholders: never; tags: never }
+  "statistics.overTime.resolved": { plural: false; placeholders: never; tags: never }
+  "statistics.overTime.none": { plural: false; placeholders: never; tags: never }
+  "statistics.by.day": { plural: false; placeholders: never; tags: never }
+  "statistics.by.week": { plural: false; placeholders: never; tags: never }
+  "statistics.by.month": { plural: false; placeholders: never; tags: never }
+  "statistics.by.weekCut": { plural: false; placeholders: never; tags: never }
+  "statistics.by.monthCut": { plural: false; placeholders: never; tags: never }
+  "statistics.bucket.day": { plural: false; placeholders: never; tags: never }
+  "statistics.bucket.week": { plural: false; placeholders: never; tags: never }
+  "statistics.bucket.month": { plural: false; placeholders: never; tags: never }
+  "statistics.bucket.weekCut": { plural: false; placeholders: never; tags: never }
+  "statistics.bucket.monthCut": { plural: false; placeholders: never; tags: never }
+  "statistics.bucket.incomplete": { plural: false; placeholders: never; tags: never }
+  "chart.table": { plural: false; placeholders: never; tags: never }
+  "chart.chart": { plural: false; placeholders: never; tags: never }
+  "chart.tableOf": { plural: false; placeholders: "title"; tags: never }
+  "chart.chartOf": { plural: false; placeholders: "title"; tags: never }
+  "chart.keys": { plural: false; placeholders: never; tags: never }
   "service.back": { plural: false; placeholders: never; tags: never }
   "service.editTitle": { plural: false; placeholders: "name"; tags: never }
   "service.retire": { plural: false; placeholders: never; tags: never }

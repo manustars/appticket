@@ -6,7 +6,7 @@ import en from './i18n/locales/en.json'
 import italian from './i18n/locales/it.json'
 import { createI18n } from './i18n/translate'
 import { defaultStatisticsFilters, type StatisticsFilters } from './route'
-import { beingTyped, changeWords, dayWords, filterWords, periodProblem, periodWords } from './statisticsWords'
+import { beingTyped, bucketSlot, changeWords, dayWords, filterWords, overTimeWords, periodProblem, periodWords } from './statisticsWords'
 
 const english = createI18n({ locale: 'en', catalog: en as Catalog }, () => {})
 const inItalian = createI18n({ locale: 'it', catalog: italian as Catalog }, () => {})
@@ -78,6 +78,59 @@ describe('how a figure changed', () => {
   ])('%s', (_, figure, arrow, inEnglish, translated) => {
     expect(changeWords(figure, english)).toEqual({ arrow, words: inEnglish })
     expect(changeWords(figure, inItalian)).toEqual({ arrow, words: translated })
+  })
+})
+
+describe('the figures over time', () => {
+  const counted = { opened: 0, resolved: 0 }
+  const whole = { from: '2026-03-02', to: '2026-03-08', whole: true, ...counted }
+  const cut = { from: '2026-03-09', to: '2026-03-10', whole: false, ...counted }
+
+  it('say how they are told, and what a cut week or month counts', () => {
+    expect(overTimeWords({ bucket: 'day', buckets: [whole] }, english)).toBe('By day')
+    expect(overTimeWords({ bucket: 'week', buckets: [whole] }, english)).toBe('By week, from Monday to Sunday')
+    expect(overTimeWords({ bucket: 'week', buckets: [whole, cut] }, inItalian))
+      .toBe('Per settimana, dal lunedì alla domenica. Una settimana solo in parte nel periodo conta soltanto i giorni che vi rientrano.')
+    expect(overTimeWords({ bucket: 'month', buckets: [cut, whole] }, english))
+      .toBe('By month. A month only partly in the period counts just its days within it.')
+  })
+
+  // Whichever commas and spaces Intl of this machine puts in.
+  const slot = (...asked: Parameters<typeof bucketSlot>) => {
+    const { label, name, note } = bucketSlot(...asked)
+    return { label, name: plain(name.replaceAll(',', '')), note }
+  }
+
+  it.each([
+    ['a day', 'day', '2026-11-29', '2026-11-29', true,
+      ['29 Nov', 'Sun 29 Nov 2026', undefined], ['29 nov', 'dom 29 nov 2026', undefined]],
+    ['a week', 'week', '2026-11-16', '2026-11-22', true,
+      ['16 Nov', '16 – 22 Nov 2026', undefined], ['16 nov', '16 – 22 nov 2026', undefined]],
+    ['a week of one day', 'week', '2026-11-29', '2026-11-29', false,
+      ['29 Nov', '29 Nov 2026', 'Not the whole week'], ['29 nov', '29 nov 2026', 'Settimana non intera']],
+    ['a month', 'month', '2026-11-01', '2026-11-30', true,
+      ['Nov 2026', 'November 2026', undefined], ['nov 2026', 'novembre 2026', undefined]],
+    // Italian writes the days of a range with two digits, as in the page's head.
+    ['a week over two months', 'week', '2026-11-30', '2026-12-06', true,
+      ['30 Nov', '30 Nov – 6 Dec 2026', undefined], ['30 nov', '30 nov – 06 dic 2026', undefined]],
+    ['a cut month', 'month', '2026-12-11', '2026-12-26', false,
+      ['Dec 2026', '11 – 26 Dec 2026', 'Not the whole month'], ['dic 2026', '11 – 26 dic 2026', 'Mese non intero']],
+  ] as const)('%s', (_, size, from, to, isWhole, inEnglish, translated) => {
+    const as = ([label, name, note]: readonly [string, string, string | undefined]) => ({ label, name, note })
+    const bucket = { from, to, whole: isWhole }
+    expect(slot(bucket, size, null, english)).toEqual(as(inEnglish))
+    expect(slot(bucket, size, null, inItalian)).toEqual(as(translated))
+  })
+
+  it('say where the tickets resolved are not all recorded: before the day they are complete from', () => {
+    expect(slot(whole, 'week', '2026-03-03', english).note).toBe('Tickets resolved not all recorded')
+    expect(slot(whole, 'week', '2026-03-02', english).note).toBeUndefined()
+    expect(slot(cut, 'month', '2026-04-01', english).note).toBe('Not the whole month. Tickets resolved not all recorded')
+  })
+
+  it('are of the same days for a browser west of Greenwich', () => {
+    vi.stubEnv('TZ', 'America/Los_Angeles')
+    expect(slot(whole, 'week', null, english)).toEqual({ label: '2 Mar', name: '2 – 8 Mar 2026', note: undefined })
   })
 })
 

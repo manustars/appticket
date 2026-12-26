@@ -1,6 +1,7 @@
 // The check that the theme's colours are readable: every pair below, in the light and the dark
 // theme, must reach WCAG AA contrast, 4.5:1 for text and 3:1 for graphics (field borders, focus
-// rings, marks). contrast.mjs runs it before every build; contrast-check.test.mjs holds it to that:
+// rings, marks). The lines of a chart, which guide the eye and carry nothing to read, have only to
+// be seen. contrast.mjs runs it before every build; contrast-check.test.mjs holds it to that:
 // a pair below its minimum fails it.
 //
 // The colours are taken from the custom properties of the first `:root` rule of src/index.css,
@@ -18,6 +19,9 @@ export const stylesheet = join(dirname(fileURLToPath(import.meta.url)), '..', 's
 
 export const TEXT = 4.5
 export const GRAPHIC = 3
+/** A line that guides the eye: quiet, but not the same as what it is drawn on. */
+export const GUIDE = 1.1
+const kinds = new Map([[TEXT, 'text'], [GRAPHIC, 'graphics'], [GUIDE, 'guiding lines']])
 
 // The page's ground, at rest and at the strongest point of each of its two glows, and what stands
 // on it: the surface, what is raised above it and what is sunk into it.
@@ -90,6 +94,14 @@ export const pairs = [
   ['accent', ['line'], GRAPHIC],
   ['warn', ['line'], GRAPHIC],
   ['danger', ['line'], GRAPHIC],
+  // A chart's two series, on the card, on the slot under the pointer or the keyboard (--sunk), and in
+  // the tooltip (--raised); the focus ring around a slot is the accent on the card, above.
+  ['series-1', ['surface', 'sunk', 'raised'], GRAPHIC],
+  ['series-2', ['surface', 'sunk', 'raised'], GRAPHIC],
+  // The lines that mark a chart's values, and the one its columns stand on. Each value is written
+  // beside its line, in the tooltip and in the chart's table, so nothing is read from them.
+  ['chart-grid', ['surface'], GUIDE],
+  ['chart-axis', ['surface', 'sunk'], GUIDE],
 ]
 
 export const themes = ['light', 'dark']
@@ -193,8 +205,7 @@ export function check(css, toCheck) {
         }
         checked++
         if (contrast < minimum) {
-          const kind = minimum === TEXT ? 'text' : 'graphics'
-          errors.push(`${theme}: --${foreground} on --${background} is ${contrast.toFixed(2)}:1, below ${minimum}:1 for ${kind}`)
+          errors.push(`${theme}: --${foreground} on --${background} is ${contrast.toFixed(2)}:1, below ${minimum}:1 for ${kinds.get(minimum)}`)
         }
       }
     }

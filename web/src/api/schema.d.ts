@@ -2576,7 +2576,7 @@ export interface paths {
         };
         /**
          * The Overview: the tickets opened and the tickets resolved in the period, each beside the period
-         *     before. Only tickets of customers within the agent's customer access are counted: a filter on
+         *     before, and through the period by day, by week or by month. Only tickets of customers within the agent's customer access are counted: a filter on
          *     another customer counts none, as one on a customer that does not exist.
          */
         get: operations["statistics_overview"];
@@ -5594,6 +5594,30 @@ export interface components {
             /** @enum {string} */
             kind: "addon";
         };
+        /**
+         * @description A day, a week or a month of the period: its first and its last day, both included, of those
+         *     that are in the period.
+         */
+        StatisticsBucket: components["schemas"]["StatisticsPeriod"] & {
+            /**
+             * @description Whether all the days of the week or of the month are in the period: the first and the last
+             *     can be cut by where it starts and ends, and then count less than the others for that.
+             */
+            whole: boolean;
+        };
+        /** @description The tickets counted in a day, a week or a month: over all of them, the figures of the period. */
+        StatisticsBucketCounts: components["schemas"]["StatisticsBucket"] & {
+            /** Format: int64 */
+            opened: number;
+            /** Format: int64 */
+            resolved: number;
+        };
+        /**
+         * @description How the figures over time are told: by day up to 31 days, by week up to 26 weeks and by month
+         *     beyond. Weeks go from Monday to Sunday, and months are the calendar's.
+         * @enum {string}
+         */
+        StatisticsBucketSize: "day" | "week" | "month";
         /** @description What the figures of a tab are of, which the read of every tab says beside them. */
         StatisticsCovered: {
             /**
@@ -5628,10 +5652,21 @@ export interface components {
             /** Format: int64 */
             value: number;
         };
+        /**
+         * @description The tickets opened and the tickets resolved over the period, day by day, week by week or month
+         *     by month.
+         */
+        StatisticsOverTime: {
+            bucket: components["schemas"]["StatisticsBucketSize"];
+            /** @description All those of the period in order, those with no ticket included. */
+            buckets: components["schemas"]["StatisticsBucketCounts"][];
+        };
         /** @description The first tab of the statistics: how many tickets come in and how many are solved. */
         StatisticsOverview: components["schemas"]["StatisticsCovered"] & {
             /** @description The tickets opened in the period. */
             opened: components["schemas"]["StatisticsFigure"];
+            /** @description The same tickets by when, over the period. */
+            over_time: components["schemas"]["StatisticsOverTime"];
             /**
              * @description The tickets whose last solution is in the period and still stands. One reopened since is
              *     not among them until it is resolved again; one closed after it was resolved is, and one
