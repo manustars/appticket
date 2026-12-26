@@ -1417,8 +1417,8 @@ export interface paths {
         get?: never;
         /**
          * Gives a customer the default SLA, whichever it is at the time, an SLA by name, which is not
-         *     retired, or none. It holds for the tickets opened from then on: those there are stay as they
-         *     are.
+         *     retired, or none. It holds for the tickets opened for the customer, or moved to it, from then on:
+         *     those it has stay as they are.
          */
         put: operations["choose_sla"];
         post?: never;
@@ -2136,8 +2136,9 @@ export interface paths {
         /**
          * Moves a requester identified with the wrong customer to the right one, under the rule for
          *     moving tickets: all their tickets move with them, closed ones included, and linked assets and
-         *     services that do not fit the new customer are unlinked. They leave their site, and the assets
-         *     they hold stay with the old customer without a holder.
+         *     services that do not fit the new customer are unlinked. Each ticket takes the new customer's SLA, and
+         *     its deadlines start again, as when it moves on its own; those of a closed one stay as they ended.
+         *     They leave their site, and the assets they hold stay with the old customer without a holder.
          */
         post: operations["move_requester"];
         delete?: never;
@@ -2558,7 +2559,8 @@ export interface paths {
         put?: never;
         /**
          * Edits an SLA that is not retired: what is given becomes its new version, and the versions
-         *     before stay as they were, on the tickets that took them. Refused as making an SLA is.
+         *     before stay as they were, on the tickets that took them: each takes the current one when its
+         *     priority changes. Refused as making an SLA is.
          */
         post: operations["edit_sla"];
         delete?: never;
@@ -2769,7 +2771,7 @@ export interface paths {
         get?: never;
         /**
          * Moves the ticket to another customer, for when it was assigned to the wrong one. It takes that
-         *     customer's SLA, or none, and its deadlines start again from the move.
+         *     customer's SLA as it reads now, or none, and its deadlines are replaced as on a change of priority.
          */
         put: operations["move_ticket"];
         post?: never;
@@ -2868,8 +2870,8 @@ export interface paths {
         };
         get?: never;
         /**
-         * Changes the ticket's priority. Its deadlines start again from the change, with the time its SLA
-         *     gives the new priority as it reads now; the same priority given again changes none.
+         * Changes the ticket's priority. Its deadlines are replaced, as `deadlines` of the ticket says, by
+         *     those its SLA gives the new priority as it reads now; the same priority given again changes none.
          */
         put: operations["set_priority"];
         post?: never;
@@ -5926,7 +5928,7 @@ export interface components {
             /**
              * Format: int32
              * @description The number of the version the ticket took: what the SLA said then holds for the ticket,
-             *     whatever was edited since.
+             *     whatever was edited since, until its priority changes or it moves to another customer.
              */
             version: number;
         };
@@ -5984,10 +5986,10 @@ export interface components {
             /**
              * @description The ticket's deadlines, as they stand now: the first response's, on a ticket from mail or
              *     from the portal, and the solution's, each when its SLA gives the ticket's priority a time for
-             *     it. When the priority changes, or the ticket moves to another customer, they start again: one
-             *     missed by then is given still, so that there can be several of a kind, in the order they
-             *     started in, of which at most the last has not ended. One that had neither ended nor been
-             *     missed by then, or when the ticket was closed, is given no more.
+             *     it. A change of priority, or a move to another customer, replaces those that have not ended,
+             *     and the solution's of a resolved ticket once it is reopened or put in Waiting. One replaced,
+             *     or not ended when the ticket was closed, is given only if it was missed: there can then be
+             *     several of a kind, in the order they started in, of which at most the last has not ended.
              */
             deadlines: components["schemas"]["TicketDeadline"][];
             /** Format: uuid */

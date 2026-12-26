@@ -4422,7 +4422,7 @@
         "tags": [
           "customers"
         ],
-        "summary": "Gives a customer the default SLA, whichever it is at the time, an SLA by name, which is not\nretired, or none. It holds for the tickets opened from then on: those there are stay as they\nare.",
+        "summary": "Gives a customer the default SLA, whichever it is at the time, an SLA by name, which is not\nretired, or none. It holds for the tickets opened for the customer, or moved to it, from then on:\nthose it has stay as they are.",
         "operationId": "choose_sla",
         "parameters": [
           {
@@ -6350,7 +6350,7 @@
         "tags": [
           "customers"
         ],
-        "summary": "Moves a requester identified with the wrong customer to the right one, under the rule for\nmoving tickets: all their tickets move with them, closed ones included, and linked assets and\nservices that do not fit the new customer are unlinked. They leave their site, and the assets\nthey hold stay with the old customer without a holder.",
+        "summary": "Moves a requester identified with the wrong customer to the right one, under the rule for\nmoving tickets: all their tickets move with them, closed ones included, and linked assets and\nservices that do not fit the new customer are unlinked. Each ticket takes the new customer's SLA, and\nits deadlines start again, as when it moves on its own; those of a closed one stay as they ended.\nThey leave their site, and the assets they hold stay with the old customer without a holder.",
         "operationId": "move_requester",
         "parameters": [
           {
@@ -7746,7 +7746,7 @@
         "tags": [
           "slas"
         ],
-        "summary": "Edits an SLA that is not retired: what is given becomes its new version, and the versions\nbefore stay as they were, on the tickets that took them. Refused as making an SLA is.",
+        "summary": "Edits an SLA that is not retired: what is given becomes its new version, and the versions\nbefore stay as they were, on the tickets that took them: each takes the current one when its\npriority changes. Refused as making an SLA is.",
         "operationId": "edit_sla",
         "parameters": [
           {
@@ -8597,7 +8597,7 @@
         "tags": [
           "tickets"
         ],
-        "summary": "Moves the ticket to another customer, for when it was assigned to the wrong one. It takes that\ncustomer's SLA, or none, and its deadlines start again from the move.",
+        "summary": "Moves the ticket to another customer, for when it was assigned to the wrong one. It takes that\ncustomer's SLA as it reads now, or none, and its deadlines are replaced as on a change of priority.",
         "operationId": "move_ticket",
         "parameters": [
           {
@@ -8997,7 +8997,7 @@
         "tags": [
           "tickets"
         ],
-        "summary": "Changes the ticket's priority. Its deadlines start again from the change, with the time its SLA\ngives the new priority as it reads now; the same priority given again changes none.",
+        "summary": "Changes the ticket's priority. Its deadlines are replaced, as `deadlines` of the ticket says, by\nthose its SLA gives the new priority as it reads now; the same priority given again changes none.",
         "operationId": "set_priority",
         "parameters": [
           {
@@ -16806,7 +16806,7 @@
           "version": {
             "type": "integer",
             "format": "int32",
-            "description": "The number of the version the ticket took: what the SLA said then holds for the ticket,\nwhatever was edited since."
+            "description": "The number of the version the ticket took: what the SLA said then holds for the ticket,\nwhatever was edited since, until its priority changes or it moves to another customer."
           }
         }
       },
@@ -16931,7 +16931,7 @@
             "items": {
               "$ref": "#/components/schemas/TicketDeadline"
             },
-            "description": "The ticket's deadlines, as they stand now: the first response's, on a ticket from mail or\nfrom the portal, and the solution's, each when its SLA gives the ticket's priority a time for\nit. When the priority changes, or the ticket moves to another customer, they start again: one\nmissed by then is given still, so that there can be several of a kind, in the order they\nstarted in, of which at most the last has not ended. One that had neither ended nor been\nmissed by then, or when the ticket was closed, is given no more."
+            "description": "The ticket's deadlines, as they stand now: the first response's, on a ticket from mail or\nfrom the portal, and the solution's, each when its SLA gives the ticket's priority a time for\nit. A change of priority, or a move to another customer, replaces those that have not ended,\nand the solution's of a resolved ticket once it is reopened or put in Waiting. One replaced,\nor not ended when the ticket was closed, is given only if it was missed: there can then be\nseveral of a kind, in the order they started in, of which at most the last has not ended."
           },
           "id": {
             "type": "string",

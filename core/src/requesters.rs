@@ -2,7 +2,7 @@
 //! exactly one requester, and a reply goes to the address the requester last wrote from on the
 //! ticket. Rules are in docs/domain-rules.md ("People").
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Postgres, Transaction};
@@ -14,6 +14,7 @@ use crate::clock::Clock;
 use crate::customer_access::CustomerAccess;
 use crate::error::{Error, Result, rule};
 use crate::ticket_history::{Changer, NewValue};
+use crate::tickets::TicketState;
 
 /// Fails as the requester not found unless they exist and their customer is within `access`: for
 /// an agent, a requester of a customer outside their access does not exist. Checked before
@@ -882,9 +883,10 @@ pub(crate) async fn lock_for_move(
 /// the old customer's, so they leave it, they stop being a key requester, the assets they hold
 /// stay with the old customer without a holder, and their portal sessions end. Their tickets that
 /// are not closed lose an assignee who has no access to the new customer. The move is in the
-/// history of each of them, made by `mover`. Each takes the SLA of the new customer, or none, and its
-/// times start again (`ticket_deadlines::start_again`). Called with [`lock_for_move`] held. A parent
-/// ticket stays with the help desk's own organization, so a requester of one does not move.
+/// history of each of them, made by `mover`. Each takes the SLA of the new customer, or none, and the
+/// times of those that are not closed start again (`ticket_deadlines::start_again`). Called with
+/// [`lock_for_move`] held. A parent ticket stays with the help desk's own organization, so a requester
+/// of one does not move.
 pub(crate) async fn move_requester(
     tx: &mut Transaction<'_, Postgres>,
     clock: &Clock,
@@ -916,17 +918,22 @@ pub(crate) async fn move_requester(
         .bind(customer)
         .execute(&mut **tx)
         .await?;
-    sqlx::query(concat!(
+    let states: HashMap<Uuid, TicketState> = sqlx::query_as(concat!(
         "UPDATE tickets t SET updated_at = now(), sla_version_id = ",
         crate::customers::sla_version_taken!("$2", "t.origin"),
-        " WHERE t.requester_id = $1"
+        " WHERE t.requester_id = $1 RETURNING t.id, t.state"
     ))
     .bind(requester)
     .bind(customer)
-    .execute(&mut **tx)
-    .await?;
+    .fetch_all(&mut **tx)
+    .await?
+    .into_iter()
+    .collect();
     for (ticket, at) in moved {
-        crate::ticket_deadlines::start_again(tx, ticket, at).await?;
+        // Of the closed ones, which can be many, no time starts.
+        if states.get(&ticket) != Some(&TicketState::Closed) {
+            crate::ticket_deadlines::start_again(tx, ticket, at).await?;
+        }
     }
     crate::tickets::unassign_without_access(tx, &tickets).await?;
     Ok(crate::tickets::Moved {

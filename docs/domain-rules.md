@@ -508,9 +508,9 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
   deadline either.
 - A child ticket has the SLA of its own customer, whatever its parent has. A ticket that follows
   a closed one is a new ticket, with an SLA and deadlines of its own.
-- Both times count from when the ticket is opened, within the coverage, or from the last change of
-  its priority or move to another customer; never from when a message arrived: the time a message
-  waited in the inbox is not part of them.
+- Both times count, within the coverage, from when the ticket is opened, or start again as said
+  below when its priority changes or it moves; never from when a message arrived: the time a
+  message waited in the inbox is not part of them.
 - The first response time ends with the first reply an agent writes on the ticket: the deadline is
   met up to its due instant, that instant included, and missed after it, and later replies change
   nothing. Automatic messages, announcements and notes are no reply, nor is a draft not sent. The
@@ -527,12 +527,12 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
 - When a resolved ticket is reopened the solution time runs on, the time it spent resolved not
   counted, and the ticket is judged at its last solution. Put in Waiting from resolved, it stops
   with what was left when it was resolved. Reopened tickets are counted apart.
-- What is left of a time in the coverage is counted as the ticket changes state, under the country
-  and the time zone of that moment. Where it then has no answer the ticket changes state all the
-  same, and its solution deadline stays as it was. One left running is due when it was, and that
-  wait is not given back; one left stopped runs on after the next wait; one left met stays so,
-  whenever the ticket is resolved again, unless it waits or is reopened once more. A time that
-  counts at all hours always has an answer.
+- Unless the time starts again, what is left of a time in the coverage is counted as the ticket
+  changes state, under the country and the time zone of that moment. Where it then has no answer
+  the ticket changes state all the same, and its solution deadline stays as it was. One left
+  running is due when it was, and that wait is not given back; one left stopped runs on after the
+  next wait; one left met stays so, whenever the ticket is resolved again, unless it waits or is
+  reopened once more. A time that counts at all hours always has an answer.
 - When the priority of a ticket changes, its solution time starts again from the change, with the
   time its SLA gives the new priority as the SLA reads at that moment; its first response time
   starts again too, if no reply was written yet, and on a ticket whose requester awaits one. The
@@ -548,7 +548,8 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
 - A change of priority or a move leaves a resolved ticket judged at the solution it had. If it is
   reopened, or put in Waiting, its solution time starts again then with all the time its SLA gives
   the priority, as the SLA read at the last such change, and the solution before counts no more,
-  unless it was late.
+  unless it was late. Where the new time has no answer then, the ticket goes without that deadline,
+  as one opened does.
 - The nearest deadline of a ticket is, of those that have not ended, the one due first, also once
   it is missed; when both are due at the same instant it is the first response's. One that is
   stopped has no part in it, and a ticket whose deadlines have all ended or stopped has none.
@@ -588,7 +589,8 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
   Choosing a customer's SLA, and replacing the standard values on it, needs managing customers
   and access to that customer.
 - After an upgrade no SLA exists and no inbox time limit is set, and the tickets open then stay
-  without an SLA.
+  without an SLA until they move to a customer that has one. An add-on's tickets get none then
+  either.
 
 ## Statistics
 

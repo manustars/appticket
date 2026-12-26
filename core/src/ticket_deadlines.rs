@@ -1,10 +1,11 @@
 //! The deadlines of each ticket (docs/domain-rules.md, "SLAs"; ADR 0019): that of the first
 //! response, on a ticket from mail or from the portal, and that of the solution, both counted by the
 //! version of the SLA the ticket took: from the ticket's opening and again, as deadlines of their
-//! own, from each change of its priority and each move to another customer. The due instant of each
-//! is worked out as it starts and, for the solution's, whose time stops while the ticket waits or is
-//! resolved, again as it runs on; where a deadline stands is read from that instant whenever someone
-//! looks, so that no job has to run for one to show as at risk or missed.
+//! own, from each change of its priority and each move to another customer, the solution's of a
+//! resolved ticket from when it is reopened after one. The due instant of each is worked out as it
+//! starts and, for the solution's, whose time stops while the ticket waits or is resolved, again as it
+//! runs on; where a deadline stands is read from that instant whenever someone looks, so that no job
+//! has to run for one to show as at risk or missed.
 //!
 //! Only agents are given them: neither add-ons nor requesters read a ticket's SLA or deadlines.
 
@@ -130,14 +131,22 @@ pub(crate) async fn start(
         TicketOrigin::Agent | TicketOrigin::Addon => false,
     };
     let awaits_a_solution = matches!(row.state, TicketState::Open | TicketState::Waiting);
+    let awaited = |kind: &Kind| match kind {
+        Kind::FirstResponse => awaits_a_reply,
+        Kind::Solution => awaits_a_solution,
+    };
+    if !kinds.iter().any(awaited) {
+        return Ok(());
+    }
     let content = content_of(tx, version).await?;
     let times = content.times.of(row.priority);
     let starting: Vec<(Kind, Amount)> = kinds
         .iter()
+        .filter(|&kind| awaited(kind))
         .filter_map(|&kind| {
             let time = match kind {
-                Kind::FirstResponse => times.first_response.filter(|_| awaits_a_reply),
-                Kind::Solution => times.solution.filter(|_| awaits_a_solution),
+                Kind::FirstResponse => times.first_response,
+                Kind::Solution => times.solution,
             };
             Some((kind, time?))
         })

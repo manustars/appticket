@@ -1,7 +1,8 @@
 //! A ticket's SLA and its deadlines (docs/domain-rules.md, "SLAs"; ADR 0019): the version of its
 //! customer's SLA the ticket takes as it is opened, by each way of opening one; when its first
 //! response and its solution are due, where each stands as time goes by, how it ends, which of the
-//! two is nearest, and how both start again as the ticket's priority or its customer changes. Read on the ticket and on its row of the ticket list, as agents read them.
+//! two is nearest, and how both start again as the ticket's priority or its customer changes. Read
+//! on the ticket and on its row of the ticket list, as agents read them.
 //!
 //! The instants expected are worked out by hand from the calendar. The test clock starts on Monday
 //! 2 March 2026 at 10:00 in Rome, 09:00 in UTC.
@@ -133,6 +134,14 @@ impl Desk {
         let uri = format!("/api/tickets/{number}/customer");
         let to = json!({"customer_id": customer, "requester": requester});
         self.admin.does("PUT", &uri, to, StatusCode::OK).await;
+    }
+
+    /// The Administrator edits the SLA `sla`, which says `content` from then on.
+    async fn edits(&self, sla: &str, content: Value) {
+        let uri = format!("/api/slas/{sla}/versions");
+        self.admin
+            .does("POST", &uri, content, StatusCode::CREATED)
+            .await;
     }
 
     /// A customer with an SLA by name of its own, whose times are `times` at all hours for a normal
@@ -2005,9 +2014,7 @@ async fn a_change_of_priority_takes_the_ticket_s_sla_as_it_reads(db: PgPool) {
     let number = desk.opens(desk.brightfield).await;
     let mut edit = office_hours();
     edit["times"]["high"]["solution"] = json!({"amount": 2, "unit": "hours"});
-    let uri = format!("/api/slas/{standard}/versions");
-    let (status, answer) = desk.admin.call("POST", &uri, Some(edit)).await;
-    assert!(status.is_success(), "{answer}");
+    desk.edits(&standard, edit).await;
     let premium = make(&desk.admin, "Premium", solution_in(1, "hours", true)).await;
     for change in [
         format!("/api/slas/{premium}/default"),
@@ -2210,20 +2217,29 @@ async fn a_ticket_resolved_late_has_another_deadline_after_a_change(db: PgPool) 
 }
 
 /// A ticket that moves to another customer takes that customer's SLA from the move, and its times
-/// start again under it: the default one, one by name, or none, from then on and also when its
-/// priority changes; back at its first customer it takes that one's as it reads then. What was missed
-/// stays missed, and whether one is at risk goes by the new customer's threshold. An agent who sees only the new customer reads that customer's SLA alone.
+/// start again under it: the default one, one by name, though retired, or none, from then on and also
+/// when its priority changes. It is the SLA as it reads then, edited since it was made or since the
+/// ticket had it before. What was missed stays missed, and whether one is at risk goes by the new
+/// customer's threshold. An agent who sees only the new customer reads that customer's SLA alone.
 #[sqlx::test]
 async fn a_move_takes_the_sla_of_the_new_customer(db: PgPool) {
     let desk = Desk::new(db.clone()).await;
     let brightfield = desk.brightfield;
     let without = desk.opens(brightfield).await;
-    make(&desk.admin, "Standard", office_hours()).await;
+    let standard = make(&desk.admin, "Standard", office_hours()).await;
     let hour = |amount: i32| json!({"amount": amount, "unit": "hours"});
     let times = json!({"first_response": hour(2), "solution": hour(24)});
     let oakmont = desk
         .customer_with("Oakmont", "Round the clock", times)
         .await;
+    let slas = desk.admin.get("/api/slas").await;
+    let mut slas = slas.as_array().unwrap().iter();
+    let round_the_clock = slas.find(|sla| sla["name"] == "Round the clock").unwrap();
+    let round_the_clock = round_the_clock["id"].as_str().unwrap();
+    desk.edits(round_the_clock, solution_in(24, "hours", true))
+        .await;
+    let uri = format!("/api/slas/{round_the_clock}/retire");
+    desk.admin.does("POST", &uri, json!({}), DONE).await;
     let no_sla = testing::customer(&db, "Fernhill").await;
     let uri = format!("/api/customers/{no_sla}/sla");
     desk.puts(&uri, json!({"choice": "none"})).await;
@@ -2236,7 +2252,7 @@ async fn a_move_takes_the_sla_of_the_new_customer(db: PgPool) {
     desk.at("2026-03-02T20:00:00Z");
     for number in [number, without] {
         desk.moves_to(number, oakmont, "remove").await;
-        let at_oakmont = "Round the clock 1: solution by 2026-03-03T20:00:00Z running";
+        let at_oakmont = "Round the clock 2: solution by 2026-03-03T20:00:00Z running";
         assert_eq!(desk.stands(number).await, at_oakmont);
         assert_eq!(stands(&limited, number).await, at_oakmont);
     }
@@ -2247,7 +2263,7 @@ async fn a_move_takes_the_sla_of_the_new_customer(db: PgPool) {
     desk.at("2026-03-02T21:00:00Z");
     assert_eq!(
         desk.stands(number).await,
-        "Round the clock 1: solution by 2026-03-03T20:00:00Z at_risk"
+        "Round the clock 2: solution by 2026-03-03T20:00:00Z at_risk"
     );
     desk.at("2026-03-03T20:00:01Z");
     let missed = "solution by 2026-03-03T20:00:00Z missed";
@@ -2256,11 +2272,14 @@ async fn a_move_takes_the_sla_of_the_new_customer(db: PgPool) {
     assert_eq!(desk.nearest(number).await, None);
     desk.gives(number, "high").await;
     assert_eq!(desk.stands(number).await, format!("no SLA: {missed}"));
+    let mut edit = office_hours();
+    edit["times"]["high"]["solution"] = hour(2);
+    desk.edits(&standard, edit).await;
     desk.moves_to(number, brightfield, "remove").await;
-    // At night: eight hours from the next morning.
+    // At night: two hours from the next morning.
     assert_eq!(
         desk.stands(number).await,
-        format!("Standard 1: {missed}, solution by 2026-03-04T15:30:00Z running")
+        format!("Standard 2: {missed}, solution by 2026-03-04T09:30:00Z running")
     );
 }
 
@@ -2296,47 +2315,29 @@ async fn the_tickets_of_a_requester_who_moves_take_the_new_customer_s_sla(db: Pg
 
     let met = format!("first_response by {REPLY_DUE} met");
     let solution_met = format!("{met}, solution by {DUE} met");
-    let check = async |sla: &str, day: &str| {
-        for (number, stands) in [
-            (
-                not_replied,
-                format!(
-                    "first_response by 2026-03-{day}T12:00:00Z running, \
-                     solution by 2026-03-{next}T10:00:00Z running",
-                    next = if day == "02" { "03" } else { "04" }
-                ),
-            ),
-            (
-                open,
-                format!(
-                    "{met}, solution by 2026-03-{next}T10:00:00Z running",
-                    next = if day == "02" { "03" } else { "04" }
-                ),
-            ),
-            (waits, format!("{met}, solution stopped")),
-            (resolved, solution_met.clone()),
-            (closed, met.clone()),
-            (solved, solution_met.clone()),
-        ] {
-            assert_eq!(
-                desk.stands(number).await,
-                format!("{sla} 1: {stands}"),
-                "ticket {number}"
-            );
-        }
-    };
     desk.at("2026-03-02T10:00:00Z");
     desk.moves_to(open, oakmont, "move").await;
-    check("Round the clock", "02").await;
+    let running = "solution by 2026-03-03T10:00:00Z running";
+    for (number, stands) in [
+        (
+            not_replied,
+            format!("first_response by 2026-03-02T12:00:00Z running, {running}"),
+        ),
+        (open, format!("{met}, {running}")),
+        (waits, format!("{met}, solution stopped")),
+        (resolved, solution_met.clone()),
+        (closed, met.clone()),
+        (solved, solution_met),
+    ] {
+        assert_eq!(
+            desk.stands(number).await,
+            format!("Round the clock 1: {stands}"),
+            "ticket {number}"
+        );
+    }
 
-    let fernhill = desk.customer_with(
-        "Fernhill",
-        "Day and night",
-        json!({
-            "first_response": hour(2), "solution": hour(24),
-        }),
-    );
-    let fernhill = fernhill.await;
+    let times = json!({"first_response": hour(2), "solution": hour(24)});
+    let fernhill = desk.customer_with("Fernhill", "Day and night", times).await;
     desk.at("2026-03-02T11:00:00Z");
     desk.admin.moves(resolved, "open").await;
     let reopened = format!("Round the clock 1: {met}, solution by 2026-03-03T11:00:00Z running");
