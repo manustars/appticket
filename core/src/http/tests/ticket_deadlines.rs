@@ -16,13 +16,13 @@ use uuid::Uuid;
 use super::portal_messages::e_mail_by;
 use super::slas::{make, office_hours};
 use super::ticket_origin::{opened, proposed, waiting};
-use super::ticket_turns::{at, ticket_there_was};
 use super::{ADA, Client, addon, agent_with, crossed};
 use crate::addons::{PROPOSALS_WRITE, TICKETS_READ, TICKETS_WRITE};
 use crate::clock::Clock;
 use crate::customer_access::CustomerAccess;
 use crate::http::AppState;
 use crate::testing;
+use crate::tickets::{Opener, Opening, Priority, insert_opened};
 
 const DONE: StatusCode = StatusCode::NO_CONTENT;
 
@@ -125,6 +125,15 @@ fn solution_in(amount: i32, unit: &str, at_all_hours: bool) -> Value {
     let solution = json!({"amount": amount, "unit": unit});
     content["times"] = json!({"normal": {"solution": solution, "at_all_hours": at_all_hours}});
     content
+}
+
+/// Leaves the installation with a time zone the core does not know, as one with another time-zone
+/// database can.
+async fn forget_the_time_zone(db: &PgPool) {
+    sqlx::query("UPDATE installation_settings SET time_zone = 'Europe/Atlantis'")
+        .execute(db)
+        .await
+        .unwrap();
 }
 
 /// A ticket from mail, from the portal or opened by an agent, by hand or from the inbox, takes its
@@ -344,6 +353,85 @@ async fn a_deadline_runs_then_is_at_risk_then_missed(db: PgPool) {
     }
 }
 
+/// The time a deadline is given is that of the ticket's own priority: from Monday at 10:00 four hours
+/// for an urgent ticket, and for a low one five working days, 47 hours and a half, which the 46 left
+/// of the week do not hold: until Monday the 9th at 10:00. Nothing that takes an SLA opens a
+/// ticket at another priority than normal yet: the core is asked here.
+#[sqlx::test]
+async fn the_time_is_that_of_the_priority_the_ticket_is_opened_with(db: PgPool) {
+    let desk = Desk::new(db.clone()).await;
+    make(&desk.admin, "Standard", office_hours()).await;
+    for (priority, due) in [
+        (Priority::Urgent, "2026-03-02T13:00:00Z"),
+        (Priority::Low, "2026-03-09T09:00:00Z"),
+    ] {
+        let mut tx = db.begin().await.unwrap();
+        let opening = Opening {
+            id: Uuid::new_v4(),
+            opener: Opener::Agent,
+            customer: desk.brightfield,
+            requester: None,
+            title: "VPN down",
+            priority,
+            topic: None,
+            follows: None,
+            at: desk.state.clock.now(),
+        };
+        let number = insert_opened(&mut tx, opening).await.unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(
+            desk.stands(number).await,
+            format!("Standard 1: solution by {due} running"),
+            "{priority:?}"
+        );
+    }
+}
+
+/// What is left of a deadline is counted in the coverage of the version the ticket took, whatever
+/// the SLA says since: in one of Mondays only, nothing would be left on Wednesday.
+#[sqlx::test]
+async fn at_risk_goes_by_the_version_the_ticket_took(db: PgPool) {
+    let desk = Desk::new(db).await;
+    let standard = make(&desk.admin, "Standard", office_hours()).await;
+    let number = desk.opens(desk.brightfield).await;
+    let mut mondays = office_hours();
+    mondays["coverage"].as_array_mut().unwrap().truncate(1);
+    let uri = format!("/api/slas/{standard}/versions");
+    desk.admin
+        .does("POST", &uri, mondays, StatusCode::CREATED)
+        .await;
+    for (instant, state) in [
+        ("2026-03-04T11:22:30Z", "running"),
+        ("2026-03-04T11:22:31Z", "at_risk"),
+    ] {
+        desk.at(instant);
+        assert_eq!(
+            desk.stands(number).await,
+            format!("Standard 1: solution by {DUE} {state}"),
+            "at {instant}"
+        );
+    }
+}
+
+/// A deadline that counts at all hours is at risk by the clock, also at night, and also under a time
+/// zone the core does not know any more, as the clock needs none. Four hours from 22:00 in Rome end
+/// at 02:00, and an hour is a quarter of them.
+#[sqlx::test]
+async fn a_deadline_at_all_hours_is_at_risk_by_the_clock(db: PgPool) {
+    let desk = Desk::new(db.clone()).await;
+    make(&desk.admin, "Always", solution_in(4, "hours", true)).await;
+    desk.at("2026-03-02T21:00:00Z");
+    let number = desk.opens(desk.brightfield).await;
+    let by_the_clock = |state: &str| format!("Always 1: solution by 2026-03-03T01:00:00Z {state}");
+    assert_eq!(desk.stands(number).await, by_the_clock("running"));
+    desk.at("2026-03-03T00:00:00Z");
+    assert_eq!(desk.stands(number).await, by_the_clock("running"));
+    desk.at("2026-03-03T00:00:01Z");
+    assert_eq!(desk.stands(number).await, by_the_clock("at_risk"));
+    forget_the_time_zone(&db).await;
+    assert_eq!(desk.stands(number).await, by_the_clock("at_risk"));
+}
+
 /// The threshold is the customer's own or, without one, the installation's, each as it is when the
 /// ticket is read. Under 0 no ticket is at risk, and under 100 every one is once any of its time
 /// has passed.
@@ -474,6 +562,7 @@ async fn an_ended_deadline_is_not_rewritten(db: PgPool) {
         "UPDATE ticket_deadlines SET due_at = due_at + interval '1 day'",
         "UPDATE ticket_deadlines SET ended_at = NULL, outcome = NULL",
         "DELETE FROM ticket_deadlines",
+        "TRUNCATE ticket_deadlines",
     ] {
         let refused = sqlx::query(change).execute(&db).await.unwrap_err();
         assert_eq!(
@@ -542,10 +631,7 @@ async fn a_ticket_whose_deadline_cannot_be_counted_is_opened_without_it(db: PgPo
     testing::requester(&db, desk.brightfield, ADA).await;
     make(&desk.admin, "Standard", office_hours()).await;
     let before = desk.ada_writes().await;
-    sqlx::query("UPDATE installation_settings SET time_zone = 'Europe/Atlantis'")
-        .execute(&db)
-        .await
-        .unwrap();
+    forget_the_time_zone(&db).await;
 
     let logs = super::Logs::default();
     let number = {
@@ -554,6 +640,7 @@ async fn a_ticket_whose_deadline_cannot_be_counted_is_opened_without_it(db: PgPo
     };
     let told = logs.text();
     assert!(told.contains("cannot be worked out"), "{told}");
+    assert!(told.contains(&format!("ticket={number} ")), "{told}");
     assert_eq!(desk.stands(number).await, "Standard 1");
     desk.at(DUE);
     let running = format!("Standard 1: solution by {DUE} running");
@@ -599,8 +686,8 @@ async fn a_ticket_opened_as_its_customer_changes_sla_takes_one_of_the_two(db: Pg
     }
 }
 
-/// An e-mail opens its ticket without waiting for a change of the SLAs under way, whose turn is
-/// held here with the SLA's own row, and takes the SLA as it read before.
+/// An e-mail opens its ticket without waiting for a change of the SLAs under way, here an edit that
+/// holds their turn with the new version written, and takes the SLA as it read before.
 #[sqlx::test]
 async fn an_e_mail_waits_for_no_change_of_the_slas(db: PgPool) {
     let desk = Desk::new(db.clone()).await;
@@ -612,14 +699,19 @@ async fn an_e_mail_waits_for_no_change_of_the_slas(db: PgPool) {
         .execute(&mut *change)
         .await
         .unwrap();
-    sqlx::query("UPDATE slas SET name = 'Basic'")
-        .execute(&mut *change)
-        .await
-        .unwrap();
+    sqlx::query(
+        "INSERT INTO sla_versions (id, sla_id, number, created_at, national_holidays_closed)
+         SELECT gen_random_uuid(), id, 2, now(), false FROM slas",
+    )
+    .execute(&mut *change)
+    .await
+    .unwrap();
     let number = desk.ada_writes().await;
     change.commit().await.unwrap();
-    let running = format!("Basic 1: solution by {DUE} running");
+    let running = format!("Standard 1: solution by {DUE} running");
     assert_eq!(desk.stands(number).await, running);
+    // Read once it is saved: from then on it is the one tickets take, and it gives no times.
+    assert_eq!(desk.stands(desk.ada_writes().await).await, "Standard 2");
 }
 
 /// Agents read a ticket's SLA and deadlines within their customer access, with no permission.
@@ -702,30 +794,38 @@ fn the_specification_describes_the_sla_and_the_deadlines_for_agents() {
         name.starts_with("Portal") || name.starts_with("Addon") || name == "TicketDetail"
     };
     for (name, schema) in schemas.iter().filter(|(name, _)| withheld(name)) {
-        for field in ["sla", "deadlines"] {
-            assert_eq!(schema["properties"].get(field), None, "{field} of {name}");
+        // A type that adds to another is written as all of the two.
+        let parts = schema["allOf"].as_array().cloned().unwrap_or_default();
+        for part in parts.iter().chain([schema]) {
+            for field in ["sla", "deadlines"] {
+                assert_eq!(part["properties"].get(field), None, "{field} of {name}");
+            }
         }
     }
+    let of_its_own = &schemas["AddonTicket"]["allOf"][1]["properties"];
+    assert!(of_its_own["reference"].is_object(), "{of_its_own}");
 }
 
-/// The tickets open at the upgrade have no SLA and never get one, also when their customer has
-/// one afterwards.
+/// The tickets open at the upgrade have no SLA and get none, though their customer had one before
+/// it, as an installation that ran the core between two releases can have.
 #[sqlx::test(migrations = false)]
 async fn the_tickets_open_at_the_upgrade_have_no_sla(db: PgPool) {
     let migrator = sqlx::migrate!();
-    // Release 0.13.0, before tickets had an origin.
-    migrator.run_to(72, &db).await.unwrap();
+    let this = migrator
+        .iter()
+        .find(|m| &*m.description == "ticket deadlines")
+        .unwrap()
+        .version;
+    migrator.run_to(this - 1, &db).await.unwrap();
     let brightfield = testing::customer(&db, "Brightfield").await;
-    let number = ticket_there_was(&db, brightfield, None, "Printer jams", "open", 9).await;
+    let number = testing::ticket(&db, brightfield, None, "<first@brightfield.test>").await;
+    let admin = Client::new(&db).await;
+    make(&admin, "Standard", office_hours()).await;
     migrator.run(&db).await.unwrap();
 
-    let admin = Client::new(&db).await;
     assert_eq!(stands(&admin, number).await, "no SLA");
-    make(&admin, "Standard", office_hours()).await;
     admin.moves(number, "resolved").await;
     assert_eq!(stands(&admin, number).await, "no SLA");
-    let ticket = admin.get(&format!("/api/tickets/{number}")).await;
-    assert_eq!(ticket["created_at"], at(8));
 }
 
 /// The database holds that a ticket an add-on opened has no SLA, whatever writes to it.

@@ -3435,8 +3435,8 @@ export interface components {
         };
         /**
          * @description A ticket as an add-on reads it: as agents do, without internal notes, announcements, the
-         *     customer's key requesters, how it came to be, since when it is the ticket's turn and the sites
-         *     it is at, and with the add-on's own ticket reference.
+         *     customer's key requesters, how it came to be, since when it is the ticket's turn, the sites it is
+         *     at, its SLA and its deadlines, and with the add-on's own ticket reference.
          */
         AddonTicket: components["schemas"]["TicketDetail"] & {
             /**

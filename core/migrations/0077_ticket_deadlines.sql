@@ -46,3 +46,7 @@ CREATE TRIGGER missed_deadlines_stay_missed
     BEFORE UPDATE OR DELETE ON ticket_deadlines
     FOR EACH ROW WHEN (OLD.outcome = 'missed')
     EXECUTE FUNCTION missed_deadlines_stay_missed();
+
+CREATE TRIGGER ticket_deadlines_not_truncated
+    BEFORE TRUNCATE ON ticket_deadlines
+    FOR EACH STATEMENT EXECUTE FUNCTION missed_deadlines_stay_missed();

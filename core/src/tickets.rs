@@ -1016,7 +1016,7 @@ pub(crate) async fn insert_opened(
     .fetch_one(&mut **tx)
     .await?;
     if let Some(version) = sla_version {
-        ticket_deadlines::start(tx, ticket.id, version, ticket.priority, ticket.at).await?;
+        ticket_deadlines::start(tx, ticket.id, number, version, ticket.priority, ticket.at).await?;
     }
     Ok(number)
 }

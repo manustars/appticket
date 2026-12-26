@@ -247,9 +247,12 @@ both through the API for now, on the ticket and in the ticket list, with whether
 running, at risk, missed or met; requesters and add-ons are given neither. The tickets add-ons open
 have no SLA, and neither have those opened before their customer had one, those there at the
 upgrade included: giving the customer one changes nothing on them. If the SLA gives a time that
-cannot be counted under the country and the time zone the installation has since, the ticket is
-opened without the deadline and the core's log says so with a warning: set the two again, or edit
-the SLA.
+cannot be counted under the country and the time zone the installation has since, or the core does
+not know one of the two, which a time that counts at all hours needs as well, the ticket is opened
+without the deadline and the core's log says so with a warning that names it by its number:
+set the two again, or edit the SLA. A ticket opened meanwhile gets no deadline afterwards. While the
+time left cannot be counted either, a deadline already running in the hours of a coverage reads as
+running until its due instant, never as at risk.
 
 The core keeps the [history](../GLOSSARY.md#work) of every ticket: each change of its state, its
 priority and its customer, with when it was made and who or what made it. Agents read it through
