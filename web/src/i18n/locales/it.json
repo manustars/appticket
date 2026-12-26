@@ -1090,7 +1090,13 @@
   "service.chooseCustomerFirst": "Scegliere prima un cliente",
   "service.noAssets": "Nessun asset attivo da collegare",
   "service.linkAsset": "Collega l'asset",
+  "inbox.count": {
+    "one": "{count} messaggio da smistare.",
+    "other": "{count} messaggi da smistare, dal più vecchio."
+  },
   "inbox.empty": "La posta in arrivo è vuota.",
+  "inbox.emptyHint": "La nuova posta va da sola nei ticket: una risposta si unisce al suo ticket, e un messaggio di un richiedente o di un dominio di posta di un cliente ne apre uno. La posta che non fa né l'una né l'altra cosa, come un messaggio di un mittente sconosciuto o uno automatico, aspetta qui che un operatore la smisti.",
+  "inbox.emptyHintLimited": "La nuova posta va da sola nei ticket: una risposta si unisce al suo ticket, e un messaggio di un richiedente o di un dominio di posta di un cliente ne apre uno. La posta che non fa né l'una né l'altra cosa aspetta che un operatore la smisti; qui la vedi solo quando è certo che il mittente appartiene a uno dei tuoi clienti.",
   "inbox.readOnly": "Il tuo ruolo permette di leggere la posta in arrivo, non di smistarla.",
   "inbox.noSubject": "(senza oggetto)",
   "inbox.automatic": "Messaggio automatico",

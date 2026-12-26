@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import {
   attachInboxMessage,
   discardInboxMessage,
@@ -9,6 +9,7 @@ import {
   type CustomerEntry,
   type InboxMessage,
 } from './api/client'
+import { Card } from './Card'
 import { DepartedMarker } from './DepartedMarker'
 import { FollowedTicket } from './FollowedTicket'
 import { useI18n } from './i18n/context'
@@ -17,6 +18,7 @@ import { PageHead } from './PageHead'
 import { InboxProposal, type TriageDone } from './Proposals'
 import { ticketHref } from './route'
 import { useSession } from './session'
+import { Tag } from './Tag'
 
 interface Props {
   messages: InboxMessage[] | null
@@ -35,7 +37,8 @@ export function Inbox({ messages, onChanged, onSignedOut }: Props) {
   const { t, errorText } = useI18n()
   const [customers, setCustomers] = useState<CustomerEntry[] | null>(null)
   const [error, setError] = useState<unknown>(null)
-  const canSort = useSession().can('inbox.triage')
+  const { can, allCustomers } = useSession()
+  const canSort = can('inbox.triage')
   // What the last action did, kept after its message has left the inbox.
   const [done, setDone] = useState<Done | null>(null)
 
@@ -57,7 +60,10 @@ export function Inbox({ messages, onChanged, onSignedOut }: Props) {
     }
   }
 
-  const head = <PageHead title={t('desk.inbox')} />
+  const head = (
+    <PageHead title={t('desk.inbox')}
+      line={messages && messages.length > 0 && t('inbox.count', { count: messages.length })} />
+  )
   if (messages === null) return head
   return (
     <div className="page inbox-page">
@@ -73,13 +79,18 @@ export function Inbox({ messages, onChanged, onSignedOut }: Props) {
       )}
       {!canSort && messages.length > 0 && <p className="notice">{t('inbox.readOnly')}</p>}
       {messages.length === 0 ? (
-        <p className="empty">{t('inbox.empty')}</p>
+        <Card>
+          <p className="empty">{t('inbox.empty')}</p>
+          <p className="hint">{t(allCustomers ? 'inbox.emptyHint' : 'inbox.emptyHintLimited')}</p>
+        </Card>
       ) : (
         <ul className="inbox">
           {messages.map((m) => (
-            <InboxItem key={m.id} message={m} customers={customers} canSort={canSort}
-              onSignedOut={onSignedOut} onChanged={onChanged}
-              onDone={(result) => { setDone(result); onChanged() }} />
+            <li key={m.id}>
+              <InboxItem message={m} customers={customers} canSort={canSort}
+                onSignedOut={onSignedOut} onChanged={onChanged}
+                onDone={(result) => { setDone(result); onChanged() }} />
+            </li>
           ))}
         </ul>
       )}
@@ -91,6 +102,7 @@ type Action = 'open' | 'attach' | null
 /** Typed into the ticket number: not a number a ticket can have. */
 const notATicket = Symbol('not a ticket number')
 
+/** One message waiting in the inbox, on a card with what can be done with it. */
 function InboxItem({ message: m, customers, canSort, onDone, onChanged, onSignedOut }: {
   message: InboxMessage
   customers: CustomerEntry[] | null
@@ -107,7 +119,9 @@ function InboxItem({ message: m, customers, canSort, onDone, onChanged, onSigned
   const [ticketNumber, setTicketNumber] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
-  const id = useId()
+  // Closing a form gives the keyboard back to the button that opened it.
+  const openButton = useRef<HTMLButtonElement>(null)
+  const attachButton = useRef<HTMLButtonElement>(null)
   const canOpen = !m.opening_needs_all_customers
   const sender = m.from_name ? `${m.from_name} <${m.from_address}>` : m.from_address
 
@@ -171,17 +185,24 @@ function InboxItem({ message: m, customers, canSort, onDone, onChanged, onSigned
     setError(null)
   }
 
+  function cancel() {
+    const opener = action === 'open' ? openButton : attachButton
+    choose(null)
+    opener.current?.focus()
+  }
+
   return (
-    <li>
+    <Card className="inbox-message">
       <div className="from">
         <span className="who">
-          {sender}
-          {m.automatic && <> <span className="marker">{t('inbox.automatic')}</span></>}
+          <span className="name">{m.from_name || m.from_address}</span>
+          {m.from_name && <> &lt;{m.from_address}&gt;</>}
+          {m.automatic && <> <Tag>{t('inbox.automatic')}</Tag></>}
           {m.departed_from && <DepartedMarker from={m.departed_from} />}
         </span>
         <span className="when"><ShortInstant at={m.received_at} /></span>
       </div>
-      <div className="subject">{m.subject || t('inbox.noSubject')}</div>
+      <h2>{m.subject || t('inbox.noSubject')}</h2>
       {m.answers_closed && (
         <p className="answers">
           {rich('inbox.answersClosed', { ticket: <FollowedTicket followed={m.answers_closed} /> })}
@@ -199,42 +220,46 @@ function InboxItem({ message: m, customers, canSort, onDone, onChanged, onSigned
       {canSort && (
         <div className="actions">
           {canOpen && (
-            <button type="button" className={action === 'open' ? 'current' : ''} aria-expanded={action === 'open'}
-              disabled={busy} onClick={() => choose(action === 'open' ? null : 'open')}>{t('inbox.open')}</button>
+            <button ref={openButton} type="button" className={action === 'open' ? 'current' : ''}
+              aria-expanded={action === 'open'} disabled={busy} onClick={() => choose(action === 'open' ? null : 'open')}>{t('inbox.open')}</button>
           )}
-          <button type="button" className={action === 'attach' ? 'current' : ''} aria-expanded={action === 'attach'}
-            disabled={busy} onClick={() => choose(action === 'attach' ? null : 'attach')}>{t('inbox.attach')}</button>
-          <button type="button" className="danger" disabled={busy} onClick={discard}>{t('inbox.discard')}</button>
+          <button ref={attachButton} type="button" className={action === 'attach' ? 'current' : ''}
+            aria-expanded={action === 'attach'} disabled={busy} onClick={() => choose(action === 'attach' ? null : 'attach')}>{t('inbox.attach')}</button>
+          <button type="button" className="quiet" disabled={busy} onClick={discard}>{t('inbox.discard')}</button>
         </div>
       )}
 
       {canSort && canOpen && action === 'open' && (
-        <form className="action-form" onSubmit={open}>
-          <label htmlFor={`${id}-customer`}>{t('inbox.customer')}</label>
-          <select id={`${id}-customer`} required value={customerId} disabled={!customers}
-            onChange={(e) => setCustomerId(e.target.value)}>
-            <option value="">{customers ? t('customer.choose') : t('customer.loading')}</option>
-            {customers?.map((c) => (
-              <option key={c.id} value={c.id}>{c.is_help_desk ? t('customer.helpDesk', { name: c.name }) : c.name}</option>
-            ))}
-          </select>
+        <form className="inline-form" onSubmit={open}>
+          <label>
+            {t('inbox.customer')}
+            <select required autoFocus value={customerId} disabled={!customers}
+              onChange={(e) => setCustomerId(e.target.value)}>
+              <option value="">{customers ? t('customer.choose') : t('customer.loading')}</option>
+              {customers?.map((c) => (
+                <option key={c.id} value={c.id}>{c.is_help_desk ? t('customer.helpDesk', { name: c.name }) : c.name}</option>
+              ))}
+            </select>
+          </label>
           <button type="submit" disabled={busy || !customerId}>{t('inbox.openSubmit')}</button>
-          <button type="button" className="quiet" onClick={() => choose(null)}>{t('inbox.cancel')}</button>
+          <button type="button" className="quiet" onClick={cancel}>{t('inbox.cancel')}</button>
         </form>
       )}
       {canSort && action === 'attach' && (
-        <form className="action-form" onSubmit={attach}>
-          <label htmlFor={`${id}-ticket`}>{t('inbox.ticketNumber')}</label>
-          <input id={`${id}-ticket`} type="number" min={1} step={1} required inputMode="numeric"
-            value={ticketNumber} onChange={(e) => setTicketNumber(e.target.value)} />
+        <form className="inline-form" onSubmit={attach}>
+          <label>
+            {t('inbox.ticketNumber')}
+            <input type="number" min={1} step={1} required autoFocus inputMode="numeric"
+              value={ticketNumber} onChange={(e) => setTicketNumber(e.target.value)} />
+          </label>
           <button type="submit" disabled={busy || !ticketNumber}>{t('inbox.attachSubmit')}</button>
-          <button type="button" className="quiet" onClick={() => choose(null)}>{t('inbox.cancel')}</button>
+          <button type="button" className="quiet" onClick={cancel}>{t('inbox.cancel')}</button>
         </form>
       )}
       {error !== null && (
         <p className="error" role="alert">{error === notATicket ? t('inbox.notATicket') : errorText(error)}</p>
       )}
-    </li>
+    </Card>
   )
 }
 
@@ -255,6 +280,8 @@ function MessageText({ message: m, sender, onSignedOut }: {
   const [error, setError] = useState<unknown>(null)
   const id = useId()
 
+  // Some messages have no text, as one without a usable sender.
+  if (!m.preview) return null
   if (!m.preview_is_cut) return <p className="body">{m.preview}</p>
 
   async function toggle() {
