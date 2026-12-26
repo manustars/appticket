@@ -14,10 +14,10 @@ const week = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'
 /** The most urgent first, as it is the one asked about first. */
 export const priorities: readonly Priority[] = ['urgent', 'high', 'normal', 'low']
 
-/** The name of a day of the week, by its place in `week`. */
-const dayName = (day: number, locale: Locale) =>
+/** The name of a day of the week, by its place from Monday. */
+export const dayName = (day: number, locale: Locale, weekday: 'long' | 'short' = 'long') =>
   // 1 January 2024 was a Monday.
-  new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' }).format(Date.UTC(2024, 0, 1 + day))
+  new Intl.DateTimeFormat(locale, { weekday, timeZone: 'UTC' }).format(Date.UTC(2024, 0, 1 + day))
 
 const listed = (words: string[], locale: Locale) => new Intl.ListFormat(locale).format(words)
 

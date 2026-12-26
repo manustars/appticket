@@ -40,9 +40,14 @@ fn at_all_hours() -> Value {
 /// A desk whose default SLA, made before every ticket, is `at_all_hours`, with Ada at Brightfield.
 async fn desk(db: PgPool) -> Desk {
     let desk = Desk::new(db).await;
+    gets_its_sla(&desk).await;
+    desk
+}
+
+/// The desk makes its default SLA, `at_all_hours`, and has Ada at Brightfield.
+pub(super) async fn gets_its_sla(desk: &Desk) {
     make(&desk.admin().await, "Standard", at_all_hours()).await;
     testing::requester(&desk.db, desk.brightfield, ADA).await;
-    desk
 }
 
 impl Desk {
@@ -56,13 +61,13 @@ impl Desk {
     }
 
     /// The number of the ticket an e-mail of `from` opens at `instant`.
-    async fn writes(&self, from: &str, instant: &str) -> i64 {
+    pub(super) async fn writes(&self, from: &str, instant: &str) -> i64 {
         self.at(instant);
         e_mail_by(&self.state.clock, &self.db, from, "Ada", "Printer", None).await
     }
 
     /// An agent replies on the ticket at `instant`, which goes to the state `then`.
-    async fn replies(&self, number: i64, then: &str, instant: &str) {
+    pub(super) async fn replies(&self, number: i64, then: &str, instant: &str) {
         self.at(instant);
         let uri = format!("/api/tickets/{number}/replies");
         let reply = json!({"body": "Restart it.", "then": then});

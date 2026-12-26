@@ -1,6 +1,6 @@
 // The numbers behind a chart: the values its axis is marked at, where a column stands and how far it
 // goes, how a line goes through its points, and which of the labels under the axis fit. The core
-// counts, and the pieces that draw (SlotChart.tsx, ColumnChart.tsx, LineChart.tsx, BarChart.tsx, ChartCard.tsx)
+// counts, and the pieces that draw (SlotChart.tsx, ColumnChart.tsx, LineChart.tsx, BarChart.tsx, WeekGrid.tsx, ChartCard.tsx)
 // ask here where. Lengths are in pixels.
 
 /** What a chart shows under one name: a day, a week, a month. */
@@ -97,6 +97,37 @@ export function columnsIn(band: number, series: number): { starts: number[]; wid
 export function isLabelled(index: number, count: number, width: number, room: number): boolean {
   const every = Math.ceil(count / Math.max(1, Math.floor(width / room)))
   return (count - 1 - index) % every === 0
+}
+
+/** The steps the hours over a week's grid are written at: every one, or as few as its cells leave room for. */
+const HOUR_STEPS = [1, 2, 3, 6]
+const HOUR_ROOM = 22
+
+/** At how many hours from one another those over a grid of cells `cell` wide are written, from midnight. */
+export const hoursEvery = (cell: number) => HOUR_STEPS.find((step) => step * cell >= HOUR_ROOM) ?? 12
+
+/** How many shades a cell that counts something can have (--heat-1 to --heat-4). */
+export const SHADES = 4
+
+/** The shade of a cell of a grid whose fullest cell holds `most`: 0 for none, and never for a few. */
+export const shadeOf = (value: number, most: number) => (value === 0 ? 0 : Math.ceil((value / most) * SHADES))
+
+/**
+ * Where a key goes from the slot at `from` of `count`: `back` and `on` to the one before and the next,
+ * Home and End to the first and the last. Of slots in rows of `across`, `back` and `on` stay on the
+ * row, and the up and down arrows go to the one over it and under it. Undefined for another key.
+ */
+export function slotOnKey(
+  key: string, from: number, count: number, { back, on, across }: { back: string; on: string; across?: number },
+): number | undefined {
+  const last = count - 1
+  const [first, end] = across ? [from - (from % across), from - (from % across) + across - 1] : [0, last]
+  const to = {
+    ...(across && { ArrowUp: from - across, ArrowDown: from + across }),
+    [back]: Math.max(first, from - 1), [on]: Math.min(end, from + 1), Home: 0, End: last,
+  }[key]
+  if (to === undefined) return undefined
+  return to < 0 || to > last ? from : to
 }
 
 /** The outline of a column that stands on `foot`, its top corners rounded. */

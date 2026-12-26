@@ -51,9 +51,11 @@ interface Props {
   over?: (places: Places) => ReactNode
   /** From where to where what is drawn of a slot goes in it, which the tooltip stands beside. */
   extent: (band: number) => { start: number; end: number }
+  /** For a few slots of short labels: each has its own, however narrow the chart is. */
+  allLabels?: boolean
 }
 
-export function SlotChart({ name, slots, series, ticks, tickWords, inSlot, over, extent }: Props) {
+export function SlotChart({ name, slots, series, ticks, tickWords, inSlot, over, extent, allLabels = false }: Props) {
   const { t, formatNumber } = useI18n()
   const [box, width] = useWidth()
   const keys = useId()
@@ -91,7 +93,7 @@ export function SlotChart({ name, slots, series, ticks, tickWords, inSlot, over,
               aria-label={[slot.name, ...values(i), slot.note].filter(Boolean).join('. ')}>
               <rect className="chart-band" x={start(i)} y={ABOVE} width={band} height={plot} />
               {inSlot?.(i, places)}
-              {isLabelled(i, slots.length, width - left, LABEL_ROOM) && (
+              {(allLabels || isLabelled(i, slots.length, width - left, LABEL_ROOM)) && (
                 middle(i) + HALF_LABEL > width
                   ? <text x={width} y={HEIGHT - 6} textAnchor="end">{slot.label}</text>
                   : <text x={middle(i)} y={HEIGHT - 6} textAnchor="middle">{slot.label}</text>

@@ -165,6 +165,17 @@ pub enum Day {
 }
 
 impl Day {
+    /// All of them, in the order of the week.
+    pub const ALL: [Day; 7] = [
+        Day::Monday,
+        Day::Tuesday,
+        Day::Wednesday,
+        Day::Thursday,
+        Day::Friday,
+        Day::Saturday,
+        Day::Sunday,
+    ];
+
     fn weekday(self) -> Weekday {
         match self {
             Day::Monday => Weekday::Monday,

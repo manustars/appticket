@@ -1,7 +1,7 @@
 // What the statistics page says in words: its period, the filters in force, how a figure changed
 // against the period before, the days, weeks or months a chart goes by, and why a period cannot be asked for.
 import type {
-  StatisticsFigure, StatisticsOverview, StatisticsShare, StatisticsTicketsInBucket, StatisticsTicketsOverTime,
+  StatisticsFigure, StatisticsOpenOfAge, StatisticsOverview, StatisticsShare, StatisticsTicketsInBucket, StatisticsTicketsOverTime,
 } from './api/client'
 import type { Slot } from './chart'
 import type { PlainKey } from './i18n/catalog'
@@ -172,6 +172,56 @@ export function bucketSlot(
     note: notes.join('. ') || undefined,
   }
 }
+
+/** What the tickets still open over time are told from. */
+type StillOpen = Pick<StatisticsTicketsInBucket, 'from' | 'to' | 'whole' | 'open_at_end'>
+
+/**
+ * A day, a week or a month as the tickets still open at its end name it: nothing is missing of one
+ * that is cut, as its last day in the period says how many, and one with no answer says why it has
+ * none, that they were not recorded yet or that it is still to come.
+ */
+export function stillOpenSlot(
+  bucket: StillOpen,
+  size: StatisticsTicketsOverTime['bucket_size'],
+  completeFrom: string | null | undefined,
+  i18n: Pick<I18n, 't' | 'locale'>,
+): Slot {
+  const { label, name } = bucketSlot(bucket, size, null, i18n)
+  if (bucket.open_at_end !== null && bucket.open_at_end !== undefined) return { label, name }
+  return { label, name, note: i18n.t(isBefore(bucket, completeFrom) ? 'statistics.stillOpen.notRecorded' : 'statistics.stillOpen.toCome') }
+}
+
+const isBefore = ({ to }: Pick<StillOpen, 'to'>, completeFrom: string | null | undefined) =>
+  Boolean(completeFrom && to < completeFrom)
+
+/**
+ * What is said in place of the tickets still open over time when there is none to show, undefined when
+ * there is: that there was none only where all of them are known, but for the days still to come.
+ */
+export function noneStillOpen(
+  buckets: StillOpen[], completeFrom: string | null | undefined, { t }: Pick<I18n, 't'>,
+): string | undefined {
+  const known = buckets.filter(({ open_at_end: open }) => open !== null && open !== undefined)
+  const unknown = buckets.some((bucket) => !known.includes(bucket) && isBefore(bucket, completeFrom))
+  if (known.length === 0) return t(unknown ? 'statistics.stillOpen.noneRecorded' : 'statistics.stillOpen.allToCome')
+  return unknown || known.some(({ open_at_end: open }) => open !== 0) ? undefined : t('statistics.stillOpen.none')
+}
+
+/** How many days ago the tickets of a band were opened: "Today", "1–3 d" for "1 to 3 days ago". */
+export function ageSlot({ from_days: from, to_days: to }: Omit<StatisticsOpenOfAge, 'tickets'>, { t }: Pick<I18n, 't'>): Slot {
+  if (to === null || to === undefined) {
+    // The band starts the day after so many days.
+    const days = from - 1
+    return { label: t('statistics.age.overShort', { days }), name: t('statistics.age.over', { days }) }
+  }
+  if (to === 0) return { label: t('statistics.age.today'), name: t('statistics.age.today') }
+  return { label: t('statistics.age.betweenShort', { from, to }), name: t('statistics.age.between', { from, to }) }
+}
+
+/** An hour of the day, from 0 to 23, by its two ends: "09:00–10:00". The last ends at midnight, 00:00. */
+export const hourWords = (hour: number) =>
+  [hour, (hour + 1) % 24].map((h) => `${String(h).padStart(2, '0')}:00`).join('–')
 
 /**
  * Whether a day of a date field is still being typed: the field is empty until the day is whole, and

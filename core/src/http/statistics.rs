@@ -130,9 +130,11 @@ fn given(value: &Option<String>) -> Option<&str> {
 }
 
 /// The Overview: the tickets opened and the tickets resolved in the period, each beside the period
-/// before, and through the period by day, by week or by month. Only tickets of customers within the
-/// agent's customer access are counted: a filter on another customer counts none, as one on a
-/// customer that does not exist.
+/// before, and through the period by day, by week or by month, with how many were left open; when the
+/// tickets opened came, from where and with which priority; and, whatever the period, how many are
+/// open now, how old they are and how many are at risk. Only tickets of customers within the agent's
+/// customer access are counted: a filter on another customer counts none, as one on a customer that
+/// does not exist.
 #[utoipa::path(get, path = "/api/statistics/overview", tag = "statistics",
     params(StatisticsFilter),
     responses((status = OK, body = Overview), (status = BAD_REQUEST, body = Problem),

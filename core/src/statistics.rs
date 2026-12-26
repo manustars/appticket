@@ -10,7 +10,7 @@ use std::cmp::Reverse;
 use std::collections::HashMap;
 
 use serde::Serialize;
-use sqlx::PgPool;
+use sqlx::{PgExecutor, PgPool};
 use time::{Date, Month, OffsetDateTime, Weekday};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -21,8 +21,8 @@ use crate::migrations;
 use crate::parents::ticket_is_parent;
 use crate::proposals::{self, proposal_names_only_within};
 use crate::remote_access::View;
-use crate::slas::{self, Times, written_day};
-use crate::ticket_deadlines::Kind;
+use crate::slas::{self, Day, Times, written_day};
+use crate::ticket_deadlines::{self, Kind};
 use crate::tickets::{Priority, TicketOrigin, message_shown};
 use crate::topics::topic_or_under;
 use crate::triage::attributed_customer;
@@ -249,6 +249,14 @@ macro_rules! bucket_of {
     };
 }
 
+/// The SQL condition that `$state` is one of a ticket still open: open, or waiting. Expands to a
+/// literal, to put into `concat!`.
+macro_rules! still_open {
+    ($state:literal) => {
+        concat!($state, " IN ('open', 'waiting')")
+    };
+}
+
 /// A query with the parameters of `ticket_counts!` bound; its own start at `$6`.
 ///
 /// It is planned each time it runs, not kept prepared on its connection: after a few runs the
@@ -328,6 +336,9 @@ struct Span {
     bucket_size: BucketSize,
     /// One for each of `starts`.
     buckets: Vec<Bucket>,
+    /// The first instant of the day the figures are complete from, when `covered` says one.
+    complete_from: Option<OffsetDateTime>,
+    zone: TimeZone,
     covered: Covered,
 }
 
@@ -378,6 +389,8 @@ impl Span {
             starts,
             bucket_size,
             buckets,
+            complete_from: complete_from.map(|day| zone.start_of(day)).transpose()?,
+            zone,
             covered: Covered {
                 period: days.period(),
                 period_before: before.period(),
@@ -387,7 +400,8 @@ impl Span {
     }
 }
 
-/// The first tab of the statistics: how many tickets come in and how many are solved.
+/// The first tab of the statistics: how many tickets come in and how many are solved, how many are
+/// left open, and what comes in: when, from where and with which priority.
 #[derive(Debug, Serialize, ToSchema)]
 #[schema(as = StatisticsOverview)]
 pub struct Overview {
@@ -399,8 +413,60 @@ pub struct Overview {
     /// not among them until it is resolved again; one closed after it was resolved is, and one
     /// closed without being resolved never is.
     resolved: Figure,
-    /// The same tickets by when, over the period.
+    /// The same tickets by when, over the period, and how many were left open.
     over_time: TicketsOverTime,
+    /// The tickets open or waiting when the figures are read, whatever the period.
+    open_now: OpenNow,
+    /// Those of them with a deadline at risk, or missed and not ended yet. Null while the help desk
+    /// has no SLA, when no ticket can have a deadline.
+    at_risk_now: Option<i64>,
+    /// The tickets open now by how many days ago they were opened, the newest first: every band,
+    /// also with no ticket.
+    open_by_age: Vec<OpenOfAge>,
+    /// The tickets opened in the period by when in the week, from Monday to Sunday.
+    arrivals: Vec<ArrivalsOnDay>,
+    /// The same tickets by where they come from: every origin, also with no ticket, or the one the
+    /// figures are filtered on.
+    by_origin: Vec<OpenedFrom>,
+    /// The same tickets by the priority they have now, the most urgent first: every one, also with no
+    /// ticket, or the one the figures are filtered on.
+    by_priority: Vec<OpenedWithPriority>,
+}
+
+/// Tickets open now, by how many days ago they were opened in the installation's time zone.
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = StatisticsOpenOfAge)]
+pub struct OpenOfAge {
+    /// The fewest days ago: 0 for today.
+    from_days: i64,
+    /// The most days ago, included; null for the last band, which has no end.
+    to_days: Option<i64>,
+    tickets: i64,
+}
+
+/// The tickets opened on a day of the week, over all those of the period.
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = StatisticsArrivalsOnDay)]
+pub struct ArrivalsOnDay {
+    day: Day,
+    /// By the hour the installation's clock read, one for each from 0 to 23. An hour the clock goes
+    /// through twice, as when summer time ends, counts the tickets of both times.
+    #[schema(min_items = 24, max_items = 24)]
+    by_hour: Vec<i64>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = StatisticsOpenedFrom)]
+pub struct OpenedFrom {
+    origin: TicketOrigin,
+    tickets: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = StatisticsOpenedWithPriority)]
+pub struct OpenedWithPriority {
+    priority: Priority,
+    tickets: i64,
 }
 
 /// The tickets opened and the tickets resolved over the period, day by day, week by week or month
@@ -413,7 +479,8 @@ pub struct TicketsOverTime {
     buckets: Vec<TicketsInBucket>,
 }
 
-/// The tickets counted in a day, a week or a month: over all of them, the figures of the period.
+/// The tickets counted in a day, a week or a month: those opened and those resolved are, over all
+/// of them, the figures of the period.
 #[derive(Debug, Serialize, ToSchema)]
 #[schema(as = StatisticsTicketsInBucket)]
 pub struct TicketsInBucket {
@@ -421,7 +488,31 @@ pub struct TicketsInBucket {
     bucket: Bucket,
     opened: i64,
     resolved: i64,
+    /// The tickets that were open or waiting at the end of its last day, or are now while that is
+    /// not over. Null while it has not started, and when it cannot be known, as it ended before the
+    /// core kept the changes of a ticket's state and a ticket counted here is that old.
+    open_at_end: Option<i64>,
 }
+
+/// The bands the tickets open now are told in, by how many days ago they were opened: the fewest and
+/// the most of each. The last has no end.
+const AGES: [(i64, i64); 5] = [(0, 0), (1, 3), (4, 7), (8, 30), (31, i64::MAX)];
+
+/// The priorities as the figures by priority tell them, the most urgent first.
+const PRIORITIES: [Priority; 4] = [
+    Priority::Urgent,
+    Priority::High,
+    Priority::Normal,
+    Priority::Low,
+];
+
+/// The origins as the figures by origin tell them.
+const ORIGINS: [TicketOrigin; 4] = [
+    TicketOrigin::Mail,
+    TicketOrigin::Portal,
+    TicketOrigin::Addon,
+    TicketOrigin::Agent,
+];
 
 pub async fn overview(
     db: &PgPool,
@@ -432,6 +523,21 @@ pub async fn overview(
 ) -> Result<Overview> {
     let from = CountedFrom::ChangesOfState(access, filters);
     let span = Span::asked(db, asked, from, now).await?;
+    let today = span.zone.day_at(now)?;
+    // From when the tickets of each band were opened, but for the oldest, whose band has no first day.
+    let ages_from = AGES[..AGES.len() - 1]
+        .iter()
+        .rev()
+        .map(|(_, to_days)| {
+            let day = today.saturating_sub(time::Duration::days(*to_days));
+            Ok(span.zone.start_of(day)?)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    // All of one moment, so that no figure counts a ticket that another does not know yet.
+    let mut tx = db.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        .execute(&mut *tx)
+        .await?;
     let query = sqlx::query_as(concat!(
         // A solution stands while the ticket leaves Resolved for Closed only.
         "WITH opened AS (
@@ -460,10 +566,14 @@ pub async fn overview(
     ));
     let counted: Vec<(i32, i64, i64)> = counting!(query, access, filters)
         .bind(span.before_from)
-        .bind(span.starts)
+        .bind(&span.starts)
         .bind(span.end)
-        .fetch_all(db)
+        .fetch_all(&mut *tx)
         .await?;
+    let open = open_now(&mut *tx, access, filters, &ages_from).await?;
+    let open_at_end = open_at_ends(&mut *tx, access, filters, &span, open.total, now).await?;
+    let arrived = Arrived::read(&mut *tx, access, filters, &span).await?;
+    tx.commit().await?;
     // The figures are the sums of what is told over time, so that the two cannot differ.
     let in_bucket = |bucket: usize| {
         counted
@@ -473,13 +583,14 @@ pub async fn overview(
     };
     let (opened_before, resolved_before) = in_bucket(0);
     let buckets: Vec<TicketsInBucket> = (1..)
-        .zip(span.buckets)
-        .map(|(at, bucket)| {
+        .zip(span.buckets.into_iter().zip(open_at_end))
+        .map(|(at, (bucket, open_at_end))| {
             let (opened, resolved) = in_bucket(at);
             TicketsInBucket {
                 bucket,
                 opened,
                 resolved,
+                open_at_end,
             }
         })
         .collect();
@@ -495,7 +606,247 @@ pub async fn overview(
             bucket_size: span.bucket_size,
             buckets,
         },
+        at_risk_now: at_risk_now(db, access, filters, now).await?,
+        open_by_age: AGES
+            .into_iter()
+            .enumerate()
+            .map(|(at, (from_days, to_days))| OpenOfAge {
+                from_days,
+                to_days: Some(to_days).filter(|days| *days < i64::MAX),
+                tickets: open.by_opening[AGES.len() - 1 - at],
+            })
+            .collect(),
+        open_now: open.total,
+        arrivals: arrived.by_day_and_hour(),
+        by_origin: ORIGINS
+            .into_iter()
+            .filter(|origin| filters.origin.is_none_or(|asked| asked == *origin))
+            .map(|origin| OpenedFrom {
+                origin,
+                tickets: arrived.of(|row| row.origin == Some(origin)),
+            })
+            .collect(),
+        by_priority: PRIORITIES
+            .into_iter()
+            .filter(|priority| filters.priority.is_none_or(|asked| asked == *priority))
+            .map(|priority| OpenedWithPriority {
+                priority,
+                tickets: arrived.of(|row| row.priority == Some(priority)),
+            })
+            .collect(),
     })
+}
+
+/// The tickets open now, in all and by when they were opened.
+struct OpenTickets {
+    total: OpenNow,
+    /// Those opened before the first of the instants asked for, then those from each on.
+    by_opening: Vec<i64>,
+}
+
+/// Counts the tickets that are open or waiting, in all and by the instants `from`, in order, that
+/// they were opened from. One count for every tab that says how many there are.
+async fn open_now(
+    db: impl PgExecutor<'_>,
+    access: &CustomerAccess,
+    filters: Filters,
+    from: &[OffsetDateTime],
+) -> Result<OpenTickets> {
+    let query = sqlx::query_as(concat!(
+        "SELECT width_bucket(t.created_at, $6::timestamptz[]), count(*),
+                count(*) FILTER (WHERE t.state = 'open'),
+                count(*) FILTER (WHERE t.assignee_id IS NULL)
+         FROM tickets t
+         WHERE ",
+        still_open!("t.state"),
+        " AND ",
+        ticket_counts!(),
+        " GROUP BY 1"
+    ));
+    let rows: Vec<(i32, i64, i64, i64)> = counting!(query, access, filters)
+        .bind(from)
+        .fetch_all(db)
+        .await?;
+    let sum = |of: fn(&(i32, i64, i64, i64)) -> i64| rows.iter().map(of).sum();
+    Ok(OpenTickets {
+        total: OpenNow {
+            tickets: sum(|row| row.1),
+            waiting_for_help_desk: sum(|row| row.2),
+            unassigned: sum(|row| row.3),
+        },
+        by_opening: (0..=from.len())
+            .map(|at| {
+                let row = rows.iter().find(|row| usize::try_from(row.0) == Ok(at));
+                row.map_or(0, |row| row.1)
+            })
+            .collect(),
+    })
+}
+
+/// How many tickets were open or waiting at the end of each bucket of the period, or are at `now`
+/// for the one that is not over; none for one that has not started, or that ended before the core
+/// kept the changes of state.
+///
+/// Counted back from those there are now, by what was opened, resolved, closed and reopened since:
+/// so only what came after the first bucket is read, and a ticket resolved before the core kept
+/// that, which now is not open, is not taken for one that was open ever since.
+async fn open_at_ends(
+    db: impl PgExecutor<'_>,
+    access: &CustomerAccess,
+    filters: Filters,
+    span: &Span,
+    open: OpenNow,
+    now: OffsetDateTime,
+) -> Result<Vec<Option<i64>>> {
+    let ends: Vec<OffsetDateTime> = span.starts[1..].iter().copied().chain([span.end]).collect();
+    let query = sqlx::query_as(concat!(
+        "SELECT bucket, sum(more)::bigint FROM (
+             SELECT ",
+        bucket_of!("t.created_at"),
+        " AS bucket, count(*) AS more
+             FROM tickets t
+             WHERE t.created_at >= $6 AND ",
+        ticket_counts!(),
+        " GROUP BY 1
+             UNION ALL
+             SELECT ",
+        bucket_of!("h.changed_at"),
+        ", sum(CASE WHEN ",
+        still_open!("h.new_state"),
+        " THEN 1 ELSE -1 END)
+             FROM ticket_history h JOIN tickets t ON t.id = h.ticket_id
+             WHERE h.changed_at >= $6 AND (",
+        still_open!("h.new_state"),
+        ") <> (",
+        still_open!("h.old_state"),
+        ") AND ",
+        ticket_counts!(),
+        " GROUP BY 1
+         ) changes GROUP BY bucket"
+    ));
+    let changes: Vec<(i32, i64)> = counting!(query, access, filters)
+        .bind(ends[0])
+        .bind(&ends)
+        .fetch_all(db)
+        .await?;
+    Ok((1..)
+        .zip(span.starts.iter().zip(&ends))
+        .map(|(at, (start, end))| {
+            let known = *start <= now && span.complete_from.is_none_or(|from| *end >= from);
+            let since = changes.iter().filter(|(ended, _)| *ended >= at);
+            known.then(|| open.tickets - since.map(|(_, more)| more).sum::<i64>())
+        })
+        .collect())
+}
+
+/// How many of the tickets open now have a deadline that is at risk, or missed and not ended yet, as
+/// `ticket_deadlines` tells them; none while the help desk has no SLA.
+async fn at_risk_now(
+    db: &PgPool,
+    access: &CustomerAccess,
+    filters: Filters,
+    now: OffsetDateTime,
+) -> Result<Option<i64>> {
+    let any_sla: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM slas)")
+        .fetch_one(db)
+        .await?;
+    if !any_sla {
+        return Ok(None);
+    }
+    let query = sqlx::query_scalar(concat!(
+        "SELECT t.id FROM tickets t
+         WHERE ",
+        still_open!("t.state"),
+        " AND EXISTS (SELECT 1 FROM ticket_deadlines d
+                      WHERE d.ticket_id = t.id AND d.ended_at IS NULL AND d.due_at IS NOT NULL)
+           AND ",
+        ticket_counts!()
+    ));
+    let tickets: Vec<Uuid> = counting!(query, access, filters).fetch_all(db).await?;
+    let deadlines = ticket_deadlines::of_tickets(db, &tickets, now).await?;
+    // A missed one that ended is no risk any more: of those not ended, the one missed is the nearest.
+    let at_risk = deadlines.values().filter(|of_ticket| {
+        of_ticket.iter().any(|deadline| match deadline.state {
+            ticket_deadlines::State::AtRisk => true,
+            ticket_deadlines::State::Missed => deadline.nearest,
+            _ => false,
+        })
+    });
+    Ok(Some(i64::try_from(at_risk.count()).unwrap_or(i64::MAX)))
+}
+
+/// The tickets opened in the period, told three ways: by day of the week and hour, by origin and by
+/// priority.
+struct Arrived(Vec<ArrivedRow>);
+
+/// The tickets opened in the period in an hour of a day of the week, from an origin or with a
+/// priority: the one of the three that is said.
+#[derive(sqlx::FromRow)]
+struct ArrivedRow {
+    /// From 1, Monday, to 7, Sunday.
+    day: Option<i32>,
+    /// From 0 to 23, with its day.
+    hour: Option<i32>,
+    origin: Option<TicketOrigin>,
+    priority: Option<Priority>,
+    tickets: i64,
+}
+
+impl Arrived {
+    async fn read(
+        db: impl PgExecutor<'_>,
+        access: &CustomerAccess,
+        filters: Filters,
+        span: &Span,
+    ) -> Result<Arrived> {
+        let start = span.starts[0];
+        // What the clock reads is worked out from the zone as the core knows it, not as the database
+        // does, so that a ticket is on the same day here and in the buckets.
+        let (since, ahead): (Vec<_>, Vec<_>) =
+            span.zone.offsets(start, span.end)?.into_iter().unzip();
+        let query = sqlx::query_as(concat!(
+            "WITH opened AS (
+                 SELECT t.origin, t.priority,
+                        t.created_at AT TIME ZONE 'UTC' + interval '1 second'
+                        * ($9::int[])[width_bucket(t.created_at, $8::timestamptz[])] AS clock
+                 FROM tickets t
+                 WHERE t.created_at >= $6 AND t.created_at < $7 AND ",
+            ticket_counts!(),
+            "), told AS (
+                 SELECT origin, priority, extract(isodow FROM clock)::int AS day,
+                        extract(hour FROM clock)::int AS hour
+                 FROM opened
+             )
+             SELECT day, hour, origin, priority, count(*) AS tickets
+             FROM told GROUP BY GROUPING SETS ((day, hour), (origin), (priority))"
+        ));
+        let rows = counting!(query, access, filters)
+            .bind(start)
+            .bind(span.end)
+            .bind(since)
+            .bind(ahead)
+            .fetch_all(db)
+            .await?;
+        Ok(Arrived(rows))
+    }
+
+    /// The tickets of the rows `of` holds for.
+    fn of(&self, of: impl Fn(&ArrivedRow) -> bool) -> i64 {
+        let rows = self.0.iter().filter(|row| of(row));
+        rows.map(|row| row.tickets).sum()
+    }
+
+    fn by_day_and_hour(&self) -> Vec<ArrivalsOnDay> {
+        (1..)
+            .zip(Day::ALL)
+            .map(|(at, day)| ArrivalsOnDay {
+                day,
+                by_hour: (0..24)
+                    .map(|hour| self.of(|row| row.day == Some(at) && row.hour == Some(hour)))
+                    .collect(),
+            })
+            .collect()
+    }
 }
 
 /// The first whole day on which the core kept every change of a ticket's state, when it comes after
@@ -791,24 +1142,19 @@ pub async fn sla(
             }
         })
         .collect();
-    let by_priority = [
-        Priority::Urgent,
-        Priority::High,
-        Priority::Normal,
-        Priority::Low,
-    ]
-    .into_iter()
-    .filter(|priority| filters.priority.is_none_or(|asked| asked == *priority))
-    .map(|priority| {
-        let ended = ended(&rows, |row| row.priority == Some(priority));
-        SharesOfPriority {
-            priority,
-            first_response: ended.first_response.share(to_respect_percent),
-            solution: ended.solution.share(to_respect_percent),
-            missed: ended.missed(),
-        }
-    })
-    .collect();
+    let by_priority = PRIORITIES
+        .into_iter()
+        .filter(|priority| filters.priority.is_none_or(|asked| asked == *priority))
+        .map(|priority| {
+            let ended = ended(&rows, |row| row.priority == Some(priority));
+            SharesOfPriority {
+                priority,
+                first_response: ended.first_response.share(to_respect_percent),
+                solution: ended.solution.share(to_respect_percent),
+                missed: ended.missed(),
+            }
+        })
+        .collect();
     Ok(SlaFigures {
         covered: span.covered,
         default_sla: default_sla.map(|sla| DefaultSla {
@@ -896,7 +1242,7 @@ pub struct TeamFigures {
 
 /// The tickets open or waiting when the figures are read, whatever the period: they are compared
 /// with nothing.
-#[derive(Debug, Serialize, ToSchema, sqlx::FromRow)]
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 #[schema(as = StatisticsOpenNow)]
 pub struct OpenNow {
     tickets: i64,
@@ -968,15 +1314,7 @@ pub async fn team(
     now: OffsetDateTime,
 ) -> Result<TeamFigures> {
     let span = Span::asked(db, asked, CountedFrom::AlwaysKept, now).await?;
-    let query = sqlx::query_as(concat!(
-        "SELECT count(*) AS tickets,
-                count(*) FILTER (WHERE t.state = 'open') AS waiting_for_help_desk,
-                count(*) FILTER (WHERE t.assignee_id IS NULL) AS unassigned
-         FROM tickets t
-         WHERE t.state IN ('open', 'waiting') AND ",
-        ticket_counts!(),
-    ));
-    let open_now: OpenNow = counting!(query, access, filters).fetch_one(db).await?;
+    let open_now = open_now(db, access, filters, &[]).await?.total;
 
     // One on an inbox message counts with the ticket the message is on now; while it is on none,
     // with the customer it is attributed to, which is whom agents see it by in the inbox. On a

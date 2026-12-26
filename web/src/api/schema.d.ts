@@ -2648,9 +2648,11 @@ export interface paths {
         };
         /**
          * The Overview: the tickets opened and the tickets resolved in the period, each beside the period
-         *     before, and through the period by day, by week or by month. Only tickets of customers within the
-         *     agent's customer access are counted: a filter on another customer counts none, as one on a
-         *     customer that does not exist.
+         *     before, and through the period by day, by week or by month, with how many were left open; when the
+         *     tickets opened came, from where and with which priority; and, whatever the period, how many are
+         *     open now, how old they are and how many are at risk. Only tickets of customers within the agent's
+         *     customer access are counted: a filter on another customer counts none, as one on a customer that
+         *     does not exist.
          */
         get: operations["statistics_overview"];
         put?: never;
@@ -5780,6 +5782,15 @@ export interface components {
             /** @enum {string} */
             kind: "addon";
         };
+        /** @description The tickets opened on a day of the week, over all those of the period. */
+        StatisticsArrivalsOnDay: {
+            /**
+             * @description By the hour the installation's clock read, one for each from 0 to 23. An hour the clock goes
+             *     through twice, as when summer time ends, counts the tickets of both times.
+             */
+            by_hour: number[];
+            day: components["schemas"]["Weekday"];
+        };
         /**
          * @description A day, a week or a month of the period: its first and its last day, both included, of those
          *     that are in the period.
@@ -5855,11 +5866,64 @@ export interface components {
              */
             waiting_for_help_desk: number;
         };
-        /** @description The first tab of the statistics: how many tickets come in and how many are solved. */
+        /** @description Tickets open now, by how many days ago they were opened in the installation's time zone. */
+        StatisticsOpenOfAge: {
+            /**
+             * Format: int64
+             * @description The fewest days ago: 0 for today.
+             */
+            from_days: number;
+            /** Format: int64 */
+            tickets: number;
+            /**
+             * Format: int64
+             * @description The most days ago, included; null for the last band, which has no end.
+             */
+            to_days?: number | null;
+        };
+        StatisticsOpenedFrom: {
+            origin: components["schemas"]["TicketOrigin"];
+            /** Format: int64 */
+            tickets: number;
+        };
+        StatisticsOpenedWithPriority: {
+            priority: components["schemas"]["Priority"];
+            /** Format: int64 */
+            tickets: number;
+        };
+        /**
+         * @description The first tab of the statistics: how many tickets come in and how many are solved, how many are
+         *     left open, and what comes in: when, from where and with which priority.
+         */
         StatisticsOverview: components["schemas"]["StatisticsCovered"] & {
+            /** @description The tickets opened in the period by when in the week, from Monday to Sunday. */
+            arrivals: components["schemas"]["StatisticsArrivalsOnDay"][];
+            /**
+             * Format: int64
+             * @description Those of them with a deadline at risk, or missed and not ended yet. Null while the help desk
+             *     has no SLA, when no ticket can have a deadline.
+             */
+            at_risk_now?: number | null;
+            /**
+             * @description The same tickets by where they come from: every origin, also with no ticket, or the one the
+             *     figures are filtered on.
+             */
+            by_origin: components["schemas"]["StatisticsOpenedFrom"][];
+            /**
+             * @description The same tickets by the priority they have now, the most urgent first: every one, also with no
+             *     ticket, or the one the figures are filtered on.
+             */
+            by_priority: components["schemas"]["StatisticsOpenedWithPriority"][];
+            /**
+             * @description The tickets open now by how many days ago they were opened, the newest first: every band,
+             *     also with no ticket.
+             */
+            open_by_age: components["schemas"]["StatisticsOpenOfAge"][];
+            /** @description The tickets open or waiting when the figures are read, whatever the period. */
+            open_now: components["schemas"]["StatisticsOpenNow"];
             /** @description The tickets opened in the period. */
             opened: components["schemas"]["StatisticsFigure"];
-            /** @description The same tickets by when, over the period. */
+            /** @description The same tickets by when, over the period, and how many were left open. */
             over_time: components["schemas"]["StatisticsTicketsOverTime"];
             /**
              * @description The tickets whose last solution is in the period and still stands. One reopened since is
@@ -6036,8 +6100,18 @@ export interface components {
             /** @description The same remote sessions by view: every view, also with none opened. */
             remote_sessions_by_view: components["schemas"]["StatisticsRemoteSessionsOfView"][];
         };
-        /** @description The tickets counted in a day, a week or a month: over all of them, the figures of the period. */
+        /**
+         * @description The tickets counted in a day, a week or a month: those opened and those resolved are, over all
+         *     of them, the figures of the period.
+         */
         StatisticsTicketsInBucket: components["schemas"]["StatisticsBucket"] & {
+            /**
+             * Format: int64
+             * @description The tickets that were open or waiting at the end of its last day, or are now while that is
+             *     not over. Null while it has not started, and when it cannot be known, as it ended before the
+             *     core kept the changes of a ticket's state and a ticket counted here is that old.
+             */
+            open_at_end?: number | null;
             /** Format: int64 */
             opened: number;
             /** Format: int64 */

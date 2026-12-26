@@ -1,7 +1,7 @@
 // The card of a chart: what it shows and how it is told, the legend when there is more than one
-// thing in it, and a switch between the chart and the table of the same numbers (.chart-card in
+// colour to tell apart in it, and a switch between the chart and the table of the same numbers (.chart-card in
 // index.css). How the chart is drawn is a piece of its own (ColumnChart.tsx, LineChart.tsx,
-// BarChart.tsx).
+// BarChart.tsx, WeekGrid.tsx).
 import { useState, type ReactNode } from 'react'
 import { Card } from './Card'
 import { valueWords, type Series, type Slot } from './chart'
@@ -29,7 +29,7 @@ export function ChartCard({ title, line, slotHeading, slots, series, none, chart
   return (
     <Card title={title} line={line} className="chart-card" actions={(
       <>
-        {!asTable && series.length > 1 && <Legend series={series} />}
+        {!asTable && series.some(({ colour }) => colour !== series[0].colour) && <Legend series={series} />}
         <button type="button" className="quiet" onClick={() => setAsTable(!asTable)}
           aria-label={t(asTable ? 'chart.chartOf' : 'chart.tableOf', { title })}>
           {t(asTable ? 'chart.chart' : 'chart.table')}

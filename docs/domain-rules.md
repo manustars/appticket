@@ -657,6 +657,20 @@ Decided in [ADR 0021](adr/0021-figures-per-agent-are-off-until-the-help-desk-tur
   desk's first SLA was made, as no ticket could have a deadline before.
 - The tickets open now are those open or waiting when the figures are read, whatever the period: the
   open ones wait for the help desk, as on the bench, and those with no assignee are unassigned.
+  How old they are is told by the days of the installation's time zone since they were opened: today,
+  1 to 3 days ago, 4 to 7, 8 to 30, or more than 30.
+- The tickets at risk now are, of the tickets open now, those with a deadline that is at risk, or
+  missed and not ended yet, as said under SLAs: one missed that has ended is no risk any more, and a
+  resolved ticket that still owes its first response is not open. While no SLA exists there is no
+  such figure, which is not the same as none.
+- A ticket is still open at the end of a day, a week or a month if it was open or waiting then; the
+  day, the week or the month that is not over tells how many are now, and one still to come nothing.
+  A ticket opened and resolved within one is in none of these. How many were open at an instant
+  before the core kept changes of state is not known while a ticket counted is that old, and the
+  page says so.
+- When tickets arrive is told by the day of the week and the hour of their opening as the
+  installation's clock read, on the days it changes too: the hour it goes through twice counts the
+  tickets of both times.
 - An add-on's proposal on an inbox message or a ticket counts on the day an agent accepted or
   discarded it. The share of proposals accepted is, of those, how many were accepted, in all and by
   kind. One that no agent decided on counts nowhere: replaced by a newer one, closed as the ticket
