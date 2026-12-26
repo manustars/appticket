@@ -1,6 +1,6 @@
 // When the composer sends and when it does not.
 import { describe, expect, it } from 'vitest'
-import { composerMode, isSendKey, whyNotSent } from './writing'
+import { canSend, composerMode, isSendKey } from './composerRules'
 
 const ctrlEnter = { key: 'Enter', ctrlKey: true, metaKey: false, altKey: false, shiftKey: false, repeat: false, isComposing: false }
 
@@ -24,19 +24,18 @@ describe('the shortcut that sends', () => {
 describe('a text to send', () => {
   const ready = { sending: false, body: 'Hello', mode: 'reply', addressed: true } as const
   it('goes when nothing is missing', () => {
-    expect(whyNotSent(ready)).toBeNull()
+    expect(canSend(ready)).toBe(true)
   })
-  it('does not go twice, also when it was emptied meanwhile', () => {
-    expect(whyNotSent({ ...ready, sending: true })).toBe('sending')
-    expect(whyNotSent({ ...ready, sending: true, body: '' })).toBe('sending')
+  it('does not go twice', () => {
+    expect(canSend({ ...ready, sending: true })).toBe(false)
   })
   it('does not go empty, nor with spaces and lines alone', () => {
-    expect(whyNotSent({ ...ready, body: '' })).toBe('empty')
-    expect(whyNotSent({ ...ready, body: ' \n\t' })).toBe('empty')
+    expect(canSend({ ...ready, body: '' })).toBe(false)
+    expect(canSend({ ...ready, body: ' \n\t' })).toBe(false)
   })
   it('needs an address for a reply, not for a note', () => {
-    expect(whyNotSent({ ...ready, addressed: false })).toBe('address')
-    expect(whyNotSent({ ...ready, mode: 'note', addressed: false })).toBeNull()
+    expect(canSend({ ...ready, addressed: false })).toBe(false)
+    expect(canSend({ ...ready, mode: 'note', addressed: false })).toBe(true)
   })
 })
 

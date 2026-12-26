@@ -1,92 +1,89 @@
-// The open ticket's conversation (.talk in index.css): each thing written on it, with who wrote it,
-// what they are and when beside it, and its changes as quiet lines between them.
+// The open ticket's conversation, on one card (.conversation-card in index.css): each thing written
+// on it, with who wrote it, what they are and when beside it, and its changes as quiet lines between
+// them.
 import type { ReactNode } from 'react'
 import { addonName } from './addon'
 import type { TicketChange, TicketDetail, TimelineEntry } from './api/client'
 import { Avatar } from './Avatar'
-import { changeWords, conversationOf, writtenByRequester, type ShownChange } from './talk'
-import { shortTime } from './dates'
+import { Card } from './Card'
+import { changeWords, conversationOf, writtenByRequester, type ShownChange } from './conversationItems'
 import { useI18n } from './i18n/context'
-import { Instant } from './Instant'
+import { ShortInstant } from './Instant'
 import { breakAfterAt } from './people'
 import { remoteSessionEnd } from './remoteSession'
 import { assetHref } from './route'
 import { useSession } from './session'
 import { Tag } from './Tag'
 
-export function Conversation({ ticket, history, now }: {
+export function Conversation({ ticket, history }: {
   ticket: TicketDetail
   /** The ticket's history, newest first, as far as it could be read. */
   history: readonly TicketChange[]
-  /** The instant by which a short time is today's or not. */
-  now: number
 }) {
   const { t } = useI18n()
   return (
-    <div className="talk">
+    <Card className="conversation-card">
       {ticket.timeline.length === 0 && <p className="empty">{t('ticket.emptyTimeline')}</p>}
       {/* Its marks are taken away by the style, and the role with them in some browsers. */}
       <ol role="list">
         {conversationOf(ticket.timeline, history).map((item, i) => item.kind === 'change'
           // Two changes can have one instant, as those an upgrade found recorded: their place tells them apart.
-          ? <Change key={`change-${item.at}-${i}`} change={item.change} now={now} />
-          : <Entry key={`${item.entry.kind}-${item.entry.id}`} entry={item.entry} requester={ticket.requester} now={now} />)}
+          ? <Change key={`change-${item.at}-${i}`} change={item.change} />
+          : <Entry key={`${item.entry.kind}-${item.entry.id}`} entry={item.entry} requester={ticket.requester} />)}
       </ol>
-    </div>
+    </Card>
   )
 }
 
 /** A change of the ticket, in one quiet line: what it did and when. */
-function Change({ change, now }: { change: ShownChange; now: number }) {
-  const { t, locale } = useI18n()
+function Change({ change }: { change: ShownChange }) {
+  const { t } = useI18n()
   return (
-    <li className="talk-change">
+    <li className="conversation-change">
       {changeWords(change.change, t)}{' '}
-      <Instant at={change.at}>{shortTime(change.at, now, locale)}</Instant>
+      <ShortInstant at={change.at} />
     </li>
   )
 }
 
 /** What is written on a ticket, beside who wrote it, what they are and when. */
-function Written({ look, who, address, role, at, now, children }: {
-  /** How it is drawn (.talk-entry in index.css): never the only thing that says what it is. */
+function Written({ look, who, address, what, at, children }: {
+  /** How it is drawn (.conversation-entry in index.css): never the only thing that says what it is. */
   look: 'received' | 'reply' | 'note' | 'announcement' | 'remote-session'
   who: string
   /** The address it was written from, where the name does not say it. */
   address?: string
-  role?: string
+  /** What the writer is: an agent, an add-on, the requester. */
+  what?: string
   at: string
-  now: number
   children: ReactNode
 }) {
-  const { locale } = useI18n()
   return (
-    <li className={`talk-entry ${look}`}>
+    <li className={`conversation-entry ${look}`}>
       <Avatar name={who} />
-      <div className="talk-who">
+      <div className="conversation-who">
         <strong>{breakAfterAt(who)}</strong>
         {address && <span>{breakAfterAt(address)}</span>}
-        {role && <span>{role}</span>}
-        <Instant at={at}>{shortTime(at, now, locale)}</Instant>
+        {what && <span>{what}</span>}
+        <ShortInstant at={at} />
       </div>
-      <div className="talk-what">{children}</div>
+      <div className="conversation-what">{children}</div>
     </li>
   )
 }
 
-function Entry({ entry, requester, now }: {
+function Entry({ entry, requester }: {
   entry: TimelineEntry
   requester: TicketDetail['requester']
-  now: number
 }) {
   const { t, rich, formatTime } = useI18n()
   const { allCustomers } = useSession()
   if (entry.kind === 'note') {
     return (
-      <Written look="note" now={now} at={entry.created_at}
+      <Written look="note" at={entry.created_at}
         who={entry.by_addon ? addonName(entry.author_name, entry.addon_display_name) : entry.author_name}
-        role={t(entry.by_addon ? 'entry.role.addon' : 'entry.role.agent')}>
-        <p className="talk-kind">{t('entry.noteForAgents')}</p>
+        what={t(entry.by_addon ? 'entry.writer.addon' : 'entry.writer.agent')}>
+        <p className="conversation-kind">{t('entry.noteForAgents')}</p>
         <p className="body">{entry.body}</p>
       </Written>
     )
@@ -97,8 +94,8 @@ function Entry({ entry, requester, now }: {
     const announcedTo = entry.from_parent ? 'entry.announcedToCustomer'
       : allCustomers ? 'entry.announcedTo' : 'entry.announcedToYours'
     return (
-      <Written look="announcement" now={now} at={entry.created_at} who={entry.author_name} role={t('entry.role.agent')}>
-        <p className="talk-kind">{t('entry.announcement')}</p>
+      <Written look="announcement" at={entry.created_at} who={entry.author_name} what={t('entry.writer.agent')}>
+        <p className="conversation-kind">{t('entry.announcement')}</p>
         <p className="subject">{entry.subject}</p>
         <p className="body">{entry.body}</p>
         {/* A long list starts folded, so that the conversation around it stays readable. */}
@@ -119,8 +116,8 @@ function Entry({ entry, requester, now }: {
   }
   if (entry.kind === 'remote_session') {
     return (
-      <Written look="remote-session" now={now} at={entry.started_at} who={entry.agent_name} role={t('entry.role.agent')}>
-        <p className="talk-kind">{t('entry.remoteSession')}</p>
+      <Written look="remote-session" at={entry.started_at} who={entry.agent_name} what={t('entry.writer.agent')}>
+        <p className="conversation-kind">{t('entry.remoteSession')}</p>
         <p className="body">
           {rich('entry.remoteSessionBody', {
             view: t(`remoteAccess.${entry.view}`), asset: entry.asset_name, addon: addonName(entry.addon, entry.addon_display_name),
@@ -133,9 +130,9 @@ function Entry({ entry, requester, now }: {
   }
   if (entry.direction === 'outbound') {
     return (
-      <Written look="reply" now={now} at={entry.created_at} who={entry.author_name ?? (entry.from_name || entry.from_address)}
-        role={entry.author_name ? t('entry.role.agent') : undefined}>
-        <p className="talk-kind">
+      <Written look="reply" at={entry.created_at} who={entry.author_name ?? (entry.from_name || entry.from_address)}
+        what={entry.author_name ? t('entry.writer.agent') : undefined}>
+        <p className="conversation-kind">
           <span>{t('entry.reply', { address: entry.to_address ?? '—' })}</span>{' '}
           <SendStatus sentAt={entry.sent_at} gaveUp={entry.gave_up} />
         </p>
@@ -153,11 +150,11 @@ function Entry({ entry, requester, now }: {
     )
   }
   return (
-    <Written look="received" now={now} at={entry.created_at} who={entry.from_name || entry.from_address}
+    <Written look="received" at={entry.created_at} who={entry.from_name || entry.from_address}
       address={entry.from_name ? entry.from_address : undefined}
-      role={t(writtenByRequester(entry.from_address, requester) ? 'entry.role.requester' : 'entry.role.sender')}>
+      what={t(writtenByRequester(entry.from_address, requester) ? 'entry.writer.requester' : 'entry.writer.sender')}>
       {(entry.written_in_portal || entry.automatic) && (
-        <p className="talk-kind"><Tag>{t(entry.written_in_portal ? 'entry.writtenInPortal' : 'entry.automatic')}</Tag></p>
+        <p className="conversation-kind"><Tag>{t(entry.written_in_portal ? 'entry.writtenInPortal' : 'entry.automatic')}</Tag></p>
       )}
       {entry.subject && <p className="subject">{entry.subject}</p>}
       <p className="body">{entry.body_text}</p>

@@ -51,7 +51,7 @@ export const pairs = [
   // priority badge and the open ticket's High and Urgent priority control (also Urgent's outline,
   // a graphic, on both).
   ['warn', [...surfaces, 'warn-bg'], TEXT],
-  // Notes and add-ons' suggestions: their tags and words on their tint and on the surface.
+  // Notes and add-ons' suggestions: their words on their tint and on the surface.
   ['note-ink', ['note-bg', 'surface'], TEXT],
   // A note's button, at rest and under the pointer.
   ['note-button-text', ['note-button', 'note-button-hover'], TEXT],
