@@ -581,10 +581,11 @@ Decided in [ADR 0021](adr/0021-figures-per-agent-are-off-until-the-help-desk-tur
 - Statistics are of a period: whole days of the installation's time zone, the first and the last
   included, three years at most. The ready-made ones end today: 7, 30 or 90 days, or 12 months. A
   figure is compared with the period of as many days that ends the day before.
-- Over a period the figures are told by day up to 31 days, by week up to 26 weeks (182 days)
-  and by month beyond, by how many days the period has. Weeks go from Monday to Sunday and months are the calendar's: one that is only partly in
-  the period counts its days that are, and the page says that it is not whole. One in which there is
-  nothing to count is shown too, and the days, weeks or months of a period add up to its figure.
+- Over a period the figures are told by day up to 31 days, by week up to 26 weeks (182 days) and by
+  month beyond, by how many days the period has. Weeks go from Monday to Sunday and months are the
+  calendar's: one that is only partly in the period counts its days that are, and the page says that
+  it is not whole. One in which there is nothing to count is shown too, and the days, weeks or
+  months of a period add up to its figure.
 - A ticket counts as opened on the day of its opening, and as resolved on the day of its last
   solution, while that stands: one reopened since does not count as resolved until it is resolved
   again, one closed after it was resolved still does, and one closed without being resolved never

@@ -1,6 +1,6 @@
 // The card of a chart: what it shows and how it is told, the legend when there is more than one
 // thing in it, and a switch between the chart and the table of the same numbers (.chart-card in
-// index.css). How the chart is drawn is a piece of its own (ColumnChart.tsx).
+// index.css). The numbers are counts. How the chart is drawn is a piece of its own (ColumnChart.tsx).
 import { useState, type ReactNode } from 'react'
 import { Card } from './Card'
 import type { Series, Slot } from './chart'
@@ -15,18 +15,16 @@ interface Props {
   slotHeading: string
   slots: Slot[]
   series: Series[]
-  /** What the card says in place of a chart that would be empty, when no slot counts anything. */
-  none: string
-  /** Draws the chart; the card draws its table. */
-  chart: (series: Series[], slots: Slot[]) => ReactNode
+  /** What the card says in place of the chart and its table, when there is nothing to show in them. */
+  none?: string
+  /** The slots and the series drawn; the card makes their table. */
+  chart: ReactNode
 }
 
 export function ChartCard({ title, line, slotHeading, slots, series, none, chart }: Props) {
   const { t } = useI18n()
   const [asTable, setAsTable] = useState(false)
-  if (series.every(({ values }) => values.every((value) => value === 0))) {
-    return <Card title={title} className="chart-card"><p className="empty">{none}</p></Card>
-  }
+  if (none) return <Card title={title} className="chart-card"><p className="empty">{none}</p></Card>
   return (
     <Card title={title} line={line} className="chart-card" actions={(
       <>
@@ -39,7 +37,7 @@ export function ChartCard({ title, line, slotHeading, slots, series, none, chart
     )}>
       {asTable
         ? <ChartTable slotHeading={slotHeading} slots={slots} series={series} />
-        : chart(series, slots)}
+        : chart}
     </Card>
   )
 }
@@ -61,14 +59,14 @@ function ChartTable({ slotHeading, slots, series }: Pick<Props, 'slotHeading' | 
         <thead>
           <tr>
             <th scope="col">{slotHeading}</th>
-            {series.map(({ name }) => <th key={name} scope="col">{name}</th>)}
+            {series.map(({ name }) => <th key={name} scope="col" className="figure">{name}</th>)}
           </tr>
         </thead>
         <tbody>
           {slots.map(({ name, note }, i) => (
             <tr key={name}>
               <th scope="row">{name}{note && <span className="chart-note">{note}</span>}</th>
-              {series.map((s) => <td key={s.name}>{formatNumber(s.values[i])}</td>)}
+              {series.map((s) => <td key={s.name} className="figure">{formatNumber(s.values[i])}</td>)}
             </tr>
           ))}
         </tbody>

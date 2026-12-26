@@ -1,6 +1,6 @@
 // The numbers behind a chart: the marks of its axis, its columns and the names under it.
 import { describe, expect, it } from 'vitest'
-import { columnHeight, columnPath, columnsIn, countTicks, heightOf, isNamed } from './chart'
+import { columnHeight, columnPath, columnsIn, countTicks, heightOf, isLabelled, tooltipPlace } from './chart'
 
 describe('the marks of the axis of a count', () => {
   it.each([
@@ -56,9 +56,36 @@ describe('the columns of a slot', () => {
   })
 })
 
-describe('the names under the axis', () => {
+describe('the tooltip of a slot', () => {
+  // Charts 400 wide, their axis 40 from the left; the columns, 34 wide, in the middle of each slot.
+  it.each([
+    ['the only one: on its left', 203, 237, { right: 207, maxWidth: 193 }],
+    ['the first of two', 113, 147, { left: 157, maxWidth: 243 }],
+    ['the second of two', 293, 327, { right: 117, maxWidth: 283 }],
+    ['the one in the middle of three', 203, 237, { right: 207, maxWidth: 193 }],
+    ['the last of many', 392, 398, { right: 18, maxWidth: 382 }],
+  ])('%s', (_, start, end, place) => {
+    expect(tooltipPlace(start, end, 400)).toEqual(place)
+  })
+
+  it.each([260, 360, 1200])('is inside a chart %i wide, whichever slot it is of', (width) => {
+    for (let count = 1; count <= 40; count++) {
+      const band = (width - 40) / count
+      const { starts, width: column } = columnsIn(band, 2)
+      for (let i = 0; i < count; i++) {
+        const place = tooltipPlace(40 + band * i + starts[0], 40 + band * i + starts[1] + column, width)
+        const edge = 'left' in place ? place.left : place.right
+        expect(edge).toBeGreaterThan(0)
+        expect(edge + place.maxWidth).toBeLessThanOrEqual(width)
+        expect(place.maxWidth).toBeGreaterThan(100)
+      }
+    }
+  })
+})
+
+describe('the labels under the axis', () => {
   const named = (count: number, width: number) =>
-    Array.from({ length: count }, (_, i) => i).filter((i) => isNamed(i, count, width, 70))
+    Array.from({ length: count }, (_, i) => i).filter((i) => isLabelled(i, count, width, 70))
 
   it.each([
     ['all of them where they fit', 7, 1000, [0, 1, 2, 3, 4, 5, 6]],

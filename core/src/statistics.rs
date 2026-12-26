@@ -354,23 +354,23 @@ pub struct Overview {
     /// closed without being resolved never is.
     resolved: Figure,
     /// The same tickets by when, over the period.
-    over_time: OverTime,
+    over_time: TicketsOverTime,
 }
 
 /// The tickets opened and the tickets resolved over the period, day by day, week by week or month
 /// by month.
 #[derive(Debug, Serialize, ToSchema)]
-#[schema(as = StatisticsOverTime)]
-pub struct OverTime {
-    bucket: BucketSize,
+#[schema(as = StatisticsTicketsOverTime)]
+pub struct TicketsOverTime {
+    bucket_size: BucketSize,
     /// All those of the period in order, those with no ticket included.
-    buckets: Vec<BucketCounts>,
+    buckets: Vec<TicketsInBucket>,
 }
 
 /// The tickets counted in a day, a week or a month: over all of them, the figures of the period.
 #[derive(Debug, Serialize, ToSchema)]
-#[schema(as = StatisticsBucketCounts)]
-pub struct BucketCounts {
+#[schema(as = StatisticsTicketsInBucket)]
+pub struct TicketsInBucket {
     #[serde(flatten)]
     bucket: Bucket,
     opened: i64,
@@ -425,11 +425,11 @@ pub async fn overview(
             .map_or((0, 0), |(_, opened, resolved)| (*opened, *resolved))
     };
     let (opened_before, resolved_before) = in_bucket(0);
-    let buckets: Vec<BucketCounts> = (1..)
+    let buckets: Vec<TicketsInBucket> = (1..)
         .zip(span.buckets)
         .map(|(at, bucket)| {
             let (opened, resolved) = in_bucket(at);
-            BucketCounts {
+            TicketsInBucket {
                 bucket,
                 opened,
                 resolved,
@@ -444,8 +444,8 @@ pub async fn overview(
         covered: span.covered,
         opened: Figure::new(opened, Some(opened_before)),
         resolved: Figure::new(resolved, compared.then_some(resolved_before)),
-        over_time: OverTime {
-            bucket: span.bucket_size,
+        over_time: TicketsOverTime {
+            bucket_size: span.bucket_size,
             buckets,
         },
     })

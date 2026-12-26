@@ -1,6 +1,8 @@
 // What the statistics page says in words: its period, the filters in force, how a figure changed
 // against the period before, the days, weeks or months a chart goes by, and why a period cannot be asked for.
-import type { StatisticsBucketCounts, StatisticsFigure, StatisticsOverTime } from './api/client'
+import type {
+  StatisticsFigure, StatisticsOverview, StatisticsTicketsInBucket, StatisticsTicketsOverTime,
+} from './api/client'
 import type { Slot } from './chart'
 import { formattingLocale, type Locale } from './i18n/locale'
 import type { I18n } from './i18n/translate'
@@ -51,9 +53,22 @@ export function changeWords(
 }
 
 /** How the figures over time are told, and that a week or a month at an end of the period can be cut. */
-export function overTimeWords({ bucket, buckets }: StatisticsOverTime, { t }: Pick<I18n, 't'>): string {
+export function overTimeWords({ bucket_size: size, buckets }: StatisticsTicketsOverTime, { t }: Pick<I18n, 't'>): string {
   const cut = buckets.some(({ whole }) => !whole)
-  return bucket === 'day' || !cut ? t(`statistics.by.${bucket}`) : t(`statistics.by.${bucket}Cut`)
+  return size === 'day' || !cut ? t(`statistics.by.${size}`) : t(`statistics.by.${size}Cut`)
+}
+
+/**
+ * What is said in place of the figures over time when there is none to show, undefined when there is:
+ * that no ticket was resolved only of a period in which every solution was recorded.
+ */
+export function noneOverTime(
+  { period, complete_from: completeFrom, opened, resolved }:
+    Pick<StatisticsOverview, 'period' | 'complete_from' | 'opened' | 'resolved'>,
+  { t }: Pick<I18n, 't'>,
+): string | undefined {
+  if (opened.value > 0 || resolved.value > 0) return undefined
+  return t(completeFrom && period.from < completeFrom ? 'statistics.overTime.noneRecorded' : 'statistics.overTime.none')
 }
 
 /**
@@ -62,8 +77,8 @@ export function overTimeWords({ bucket, buckets }: StatisticsOverTime, { t }: Pi
  * resolved in it is not all known, when it starts before the day the figures are complete from.
  */
 export function bucketSlot(
-  { from, to, whole }: Pick<StatisticsBucketCounts, 'from' | 'to' | 'whole'>,
-  size: StatisticsOverTime['bucket'],
+  { from, to, whole }: Pick<StatisticsTicketsInBucket, 'from' | 'to' | 'whole'>,
+  size: StatisticsTicketsOverTime['bucket_size'],
   completeFrom: string | null | undefined,
   { t, locale }: Pick<I18n, 't' | 'locale'>,
 ): Slot {

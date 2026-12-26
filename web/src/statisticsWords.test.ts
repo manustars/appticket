@@ -6,7 +6,7 @@ import en from './i18n/locales/en.json'
 import italian from './i18n/locales/it.json'
 import { createI18n } from './i18n/translate'
 import { defaultStatisticsFilters, type StatisticsFilters } from './route'
-import { beingTyped, bucketSlot, changeWords, dayWords, filterWords, overTimeWords, periodProblem, periodWords } from './statisticsWords'
+import { beingTyped, bucketSlot, changeWords, dayWords, filterWords, noneOverTime, overTimeWords, periodProblem, periodWords } from './statisticsWords'
 
 const english = createI18n({ locale: 'en', catalog: en as Catalog }, () => {})
 const inItalian = createI18n({ locale: 'it', catalog: italian as Catalog }, () => {})
@@ -87,12 +87,25 @@ describe('the figures over time', () => {
   const cut = { from: '2026-03-09', to: '2026-03-10', whole: false, ...counted }
 
   it('say how they are told, and what a cut week or month counts', () => {
-    expect(overTimeWords({ bucket: 'day', buckets: [whole] }, english)).toBe('By day')
-    expect(overTimeWords({ bucket: 'week', buckets: [whole] }, english)).toBe('By week, from Monday to Sunday')
-    expect(overTimeWords({ bucket: 'week', buckets: [whole, cut] }, inItalian))
+    expect(overTimeWords({ bucket_size: 'day', buckets: [whole] }, english)).toBe('By day')
+    expect(overTimeWords({ bucket_size: 'week', buckets: [whole] }, english)).toBe('By week, from Monday to Sunday')
+    expect(overTimeWords({ bucket_size: 'week', buckets: [whole, cut] }, inItalian))
       .toBe('Per settimana, dal lunedì alla domenica. Una settimana solo in parte nel periodo conta soltanto i giorni che vi rientrano.')
-    expect(overTimeWords({ bucket: 'month', buckets: [cut, whole] }, english))
+    expect(overTimeWords({ bucket_size: 'month', buckets: [cut, whole] }, english))
       .toBe('By month. A month only partly in the period counts just its days within it.')
+  })
+
+  it('say that there are none, but not that none was resolved where that was not recorded', () => {
+    const figure = (value: number): StatisticsFigure => ({ value, before: null, change_percent: null })
+    const none = { period: { from: '2026-03-02', to: '2026-03-08' }, opened: figure(0), resolved: figure(0) }
+    const plainly = 'No ticket was opened or resolved in this period.'
+    expect(noneOverTime({ ...none, complete_from: null }, english)).toBe(plainly)
+    // Only the period before starts too early.
+    expect(noneOverTime({ ...none, complete_from: '2026-03-02' }, english)).toBe(plainly)
+    expect(noneOverTime({ ...none, complete_from: '2026-03-03' }, english))
+      .toBe('No ticket was opened in this period. Not all the tickets resolved in it were recorded.')
+    expect(noneOverTime({ ...none, opened: figure(1), complete_from: null }, english)).toBeUndefined()
+    expect(noneOverTime({ ...none, resolved: figure(1), complete_from: null }, english)).toBeUndefined()
   })
 
   // Whichever commas and spaces Intl of this machine puts in.

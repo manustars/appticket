@@ -7825,7 +7825,7 @@
         "tags": [
           "statistics"
         ],
-        "summary": "The Overview: the tickets opened and the tickets resolved in the period, each beside the period\nbefore, and through the period by day, by week or by month. Only tickets of customers within the agent's customer access are counted: a filter on\nanother customer counts none, as one on a customer that does not exist.",
+        "summary": "The Overview: the tickets opened and the tickets resolved in the period, each beside the period\nbefore, and through the period by day, by week or by month. Only tickets of customers within the\nagent's customer access are counted: a filter on another customer counts none, as one on a\ncustomer that does not exist.",
         "operationId": "statistics_overview",
         "parameters": [
           {
@@ -16029,31 +16029,6 @@
         ],
         "description": "A day, a week or a month of the period: its first and its last day, both included, of those\nthat are in the period."
       },
-      "StatisticsBucketCounts": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/StatisticsBucket"
-          },
-          {
-            "type": "object",
-            "required": [
-              "opened",
-              "resolved"
-            ],
-            "properties": {
-              "opened": {
-                "type": "integer",
-                "format": "int64"
-              },
-              "resolved": {
-                "type": "integer",
-                "format": "int64"
-              }
-            }
-          }
-        ],
-        "description": "The tickets counted in a day, a week or a month: over all of them, the figures of the period."
-      },
       "StatisticsBucketSize": {
         "type": "string",
         "description": "How the figures over time are told: by day up to 31 days, by week up to 26 weeks and by month\nbeyond. Weeks go from Monday to Sunday, and months are the calendar's.",
@@ -16117,26 +16092,6 @@
           }
         }
       },
-      "StatisticsOverTime": {
-        "type": "object",
-        "description": "The tickets opened and the tickets resolved over the period, day by day, week by week or month\nby month.",
-        "required": [
-          "bucket",
-          "buckets"
-        ],
-        "properties": {
-          "bucket": {
-            "$ref": "#/components/schemas/StatisticsBucketSize"
-          },
-          "buckets": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/StatisticsBucketCounts"
-            },
-            "description": "All those of the period in order, those with no ticket included."
-          }
-        }
-      },
       "StatisticsOverview": {
         "allOf": [
           {
@@ -16155,7 +16110,7 @@
                 "description": "The tickets opened in the period."
               },
               "over_time": {
-                "$ref": "#/components/schemas/StatisticsOverTime",
+                "$ref": "#/components/schemas/StatisticsTicketsOverTime",
                 "description": "The same tickets by when, over the period."
               },
               "resolved": {
@@ -16183,6 +16138,51 @@
           "to": {
             "type": "string",
             "format": "date"
+          }
+        }
+      },
+      "StatisticsTicketsInBucket": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/StatisticsBucket"
+          },
+          {
+            "type": "object",
+            "required": [
+              "opened",
+              "resolved"
+            ],
+            "properties": {
+              "opened": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "resolved": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          }
+        ],
+        "description": "The tickets counted in a day, a week or a month: over all of them, the figures of the period."
+      },
+      "StatisticsTicketsOverTime": {
+        "type": "object",
+        "description": "The tickets opened and the tickets resolved over the period, day by day, week by week or month\nby month.",
+        "required": [
+          "bucket_size",
+          "buckets"
+        ],
+        "properties": {
+          "bucket_size": {
+            "$ref": "#/components/schemas/StatisticsBucketSize"
+          },
+          "buckets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatisticsTicketsInBucket"
+            },
+            "description": "All those of the period in order, those with no ticket included."
           }
         }
       },
