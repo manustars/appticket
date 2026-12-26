@@ -27,8 +27,9 @@ import { SessionWarnings } from '../SessionWarnings'
 import { ThemeSwitcher } from '../ThemeSwitcher'
 import { useSignOut } from '../useSignOut'
 import { NewPortalTicket } from './NewPortalTicket'
-import { Tickets, type ListFilter, type OfCustomer, type Unsent } from './PortalTickets'
+import { Tickets, type ListFilter, type OfCustomer } from './PortalTickets'
 import { newTicketInAddress, ticketInAddress } from './route'
+import { createWritings } from './writings'
 
 const linkRoute = '#/sign-in/'
 
@@ -385,7 +386,7 @@ function Home({ requester, ticket, newTicket, onSignedOut, onLeft, onDeadlines }
   // Kept, as what is written on the tickets and not sent, while the requester opens a new ticket
   // and comes back to the list.
   const [filter, setFilter] = useState<ListFilter>('notClosed')
-  const [unsent] = useState<Unsent>(() => new Map())
+  const [writings] = useState(createWritings)
   // Whether the list is a key requester's, as it last said: kept so that its heading stays, and
   // so that a ticket and the form of a new one speak of the list as it does.
   const [ofCustomer, setOfCustomer] = useState<OfCustomer>(undefined)
@@ -414,14 +415,19 @@ function Home({ requester, ticket, newTicket, onSignedOut, onLeft, onDeadlines }
         <p className="who">{t('portal.signedInAs', { name, customer: requester.customer })}</p>
         <button type="button" className="quiet" onClick={leave}>{t('portal.signOut')}</button>
       </header>
-      <main className={newTicket ? 'portal-page' : 'portal-page wide'}>
-        <SessionWarnings getTimeLeft={getPortalTimeLeft} onDeadlines={onDeadlines} onSignedOut={onSignedOut} />
-        {signOutRefused && <p className="error" role="alert">{t('error.notFromOwnPages')}</p>}
-        {newTicket ? <NewPortalTicket address={requester.address} ofCustomer={ofCustomer} onSignedOut={onSignedOut} />
-          : (
-            <Tickets name={name} ticket={ticket} filter={filter} onFilter={setFilter} ofCustomer={ofCustomer}
-              onOfCustomer={setOfCustomer} unsent={unsent} onSignedOut={onSignedOut} />
-          )}
+      <main>
+        {/* In sight wherever the page is scrolled to, as on a ticket under the list. */}
+        <div className="portal-notices">
+          <SessionWarnings getTimeLeft={getPortalTimeLeft} onDeadlines={onDeadlines} onSignedOut={onSignedOut} />
+          {signOutRefused && <p className="error" role="alert">{t('error.notFromOwnPages')}</p>}
+        </div>
+        <div className={newTicket ? 'portal-page' : 'portal-page wide'}>
+          {newTicket ? <NewPortalTicket address={requester.address} ofCustomer={ofCustomer} onSignedOut={onSignedOut} />
+            : (
+              <Tickets name={name} ticket={ticket} filter={filter} onFilter={setFilter} ofCustomer={ofCustomer}
+                onOfCustomer={setOfCustomer} writings={writings} onSignedOut={onSignedOut} />
+            )}
+        </div>
       </main>
     </div>
   )

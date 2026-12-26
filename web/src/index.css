@@ -98,9 +98,9 @@
   accent-color: var(--accent);
   /* One face for reading, Atkinson Hyperlegible Next, its figures lined up (body); the wordmark
      alone is in Quicksand. The sizes, on the 15 px root: the page title 30 px (2rem) at weight 800,
-     the open ticket's title 26 px (1.7333rem), card titles 16 px (1.0667rem) at 700, the
-     text 15 px, secondary text 13 px (0.8667rem), the smallest labels 12.5 px (0.8333rem). Nothing
-     is set in capitals. */
+     the open ticket's title on the bench and the portal's greeting 26 px (1.7333rem), card titles,
+     the open ticket's in the portal among them, 16 px (1.0667rem) at 700, the text 15 px, secondary
+     text 13 px (0.8667rem), the smallest labels 12.5 px (0.8333rem). Nothing is set in capitals. */
   font: 15px/1.5 'Atkinson Hyperlegible Next Variable', system-ui, sans-serif;
   color: var(--text);
   background: var(--bg);
@@ -257,8 +257,8 @@ button.instant {
 
 select.language, select.theme { font-size: 0.8667rem; color: var(--muted); }
 
-/* The bar at the top of every page of the agents' UI, which stays there while the page scrolls under
-   it. Its fill lets the page show through, blurred: mostly the surface, in the share the theme's
+/* The bar at the top of every page of the agents' UI, and of the portal, whose stylesheet says what
+   its own does otherwise. It stays there while the page scrolls under it. Its fill lets the page show through, blurred: mostly the surface, in the share the theme's
    --bar-darkest and --bar-lightest are written with, so that what is written on it is readable
    whatever scrolls under. Over the page's menus, under a toast. */
 .bar {
@@ -1790,11 +1790,13 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 .bench-row-tags:not(:empty) { margin-top: 0.25rem; }
 .bench-row-assignee { color: var(--muted); font-size: 0.8333rem; overflow-wrap: anywhere; }
 .bench-row:hover { background: var(--sunk); border-color: var(--line); }
-/* The open row: raised on the surface, with an edge in the accent; aria-current says it too. */
-.bench-row[aria-current] { background: var(--surface); border-color: var(--line); box-shadow: inset 3px 0 0 var(--accent), var(--card-shadow); }
+/* The open row: raised on the surface, with an edge in the accent, which the open ticket's card in
+   the portal's list has too; aria-current says it too. */
+.bench-row[aria-current] { background: var(--surface); border-color: var(--line); }
+:is(.bench-row[aria-current], .portal-ticket:has(> a[aria-current])) { box-shadow: inset 3px 0 0 var(--accent), var(--card-shadow); }
 /* Forced colours drop the fill and the shadow: the open row is outlined instead. */
 @media (forced-colors: active) {
-  .bench-row[aria-current] { border-color: Highlight; border-inline-start-width: 4px; }
+  :is(.bench-row[aria-current], .portal-ticket:has(> a[aria-current])) { border-color: Highlight; border-inline-start-width: 4px; }
 }
 
 /* The statistics: the period and the filters in one row that wraps, then the tab's figures. */
