@@ -1816,6 +1816,9 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 .chart { position: relative; min-width: 0; }
 .chart > svg { display: block; width: 100%; }
 .chart text { fill: var(--muted); font-size: 0.8333rem; }
+/* The names and the values of horizontal bars (BarChart.tsx) are all there is to read them by. */
+.chart :is(.chart-name, .chart-value) { fill: var(--text); font-size: 0.9333rem; }
+.chart .chart-value { font-weight: 700; }
 .chart-grid { stroke: var(--chart-grid); }
 .chart-axis { stroke: var(--chart-axis); }
 .chart-over { pointer-events: none; }
@@ -1843,7 +1846,7 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 .share-cards > .card > button { justify-self: start; }
 .share { display: flex; align-items: center; gap: 0.45rem; white-space: nowrap; }
 .share > .measure-bar { flex: none; inline-size: 5rem; }
-.share > .measure-bar > span { background: var(--series-1); }
+.share > .measure-bar > span { background: var(--accent); }
 .share-table .share .chart-note { display: inline; }
 .verdict { display: inline-flex; align-items: center; gap: 0.2rem; font-weight: 700; white-space: nowrap; }
 .verdict.respected { color: var(--good); }
@@ -1853,18 +1856,13 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 .share.respected .measure-bar > span { background: var(--accent); }
 .share.under .measure-bar > span { background: var(--danger); }
 .measure-mark { position: absolute; inset-block: -0.2rem; inset-inline-start: calc(var(--mark, 0) * 100% - 1px); inline-size: 2px; background: var(--text); box-shadow: 0 0 0 1px var(--surface); }
-/* A breakdown as horizontal bars (BarChart.tsx): a bar for each name, with its value after it. */
-.bar-chart { display: grid; grid-template-columns: fit-content(40%) minmax(0, 1fr); gap: 0.6rem 1rem; margin: 0; padding: 0; list-style: none; }
-.bar-chart > li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; }
-.bar-chart-value { display: flex; align-items: center; gap: 0.45rem; min-width: 0; }
-.bar-chart-value > .measure-bar { flex: 1; block-size: 0.8rem; background: none; }
-.bar-chart-value > .measure-bar > span { background: var(--series-1); }
 /* Forced colours leave a drawing's own as they are: a chart's become the system's. */
 @media (forced-colors: active) {
   .chart, .series-mark { --series-1: CanvasText; --series-2: CanvasText; --surface: Canvas; --chart-grid: GrayText; --chart-axis: CanvasText; }
-  .chart text { fill: CanvasText; }
+  .chart text, .chart :is(.chart-name, .chart-value) { fill: CanvasText; }
   .chart .chart-against-words { stroke: Canvas; }
   .chart-against { stroke: CanvasText; }
+  .share > .measure-bar > span { background: CanvasText; }
   .chart-slot.shown .chart-band { fill: transparent; stroke: Highlight; }
   .chart-slot:focus-visible .chart-band { stroke: Highlight; }
   .measure-mark { forced-color-adjust: none; background: Highlight; box-shadow: 0 0 0 1px Canvas; }

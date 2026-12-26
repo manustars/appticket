@@ -1,7 +1,7 @@
 // The numbers behind a chart: the values its axis is marked at, where a column stands and how far it
 // goes, how a line goes through its points, and which of the labels under the axis fit. The core
-// counts, and the pieces that draw (SlotChart.tsx, ColumnChart.tsx, LineChart.tsx, ChartCard.tsx) ask
-// here where. Lengths are in pixels.
+// counts, and the pieces that draw (SlotChart.tsx, ColumnChart.tsx, LineChart.tsx, BarChart.tsx, ChartCard.tsx)
+// ask here where. Lengths are in pixels.
 
 /** What a chart shows under one name: a day, a week, a month. */
 export interface Slot {
@@ -106,6 +106,28 @@ export function columnPath(x: number, foot: number, width: number, height: numbe
   const right = x + width
   return `M${x},${foot}V${top + round}Q${x},${top} ${x + round},${top}`
     + `H${right - round}Q${right},${top} ${right},${top + round}V${foot}Z`
+}
+
+/** The outline of a bar that starts at `x`, `thick` high from `y` down, its far corners rounded. */
+export function barPath(x: number, y: number, length: number, thick: number): string {
+  const round = Math.min(4, thick / 2, length)
+  const [end, foot] = [x + length, y + thick]
+  return `M${x},${y}H${end - round}Q${end},${y} ${end},${y + round}`
+    + `V${foot - round}Q${end},${foot} ${end - round},${foot}H${x}Z`
+}
+
+/** The most a letter of a name takes, at the size of a chart's words, and what keeps it from its bar. */
+const LETTER = 8
+const BESIDE_WORDS = 14
+
+/**
+ * Where the bars of a chart `width` wide start, after the longest of their names, which takes no more
+ * than half of it, and how long the longest can be, with room for its value after it.
+ */
+export function barsIn(width: number, names: string[], values: string[]): { left: number; room: number } {
+  const longest = (words: string[]) => LETTER * Math.max(0, ...words.map((word) => word.length)) + BESIDE_WORDS
+  const left = Math.min(width / 2, longest(names))
+  return { left, room: Math.max(0, width - left - longest(values)) }
 }
 
 /**

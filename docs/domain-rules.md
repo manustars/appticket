@@ -665,7 +665,8 @@ Decided in [ADR 0021](adr/0021-figures-per-agent-are-off-until-the-help-desk-tur
 - A proposal on a ticket counts with the ticket, and one on an inbox message with the ticket that
   message is on now. While the message is on none, it counts under the customer its sender is
   attributed to for certain, if any, and under no topic, priority or origin. A limited agent's
-  figures leave out a proposal that names a customer outside their access, as their lists do.
+  figures leave out, as what they are shown does, a proposal that names a customer outside their
+  access, one this version cannot read, and one on a message they are not shown on a parent ticket.
 - A remote session counts on the day it was opened, under its asset's customer, by view; a refused
   attempt is none. Under a topic, a priority or an origin only one opened from a ticket counts, by
   what that ticket is now, and for a limited agent only while the ticket's customer is within their

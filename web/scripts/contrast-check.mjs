@@ -90,7 +90,7 @@ export const pairs = [
   ['muted', ['line'], GRAPHIC],
   ['surface', ['accent'], GRAPHIC],
   // A measure's bar on the asset's page: its fill, in each state's colour (or muted without one,
-  // above), on its track.
+  // above), on its track; and a share's in the statistics, in the accent.
   ['accent', ['line'], GRAPHIC],
   ['warn', ['line'], GRAPHIC],
   ['danger', ['line'], GRAPHIC],

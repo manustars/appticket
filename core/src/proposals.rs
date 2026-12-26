@@ -54,8 +54,9 @@ pub enum Triage {
 }
 
 /// What a proposal is about, as it is stored and said.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema, sqlx::Type)]
 #[serde(rename_all = "lowercase")]
+#[sqlx(type_name = "text", rename_all = "lowercase")]
 #[schema(as = ProposalKind)]
 pub enum Kind {
     Triage,
@@ -288,7 +289,7 @@ pub async fn submit(
          WHERE state = 'open' AND kind = $1
            AND (message_id = $2 OR ticket_id = $3)",
     )
-    .bind(content.kind().as_str())
+    .bind(content.kind())
     .bind(message_id)
     .bind(ticket_id)
     .execute(&mut *tx)
@@ -302,7 +303,7 @@ pub async fn submit(
     .bind(addon_id)
     .bind(message_id)
     .bind(ticket_id)
-    .bind(content.kind().as_str())
+    .bind(content.kind())
     .bind(sqlx::types::Json(content))
     .bind(sqlx::types::Json(&rationale))
     .execute(&mut *tx)
@@ -486,32 +487,43 @@ async fn names_only_within(
 }
 
 /// The SQL condition that the proposal `p` names nothing outside the customers of `$access`, for
-/// counting many at once: what [`names_only_within`] says of one, but for a content this version
-/// cannot read, which does not hold for a triage or a list of assets and does for the other kinds,
-/// that name no customer. The first asset answers for all: a proposal names assets of the one
-/// customer its ticket had, and an asset never changes customer. Expands to a literal, to put into
-/// `concat!`.
+/// counting many at once: what [`names_only_within`] says of one. It holds for no content this
+/// version cannot read, nor for a kind it does not name: a new kind is added here too. The first
+/// asset answers for all: a proposal names assets of the one customer its ticket had, and an asset
+/// never changes customer. What a proposal names is looked up by its key, one proposal at a time:
+/// the list of all that is in the access can be too long for the database to keep at hand. Expands
+/// to a literal, to put into `concat!`.
 macro_rules! proposal_names_only_within {
     ($access:literal) => {
         concat!(
-            "CASE p.kind
+            "(p.content ->> 'kind' = p.kind AND CASE p.kind
              WHEN 'triage' THEN CASE p.content ->> 'action'
                  WHEN 'discard' THEN true
                  WHEN 'open_ticket' THEN p.content ->> 'customer_id' = ANY (",
             $access,
             "::text[])
-                 WHEN 'attach' THEN p.content -> 'ticket_number' IN (
-                     SELECT to_jsonb(named.number) FROM tickets named
-                     WHERE named.customer_id = ANY (",
+                 WHEN 'attach' THEN CASE
+                     WHEN pg_input_is_valid(p.content ->> 'ticket_number', 'bigint') THEN EXISTS (
+                         SELECT 1 FROM tickets named
+                         WHERE named.number = (p.content ->> 'ticket_number')::bigint
+                           AND named.customer_id = ANY (",
             $access,
-            "))
-                 ELSE false END
-             WHEN 'assets' THEN p.content -> 'asset_ids' ->> 0 IN (
-                 SELECT named.id::text FROM assets named
-                 WHERE named.customer_id = ANY (",
+            ")) END
+                 END
+             WHEN 'assets' THEN CASE
+                 WHEN pg_input_is_valid(translate(p.content ->> 'asset_ids', '[]\"', '{}'), 'uuid[]')
+                 THEN EXISTS (
+                     SELECT 1 FROM assets named
+                     WHERE named.id = (p.content -> 'asset_ids' ->> 0)::uuid
+                       AND named.customer_id = ANY (",
             $access,
-            "))
-             ELSE true END"
+            ")) END
+             WHEN 'services' THEN
+                 pg_input_is_valid(translate(p.content ->> 'service_ids', '[]\"', '{}'), 'uuid[]')
+             WHEN 'priority' THEN p.content ->> 'priority' IN ('low', 'normal', 'high', 'urgent')
+             WHEN 'topic' THEN pg_input_is_valid(p.content ->> 'topic_id', 'uuid')
+             WHEN 'reply' THEN jsonb_typeof(p.content -> 'body') = 'string'
+             ELSE false END)"
         )
     };
 }

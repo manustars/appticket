@@ -17,7 +17,7 @@ use crate::testing::{self, Answer, Asked, addon_at, fake_addon_routes, serve, su
 
 /// What the stub add-on answers a request for a link.
 #[derive(Clone)]
-enum LinkAnswer {
+pub(super) enum LinkAnswer {
     /// 200 with a link to `https://mesh.example.com/sharing?c=link-of-<id>` that ends at
     /// `ends_at`, the add-on knowing it as `id`.
     Opened { id: String, ends_at: OffsetDateTime },
@@ -33,8 +33,8 @@ enum LinkAnswer {
 type LinkRequests = Arc<Mutex<Vec<(String, HeaderMap, Bytes)>>>;
 
 /// A stub add-on on a local port.
-struct Stub {
-    url: String,
+pub(super) struct Stub {
+    pub(super) url: String,
     /// The references it was asked the live details of.
     reads: Asked,
     links: LinkRequests,
@@ -42,7 +42,7 @@ struct Stub {
 
 /// A stub add-on that answers reads of live details as `details` says for the reference, and
 /// requests for a link as `link` says for it.
-async fn stub(
+pub(super) async fn stub(
     details: impl Fn(&str) -> Answer + Clone + Send + Sync + 'static,
     link: impl Fn(&str) -> LinkAnswer + Clone + Send + Sync + 'static,
 ) -> Stub {
@@ -130,7 +130,7 @@ async fn open(
 }
 
 /// Live details that offer `views`, the device reachable now or not.
-fn offering(views: &[&str], online: bool) -> Value {
+pub(super) fn offering(views: &[&str], online: bool) -> Value {
     json!({"state": "ok", "remote_access": {"views": views, "online": online}})
 }
 

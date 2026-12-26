@@ -66,29 +66,32 @@ type Numbers = Pick<I18n, 't' | 'formatNumber'>
  * where the help desk had no SLA for the whole of the period before.
  */
 export function deadlinesChangeWords(figure: StatisticsFigure, i18n: Numbers): ReturnType<typeof changeWords> {
-  const { value, before } = figure
+  const { before } = figure
   if (before === null || before === undefined) return { arrow: null, words: i18n.t('statistics.sla.change.noSlaBefore') }
-  if (before > 0) return changeWords(figure, i18n)
-  return value > 0
-    ? { arrow: '▲', words: i18n.t('statistics.sla.change.fromNone') }
-    : { arrow: null, words: i18n.t('statistics.sla.change.stillNone') }
+  return feminineChangeWords(figure, i18n)
 }
 
-/** How the remote sessions opened changed, in words of their own where there were none before. */
-export function remoteSessionsChangeWords(figure: StatisticsFigure, i18n: Numbers): ReturnType<typeof changeWords> {
+/**
+ * How a figure changed whose none before is said in the feminine by the languages that tell them
+ * apart, as of deadlines or of remote sessions in Italian.
+ */
+export function feminineChangeWords(figure: StatisticsFigure, i18n: Numbers): ReturnType<typeof changeWords> {
   if (figure.before !== 0) return changeWords(figure, i18n)
   return figure.value > 0
-    ? { arrow: '▲', words: i18n.t('statistics.team.change.fromNone') }
-    : { arrow: null, words: i18n.t('statistics.team.change.stillNone') }
+    ? { arrow: '▲', words: i18n.t('statistics.change.fromNoneFeminine') }
+    : { arrow: null, words: i18n.t('statistics.change.stillNoneFeminine') }
 }
 
-/** A share of deadlines met: "90%", or a dash when none ended. One of a few met of many is not none. */
+/**
+ * A share of deadlines met, or of proposals accepted: "90%", or a dash where there is none to have a
+ * share of. A few of many are not none.
+ */
 export function percentWords({ met, percent }: Pick<StatisticsShare, 'met' | 'percent'>, { t, formatNumber }: Numbers): string {
   if (percent === null || percent === undefined) return '–'
   return percent === 0 && met > 0 ? t('statistics.change.lessThanOne') : `${formatNumber(percent)}%`
 }
 
-/** How many deadlines were met of those ended: "9 of 10". */
+/** How many deadlines were met of those ended, or proposals accepted of those decided: "9 of 10". */
 export const metWords = ({ met, of }: Pick<StatisticsShare, 'met' | 'of'>, { t, formatNumber }: Numbers) =>
   t('statistics.sla.met', { met: formatNumber(met), of: formatNumber(of) })
 
