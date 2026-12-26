@@ -709,7 +709,7 @@ pub struct Problem {
     pub code: Option<ProblemCode>,
 }
 
-/// A refusal the UI recognises, whatever the wording of `error`.
+/// A refusal that whoever asked, the UI or a script, can tell apart, whatever the wording of `error`.
 #[derive(Serialize, ToSchema, Debug, Clone, Copy)]
 #[serde(rename_all = "snake_case")]
 pub enum ProblemCode {

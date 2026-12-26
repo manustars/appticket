@@ -166,8 +166,9 @@ hand; one an agent opens from a message in the inbox is from mail. Not the Sourc
 _Avoid_: Channel, source, entry point
 
 **Ticket history**:
-The record the core keeps of every change of a ticket's state and priority and of every move to
-another customer, each with its time and who or what made it.
+The record the core keeps of every change of a ticket's state, of its waiting reason or the date
+of one, and of its priority, and of every move to another customer, each with its time and who or
+what made it.
 _Avoid_: Audit log, activity, timeline, event log
 
 **Ticket reference**:

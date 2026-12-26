@@ -260,12 +260,16 @@ the help desk's time zone. The bench asks for it when an agent chooses Waiting; 
 the ticket waiting means waiting for the customer and asks nothing. The upgrade that brings the
 reasons makes every ticket then waiting wait for the customer. A script of yours that puts tickets in
 Waiting through the API (`PUT /api/tickets/{number}/state`) has to give a `waiting_reason` from then
-on, or it is refused. Add-ons are not concerned: they never put a ticket in Waiting.
+on, or it is refused. Add-ons are not concerned: they never put a ticket in Waiting. For now the
+bench does not show the reason: it is read, and changed on a ticket that waits already, through the
+API, and a reply that leaves the ticket waiting changes it too. Nor does a ticket return to Open by
+itself for now on the date agreed: an agent moves it.
 
 The core keeps the [history](../GLOSSARY.md#work) of every ticket: each change of its state, of what
-it waits for, of its priority and of its customer, with when it was made and who or what made it. Agents read it through
-the API for now (`/api/tickets/{number}/history`), and nobody changes or deletes it. The upgrade
-that brings it fills it with the changes of state the help desk recorded since it ran release 0.5.0.
+it waits for, of its priority and of its customer, with when it was made and who or what made it.
+Agents read it through the API for now (`/api/tickets/{number}/history`), and nobody changes or
+deletes it. The upgrade that brings it fills it with the changes of state the help desk recorded
+since it ran release 0.5.0.
 Earlier changes of state, and every change of priority and every move to another customer made
 before the upgrade, were never recorded: they stay unknown, and the history of a ticket without
 recorded changes is empty until it changes again. When tickets are opened and written on, and

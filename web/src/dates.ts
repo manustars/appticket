@@ -1,13 +1,23 @@
-// How an instant reads in short where many stand together, as when each ticket of a list was
-// updated or each message of the inbox came; its exact date and time stay one press away
-// (ShortInstant in Instant.tsx).
+// The days and the instants of the agents' screens: how an instant reads in short where many stand
+// together, as when each ticket of a list was updated or each message of the inbox came, its exact
+// date and time one press away (ShortInstant in Instant.tsx); and which day it is where the help
+// desk is, for a date field.
 import { formattingLocale, type Locale } from './i18n/locale'
 
-/** The day it is at `now` by the calendar of the reader's browser, as a date field writes it. */
-export function dayAt(now: number): string {
-  const day = new Date(now)
-  const two = (n: number) => String(n).padStart(2, '0')
-  return `${String(day.getFullYear()).padStart(4, '0')}-${two(day.getMonth() + 1)}-${two(day.getDate())}`
+/**
+ * The day it is at `now` in `timeZone`, wherever the browser is, as a date field writes it;
+ * undefined for a time zone the browser does not know.
+ */
+export function dayIn(timeZone: string, now: number): string | undefined {
+  try {
+    const parts = new Intl.DateTimeFormat('en', {
+      timeZone, calendar: 'gregory', numberingSystem: 'latn', year: 'numeric', month: '2-digit', day: '2-digit',
+    }).formatToParts(now)
+    const part = (type: 'year' | 'month' | 'day') => parts.find((p) => p.type === type)?.value
+    return `${part('year')}-${part('month')}-${part('day')}`
+  } catch {
+    return undefined
+  }
 }
 
 /**

@@ -1,6 +1,6 @@
 //! What a ticket waits for (docs/domain-rules.md, "Tickets"; ADR 0020): a ticket is put in Waiting
 //! only with a reason, and with the date when it needs one, which are read on the ticket, on its
-//! row of the ticket list and in its history, by agents only, and leave the ticket with Waiting.
+//! row of the ticket list and in its history, by agents only for now, and leave the ticket with Waiting.
 //!
 //! The test clock starts on Monday 2 March 2026 at 10:00 in Rome, 09:00 in UTC.
 
@@ -398,8 +398,8 @@ async fn the_reason_is_for_agents_who_work_the_ticket(db: PgPool) {
     assert_eq!(desk.stands().await, waits("third_party", Value::Null));
 }
 
-/// What a ticket waits for is read by agents only: neither add-ons, in what they read and are told,
-/// nor requesters in the portal are given it. An add-on resolves its ticket whatever it waits for.
+/// What a ticket waits for is read by agents only, for now: neither add-ons, in what they read and
+/// are told, nor requesters in the portal are given it yet. An add-on resolves its ticket whatever it waits for.
 #[sqlx::test]
 async fn the_reason_is_for_agents_only(db: PgPool) {
     let desk = Desk::new(db).await;
@@ -540,7 +540,7 @@ async fn after_the_upgrade_waiting_tickets_wait_for_the_customer(db: PgPool) {
         .version;
     migrator.run_to(this - 1, &db).await.unwrap();
     let brightfield = testing::customer(&db, "Brightfield").await;
-    let marco = testing::agent(&db, "lena@northgate.test").await;
+    let lena = testing::agent(&db, "lena@northgate.test").await;
     // As the core of before put a ticket in `state`: a row of its history, then the ticket.
     let mut tickets = Vec::new();
     for state in ["waiting", "open", "waiting", "resolved", "closed"] {
@@ -553,7 +553,7 @@ async fn after_the_upgrade_waiting_tickets_wait_for_the_customer(db: PgPool) {
             )
             .bind(number)
             .bind(state)
-            .bind(marco)
+            .bind(lena)
             .execute(&db)
             .await
             .unwrap();

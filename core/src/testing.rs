@@ -282,7 +282,9 @@ pub async fn set_state(
     number: i64,
     state: crate::tickets::TicketState,
 ) -> crate::error::Result<()> {
-    let to = crate::waiting::NewState::after_a_reply(state);
+    use crate::waiting::{NewState, WaitingReason};
+    let waiting = state == crate::tickets::TicketState::Waiting;
+    let to = NewState::asked(state, waiting.then_some(WaitingReason::Customer), None)?;
     crate::tickets::set_state(db, &Clock::system(), number, to, desk(db).await).await
 }
 

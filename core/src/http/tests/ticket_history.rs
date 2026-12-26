@@ -651,9 +651,9 @@ async fn the_database_keeps_the_history(db: PgPool) {
         "UPDATE tickets SET priority = 'high'",
         &format!("UPDATE tickets SET customer_id = '{oakmont}', requester_id = NULL"),
         &format!("UPDATE requesters SET customer_id = '{oakmont}'"),
-        // Not to be mended before the end, nor with a row from another value than the ticket has.
         "UPDATE tickets SET waiting_reason = 'third_party'",
         "UPDATE tickets SET waiting_reason = 'agreed_intervention', agreed_date = '2027-06-29'",
+        // Not to be mended before the end, nor with a row from another value than the ticket has.
         "UPDATE tickets SET state = 'open', waiting_reason = NULL;
          UPDATE tickets SET state = 'waiting', waiting_reason = 'customer'",
         &format!(
