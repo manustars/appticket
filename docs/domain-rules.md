@@ -597,6 +597,9 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
   installation's country and time zone, the two standard values and the inbox time limit.
   Choosing a customer's SLA, and replacing the standard values on it, needs managing customers
   and access to that customer.
+- Every agent reads the SLAs and the standard values. Each SLA says how many customers have it, by
+  name or as the default, offboarded ones left out; for a limited agent, how many of their customers
+  do.
 - For a message that left the inbox before the upgrade that brings this, when and how is known if it
   was discarded, or if a ticket was opened from it, or it was attached to one, by accepting a
   proposal; not if either was done by hand.

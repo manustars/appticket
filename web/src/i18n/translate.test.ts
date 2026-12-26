@@ -1,0 +1,39 @@
+// A refusal the core names with a code reads in the agent's language; any other as the core sent it.
+import { describe, expect, it } from 'vitest'
+import { Refused } from '../api/client'
+import en from './locales/en.json'
+import it_ from './locales/it.json'
+import type { Loaded } from './locale'
+import { createI18n } from './translate'
+
+const words = {
+  en: createI18n({ locale: 'en', catalog: en } as Loaded, () => {}),
+  it: createI18n({ locale: 'it', catalog: it_ } as Loaded, () => {}),
+}
+const said = (code: Refused['code']) => {
+  const refused = new Refused(409, 'What the core says.', code)
+  return [words.en.errorText(refused), words.it.errorText(refused)]
+}
+
+describe('what a refusal says', () => {
+  it.each([
+    ['default_sla_retired', 'The default SLA cannot be retired: make another SLA the default first.',
+      'Lo SLA predefinito non può essere dismesso: prima rendi predefinito un altro SLA.'],
+    ['sla_already_retired', 'The SLA is already retired.', 'Lo SLA è già dismesso.'],
+    ['retired_sla_as_default', 'A retired SLA cannot be the default.', 'Uno SLA dismesso non può essere quello predefinito.'],
+    ['unknown_time_zone',
+      'The product does not know this time zone: write its name in the IANA time-zone database, letter for letter, such as Europe/Rome.',
+      'Il prodotto non conosce questo fuso orario: scrivi il suo nome nel database IANA dei fusi orari, lettera per lettera, per esempio Europe/Rome.'],
+    ['share_to_respect_out_of_range', 'The share of deadlines to respect goes from 1 to 100 percent.',
+      'La quota di scadenze da rispettare va da 1 a 100 per cento.'],
+    ['at_risk_out_of_range', 'The threshold for at risk goes from 0 to 100 percent.', 'La soglia di rischio va da 0 a 100 per cento.'],
+    ['agreed_date_past', 'The date of the intervention is past: choose today or a later day.',
+      "La data dell'intervento è passata: scegli oggi o un giorno successivo."],
+  ] as const)('%s in each language', (code, english, italian) => {
+    expect(said(code)).toEqual([english, italian])
+  })
+
+  it.each([null, 'waiting_reason_missing'] as const)('%s: what the core sent', (code) => {
+    expect(said(code)).toEqual(['What the core says.', 'What the core says.'])
+  })
+})

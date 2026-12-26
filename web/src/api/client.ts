@@ -566,6 +566,23 @@ export function getSlaSettings(ownRefresh: OwnRefresh = false): Promise<SlaSetti
   return json('GET', '/api/sla-settings', undefined, { ownRefresh })
 }
 
+/** Changes the installation's country, time zone and standard values, all together. */
+export async function changeSlaSettings(settings: SlaSettings): Promise<void> {
+  await call('PUT', '/api/sla-settings', settings)
+}
+
+const slaPath = (id: string) => `/api/slas/${encodeURIComponent(id)}`
+
+/** Makes the SLA the default, in place of the one that is. */
+export async function makeSlaDefault(id: string): Promise<void> {
+  await call('POST', `${slaPath(id)}/default`)
+}
+
+/** Retires the SLA for good; the default is refused. */
+export async function retireSla(id: string): Promise<void> {
+  await call('POST', `${slaPath(id)}/retire`)
+}
+
 /** The time within which a message waiting in the inbox should be sorted, and whether it can be counted now. */
 export function getInboxTimeLimit(ownRefresh: OwnRefresh = false): Promise<CurrentInboxTimeLimit> {
   return json('GET', '/api/inbox-time-limit', undefined, { ownRefresh })

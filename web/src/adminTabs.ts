@@ -7,6 +7,7 @@ import { AdminKinds } from './AdminKinds'
 import { AdminMail } from './AdminMail'
 import { AdminRemoteSessions } from './AdminRemoteSessions'
 import { AdminRoles } from './AdminRoles'
+import { AdminSla } from './AdminSla'
 import { AdminTopics } from './AdminTopics'
 import type { Permission } from './api/client'
 import type { Key } from './i18n/catalog'
@@ -34,6 +35,8 @@ export const adminTabs = [
   { id: 'addons', label: 'admin.addons', permission: 'addons.manage', Screen: AdminAddons },
   { id: 'mail', label: 'admin.mail', permission: ['mail.view', 'slas.manage'], Screen: AdminMail },
   { id: 'remote-sessions', label: 'admin.remoteSessions', permission: null, Screen: AdminRemoteSessions },
+  // Read by all of them; its screen lets who manages SLAs change it.
+  { id: 'sla', label: 'admin.sla', permission: null, Screen: AdminSla },
 ] as const satisfies readonly Entry[]
 
 type Tab = (typeof adminTabs)[number]

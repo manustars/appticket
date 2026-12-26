@@ -12,6 +12,7 @@
 //! bounds are how things are written, a time of at least 1 and how many closed days it lists.
 
 use std::collections::{BTreeSet, HashMap};
+use std::fmt;
 
 use serde::{Deserialize, Serialize};
 use sqlx::postgres::PgQueryResult;
@@ -21,6 +22,8 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::advisory_locks::SLAS;
+use crate::customer_access::CustomerAccess;
+use crate::customers::is_sla_of_customer;
 use crate::error::{Error, Result, rule};
 use crate::sentences::breaks_the_line;
 use crate::tickets::Priority;
@@ -32,6 +35,52 @@ const MAX_NAME: usize = 100;
 /// The most closed days a version lists by hand: more than the days of two years, and a bound on
 /// what one request makes the core keep.
 const MAX_CLOSED_DAYS: usize = 1000;
+
+/// Why an SLA, or one of the settings that go with the SLAs, does not change as asked: each has a
+/// code of its own in the API, for the UI to say it in the agent's language.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SlaRefused {
+    /// The SLA to make the default is retired.
+    RetiredAsDefault,
+    /// The SLA to retire is retired already.
+    AlreadyRetired,
+    /// The SLA to retire is the default.
+    DefaultRetired,
+    /// The time-zone database has no time zone of that name.
+    UnknownTimeZone,
+    /// The share of deadlines to respect is not from 1 to 100.
+    ShareOutOfRange,
+    /// The threshold for at risk is not from 0 to 100.
+    ThresholdOutOfRange,
+}
+
+impl fmt::Display for SlaRefused {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            SlaRefused::RetiredAsDefault => "a retired SLA cannot be the default",
+            SlaRefused::AlreadyRetired => "the SLA is already retired",
+            SlaRefused::DefaultRetired => {
+                "the default SLA cannot be retired: make another SLA the default first"
+            }
+            SlaRefused::UnknownTimeZone => {
+                "the time zone is not one the product knows: give its name in the IANA time-zone \
+                 database, letter for letter, such as Europe/Rome"
+            }
+            SlaRefused::ShareOutOfRange => {
+                "the share of deadlines to respect goes from 1 to 100 percent"
+            }
+            SlaRefused::ThresholdOutOfRange => {
+                "the threshold for at risk goes from 0 to 100 percent"
+            }
+        })
+    }
+}
+
+impl From<SlaRefused> for Error {
+    fn from(why: SlaRefused) -> Error {
+        Error::Sla(why)
+    }
+}
 
 /// What the installation says for every SLA.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -108,7 +157,7 @@ pub(crate) async fn today(db: impl PgExecutor<'_>, now: OffsetDateTime) -> Resul
 /// Refuses a share of deadlines to respect, the installation's or a customer's own, that is none.
 pub(crate) fn check_share(percent: i16) -> Result<()> {
     if !(1..=100).contains(&percent) {
-        return rule("the share of deadlines to respect goes from 1 to 100 percent");
+        return Err(SlaRefused::ShareOutOfRange.into());
     }
     Ok(())
 }
@@ -116,7 +165,7 @@ pub(crate) fn check_share(percent: i16) -> Result<()> {
 /// Refuses a threshold for at risk, the installation's or a customer's own, that is none.
 pub(crate) fn check_threshold(percent: i16) -> Result<()> {
     if !(0..=100).contains(&percent) {
-        return rule("the threshold for at risk goes from 0 to 100 percent");
+        return Err(SlaRefused::ThresholdOutOfRange.into());
     }
     Ok(())
 }
@@ -125,10 +174,7 @@ pub(crate) fn check_threshold(percent: i16) -> Result<()> {
 /// stays as it was: nothing is counted again.
 pub async fn change_settings(db: &PgPool, settings: &Settings) -> Result<()> {
     if TimeZone::named(&settings.time_zone).is_none() {
-        return rule(
-            "the time zone is not one the product knows: give its name in the IANA time-zone \
-             database, letter for letter, such as Europe/Rome",
-        );
+        return Err(SlaRefused::UnknownTimeZone.into());
     }
     check_share(settings.deadlines_to_respect_percent)?;
     check_threshold(settings.at_risk_below_percent)?;
@@ -509,31 +555,42 @@ pub struct Sla {
     /// When it was retired; a retired SLA stays on the tickets that have it.
     #[serde(with = "time::serde::rfc3339::option")]
     pub retired_at: Option<OffsetDateTime>,
+    /// How many customers have it, by name or as the default, offboarded ones left out: for an
+    /// agent with a limited customer access, how many of their customers do.
+    pub customers: i64,
     /// Its latest version: an edit makes a new one, and no version is ever changed.
     pub version: Version,
 }
 
-/// Every SLA with its latest version: those not retired first, then by name.
-pub async fn list(db: &PgPool) -> Result<Vec<Sla>> {
+/// Every SLA, whatever the access, with its latest version and how many customers within the access
+/// have it: those not retired first, then by name.
+pub async fn list(db: &PgPool, access: &CustomerAccess) -> Result<Vec<Sla>> {
     #[derive(sqlx::FromRow)]
     struct Row {
         id: Uuid,
         name: String,
         is_default: bool,
         retired_at: Option<OffsetDateTime>,
+        customers: i64,
         version: Uuid,
         number: i32,
         created_at: OffsetDateTime,
     }
     let mut db = db.acquire().await?;
-    let rows: Vec<Row> = sqlx::query_as(
+    let rows: Vec<Row> = sqlx::query_as(concat!(
         "SELECT s.id, s.name, s.is_default, s.retired_at,
+                (SELECT count(*) FROM customers c
+                 WHERE c.offboarded_at IS NULL AND ($1::uuid[] IS NULL OR c.id = ANY($1))
+                   AND ",
+        is_sla_of_customer!(),
+        ") AS customers,
                 v.id AS version, v.number, v.created_at
          FROM slas s
          JOIN sla_versions v ON v.sla_id = s.id
          WHERE v.number = (SELECT max(number) FROM sla_versions WHERE sla_id = s.id)
-         ORDER BY s.retired_at IS NOT NULL, lower(s.name), s.id",
-    )
+         ORDER BY s.retired_at IS NOT NULL, lower(s.name), s.id"
+    ))
+    .bind(access.narrowing())
     .fetch_all(&mut *db)
     .await?;
     let versions: Vec<Uuid> = rows.iter().map(|row| row.version).collect();
@@ -546,6 +603,7 @@ pub async fn list(db: &PgPool) -> Result<Vec<Sla>> {
                 name: row.name,
                 is_default: row.is_default,
                 retired_at: row.retired_at,
+                customers: row.customers,
                 version: Version {
                     id: row.version,
                     number: row.number,
@@ -895,7 +953,7 @@ pub async fn make_default(db: &PgPool, id: Uuid) -> Result<()> {
     let mut tx = db.begin().await?;
     let standing = take(&mut tx, id).await?;
     if standing.retired {
-        return rule("a retired SLA cannot be the default");
+        return Err(SlaRefused::RetiredAsDefault.into());
     }
     if standing.is_default {
         return Ok(());
@@ -918,10 +976,10 @@ pub async fn retire(db: &PgPool, id: Uuid, now: OffsetDateTime) -> Result<()> {
     let mut tx = db.begin().await?;
     let standing = take(&mut tx, id).await?;
     if standing.retired {
-        return rule("the SLA is already retired");
+        return Err(SlaRefused::AlreadyRetired.into());
     }
     if standing.is_default {
-        return rule("the default SLA cannot be retired: make another SLA the default first");
+        return Err(SlaRefused::DefaultRetired.into());
     }
     sqlx::query("UPDATE slas SET retired_at = $2 WHERE id = $1")
         .bind(id)
@@ -964,7 +1022,7 @@ mod tests {
     async fn the_database_keeps_versions_as_they_are_and_slas_from_being_deleted(db: PgPool) {
         let now = OffsetDateTime::from_unix_timestamp(1_800_000_000).unwrap();
         let id = create(&db, "Standard", &content(), now).await.unwrap();
-        let before = list(&db).await.unwrap();
+        let before = list(&db, &CustomerAccess::All).await.unwrap();
 
         for change in [
             "UPDATE sla_versions SET national_holidays_closed = false",
@@ -985,7 +1043,7 @@ mod tests {
                 "{change}: {refused}"
             );
         }
-        assert_eq!(list(&db).await.unwrap(), before);
+        assert_eq!(list(&db, &CustomerAccess::All).await.unwrap(), before);
         assert_eq!(before[0].id, id);
     }
 

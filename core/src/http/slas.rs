@@ -41,14 +41,15 @@ pub struct Created {
     id: Uuid,
 }
 
-/// Every SLA as it reads now, with its latest version: those not retired first, then by name.
+/// Every SLA as it reads now, with its latest version and how many of the agent's customers have
+/// it: those not retired first, then by name.
 #[utoipa::path(get, path = "/api/slas", tag = "slas",
     responses((status = OK, body = Vec<Sla>), (status = UNAUTHORIZED, body = Problem)))]
 async fn list_slas(
     State(state): State<AppState>,
-    _agent: SignedIn,
+    agent: SignedIn,
 ) -> Result<Json<Vec<Sla>>, ApiError> {
-    Ok(Json(slas::list(&state.db).await?))
+    Ok(Json(slas::list(&state.db, &agent.customer_access).await?))
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -116,7 +117,8 @@ async fn edit_sla(
     Ok((StatusCode::CREATED, Json(Created { id: version })))
 }
 
-/// Makes an SLA that is not retired the default, taking it from the one before.
+/// Makes an SLA that is not retired the default, taking it from the one before; a retired one is
+/// refused with the `code` `retired_sla_as_default`.
 #[utoipa::path(post, path = "/api/slas/{id}/default", tag = "slas",
     params(("id" = Uuid, Path, description = "The SLA")),
     responses((status = NO_CONTENT), (status = NOT_FOUND, body = Problem),
@@ -133,7 +135,8 @@ async fn make_sla_default(
 }
 
 /// Retires an SLA: nothing is deleted. The default is not retired until another SLA is made the
-/// default.
+/// default: until then it is refused with the `code` `default_sla_retired`. One retired already is
+/// refused with `sla_already_retired`.
 #[utoipa::path(post, path = "/api/slas/{id}/retire", tag = "slas",
     params(("id" = Uuid, Path, description = "The SLA")),
     responses((status = NO_CONTENT), (status = NOT_FOUND, body = Problem),
@@ -161,7 +164,9 @@ async fn sla_settings(
 }
 
 /// Changes the installation's country, time zone and standard values, all four together. A change
-/// applies to what is worked out afterwards: nothing is counted again.
+/// applies to what is worked out afterwards: nothing is counted again. What the product cannot work
+/// with is refused with the `code` `unknown_time_zone`, `share_to_respect_out_of_range` or
+/// `at_risk_out_of_range`.
 #[utoipa::path(put, path = "/api/sla-settings", tag = "slas", request_body = Settings,
     responses((status = NO_CONTENT), (status = CONFLICT, body = Problem),
         (status = FORBIDDEN, body = Problem), (status = UNAUTHORIZED, body = Problem)))]

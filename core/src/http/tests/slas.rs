@@ -101,6 +101,25 @@ async fn read(api: &Client, id: &str) -> Value {
         .clone()
 }
 
+/// How many customers have each SLA, by its name, as `api`'s agent reads them.
+async fn customers(api: &Client) -> Vec<(String, i64)> {
+    api.get("/api/slas")
+        .await
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|sla| {
+            let name = sla["name"].as_str().unwrap().to_owned();
+            (name, sla["customers"].as_i64().unwrap())
+        })
+        .collect()
+}
+
+/// The code of a refusal, for the UI to say it in the agent's language.
+pub(super) async fn code(api: &Client, method: &str, uri: &str, body: Option<Value>) -> Value {
+    api.call(method, uri, body).await.1["code"].clone()
+}
+
 /// What a call answers: its status and, when refused, its sentence.
 pub(super) async fn answer(
     api: &Client,
@@ -230,6 +249,10 @@ async fn an_sla_is_retired_but_the_default_is_not(db: PgPool) {
     let default_stays =
         conflict("The default SLA cannot be retired: make another SLA the default first.");
     assert_eq!(
+        code(&admin, "POST", &retire(&standard), None).await,
+        "default_sla_retired"
+    );
+    assert_eq!(
         answer(&admin, "POST", &retire(&standard), None).await,
         default_stays
     );
@@ -255,6 +278,10 @@ async fn an_sla_is_retired_but_the_default_is_not(db: PgPool) {
     assert_eq!(
         answer(&admin, "POST", &retire(&standard), None).await,
         conflict("The SLA is already retired.")
+    );
+    assert_eq!(
+        code(&admin, "POST", &retire(&standard), None).await,
+        "sla_already_retired"
     );
     assert_eq!(
         answer(
@@ -285,6 +312,16 @@ async fn an_sla_is_retired_but_the_default_is_not(db: PgPool) {
         )
         .await,
         conflict("A retired SLA cannot be the default.")
+    );
+    assert_eq!(
+        code(
+            &admin,
+            "POST",
+            &format!("/api/slas/{standard}/default"),
+            None
+        )
+        .await,
+        "retired_sla_as_default"
     );
     assert_eq!(
         names(&admin).await,
@@ -871,30 +908,48 @@ async fn settings_the_product_cannot_work_with_are_refused(db: PgPool) {
     let unknown_zone = "The time zone is not one the product knows: give its name in the IANA \
                         time-zone database, letter for letter, such as Europe/Rome.";
 
-    for (settings, why) in [
-        (with("time_zone", json!("Europe/Atlantis")), unknown_zone),
-        (with("time_zone", json!("europe/rome")), unknown_zone),
-        (with("time_zone", json!("")), unknown_zone),
+    let (zone, share, threshold) = (
+        "unknown_time_zone",
+        "share_to_respect_out_of_range",
+        "at_risk_out_of_range",
+    );
+    for (settings, why, coded) in [
+        (
+            with("time_zone", json!("Europe/Atlantis")),
+            unknown_zone,
+            zone,
+        ),
+        (with("time_zone", json!("europe/rome")), unknown_zone, zone),
+        (with("time_zone", json!("")), unknown_zone, zone),
         (
             with("deadlines_to_respect_percent", json!(0)),
             "The share of deadlines to respect goes from 1 to 100 percent.",
+            share,
         ),
         (
             with("deadlines_to_respect_percent", json!(101)),
             "The share of deadlines to respect goes from 1 to 100 percent.",
+            share,
         ),
         (
             with("at_risk_below_percent", json!(-1)),
             "The threshold for at risk goes from 0 to 100 percent.",
+            threshold,
         ),
         (
             with("at_risk_below_percent", json!(101)),
             "The threshold for at risk goes from 0 to 100 percent.",
+            threshold,
         ),
     ] {
         assert_eq!(
             answer(&admin, "PUT", "/api/sla-settings", Some(settings.clone())).await,
             conflict(why),
+            "{settings}"
+        );
+        assert_eq!(
+            code(&admin, "PUT", "/api/sla-settings", Some(settings.clone())).await,
+            coded,
             "{settings}"
         );
     }
@@ -1014,7 +1069,8 @@ async fn an_agent_who_manages_slas_does_all_of_it(db: PgPool) {
 /// An agent limited to some customers whose role allows managing SLAs is refused on every call
 /// that changes them or the settings, for an SLA that exists as for one that does not, as SLAs
 /// belong to the whole help desk; they read the SLAs and the settings whole, as every agent does,
-/// also with a role that allows nothing. Nothing changes.
+/// also with a role that allows nothing. Only how many customers have an SLA is of their customers.
+/// Nothing changes.
 #[sqlx::test]
 async fn a_limited_agent_reads_the_slas_and_the_settings_and_changes_neither(db: PgPool) {
     let admin = Client::new(&db).await;
@@ -1053,12 +1109,73 @@ async fn a_limited_agent_reads_the_slas_and_the_settings_and_changes_neither(db:
             );
         }
     }
+    let mut of_theirs = slas.clone();
+    of_theirs[1]["customers"] = json!(1);
     for agent in [&lena, &noel] {
-        assert_eq!(agent.get("/api/slas").await, slas);
+        assert_eq!(agent.get("/api/slas").await, of_theirs);
         assert_eq!(agent.get("/api/sla-settings").await, settings);
     }
     assert_eq!(admin.get("/api/slas").await, slas);
     assert_eq!(admin.get("/api/sla-settings").await, settings);
+}
+
+/// Each SLA says how many customers have it: the default those on the default and those that have
+/// it by name, another those that have it by name, a retired one those that keep it. A customer
+/// with none counts nowhere, nor does an offboarded one. The count follows
+/// the default as it changes hands. For a limited agent it is of their customers only, and none for
+/// one with no customers.
+#[sqlx::test]
+async fn an_sla_says_how_many_customers_have_it(db: PgPool) {
+    let admin = Client::new(&db).await;
+    let standard = make(&admin, "Standard", office_hours()).await;
+    let premium = make(&admin, "Premium", office_hours()).await;
+    let counted = |premium: i64, standard: i64| {
+        vec![
+            ("Premium".to_owned(), premium),
+            ("Standard".to_owned(), standard),
+        ]
+    };
+    assert_eq!(customers(&admin).await, counted(0, 0));
+
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    testing::customer(&db, "Oakmont").await;
+    let elmwood = testing::customer(&db, "Elmwood").await;
+    let ashford = testing::customer(&db, "Ashford").await;
+    let hazelton = testing::customer(&db, "Hazelton").await;
+    for (customer, choice) in [
+        (brightfield, json!({"choice": "named", "sla_id": premium})),
+        (elmwood, json!({"choice": "named", "sla_id": standard})),
+        (ashford, json!({"choice": "none"})),
+    ] {
+        let uri = format!("/api/customers/{customer}/sla");
+        let (status, json) = admin.call("PUT", &uri, Some(choice)).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    }
+    // Oakmont and Hazelton are on the default.
+    assert_eq!(customers(&admin).await, counted(1, 3));
+    crate::customers::offboard(&db, hazelton).await.unwrap();
+    assert_eq!(customers(&admin).await, counted(1, 2));
+
+    let limited = |email, only| {
+        let db = &db;
+        async move { agent_with(db, email, &[], &CustomerAccess::Only(only)).await }
+    };
+    let lena = limited("lena@northgate.test", vec![brightfield, elmwood, hazelton]).await;
+    let noel = limited("noel@northgate.test", vec![]).await;
+    assert_eq!(customers(&lena).await, counted(1, 1));
+    assert_eq!(customers(&noel).await, counted(0, 0));
+
+    let (status, json) = admin
+        .call("POST", &format!("/api/slas/{premium}/default"), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    assert_eq!(customers(&admin).await, counted(2, 1));
+    let (status, json) = admin
+        .call("POST", &format!("/api/slas/{standard}/retire"), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    assert_eq!(customers(&admin).await, counted(2, 1));
+    assert_eq!(customers(&lena).await, counted(1, 1));
 }
 
 /// Nobody reads the SLAs or the settings, or changes them, without being signed in as an agent:

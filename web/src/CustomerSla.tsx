@@ -10,7 +10,8 @@ import { CompactSelect } from './CompactSelect'
 import type { PartProps } from './Customers'
 import { useI18n } from './i18n/context'
 import { Problem } from './Problem'
-import { closedDates, closedDaysWords, coverageWords, timesWords } from './slaWords'
+import { SlaClosedDays, SlaTimes } from './SlaSays'
+import { coverageWords } from './slaWords'
 import { useToast } from './toastContext'
 import { useAction, useLoad } from './useAction'
 import { usePoll } from './usePoll'
@@ -124,31 +125,17 @@ function Choice({ customer: c, slas, readOnly, onChanged, onSignedOut, outOfDate
 /** The coverage, the closed days and the times of an SLA, in words. */
 function SlaSays({ content }: { content: SlaContent }) {
   const i18n = useI18n()
-  const { t, locale } = i18n
-  const dates = closedDates(content, locale)
+  const { t } = i18n
   return (
     <dl className="label-values">
       <div><dt>{t('customer.slaCoverage')}</dt><dd>{coverageWords(content, i18n)}</dd></div>
       <div>
         <dt>{t('customer.slaClosedDays')}</dt>
-        <dd>
-          {dates ? (
-            <details>
-              <summary>{closedDaysWords(content, i18n)}</summary>
-              {dates}
-            </details>
-          ) : closedDaysWords(content, i18n)}
-        </dd>
+        <dd><SlaClosedDays content={content} /></dd>
       </div>
       <div>
         <dt>{t('customer.slaTimes')}</dt>
-        <dd>
-          <ul className="sla-times">
-            {timesWords(content, i18n).map(({ priority, words }) => (
-              <li key={priority}><strong>{t(`priority.${priority}`)}</strong>: {words}</li>
-            ))}
-          </ul>
-        </dd>
+        <dd><SlaTimes content={content} /></dd>
       </div>
     </dl>
   )
