@@ -15,6 +15,7 @@ import {
   type RemoteSessionQuery,
 } from './api/client'
 import { Card } from './Card'
+import { CompactDate } from './CompactDate'
 import { CompactSelect } from './CompactSelect'
 import { CustomerOptions } from './FilterOptions'
 import { useI18n } from './i18n/context'
@@ -74,10 +75,11 @@ export function AdminRemoteSessions({ onSignedOut }: { onSignedOut: () => void }
   const assets = useLoad<Asset[]>(loadAssets, onSignedOut)
   const change = (part: Partial<Filters>) => setFilters((before) => ({ ...before, ...part }))
 
-  // While the sessions of other filters load, the last ones stay, so that the page does not jump;
-  // not when they fail to load. Agents who left the help desk are no longer listed as agents, but
-  // stay in the record: those met in it stay among the choices, whatever is listed next, so that
-  // the agent chosen always has its name in the filter.
+  // While the sessions of other filters load, the last ones stay, so that the page does not jump,
+  // dimmed and under words that say what they are; not when they fail to load. Agents who left the
+  // help desk are no longer listed as agents, but stay in the record: those met in it stay among
+  // the choices, whatever is listed next, so that the agent chosen always has its name in the
+  // filter.
   const [last, setLast] = useState<RemoteSession[] | null>(null)
   const [met, setMet] = useState<ReadonlyMap<string, string>>(new Map())
   if (sessions.data && sessions.data !== last) {
@@ -94,7 +96,7 @@ export function AdminRemoteSessions({ onSignedOut }: { onSignedOut: () => void }
       <button type="button" className="link" onClick={() => void sessions.reload()}>{t('admin.refresh')}</button>
     )}>
       <p className="hint">{t('remoteSessions.hint')}</p>
-      <form className="remote-session-filters" role="search" aria-label={t('remoteSessions.filters')}
+      <form className="filter-row" role="search" aria-label={t('remoteSessions.filters')}
         onSubmit={(e) => e.preventDefault()}>
         <CompactSelect label={t('remoteSessions.agent')} value={filters.agent} onChange={(agent) => change({ agent })}>
           <option value="">{t('remoteSessions.anyAgent')}</option>
@@ -103,7 +105,7 @@ export function AdminRemoteSessions({ onSignedOut }: { onSignedOut: () => void }
         <CompactSelect label={t('remoteSessions.customer')} value={filters.customer}
           onChange={(customer) => change({ customer, asset: '' })}>
           <option value="">{t('filters.allCustomers')}</option>
-          <CustomerOptions list={customers.data} chosen={filters.customer} unknown={t('statistics.notFound')} />
+          <CustomerOptions list={customers.data} chosen={filters.customer} unknown={filters.customer} />
         </CompactSelect>
         {filters.customer && (
           <CompactSelect label={t('remoteSessions.asset')} value={filters.asset} onChange={(asset) => change({ asset })}>
@@ -111,25 +113,19 @@ export function AdminRemoteSessions({ onSignedOut }: { onSignedOut: () => void }
             {assets.data?.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
           </CompactSelect>
         )}
-        <label className="compact-select">
-          <span>{t('remoteSessions.from')}</span>
-          <input type="date" value={filters.from} max={filters.to || undefined}
-            onChange={(e) => change({ from: e.target.value })} />
-        </label>
-        <label className="compact-select">
-          <span>{t('remoteSessions.to')}</span>
-          <input type="date" value={filters.to} min={filters.from || undefined}
-            onChange={(e) => change({ to: e.target.value })} />
-        </label>
+        <CompactDate label={t('remoteSessions.from')} value={filters.from} max={filters.to || undefined}
+          onChange={(from) => change({ from })} />
+        <CompactDate label={t('remoteSessions.to')} value={filters.to} min={filters.from || undefined}
+          onChange={(to) => change({ to })} />
         {narrowed && (
           <button type="button" className="quiet" onClick={() => setFilters(noFilters)}>{t('remoteSessions.clear')}</button>
         )}
       </form>
       <Problem error={sessions.error ?? agents.error ?? customers.error ?? assets.error} />
-      {/* Always in the page, so that screen readers hear its words when they come; seen only while
-          there is no table to look at. */}
-      <p className={shown?.length ? 'visually-hidden' : 'muted loading-line'} role="status">
-        {loading ? t('remoteSessions.loading') : ''}
+      {/* Always in the page, so that screen readers hear its words when they come; over the table,
+          when there is one. */}
+      <p className={shown?.length ? 'loading-over' : 'muted loading-line'} role="status">
+        {loading && <span>{shown?.length ? t('remoteSessions.loadingOthers') : t('remoteSessions.loading')}</span>}
       </p>
       {sessions.data?.length === 0 && (
         <p className="empty">{narrowed ? t('remoteSessions.noMatch') : t('remoteSessions.empty')}</p>

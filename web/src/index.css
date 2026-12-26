@@ -904,7 +904,8 @@ tr.offboarded td, tr.retired td { color: var(--muted); }
 .asset-state.state-warning::before { width: 12px; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .asset-state.state-problem::before { width: 9px; height: 9px; transform: rotate(45deg); }
 .asset-state.state-no_answer::before { border: 2px solid currentColor; border-radius: 50%; background: transparent; }
-/* Not a state of an asset: a part of the service that is off (ServiceStateMark in StateMark.tsx). */
+/* Not a state of an asset: mail or a way to sign in that is off or not configured (WorkingStateMark
+   in StateMark.tsx). */
 .asset-state.state-off::before { width: 9px; height: 9px; border: 2px solid currentColor; border-radius: 1px; background: transparent; }
 @media (forced-colors: active) {
   .asset-state::before { forced-color-adjust: none; background: CanvasText; }
@@ -1485,11 +1486,9 @@ tr.addon-state td { padding-top: 0; white-space: normal; }
    on a narrow window rather than leaving them a word wide. */
 .outbox td.wrap { min-width: 16rem; overflow-wrap: anywhere; }
 
-/* The record of remote sessions: its filters in one row that wraps. An asset's customer and a view's
-   add-on stand under them; long names, how a session went and the add-on's identifier wrap rather
-   than widen the table. A refusal is in the danger colour, as on the asset's page, and its words
-   say it. */
-.remote-session-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.6rem; }
+/* The record of remote sessions: an asset's customer and a view's add-on stand under them;
+   long names, how a session went and the add-on's identifier wrap rather than widen the table. A
+   refusal is in the danger colour, as on the asset's page, and its words say it. */
 .remote-session-record td { vertical-align: top; }
 .remote-session-record td > .muted { display: block; }
 .remote-session-record :is(.name, .asset) { min-width: 8rem; white-space: normal; overflow-wrap: anywhere; }
@@ -1497,6 +1496,12 @@ tr.addon-state td { padding-top: 0; white-space: normal; }
 .remote-session-record .outcome { min-width: 13rem; white-space: normal; }
 .remote-session-record .outcome.refused { color: var(--danger); font-weight: 600; }
 .remote-session-record .identifier { min-width: 9rem; white-space: normal; overflow-wrap: anywhere; }
+/* While the sessions of other filters load, those there were are dimmed, under words that stand
+   over the table's first rows and so take no room of their own. */
+[aria-busy='true'] > .remote-session-record :is(td, a, .outcome.refused) { color: var(--muted); }
+.card > .loading-over { position: relative; z-index: 1; height: 0; text-align: center; }
+.card > .loading-over + .table-scroll { margin-top: -0.6rem; }
+.loading-over > span { display: inline-block; margin-top: 2rem; padding: 0.4rem 0.9rem; border: 1px solid var(--field-line); border-radius: 999px; background: var(--raised); color: var(--text); font-weight: 700; box-shadow: var(--card-shadow); }
 
 /* Agents: long names, addresses and translated actions wrap instead of widening the card. */
 .data.agents td { white-space: normal; overflow-wrap: anywhere; }
@@ -1540,11 +1545,12 @@ input[type='file']::file-selector-button { margin-right: 0.75rem; padding: 0.3re
    where the screens that had them first are: the page head (PageHead.tsx, .page-head), the card
    (Card.tsx, .card) and a table in it, the tabs (Tabs.tsx, .tabs), the filter pills (Pills.tsx), the
    tag (Tag.tsx, .tag), the state marks (StateMark.tsx: span.state for a ticket, .asset-state for an
-   asset, which the asset list and the live details also write by hand where they add to it), the
-   definition list (dl.label-values) and the measure bar (MeasureBar.tsx, .measure-bar).
-   Those below are new with the look: the count box, the segmented control, the compact select, the
-   avatar of initials and the toast. After them come the screens drawn with the look: the agent's
-   account and the bench. */
+   asset, which the asset list and the live details also write by hand where they add to it, and for
+   how mail and signing in go), the definition list (dl.label-values) and the measure bar
+   (MeasureBar.tsx, .measure-bar).
+   Those below are new with the look: the count box, the segmented control, the compact select with
+   its twin for a day and the row they stand in, the avatar of initials and the toast. After them
+   come the screens drawn with the look: the agent's account and the bench. */
 
 /* Count boxes (CountBox.tsx), side by side while there is room: what is counted, then its number.
    A tone tints the box and colours its number; a box that counts nothing is quiet. The numbers
@@ -1605,6 +1611,14 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 .compact-select.attention { background: var(--warn-bg); }
 .compact-select.attention select:not([aria-disabled='true']) { color: var(--warn); }
 .compact-select.attention.strong { border-color: var(--warn); }
+/* A day in a pill as the choices beside it (CompactDate.tsx). */
+.compact-select input[type='date'] { width: auto; margin: 0; padding: 0.2rem 0.6rem 0.2rem 0.15rem; border: 0; border-radius: 0 999px 999px 0; background: transparent; font-size: 0.8667rem; font-weight: 700; }
+.compact-select input:focus-visible { outline: none; }
+.compact-select:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.compact-select:has(input[aria-invalid='true']) { border-color: var(--danger); }
+/* A row of them above a list or figures, that wraps, with what is wrong with them under it. */
+.filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.6rem; }
+.filter-row > .error { flex-basis: 100%; margin: 0; }
 
 /* The avatar of initials (Avatar.tsx): a circle in the tint of its name, 34 px across, or 48 px
    where it stands for the person the page is about. Forced colours drop the fill: its line shows
@@ -1770,13 +1784,6 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 .page.statistics > p { margin: 0; }
 .page.statistics > [role='status']:empty { position: absolute; }
 .statistics-figures { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.8rem; }
-.statistics-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.6rem; }
-.statistics-filters > .error { flex-basis: 100%; margin: 0; }
-/* A day in a pill as the choices beside it. */
-.compact-select input[type='date'] { width: auto; margin: 0; padding: 0.2rem 0.6rem 0.2rem 0.15rem; border: 0; border-radius: 0 999px 999px 0; background: transparent; font-size: 0.8667rem; font-weight: 700; }
-.compact-select input:focus-visible { outline: none; }
-.compact-select:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
-.compact-select:has(input[aria-invalid='true']) { border-color: var(--danger); }
 
 /* A chart in its card (ChartCard.tsx): the legend and the switch to the table at the end of its
    heading, then the chart or the table. */

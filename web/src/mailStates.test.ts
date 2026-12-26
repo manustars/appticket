@@ -45,8 +45,9 @@ describe('whether requesters can sign in with an e-mail link', () => {
     ['on, with mail to send it', true, mail(true, 'helpdesk@example.com'), 'on'],
     ['on, with no server that sends mail', true, mail(false, 'helpdesk@example.com'), 'cannotSend'],
     ['on, with no address mail comes from', true, mail(true, null), 'cannotSend'],
-    ['on, while how mail goes is not known', true, null, 'on'],
+    ['on, while how mail goes is not known', true, null, 'notKnown'],
     ['switched off, whatever the mail', false, mail(false, null), 'off'],
+    ['switched off, while how mail goes is not known', false, null, 'off'],
   ])('%s', (_, on, given, expected) => {
     expect(emailLinkState(on, given)).toBe(expected)
   })

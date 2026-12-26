@@ -16,7 +16,7 @@ import { useI18n } from './i18n/context'
 import { activityState, emailLinkState, localSignInState, outboxState } from './mailStates'
 import { Problem } from './Problem'
 import { ticketHref } from './route'
-import { ServiceStateMark } from './StateMark'
+import { WorkingStateMark } from './StateMark'
 import { useLoad } from './useAction'
 import { usePoll } from './usePoll'
 
@@ -71,7 +71,8 @@ export function AdminMail({ onSignedOut }: { onSignedOut: () => void }) {
         {p && (
           <>
             <AgentSignIn state={p} />
-            <PortalSignIn state={p.portal} mail={m} />
+            {/* Once it is known how mail goes, or that it cannot be: the e-mail link depends on it. */}
+            {(m || mail.error !== null) && <PortalSignIn state={p.portal} mail={m} />}
           </>
         )}
       </div>
@@ -84,7 +85,7 @@ function ActivityMark({ activity }: { activity: Activity | null }) {
   const { t } = useI18n()
   const state = activityState(activity)
   const shape = { working: 'on', failing: 'failing', idle: 'idle', notConfigured: 'off' } as const
-  return <ServiceStateMark state={shape[state]}>{t(`mailState.${state}`)}</ServiceStateMark>
+  return <WorkingStateMark state={shape[state]}>{t(`mailState.${state}`)}</WorkingStateMark>
 }
 
 /** The server, the last success and the last error; the caller's own facts come before the error. */
@@ -131,7 +132,7 @@ function Outbox({ outbox }: { outbox: OutboxState }) {
   const shape = { gaveUp: 'failing', retrying: 'warning', waiting: 'idle', empty: 'on' } as const
   return (
     <Card className="outbox" title={t('mail.outbox')}
-      line={<ServiceStateMark state={shape[state]}>{t(`outboxState.${state}`)}</ServiceStateMark>}>
+      line={<WorkingStateMark state={shape[state]}>{t(`outboxState.${state}`)}</WorkingStateMark>}>
       <p>
         {/* Those given up on are counted too, and no longer wait. */}
         {outbox.waiting === 0
@@ -169,7 +170,7 @@ function Outbox({ outbox }: { outbox: OutboxState }) {
                     <td className="figure">{formatNumber(f.attempts)}</td>
                     <td>
                       {f.given_up
-                        ? <ServiceStateMark state="failing">{t('mail.gaveUp')}</ServiceStateMark>
+                        ? <WorkingStateMark state="failing">{t('mail.gaveUp')}</WorkingStateMark>
                         : f.next_attempt_at ? formatTime(f.next_attempt_at) : '—'}
                     </td>
                   </tr>
@@ -196,7 +197,7 @@ function SignInWay({ name, mark, children }: { name: string; mark: ReactNode; ch
 /** Whether a way to sign in that the command line switches is on. */
 function SwitchMark({ on }: { on: boolean }) {
   const { t } = useI18n()
-  return <ServiceStateMark state={on ? 'on' : 'off'}>{on ? t('mailState.on') : t('mailState.off')}</ServiceStateMark>
+  return <WorkingStateMark state={on ? 'on' : 'off'}>{on ? t('mailState.on') : t('mailState.off')}</WorkingStateMark>
 }
 
 /** What the button that signs in through an identity provider says. */
@@ -223,7 +224,7 @@ function AgentSignIn({ state }: { state: IdentityProviderState }) {
       </SignInWay>
       <SignInWay name={t('identityProvider.localSignIn')}
         mark={local === 'lockedOut'
-          ? <ServiceStateMark state="failing">{t('mailState.off')}</ServiceStateMark>
+          ? <WorkingStateMark state="failing">{t('mailState.off')}</WorkingStateMark>
           : <SwitchMark on={local === 'on'} />}>
         {local === 'lockedOut'
           ? <p className="error small">{t('agentSignIn.lockedOut')}</p>
@@ -235,26 +236,31 @@ function AgentSignIn({ state }: { state: IdentityProviderState }) {
 
 function PortalSignIn({ state: { email_link: on, identity_provider: provider }, mail }: {
   state: IdentityProviderState['portal']
-  /** null while it is not known. */
+  /** null when it could not be read. */
   mail: MailState | null
 }) {
   const { t } = useI18n()
   const emailLink = emailLinkState(on, mail)
   const said = {
-    on: 'portalSignIn.emailLinkOn', off: 'portalSignIn.emailLinkOff', cannotSend: 'portalSignIn.emailLinkCannotSend',
+    on: 'portalSignIn.emailLinkOn',
+    off: 'portalSignIn.emailLinkOff',
+    cannotSend: 'portalSignIn.emailLinkCannotSend',
+    notKnown: 'portalSignIn.emailLinkNotKnown',
   } as const
   return (
     <Card title={t('portalSignIn.title')}>
       <SignInWay name={t('portalSignIn.emailLink')} mark={emailLink === 'cannotSend'
-        ? <ServiceStateMark state="warning">{t('mailState.cannotSendLinks')}</ServiceStateMark>
-        : <SwitchMark on={emailLink === 'on'} />}>
+        ? <WorkingStateMark state="warning">{t('mailState.cannotSendLinks')}</WorkingStateMark>
+        : emailLink === 'notKnown'
+          ? <WorkingStateMark state="idle">{t('mailState.notKnown')}</WorkingStateMark>
+          : <SwitchMark on={emailLink === 'on'} />}>
         <p className="hint">{t(said[emailLink])}</p>
       </SignInWay>
       {/* The core says which provider it is, not whether signing in through it works. */}
       <SignInWay name={t('portalSignIn.provider')} mark={(
-        <ServiceStateMark state={provider ? 'on' : 'off'}>
+        <WorkingStateMark state={provider ? 'on' : 'off'}>
           {provider ? t('mailState.configured') : t('mailState.notConfigured')}
-        </ServiceStateMark>
+        </WorkingStateMark>
       )}>
         {provider
           ? (
