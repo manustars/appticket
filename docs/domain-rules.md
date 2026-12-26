@@ -346,7 +346,8 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
   the last changed first, it misses every ticket not read yet that changes, which moves to the
   start. Such a ticket is there when the list is read again from its first page; one that moves
   further on comes again there, as it is then. A change that is saved only after a page was read
-  counts from when it was made, and can be missed in the same way.
+  can be missed in the same way, as it counts from before: from when it was made in the order of
+  the bench, from when it began among the last changed.
 - The core keeps the history of every ticket: each change of its state and of its priority, and
   each move to another customer, with its time and who or what made it (an agent, a received
   message, an add-on or the product itself), and, for a change to Waiting, the reason. It lasts
@@ -356,9 +357,13 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
 - Every agent who can read a ticket reads its history, newest first; requesters and add-ons do not.
   What changes nothing, such as a ticket given the priority it has, is not in it, and nor is the
   opening, which the ticket itself says.
-- When a ticket was opened, when a message or a note was written on it and when it changed are
-  instants of the core's own clock, not of the database's. They never go back on a ticket: a change
-  made by a core whose clock is behind another's takes the instant of the ticket's last one.
+- When a ticket was opened, when a message or a note was written on it and the instants of its
+  history and of its turn are of the core's own clock, not of the database's. They never go back on
+  a ticket: what a core whose clock is behind another's writes on it or changes comes just after the
+  last thing there is, the announcements a child lists of its parent included. An announcement comes
+  after the last thing on the parent, not on each child. When a ticket was last changed, in any way,
+  is still of the database's clock: a new ticket was never changed before its opening, but one
+  changed soon after can read so, while the core's clock is ahead.
 - A ticket that is not closed can be moved to another customer. Linked assets and services that do
   not fit the new customer are unlinked after a warning, and the agent either moves the requester
   too or removes the requester from the ticket. Moving the requester means the requester was

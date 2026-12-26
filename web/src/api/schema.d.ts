@@ -3828,23 +3828,6 @@ export interface components {
         BTreeMap: {
             [key: string]: string;
         };
-        /** @description What changed, from its old value to its new one, which are never the same. */
-        Changed: {
-            /** @enum {string} */
-            kind: "state";
-            new: components["schemas"]["TicketState"];
-            old: components["schemas"]["TicketState"];
-        } | {
-            /** @enum {string} */
-            kind: "priority";
-            new: components["schemas"]["Priority"];
-            old: components["schemas"]["Priority"];
-        } | {
-            /** @enum {string} */
-            kind: "customer";
-            new?: components["schemas"]["ChangedCustomer"] | null;
-            old?: components["schemas"]["ChangedCustomer"] | null;
-        };
         /** @description A customer a ticket moved from or to, by the name it has now. */
         ChangedCustomer: {
             /** Format: uuid */
@@ -4496,22 +4479,6 @@ export interface components {
         LiveDetailsOrderSet: {
             /** @description Every add-on's name, each once, the first to speak first. */
             addons: string[];
-        };
-        /** @description Who or what made a change of a ticket, by the name they have now. */
-        MadeBy: {
-            agent: components["schemas"]["Party"];
-            /** @enum {string} */
-            kind: "agent";
-        } | {
-            /** @enum {string} */
-            kind: "message";
-            /** Format: uuid */
-            message_id: string;
-        } | {
-            addon: string;
-            display_name?: string | null;
-            /** @enum {string} */
-            kind: "addon";
         };
         MailState: {
             /** @description The address replies come from; null when agents cannot reply. */
@@ -5648,10 +5615,41 @@ export interface components {
              * @description When it was made.
              */
             at: string;
-            change: components["schemas"]["Changed"];
-            /** Format: int64 */
-            id: number;
-            made_by: components["schemas"]["MadeBy"];
+            change: components["schemas"]["TicketChanged"];
+            made_by: components["schemas"]["TicketChangedBy"];
+        };
+        /** @description What changed, from its old value to its new one, which are never the same. */
+        TicketChanged: {
+            /** @enum {string} */
+            kind: "state";
+            new: components["schemas"]["TicketState"];
+            old: components["schemas"]["TicketState"];
+        } | {
+            /** @enum {string} */
+            kind: "priority";
+            new: components["schemas"]["Priority"];
+            old: components["schemas"]["Priority"];
+        } | {
+            /** @enum {string} */
+            kind: "customer";
+            new?: components["schemas"]["ChangedCustomer"] | null;
+            old?: components["schemas"]["ChangedCustomer"] | null;
+        };
+        /** @description Who or what made a change of a ticket, by the name they have now. */
+        TicketChangedBy: {
+            agent: components["schemas"]["Party"];
+            /** @enum {string} */
+            kind: "agent";
+        } | {
+            /** @enum {string} */
+            kind: "message";
+            /** Format: uuid */
+            message_id?: string | null;
+        } | {
+            addon: string;
+            display_name?: string | null;
+            /** @enum {string} */
+            kind: "addon";
         };
         TicketCustomer: {
             /** Format: uuid */

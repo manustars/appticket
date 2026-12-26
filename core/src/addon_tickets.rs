@@ -228,14 +228,9 @@ pub async fn resolve(db: &PgPool, clock: &Clock, addon: Uuid, number: i64) -> Re
     if state == TicketState::Resolved {
         return Ok(());
     }
-    crate::tickets::change_state(
-        &mut tx,
-        ticket,
-        TicketState::Resolved,
-        Changer::Addon(addon),
-        clock.now(),
-    )
-    .await?;
+    let (to, by) = (TicketState::Resolved, Changer::Addon(addon));
+    let at = crate::ticket_history::instant_on(&mut tx, ticket, clock).await?;
+    crate::tickets::change_state(&mut tx, ticket, to, by, at).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -566,9 +561,9 @@ mod tests {
             &crate::tickets::Reply {
                 author: marco,
                 body: "Last night's backup failed; we are rerunning it.",
-                to: None,
                 then: TicketState::Waiting,
             },
+            None,
         )
         .await
         .unwrap();
@@ -897,9 +892,9 @@ mod tests {
             &crate::tickets::Reply {
                 author: marco,
                 body: "We are renewing it.",
-                to: None,
                 then: TicketState::Open,
             },
+            None,
         )
         .await
         .unwrap();

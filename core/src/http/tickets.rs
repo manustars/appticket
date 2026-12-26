@@ -698,9 +698,9 @@ async fn reply(
         &tickets::Reply {
             author: agent.id,
             body: &reply.body,
-            to: reply.to.as_deref(),
             then: reply.then.unwrap_or(TicketState::Waiting),
         },
+        reply.to.as_deref(),
     )
     .await?;
     Ok(StatusCode::ACCEPTED)

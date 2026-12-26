@@ -8,9 +8,10 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::clock::Clock;
 use crate::customer_access::CustomerAccess;
 use crate::error::{Error, Result};
-use crate::tickets::{Party, Priority, TicketState};
+use crate::tickets::{Party, Priority, TicketState, message_shown};
 
 /// Who or what changes a ticket.
 #[derive(Debug, Clone, Copy)]
@@ -25,57 +26,95 @@ pub enum Changer {
 
 /// What a ticket changes to.
 #[derive(Debug, Clone, Copy)]
-pub(crate) enum To {
+pub(crate) enum NewValue {
     State(TicketState),
     Priority(Priority),
     /// The customer it moves to.
     Customer(Uuid),
 }
 
+/// The SQL expression for the last instant on the ticket `t`: of its opening, its turn, its last
+/// change and the last message or note on it, an announcement sent from it included, and, as a child
+/// lists them, of the last announcement of its parent. Expands to a literal, to put into `concat!`;
+/// an index gives each of them.
+macro_rules! last_instant {
+    () => {
+        "greatest(t.created_at, t.turn_since,
+                  (SELECT h.changed_at FROM ticket_history h WHERE h.ticket_id = t.id
+                   ORDER BY h.id DESC LIMIT 1),
+                  (SELECT max(m.created_at) FROM messages m WHERE m.ticket_id = t.id),
+                  (SELECT max(n.created_at) FROM notes n WHERE n.ticket_id = t.id),
+                  (SELECT max(p.created_at) FROM announcements p WHERE p.ticket_id = t.parent_id))"
+    };
+}
+
+/// The one instant of all that a transaction writes on the ticket and changes of it, by which its
+/// instants never go back: the core's clock, or, where the clock of another replica or, before
+/// the upgrade, of the database was ahead, just after the last one on the ticket, so that what is
+/// written now also comes after it wherever it is read by time. Locks the ticket, if the caller has
+/// not yet, for it to hold.
+pub(crate) async fn instant_on(
+    tx: &mut Transaction<'_, Postgres>,
+    ticket: Uuid,
+    clock: &Clock,
+) -> sqlx::Result<OffsetDateTime> {
+    // Apart from the reading, which would not see what was written while it waited for the lock.
+    sqlx::query("SELECT 1 FROM tickets WHERE id = $1 FOR UPDATE")
+        .bind(ticket)
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query_scalar(concat!(
+        "SELECT greatest($2, ",
+        last_instant!(),
+        " + interval '1 microsecond') FROM tickets t WHERE t.id = $1"
+    ))
+    .bind(ticket)
+    .bind(clock.now())
+    .fetch_one(&mut **tx)
+    .await
+}
+
 /// Writes in the history that `by` changes each of `tickets` to `to`, but those that are so
 /// already: before the change itself, as what a ticket changes from is read here. The tickets are
 /// locked by the caller, and so is the agent who makes the change, before them (`advisory_locks`,
-/// "The order of locks"). Returns the instant of the change, the last one of several tickets':
-/// `at`, taken from the core's clock once the tickets are locked, or, where the clock of another
-/// replica was ahead, that of what happened last on the ticket, so that a ticket's instants never
-/// go back.
+/// "The order of locks"). `at` is the instant of the change: [`instant_on`] the ticket, or, for
+/// several, the core's clock, which each takes its last instant in place of where that is later.
 ///
-/// The database refuses to save a change of a ticket's state, priority or customer that is not
-/// here (migration 0076).
+/// The database refuses a change of a ticket's state, priority or customer that is not here
+/// (migration 0076).
 pub(crate) async fn record(
     tx: &mut Transaction<'_, Postgres>,
     tickets: &[Uuid],
-    to: To,
+    to: NewValue,
     by: Changer,
     at: OffsetDateTime,
-) -> sqlx::Result<OffsetDateTime> {
+) -> sqlx::Result<()> {
     let (state, priority, customer) = match to {
-        To::State(state) => (Some(state), None, None),
-        To::Priority(priority) => (None, Some(priority), None),
-        To::Customer(customer) => (None, None, Some(customer)),
+        NewValue::State(state) => (Some(state), None, None),
+        NewValue::Priority(priority) => (None, Some(priority), None),
+        NewValue::Customer(customer) => (None, None, Some(customer)),
     };
     let (agent, message, addon) = match by {
         Changer::Agent(id) => (Some(id), None, None),
         Changer::Message(id) => (None, Some(id), None),
         Changer::Addon(id) => (None, None, Some(id)),
     };
-    let instants: Vec<OffsetDateTime> = sqlx::query_scalar(
+    sqlx::query(concat!(
         "INSERT INTO ticket_history (ticket_id, changed_at, old_state, new_state,
                                      old_priority, new_priority, old_customer_id, new_customer_id,
                                      agent_id, message_id, addon_id)
          SELECT t.id,
-                greatest($2, t.created_at, t.turn_since,
-                         (SELECT h.changed_at FROM ticket_history h WHERE h.ticket_id = t.id
-                          ORDER BY h.id DESC LIMIT 1)),
+                greatest($2, ",
+        last_instant!(),
+        "),
                 CASE WHEN $3::text IS NOT NULL THEN t.state END, $3,
                 CASE WHEN $4::text IS NOT NULL THEN t.priority END, $4,
                 CASE WHEN $5::uuid IS NOT NULL THEN t.customer_id END, $5,
                 $6, $7, $8
          FROM tickets t
          WHERE t.id = ANY($1) AND (t.state <> $3 OR t.priority <> $4 OR t.customer_id <> $5)
-         ORDER BY t.number
-         RETURNING changed_at",
-    )
+         ORDER BY t.number"
+    ))
     .bind(tickets)
     .bind(at)
     .bind(state)
@@ -84,26 +123,25 @@ pub(crate) async fn record(
     .bind(agent)
     .bind(message)
     .bind(addon)
-    .fetch_all(&mut **tx)
+    .execute(&mut **tx)
     .await?;
-    Ok(instants.into_iter().max().unwrap_or(at))
+    Ok(())
 }
 
 /// A change in a ticket's history.
 #[derive(Serialize, ToSchema)]
 pub struct TicketChange {
-    pub id: i64,
     /// When it was made.
     #[serde(with = "time::serde::rfc3339")]
     pub at: OffsetDateTime,
-    pub change: Changed,
-    pub made_by: MadeBy,
+    pub change: TicketChanged,
+    pub made_by: TicketChangedBy,
 }
 
 /// What changed, from its old value to its new one, which are never the same.
 #[derive(Serialize, ToSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
-pub enum Changed {
+pub enum TicketChanged {
     State {
         old: TicketState,
         new: TicketState,
@@ -130,12 +168,13 @@ pub struct ChangedCustomer {
 /// Who or what made a change of a ticket, by the name they have now.
 #[derive(Serialize, ToSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
-pub enum MadeBy {
+pub enum TicketChangedBy {
     /// An agent: by hand, with a reply, by attaching an inbox message to the ticket, by accepting a
     /// proposal, by moving its requester, or by resolving the children of a parent ticket.
     Agent { agent: Party },
-    /// A received message that reopened the ticket, one of those on it.
-    Message { message_id: Uuid },
+    /// A received message that reopened the ticket, one of those on it: null when the ticket does
+    /// not show it to the agent, as a parent ticket does not a message of another customer's.
+    Message { message_id: Option<Uuid> },
     /// An add-on that resolved a ticket it opened, by its name and the display name it gave, if
     /// any, which agents read in place of it.
     Addon {
@@ -154,7 +193,6 @@ pub async fn of_ticket(
 ) -> Result<Vec<TicketChange>> {
     #[derive(sqlx::FromRow)]
     struct Row {
-        id: i64,
         changed_at: OffsetDateTime,
         old_state: Option<TicketState>,
         new_state: Option<TicketState>,
@@ -166,6 +204,7 @@ pub async fn of_ticket(
         new_customer_name: Option<String>,
         agent_id: Option<Uuid>,
         agent_name: Option<String>,
+        by_message: bool,
         message_id: Option<Uuid>,
         addon: Option<String>,
         addon_display_name: Option<String>,
@@ -179,11 +218,15 @@ pub async fn of_ticket(
     .fetch_optional(db)
     .await?;
     let ticket = ticket.ok_or(Error::NotFound("ticket"))?;
-    let rows: Vec<Row> = sqlx::query_as(
-        "SELECT h.id, h.changed_at, h.old_state, h.new_state, h.old_priority, h.new_priority,
+    let is_parent = crate::parents::is_parent(db, number).await?;
+    let rows: Vec<Row> = sqlx::query_as(concat!(
+        "SELECT h.changed_at, h.old_state, h.new_state, h.old_priority, h.new_priority,
                 o.id AS old_customer_id, o.name AS old_customer_name,
                 n.id AS new_customer_id, n.name AS new_customer_name,
-                h.agent_id, a.name AS agent_name, h.message_id,
+                h.agent_id, a.name AS agent_name, h.message_id IS NOT NULL AS by_message,
+                CASE WHEN ",
+        message_shown!("$2", "$3"),
+        " THEN m.id END AS message_id,
                 d.name AS addon, d.display_name AS addon_display_name
          FROM ticket_history h
          LEFT JOIN customers o ON o.id = h.old_customer_id
@@ -191,12 +234,14 @@ pub async fn of_ticket(
          LEFT JOIN customers n ON n.id = h.new_customer_id
                               AND ($2::uuid[] IS NULL OR n.id = ANY($2))
          LEFT JOIN agents a ON a.id = h.agent_id
+         LEFT JOIN messages m ON m.id = h.message_id
          LEFT JOIN addons d ON d.id = h.addon_id
          WHERE h.ticket_id = $1
          ORDER BY h.id DESC",
-    )
+    ))
     .bind(ticket)
     .bind(access.narrowing())
+    .bind(is_parent)
     .fetch_all(db)
     .await?;
     let customer = |id: Option<Uuid>, name: Option<String>| {
@@ -209,25 +254,26 @@ pub async fn of_ticket(
                 row.old_state.zip(row.new_state),
                 row.old_priority.zip(row.new_priority),
             ) {
-                (Some((old, new)), _) => Changed::State { old, new },
-                (None, Some((old, new))) => Changed::Priority { old, new },
-                (None, None) => Changed::Customer {
+                (Some((old, new)), _) => TicketChanged::State { old, new },
+                (None, Some((old, new))) => TicketChanged::Priority { old, new },
+                (None, None) => TicketChanged::Customer {
                     old: customer(row.old_customer_id, row.old_customer_name),
                     new: customer(row.new_customer_id, row.new_customer_name),
                 },
             };
-            let made_by = match (row.agent_id.zip(row.agent_name), row.message_id) {
-                (Some((id, name)), _) => MadeBy::Agent {
+            let made_by = match (row.agent_id.zip(row.agent_name), row.by_message) {
+                (Some((id, name)), _) => TicketChangedBy::Agent {
                     agent: Party { id, name },
                 },
-                (None, Some(message_id)) => MadeBy::Message { message_id },
-                (None, None) => MadeBy::Addon {
+                (None, true) => TicketChangedBy::Message {
+                    message_id: row.message_id,
+                },
+                (None, false) => TicketChangedBy::Addon {
                     addon: row.addon.unwrap_or_default(),
                     display_name: row.addon_display_name,
                 },
             };
             TicketChange {
-                id: row.id,
                 at: row.changed_at,
                 change,
                 made_by,

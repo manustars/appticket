@@ -87,6 +87,8 @@ struct Waiting {
     from: String,
     from_name: Option<String>,
     subject: String,
+    /// The customer it is attributed to, if any.
+    attributed: Option<Uuid>,
 }
 
 /// Fails as not found unless the message is shown to an agent with `access`: one with access to
@@ -158,6 +160,7 @@ async fn lock_waiting(
         from,
         from_name: from_name.filter(|n| !n.trim().is_empty()),
         subject,
+        attributed,
     })
 }
 
@@ -203,6 +206,7 @@ pub async fn open_ticket(
         from,
         from_name,
         subject,
+        ..
     } = lock_waiting(&mut tx, message, access).await?;
     access.require_customer(customer, "customer")?;
 
@@ -274,9 +278,10 @@ pub async fn attach(
     access: &CustomerAccess,
 ) -> Result<()> {
     let mut tx = db.begin().await?;
-    lock_waiting(&mut tx, message, access).await?;
+    let waiting = lock_waiting(&mut tx, message, access).await?;
     // Their access as it is now, which a change of it under way is waited for.
     let access = crate::agents::lock_signed_in(&mut tx, agent).await?;
+    require_shown(waiting.attributed, &access)?;
     let ticket: Option<(Uuid, String, Uuid)> =
         sqlx::query_as("SELECT id, state, customer_id FROM tickets WHERE number = $1 FOR UPDATE")
             .bind(number)
@@ -294,7 +299,8 @@ pub async fn attach(
         .bind(ticket)
         .execute(&mut *tx)
         .await?;
-    crate::tickets::reopen(&mut tx, ticket, message, Some(agent), clock.now()).await?;
+    let at = crate::ticket_history::instant_on(&mut tx, ticket, clock).await?;
+    crate::tickets::reopen(&mut tx, ticket, message, Some(agent), at).await?;
     tx.commit().await?;
     Ok(())
 }

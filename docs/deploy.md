@@ -246,9 +246,13 @@ the API for now (`/api/tickets/{number}/history`), and nobody changes or deletes
 that brings it fills it with the changes of state the help desk recorded since it ran release 0.5.0.
 Earlier changes of state, and every change of priority and every move to another customer made
 before the upgrade, were never recorded: they stay unknown, and the history of a ticket without
-recorded changes is empty until it changes again. When tickets are opened, written on and changed
-is read from the clock of the machine the core runs on, no longer from the database's: keep it set
-by the network, as Kubernetes nodes and most systems do, on every machine that runs the core.
+recorded changes is empty until it changes again. When tickets are opened and written on, and
+the instants of their history, are read from the clock of the machine the core runs on, no longer
+from the database's: keep it set by the network, as Kubernetes nodes and most systems do, on every
+machine that runs the core, and on the database's, which still gives when a ticket was last changed.
+What was written on a ticket while a clock was ahead keeps its instant, as nothing on a ticket goes
+back: what follows on that ticket comes just after it, and so does the turn it is, until the real
+time has caught up.
 
 ### Agents and roles
 

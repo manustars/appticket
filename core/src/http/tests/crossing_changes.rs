@@ -356,7 +356,8 @@ async fn changing_the_priority_and_a_change_of_the_agent_who_does_wait_in_turn(d
 
 #[sqlx::test]
 async fn attaching_a_message_and_a_change_of_the_agent_who_does_wait_in_turn(db: PgPool) {
-    the_agent_who_works_changes(db, AttachMessage, NO_TICKET).await;
+    let refused = (StatusCode::NOT_FOUND, "Message not found.");
+    the_agent_who_works_changes(db, AttachMessage, refused).await;
 }
 
 #[sqlx::test]
@@ -367,6 +368,63 @@ async fn moving_a_ticket_alone_and_a_change_of_the_agent_who_does_wait_in_turn(d
 #[sqlx::test]
 async fn moving_a_requester_and_a_change_of_the_agent_who_does_wait_in_turn(db: PgPool) {
     the_agent_who_works_changes(db, MoveRequester, NO_TICKET).await;
+}
+
+/// An agent who loses, while they wait to do `work`, only the customer `work` reaches beyond the
+/// ticket's own, the one moved to or the sender's of the message attached, is told that `missing`,
+/// and nothing changes.
+async fn the_other_customer_is_lost_meanwhile(db: PgPool, work: Work, missing: &str) {
+    let admin = Client::new(&db).await;
+    testing::asset_kind(&db, "Laptop").await;
+    let own = testing::help_desk(&db).await;
+    let customer = testing::customer(&db, "Office 0").await;
+    let tickets = Tickets::for_work(&admin, work, (own, customer), 0).await;
+    // The message waiting in the inbox is from a departed requester of the other customer's.
+    let ben = testing::requester(&db, tickets.elsewhere, "ben@office0.test").await;
+    sqlx::query("UPDATE requesters SET departed_at = now() WHERE id = $1")
+        .bind(ben)
+        .execute(&db)
+        .await
+        .unwrap();
+    let lena = agent_with(
+        &db,
+        "lena@northgate.test",
+        &[Permission::MoveTickets, Permission::SortInbox],
+        &CustomerAccess::Only([customer, tickets.elsewhere].into()),
+    )
+    .await;
+    let before = tickets.written(&db).await;
+    let narrow = format!("/api/admin/agents/{}/customer-access", lena.agent);
+    let list = json!({"kind": "list", "customer_ids": [customer]});
+    let (narrowed, worked) = crossed(
+        &db,
+        (HOLD_AGENT, lena.agent),
+        true,
+        admin.call("PUT", &narrow, Some(list)),
+        tickets.done(&lena, work),
+    )
+    .await;
+    assert!(narrowed.0.is_success(), "{}", narrowed.1);
+    assert_eq!(
+        (worked.0, worked.1["error"].as_str()),
+        (StatusCode::NOT_FOUND, Some(missing))
+    );
+    assert_eq!(tickets.written(&db).await, before);
+}
+
+#[sqlx::test]
+async fn a_ticket_does_not_move_to_a_customer_the_agent_lost_meanwhile(db: PgPool) {
+    the_other_customer_is_lost_meanwhile(db, MoveAlone, "Customer not found.").await;
+}
+
+#[sqlx::test]
+async fn a_requester_does_not_move_to_a_customer_the_agent_lost_meanwhile(db: PgPool) {
+    the_other_customer_is_lost_meanwhile(db, MoveRequester, "Customer not found.").await;
+}
+
+#[sqlx::test]
+async fn a_message_of_a_customer_the_agent_lost_meanwhile_is_not_attached(db: PgPool) {
+    the_other_customer_is_lost_meanwhile(db, AttachMessage, "Message not found.").await;
 }
 
 /// A ticket moved alone crosses the move of its requester, from the same customer to the same one,

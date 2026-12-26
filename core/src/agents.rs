@@ -369,11 +369,7 @@ pub async fn set_customer_access(
     if let CustomerAccessChange::List { customer_ids } = access {
         // The list refers to its customers: they are taken before the agent, as by every change to
         // a customer that then records the agent who makes it.
-        crate::customers::before_several(&mut tx, customer_ids).await?;
-        sqlx::query("SELECT 1 FROM customers WHERE id = ANY($1) ORDER BY id FOR KEY SHARE")
-            .bind(customer_ids)
-            .execute(&mut *tx)
-            .await?;
+        crate::customers::lock_to_refer_to(&mut tx, customer_ids).await?;
     }
     let role = lock_for_change(
         &mut tx,

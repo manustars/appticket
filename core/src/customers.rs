@@ -360,6 +360,20 @@ pub(crate) async fn before_several(
     Ok(())
 }
 
+/// Locks `customers`, by id, for a change that will write rows that refer to them, which would
+/// otherwise take them after what it locks next; lets others refer to them too.
+pub(crate) async fn lock_to_refer_to(
+    tx: &mut Transaction<'_, Postgres>,
+    customers: &[Uuid],
+) -> Result<()> {
+    before_several(tx, customers).await?;
+    sqlx::query("SELECT 1 FROM customers WHERE id = ANY($1) ORDER BY id FOR KEY SHARE")
+        .bind(customers)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
 /// Shared-locks the customer an agent opens a ticket of, refused when offboarded, until the ticket
 /// is written: offboarding the customer waits, and a ticket that waited for it reads it offboarded.
 /// Taken before the requester and the assets, as a change to the customer's assets, which holds it,

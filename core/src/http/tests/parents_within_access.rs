@@ -468,7 +468,8 @@ async fn received_from(agent: &Client, number: i64) -> Vec<String> {
 /// Otto's, of Oakmont, nor those of senders who are nobody's requester, such as the message that
 /// opened the parent, since a sender is never guessed. On other tickets nothing changes: Hana
 /// still sees the message that opened Brightfield's child. An agent with access to all customers
-/// sees every message, as before.
+/// sees every message, as before. So in the parent's history: that a message reopened it is there
+/// for Hana, and which one only when she sees it.
 #[sqlx::test]
 async fn on_a_parent_a_limited_agent_sees_only_the_messages_of_their_customers_requesters(
     db: PgPool,
@@ -497,6 +498,7 @@ async fn on_a_parent_a_limited_agent_sees_only_the_messages_of_their_customers_r
             automatic: false,
             raw: Vec::new(),
         };
+        o.omar.moves(o.parent, "waiting").await;
         let mut tx = db.begin().await.unwrap();
         crate::mail::route(&mut tx, &crate::clock::Clock::system(), &answer)
             .await
@@ -504,6 +506,22 @@ async fn on_a_parent_a_limited_agent_sees_only_the_messages_of_their_customers_r
         tx.commit().await.unwrap();
     }
 
+    let reopened_by = async |agent: &Client| -> Vec<Value> {
+        let uri = format!("/api/tickets/{}/history", o.parent);
+        let changes = agent.get(&uri).await;
+        let changes = changes.as_array().unwrap().iter();
+        changes
+            .filter(|c| c["made_by"]["kind"] == "message")
+            .map(|c| c["made_by"]["message_id"].clone())
+            .collect()
+    };
+    // Newest first: Eve's, Sara's and Otto's.
+    let all = reopened_by(&o.omar).await;
+    assert!(all.len() == 3 && !all.contains(&Value::Null), "{all:?}");
+    assert_eq!(
+        reopened_by(&o.hana).await,
+        [Value::Null, all[1].clone(), Value::Null]
+    );
     assert_eq!(
         received_from(&o.omar, o.parent).await,
         [
