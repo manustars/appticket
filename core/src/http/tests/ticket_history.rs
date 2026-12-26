@@ -382,40 +382,155 @@ async fn the_opening_and_the_history_go_by_the_core_s_clock(db: PgPool) {
     );
 }
 
-/// A ticket's history never goes back in time, though the clocks of two replicas of the core
-/// differ: a change made by the one that is behind takes the instant of the change before it, and
-/// so does the turn it starts.
+/// The instants on a ticket never go back, though the clocks of two replicas of the core differ:
+/// what the one that is behind writes on it, a note, a reply, a message by e-mail or from the portal,
+/// or changes of it comes just after the last thing there is, and so does the turn it starts. A
+/// reply and the change of state it makes have one instant, and so do a message and the one it
+/// makes. The ticket did not change before it was opened either.
 #[sqlx::test]
-async fn the_history_does_not_go_back_in_time(db: PgPool) {
+async fn the_instants_on_a_ticket_do_not_go_back(db: PgPool) {
     let behind = Client::new(&db).await;
     let ahead = Client::with_role(&db, "lin@northgate.test", role(&db).await).await;
     ahead.state.clock.advance(DAY);
     let brightfield = testing::customer(&db, "Brightfield").await;
-    let body = json!({"customer_id": brightfield, "title": "VPN down"});
-    let number = opened(&ahead, "/api/tickets", body).await;
-    let opening = async || {
-        let ticket = behind.get(&format!("/api/tickets/{number}")).await;
-        (
-            instant(&ticket["created_at"]),
-            instant(&ticket["turn_since"]),
-        )
-    };
+    testing::requester(&db, brightfield, ADA).await;
+    let ada = Client::requester(&db, ADA)
+        .await
+        .in_state(behind.state.clone());
+    let clock = &ahead.state.clock;
+    let number = e_mail_by(clock, &db, ADA, "Ada Fenwright", "VPN down", None).await;
+    let first: String = sqlx::query_scalar("SELECT rfc_message_id FROM messages")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    let ticket = async || behind.get(&format!("/api/tickets/{number}")).await;
+    let opened = ticket().await;
+    assert!(instant(&opened["updated_at"]) >= instant(&opened["created_at"]));
 
+    let note = json!({"body": "Asked the supplier."});
+    let notes = format!("/api/tickets/{number}/notes");
+    behind
+        .does("POST", &notes, note.clone(), StatusCode::CREATED)
+        .await;
+    replies(&behind, number, None).await;
+    ada.writes_in_the_portal(number).await;
+    replies(&behind, number, None).await;
+    let (clock, first) = (&behind.state.clock, format!("<{first}>"));
+    e_mail_by(
+        clock,
+        &db,
+        ADA,
+        "Ada Fenwright",
+        "Re: VPN down",
+        Some(&first),
+    )
+    .await;
+    ahead.does("POST", &notes, note, StatusCode::CREATED).await;
     behind.moves(number, "waiting").await;
-    let changes = history(&behind, number).await;
-    let (created_at, turn_since) = opening().await;
-    assert_eq!(instant(&changes[0]["at"]), created_at);
-    assert_eq!(turn_since, created_at);
-    ahead.moves(number, "open").await;
-    behind.moves(number, "resolved").await;
-    let changes = history(&behind, number).await;
-    assert_eq!(
-        changes[0]["change"],
-        state("open", "resolved"),
-        "{changes:?}"
-    );
-    assert_eq!(instant(&changes[0]["at"]), instant(&changes[1]["at"]));
-    assert_eq!(opening().await.1, instant(&changes[0]["at"]));
+
+    let read = ticket().await;
+    let timeline = read["timeline"].as_array().unwrap();
+    let kinds: Vec<_> = timeline
+        .iter()
+        .map(|e| e["direction"].as_str().unwrap_or("note"))
+        .collect();
+    let expected = [
+        "inbound", "note", "outbound", "inbound", "outbound", "inbound", "note",
+    ];
+    assert_eq!(kinds, expected);
+    let written: Vec<_> = timeline.iter().map(|e| instant(&e["created_at"])).collect();
+    assert!(written.is_sorted_by(|a, b| a < b), "{written:?}");
+    let mut changed: Vec<_> = history(&behind, number)
+        .await
+        .iter()
+        .map(|c| instant(&c["at"]))
+        .collect();
+    changed.reverse();
+    assert_eq!(changed[..4], written[2..6]);
+    assert!(changed[4] > written[6]);
+    assert_eq!(instant(&read["turn_since"]), changed[4]);
+
+    // Moved with its requester, by the replica that is behind.
+    let oakmont = testing::customer(&db, "Oakmont").await;
+    let uri = format!("/api/tickets/{number}/customer");
+    let to = json!({"customer_id": oakmont, "requester": "move"});
+    behind.does("PUT", &uri, to, StatusCode::OK).await;
+    let moved = history(&behind, number).await;
+    assert_eq!(moved.len(), 6);
+    assert!(instant(&moved[0]["at"]) >= changed[4]);
+}
+
+/// So with what is written on several tickets or by others than an agent on one: by a replica that
+/// is behind, an announcement comes after the last thing on its parent, an attached message reopens
+/// its ticket and an add-on resolves its own after the last thing there, and the children of a
+/// parent are resolved after what each has, the parent's announcements it lists included, the
+/// message each gets at the instant of its change.
+#[sqlx::test]
+async fn announcements_children_and_add_ons_do_not_go_back_either(db: PgPool) {
+    let behind = Client::new(&db).await;
+    let ahead = Client::with_role(&db, "lin@northgate.test", role(&db).await).await;
+    ahead.state.clock.advance(DAY);
+    let own = testing::help_desk(&db).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    let ada = testing::requester(&db, brightfield, ADA).await;
+    crate::key_requesters::mark(&db, ada, None).await.unwrap();
+    let clock = &ahead.state.clock;
+    let child = e_mail_by(clock, &db, ADA, "Ada Fenwright", "No mail", None).await;
+    let outage = json!({"customer_id": own, "title": "Mail is down"});
+    let parent = opened(&ahead, "/api/tickets", outage).await;
+    testing::attach(&db, child, parent).await.unwrap();
+    // The instants of what the timeline of `number` holds, which must follow one another.
+    let written = async |number: i64| {
+        let ticket = behind.get(&format!("/api/tickets/{number}")).await;
+        let timeline = ticket["timeline"].as_array().unwrap().iter();
+        let written: Vec<_> = timeline.map(|e| instant(&e["created_at"])).collect();
+        assert!(instant(&ticket["created_at"]) <= written[0], "{ticket}");
+        assert!(written.is_sorted_by(|a, b| a < b), "{ticket}");
+        written
+    };
+    let last_change = async |number: i64| instant(&history(&behind, number).await[0]["at"]);
+
+    let uri = format!("/api/tickets/{parent}/announcements");
+    for (by, body) in [(&ahead, "We are on it."), (&behind, "Still down.")] {
+        by.does("POST", &uri, json!({"body": body}), StatusCode::CREATED)
+            .await;
+    }
+    let announced = written(parent).await;
+    assert_eq!(announced.len(), 2);
+
+    ahead.moves(child, "waiting").await;
+    let waiting = last_change(child).await;
+    let message = testing::inbox_message(&db, "guest@elsewhere.test").await;
+    let uri = format!("/api/inbox/{message}/attach");
+    behind
+        .does("POST", &uri, json!({"ticket_number": child}), DONE)
+        .await;
+    assert!(last_change(child).await > waiting);
+
+    // The last thing the child lists is now its parent's.
+    ahead.state.clock.advance(DAY);
+    let uri = format!("/api/tickets/{parent}/announcements");
+    let last = json!({"body": "Nearly there."});
+    ahead.does("POST", &uri, last, StatusCode::CREATED).await;
+    let uri = format!("/api/tickets/{parent}/resolve-children");
+    let mended = json!({"body": "It is mended."});
+    behind.does("POST", &uri, mended, StatusCode::OK).await;
+    let resolved = last_change(child).await;
+    assert!(resolved > written(parent).await[2]);
+    let ticket = behind.get(&format!("/api/tickets/{child}")).await;
+    let reply = ticket["timeline"].as_array().unwrap().last().unwrap();
+    assert_eq!(reply["direction"], "outbound", "{ticket}");
+    assert_eq!(instant(&reply["created_at"]), resolved);
+
+    let watchtower = addon(&db, &behind, "watchtower", &[TICKETS_WRITE]).await;
+    let watchtower = watchtower.in_state(ahead.state.clone());
+    let body = json!({"customer_id": brightfield, "title": "Disk full"});
+    let number = opened(&watchtower, "/api/addon/tickets", body).await;
+    let watchtower = watchtower.in_state(behind.state.clone());
+    let uri = format!("/api/addon/tickets/{number}/resolve");
+    watchtower.does("POST", &uri, json!({}), DONE).await;
+    let ticket = behind.get(&format!("/api/tickets/{number}")).await;
+    assert!(last_change(number).await > instant(&ticket["created_at"]));
 }
 
 /// The Administrator role.
@@ -528,6 +643,14 @@ async fn the_database_keeps_the_history(db: PgPool) {
         "UPDATE tickets SET priority = 'high'",
         &format!("UPDATE tickets SET customer_id = '{oakmont}', requester_id = NULL"),
         &format!("UPDATE requesters SET customer_id = '{oakmont}'"),
+        // Not to be mended before the end, nor with a row from another value than the ticket has.
+        "UPDATE tickets SET state = 'open'; UPDATE tickets SET state = 'waiting'",
+        &format!(
+            "INSERT INTO ticket_history (ticket_id, changed_at, old_state, new_state, agent_id)
+             SELECT id, now(), 'open', 'resolved', '{}' FROM tickets;
+             UPDATE tickets SET state = 'resolved'",
+            agent.agent
+        ),
     ] {
         let why = refused(change.to_owned()).await;
         assert_eq!(why, "tickets_changes_are_in_their_history", "{change}");
@@ -586,7 +709,9 @@ async fn the_database_keeps_the_history(db: PgPool) {
 /// the add-on that made it, a deactivated agent included. It invents nothing: a ticket without
 /// recorded changes has no history, one recorded only from some moment on begins there, and
 /// neither the priority a ticket has nor the customer it moved to is in it. A record that names no
-/// ticket or no one there was is left out. Changes made afterwards follow.
+/// ticket or no one there was is left out. Two changes made at the same moment, the second recorded
+/// with the earlier instant, are in the order that leads to the state the ticket has; where none
+/// does, the records stay in theirs. Changes made afterwards follow.
 #[sqlx::test(migrations = false)]
 async fn the_upgrade_fills_the_history_from_the_recorded_changes_of_state(db: PgPool) {
     let migrator = sqlx::migrate!();
@@ -653,6 +778,17 @@ async fn the_upgrade_fills_the_history_from_the_recorded_changes_of_state(db: Pg
     .await
     .unwrap();
     recorded(moved_once, "open", "resolved", &by_addon, 13).await;
+    // Made twice at the same moment as another change, whose transaction began before.
+    let crossed = ticket("open").await;
+    recorded(crossed, "open", "waiting", &by_omar, 9).await;
+    recorded(crossed, "waiting", "open", &by_message, 10).await;
+    recorded(crossed, "waiting", "open", &by_message, 11).await;
+    recorded(crossed, "open", "waiting", &by_omar, 12).await;
+    // Its state was changed past the core since: no order leads to it.
+    let past_the_core = ticket("open").await;
+    recorded(past_the_core, "open", "waiting", &by_omar, 9).await;
+    recorded(past_the_core, "waiting", "open", &by_message, 10).await;
+    recorded(past_the_core, "open", "resolved", &by_omar, 11).await;
     // What names a ticket or a maker there is not.
     recorded(9999, "open", "closed", &by_omar, 14).await;
     for nobody in [
@@ -678,15 +814,35 @@ async fn the_upgrade_fills_the_history_from_the_recorded_changes_of_state(db: Pg
             followed,
             vec![
                 (state("open", "resolved"), omar.clone(), 11),
-                (state("waiting", "open"), by_message, 10),
+                (state("waiting", "open"), by_message.clone(), 10),
                 (state("open", "waiting"), omar.clone(), 9),
             ],
         ),
-        (known_in_part, vec![(state("waiting", "open"), omar, 12)]),
+        (
+            known_in_part,
+            vec![(state("waiting", "open"), omar.clone(), 12)],
+        ),
         (unknown, vec![]),
         (
             moved_once,
             vec![(state("open", "resolved"), watchtower, 13)],
+        ),
+        (
+            past_the_core,
+            vec![
+                (state("open", "resolved"), omar.clone(), 11),
+                (state("waiting", "open"), by_message.clone(), 10),
+                (state("open", "waiting"), omar.clone(), 9),
+            ],
+        ),
+        (
+            crossed,
+            vec![
+                (state("waiting", "open"), by_message.clone(), 12),
+                (state("open", "waiting"), omar.clone(), 12),
+                (state("waiting", "open"), by_message, 10),
+                (state("open", "waiting"), omar.clone(), 9),
+            ],
         ),
     ] {
         let read = history(&agent, number).await;

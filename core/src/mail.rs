@@ -247,6 +247,7 @@ pub async fn route(
     let mut follows = None;
     match answered(tx, &thread).await? {
         Some(Answered::Open(ticket_id)) => {
+            let at = crate::ticket_history::instant_on(tx, ticket_id, clock).await?;
             let message = insert_message(tx, incoming, Some(ticket_id), at).await?;
             // An automatic one changes nothing on the ticket, not even when it last changed.
             if incoming.automatic {
@@ -829,9 +830,9 @@ mod tests {
             &tickets::Reply {
                 author: agent,
                 body: "Restart it.",
-                to: None,
                 then: TicketState::Waiting,
             },
+            None,
         )
         .await
         .unwrap();
@@ -866,9 +867,9 @@ mod tests {
             &tickets::Reply {
                 author: agent,
                 body: "The backup failed overnight; we are on it.",
-                to: None,
                 then: TicketState::Waiting,
             },
+            None,
         )
         .await
         .unwrap();

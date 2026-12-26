@@ -296,8 +296,9 @@ pub async fn detail(
     // Every message received on the ticket is shown, but one from an address that now belongs to a
     // person of another customer than the ticket's, departed or not: so, once a ticket is moved to
     // another customer without its people, what they wrote is not, while a message from an address
-    // that belongs to nobody, such as a supplier in copy, still is. Nothing records the move: the
-    // address's owner, read now, decides, for tickets moved before this rule too. A requester's own
+    // that belongs to nobody, such as a supplier in copy, still is. The
+    // ticket's history does not tell which were written before a move, as it does not know those
+    // made before it was kept: the address's owner, read now, decides for every ticket. A requester's own
     // messages always show: their addresses are of their customer, which is the ticket's.
     //
     // A reply is stored once for each person it went to, as an agent replying to the key
@@ -595,20 +596,19 @@ pub async fn write(
     // parent meanwhile is seen as it is now. Whether they are a key requester is read under the
     // lock on them, which marking them takes.
     crate::tickets::lock(&mut tx, number).await?;
-    let at = clock.now();
     let whose = Whose::of(&mut *tx, requester).await?;
     let seen = seen(&mut *tx, whose, Which::Numbered(number))
         .await?
         .pop()
         .ok_or(Error::NotFound("ticket"))?;
     let closed = seen.state == TicketState::Closed;
-    let (ticket, number) = if closed {
+    let (ticket, number, at) = if closed {
         // A closed ticket changes no more: the message opens a ticket of the writer's own, which
         // follows it, as the e-mail of someone answering a closed ticket does, and without a
         // topic, which e-mail does not give either. Its message is written below at the ticket's own
         // instant, as when a ticket is opened in the portal, so that replies go to its address (see
         // `open`).
-        let id = Uuid::new_v4();
+        let (id, at) = (Uuid::new_v4(), clock.now());
         let number = crate::tickets::insert_opened(
             &mut tx,
             Opening {
@@ -624,9 +624,10 @@ pub async fn write(
             },
         )
         .await?;
-        (id, number)
+        (id, number, at)
     } else {
-        (seen.id, number)
+        let at = crate::ticket_history::instant_on(&mut tx, seen.id, clock).await?;
+        (seen.id, number, at)
     };
     let message = insert_portal_message(
         &mut tx,

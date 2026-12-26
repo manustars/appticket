@@ -147,7 +147,7 @@ pub async fn send(
     }
 
     let id = Uuid::new_v4();
-    let at = clock.now();
+    let at = crate::ticket_history::instant_on(&mut tx, ticket, clock).await?;
     let subject = crate::tickets::ticket_subject(&title, parent);
     sqlx::query(
         "INSERT INTO announcements (id, ticket_id, author_id, subject, body, created_at)
@@ -644,9 +644,9 @@ mod tests {
             &tickets::Reply {
                 author: agent,
                 body: "Which address?",
-                to: None,
                 then: TicketState::Waiting,
             },
+            None,
         )
         .await
         else {
@@ -660,9 +660,9 @@ mod tests {
             &tickets::Reply {
                 author: agent,
                 body: "We are on it.",
-                to: Some("sara@northgate.test"),
                 then: TicketState::Waiting,
             },
+            Some("sara@northgate.test"),
         )
         .await
         .unwrap();
@@ -754,9 +754,9 @@ mod tests {
             &tickets::Reply {
                 author: agent,
                 body: "Brightfield is affected too.",
-                to: None,
                 then: TicketState::Waiting,
             },
+            None,
         )
         .await
         .unwrap();

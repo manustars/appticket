@@ -44,9 +44,10 @@ CREATE INDEX ticket_history_of_a_ticket ON ticket_history (ticket_id, id);
 -- every change of priority and of customer made until now. Nor is a record that names a ticket, an
 -- agent, a message or an add-on there is not, which the core never writes, as it deletes none of
 -- them; it is left out rather than made to stop the upgrade.
-INSERT INTO ticket_history (ticket_id, changed_at, old_state, new_state,
-                            agent_id, message_id, addon_id)
-SELECT t.id, e.created_at, e.data ->> 'old_state', e.data ->> 'new_state', a.id, m.id, d.id
+CREATE TEMPORARY TABLE recorded_changes AS
+SELECT t.id AS ticket_id, e.id AS event_id, e.created_at, e.data ->> 'old_state' AS old_state,
+       e.data ->> 'new_state' AS new_state, a.id AS agent_id, m.id AS message_id, d.id AS addon_id,
+       row_number() OVER (PARTITION BY t.id ORDER BY e.created_at, e.id) AS place
 FROM events e
 JOIN tickets t ON t.number = (e.data ->> 'ticket_number')::bigint
 LEFT JOIN agents a ON e.data -> 'changed_by' ->> 'kind' = 'agent'
@@ -56,8 +57,58 @@ LEFT JOIN messages m ON e.data -> 'changed_by' ->> 'kind' = 'message'
 LEFT JOIN addons d ON e.data -> 'changed_by' ->> 'kind' = 'addon'
                   AND d.name = e.data -> 'changed_by' ->> 'addon'
 WHERE e.kind = 'ticket.state_changed'
-  AND num_nonnulls(a.id, m.id, d.id) = 1
-ORDER BY e.created_at, e.id;
+  AND num_nonnulls(a.id, m.id, d.id) = 1;
+
+-- The place of a change put back in order, below.
+ALTER TABLE recorded_changes ADD COLUMN led_to bigint;
+CREATE INDEX recorded_changes_of_a_ticket ON recorded_changes (ticket_id, place);
+
+-- A record has the instant its transaction began, so that of two changes made at the same moment
+-- the second can have the earlier one. Where the changes of a ticket do not lead from one to the
+-- next and to the state it has, they are put back in order from the last: each is the latest, of
+-- those left, that leads to the state the ticket had then. Where no such order is found, as on a
+-- ticket whose state was changed past the core, what was recorded stays as it was.
+DO $$
+DECLARE
+    broken record;
+    wanted text;
+    found record;
+BEGIN
+    FOR broken IN
+        SELECT t.id, t.state, count(*) AS changes
+        FROM (SELECT ticket_id, new_state,
+                     lead(old_state) OVER (PARTITION BY ticket_id ORDER BY place) AS next_old_state
+              FROM recorded_changes) c
+        JOIN tickets t ON t.id = c.ticket_id
+        GROUP BY t.id, t.state
+        HAVING bool_or(c.new_state <> coalesce(c.next_old_state, t.state))
+    LOOP
+        wanted := broken.state;
+        FOR last_place IN REVERSE broken.changes..1 LOOP
+            SELECT place, old_state INTO found FROM recorded_changes
+            WHERE ticket_id = broken.id AND led_to IS NULL AND new_state = wanted
+            ORDER BY place DESC LIMIT 1;
+            IF found IS NULL THEN
+                UPDATE recorded_changes SET led_to = NULL WHERE ticket_id = broken.id;
+                EXIT;
+            END IF;
+            UPDATE recorded_changes SET led_to = last_place
+            WHERE ticket_id = broken.id AND place = found.place;
+            wanted := found.old_state;
+        END LOOP;
+    END LOOP;
+END;
+$$;
+
+-- In the order they were made in, each at its instant or, if later, at that of the one before.
+INSERT INTO ticket_history (ticket_id, changed_at, old_state, new_state,
+                            agent_id, message_id, addon_id)
+SELECT ticket_id, max(created_at) OVER (PARTITION BY ticket_id ORDER BY coalesce(led_to, place)),
+       old_state, new_state, agent_id, message_id, addon_id
+FROM recorded_changes
+ORDER BY ticket_id, coalesce(led_to, place);
+
+DROP TABLE recorded_changes;
 
 -- A row says what happened: it is never changed or deleted, and lasts as long as its ticket, which
 -- is not deleted under it either.
@@ -76,23 +127,22 @@ CREATE TRIGGER ticket_history_not_truncated
     BEFORE TRUNCATE ON ticket_history
     FOR EACH STATEMENT EXECUTE FUNCTION ticket_history_is_kept();
 
--- No way of changing a ticket's state, priority or customer can leave its row out, the customer
--- that follows the requester's (migration 0005) included: when the transaction ends, the last
--- change of each in the history must be to the value the ticket has. Checked then, so that the core
--- writes the row and the ticket in whichever order.
+-- A change of a ticket's state, priority or customer is refused unless the last change of it in the
+-- history is that very one, from the value it had to the value it gets, the customer that follows
+-- the requester's (migration 0005) included: so the core writes the row before the ticket, and no
+-- way of changing a ticket can leave it out. Whether the row's instant and maker are the right ones,
+-- and whether a row is followed by its change, is for the core.
 CREATE FUNCTION tickets_changes_are_in_their_history() RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE
-    saved tickets%ROWTYPE;
 BEGIN
-    SELECT * INTO saved FROM tickets WHERE id = NEW.id;
-    IF (OLD.state <> NEW.state AND saved.state IS DISTINCT FROM (
-            SELECT h.new_state FROM ticket_history h
+    IF (OLD.state <> NEW.state AND (OLD.state, NEW.state) IS DISTINCT FROM (
+            SELECT ROW(h.old_state, h.new_state) FROM ticket_history h
             WHERE h.ticket_id = NEW.id AND h.new_state IS NOT NULL ORDER BY h.id DESC LIMIT 1))
-       OR (OLD.priority <> NEW.priority AND saved.priority IS DISTINCT FROM (
-            SELECT h.new_priority FROM ticket_history h
+       OR (OLD.priority <> NEW.priority AND (OLD.priority, NEW.priority) IS DISTINCT FROM (
+            SELECT ROW(h.old_priority, h.new_priority) FROM ticket_history h
             WHERE h.ticket_id = NEW.id AND h.new_priority IS NOT NULL ORDER BY h.id DESC LIMIT 1))
-       OR (OLD.customer_id <> NEW.customer_id AND saved.customer_id IS DISTINCT FROM (
-            SELECT h.new_customer_id FROM ticket_history h
+       OR (OLD.customer_id <> NEW.customer_id
+           AND (OLD.customer_id, NEW.customer_id) IS DISTINCT FROM (
+            SELECT ROW(h.old_customer_id, h.new_customer_id) FROM ticket_history h
             WHERE h.ticket_id = NEW.id AND h.new_customer_id IS NOT NULL ORDER BY h.id DESC LIMIT 1))
     THEN
         RAISE EXCEPTION 'a change of the state, priority or customer of ticket % is not in its history',
@@ -103,9 +153,8 @@ BEGIN
 END;
 $$;
 
-CREATE CONSTRAINT TRIGGER tickets_changes_are_in_their_history
+CREATE TRIGGER tickets_changes_are_in_their_history
     AFTER UPDATE ON tickets
-    DEFERRABLE INITIALLY DEFERRED
     FOR EACH ROW
     WHEN (OLD.state <> NEW.state OR OLD.priority <> NEW.priority
           OR OLD.customer_id <> NEW.customer_id)

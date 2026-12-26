@@ -287,9 +287,9 @@ async fn a_message_that_left_the_inbox_is_not_read_there(db: PgPool) {
         &crate::tickets::Reply {
             author: desk.omar.agent,
             body: "We are on it.",
-            to: Some("dora@brightfield.test"),
             then: crate::tickets::TicketState::Waiting,
         },
+        Some("dora@brightfield.test"),
     )
     .await
     .unwrap();

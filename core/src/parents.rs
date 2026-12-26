@@ -12,7 +12,7 @@ use crate::clock::Clock;
 use crate::customer_access::CustomerAccess;
 use crate::error::{Error, Result, rule};
 use crate::outbound::Sender;
-use crate::ticket_history::Changer;
+use crate::ticket_history::{Changer, instant_on};
 use crate::tickets::{self, TicketState};
 
 #[derive(Serialize, ToSchema, sqlx::FromRow)]
@@ -379,18 +379,18 @@ pub async fn resolve_children(
     let reply = tickets::Reply {
         author,
         body,
-        to: None,
         then: TicketState::Resolved,
     };
-    let at = clock.now();
     for (ticket, recipients) in &on_child {
+        let at = instant_on(&mut tx, *ticket, clock).await?;
         tickets::send(&mut tx, sender, *ticket, &reply, recipients, at).await?;
     }
     // The children written on are resolved already; the others now.
     for child in &children {
         if !on_child.iter().any(|(ticket, _)| *ticket == child.id) {
-            tickets::change_state(&mut tx, child.id, reply.then, Changer::Agent(author), at)
-                .await?;
+            let (to, by) = (TicketState::Resolved, Changer::Agent(author));
+            let at = instant_on(&mut tx, child.id, clock).await?;
+            tickets::change_state(&mut tx, child.id, to, by, at).await?;
         }
     }
     tx.commit().await?;
@@ -719,9 +719,9 @@ mod tests {
             &tickets::Reply {
                 author: agent,
                 body: "Which address?",
-                to: Some("ivo@harbor.test"),
                 then: TicketState::Waiting,
             },
+            Some("ivo@harbor.test"),
         )
         .await
         .unwrap();

@@ -447,9 +447,9 @@ mod tests {
                     &tickets::Reply {
                         author: a,
                         body: text,
-                        to: None,
                         then: TicketState::Waiting,
                     },
+                    None,
                 )
                 .await
                 .unwrap();
@@ -481,6 +481,28 @@ mod tests {
         .await
         .unwrap();
         assert!(in_order, "sent after it was written");
+    }
+
+    /// A reply is due as soon as it is written, also when the clock of the core that wrote it is
+    /// ahead of the database's.
+    #[sqlx::test]
+    async fn a_reply_written_by_a_clock_ahead_is_due_at_once(db: PgPool) {
+        let c = testing::customer(&db, "Brightfield").await;
+        let r = testing::requester(&db, c, "ada@brightfield.test").await;
+        let author = testing::agent(&db, "marco@northgate.test").await;
+        let n = testing::ticket(&db, c, Some(r), "first@brightfield.test").await;
+        let ahead = crate::clock::Clock::shifted();
+        ahead.advance(Duration::from_secs(3600));
+        let reply = tickets::Reply {
+            author,
+            body: "Restart it.",
+            then: TicketState::Waiting,
+        };
+        tickets::reply(&db, &ahead, &testing::sender(), n, &reply, None)
+            .await
+            .unwrap();
+        let working = lettre::transport::stub::AsyncStubTransport::new_ok();
+        assert_eq!(deliver_due(&db, &working, &ahead, None).await.unwrap(), 1);
     }
 
     #[test]
@@ -531,9 +553,9 @@ mod tests {
             &tickets::Reply {
                 author: a,
                 body: "Restart it.",
-                to: None,
                 then: TicketState::Waiting,
             },
+            None,
         )
         .await
         .unwrap();
@@ -555,9 +577,9 @@ mod tests {
             &tickets::Reply {
                 author: a,
                 body: "Again.",
-                to: None,
                 then: TicketState::Waiting,
             },
+            None,
         )
         .await
         .unwrap();

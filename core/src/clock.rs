@@ -1,5 +1,6 @@
-//! The time that limits are measured by: the system's, or in tests one that moves only when told
-//! to, so that limits of minutes and hours are tested without waiting.
+//! The core's clock, which limits are measured by and what happens on tickets is dated by: the
+//! system's, or in tests one that moves only when told to, so that minutes, hours and days are
+//! tested without waiting.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -8,7 +9,9 @@ use std::time::Duration;
 use time::OffsetDateTime;
 
 /// The time that failed sign-ins and sessions are measured by, and how a slowed sign-in waits;
-/// remote sessions are recorded and read by it too, and reads of live details end by it.
+/// remote sessions are recorded and read by it too, and reads of live details end by it. So are
+/// dated the opening of a ticket, what is written on it and its changes
+/// (`ticket_history::instant_on`).
 #[derive(Clone)]
 pub struct Clock(ClockKind);
 

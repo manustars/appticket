@@ -134,9 +134,9 @@ mod tests {
             &tickets::Reply {
                 author: marco,
                 body: "Buongiorno Ada, grazie",
-                to: None,
                 then: TicketState::Waiting,
             },
+            None,
         )
         .await
         .unwrap();

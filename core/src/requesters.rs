@@ -13,7 +13,7 @@ use uuid::Uuid;
 use crate::clock::Clock;
 use crate::customer_access::CustomerAccess;
 use crate::error::{Error, Result, rule};
-use crate::ticket_history::{Changer, To};
+use crate::ticket_history::{Changer, NewValue};
 
 /// Fails as the requester not found unless they exist and their customer is within `access`: for
 /// an agent, a requester of a customer outside their access does not exist. Checked before
@@ -803,7 +803,7 @@ pub async fn move_to_customer(
 ) -> Result<crate::tickets::Moved> {
     let mut tx = db.begin().await?;
     lock_for_move(&mut tx, id, customer, mover, access, "requester").await?;
-    let moved = move_requester(&mut tx, id, customer, mover, clock.now()).await?;
+    let moved = move_requester(&mut tx, clock, id, customer, mover).await?;
     tx.commit().await?;
     Ok(moved)
 }
@@ -814,7 +814,7 @@ pub async fn move_to_customer(
 /// asset to a ticket takes them. The assets are locked only against changes (`FOR NO KEY UPDATE`),
 /// which still lets what is written meanwhile refer to them. Then the assignees of their tickets
 /// that are not closed, against changes of their customer access, with the agent `mover`, who must
-/// still have access to the requester's customer ([`crate::tickets::lock_assignees`]), and last all
+/// still have access to both customers ([`crate::tickets::lock_mover_and_assignees`]), and last all
 /// their tickets, by number.
 /// The requester's customer, read here and again once the requester is locked, must be within
 /// `access`, the mover's, or `what` is not found before any refusal: the requester, or the ticket
@@ -870,8 +870,9 @@ pub(crate) async fn lock_for_move(
         .bind(requester)
         .fetch_all(&mut **tx)
         .await?;
-    crate::tickets::lock_assignees(tx, &tickets, Some(mover)).await?;
-    crate::agents::lock_acting(tx, mover, current, what).await?;
+    let access = crate::tickets::lock_mover_and_assignees(tx, mover, &tickets).await?;
+    access.require_customer(current, what)?;
+    access.require_customer(customer, "customer")?;
     crate::tickets::lock_of_requester(tx, requester).await?;
     Ok(current)
 }
@@ -881,14 +882,14 @@ pub(crate) async fn lock_for_move(
 /// the old customer's, so they leave it, they stop being a key requester, the assets they hold
 /// stay with the old customer without a holder, and their portal sessions end. Their tickets that
 /// are not closed lose an assignee who has no access to the new customer. The move is in the
-/// history of each of them, made by `mover` at `at`. Called with [`lock_for_move`] held. A parent
+/// history of each of them, made by `mover`. Called with [`lock_for_move`] held. A parent
 /// ticket stays with the help desk's own organization, so a requester of one does not move.
 pub(crate) async fn move_requester(
     tx: &mut Transaction<'_, Postgres>,
+    clock: &Clock,
     requester: Uuid,
     customer: Uuid,
     mover: Uuid,
-    at: OffsetDateTime,
 ) -> Result<crate::tickets::Moved> {
     let tickets: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM tickets WHERE requester_id = $1")
         .bind(requester)
@@ -906,8 +907,8 @@ pub(crate) async fn move_requester(
     crate::key_requesters::unmark_in(tx, requester).await?;
     crate::catalog::pass_held(tx, requester, None).await?;
     crate::portal::end_sessions(&mut **tx, requester).await?;
-    let (to, by) = (To::Customer(customer), Changer::Agent(mover));
-    crate::ticket_history::record(tx, &tickets, to, by, at).await?;
+    let (to, by) = (NewValue::Customer(customer), Changer::Agent(mover));
+    crate::ticket_history::record(tx, &tickets, to, by, clock.now()).await?;
     // The foreign key cascades the new customer to every ticket of the requester.
     sqlx::query("UPDATE requesters SET customer_id = $2, site_id = NULL WHERE id = $1")
         .bind(requester)
@@ -1292,9 +1293,9 @@ mod tests {
             &tickets::Reply {
                 author: agent,
                 body: "Hi.",
-                to: None,
                 then: TicketState::Waiting,
             },
+            None,
         )
         .await
         .unwrap();
@@ -1322,9 +1323,9 @@ mod tests {
                 &tickets::Reply {
                     author: agent,
                     body: "Hi.",
-                    to: None,
                     then: TicketState::Waiting
-                }
+                },
+                None
             )
             .await,
             Err(Error::Rule(_))
