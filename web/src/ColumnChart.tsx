@@ -17,7 +17,7 @@ export function ColumnChart({ name, series, slots }: { name: string; series: Ser
   const top = ticks[ticks.length - 1]
   return (
     <SlotChart name={name} series={series} slots={slots} ticks={ticks} tickWords={formatNumber}
-      marks={(band) => {
+      extent={(band) => {
         const { starts, width } = columnsIn(band, series.length)
         return { start: starts[0], end: starts[starts.length - 1] + width }
       }}

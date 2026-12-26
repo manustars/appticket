@@ -48,11 +48,11 @@ interface Props {
   inSlot?: (index: number, places: Places) => ReactNode
   /** What is drawn over all of them, that neither the pointer nor a screen reader meets. */
   over?: (places: Places) => ReactNode
-  /** From where to where the marks of a slot go in it, which the tooltip stands beside. */
-  marks: (band: number) => { start: number; end: number }
+  /** From where to where what is drawn of a slot goes in it, which the tooltip stands beside. */
+  extent: (band: number) => { start: number; end: number }
 }
 
-export function SlotChart({ name, slots, series, ticks, tickWords, inSlot, over, marks: marksIn }: Props) {
+export function SlotChart({ name, slots, series, ticks, tickWords, inSlot, over, extent }: Props) {
   const { t, formatNumber } = useI18n()
   const [box, width] = useWidth()
   const keys = useId()
@@ -95,7 +95,7 @@ export function SlotChart({ name, slots, series, ticks, tickWords, inSlot, over,
   const middle = (i: number) => left + band * (i + 0.5)
   const y = (value: number) => foot - heightOf(value - bottom, top - bottom, plot)
   const places = { left, right: width, foot, plot, band, start, y }
-  const marked = marksIn(band)
+  const drawn = extent(band)
   const values = (i: number) => series.map((s) => `${s.name}: ${valueWords(s, i, formatNumber)}`)
 
   return (
@@ -134,7 +134,7 @@ export function SlotChart({ name, slots, series, ticks, tickWords, inSlot, over,
       <p id={keys} className="visually-hidden">{t('chart.keys')}</p>
       {shown !== null && slots[shown] && (
         <div className="chart-tooltip" aria-hidden="true"
-          style={tooltipPlace(start(shown) + marked.start, start(shown) + marked.end, width)}>
+          style={tooltipPlace(start(shown) + drawn.start, start(shown) + drawn.end, width)}>
           <p className="chart-tooltip-name">{slots[shown].name}</p>
           {series.map((s) => (
             <p key={s.name}><SeriesMark series={s} /><strong>{valueWords(s, shown, formatNumber)}</strong> {s.name}</p>

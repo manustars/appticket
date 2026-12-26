@@ -61,6 +61,19 @@ interface ToldOverTime {
 
 type Numbers = Pick<I18n, 't' | 'formatNumber'>
 
+/**
+ * How the deadlines met or missed changed, in words of their own where there were none before, or
+ * where the help desk had no SLA for the whole of the period before.
+ */
+export function deadlinesChangeWords(figure: StatisticsFigure, i18n: Numbers): ReturnType<typeof changeWords> {
+  const { value, before } = figure
+  if (before === null || before === undefined) return { arrow: null, words: i18n.t('statistics.sla.change.noSlaBefore') }
+  if (before > 0) return changeWords(figure, i18n)
+  return value > 0
+    ? { arrow: '▲', words: i18n.t('statistics.sla.change.fromNone') }
+    : { arrow: null, words: i18n.t('statistics.sla.change.stillNone') }
+}
+
 /** A share of deadlines met: "90%", or a dash when none ended. One of a few met of many is not none. */
 export function percentWords({ met, percent }: Pick<StatisticsShare, 'met' | 'percent'>, { t, formatNumber }: Numbers): string {
   if (percent === null || percent === undefined) return '–'
@@ -73,8 +86,11 @@ export const metWords = ({ met, of }: Pick<StatisticsShare, 'met' | 'of'>, { t, 
 
 /** The two together, "90% (9 of 10)", and that there is no share where no deadline ended. */
 export function shareWords(share: StatisticsShare, i18n: Numbers): string {
-  if (share.of === 0) return i18n.t('statistics.sla.noneEnded')
-  return i18n.t('statistics.sla.share', { percent: percentWords(share, i18n), met: metWords(share, i18n) })
+  const { t, formatNumber } = i18n
+  if (share.of === 0) return t('statistics.sla.noneEnded')
+  return t('statistics.sla.share', {
+    percent: percentWords(share, i18n), met: formatNumber(share.met), of: formatNumber(share.of),
+  })
 }
 
 /** How a share changed against the period before: an arrow, if it did, and the words that say it. */
@@ -85,11 +101,13 @@ export function shareChangeWords(
   if (before.of === 0) return { arrow: null, words: t('statistics.sla.change.noneBefore') }
   const than = percentWords(before, i18n)
   if (share.of === 0) return { arrow: null, words: t('statistics.sla.change.before', { before: than }) }
-  const change = (share.percent ?? 0) - (before.percent ?? 0)
+  // The shares themselves, not as they are rounded: two that differ may read the same.
+  const change = share.met * before.of - before.met * share.of
   if (change === 0) return { arrow: null, words: t('statistics.change.same', { before: than }) }
+  const little = share.percent === before.percent
   return change > 0
-    ? { arrow: '▲', words: t('statistics.sla.change.up', { before: than }) }
-    : { arrow: '▼', words: t('statistics.sla.change.down', { before: than }) }
+    ? { arrow: '▲', words: t(little ? 'statistics.sla.change.littleUp' : 'statistics.sla.change.up', { before: than }) }
+    : { arrow: '▼', words: t(little ? 'statistics.sla.change.littleDown' : 'statistics.sla.change.down', { before: than }) }
 }
 
 /** How the figures over time are told, and that a week or a month at an end of the period can be cut. */

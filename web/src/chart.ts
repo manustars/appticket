@@ -29,6 +29,9 @@ export interface Series<Value extends number | null = number | null> {
   words?: string[]
 }
 
+/** A series that is drawn as a line, by its type: its sign in the legend and in the tooltip is one too. */
+export type LineSeries = Series & { line: true }
+
 /** The value of a series in the slot at `index`, in words. */
 export function valueWords({ values, words }: Series, index: number, formatNumber: (value: number) => string): string {
   const value = values[index]

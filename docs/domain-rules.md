@@ -642,7 +642,8 @@ Decided in [ADR 0021](adr/0021-figures-per-agent-are-off-until-the-help-desk-tur
   no other, until it ends. One that ended as neither met nor missed counts nowhere, nor does one that
   is running or stopped. Every deadline of a ticket counts, so that one missed before a change of
   priority is counted beside the one that took its place; a deadline met counts nowhere while the
-  solution that met it is undone.
+  solution that met it is undone, unless what was left of its time could not be counted as the ticket
+  was reopened: that one stays met, as said under SLAs, and counts on the day it was.
 - The share of deadlines met is, of those that ended as met or as missed, how many were met: of first
   responses and of solutions apart, by when they ended, by priority and by customer. Where none ended
   there is no share, which is neither none nor all of them.
