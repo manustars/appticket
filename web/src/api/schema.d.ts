@@ -4881,7 +4881,7 @@ export interface components {
          *     stored permissions against it (migration 0012), so a new one needs a migration too.
          * @enum {string}
          */
-        Permission: "tickets.work" | "tickets.reply" | "tickets.open" | "tickets.assign" | "tickets.move" | "inbox.triage" | "customers.manage" | "catalog.manage" | "topics.manage" | "slas.manage" | "agents.manage" | "roles.manage" | "addons.manage" | "mail.view" | "assets.remote_control";
+        Permission: "tickets.work" | "tickets.reply" | "tickets.open" | "tickets.assign" | "tickets.move" | "inbox.triage" | "customers.manage" | "catalog.manage" | "topics.manage" | "slas.manage" | "agents.manage" | "roles.manage" | "addons.manage" | "mail.view" | "assets.remote_control" | "agents.view_figures";
         /** @description An asset the requester holds, as the portal offers it for a new ticket. */
         PortalAsset: {
             /** Format: uuid */

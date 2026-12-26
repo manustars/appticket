@@ -181,6 +181,8 @@ export interface Messages {
   "permissionHint.mail.view": { plural: false; placeholders: never; tags: never }
   "permission.assets.remote_control": { plural: false; placeholders: never; tags: never }
   "permissionHint.assets.remote_control": { plural: false; placeholders: never; tags: never }
+  "permission.agents.view_figures": { plural: false; placeholders: never; tags: never }
+  "permissionHint.agents.view_figures": { plural: false; placeholders: never; tags: never }
   "customer.helpDesk": { plural: false; placeholders: "name"; tags: never }
   "customer.choose": { plural: false; placeholders: never; tags: never }
   "customer.loading": { plural: false; placeholders: never; tags: never }
