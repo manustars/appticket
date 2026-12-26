@@ -275,12 +275,27 @@ mod tests {
             .unwrap();
         assert!(preview.key_requester);
 
-        crate::requesters::move_to_customer(&db, ada, harbor, &CustomerAccess::All)
-            .await
-            .unwrap();
-        tickets::move_to_customer(&db, hers, harbor, RequesterMove::Move, &CustomerAccess::All)
-            .await
-            .unwrap();
+        crate::requesters::move_to_customer(
+            &db,
+            &crate::clock::Clock::system(),
+            ada,
+            harbor,
+            testing::desk(&db).await,
+            &CustomerAccess::All,
+        )
+        .await
+        .unwrap();
+        tickets::move_to_customer(
+            &db,
+            &crate::clock::Clock::system(),
+            hers,
+            harbor,
+            RequesterMove::Move,
+            testing::desk(&db).await,
+            &CustomerAccess::All,
+        )
+        .await
+        .unwrap();
         assert_eq!(contacts(&db, brightfield).await, []);
         let mut at_harbor = contacts(&db, harbor).await;
         at_harbor.sort();
@@ -334,9 +349,11 @@ mod tests {
             async move {
                 tickets::move_to_customer(
                     &db,
+                    &crate::clock::Clock::system(),
                     hers,
                     harbor,
                     RequesterMove::Move,
+                    testing::desk(&db).await,
                     &CustomerAccess::All,
                 )
                 .await

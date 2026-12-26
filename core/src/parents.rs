@@ -8,9 +8,11 @@ use sqlx::{PgExecutor, PgPool, Postgres, Transaction};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::clock::Clock;
 use crate::customer_access::CustomerAccess;
 use crate::error::{Error, Result, rule};
 use crate::outbound::Sender;
+use crate::ticket_history::Changer;
 use crate::tickets::{self, TicketState};
 
 #[derive(Serialize, ToSchema, sqlx::FromRow)]
@@ -284,6 +286,7 @@ pub(crate) const RESOLVE_CHILDREN: &str = "resolve the children of a parent tick
 /// departed requester has no address left, is only resolved. The parent itself is not changed.
 pub async fn resolve_children(
     db: &PgPool,
+    clock: &Clock,
     sender: &Sender,
     parent: i64,
     author: Uuid,
@@ -373,28 +376,21 @@ pub async fn resolve_children(
             None => on_child.push((*ticket, vec![to.clone()])),
         }
     }
+    let reply = tickets::Reply {
+        author,
+        body,
+        to: None,
+        then: TicketState::Resolved,
+    };
+    let at = clock.now();
     for (ticket, recipients) in &on_child {
-        tickets::send(
-            &mut tx,
-            sender,
-            *ticket,
-            author,
-            body,
-            recipients,
-            TicketState::Resolved,
-        )
-        .await?;
+        tickets::send(&mut tx, sender, *ticket, &reply, recipients, at).await?;
     }
     // The children written on are resolved already; the others now.
     for child in &children {
         if !on_child.iter().any(|(ticket, _)| *ticket == child.id) {
-            tickets::change_state(
-                &mut tx,
-                child.id,
-                TicketState::Resolved,
-                tickets::StateChanger::Agent(author),
-            )
-            .await?;
+            tickets::change_state(&mut tx, child.id, reply.then, Changer::Agent(author), at)
+                .await?;
         }
     }
     tx.commit().await?;
@@ -474,9 +470,16 @@ mod tests {
             testing::attach(&db, child, outage).await.unwrap();
         }
 
-        let done = resolve_children(&db, &testing::sender(), outage, agent, "Mail works again.")
-            .await
-            .unwrap();
+        let done = resolve_children(
+            &db,
+            &Clock::system(),
+            &testing::sender(),
+            outage,
+            agent,
+            "Mail works again.",
+        )
+        .await
+        .unwrap();
         assert_eq!((done.resolved, done.people_written_to), (3, 2));
         for child in [a, b, c] {
             assert_eq!(testing::state(&db, child).await, "resolved");
@@ -494,7 +497,15 @@ mod tests {
         .unwrap();
         assert_eq!(queued, ["ada@brightfield.test", "ivo@harbor.test"]);
         assert!(matches!(
-            resolve_children(&db, &testing::sender(), outage, agent, "Again").await,
+            resolve_children(
+                &db,
+                &Clock::system(),
+                &testing::sender(),
+                outage,
+                agent,
+                "Again"
+            )
+            .await,
             Err(Error::Rule(_))
         ));
     }
@@ -521,9 +532,16 @@ mod tests {
             .await
             .unwrap();
 
-        resolve_children(&db, &testing::sender(), outage, marco, "Mail works again.")
-            .await
-            .unwrap();
+        resolve_children(
+            &db,
+            &Clock::system(),
+            &testing::sender(),
+            outage,
+            marco,
+            "Mail works again.",
+        )
+        .await
+        .unwrap();
         let by = serde_json::json!({"kind": "agent", "agent": {"id": marco, "name": "marco"}});
         assert_eq!(
             testing::state_changes(&db).await,
@@ -585,9 +603,16 @@ mod tests {
             testing::attach(&db, child, outage).await.unwrap();
         }
 
-        let done = resolve_children(&db, &testing::sender(), outage, agent, "Mail works again.")
-            .await
-            .unwrap();
+        let done = resolve_children(
+            &db,
+            &Clock::system(),
+            &testing::sender(),
+            outage,
+            agent,
+            "Mail works again.",
+        )
+        .await
+        .unwrap();
         assert_eq!((done.resolved, done.people_written_to), (5, 4));
         assert_eq!(
             sent(&db, &children).await,
@@ -627,9 +652,16 @@ mod tests {
         .await
         .unwrap();
 
-        let done = resolve_children(&db, &testing::sender(), outage, agent, "Fixed.")
-            .await
-            .unwrap();
+        let done = resolve_children(
+            &db,
+            &Clock::system(),
+            &testing::sender(),
+            outage,
+            agent,
+            "Fixed.",
+        )
+        .await
+        .unwrap();
         assert_eq!((done.resolved, done.people_written_to), (1, 0));
         assert_eq!(testing::state(&db, child).await, "resolved");
     }
@@ -660,8 +692,15 @@ mod tests {
             testing::attach(&db, child, outage).await.unwrap();
         }
 
-        let Err(Error::Rule(why)) =
-            resolve_children(&db, &testing::sender(), outage, agent, "Fixed.").await
+        let Err(Error::Rule(why)) = resolve_children(
+            &db,
+            &Clock::system(),
+            &testing::sender(),
+            outage,
+            agent,
+            "Fixed.",
+        )
+        .await
         else {
             panic!("a requester with several addresses was answered without a choice");
         };
@@ -674,18 +713,28 @@ mod tests {
         // Replying on his ticket, the agent picks the address; resolving then uses it too.
         tickets::reply(
             &db,
+            &Clock::system(),
             &testing::sender(),
             his,
-            agent,
-            "Which address?",
-            Some("ivo@harbor.test"),
-            TicketState::Waiting,
+            &tickets::Reply {
+                author: agent,
+                body: "Which address?",
+                to: Some("ivo@harbor.test"),
+                then: TicketState::Waiting,
+            },
         )
         .await
         .unwrap();
-        resolve_children(&db, &testing::sender(), outage, agent, "Fixed.")
-            .await
-            .unwrap();
+        resolve_children(
+            &db,
+            &Clock::system(),
+            &testing::sender(),
+            outage,
+            agent,
+            "Fixed.",
+        )
+        .await
+        .unwrap();
         assert_eq!(
             sent(&db, &children).await,
             [

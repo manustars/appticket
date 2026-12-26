@@ -9,6 +9,7 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::clock::Clock;
 use crate::customer_access::CustomerAccess;
 use crate::error::{Error, Result, rule};
 use crate::tickets::{Priority, TicketState};
@@ -564,6 +565,7 @@ type StoredProposal = (
 /// agent, `access`.
 pub async fn accept(
     db: &PgPool,
+    clock: &Clock,
     id: Uuid,
     agent: Uuid,
     access: &CustomerAccess,
@@ -590,17 +592,18 @@ pub async fn accept(
     match (content, message, number) {
         (Content::Triage(triage), Some(message), _) => match triage {
             Triage::OpenTicket { customer_id } => {
-                accepted.ticket_number =
-                    Some(crate::triage::open_ticket(db, message, customer_id, access).await?);
+                accepted.ticket_number = Some(
+                    crate::triage::open_ticket(db, clock, message, customer_id, access).await?,
+                );
             }
             Triage::Attach { ticket_number } => {
-                crate::triage::attach(db, message, ticket_number, agent, access).await?;
+                crate::triage::attach(db, clock, message, ticket_number, agent, access).await?;
                 accepted.ticket_number = Some(ticket_number);
             }
             Triage::Discard => crate::triage::discard(db, message, access).await?,
         },
         (Content::Priority { priority }, _, Some(number)) => {
-            crate::tickets::set_priority(db, number, priority).await?;
+            crate::tickets::set_priority(db, clock, number, priority, agent).await?;
             accepted.ticket_number = Some(number);
         }
         (Content::Assets { asset_ids }, _, Some(number)) => {
@@ -791,7 +794,7 @@ mod tests {
         .unwrap();
         assert!(
             matches!(
-                accept(&db, first, agent, &CustomerAccess::All).await,
+                accept(&db, &Clock::system(), first, agent, &CustomerAccess::All).await,
                 Err(Error::Rule(_))
             ),
             "superseded"
@@ -803,7 +806,7 @@ mod tests {
         assert_eq!(views.len(), 1);
         assert_eq!(views[0].1.customer_name.as_deref(), Some("Brightfield"));
 
-        let done = accept(&db, second, agent, &CustomerAccess::All)
+        let done = accept(&db, &Clock::system(), second, agent, &CustomerAccess::All)
             .await
             .unwrap();
         let number = done.ticket_number.unwrap();
@@ -882,7 +885,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(views[0].services[0].name, "Hosted mail");
-        accept(&db, services, agent, &CustomerAccess::All)
+        accept(&db, &Clock::system(), services, agent, &CustomerAccess::All)
             .await
             .unwrap();
         assert_eq!(
@@ -905,7 +908,7 @@ mod tests {
         )
         .await
         .unwrap();
-        accept(&db, reply, agent, &CustomerAccess::All)
+        accept(&db, &Clock::system(), reply, agent, &CustomerAccess::All)
             .await
             .unwrap();
         let draft = crate::drafts::get(&db, n, agent).await.unwrap().unwrap();
@@ -1010,13 +1013,13 @@ mod tests {
             3
         );
 
-        accept(&db, assets, agent, &CustomerAccess::All)
+        accept(&db, &Clock::system(), assets, agent, &CustomerAccess::All)
             .await
             .unwrap();
-        accept(&db, priority, agent, &CustomerAccess::All)
+        accept(&db, &Clock::system(), priority, agent, &CustomerAccess::All)
             .await
             .unwrap();
-        let drafted = accept(&db, reply, agent, &CustomerAccess::All)
+        let drafted = accept(&db, &Clock::system(), reply, agent, &CustomerAccess::All)
             .await
             .unwrap();
         assert_eq!(drafted.reply_body.as_deref(), Some("Please restart."));

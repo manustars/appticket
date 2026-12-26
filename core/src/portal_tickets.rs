@@ -12,6 +12,7 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::clock::Clock;
 use crate::error::{Error, Result, rule};
 use crate::portal::SignedInRequester;
 use crate::sentences::PerLanguage;
@@ -305,9 +306,8 @@ pub async fn detail(
     // customer, the copies sent to an address that still belongs to one of their customer's
     // people, so not a reply sent to another customer's people when the ticket was moved to the
     // key requester's customer without those people. Each reply is read once, the requester's own
-    // copy when there is one: its copies are queued by one agent in one transaction, so they share
-    // their author, body and time, created_at taking the transaction's now() by default, which two
-    // replies written apart never do.
+    // copy when there is one: its copies are queued by one agent with one instant, so they share
+    // their author, body and time (`tickets::Outgoing`), which two replies written apart never do.
     let conversation: Vec<PortalMessage> = sqlx::query_as(
         "SELECT id, direction, author, yours, automatic, body, created_at FROM (
              SELECT DISTINCT ON (m.created_at,
@@ -388,6 +388,7 @@ pub struct NewPortalTicket {
 /// was offboarded. Returns the ticket's number.
 pub async fn open(
     db: &PgPool,
+    clock: &Clock,
     requester: &SignedInRequester,
     new: &NewPortalTicket,
 ) -> Result<Option<i64>> {
@@ -428,6 +429,7 @@ pub async fn open(
         return Err(Error::NotFound("topic"));
     }
     let id = Uuid::new_v4();
+    let at = clock.now();
     let number = crate::tickets::insert_opened(
         &mut tx,
         Opening {
@@ -439,14 +441,15 @@ pub async fn open(
             priority: Priority::Normal,
             topic: Some(new.topic_id),
             follows: None,
+            at,
         },
     )
     .await?;
     let assets: Vec<Uuid> = new.asset_id.into_iter().collect();
     crate::catalog::link_on_opening(&mut tx, id, customer, &assets).await?;
-    // Written in the transaction that wrote the ticket, so that both take its now() as created_at:
-    // that is how `ticket_reply_address` (migration 0061) knows the message that opened the ticket
-    // in the portal, whose address replies go to. Written apart, replies would ignore it.
+    // At the ticket's own instant: that is how `ticket_reply_address` (migration 0061) knows the
+    // message that opened the ticket in the portal, whose address replies go to. At another one,
+    // replies would ignore it.
     insert_portal_message(
         &mut tx,
         Written {
@@ -455,6 +458,7 @@ pub async fn open(
             writer: &writer,
             subject: title,
             body: message,
+            at,
         },
     )
     .await?;
@@ -513,6 +517,8 @@ struct Written<'a> {
     writer: &'a StillSignedIn,
     subject: &'a str,
     body: &'a str,
+    /// When, by the core's clock.
+    at: OffsetDateTime,
 }
 
 /// Stores `written` as a message received on its ticket, without a Message-ID, from the address
@@ -526,8 +532,8 @@ async fn insert_portal_message(
     let StillSignedIn { name, address } = written.writer;
     sqlx::query(
         "INSERT INTO messages (id, ticket_id, direction, from_address, from_name, subject,
-                               body_text, written_in_portal)
-         VALUES ($1, $2, 'inbound', $3, $4, $5, $6, true)",
+                               body_text, written_in_portal, created_at)
+         VALUES ($1, $2, 'inbound', $3, $4, $5, $6, true, $7)",
     )
     .bind(id)
     .bind(written.ticket)
@@ -535,6 +541,7 @@ async fn insert_portal_message(
     .bind(name)
     .bind(written.subject)
     .bind(written.body)
+    .bind(written.at)
     .execute(&mut **tx)
     .await?;
     crate::mail::emit_received(
@@ -570,6 +577,7 @@ pub struct NewPortalMessage {
 /// ticket the message is on.
 pub async fn write(
     db: &PgPool,
+    clock: &Clock,
     requester: &SignedInRequester,
     number: i64,
     new: &NewPortalMessage,
@@ -587,6 +595,7 @@ pub async fn write(
     // parent meanwhile is seen as it is now. Whether they are a key requester is read under the
     // lock on them, which marking them takes.
     crate::tickets::lock(&mut tx, number).await?;
+    let at = clock.now();
     let whose = Whose::of(&mut *tx, requester).await?;
     let seen = seen(&mut *tx, whose, Which::Numbered(number))
         .await?
@@ -596,9 +605,9 @@ pub async fn write(
     let (ticket, number) = if closed {
         // A closed ticket changes no more: the message opens a ticket of the writer's own, which
         // follows it, as the e-mail of someone answering a closed ticket does, and without a
-        // topic, which e-mail does not give either. Its message is written below in this same
-        // transaction, as when a ticket is opened in the portal, so that replies go to its address
-        // (see `open`).
+        // topic, which e-mail does not give either. Its message is written below at the ticket's own
+        // instant, as when a ticket is opened in the portal, so that replies go to its address (see
+        // `open`).
         let id = Uuid::new_v4();
         let number = crate::tickets::insert_opened(
             &mut tx,
@@ -611,6 +620,7 @@ pub async fn write(
                 priority: Priority::Normal,
                 topic: None,
                 follows: Some(seen.id),
+                at,
             },
         )
         .await?;
@@ -626,11 +636,12 @@ pub async fn write(
             writer: &writer,
             subject: &seen.title,
             body,
+            at,
         },
     )
     .await?;
     if !closed {
-        crate::tickets::reopen(&mut tx, ticket, message, None).await?;
+        crate::tickets::reopen(&mut tx, ticket, message, None, at).await?;
     }
     tx.commit().await?;
     Ok(Some(number))

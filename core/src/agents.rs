@@ -863,9 +863,7 @@ mod tests {
         for number in [open, closed] {
             crate::tickets::assign(&db, number, Some(bo)).await.unwrap();
         }
-        sqlx::query("UPDATE tickets SET state = 'closed' WHERE number = $1")
-            .bind(closed)
-            .execute(&db)
+        testing::set_state(&db, closed, crate::tickets::TicketState::Closed)
             .await
             .unwrap();
 

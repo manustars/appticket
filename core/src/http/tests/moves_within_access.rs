@@ -379,6 +379,7 @@ async fn moves_within_the_access_are_made_as_before(db: PgPool) {
 /// moved alone, and for the requester otherwise, which a transaction holds while it moves them.
 #[sqlx::test]
 async fn a_ticket_or_requester_moved_out_of_the_access_while_a_move_waits_is_not_found(db: PgPool) {
+    testing::let_tickets_change_past_the_core(&db).await;
     let d = desk(&db).await;
     let fernhill = testing::customer(&db, "Fernhill").await;
     for route in MOVES {

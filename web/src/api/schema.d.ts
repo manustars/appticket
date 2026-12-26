@@ -2772,6 +2772,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tickets/{number}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The ticket's history: every change of its state, of its priority and of its customer, newest
+         *     first, with who or what made it. A customer outside the agent's customer access that the ticket
+         *     moved from or to is null. Changes made before the help desk ran the release that brought the
+         *     history are there only where it had recorded them, which it did for those of state.
+         */
+        get: operations["get_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tickets/{number}/notes": {
         parameters: {
             query?: never;
@@ -3806,6 +3828,29 @@ export interface components {
         BTreeMap: {
             [key: string]: string;
         };
+        /** @description What changed, from its old value to its new one, which are never the same. */
+        Changed: {
+            /** @enum {string} */
+            kind: "state";
+            new: components["schemas"]["TicketState"];
+            old: components["schemas"]["TicketState"];
+        } | {
+            /** @enum {string} */
+            kind: "priority";
+            new: components["schemas"]["Priority"];
+            old: components["schemas"]["Priority"];
+        } | {
+            /** @enum {string} */
+            kind: "customer";
+            new?: components["schemas"]["ChangedCustomer"] | null;
+            old?: components["schemas"]["ChangedCustomer"] | null;
+        };
+        /** @description A customer a ticket moved from or to, by the name it has now. */
+        ChangedCustomer: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
         /** @description The SLA an agent chooses for a customer. */
         ChosenSla: {
             /** @enum {string} */
@@ -4451,6 +4496,22 @@ export interface components {
         LiveDetailsOrderSet: {
             /** @description Every add-on's name, each once, the first to speak first. */
             addons: string[];
+        };
+        /** @description Who or what made a change of a ticket, by the name they have now. */
+        MadeBy: {
+            agent: components["schemas"]["Party"];
+            /** @enum {string} */
+            kind: "agent";
+        } | {
+            /** @enum {string} */
+            kind: "message";
+            /** Format: uuid */
+            message_id: string;
+        } | {
+            addon: string;
+            display_name?: string | null;
+            /** @enum {string} */
+            kind: "addon";
         };
         MailState: {
             /** @description The address replies come from; null when agents cannot reply. */
@@ -5579,6 +5640,18 @@ export interface components {
              *     list are in it. A system's names come from one add-on, compared ignoring case.
              */
             system: string;
+        };
+        /** @description A change in a ticket's history. */
+        TicketChange: {
+            /**
+             * Format: date-time
+             * @description When it was made.
+             */
+            at: string;
+            change: components["schemas"]["Changed"];
+            /** Format: int64 */
+            id: number;
+            made_by: components["schemas"]["MadeBy"];
         };
         TicketCustomer: {
             /** Format: uuid */
@@ -12797,6 +12870,44 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_history: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The ticket's number */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketChange"][];
+                };
             };
             401: {
                 headers: {

@@ -659,7 +659,9 @@ async fn replies_go_to_the_address_signed_in_with_until_the_requester_writes_by_
     );
     let mut tx = db.begin().await.unwrap();
     let incoming = crate::mail::Incoming::parse(raw.as_bytes()).unwrap();
-    let routed = crate::mail::route(&mut tx, &incoming).await.unwrap();
+    let routed = crate::mail::route(&mut tx, &crate::clock::Clock::system(), &incoming)
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
     assert!(
         matches!(routed, crate::mail::Routed::Reply { .. }),

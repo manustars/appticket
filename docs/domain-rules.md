@@ -175,6 +175,8 @@ Decided in [ADR 0012](adr/0012-customer-access-is-on-the-agent-apart-from-the-ro
   another customer, a limited agent sees the closed ticket's number only, and cannot open it. So
   too, in the inbox, on a message answering such a closed ticket and, on a closed ticket, for the
   tickets following it that are of a customer outside their access.
+- In the history of a ticket that moved, a limited agent sees the move, with the customers outside
+  their access left without a name.
 - A limited agent sees and changes only the external references of their customers, of an add-on's
   name list only the names their customers have. Every name of an add-on's list being either some
   customer's or one that no customer has yet, a limited agent maps none, all refused alike, so that
@@ -344,13 +346,19 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
   the last changed first, it misses every ticket not read yet that changes, which moves to the
   start. Such a ticket is there when the list is read again from its first page; one that moves
   further on comes again there, as it is then. A change that is saved only after a page was read
-  counts from when it began, and can be missed in the same way.
+  counts from when it was made, and can be missed in the same way.
 - The core keeps the history of every ticket: each change of its state and of its priority, and
   each move to another customer, with its time and who or what made it (an agent, a received
   message, an add-on or the product itself), and, for a change to Waiting, the reason. It lasts
   as long as the ticket, and nobody changes or deletes it. It is apart from the events stored for
   add-ons, and is filled at the upgrade from the changes of state they recorded; changes of
   priority and moves made before the upgrade are not known.
+- Every agent who can read a ticket reads its history, newest first; requesters and add-ons do not.
+  What changes nothing, such as a ticket given the priority it has, is not in it, and nor is the
+  opening, which the ticket itself says.
+- When a ticket was opened, when a message or a note was written on it and when it changed are
+  instants of the core's own clock, not of the database's. They never go back on a ticket: a change
+  made by a core whose clock is behind another's takes the instant of the ticket's last one.
 - A ticket that is not closed can be moved to another customer. Linked assets and services that do
   not fit the new customer are unlinked after a warning, and the agent either moves the requester
   too or removes the requester from the ticket. Moving the requester means the requester was

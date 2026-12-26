@@ -32,15 +32,15 @@
 //! 7. The Administrator role, for a change that takes an agent and roles, or several roles
 //!    (`roles::lock_administrator_role`); then agents, by id, after [`FIRST_SIGN_INS`] when one signs in through
 //!    an identity provider for the first time; then their roles, sessions and identities. An agent
-//!    whom a change records, as the author of what they write, is taken here too
-//!    (`agents::lock_signed_in`).
+//!    whom a change records, as the author of what they write or in the ticket's history, is taken
+//!    here too (`agents::lock_signed_in`).
 //! 8. Tickets, by number (their numbers follow the order they were opened in), a parent and its
 //!    children included.
-//! 9. What is written on tickets or after them: services, topics (of two changes of the list of topics
-//!    that cross, one is refused, to be tried again), an add-on's references to assets, proposals
-//!    closed with the change, the author's draft; the list of SLAs ([`SLAS`]), then the SLAs and
-//!    their versions, or one SLA alone, shared, as it is chosen for a customer taken before; last
-//!    the mailbox's cursor, after the message read.
+//! 9. What is written on tickets or after them: their history, services, topics (of two changes of
+//!    the list of topics that cross, one is refused, to be tried again), an add-on's references to
+//!    assets, proposals closed with the change, the author's draft; the list of SLAs ([`SLAS`]),
+//!    then the SLAs and their versions, or one SLA alone, shared, as it is chosen for a customer
+//!    taken before; last the mailbox's cursor, after the message read.
 //!
 //! Writing a row that refers to another one locks that one too (`FOR KEY SHARE`), which waits only for
 //! whoever holds it `FOR UPDATE`: what is written after the tickets refers to rows taken before
@@ -52,8 +52,8 @@
 //! What is known to depart from this order still, where the database ends a circle by failing one of
 //! the changes in it:
 //!
-//! - moving a ticket on its own takes the new customer after the ticket, and its parent too, as it
-//!   writes the ticket more than once;
+//! - moving a ticket on its own takes its parent after the ticket, as it writes the ticket more
+//!   than once;
 //! - an assignee given to a ticket while its move waited is taken after the ticket
 //!   (`tickets::unassign_without_access`);
 //! - a ticket being closed takes the sites it keeps after it;

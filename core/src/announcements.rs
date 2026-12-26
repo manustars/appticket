@@ -9,6 +9,7 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::clock::Clock;
 use crate::customer_access::CustomerAccess;
 use crate::error::{Error, Result, rule};
 use crate::outbound::Sender;
@@ -88,6 +89,7 @@ pub(crate) const ANNOUNCE: &str = "send announcements from a parent ticket";
 /// announcement as it is listed on the parent.
 pub async fn send(
     db: &PgPool,
+    clock: &Clock,
     sender: &Sender,
     parent: i64,
     author: Uuid,
@@ -145,19 +147,21 @@ pub async fn send(
     }
 
     let id = Uuid::new_v4();
+    let at = clock.now();
     let subject = crate::tickets::ticket_subject(&title, parent);
     sqlx::query(
-        "INSERT INTO announcements (id, ticket_id, author_id, subject, body)
-         VALUES ($1, $2, $3, $4, $5)",
+        "INSERT INTO announcements (id, ticket_id, author_id, subject, body, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6)",
     )
     .bind(id)
     .bind(ticket)
     .bind(author)
     .bind(&subject)
     .bind(body)
+    .bind(at)
     .execute(&mut *tx)
     .await?;
-    let message = Outgoing::announcing(ticket, author, body, subject, id);
+    let message = Outgoing::announcing(ticket, author, body, subject, id, at);
     for (customer, key) in &keys {
         let recorded = sqlx::query(
             "INSERT INTO announcement_recipients
@@ -361,6 +365,7 @@ mod tests {
 
         let sent = send(
             &db,
+            &Clock::system(),
             &testing::sender(),
             outage,
             agent,
@@ -425,9 +430,16 @@ mod tests {
             testing::attach(&db, child, outage).await.unwrap();
         }
 
-        let sent = send(&db, &testing::sender(), outage, agent, "Mail is back.")
-            .await
-            .unwrap();
+        let sent = send(
+            &db,
+            &Clock::system(),
+            &testing::sender(),
+            outage,
+            agent,
+            "Mail is back.",
+        )
+        .await
+        .unwrap();
         assert_eq!(
             to_whom(&sent),
             [
@@ -467,8 +479,8 @@ mod tests {
         let child = testing::ticket(&db, brightfield, None, "a@brightfield.test").await;
         testing::attach(&db, child, outage).await.unwrap();
         let other = testing::ticket(&db, brightfield, None, "b@brightfield.test").await;
-        let sender = testing::sender();
-        let refused = |number| send(&db, &sender, number, agent, "Still down.");
+        let (sender, clock) = (testing::sender(), Clock::system());
+        let refused = |number| send(&db, &clock, &sender, number, agent, "Still down.");
 
         let Err(Error::Rule(why)) = refused(child).await else {
             panic!("announced from a child");
@@ -535,16 +547,30 @@ mod tests {
             .unwrap();
         let sender = testing::sender();
 
-        send(&db, &sender, outage, agent, "Mail is down.")
-            .await
-            .unwrap();
+        send(
+            &db,
+            &Clock::system(),
+            &sender,
+            outage,
+            agent,
+            "Mail is down.",
+        )
+        .await
+        .unwrap();
         crate::key_requesters::mark(&db, ada, Some("ada@home.test"))
             .await
             .unwrap();
         crate::key_requesters::unmark(&db, ivo).await.unwrap();
-        send(&db, &sender, outage, agent, "Mail is back.")
-            .await
-            .unwrap();
+        send(
+            &db,
+            &Clock::system(),
+            &sender,
+            outage,
+            agent,
+            "Mail is back.",
+        )
+        .await
+        .unwrap();
 
         let listed = listed(&db, outage).await;
         let bodies: Vec<&str> = listed.iter().map(|a| a.body.as_str()).collect();
@@ -596,21 +622,31 @@ mod tests {
             .unwrap();
         let sender = testing::sender();
 
-        send(&db, &sender, outage, agent, "Mail is down.")
-            .await
-            .unwrap();
+        send(
+            &db,
+            &Clock::system(),
+            &sender,
+            outage,
+            agent,
+            "Mail is down.",
+        )
+        .await
+        .unwrap();
         let ticket = tickets::detail_without_remote_sessions(&db, outage)
             .await
             .unwrap();
         assert_eq!(ticket.requester.unwrap().last_picked, None);
         let Err(Error::Rule(_)) = tickets::reply(
             &db,
+            &Clock::system(),
             &sender,
             outage,
-            agent,
-            "Which address?",
-            None,
-            TicketState::Waiting,
+            &tickets::Reply {
+                author: agent,
+                body: "Which address?",
+                to: None,
+                then: TicketState::Waiting,
+            },
         )
         .await
         else {
@@ -618,12 +654,15 @@ mod tests {
         };
         tickets::reply(
             &db,
+            &Clock::system(),
             &sender,
             outage,
-            agent,
-            "We are on it.",
-            Some("sara@northgate.test"),
-            TicketState::Waiting,
+            &tickets::Reply {
+                author: agent,
+                body: "We are on it.",
+                to: Some("sara@northgate.test"),
+                then: TicketState::Waiting,
+            },
         )
         .await
         .unwrap();
@@ -656,9 +695,16 @@ mod tests {
         let child = testing::ticket(&db, brightfield, None, "a@brightfield.test").await;
         testing::attach(&db, child, outage).await.unwrap();
         let sender = testing::sender();
-        let sent = send(&db, &sender, outage, agent, "Mail is down.")
-            .await
-            .unwrap();
+        let sent = send(
+            &db,
+            &Clock::system(),
+            &sender,
+            outage,
+            agent,
+            "Mail is down.",
+        )
+        .await
+        .unwrap();
         testing::set_state(&db, outage, TicketState::Resolved)
             .await
             .unwrap();
@@ -681,7 +727,9 @@ mod tests {
             raw: Vec::new(),
         };
         let mut tx = db.begin().await.unwrap();
-        let routed = crate::mail::route(&mut tx, &answer).await.unwrap();
+        let routed = crate::mail::route(&mut tx, &Clock::system(), &answer)
+            .await
+            .unwrap();
         tx.commit().await.unwrap();
         let ticket = tickets::detail_without_remote_sessions(&db, outage)
             .await
@@ -700,12 +748,15 @@ mod tests {
 
         tickets::reply(
             &db,
+            &Clock::system(),
             &sender,
             outage,
-            agent,
-            "Brightfield is affected too.",
-            None,
-            TicketState::Waiting,
+            &tickets::Reply {
+                author: agent,
+                body: "Brightfield is affected too.",
+                to: None,
+                then: TicketState::Waiting,
+            },
         )
         .await
         .unwrap();
@@ -754,9 +805,16 @@ mod tests {
             crate::customers::offboard(&db, customer).await.unwrap();
         }
 
-        let sent = send(&db, &testing::sender(), outage, agent, "Mail is down.")
-            .await
-            .unwrap();
+        let sent = send(
+            &db,
+            &Clock::system(),
+            &testing::sender(),
+            outage,
+            agent,
+            "Mail is down.",
+        )
+        .await
+        .unwrap();
         assert_eq!(to_whom(&sent), [("Brightfield", "ada@brightfield.test")]);
     }
 
@@ -775,7 +833,8 @@ mod tests {
         let sender = testing::sender();
 
         for number in [alone, outage] {
-            let Err(Error::Rule(why)) = send(&db, &sender, number, agent, "Still down.").await
+            let Err(Error::Rule(why)) =
+                send(&db, &Clock::system(), &sender, number, agent, "Still down.").await
             else {
                 panic!("announced to nobody");
             };
@@ -784,10 +843,11 @@ mod tests {
         }
         let ada = testing::requester(&db, brightfield, "ada@brightfield.test").await;
         crate::key_requesters::mark(&db, ada, None).await.unwrap();
-        let Err(Error::Rule(_)) = send(&db, &sender, outage, agent, "  ").await else {
+        let Err(Error::Rule(_)) = send(&db, &Clock::system(), &sender, outage, agent, "  ").await
+        else {
             panic!("an empty announcement");
         };
-        send(&db, &sender, outage, agent, "Still down.")
+        send(&db, &Clock::system(), &sender, outage, agent, "Still down.")
             .await
             .unwrap();
     }
@@ -978,9 +1038,16 @@ mod tests {
         let outage = testing::ticket(&db, own, None, "outage@northgate.test").await;
         let child = testing::ticket(&db, brightfield, None, "a@brightfield.test").await;
         testing::attach(&db, child, outage).await.unwrap();
-        let sent = send(&db, &testing::sender(), outage, agent, "Mail is down.")
-            .await
-            .unwrap();
+        let sent = send(
+            &db,
+            &Clock::system(),
+            &testing::sender(),
+            outage,
+            agent,
+            "Mail is down.",
+        )
+        .await
+        .unwrap();
 
         for change in [
             "UPDATE announcements SET body = 'Changed.' WHERE id = $1",

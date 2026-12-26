@@ -3940,9 +3940,16 @@ mod tests {
         )
         .await;
 
-        crate::requesters::move_to_customer(&db, ada, harbor, &CustomerAccess::All)
-            .await
-            .unwrap();
+        crate::requesters::move_to_customer(
+            &db,
+            &crate::clock::Clock::system(),
+            ada,
+            harbor,
+            crate::testing::desk(&db).await,
+            &CustomerAccess::All,
+        )
+        .await
+        .unwrap();
         match write_requester(&mut tx, &table, &table.rows[0], &mut so_far, found).await {
             Err(Error::Rule(why)) => assert!(why.contains("moved to another customer"), "{why}"),
             Err(other) => panic!("{other:?}"),
