@@ -8,7 +8,12 @@ import { useSession } from './session'
 import { Tabs } from './Tabs'
 
 /** `tab`: the word the address names the tab by; null when it names none. */
-export function Admin({ tab, onSignedOut }: { tab: string | null; onSignedOut: () => void }) {
+export function Admin({ tab, onChanged, onSignedOut }: {
+  tab: string | null
+  /** Called after a change to what the inbox says, so that it is read again. */
+  onChanged: () => void
+  onSignedOut: () => void
+}) {
   const { t } = useI18n()
   const session = useSession()
   const allowed = allowedAdminTabs(session)
@@ -21,7 +26,7 @@ export function Admin({ tab, onSignedOut }: { tab: string | null; onSignedOut: (
           tabs={allowed.map((tab) => ({ href: adminHref(tab.id), label: t(tab.label), current: tab === shown }))} />
       )}
       {shown
-        ? <shown.Screen onSignedOut={onSignedOut} />
+        ? <shown.Screen onChanged={onChanged} onSignedOut={onSignedOut} />
         : <p className="notice">{t(session.allCustomers ? 'admin.notAllowed' : 'admin.needsAllCustomers')}</p>}
     </div>
   )

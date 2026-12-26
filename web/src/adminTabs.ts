@@ -21,7 +21,8 @@ interface Entry {
    * their part; null for one that every agent with access to all customers sees.
    */
   permission: Permission | readonly Permission[] | null
-  Screen: ComponentType<{ onSignedOut: () => void }>
+  /** `onChanged`: after a change to what the inbox says, so that it is read again. */
+  Screen: ComponentType<{ onChanged: () => void; onSignedOut: () => void }>
 }
 
 /** The tabs, in the order they are shown. */

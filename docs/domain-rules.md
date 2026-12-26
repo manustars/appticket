@@ -584,13 +584,13 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
   within which a message that waits there should be sorted, counted from when it arrived, in the
   coverage of the default SLA, and in clock hours while no SLA exists. It is set where the mail
   is administered. A message past the limit is shown and counted, and nothing else happens to it.
-- The inbox time limit is in minutes or hours. Every agent reads it. Each message that waits says by
-  when it should be sorted, how much of the limit is left or by how much it is past, both told in the
-  time the limit counts in, and whether it is near: with less left than the installation's standard
-  threshold for at risk. It is read by the limit, the default SLA and the threshold as they are
-  then, for the messages already waiting too. In the coverage of a default SLA with no hours on any
-  day no limit can be set, and one set before counts nothing, as while the core does not know the
-  installation's country or time zone.
+- The inbox time limit is in minutes or hours, 720 hours at most. Every agent reads it. Each message
+  that waits says by when it should be sorted, how much of the limit is left or by how much it is
+  past, both told in the time the limit counts in, and whether it is near: with less left than the
+  installation's standard threshold for at risk. It is read by the limit, the default SLA and the
+  threshold as they are then, for the messages already waiting too. In the coverage of a default SLA
+  with no hours on any day no limit can be set, and one set before counts nothing, as while the core
+  does not know the installation's country or time zone.
 - The core keeps when each message left the inbox and how, by hand or by accepting a proposal: a
   ticket opened from it, attached to a ticket, or discarded.
 - Managing SLAs needs its permission and access to all customers; it covers the SLAs, the
@@ -598,8 +598,8 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
   Choosing a customer's SLA, and replacing the standard values on it, needs managing customers
   and access to that customer.
 - For a message that left the inbox before the upgrade that brings this, when and how is known if it
-  was discarded, if a ticket was opened from it or if it was attached by accepting a proposal; not if
-  it was attached by hand, nor if two messages of a ticket could each have opened it.
+  was discarded, or if a ticket was opened from it, or it was attached to one, by accepting a
+  proposal; not if either was done by hand.
 - After an upgrade no SLA exists and no inbox time limit is set, and the tickets open then stay
   without an SLA until they move to a customer that has one. An add-on's tickets get none then
   either.

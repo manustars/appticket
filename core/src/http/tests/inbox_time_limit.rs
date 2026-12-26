@@ -12,11 +12,12 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use uuid::Uuid;
 
+use super::portal_messages::e_mail_by;
 use super::slas::{answer, conflict, make, office_hours};
 use super::ticket_deadlines::forget_the_time_zone;
 use super::ticket_origin::opened;
-use super::ticket_turns::{at, ticket_there_was};
-use super::{ADA, Client, addon, agent_with};
+use super::ticket_turns::at;
+use super::{ADA, Client, addon, agent_with, before_the_upgrade};
 use crate::addons::PROPOSALS_WRITE;
 use crate::clock::Clock;
 use crate::customer_access::CustomerAccess;
@@ -52,6 +53,11 @@ impl Desk {
         let instant = OffsetDateTime::parse(instant, &Rfc3339).unwrap();
         let on = instant - self.state.clock.now();
         self.state.clock.advance(on.try_into().unwrap());
+    }
+
+    /// Whether a limit can be counted, as every agent is told with the limit.
+    async fn can_be_counted(&self) -> bool {
+        self.admin.get(LIMIT).await["can_be_counted"] == true
     }
 
     async fn limit(&self, amount: i32, unit: &str) {
@@ -98,6 +104,11 @@ impl Desk {
             .does("PUT", "/api/sla-settings", settings, DONE)
             .await;
     }
+}
+
+/// The inbox time limit as `agent` reads it, as it is written to set it.
+async fn read(agent: &Client) -> Value {
+    json!({"limit": agent.get(LIMIT).await["limit"]})
 }
 
 /// How a message that should be sorted by `due_at` stands, with this many seconds left.
@@ -232,6 +243,26 @@ async fn a_waiting_message_stands_by_what_holds_now(db: PgPool) {
     assert_eq!(desk.stands(message).await, Value::Null);
 }
 
+/// The hours of the coverage are read by the installation's time zone as it is now: once it is
+/// another, a message already waiting is due by that one's clock.
+#[sqlx::test]
+async fn another_time_zone_moves_when_a_waiting_message_is_due(db: PgPool) {
+    let desk = Desk::new(&db).await;
+    make(&desk.admin, "Standard", office_hours()).await;
+    desk.limit(1, "hours").await;
+    desk.at("2026-03-03T22:00:00Z");
+    let message = desk.receives("guest@elsewhere.test").await;
+    let in_rome = standing("2026-03-04T08:30:00Z", "in_time", 3600);
+    assert_eq!(desk.stands(message).await, in_rome);
+    let settings = json!({"country": "IT", "time_zone": "Europe/London",
+                          "deadlines_to_respect_percent": 90, "at_risk_below_percent": 25});
+    desk.admin
+        .does("PUT", "/api/sla-settings", settings, DONE)
+        .await;
+    let in_london = standing("2026-03-04T09:30:00Z", "in_time", 3600);
+    assert_eq!(desk.stands(message).await, in_london);
+}
+
 /// A new help desk, and one that has just been upgraded, has no limit. Every agent reads it, one
 /// limited to some customers too; setting it needs the permission to manage SLAs, and access to
 /// all customers.
@@ -247,7 +278,7 @@ async fn who_manages_slas_sets_the_limit_and_every_agent_reads_it(db: PgPool) {
     let rita = agent_with(&db, "rita@northgate.test", &others, &all).await;
     let lena = agent_with(&db, "lena@northgate.test", &manages, &only).await;
     for agent in [&mara, &rita, &lena] {
-        assert_eq!(agent.get(LIMIT).await, json!({"limit": null}));
+        assert_eq!(read(agent).await, json!({"limit": null}));
     }
 
     let limit = json!({"limit": {"amount": 90, "unit": "minutes"}});
@@ -257,15 +288,15 @@ async fn who_manages_slas_sets_the_limit_and_every_agent_reads_it(db: PgPool) {
         agent.does("PUT", LIMIT, other, StatusCode::FORBIDDEN).await;
         let none = json!({"limit": null});
         agent.does("PUT", LIMIT, none, StatusCode::FORBIDDEN).await;
-        assert_eq!(agent.get(LIMIT).await, limit);
+        assert_eq!(read(agent).await, limit);
     }
     // The standard values are set apart from it, and leave it as it is.
     desk.threshold(30).await;
-    assert_eq!(mara.get(LIMIT).await, limit);
+    assert_eq!(read(&mara).await, limit);
 }
 
-/// A limit is at least 1, in minutes or hours, and one the core can count: a refusal leaves the one
-/// there was.
+/// A limit is at least 1 and at most 720 hours, in minutes or hours, and one the core can count: a
+/// refusal leaves the one there was.
 #[sqlx::test]
 async fn a_limit_that_cannot_be_counted_is_refused(db: PgPool) {
     let desk = Desk::new(&db).await;
@@ -274,17 +305,22 @@ async fn a_limit_that_cannot_be_counted_is_refused(db: PgPool) {
         let limit = json!({"limit": {"amount": amount, "unit": unit}});
         let refused = answer(&desk.admin, "PUT", LIMIT, Some(limit)).await;
         let kept = json!({"limit": {"amount": 1, "unit": "hours"}});
-        assert_eq!(desk.admin.get(LIMIT).await, kept);
+        assert_eq!(read(&desk.admin).await, kept);
         refused
     };
-    let at_least = "The inbox time limit must be at least 1: leave it out for no limit.";
+    let at_least = "The inbox time limit must be at least 1: give null in its place for \
+                    no limit.";
     assert_eq!(refused(0, "minutes").await, conflict(at_least));
     assert_eq!(refused(-3, "hours").await, conflict(at_least));
     let days = "The inbox time limit is in minutes or in hours, not in working days.";
     assert_eq!(refused(1, "working_days").await, conflict(days));
-    let too_far = "The inbox time limit cannot be counted: the working time reaches too far to be \
-                   counted.";
-    assert_eq!(refused(i32::MAX, "hours").await, conflict(too_far));
+    let at_most = "The inbox time limit is at most 720 hours, which is 43,200 minutes.";
+    for (amount, unit) in [(721, "hours"), (43_201, "minutes"), (i32::MAX, "hours")] {
+        assert_eq!(refused(amount, unit).await, conflict(at_most));
+    }
+    for (amount, unit) in [(720, "hours"), (43_200, "minutes"), (1, "hours")] {
+        desk.limit(amount, unit).await;
+    }
 
     let no_hours = json!({"coverage": [], "national_holidays_closed": false});
     make(&desk.admin, "No hours", no_hours).await;
@@ -303,15 +339,19 @@ async fn the_inbox_is_read_when_the_limit_cannot_be_counted(db: PgPool) {
     desk.limit(1, "hours").await;
     let message = desk.receives("guest@elsewhere.test").await;
     let no_hours = json!({"coverage": [], "national_holidays_closed": false});
+    assert!(desk.can_be_counted().await);
     make(&desk.admin, "No hours", no_hours).await;
     assert_eq!(desk.stands(message).await, Value::Null);
+    assert!(!desk.can_be_counted().await);
 
     let standard = make(&desk.admin, "Standard", office_hours()).await;
     let uri = format!("/api/slas/{standard}/default");
     desk.admin.does("POST", &uri, json!({}), DONE).await;
     assert_eq!(desk.stands(message).await["state"], "in_time");
+    assert!(desk.can_be_counted().await);
     forget_the_time_zone(&db).await;
     assert_eq!(desk.stands(message).await, Value::Null);
+    assert!(!desk.can_be_counted().await);
 }
 
 /// An agent limited to some customers has the limit on the messages the inbox shows them, and is
@@ -360,7 +400,7 @@ async fn sorted(db: &PgPool, id: Uuid) -> Option<(String, String)> {
 
 /// Opening a ticket from a message, attaching it to one and discarding it, by hand or by accepting
 /// what an add-on proposes, each record when it was done and which of the three it was. A message
-/// that waits, one whose sorting was refused and one that joined its ticket by itself have nothing.
+/// that waits, one whose sorting was refused and one that came to its ticket by itself have nothing.
 #[sqlx::test]
 async fn every_way_out_of_the_inbox_records_when_and_how(db: PgPool) {
     let desk = Desk::new(&db).await;
@@ -447,16 +487,25 @@ async fn every_way_out_of_the_inbox_records_when_and_how(db: PgPool) {
         .does("POST", &uri, nowhere, StatusCode::NOT_FOUND)
         .await;
     assert_eq!(sorted(&db, waits).await, None);
-    let joined: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM messages WHERE ticket_id IS NOT NULL AND sorted_at IS NOT NULL",
+
+    // From whom a ticket was opened for: it opens one of its own.
+    let number = e_mail_by(
+        &desk.state.clock,
+        &db,
+        "guest11@elsewhere.test",
+        "Guest",
+        "Scanner offline",
+        None,
     )
+    .await;
+    let joined: Uuid = sqlx::query_scalar(
+        "SELECT m.id FROM messages m JOIN tickets t ON t.id = m.ticket_id WHERE t.number = $1",
+    )
+    .bind(number)
     .fetch_one(&db)
     .await
     .unwrap();
-    assert_eq!(
-        joined, 4,
-        "two opened a ticket and two were attached to one"
-    );
+    assert_eq!(sorted(&db, joined).await, None);
 }
 
 /// The database lets no message out of the inbox, whatever writes to it, without when and how it
@@ -483,24 +532,31 @@ async fn the_database_lets_no_message_leave_the_inbox_unsorted(db: PgPool) {
     }
 }
 
-/// The upgrade says when and how a message was sorted where the database knows both: one
-/// discarded, one an agent opened its ticket from, one attached by accepting a proposal. It leaves
-/// unknown one attached by hand, and two of which either could have opened the ticket; it says
-/// nothing of one that joined its ticket by itself or still waits, and sets no limit.
+/// The upgrade says when and how a message was sorted where the database knows both: one discarded,
+/// and one a ticket was opened from, or that was attached to one, by accepting a proposal. Sorted by
+/// hand stays unknown, also when the ticket has the message's subject for title, as one opened by
+/// hand with that title has; it says nothing of one that came to its ticket by itself or still waits,
+/// and sets no limit.
 #[sqlx::test(migrations = false)]
 async fn the_upgrade_says_how_messages_were_sorted_where_it_is_known(db: PgPool) {
-    let migrator = sqlx::migrate!();
-    let released = migrator
-        .iter()
-        .find(|m| &*m.description == "ticket turns")
-        .unwrap()
-        .version;
-    migrator.run_to(released, &db).await.unwrap();
+    let migrator = before_the_upgrade(&db, "inbox time limit").await;
     let brightfield = testing::customer(&db, "Brightfield").await;
     let agent = testing::agent(&db, "omar@northgate.test").await;
     // Each ticket is opened at 8.
-    let ticket =
-        async |title: &str| ticket_there_was(&db, brightfield, None, title, "open", 20).await;
+    let ticket = async |title: &str, origin: &str| -> i64 {
+        sqlx::query_scalar(
+            "INSERT INTO tickets (id, customer_id, title, state, origin, created_at, updated_at)
+             VALUES (gen_random_uuid(), $1, $2, 'open', $3, $4::timestamptz, $4::timestamptz)
+             RETURNING number",
+        )
+        .bind(brightfield)
+        .bind(title)
+        .bind(origin)
+        .bind(at(8))
+        .fetch_one(&db)
+        .await
+        .unwrap()
+    };
     let received = async |number: Option<i64>, subject: &str, hour: u8| -> Uuid {
         sqlx::query_scalar(
             "INSERT INTO messages (id, ticket_id, direction, from_address, subject, created_at)
@@ -528,43 +584,45 @@ async fn the_upgrade_says_how_messages_were_sorted_where_it_is_known(db: PgPool)
         .unwrap();
     expected.push((discarded, Some((at(9), "discarded"))));
 
-    let routed = ticket("Printer jams").await;
+    let routed = ticket("Printer jams", "mail").await;
     expected.push((received(Some(routed), "Printer jams", 8).await, None));
-    expected.push((received(Some(routed), "Printer jams", 6).await, None));
-    let from_the_inbox = ticket("Mouse broken").await;
-    let opened_it = received(Some(from_the_inbox), " Mouse broken ", 7).await;
-    expected.push((opened_it, Some((at(8), "opened"))));
-    expected.push((received(Some(from_the_inbox), "Re: Mouse", 7).await, None));
-    expected.push((
-        received(Some(from_the_inbox), "Mouse broken", 9).await,
-        None,
-    ));
-    let of_two = ticket("Fax").await;
-    expected.push((received(Some(of_two), "Fax", 6).await, None));
-    expected.push((received(Some(of_two), "Fax", 7).await, None));
+    let from_the_inbox = ticket("Mouse broken", "mail").await;
+    let by_hand = received(Some(from_the_inbox), "Mouse broken", 7).await;
+    expected.push((by_hand, None));
+    // The upgrade that brought the origin took it for one from mail, though an agent opened it by
+    // hand and attached the message later.
+    let same_title = ticket("Called about the badge", "mail").await;
+    let attached_later = received(Some(same_title), "Called about the badge", 7).await;
+    expected.push((attached_later, None));
 
-    let by_hand = ticket("Called about the VPN").await;
-    let attached = received(Some(by_hand), "VPN again", 9).await;
     crate::addons::register(&db, "assistant", "http://127.0.0.1:9", &[], &[])
         .await
         .unwrap();
-    sqlx::query(
-        "INSERT INTO proposals (id, addon_id, message_id, kind, content, rationale, state,
-                                decided_by, decided_at)
-         SELECT gen_random_uuid(), id, $1, 'triage',
-                jsonb_build_object('kind', 'triage', 'action', 'attach', 'ticket_number', $2::int8),
-                '{}', 'accepted', $3, $4::timestamptz
-         FROM addons",
-    )
-    .bind(attached)
-    .bind(by_hand)
-    .bind(agent)
-    .bind(at(10))
-    .execute(&db)
-    .await
-    .unwrap();
+    let accepted = async |message: Uuid, content: Value| {
+        sqlx::query(
+            "INSERT INTO proposals (id, addon_id, message_id, kind, content, rationale, state,
+                                    decided_by, decided_at)
+             SELECT gen_random_uuid(), id, $1, 'triage', $2, '{}', 'accepted', $3, $4::timestamptz
+             FROM addons",
+        )
+        .bind(message)
+        .bind(content)
+        .bind(agent)
+        .bind(at(10))
+        .execute(&db)
+        .await
+        .unwrap();
+    };
+    let proposed = ticket("Lift stuck", "mail").await;
+    let opened_it = received(Some(proposed), "Lift stuck", 7).await;
+    let content = json!({"kind": "triage", "action": "open_ticket", "customer_id": brightfield});
+    accepted(opened_it, content).await;
+    expected.push((opened_it, Some((at(8), "opened"))));
+    let called = ticket("Called about the VPN", "agent").await;
+    let attached = received(Some(called), "VPN again", 9).await;
+    let content = json!({"kind": "triage", "action": "attach", "ticket_number": called});
+    accepted(attached, content).await;
     expected.push((attached, Some((at(10), "attached"))));
-    expected.push((received(Some(by_hand), "And the fax", 7).await, None));
 
     migrator.run(&db).await.unwrap();
     for (message, how) in expected {
@@ -572,7 +630,7 @@ async fn the_upgrade_says_how_messages_were_sorted_where_it_is_known(db: PgPool)
         assert_eq!(sorted(&db, message).await, how, "{message}");
     }
     let admin = Client::new(&db).await;
-    assert_eq!(admin.get(LIMIT).await, json!({"limit": null}));
+    assert_eq!(read(&admin).await, json!({"limit": null}));
     let inbox = admin.get("/api/inbox").await;
     assert_eq!(inbox.as_array().unwrap().len(), 1, "{inbox}");
     assert_eq!(inbox[0]["time_limit"], Value::Null);

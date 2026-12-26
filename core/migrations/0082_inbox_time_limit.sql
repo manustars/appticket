@@ -1,5 +1,9 @@
 -- The inbox time limit (docs/domain-rules.md, "SLAs"; ADR 0019) and, for each message that waited
 -- in the inbox, when and how an agent sorted it, which tells whether it was within the limit.
+--
+-- An older core left running could sort no message from here on: it would open no ticket from one,
+-- attach none and discard none, as it does not write when and how. The core is replaced on upgrade,
+-- not rolled.
 
 -- The time within which a message waiting in the inbox should be sorted: a number with its unit,
 -- or none, as after the upgrade.
@@ -11,7 +15,7 @@ ALTER TABLE installation_settings
 
 ALTER TABLE messages
     -- When an agent sorted it, by the core's clock. Null on a message that still waits, on one
-    -- that never waited, and on one attached to a ticket before the upgrade, unless it is known.
+    -- that never waited, and on one put on a ticket before the upgrade, unless it is known.
     ADD COLUMN sorted_at timestamptz,
     -- What sorting it did: opened a ticket, attached it to one, or discarded it.
     ADD COLUMN sorted_as text CHECK (sorted_as IN ('opened', 'attached', 'discarded'));
@@ -21,33 +25,16 @@ ALTER TABLE messages
 UPDATE messages SET sorted_at = discarded_at, sorted_as = 'discarded'
 WHERE discarded_at IS NOT NULL;
 
--- One attached by accepting what an add-on proposed was attached as the proposal was accepted. One
--- attached by hand is not told from a reply that joined its ticket by itself, and stays unknown.
-UPDATE messages m SET sorted_at = p.decided_at, sorted_as = 'attached'
-FROM proposals p
-WHERE p.message_id = m.id AND p.state = 'accepted' AND p.content ->> 'action' = 'attach'
-  AND p.decided_at IS NOT NULL AND m.ticket_id IS NOT NULL;
-
--- A ticket from mail that has no message as old as itself was opened by an agent from a message
--- that waited, whose subject is its title (migration 0074). Where two of its messages could be
--- that one, neither is taken for it.
-WITH could_have_opened AS (
-    SELECT m.id, t.created_at AS opened_at, count(*) OVER (PARTITION BY t.id) AS of_the_ticket
-    FROM messages m
-    JOIN tickets t ON t.id = m.ticket_id
-    WHERE m.sorted_at IS NULL AND m.direction = 'inbound' AND NOT m.written_in_portal
-      AND t.origin = 'mail'
-      AND m.created_at < t.created_at
-      AND t.title = coalesce(nullif(btrim(m.subject), ''), '(no subject)')
-      AND NOT EXISTS (
-          SELECT 1 FROM messages routed
-          WHERE routed.ticket_id = t.id AND routed.direction = 'inbound'
-            AND routed.created_at = t.created_at
-      )
-)
-UPDATE messages m SET sorted_at = c.opened_at, sorted_as = 'opened'
-FROM could_have_opened c
-WHERE c.id = m.id AND c.of_the_ticket = 1;
+-- One sorted by accepting what an add-on proposed: the proposal says what was done, a ticket opened
+-- from the message has when in its own opening, and one was attached as the proposal was accepted.
+-- One sorted by hand is not told from one that joined its ticket by itself, whatever its subject and
+-- the ticket's title say, and stays unknown.
+UPDATE messages m
+SET sorted_at = CASE p.content ->> 'action' WHEN 'attach' THEN p.decided_at ELSE t.created_at END,
+    sorted_as = CASE p.content ->> 'action' WHEN 'attach' THEN 'attached' ELSE 'opened' END
+FROM proposals p, tickets t
+WHERE p.message_id = m.id AND p.state = 'accepted' AND p.decided_at IS NOT NULL
+  AND p.content ->> 'action' IN ('attach', 'open_ticket') AND t.id = m.ticket_id;
 
 ALTER TABLE messages
     ADD CONSTRAINT messages_sorted_when_and_how CHECK ((sorted_at IS NULL) = (sorted_as IS NULL)),

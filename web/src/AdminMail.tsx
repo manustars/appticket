@@ -26,11 +26,11 @@ import { usePoll } from './usePoll'
 const loadMail = (ownRefresh: OwnRefresh) => getMailState(ownRefresh)
 const loadIdentityProvider = (ownRefresh: OwnRefresh) => getIdentityProviderState(ownRefresh)
 
-export function AdminMail({ onSignedOut }: { onSignedOut: () => void }) {
+export function AdminMail({ onChanged, onSignedOut }: { onChanged: () => void; onSignedOut: () => void }) {
   const { can } = useSession()
   return (
     <>
-      <InboxTimeLimitCard onSignedOut={onSignedOut} />
+      <InboxTimeLimitCard onChanged={onChanged} onSignedOut={onSignedOut} />
       {can('mail.view') && <MailAndSignIn onSignedOut={onSignedOut} />}
     </>
   )

@@ -1606,8 +1606,8 @@ export interface paths {
         get: operations["inbox_time_limit"];
         /**
          * Sets the inbox time limit, or takes it away with null, for the messages waiting now too. It
-         *     needs the permission to manage SLAs and access to all customers. A limit in working days, and
-         *     one that cannot be counted, is refused with a sentence.
+         *     needs the permission to manage SLAs and access to all customers. A limit in working days, one
+         *     longer than 720 hours and one that cannot be counted are refused with a sentence.
          */
         put: operations["set_inbox_time_limit"];
         post?: never;
@@ -3988,6 +3988,15 @@ export interface components {
             /** Format: uuid */
             id: string;
         };
+        /** @description The inbox time limit as it holds now. */
+        CurrentInboxTimeLimit: components["schemas"]["InboxTimeLimit"] & {
+            /**
+             * @description Whether a limit can be counted now: not in the coverage of a default SLA with no hours on any
+             *     day, nor while the core does not know the installation's country or time zone. While it
+             *     cannot, the messages in the inbox carry none.
+             */
+            can_be_counted: boolean;
+        };
         /** @description A customer access to give an agent. */
         CustomerAccessChange: {
             /** @enum {string} */
@@ -5575,7 +5584,8 @@ export interface components {
             /**
              * Format: int32
              * @description A ticket is at risk when less than this share of a deadline's time is left, in hundredths:
-             *     from 0, with which no ticket is, to 100.
+             *     from 0, with which no ticket is, to 100. A message waiting in the inbox is near the inbox time
+             *     limit when less than this share of it is left.
              */
             at_risk_below_percent: number;
             /** @description The country whose national holidays the product computes, by its ISO 3166-1 code. */
@@ -5591,7 +5601,7 @@ export interface components {
              */
             time_zone: string;
         };
-        /** @description A time an SLA gives: a number with its unit. */
+        /** @description A time an SLA gives, or the inbox time limit, which is part of no SLA: a number with its unit. */
         SlaTime: {
             /**
              * Format: int32
@@ -10211,7 +10221,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["InboxTimeLimit"];
+                    "application/json": components["schemas"]["CurrentInboxTimeLimit"];
                 };
             };
             401: {

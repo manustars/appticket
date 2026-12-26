@@ -261,27 +261,41 @@ async fn discard(
 /// The time within which a message waiting in the inbox should be sorted.
 #[derive(Serialize, Deserialize, ToSchema)]
 pub struct InboxTimeLimit {
-    /// In minutes or hours, at least 1; null for no limit.
+    /// In minutes or hours, at least 1 and at most 720 hours, 43,200 minutes; null for no limit.
     #[serde(deserialize_with = "Option::deserialize")]
     #[schema(required = true)]
     limit: Option<Amount>,
 }
 
+/// The inbox time limit as it holds now.
+#[derive(Serialize, ToSchema)]
+pub struct CurrentInboxTimeLimit {
+    #[serde(flatten)]
+    time_limit: InboxTimeLimit,
+    /// Whether a limit can be counted now: not in the coverage of a default SLA with no hours on any
+    /// day, nor while the core does not know the installation's country or time zone. While it
+    /// cannot, the messages in the inbox carry none.
+    can_be_counted: bool,
+}
+
 /// The inbox time limit, one for the installation. It counts from when a message arrived, in the
 /// coverage of the default SLA, and by the clock while no SLA exists.
 #[utoipa::path(get, path = "/api/inbox-time-limit", tag = "inbox",
-    responses((status = OK, body = InboxTimeLimit), (status = UNAUTHORIZED, body = Problem)))]
+    responses((status = OK, body = CurrentInboxTimeLimit), (status = UNAUTHORIZED, body = Problem)))]
 async fn inbox_time_limit(
     State(state): State<AppState>,
     _agent: SignedIn,
-) -> Result<Json<InboxTimeLimit>, ApiError> {
+) -> Result<Json<CurrentInboxTimeLimit>, ApiError> {
     let limit = inbox_time_limit::limit(&state.db).await?;
-    Ok(Json(InboxTimeLimit { limit }))
+    Ok(Json(CurrentInboxTimeLimit {
+        time_limit: InboxTimeLimit { limit },
+        can_be_counted: inbox_time_limit::can_be_counted(&state.db, state.clock.now()).await?,
+    }))
 }
 
 /// Sets the inbox time limit, or takes it away with null, for the messages waiting now too. It
-/// needs the permission to manage SLAs and access to all customers. A limit in working days, and
-/// one that cannot be counted, is refused with a sentence.
+/// needs the permission to manage SLAs and access to all customers. A limit in working days, one
+/// longer than 720 hours and one that cannot be counted are refused with a sentence.
 #[utoipa::path(put, path = "/api/inbox-time-limit", tag = "inbox", request_body = InboxTimeLimit,
     responses((status = NO_CONTENT), (status = CONFLICT, body = Problem),
         (status = FORBIDDEN, body = Problem), (status = UNAUTHORIZED, body = Problem)))]
