@@ -2767,7 +2767,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Moves the ticket to another customer, for when it was assigned to the wrong one. */
+        /**
+         * Moves the ticket to another customer, for when it was assigned to the wrong one. It takes that
+         *     customer's SLA, or none, and its deadlines start again from the move.
+         */
         put: operations["move_ticket"];
         post?: never;
         delete?: never;
@@ -2864,7 +2867,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Changes the ticket's priority. */
+        /**
+         * Changes the ticket's priority. Its deadlines start again from the change, with the time its SLA
+         *     gives the new priority as it reads now; the same priority given again changes none.
+         */
         put: operations["set_priority"];
         post?: never;
         delete?: never;
@@ -5977,9 +5983,11 @@ export interface components {
             customer_name: string;
             /**
              * @description The ticket's deadlines, as they stand now: the first response's, on a ticket from mail or
-             *     from the portal, and the solution's, each when its SLA gives the priority the ticket was
-             *     opened with a time for it. One that had not ended when the ticket was closed is given only
-             *     if it was missed by then.
+             *     from the portal, and the solution's, each when its SLA gives the ticket's priority a time for
+             *     it. When the priority changes, or the ticket moves to another customer, they start again: one
+             *     missed by then is given still, so that there can be several of a kind, in the order they
+             *     started in, of which at most the last has not ended. One that had neither ended nor been
+             *     missed by then, or when the ticket was closed, is given no more.
              */
             deadlines: components["schemas"]["TicketDeadline"][];
             /** Format: uuid */

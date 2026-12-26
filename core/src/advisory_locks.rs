@@ -42,9 +42,9 @@
 //!    ([`SLAS`]), then the SLAs and their versions, or one SLA alone, shared, as it is chosen for a
 //!    customer taken before; last the mailbox's cursor, after the message read.
 //!
-//! A ticket being opened takes no lock on the SLAs: it reads its customer's in the statement that
-//! writes the ticket (`tickets::insert_opened`), and refers to a version, which nothing locks more
-//! than that.
+//! A ticket being opened takes no lock on the SLAs, and nor does one that moves to another customer or
+//! changes priority: it reads its customer's, or its own, in the statement that writes the ticket
+//! (`tickets::insert_opened`), and refers to a version, which nothing locks more than that.
 //!
 //! Writing a row that refers to another one locks that one too (`FOR KEY SHARE`), which waits only for
 //! whoever holds it `FOR UPDATE`: what is written after the tickets refers to rows taken before

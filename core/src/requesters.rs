@@ -882,7 +882,8 @@ pub(crate) async fn lock_for_move(
 /// the old customer's, so they leave it, they stop being a key requester, the assets they hold
 /// stay with the old customer without a holder, and their portal sessions end. Their tickets that
 /// are not closed lose an assignee who has no access to the new customer. The move is in the
-/// history of each of them, made by `mover`. Called with [`lock_for_move`] held. A parent
+/// history of each of them, made by `mover`. Each takes the SLA of the new customer, or none, and its
+/// times start again (`ticket_deadlines::start_again`). Called with [`lock_for_move`] held. A parent
 /// ticket stays with the help desk's own organization, so a requester of one does not move.
 pub(crate) async fn move_requester(
     tx: &mut Transaction<'_, Postgres>,
@@ -908,17 +909,25 @@ pub(crate) async fn move_requester(
     crate::catalog::pass_held(tx, requester, None).await?;
     crate::portal::end_sessions(&mut **tx, requester).await?;
     let (to, by) = (NewValue::Customer(customer), Changer::Agent(mover));
-    crate::ticket_history::record(tx, &tickets, to, by, clock.now()).await?;
+    let moved = crate::ticket_history::record(tx, &tickets, to, by, clock.now()).await?;
     // The foreign key cascades the new customer to every ticket of the requester.
     sqlx::query("UPDATE requesters SET customer_id = $2, site_id = NULL WHERE id = $1")
         .bind(requester)
         .bind(customer)
         .execute(&mut **tx)
         .await?;
-    sqlx::query("UPDATE tickets SET updated_at = now() WHERE requester_id = $1")
-        .bind(requester)
-        .execute(&mut **tx)
-        .await?;
+    sqlx::query(concat!(
+        "UPDATE tickets t SET updated_at = now(), sla_version_id = ",
+        crate::customers::sla_version_taken!("$2", "t.origin"),
+        " WHERE t.requester_id = $1"
+    ))
+    .bind(requester)
+    .bind(customer)
+    .execute(&mut **tx)
+    .await?;
+    for (ticket, at) in moved {
+        crate::ticket_deadlines::start_again(tx, ticket, at).await?;
+    }
     crate::tickets::unassign_without_access(tx, &tickets).await?;
     Ok(crate::tickets::Moved {
         moved: tickets.len() as i64,

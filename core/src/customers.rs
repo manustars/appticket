@@ -114,6 +114,29 @@ macro_rules! is_sla_of_customer {
 }
 pub(crate) use is_sla_of_customer;
 
+/// The SQL expression for the version of an SLA a ticket of the origin `$origin` takes as it is
+/// opened for the customer `$customer` or moves to it: that customer's SLA as it reads now; null
+/// when the customer has none, and always for a ticket an add-on opened. Expands to a literal, to put
+/// into `concat!`, from two of them.
+macro_rules! sla_version_taken {
+    ($customer:literal, $origin:literal) => {
+        concat!(
+            "(SELECT v.id FROM customers c
+              JOIN slas s ON ",
+            crate::customers::is_sla_of_customer!(),
+            "
+              JOIN sla_versions v ON v.sla_id = s.id
+              WHERE c.id = ",
+            $customer,
+            " AND ",
+            $origin,
+            " <> 'addon'
+              ORDER BY v.number DESC LIMIT 1)"
+        )
+    };
+}
+pub(crate) use sla_version_taken;
+
 /// Customer summaries: all of them (offboarded ones last), or only `$1` when it is not null; of
 /// those, only the ones within the narrowing `$2` of a customer access when it is not null.
 const SUMMARIES: &str = concat!(

@@ -8597,7 +8597,7 @@
         "tags": [
           "tickets"
         ],
-        "summary": "Moves the ticket to another customer, for when it was assigned to the wrong one.",
+        "summary": "Moves the ticket to another customer, for when it was assigned to the wrong one. It takes that\ncustomer's SLA, or none, and its deadlines start again from the move.",
         "operationId": "move_ticket",
         "parameters": [
           {
@@ -8997,7 +8997,7 @@
         "tags": [
           "tickets"
         ],
-        "summary": "Changes the ticket's priority.",
+        "summary": "Changes the ticket's priority. Its deadlines start again from the change, with the time its SLA\ngives the new priority as it reads now; the same priority given again changes none.",
         "operationId": "set_priority",
         "parameters": [
           {
@@ -16931,7 +16931,7 @@
             "items": {
               "$ref": "#/components/schemas/TicketDeadline"
             },
-            "description": "The ticket's deadlines, as they stand now: the first response's, on a ticket from mail or\nfrom the portal, and the solution's, each when its SLA gives the priority the ticket was\nopened with a time for it. One that had not ended when the ticket was closed is given only\nif it was missed by then."
+            "description": "The ticket's deadlines, as they stand now: the first response's, on a ticket from mail or\nfrom the portal, and the solution's, each when its SLA gives the ticket's priority a time for\nit. When the priority changes, or the ticket moves to another customer, they start again: one\nmissed by then is given still, so that there can be several of a kind, in the order they\nstarted in, of which at most the last has not ended. One that had neither ended nor been\nmissed by then, or when the ticket was closed, is given no more."
           },
           "id": {
             "type": "string",
@@ -16992,7 +16992,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/TicketSla",
-                "description": "The SLA the ticket took from its customer when it was opened; none when the customer had\nnone, and never one on a ticket an add-on opened."
+                "description": "The SLA the ticket took from its customer when it was opened or, since, when it moved to\nanother one, in the version it read in then or when the ticket's priority last changed; none\nwhen the customer had none, and never one on a ticket an add-on opened."
               },
               {
                 "type": "null"

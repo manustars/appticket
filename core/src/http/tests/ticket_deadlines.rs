@@ -1,7 +1,7 @@
 //! A ticket's SLA and its deadlines (docs/domain-rules.md, "SLAs"; ADR 0019): the version of its
 //! customer's SLA the ticket takes as it is opened, by each way of opening one; when its first
-//! response and its solution are due, where each stands as time goes by, how it ends, and which of
-//! the two is nearest. Read on the ticket and on its row of the ticket list, as agents read them.
+//! response and its solution are due, where each stands as time goes by, how it ends, which of the
+//! two is nearest, and how both start again as the ticket's priority or its customer changes. Read on the ticket and on its row of the ticket list, as agents read them.
 //!
 //! The instants expected are worked out by hand from the calendar. The test clock starts on Monday
 //! 2 March 2026 at 10:00 in Rome, 09:00 in UTC.
@@ -119,6 +119,34 @@ impl Desk {
         self.admin
             .does("POST", &uri, reply, StatusCode::ACCEPTED)
             .await;
+    }
+
+    /// The Administrator gives ticket `number` the priority `priority`.
+    async fn gives(&self, number: i64, priority: &str) {
+        let uri = format!("/api/tickets/{number}/priority");
+        self.puts(&uri, json!({"priority": priority})).await;
+    }
+
+    /// The Administrator moves ticket `number` to `customer`, its requester moving along (`move`) or
+    /// staying (`remove`).
+    async fn moves_to(&self, number: i64, customer: Uuid, requester: &str) {
+        let uri = format!("/api/tickets/{number}/customer");
+        let to = json!({"customer_id": customer, "requester": requester});
+        self.admin.does("PUT", &uri, to, StatusCode::OK).await;
+    }
+
+    /// A customer with an SLA by name of its own, whose times are `times` at all hours for a normal
+    /// ticket, and none for another.
+    async fn customer_with(&self, name: &str, sla: &str, times: Value) -> Uuid {
+        let customer = testing::customer(&self.db, name).await;
+        let mut content = office_hours();
+        content["times"] = json!({"normal": times});
+        content["times"]["normal"]["at_all_hours"] = json!(true);
+        let id = make(&self.admin, sla, content).await;
+        let choice = json!({"choice": "named", "sla_id": id});
+        self.puts(&format!("/api/customers/{customer}/sla"), choice)
+            .await;
+        customer
     }
 
     /// The Administrator puts ticket `number` in Waiting for `reason`, on a date when it is agreed.
@@ -665,31 +693,6 @@ async fn a_ticket_closed_without_being_resolved_is_judged_as_it_was_closed(db: P
     }
 }
 
-/// Until each has its own effect on deadlines, a change of priority and a move leave the SLA the
-/// ticket took and its deadline as they were; the threshold is that of the customer the
-/// ticket has.
-#[sqlx::test]
-async fn a_priority_and_a_move_leave_the_deadline_as_it_was(db: PgPool) {
-    let desk = Desk::new(db.clone()).await;
-    let oakmont = testing::customer(&db, "Oakmont").await;
-    make(&desk.admin, "Standard", office_hours()).await;
-    let number = desk.opens(desk.brightfield).await;
-    let uri = format!("/api/customers/{oakmont}/sla-values");
-    let values = json!({"deadlines_to_respect_percent": null, "at_risk_below_percent": 100});
-    desk.puts(&uri, values).await;
-    desk.at("2026-03-03T09:00:00Z");
-
-    let uri = format!("/api/tickets/{number}/priority");
-    desk.puts(&uri, json!({"priority": "urgent"})).await;
-    let as_it_was = format!("Standard 1: solution by {DUE} running");
-    assert_eq!(desk.stands(number).await, as_it_was);
-    let uri = format!("/api/tickets/{number}/customer");
-    let to = json!({"customer_id": oakmont, "requester": "remove"});
-    desk.admin.does("PUT", &uri, to, StatusCode::OK).await;
-    let at_risk = format!("Standard 1: solution by {DUE} at_risk");
-    assert_eq!(desk.stands(number).await, at_risk);
-}
-
 /// When the due instant cannot be worked out, as with a time zone the core does not know any more,
 /// an e-mail opens its ticket all the same, without its deadlines; the deadlines there are keep
 /// their due instants, and are missed after them.
@@ -1037,7 +1040,8 @@ async fn the_first_response_time_never_stops(db: PgPool) {
 /// Only a reply an agent writes on the ticket ends its first response deadline: not a note, an
 /// agent's or an add-on's, not an announcement from the ticket or from its parent, not a message
 /// received, an automatic one included, nor a draft reply an add-on proposed that nobody sent. Nor
-/// does what is done to the ticket: a wait, a resolution, another priority or another customer.
+/// does what is done to the ticket: a wait or a resolution. Another priority and another customer,
+/// which start its time again while no agent replied, find none in any of them.
 #[sqlx::test]
 async fn nothing_but_a_reply_ends_the_first_response(db: PgPool) {
     let desk = Desk::new(db.clone()).await;
@@ -1116,17 +1120,27 @@ async fn nothing_but_a_reply_ends_the_first_response(db: PgPool) {
     in_the_portal.writes_in_the_portal(number).await;
     still("a message received").await;
 
+    // Nor is any of it a reply when the priority changes: the first response's time starts again.
+    desk.at("2026-03-02T10:00:00Z");
+    desk.gives(parent, "high").await;
+    assert_eq!(
+        desk.stands(parent).await,
+        "Standard 1: first_response by 2026-03-02T11:00:00Z running, \
+         solution by 2026-03-03T08:30:00Z running",
+        "another priority after an announcement"
+    );
+    desk.gives(number, "high").await;
     admin.moves(number, "waiting").await;
-    let uri = format!("/api/tickets/{number}/priority");
-    desk.puts(&uri, json!({"priority": "urgent"})).await;
     assert_eq!(
         desk.stands(number).await,
-        format!("Standard 1: first_response by {REPLY_DUE} running, solution stopped"),
-        "a wait and another priority"
+        "Standard 1: first_response by 2026-03-02T11:00:00Z running, solution stopped",
+        "another priority and a wait"
     );
     admin.moves(number, "resolved").await;
-    let resolved = format!("Standard 1: first_response by {REPLY_DUE} running, solution met");
-    assert_eq!(desk.stands(number).await, resolved);
+    assert_eq!(
+        desk.stands(number).await,
+        "Standard 1: first_response by 2026-03-02T11:00:00Z running, solution met"
+    );
 
     // Moved without its requester, it is replied to through the key requester it finds there.
     let oakmont = testing::customer(&db, "Oakmont").await;
@@ -1134,15 +1148,16 @@ async fn nothing_but_a_reply_ends_the_first_response(db: PgPool) {
     crate::key_requesters::mark(&db, otto, Some("otto@oakmont.test"))
         .await
         .unwrap();
-    let uri = format!("/api/tickets/{number}/customer");
-    let to = json!({"customer_id": oakmont, "requester": "remove"});
-    admin.does("PUT", &uri, to, StatusCode::OK).await;
-    assert_eq!(desk.stands(number).await, resolved, "a move");
-    desk.replies(number, "resolved").await;
+    desk.at("2026-03-02T10:30:00Z");
+    desk.moves_to(number, oakmont, "remove").await;
+    let first = "Standard 1: solution met, first_response by 2026-03-02T11:30:00Z";
     assert_eq!(
         desk.stands(number).await,
-        format!("Standard 1: first_response by {REPLY_DUE} met, solution met")
+        format!("{first} running"),
+        "a move"
     );
+    desk.replies(number, "resolved").await;
+    assert_eq!(desk.stands(number).await, format!("{first} met"));
 }
 
 /// The message an agent sends as they resolve the children of a parent is a reply on each child it
@@ -1867,4 +1882,618 @@ async fn the_upgrade_ends_the_deadlines_of_closed_tickets(db: PgPool) {
     }
     desk.all_stand(&[waiting, open], "by 2026-03-06T08:00:00Z running")
         .await;
+}
+
+/// A change of priority starts the times of a ticket again from the change, with those its SLA gives
+/// the new priority: the first response's too while no agent replied, in its own hour to answer, and
+/// not once one has. A ticket opened by hand, whose requester awaits no reply, has none then either.
+/// Each further change does the same, and the deadlines replaced before they were past are given no
+/// more.
+#[sqlx::test]
+async fn a_change_of_priority_starts_the_times_again(db: PgPool) {
+    let desk = Desk::new(db.clone()).await;
+    testing::requester(&db, desk.brightfield, ADA).await;
+    make(&desk.admin, "Standard", office_hours()).await;
+    let waits_for_a_reply = desk.ada_writes().await;
+    let replied = desk.ada_writes().await;
+    let by_hand = desk.opens(desk.brightfield).await;
+    desk.replies(replied, "open").await;
+
+    desk.at("2026-03-02T10:00:00Z");
+    for number in [waits_for_a_reply, replied, by_hand] {
+        desk.gives(number, "high").await;
+    }
+    let solution = "solution by 2026-03-03T08:30:00Z running";
+    assert_eq!(
+        desk.stands(waits_for_a_reply).await,
+        format!("Standard 1: first_response by 2026-03-02T11:00:00Z running, {solution}")
+    );
+    let nearest = desk.nearest(waits_for_a_reply).await;
+    assert_eq!(nearest.as_deref(), Some("first_response"));
+    assert_eq!(
+        desk.stands(replied).await,
+        format!("Standard 1: first_response by {REPLY_DUE} met, {solution}")
+    );
+    assert_eq!(desk.nearest(replied).await.as_deref(), Some("solution"));
+    let by_hand_stands = format!("Standard 1: {solution}");
+    assert_eq!(desk.stands(by_hand).await, by_hand_stands);
+
+    desk.at("2026-03-02T10:30:00Z");
+    desk.gives(waits_for_a_reply, "urgent").await;
+    desk.at("2026-03-02T10:45:00Z");
+    desk.gives(waits_for_a_reply, "low").await;
+    // A day of nine hours and a half and five of them.
+    let low = "first_response by 2026-03-03T10:45:00Z running, solution by 2026-03-09T10:45:00Z";
+    assert_eq!(
+        desk.stands(waits_for_a_reply).await,
+        format!("Standard 1: {low} running")
+    );
+    desk.at("2026-03-03T10:45:00Z");
+    desk.replies(waits_for_a_reply, "open").await;
+    desk.at("2026-03-03T11:00:00Z");
+    desk.gives(waits_for_a_reply, "urgent").await;
+    assert_eq!(
+        desk.stands(waits_for_a_reply).await,
+        "Standard 1: first_response by 2026-03-03T10:45:00Z met, \
+         solution by 2026-03-03T15:00:00Z running"
+    );
+}
+
+/// A deadline missed before the priority changes stays missed, and is given beside the one that
+/// starts then; one exactly at its due instant is not missed, and is given no more. The new ones are
+/// judged by themselves.
+#[sqlx::test]
+async fn a_deadline_missed_before_a_change_of_priority_stays_missed(db: PgPool) {
+    let desk = Desk::new(db.clone()).await;
+    testing::requester(&db, desk.brightfield, ADA).await;
+    make(&desk.admin, "Standard", office_hours()).await;
+    let (on_time, late) = (desk.ada_writes().await, desk.ada_writes().await);
+    desk.at(REPLY_DUE);
+    desk.gives(on_time, "high").await;
+    assert_eq!(
+        desk.stands(on_time).await,
+        "Standard 1: first_response by 2026-03-02T14:00:00Z running, \
+         solution by 2026-03-03T11:30:00Z running"
+    );
+    desk.at(REPLY_LATE);
+    desk.gives(late, "high").await;
+    let missed = format!("Standard 1: first_response by {REPLY_DUE} missed");
+    assert_eq!(
+        desk.stands(late).await,
+        format!(
+            "{missed}, first_response by 2026-03-02T14:00:01Z running, \
+             solution by 2026-03-03T11:30:01Z running"
+        )
+    );
+    assert_eq!(desk.nearest(late).await.as_deref(), Some("first_response"));
+    desk.at("2026-03-02T14:00:01Z");
+    desk.replies(late, "open").await;
+    let first = format!("{missed}, first_response by 2026-03-02T14:00:01Z met");
+    assert_eq!(
+        desk.stands(late).await,
+        format!("{first}, solution by 2026-03-03T11:30:01Z running")
+    );
+
+    desk.at("2026-03-03T11:30:02Z");
+    desk.gives(late, "urgent").await;
+    let missed = format!("{first}, solution by 2026-03-03T11:30:01Z missed");
+    let due = "solution by 2026-03-03T15:30:02Z";
+    let running = format!("{missed}, {due} running");
+    assert_eq!(desk.stands(late).await, running);
+    assert_eq!(desk.nearest(late).await.as_deref(), Some("solution"));
+    desk.at("2026-03-03T15:30:02Z");
+    desk.admin.moves(late, "resolved").await;
+    let met = format!("{missed}, {due} met");
+    assert_eq!(desk.stands(late).await, met);
+    // Reopened, the last one runs on, with none of its time left; the one missed does not.
+    desk.at("2026-03-04T09:00:00Z");
+    desk.admin.moves(late, "open").await;
+    assert_eq!(
+        desk.stands(late).await,
+        format!("{missed}, solution by 2026-03-04T09:00:00Z at_risk")
+    );
+}
+
+/// A change of priority takes the ticket's own SLA as it reads then, edited or retired since, also
+/// when its customer has another one meanwhile. The priority the ticket has already, given again,
+/// changes neither its SLA nor its deadlines, and a ticket without an SLA stays without.
+#[sqlx::test]
+async fn a_change_of_priority_takes_the_ticket_s_sla_as_it_reads(db: PgPool) {
+    let desk = Desk::new(db).await;
+    let without = desk.opens(desk.brightfield).await;
+    let standard = make(&desk.admin, "Standard", office_hours()).await;
+    let number = desk.opens(desk.brightfield).await;
+    let mut edit = office_hours();
+    edit["times"]["high"]["solution"] = json!({"amount": 2, "unit": "hours"});
+    let uri = format!("/api/slas/{standard}/versions");
+    let (status, answer) = desk.admin.call("POST", &uri, Some(edit)).await;
+    assert!(status.is_success(), "{answer}");
+    let premium = make(&desk.admin, "Premium", solution_in(1, "hours", true)).await;
+    for change in [
+        format!("/api/slas/{premium}/default"),
+        format!("/api/slas/{standard}/retire"),
+    ] {
+        desk.admin.does("POST", &change, json!({}), DONE).await;
+    }
+
+    desk.at("2026-03-03T09:00:00Z");
+    desk.gives(number, "normal").await;
+    let as_it_was = format!("Standard 1: solution by {DUE} running");
+    assert_eq!(desk.stands(number).await, as_it_was);
+    desk.gives(number, "high").await;
+    let edited = "Standard 2: solution by 2026-03-03T11:00:00Z running";
+    assert_eq!(desk.stands(number).await, edited);
+    desk.gives(without, "high").await;
+    assert_eq!(desk.stands(without).await, "no SLA");
+}
+
+/// A priority the SLA gives no time for leaves the ticket without a deadline, but for one missed
+/// already, and one that has a time starts it, also on a ticket that had none; a first response an
+/// agent gave while the ticket had no deadline for it is not asked for again.
+#[sqlx::test]
+async fn a_change_to_a_priority_without_a_time_leaves_no_deadline(db: PgPool) {
+    let desk = Desk::new(db.clone()).await;
+    testing::requester(&db, desk.brightfield, ADA).await;
+    let mut content = office_hours();
+    content["times"]["low"] = json!({});
+    make(&desk.admin, "Standard", content).await;
+    let (replied, not_replied) = (desk.ada_writes().await, desk.ada_writes().await);
+    desk.at(REPLY_DUE);
+    desk.gives(replied, "low").await;
+    assert_eq!(desk.stands(replied).await, "Standard 1");
+    assert_eq!(desk.nearest(replied).await, None);
+    desk.at(REPLY_LATE);
+    desk.gives(not_replied, "low").await;
+    let missed = format!("Standard 1: first_response by {REPLY_DUE} missed");
+    assert_eq!(desk.stands(not_replied).await, missed);
+    assert_eq!(desk.nearest(not_replied).await, None);
+    desk.replies(replied, "waiting").await;
+    for number in [replied, not_replied] {
+        for state in ["open", "resolved", "open"] {
+            desk.admin.moves(number, state).await;
+        }
+    }
+    assert_eq!(desk.stands(replied).await, "Standard 1");
+    assert_eq!(desk.stands(not_replied).await, missed);
+
+    desk.at("2026-03-03T09:00:00Z");
+    for number in [replied, not_replied] {
+        desk.gives(number, "high").await;
+    }
+    let solution = "solution by 2026-03-03T17:00:00Z running";
+    assert_eq!(
+        desk.stands(replied).await,
+        format!("Standard 1: {solution}")
+    );
+    assert_eq!(
+        desk.stands(not_replied).await,
+        format!("{missed}, first_response by 2026-03-03T10:00:00Z running, {solution}")
+    );
+}
+
+/// The solution time that starts with a change of priority while the ticket waits is stopped until
+/// the ticket is open again, and then has the whole time the new priority gives it: the first
+/// response's, which never stops, runs from the change. One missed before the ticket waited stays
+/// missed.
+#[sqlx::test]
+async fn a_change_of_priority_while_waiting_leaves_the_solution_time_stopped(db: PgPool) {
+    let desk = Desk::new(db.clone()).await;
+    testing::requester(&db, desk.brightfield, ADA).await;
+    make(&desk.admin, "Standard", office_hours()).await;
+    let (from_mail, late) = (desk.ada_writes().await, desk.opens(desk.brightfield).await);
+    desk.at("2026-03-02T10:00:00Z");
+    desk.waits_for(from_mail, "third_party", None).await;
+    desk.at("2026-03-02T11:00:00Z");
+    desk.gives(from_mail, "high").await;
+    let first = "Standard 1: first_response by 2026-03-02T12:00:00Z";
+    assert_eq!(
+        desk.stands(from_mail).await,
+        format!("{first} running, solution stopped")
+    );
+    // Given another reason to wait, it waits on.
+    desk.waits_for(from_mail, "customer", None).await;
+    desk.at("2026-03-03T09:00:00Z");
+    desk.gives(from_mail, "urgent").await;
+    desk.at("2026-03-03T09:15:00Z");
+    desk.admin.moves(from_mail, "open").await;
+    assert_eq!(
+        desk.stands(from_mail).await,
+        format!(
+            "{first} missed, first_response by 2026-03-03T09:30:00Z running, \
+             solution by 2026-03-03T13:15:00Z running"
+        )
+    );
+
+    desk.at(LATE);
+    desk.waits_for(late, "third_party", None).await;
+    desk.gives(late, "high").await;
+    let missed = format!("by {DUE} missed");
+    desk.all_stand(&[late], &format!("{missed}, solution stopped"))
+        .await;
+    assert_eq!(desk.nearest(late).await, None);
+    desk.at("2026-03-06T07:30:00Z");
+    desk.admin.moves(late, "open").await;
+    desk.all_stand(
+        &[late],
+        &format!("{missed}, solution by 2026-03-06T15:30:00Z running"),
+    )
+    .await;
+}
+
+/// A resolved ticket whose priority changes stays judged at the solution it had, and only the first
+/// response nobody gave yet starts again. Reopened, or put in Waiting, it has the whole solution time
+/// of the new priority, and the deadline it had before is not run on: none, when the new priority
+/// gives no time. Resolved and reopened once more without a change, it runs on as ever.
+#[sqlx::test]
+async fn a_priority_changed_while_resolved_counts_once_the_ticket_is_reopened(db: PgPool) {
+    let desk = Desk::new(db.clone()).await;
+    testing::requester(&db, desk.brightfield, ADA).await;
+    let mut content = office_hours();
+    content["times"]["low"] = json!({});
+    make(&desk.admin, "Standard", content).await;
+    let open = async || desk.opens(desk.brightfield).await;
+    let [reopened, waits, closed, no_time] =
+        [open().await, open().await, open().await, open().await];
+    let from_mail = desk.ada_writes().await;
+    let all = [reopened, waits, closed, no_time];
+    desk.at("2026-03-02T10:00:00Z");
+    for number in all.into_iter().chain([from_mail]) {
+        desk.admin.moves(number, "resolved").await;
+    }
+    desk.at("2026-03-02T11:00:00Z");
+    for number in [reopened, waits, closed, from_mail] {
+        desk.gives(number, "high").await;
+    }
+    desk.gives(no_time, "low").await;
+    desk.all_stand(&all, &format!("by {DUE} met")).await;
+    assert_eq!(
+        desk.stands(from_mail).await,
+        format!(
+            "Standard 1: solution by {DUE} met, first_response by 2026-03-02T12:00:00Z running"
+        )
+    );
+
+    desk.at("2026-03-03T09:00:00Z");
+    desk.admin.moves(closed, "closed").await;
+    desk.all_stand(&[closed], &format!("by {DUE} met")).await;
+    desk.admin.moves(no_time, "open").await;
+    assert_eq!(desk.stands(no_time).await, "Standard 1");
+    desk.admin.moves(reopened, "open").await;
+    desk.all_stand(&[reopened], "by 2026-03-03T17:00:00Z running")
+        .await;
+    desk.admin.moves(waits, "waiting").await;
+    desk.all_stand(&[waits], "stopped").await;
+
+    desk.at("2026-03-03T10:00:00Z");
+    desk.admin.moves(waits, "open").await;
+    desk.all_stand(&[waits], "by 2026-03-04T08:30:00Z running")
+        .await;
+    for number in [reopened, no_time] {
+        desk.admin.moves(number, "resolved").await;
+    }
+    desk.at("2026-03-03T12:00:00Z");
+    for number in [reopened, no_time] {
+        desk.admin.moves(number, "open").await;
+    }
+    desk.all_stand(&[reopened], "by 2026-03-04T09:30:00Z running")
+        .await;
+    assert_eq!(desk.stands(no_time).await, "Standard 1");
+}
+
+/// A ticket resolved late whose priority changes then keeps the deadline it missed, and has another
+/// one once it is reopened; reopened without a change it has none, and one changed after that.
+#[sqlx::test]
+async fn a_ticket_resolved_late_has_another_deadline_after_a_change(db: PgPool) {
+    let desk = Desk::new(db).await;
+    make(&desk.admin, "Standard", office_hours()).await;
+    let changed = desk.opens(desk.brightfield).await;
+    let changed_later = desk.opens(desk.brightfield).await;
+    let both = [changed, changed_later];
+    desk.at(LATE);
+    for number in both {
+        desk.admin.moves(number, "resolved").await;
+    }
+    desk.gives(changed, "high").await;
+    let missed = format!("by {DUE} missed");
+    desk.all_stand(&both, &missed).await;
+    desk.at("2026-03-06T07:30:00Z");
+    for number in both {
+        desk.admin.moves(number, "open").await;
+    }
+    desk.all_stand(&[changed_later], &missed).await;
+    let another = format!("{missed}, solution by 2026-03-06T15:30:00Z running");
+    desk.all_stand(&[changed], &another).await;
+    desk.at("2026-03-06T08:00:00Z");
+    desk.gives(changed_later, "high").await;
+    let another = format!("{missed}, solution by 2026-03-06T16:00:00Z running");
+    desk.all_stand(&[changed_later], &another).await;
+}
+
+/// A ticket that moves to another customer takes that customer's SLA from the move, and its times
+/// start again under it: the default one, one by name, or none, from then on and also when its
+/// priority changes; back at its first customer it takes that one's as it reads then. What was missed
+/// stays missed, and whether one is at risk goes by the new customer's threshold. An agent who sees only the new customer reads that customer's SLA alone.
+#[sqlx::test]
+async fn a_move_takes_the_sla_of_the_new_customer(db: PgPool) {
+    let desk = Desk::new(db.clone()).await;
+    let brightfield = desk.brightfield;
+    let without = desk.opens(brightfield).await;
+    make(&desk.admin, "Standard", office_hours()).await;
+    let hour = |amount: i32| json!({"amount": amount, "unit": "hours"});
+    let times = json!({"first_response": hour(2), "solution": hour(24)});
+    let oakmont = desk
+        .customer_with("Oakmont", "Round the clock", times)
+        .await;
+    let no_sla = testing::customer(&db, "Fernhill").await;
+    let uri = format!("/api/customers/{no_sla}/sla");
+    desk.puts(&uri, json!({"choice": "none"})).await;
+    let only = CustomerAccess::Only([oakmont].into());
+    let limited = agent_with(&db, "lin@northgate.test", &[], &only)
+        .await
+        .in_state(desk.state.clone());
+    let number = desk.opens(brightfield).await;
+
+    desk.at("2026-03-02T20:00:00Z");
+    for number in [number, without] {
+        desk.moves_to(number, oakmont, "remove").await;
+        let at_oakmont = "Round the clock 1: solution by 2026-03-03T20:00:00Z running";
+        assert_eq!(desk.stands(number).await, at_oakmont);
+        assert_eq!(stands(&limited, number).await, at_oakmont);
+    }
+    // At risk by the threshold of the customer it has now.
+    let uri = format!("/api/customers/{oakmont}/sla-values");
+    let values = json!({"deadlines_to_respect_percent": null, "at_risk_below_percent": 100});
+    desk.puts(&uri, values).await;
+    desk.at("2026-03-02T21:00:00Z");
+    assert_eq!(
+        desk.stands(number).await,
+        "Round the clock 1: solution by 2026-03-03T20:00:00Z at_risk"
+    );
+    desk.at("2026-03-03T20:00:01Z");
+    let missed = "solution by 2026-03-03T20:00:00Z missed";
+    desk.moves_to(number, no_sla, "remove").await;
+    assert_eq!(desk.stands(number).await, format!("no SLA: {missed}"));
+    assert_eq!(desk.nearest(number).await, None);
+    desk.gives(number, "high").await;
+    assert_eq!(desk.stands(number).await, format!("no SLA: {missed}"));
+    desk.moves_to(number, brightfield, "remove").await;
+    // At night: eight hours from the next morning.
+    assert_eq!(
+        desk.stands(number).await,
+        format!("Standard 1: {missed}, solution by 2026-03-04T15:30:00Z running")
+    );
+}
+
+/// The tickets of a requester who moves to another customer, from one of them or from the
+/// requester's page, each take its SLA in the state they are in: an open one starts its times again,
+/// but for a first response given already; one that waits has the solution's stopped; one resolved
+/// stays judged as it was until it is reopened; and one closed starts none, and keeps the deadlines
+/// that ended with it.
+#[sqlx::test]
+async fn the_tickets_of_a_requester_who_moves_take_the_new_customer_s_sla(db: PgPool) {
+    let desk = Desk::new(db.clone()).await;
+    let ada = testing::requester(&db, desk.brightfield, ADA).await;
+    make(&desk.admin, "Standard", office_hours()).await;
+    let hour = |amount: i32| json!({"amount": amount, "unit": "hours"});
+    let times = json!({"first_response": hour(2), "solution": hour(24)});
+    let oakmont = desk
+        .customer_with("Oakmont", "Round the clock", times)
+        .await;
+    let mut tickets = Vec::new();
+    for state in ["open", "waiting", "resolved", "closed"] {
+        let number = desk.ada_writes().await;
+        desk.replies(number, state).await;
+        tickets.push(number);
+    }
+    let not_replied = desk.ada_writes().await;
+    let [open, waits, resolved, closed] = tickets[..] else {
+        unreachable!()
+    };
+    // Resolved before it is closed.
+    let solved = desk.ada_writes().await;
+    desk.replies(solved, "resolved").await;
+    desk.admin.moves(solved, "closed").await;
+
+    let met = format!("first_response by {REPLY_DUE} met");
+    let solution_met = format!("{met}, solution by {DUE} met");
+    let check = async |sla: &str, day: &str| {
+        for (number, stands) in [
+            (
+                not_replied,
+                format!(
+                    "first_response by 2026-03-{day}T12:00:00Z running, \
+                     solution by 2026-03-{next}T10:00:00Z running",
+                    next = if day == "02" { "03" } else { "04" }
+                ),
+            ),
+            (
+                open,
+                format!(
+                    "{met}, solution by 2026-03-{next}T10:00:00Z running",
+                    next = if day == "02" { "03" } else { "04" }
+                ),
+            ),
+            (waits, format!("{met}, solution stopped")),
+            (resolved, solution_met.clone()),
+            (closed, met.clone()),
+            (solved, solution_met.clone()),
+        ] {
+            assert_eq!(
+                desk.stands(number).await,
+                format!("{sla} 1: {stands}"),
+                "ticket {number}"
+            );
+        }
+    };
+    desk.at("2026-03-02T10:00:00Z");
+    desk.moves_to(open, oakmont, "move").await;
+    check("Round the clock", "02").await;
+
+    let fernhill = desk.customer_with(
+        "Fernhill",
+        "Day and night",
+        json!({
+            "first_response": hour(2), "solution": hour(24),
+        }),
+    );
+    let fernhill = fernhill.await;
+    desk.at("2026-03-02T11:00:00Z");
+    desk.admin.moves(resolved, "open").await;
+    let reopened = format!("Round the clock 1: {met}, solution by 2026-03-03T11:00:00Z running");
+    assert_eq!(desk.stands(resolved).await, reopened);
+    desk.admin.moves(resolved, "resolved").await;
+    let uri = format!("/api/requesters/{ada}/move");
+    let to = json!({"customer_id": fernhill});
+    desk.admin.does("POST", &uri, to, StatusCode::OK).await;
+    assert_eq!(
+        desk.stands(not_replied).await,
+        "Day and night 1: first_response by 2026-03-02T13:00:00Z running, \
+         solution by 2026-03-03T11:00:00Z running"
+    );
+    assert_eq!(desk.stands(closed).await, format!("Day and night 1: {met}"));
+}
+
+/// A ticket an add-on opened never has an SLA: not after a change of priority, nor after a move to a
+/// customer that has one.
+#[sqlx::test]
+async fn an_add_on_s_ticket_gets_no_sla_from_a_change(db: PgPool) {
+    let desk = Desk::new(db.clone()).await;
+    let oakmont = testing::customer(&db, "Oakmont").await;
+    make(&desk.admin, "Standard", office_hours()).await;
+    let watchtower = addon(&db, &desk.admin, "watchtower", &[TICKETS_WRITE])
+        .await
+        .in_state(desk.state.clone());
+    let body = json!({"customer_id": desk.brightfield, "title": "Disk full", "priority": "low"});
+    let number = opened(&watchtower, "/api/addon/tickets", body).await;
+    desk.gives(number, "urgent").await;
+    assert_eq!(desk.stands(number).await, "no SLA");
+    desk.moves_to(number, oakmont, "remove").await;
+    assert_eq!(desk.stands(number).await, "no SLA");
+}
+
+/// A priority given by accepting an add-on's proposal starts the times again as one given by hand.
+#[sqlx::test]
+async fn an_accepted_priority_starts_the_times_again(db: PgPool) {
+    let desk = Desk::new(db.clone()).await;
+    make(&desk.admin, "Standard", office_hours()).await;
+    let assistant = addon(&db, &desk.admin, "assistant", &[PROPOSALS_WRITE])
+        .await
+        .in_state(desk.state.clone());
+    let number = desk.opens(desk.brightfield).await;
+    let proposal = json!({
+        "ticket_number": number,
+        "content": {"kind": "priority", "priority": "high"},
+        "rationale": {"en": "Nobody can print.", "it": "Nessuno riesce a stampare."},
+    });
+    let uri = "/api/addon/proposals";
+    let made = assistant
+        .does("POST", uri, proposal, StatusCode::CREATED)
+        .await;
+    desk.at("2026-03-03T09:00:00Z");
+    let uri = format!("/api/proposals/{}/accept", made["id"].as_str().unwrap());
+    desk.admin
+        .does("POST", &uri, json!({}), StatusCode::OK)
+        .await;
+    desk.all_stand(&[number], "by 2026-03-03T17:00:00Z running")
+        .await;
+}
+
+/// When the new due instants cannot be worked out, the priority changes and the ticket moves all the
+/// same: it goes without the deadlines, and the log says so, naming the ticket. What was missed stays,
+/// and a later change with the settings right starts the times again.
+#[sqlx::test]
+async fn a_change_whose_deadlines_cannot_be_counted_is_made_all_the_same(db: PgPool) {
+    let desk = Desk::new(db.clone()).await;
+    let oakmont = testing::customer(&db, "Oakmont").await;
+    testing::requester(&db, desk.brightfield, ADA).await;
+    make(&desk.admin, "Standard", office_hours()).await;
+    let (changed, moved) = (desk.ada_writes().await, desk.ada_writes().await);
+    let reopened = desk.opens(desk.brightfield).await;
+    desk.admin.moves(reopened, "resolved").await;
+    desk.gives(reopened, "high").await;
+    desk.at(REPLY_LATE);
+    forget_the_time_zone(&db).await;
+    let logs = super::Logs::default();
+    {
+        let _capturing = logs.capture();
+        desk.gives(changed, "high").await;
+        desk.moves_to(moved, oakmont, "remove").await;
+        desk.admin.moves(reopened, "open").await;
+    }
+    let told = logs.text();
+    for (number, deadline) in [
+        (changed, "FirstResponse"),
+        (changed, "Solution"),
+        (moved, "FirstResponse"),
+        (moved, "Solution"),
+        (reopened, "Solution"),
+    ] {
+        let named = format!("ticket={number} deadline={deadline} ");
+        assert!(told.contains(&named), "{told}");
+    }
+    let missed = format!("Standard 1: first_response by {REPLY_DUE} missed");
+    for number in [changed, moved] {
+        assert_eq!(desk.stands(number).await, missed);
+    }
+    assert_eq!(desk.stands(reopened).await, "Standard 1");
+
+    desk.threshold(25).await;
+    desk.at("2026-03-03T09:00:00Z");
+    desk.gives(changed, "urgent").await;
+    assert_eq!(
+        desk.stands(changed).await,
+        format!(
+            "{missed}, first_response by 2026-03-03T09:30:00Z running, \
+             solution by 2026-03-03T13:00:00Z running"
+        )
+    );
+}
+
+/// A reply and a change of priority at the same moment take their turn on the ticket: a reply that
+/// comes first ends the first response of the old priority, one that comes second that of the new.
+#[sqlx::test]
+async fn a_reply_and_a_change_of_priority_that_cross_take_their_turn(db: PgPool) {
+    let desk = Desk::new(db.clone()).await;
+    testing::requester(&db, desk.brightfield, ADA).await;
+    make(&desk.admin, "Standard", office_hours()).await;
+    let tickets = [desk.ada_writes().await, desk.ada_writes().await];
+    for (number, reply_first) in tickets.into_iter().zip([true, false]) {
+        let id = super::ticket_id(&db, number).await;
+        let replies = format!("/api/tickets/{number}/replies");
+        let reply = json!({"body": "Restart it.", "then": "open"});
+        let priority = format!("/api/tickets/{number}/priority");
+        let (replied, changed) = crossed(
+            &db,
+            ("SELECT 1 FROM tickets WHERE id = $1 FOR UPDATE", id),
+            reply_first,
+            desk.admin.call("POST", &replies, Some(reply)),
+            desk.admin
+                .call("PUT", &priority, Some(json!({"priority": "high"}))),
+        )
+        .await;
+        assert_eq!(replied.0, StatusCode::ACCEPTED, "{}", replied.1);
+        assert_eq!(changed.0, DONE, "{}", changed.1);
+        let ticket = desk.admin.get(&format!("/api/tickets/{number}")).await;
+        let deadlines = ticket["deadlines"].as_array().unwrap();
+        let stand: Vec<_> = deadlines
+            .iter()
+            .map(|d| {
+                // Up to the hour: the change that waited is some microseconds after the other, which
+                // takes the end of its eight hours past the evening, to the morning after.
+                let due = &d["due_at"].as_str().unwrap()[..13];
+                format!(
+                    "{} {due} {}",
+                    d["kind"].as_str().unwrap(),
+                    d["state"].as_str().unwrap()
+                )
+            })
+            .collect();
+        let reply_due = if reply_first {
+            "2026-03-02T13"
+        } else {
+            "2026-03-02T10"
+        };
+        let first = format!("first_response {reply_due} met");
+        assert_eq!(stand, [first.as_str(), "solution 2026-03-03T07 running"]);
+    }
 }

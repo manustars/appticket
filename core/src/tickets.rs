@@ -57,7 +57,9 @@ pub enum Priority {
     Urgent,
 }
 
-/// The agent `agent` gives the ticket the priority `priority`.
+/// The agent `agent` gives the ticket the priority `priority`. When it is another one, the ticket takes
+/// its SLA, if it has one, as it reads now, and its times start again
+/// (`ticket_deadlines::start_again`).
 pub async fn set_priority(
     db: &PgPool,
     clock: &Clock,
@@ -71,15 +73,26 @@ pub async fn set_priority(
     not_closed(state)?;
     let at = ticket_history::instant_on(&mut tx, ticket_id, clock).await?;
     let to = NewValue::Priority(priority);
-    ticket_history::record(&mut tx, &[ticket_id], to, Changer::Agent(agent), at).await?;
+    let by = Changer::Agent(agent);
+    let changed = ticket_history::record(&mut tx, &[ticket_id], to, by, at).await?;
+    // In the one statement that writes the ticket (`advisory_locks`, "The order of locks").
     sqlx::query(
-        "UPDATE tickets SET priority = $2, updated_at = now(), worked_on_by_agent = true
-         WHERE id = $1",
+        "UPDATE tickets t
+         SET priority = $2, updated_at = now(), worked_on_by_agent = true,
+             sla_version_id = CASE WHEN t.priority = $2 THEN t.sla_version_id ELSE (
+                 SELECT v.id FROM sla_versions held
+                 JOIN sla_versions v ON v.sla_id = held.sla_id
+                 WHERE held.id = t.sla_version_id
+                 ORDER BY v.number DESC LIMIT 1) END
+         WHERE t.id = $1",
     )
     .bind(ticket_id)
     .bind(priority)
     .execute(&mut *tx)
     .await?;
+    for (ticket, at) in changed {
+        ticket_deadlines::start_again(&mut tx, ticket, at).await?;
+    }
     tx.commit().await?;
     Ok(())
 }
@@ -533,7 +546,7 @@ async fn move_state(
     if from == to {
         return Ok(());
     }
-    ticket_deadlines::follow(tx, ticket, to, at).await?;
+    ticket_deadlines::follow(tx, ticket, from, to, at).await?;
     let changed_by = match by {
         Changer::Agent(id) => {
             let name: String = sqlx::query_scalar("SELECT name FROM agents WHERE id = $1")
@@ -1011,13 +1024,9 @@ pub(crate) async fn insert_opened(
                               follows_id, opened_by_addon_id, addon_reference,
                               created_at, turn_since, updated_at, sla_version_id)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11, greatest(now(), $11),
-                 (SELECT v.id FROM customers c
-                  JOIN slas s ON ",
-        crate::customers::is_sla_of_customer!(),
-        "
-                  JOIN sla_versions v ON v.sla_id = s.id
-                  WHERE c.id = $3 AND $2 <> 'addon'
-                  ORDER BY v.number DESC LIMIT 1))
+                 ",
+        crate::customers::sla_version_taken!("$3", "$2"),
+        ")
          RETURNING number, sla_version_id",
     ))
     .bind(ticket.id)
@@ -1033,9 +1042,8 @@ pub(crate) async fn insert_opened(
     .bind(ticket.at)
     .fetch_one(&mut **tx)
     .await?;
-    if let Some(version) = sla_version {
-        let (priority, at) = (ticket.priority, ticket.at);
-        ticket_deadlines::start(tx, ticket.id, number, version, origin, priority, at).await?;
+    if sla_version.is_some() {
+        ticket_deadlines::start(tx, ticket.id, &Kind::ALL, ticket.at).await?;
     }
     Ok(number)
 }
@@ -1067,7 +1075,8 @@ pub struct Moved {
 /// customer is outside `access`, the mover's, is not found, as it is read in the transaction: it
 /// may have moved since the agent's request was checked. Nor is the ticket or the new customer
 /// when the mover lost the customer meanwhile. The move is in the history of every ticket
-/// that moves, made by `mover`.
+/// that moves, made by `mover`. Each takes the new customer's SLA, or none, and its times start again
+/// (`ticket_deadlines::start_again`).
 pub async fn move_to_customer(
     db: &PgPool,
     clock: &Clock,
@@ -1132,14 +1141,17 @@ pub async fn move_to_customer(
             let at = ticket_history::instant_on(&mut tx, ticket_id, clock).await?;
             let (to, by) = (NewValue::Customer(customer), Changer::Agent(mover));
             ticket_history::record(&mut tx, &[ticket_id], to, by, at).await?;
-            sqlx::query(
-                "UPDATE tickets SET customer_id = $2, requester_id = NULL, updated_at = now()
-                 WHERE id = $1",
-            )
+            sqlx::query(concat!(
+                "UPDATE tickets t SET customer_id = $2, requester_id = NULL, updated_at = now(),
+                        sla_version_id = ",
+                crate::customers::sla_version_taken!("$2", "t.origin"),
+                " WHERE t.id = $1"
+            ))
             .bind(ticket_id)
             .bind(customer)
             .execute(&mut *tx)
             .await?;
+            ticket_deadlines::start_again(&mut tx, ticket_id, at).await?;
             unassign_without_access(&mut tx, &[ticket_id]).await?;
             Moved { moved: 1, unlinked }
         }
