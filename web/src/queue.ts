@@ -265,6 +265,8 @@ export function withTicket(readings: Readings, ticket: TicketDetail): Readings {
     ...held,
     title: ticket.title,
     state: ticket.state,
+    waiting_reason: ticket.waiting_reason,
+    agreed_date: ticket.agreed_date,
     priority: ticket.priority,
     topic: ticket.topic,
     customer_name: ticket.customer.name,

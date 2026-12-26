@@ -67,6 +67,7 @@ export type SlaSettings = Schemas['SlaSettings']
 export type SlaTime = Schemas['SlaTime']
 export type TicketDetail = Schemas['AgentTicket']
 export type TicketState = Schemas['TicketState']
+export type WaitingReason = Schemas['WaitingReason']
 export type TicketSummary = Schemas['TicketSummary']
 export type TicketTopic = Schemas['TicketTopic']
 export type TimelineEntry = Schemas['TimelineEntry']
@@ -385,8 +386,11 @@ export async function discardProposal(id: string): Promise<void> {
   await call('POST', `/api/proposals/${encodeURIComponent(id)}/discard`)
 }
 
-export async function setState(number: number, state: TicketState): Promise<void> {
-  const request: Schemas['StateChange'] = { state }
+/**
+ * Moves the ticket to another state. To Waiting it needs what the ticket waits for, and the date,
+ * as year, month and day, of an intervention agreed for one.
+ */
+export async function setState(number: number, request: Schemas['StateChange']): Promise<void> {
   await call('PUT', `${ticketPath(number)}/state`, request, { timeoutMs: ticketTimeoutMs })
 }
 

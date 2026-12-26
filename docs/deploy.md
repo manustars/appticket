@@ -254,8 +254,16 @@ set the two again, or edit the SLA. A ticket opened meanwhile gets no deadline a
 time left cannot be counted either, a deadline already running in the hours of a coverage reads as
 running until its due instant, never as at risk.
 
-The core keeps the [history](../GLOSSARY.md#work) of every ticket: each change of its state, its
-priority and its customer, with when it was made and who or what made it. Agents read it through
+A ticket is put in Waiting only with a [waiting reason](../GLOSSARY.md#work): for the customer, for a
+supplier or another third party, or for an intervention agreed for a date, which must not be past by
+the help desk's time zone. The bench asks for it when an agent chooses Waiting; a reply that leaves
+the ticket waiting means waiting for the customer and asks nothing. The upgrade that brings the
+reasons makes every ticket then waiting wait for the customer. A script of yours that puts tickets in
+Waiting through the API (`PUT /api/tickets/{number}/state`) has to give a `waiting_reason` from then
+on, or it is refused. Add-ons are not concerned: they never put a ticket in Waiting.
+
+The core keeps the [history](../GLOSSARY.md#work) of every ticket: each change of its state, of what
+it waits for, of its priority and of its customer, with when it was made and who or what made it. Agents read it through
 the API for now (`/api/tickets/{number}/history`), and nobody changes or deletes it. The upgrade
 that brings it fills it with the changes of state the help desk recorded since it ran release 0.5.0.
 Earlier changes of state, and every change of priority and every move to another customer made

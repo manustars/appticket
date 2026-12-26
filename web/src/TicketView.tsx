@@ -258,7 +258,7 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
             choose(mode)
             askCaret(true)
           }} />
-        <TicketControls ticket={ticket} agents={agents} busy={busy}
+        <TicketControls ticket={ticket} now={now} agents={agents} busy={busy}
           onChange={(action) => change(action, setControlError)} onSignedOut={onSignedOut} />
         {controlError !== null && <p className="error" role="alert">{errorText(controlError)}</p>}
         <AssetsOnTicket ticket={ticket} onChanged={changed} onSignedOut={onSignedOut} />

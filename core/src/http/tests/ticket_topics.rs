@@ -191,7 +191,7 @@ async fn a_retired_topic_is_refused_as_a_new_value_and_kept_where_it_is(db: PgPo
     let on = |action: &str| format!("/api/tickets/{holding}/{action}");
     for (uri, body) in [
         (on("priority"), json!({"priority": "high"})),
-        (on("state"), json!({"state": "waiting"})),
+        (on("state"), super::state_change("waiting")),
         (on("topic"), json!({"topic_id": installation})),
     ] {
         let (status, json) = admin.call("PUT", &uri, Some(body)).await;

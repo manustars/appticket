@@ -3,6 +3,13 @@
 // (ShortInstant in Instant.tsx).
 import { formattingLocale, type Locale } from './i18n/locale'
 
+/** The day it is at `now` by the calendar of the reader's browser, as a date field writes it. */
+export function dayAt(now: number): string {
+  const day = new Date(now)
+  const two = (n: number) => String(n).padStart(2, '0')
+  return `${String(day.getFullYear()).padStart(4, '0')}-${two(day.getMonth() + 1)}-${two(day.getDate())}`
+}
+
 /**
  * An instant in short, in the reader's language and by the calendar of their browser: today
  * its time ("14:05"), earlier this year its day and month ("8 Dec"), before then its date in

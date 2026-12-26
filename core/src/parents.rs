@@ -14,6 +14,7 @@ use crate::error::{Error, Result, rule};
 use crate::outbound::Sender;
 use crate::ticket_history::{Changer, instant_on};
 use crate::tickets::{self, TicketState};
+use crate::waiting::NewState;
 
 #[derive(Serialize, ToSchema, sqlx::FromRow)]
 pub struct RelatedTicket {
@@ -388,7 +389,7 @@ pub async fn resolve_children(
     // The children written on are resolved already; the others now.
     for child in &children {
         if !on_child.iter().any(|(ticket, _)| *ticket == child.id) {
-            let (to, by) = (TicketState::Resolved, Changer::Agent(author));
+            let (to, by) = (NewState::Resolved, Changer::Agent(author));
             let at = instant_on(&mut tx, child.id, clock).await?;
             tickets::change_state(&mut tx, child.id, to, by, at).await?;
         }

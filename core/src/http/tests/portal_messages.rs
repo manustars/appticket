@@ -244,7 +244,7 @@ async fn a_message_reopens_a_waiting_or_resolved_ticket(db: PgPool) {
             &desk.agent,
             "PUT",
             &format!("/api/tickets/{}/state", desk.ada_s),
-            json!({"state": state}),
+            super::state_change(state),
             StatusCode::NO_CONTENT,
         )
         .await;

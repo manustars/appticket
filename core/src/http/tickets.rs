@@ -4,7 +4,7 @@ use axum::{
     http::{HeaderMap, HeaderName, HeaderValue, StatusCode},
 };
 use serde::{Deserialize, Serialize};
-use time::OffsetDateTime;
+use time::{Date, OffsetDateTime};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::{router::OpenApiRouter, routes};
 use uuid::Uuid;
@@ -23,6 +23,7 @@ use crate::tickets::{
     self, AgentTicket, Moved, Priority, RequesterMove, TicketOrigin, TicketState,
 };
 use crate::topics::{self, TicketTopic};
+use crate::waiting::{NewState, WaitingReason, agreed_date_as_written};
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -69,6 +70,13 @@ pub struct TicketSummary {
     assignee_name: Option<String>,
     /// How the ticket came to be.
     origin: TicketOrigin,
+    /// What a waiting ticket waits for; none in any other state.
+    waiting_reason: Option<WaitingReason>,
+    /// The day the intervention the ticket waits for is agreed for, as year, month and day; none
+    /// with any other reason.
+    #[serde(serialize_with = "agreed_date_as_written")]
+    #[schema(value_type = Option<String>, format = Date)]
+    agreed_date: Option<Date>,
     /// The add-on that opened the ticket, if one did.
     opened_by_addon: Option<String>,
     /// The display name that add-on gave, if any: agents read it in place of its name.
@@ -399,7 +407,8 @@ macro_rules! list_query {
             "SELECT t.id, t.number, t.title, t.state, t.priority, t.topic_id, c.name AS customer_name,
                     ticket_requester_address(t.id) AS requester_email, r.name AS requester_name,
                     coalesce(r.departed_at IS NOT NULL, false) AS requester_departed,
-                    a.name AS assignee_name, t.origin, ad.name AS opened_by_addon,
+                    a.name AS assignee_name, t.origin,
+                    t.waiting_reason, t.agreed_date, ad.name AS opened_by_addon,
                     ad.display_name AS opened_by_addon_display_name,
                     t.created_at, t.turn_since, t.updated_at
              FROM tickets t
@@ -622,8 +631,8 @@ async fn get_ticket(
     ))
 }
 
-/// The ticket's history: every change of its state, of its priority and of its customer, newest
-/// first, with who or what made it. A customer outside the agent's customer access that the ticket
+/// The ticket's history: every change of its state, of what it waits for, of its priority and of its
+/// customer, newest first, with who or what made it. A customer outside the agent's customer access that the ticket
 /// moved from or to is null. Changes made before the help desk ran the release that brought the
 /// history are there only where it had recorded them, which it did for those of state.
 #[utoipa::path(get, path = "/api/tickets/{number}/history", tag = "tickets",
@@ -673,7 +682,8 @@ async fn add_note(
 #[derive(Deserialize, ToSchema)]
 pub struct NewReply {
     body: String,
-    /// The state the ticket moves to; waiting (for the requester) when omitted.
+    /// The state the ticket moves to; waiting when omitted. A reply that leaves the ticket waiting
+    /// gives it the reason `customer`, whatever it waited for before.
     #[serde(default)]
     then: Option<TicketState>,
     /// One of the requester's addresses, picked by the agent on a ticket the requester has not
@@ -724,9 +734,24 @@ async fn reply(
 #[derive(Deserialize, ToSchema)]
 pub struct StateChange {
     state: TicketState,
+    /// What the ticket waits for: needed to move it to `waiting`, and refused with any other state.
+    #[serde(default)]
+    waiting_reason: Option<WaitingReason>,
+    /// The day the intervention is agreed for, as year, month and day: needed with the reason
+    /// `agreed_intervention`, and refused with any other. Not before today, by the installation's
+    /// time zone.
+    #[serde(default)]
+    #[schema(format = Date)]
+    agreed_date: Option<String>,
 }
 
 /// Moves the ticket to another state. A closed ticket never changes.
+///
+/// A ticket is put in `waiting` only with a waiting reason, and an `agreed_intervention` needs its
+/// date: without them the change is refused with the `code` `waiting_reason_missing` or
+/// `agreed_date_missing`, and with `agreed_date_past` for a day that is past. Put in `waiting`
+/// again, a waiting ticket changes its reason, or the date, and waits since when it did. A ticket
+/// that leaves `waiting` has no reason.
 #[utoipa::path(put, path = "/api/tickets/{number}/state", tag = "tickets",
     params(("number" = i64, Path, description = "The ticket's number")),
     request_body = StateChange,
@@ -740,7 +765,12 @@ async fn set_state(
 ) -> Result<StatusCode, ApiError> {
     tickets::require_within(&state.db, number, &agent.customer_access).await?;
     agent.grant.require(Permission::WorkTickets)?;
-    tickets::set_state(&state.db, &state.clock, number, change.state, agent.id).await?;
+    let to = NewState::asked(
+        change.state,
+        change.waiting_reason,
+        change.agreed_date.as_deref(),
+    )?;
+    tickets::set_state(&state.db, &state.clock, number, to, agent.id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

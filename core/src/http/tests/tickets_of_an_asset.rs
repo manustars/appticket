@@ -59,7 +59,7 @@ async fn set_state(agent: &Client, number: i64, state: &str) {
         .call(
             "PUT",
             &format!("/api/tickets/{number}/state"),
-            Some(json!({"state": state})),
+            Some(super::state_change(state)),
         )
         .await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{json}");

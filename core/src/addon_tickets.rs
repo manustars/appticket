@@ -12,6 +12,7 @@ use crate::clock::Clock;
 use crate::error::{Error, Result, rule};
 use crate::ticket_history::Changer;
 use crate::tickets::{NoteAuthor, Opener, Opening, Priority, TicketState};
+use crate::waiting::NewState;
 
 /// The longest reference an add-on gives a ticket, in characters, once trimmed.
 pub const MAX_REFERENCE_LENGTH: usize = 255;
@@ -228,7 +229,7 @@ pub async fn resolve(db: &PgPool, clock: &Clock, addon: Uuid, number: i64) -> Re
     if state == TicketState::Resolved {
         return Ok(());
     }
-    let (to, by) = (TicketState::Resolved, Changer::Addon(addon));
+    let (to, by) = (NewState::Resolved, Changer::Addon(addon));
     let at = crate::ticket_history::instant_on(&mut tx, ticket, clock).await?;
     crate::tickets::change_state(&mut tx, ticket, to, by, at).await?;
     tx.commit().await?;
@@ -904,7 +905,7 @@ mod tests {
         resolve(&db, &Clock::system(), watchtower, reopened)
             .await
             .unwrap();
-        crate::tickets::set_state(&db, &Clock::system(), reopened, TicketState::Open, marco)
+        crate::tickets::set_state(&db, &Clock::system(), reopened, NewState::Open, marco)
             .await
             .unwrap();
         assert!(worked_on(reopened).await, "reopened by hand, with no note");

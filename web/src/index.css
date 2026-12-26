@@ -1673,6 +1673,15 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 .ticket-controls .compact-select:is(.fixed, :has(select:disabled)) { border-color: var(--line); opacity: 1; }
 .ticket-controls select:disabled { appearance: none; padding-inline-end: 0.7rem; opacity: 1; }
 .ticket-controls .compact-select:not(.attention) select:disabled { color: var(--text); }
+/* What a ticket is to wait for, asked under the controls before it is put in Waiting. */
+.waiting-question { display: grid; gap: 0.8rem; padding: 0.8rem 1rem; border: 1px solid var(--line); border-radius: 14px; background: var(--sunk); }
+.waiting-question fieldset { display: grid; gap: 0.4rem; min-width: 0; margin: 0; padding: 0; border: 0; }
+.waiting-question legend { margin-bottom: 0.4rem; padding: 0; font-weight: 700; }
+.waiting-question fieldset label { display: flex; align-items: baseline; gap: 0.5rem; margin: 0; }
+.waiting-question fieldset input { width: auto; margin: 0; }
+.waiting-date { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0; }
+.waiting-date input { width: auto; margin: 0; }
+.waiting-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; }
 .compact-select.fixed { padding: 0.3rem 0.7rem; white-space: normal; }
 .compact-select.fixed strong { color: var(--text); font-size: 0.8667rem; overflow-wrap: anywhere; }
 /* Whose tickets, and the new ticket: side by side while there is room. */

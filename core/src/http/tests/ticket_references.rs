@@ -422,7 +422,7 @@ async fn only_the_opener_receives_the_reference_in_ticket_state_changed(db: PgPo
             .call(
                 "PUT",
                 &format!("/api/tickets/{n}/state"),
-                Some(json!({"state": "waiting"})),
+                Some(super::state_change("waiting")),
             )
             .await;
         assert_eq!(status, StatusCode::NO_CONTENT, "{json}");

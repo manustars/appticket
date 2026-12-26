@@ -751,11 +751,13 @@ mod tests {
         );
 
         crate::testing::let_tickets_change_past_the_core(&db).await;
-        sqlx::query("UPDATE tickets SET state = 'waiting' WHERE id = $1")
-            .bind(ticket_id)
-            .execute(&db)
-            .await
-            .unwrap();
+        sqlx::query(
+            "UPDATE tickets SET state = 'waiting', waiting_reason = 'customer' WHERE id = $1",
+        )
+        .bind(ticket_id)
+        .execute(&db)
+        .await
+        .unwrap();
         route_one(&db, &reply("a3@brightfield.test")).await;
         let (number, message): (i64, Uuid) = sqlx::query_as(
             "SELECT t.number, m.id FROM tickets t JOIN messages m ON m.ticket_id = t.id

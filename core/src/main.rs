@@ -63,6 +63,7 @@ mod ticket_history;
 mod tickets;
 mod topics;
 mod triage;
+mod waiting;
 mod working_time;
 
 #[derive(Parser)]

@@ -80,6 +80,21 @@ pub(crate) async fn stored_settings(db: impl PgExecutor<'_>) -> sqlx::Result<Res
     }))
 }
 
+/// Which day it is at `now` by the installation's time zone. One the core does not know, as after
+/// its database of time zones changed, is refused with what to do.
+pub(crate) async fn today(db: impl PgExecutor<'_>, now: OffsetDateTime) -> Result<Date> {
+    let name: String = sqlx::query_scalar("SELECT time_zone FROM installation_settings")
+        .fetch_one(db)
+        .await?;
+    match TimeZone::named(&name) {
+        Some(zone) => Ok(zone.day_at(now)?),
+        None => rule(format!(
+            "the help desk's time zone, {name}, is not one the core knows, so it cannot tell what \
+             day it is: someone who manages SLAs has to set it again"
+        )),
+    }
+}
+
 /// Refuses a share of deadlines to respect, the installation's or a customer's own, that is none.
 pub(crate) fn check_share(percent: i16) -> Result<()> {
     if !(1..=100).contains(&percent) {
@@ -357,7 +372,7 @@ impl Content {
             closed_days: self
                 .closed_days
                 .iter()
-                .map(|day| year_month_day(day))
+                .map(|day| closed_day(day))
                 .collect::<Result<_>>()?,
             national_holidays_closed: self.national_holidays_closed,
             country: settings.country,
@@ -421,15 +436,17 @@ fn hour_and_minute(written: &str) -> Result<Time> {
         })
 }
 
-/// The day written as year, month and day, `2027-06-29`.
-fn year_month_day(written: &str) -> Result<Date> {
+/// The day written as year, month and day, `2027-06-29`; none for what is no day written so.
+pub(crate) fn year_month_day(written: &str) -> Option<Date> {
     let mut parts = written.splitn(3, '-');
-    let mut day = || {
-        let year = digits(parts.next()?, 4)?;
-        let month = Month::try_from(digits::<u8>(parts.next()?, 2)?).ok()?;
-        Date::from_calendar_date(year, month, digits(parts.next()?, 2)?).ok()
-    };
-    day().ok_or_else(|| {
+    let year = digits(parts.next()?, 4)?;
+    let month = Month::try_from(digits::<u8>(parts.next()?, 2)?).ok()?;
+    Date::from_calendar_date(year, month, digits(parts.next()?, 2)?).ok()
+}
+
+/// A closed day an SLA lists by hand, as [`year_month_day`] reads it.
+fn closed_day(written: &str) -> Result<Date> {
+    year_month_day(written).ok_or_else(|| {
         Error::Rule(
             "a closed day is written as year, month and day, such as 2027-06-29, and is a day \
              of the calendar"
@@ -438,8 +455,8 @@ fn year_month_day(written: &str) -> Result<Date> {
     })
 }
 
-/// The day as `year_month_day` reads it.
-fn written_day(day: Date) -> String {
+/// The day as [`year_month_day`] reads it.
+pub(crate) fn written_day(day: Date) -> String {
     format!(
         "{:04}-{:02}-{:02}",
         day.year(),

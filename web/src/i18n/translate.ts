@@ -77,6 +77,9 @@ export function createI18n({ locale, catalog }: Loaded, setLocale: (locale: Loca
       if (!(error instanceof Refused)) return catalog['error.unreachable']
       // Any change can be refused so.
       if (notFromOwnPages(error)) return catalog['error.notFromOwnPages']
+      // A date can be past where the core is while it is not where the browser is, or while the page
+      // was left open overnight.
+      if (error.code === 'agreed_date_past') return catalog['error.agreedDatePast']
       // Any screen that registers an address can be refused so: the customer's and the
       // requester's pages, a new ticket and the inbox.
       return error.code === 'address_outside_domains' ? catalog['error.addressOutsideDomains'] : error.message

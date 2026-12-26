@@ -11,6 +11,7 @@ export interface Messages {
   "theme.dark": { plural: false; placeholders: never; tags: never }
   "error.unreachable": { plural: false; placeholders: never; tags: never }
   "error.addressOutsideDomains": { plural: false; placeholders: never; tags: never }
+  "error.agreedDatePast": { plural: false; placeholders: never; tags: never }
   "error.notFromOwnPages": { plural: false; placeholders: never; tags: never }
   "error.loadFailed": { plural: false; placeholders: never; tags: never }
   "signIn.email": { plural: false; placeholders: never; tags: never }
@@ -141,6 +142,9 @@ export interface Messages {
   "state.waiting": { plural: false; placeholders: never; tags: never }
   "state.resolved": { plural: false; placeholders: never; tags: never }
   "state.closed": { plural: false; placeholders: never; tags: never }
+  "waitingReason.customer": { plural: false; placeholders: never; tags: never }
+  "waitingReason.third_party": { plural: false; placeholders: never; tags: never }
+  "waitingReason.agreed_intervention": { plural: false; placeholders: never; tags: never }
   "priority.low": { plural: false; placeholders: never; tags: never }
   "priority.normal": { plural: false; placeholders: never; tags: never }
   "priority.high": { plural: false; placeholders: never; tags: never }
@@ -270,6 +274,9 @@ export interface Messages {
   "ticket.noRequester": { plural: false; placeholders: never; tags: never }
   "ticket.controls": { plural: false; placeholders: never; tags: never }
   "ticket.state": { plural: false; placeholders: never; tags: never }
+  "ticket.waiting.reason": { plural: false; placeholders: never; tags: never }
+  "ticket.waiting.date": { plural: false; placeholders: never; tags: never }
+  "ticket.waiting.put": { plural: false; placeholders: never; tags: never }
   "ticket.priority": { plural: false; placeholders: never; tags: never }
   "ticket.topic": { plural: false; placeholders: never; tags: never }
   "ticket.noTopic": { plural: false; placeholders: never; tags: never }

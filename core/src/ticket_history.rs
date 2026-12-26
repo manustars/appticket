@@ -1,10 +1,10 @@
 //! The history of each ticket (docs/domain-rules.md, "Tickets"): every change of its state, its
-//! priority and its customer, with its instant and who or what made it. The core's own record,
-//! apart from the events told to add-ons.
+//! waiting reason, its priority and its customer, with its instant and who or what made it. The
+//! core's own record, apart from the events told to add-ons.
 
 use serde::Serialize;
 use sqlx::{PgPool, Postgres, Transaction};
-use time::OffsetDateTime;
+use time::{Date, OffsetDateTime};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -12,6 +12,7 @@ use crate::clock::Clock;
 use crate::customer_access::CustomerAccess;
 use crate::error::{Error, Result};
 use crate::tickets::{Party, Priority, TicketState, message_shown};
+use crate::waiting::{NewState, Waiting, WaitingReason, agreed_date_as_written};
 
 /// Who or what changes a ticket.
 #[derive(Debug, Clone, Copy)]
@@ -27,7 +28,8 @@ pub enum Changer {
 /// What a ticket changes to.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum NewValue {
-    State(TicketState),
+    /// A state, with its waiting reason: on a ticket that waits already, the reason it changes to.
+    State(NewState),
     Priority(Priority),
     /// The customer it moves to.
     Customer(Uuid),
@@ -80,8 +82,8 @@ pub(crate) async fn instant_on(
 /// "The order of locks"). `at` is the instant of the change: [`instant_on`] the ticket, or, for
 /// several, the core's clock, which each takes its last instant in place of where that is later.
 ///
-/// The database refuses a change of a ticket's state, priority or customer that is not here
-/// (migration 0076).
+/// The database refuses a change of a ticket's state, waiting reason, priority or customer that is
+/// not here (migrations 0076 and 0078).
 pub(crate) async fn record(
     tx: &mut Transaction<'_, Postgres>,
     tickets: &[Uuid],
@@ -90,9 +92,13 @@ pub(crate) async fn record(
     at: OffsetDateTime,
 ) -> sqlx::Result<()> {
     let (state, priority, customer) = match to {
-        NewValue::State(state) => (Some(state), None, None),
+        NewValue::State(new) => (Some(new.state()), None, None),
         NewValue::Priority(priority) => (None, Some(priority), None),
         NewValue::Customer(customer) => (None, None, Some(customer)),
+    };
+    let waiting = match to {
+        NewValue::State(new) => new.waiting(),
+        NewValue::Priority(_) | NewValue::Customer(_) => None,
     };
     let (agent, message, addon) = match by {
         Changer::Agent(id) => (Some(id), None, None),
@@ -102,17 +108,26 @@ pub(crate) async fn record(
     sqlx::query(concat!(
         "INSERT INTO ticket_history (ticket_id, changed_at, old_state, new_state,
                                      old_priority, new_priority, old_customer_id, new_customer_id,
-                                     agent_id, message_id, addon_id)
+                                     agent_id, message_id, addon_id,
+                                     old_waiting_reason, old_agreed_date,
+                                     new_waiting_reason, new_agreed_date)
          SELECT t.id,
                 greatest($2, ",
         last_instant!(),
         "),
-                CASE WHEN $3::text IS NOT NULL THEN t.state END, $3,
+                CASE WHEN t.state <> $3 THEN t.state END, CASE WHEN t.state <> $3 THEN $3 END,
                 CASE WHEN $4::text IS NOT NULL THEN t.priority END, $4,
                 CASE WHEN $5::uuid IS NOT NULL THEN t.customer_id END, $5,
-                $6, $7, $8
+                $6, $7, $8,
+                -- What it waited for, when that alone changes.
+                CASE WHEN t.state = $3 THEN t.waiting_reason END,
+                CASE WHEN t.state = $3 THEN t.agreed_date END,
+                $9, $10
          FROM tickets t
-         WHERE t.id = ANY($1) AND (t.state <> $3 OR t.priority <> $4 OR t.customer_id <> $5)
+         WHERE t.id = ANY($1)
+           AND (t.state <> $3 OR t.priority <> $4 OR t.customer_id <> $5
+                OR (t.state = $3 AND (t.waiting_reason, t.agreed_date)
+                                     IS DISTINCT FROM ($9::text, $10::date)))
          ORDER BY t.number"
     ))
     .bind(tickets)
@@ -123,6 +138,8 @@ pub(crate) async fn record(
     .bind(agent)
     .bind(message)
     .bind(addon)
+    .bind(waiting.map(Waiting::reason))
+    .bind(waiting.and_then(Waiting::agreed_date))
     .execute(&mut **tx)
     .await?;
     Ok(())
@@ -145,6 +162,19 @@ pub enum TicketChanged {
     State {
         old: TicketState,
         new: TicketState,
+        /// What the ticket waits for from then on, when it was put in Waiting. Null with any other
+        /// state, and on a change made before the help desk ran the release that asks for a reason.
+        waiting_reason: Option<WaitingReason>,
+        /// The day the intervention it waits for was agreed for, as year, month and day.
+        #[serde(serialize_with = "agreed_date_as_written")]
+        #[schema(value_type = Option<String>, format = Date)]
+        agreed_date: Option<Date>,
+    },
+    /// A waiting ticket went on waiting for another reason, or for an intervention agreed for
+    /// another day.
+    WaitingReason {
+        old: WaitedFor,
+        new: WaitedFor,
     },
     Priority {
         old: Priority,
@@ -156,6 +186,16 @@ pub enum TicketChanged {
         old: Option<ChangedCustomer>,
         new: Option<ChangedCustomer>,
     },
+}
+
+/// What a ticket waited for.
+#[derive(Serialize, ToSchema)]
+pub struct WaitedFor {
+    pub reason: WaitingReason,
+    /// The day the intervention was agreed for, as year, month and day; null with any other reason.
+    #[serde(serialize_with = "agreed_date_as_written")]
+    #[schema(value_type = Option<String>, format = Date)]
+    pub agreed_date: Option<Date>,
 }
 
 /// A customer a ticket moved from or to, by the name it has now.
@@ -196,6 +236,10 @@ pub async fn of_ticket(
         changed_at: OffsetDateTime,
         old_state: Option<TicketState>,
         new_state: Option<TicketState>,
+        old_waiting_reason: Option<WaitingReason>,
+        old_agreed_date: Option<Date>,
+        new_waiting_reason: Option<WaitingReason>,
+        new_agreed_date: Option<Date>,
         old_priority: Option<Priority>,
         new_priority: Option<Priority>,
         old_customer_id: Option<Uuid>,
@@ -221,6 +265,7 @@ pub async fn of_ticket(
     let is_parent = crate::parents::is_parent(db, number).await?;
     let rows: Vec<Row> = sqlx::query_as(concat!(
         "SELECT h.changed_at, h.old_state, h.new_state, h.old_priority, h.new_priority,
+                h.old_waiting_reason, h.old_agreed_date, h.new_waiting_reason, h.new_agreed_date,
                 o.id AS old_customer_id, o.name AS old_customer_name,
                 n.id AS new_customer_id, n.name AS new_customer_name,
                 h.agent_id, a.name AS agent_name, h.message_id IS NOT NULL AS by_message,
@@ -252,11 +297,27 @@ pub async fn of_ticket(
         .map(|row| {
             let change = match (
                 row.old_state.zip(row.new_state),
+                row.old_waiting_reason.zip(row.new_waiting_reason),
                 row.old_priority.zip(row.new_priority),
             ) {
-                (Some((old, new)), _) => TicketChanged::State { old, new },
-                (None, Some((old, new))) => TicketChanged::Priority { old, new },
-                (None, None) => TicketChanged::Customer {
+                (Some((old, new)), _, _) => TicketChanged::State {
+                    old,
+                    new,
+                    waiting_reason: row.new_waiting_reason,
+                    agreed_date: row.new_agreed_date,
+                },
+                (None, Some((old, new)), _) => TicketChanged::WaitingReason {
+                    old: WaitedFor {
+                        reason: old,
+                        agreed_date: row.old_agreed_date,
+                    },
+                    new: WaitedFor {
+                        reason: new,
+                        agreed_date: row.new_agreed_date,
+                    },
+                },
+                (None, None, Some((old, new))) => TicketChanged::Priority { old, new },
+                (None, None, None) => TicketChanged::Customer {
                     old: customer(row.old_customer_id, row.old_customer_name),
                     new: customer(row.new_customer_id, row.new_customer_name),
                 },

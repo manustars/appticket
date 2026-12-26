@@ -38,8 +38,16 @@ fn told(changes: &[Value]) -> Vec<(Value, Value)> {
         .collect()
 }
 
+/// A change of state; one to Waiting is for the customer, as [`Client::moves`] and replies make it.
 fn state(old: &str, new: &str) -> Value {
-    json!({"kind": "state", "old": old, "new": new})
+    let reason = (new == "waiting").then_some("customer");
+    json!({"kind": "state", "old": old, "new": new, "waiting_reason": reason, "agreed_date": null})
+}
+
+/// A change to Waiting made before reasons were asked for.
+fn waiting_with_no_reason() -> Value {
+    json!({"kind": "state", "old": "open", "new": "waiting",
+           "waiting_reason": null, "agreed_date": null})
 }
 
 fn priority(old: &str, new: &str) -> Value {
@@ -639,16 +647,19 @@ async fn the_database_keeps_the_history(db: PgPool) {
     };
 
     for change in [
-        "UPDATE tickets SET state = 'open'",
+        "UPDATE tickets SET state = 'open', waiting_reason = NULL",
         "UPDATE tickets SET priority = 'high'",
         &format!("UPDATE tickets SET customer_id = '{oakmont}', requester_id = NULL"),
         &format!("UPDATE requesters SET customer_id = '{oakmont}'"),
         // Not to be mended before the end, nor with a row from another value than the ticket has.
-        "UPDATE tickets SET state = 'open'; UPDATE tickets SET state = 'waiting'",
+        "UPDATE tickets SET waiting_reason = 'third_party'",
+        "UPDATE tickets SET waiting_reason = 'agreed_intervention', agreed_date = '2027-06-29'",
+        "UPDATE tickets SET state = 'open', waiting_reason = NULL;
+         UPDATE tickets SET state = 'waiting', waiting_reason = 'customer'",
         &format!(
             "INSERT INTO ticket_history (ticket_id, changed_at, old_state, new_state, agent_id)
              SELECT id, now(), 'open', 'resolved', '{}' FROM tickets;
-             UPDATE tickets SET state = 'resolved'",
+             UPDATE tickets SET state = 'resolved', waiting_reason = NULL",
             agent.agent
         ),
     ] {
@@ -696,6 +707,26 @@ async fn the_database_keeps_the_history(db: PgPool) {
             "old_state, new_state",
             "'open', 'waiting'".to_owned(),
             "ticket_history_one_maker",
+        ),
+        (
+            "old_waiting_reason, new_waiting_reason, agent_id",
+            format!("'customer', 'customer', '{marco}'"),
+            "ticket_history_is_a_change",
+        ),
+        (
+            "old_waiting_reason, agent_id",
+            format!("'customer', '{marco}'"),
+            "ticket_history_one_change",
+        ),
+        (
+            "old_state, new_state, new_waiting_reason, agent_id",
+            format!("'waiting', 'open', 'customer', '{marco}'"),
+            "ticket_history_one_change",
+        ),
+        (
+            "old_waiting_reason, new_waiting_reason, agent_id",
+            format!("'customer', 'agreed_intervention', '{marco}'"),
+            "ticket_history_agreed_intervention_has_its_date",
         ),
     ] {
         let why = refused(row(columns, &values)).await;
@@ -815,7 +846,7 @@ async fn the_upgrade_fills_the_history_from_the_recorded_changes_of_state(db: Pg
             vec![
                 (state("open", "resolved"), omar.clone(), 11),
                 (state("waiting", "open"), by_message.clone(), 10),
-                (state("open", "waiting"), omar.clone(), 9),
+                (waiting_with_no_reason(), omar.clone(), 9),
             ],
         ),
         (
@@ -832,16 +863,16 @@ async fn the_upgrade_fills_the_history_from_the_recorded_changes_of_state(db: Pg
             vec![
                 (state("open", "resolved"), omar.clone(), 11),
                 (state("waiting", "open"), by_message.clone(), 10),
-                (state("open", "waiting"), omar.clone(), 9),
+                (waiting_with_no_reason(), omar.clone(), 9),
             ],
         ),
         (
             crossed,
             vec![
                 (state("waiting", "open"), by_message.clone(), 12),
-                (state("open", "waiting"), omar.clone(), 12),
+                (waiting_with_no_reason(), omar.clone(), 12),
                 (state("waiting", "open"), by_message, 10),
-                (state("open", "waiting"), omar.clone(), 9),
+                (waiting_with_no_reason(), omar.clone(), 9),
             ],
         ),
     ] {
