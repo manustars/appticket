@@ -1,5 +1,6 @@
-// State marks: a ticket's state and an asset's state as a shape with its word (span.state and
-// .asset-state in index.css). The shape and the word say the state; its colour only repeats it.
+// State marks: a ticket's state, an asset's state and that of a part of the help desk's own service
+// as a shape with its word (span.state and .asset-state in index.css). The shape and the word say
+// the state; its colour only repeats it.
 // A ticket's state shown as text is the mark here everywhere. An asset's is wherever the mark is
 // all there is to it; three places still write .asset-state by hand, for what they add to it: the
 // numbers above the asset list (a group's name, on a button), what one add-on says of an asset in
@@ -30,3 +31,17 @@ export function AssetStateMark({ state, children }: {
 }) {
   return <span className={`asset-state state-${state}`}>{children}</span>
 }
+
+/**
+ * The state of mail or of a way to sign in: a dot for working or on, a diamond for failing, a
+ * triangle for what asks for attention soon, a ring for waiting or nothing done yet, a hollow square
+ * for off or not configured, then its word, which the caller gives. The shapes are the asset states'.
+ */
+export function ServiceStateMark({ state, children }: {
+  state: 'on' | 'failing' | 'warning' | 'idle' | 'off'
+  children: ReactNode
+}) {
+  return <span className={`asset-state state-${serviceShapes[state]}`}>{children}</span>
+}
+
+const serviceShapes = { on: 'ok', failing: 'problem', warning: 'warning', idle: 'no_answer', off: 'off' } as const

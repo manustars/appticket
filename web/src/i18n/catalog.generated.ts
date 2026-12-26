@@ -1022,6 +1022,8 @@ export interface Messages {
   "remoteSessions.to": { plural: false; placeholders: never; tags: never }
   "remoteSessions.clear": { plural: false; placeholders: never; tags: never }
   "remoteSessions.empty": { plural: false; placeholders: never; tags: never }
+  "remoteSessions.noMatch": { plural: false; placeholders: never; tags: never }
+  "remoteSessions.loading": { plural: false; placeholders: never; tags: never }
   "remoteSessions.started": { plural: false; placeholders: never; tags: never }
   "remoteSessions.view": { plural: false; placeholders: never; tags: never }
   "remoteSessions.ticket": { plural: false; placeholders: never; tags: never }
@@ -1142,6 +1144,7 @@ export interface Messages {
   "addons.order.down": { plural: false; placeholders: "name"; tags: never }
   "addons.register": { plural: false; placeholders: never; tags: "code" }
   "mail.hint": { plural: false; placeholders: never; tags: never }
+  "mail.loading": { plural: false; placeholders: never; tags: never }
   "mail.reading": { plural: false; placeholders: never; tags: never }
   "mail.readingOff": { plural: false; placeholders: never; tags: never }
   "mail.sending": { plural: false; placeholders: never; tags: never }
@@ -1149,13 +1152,15 @@ export interface Messages {
   "mail.server": { plural: false; placeholders: never; tags: never }
   "mail.lastSuccess": { plural: false; placeholders: never; tags: never }
   "mail.never": { plural: false; placeholders: never; tags: never }
-  "mail.lastError": { plural: false; placeholders: "date"; tags: never }
+  "mail.lastError": { plural: false; placeholders: never; tags: never }
   "mail.from": { plural: false; placeholders: never; tags: never }
   "mail.noFrom": { plural: false; placeholders: never; tags: never }
   "mail.outbox": { plural: false; placeholders: never; tags: never }
   "mail.nothingWaiting": { plural: false; placeholders: never; tags: never }
   "mail.waiting": { plural: true; placeholders: "count"; tags: never }
   "mail.waitingSince": { plural: true; placeholders: "count" | "date"; tags: never }
+  "mail.notSent": { plural: true; placeholders: "count"; tags: never }
+  "mail.notSentSince": { plural: true; placeholders: "count" | "date"; tags: never }
   "mail.failing": { plural: false; placeholders: never; tags: never }
   "mail.ticket": { plural: false; placeholders: never; tags: never }
   "mail.subject": { plural: false; placeholders: never; tags: never }
@@ -1163,6 +1168,7 @@ export interface Messages {
   "mail.attempts": { plural: false; placeholders: never; tags: never }
   "mail.nextAttempt": { plural: false; placeholders: never; tags: never }
   "mail.gaveUp": { plural: false; placeholders: never; tags: never }
+  "mail.gaveUpHint": { plural: false; placeholders: never; tags: never }
   "identityProvider.title": { plural: false; placeholders: never; tags: never }
   "identityProvider.off": { plural: false; placeholders: never; tags: never }
   "identityProvider.issuer": { plural: false; placeholders: never; tags: never }
@@ -1172,13 +1178,25 @@ export interface Messages {
   "identityProvider.localSignIn": { plural: false; placeholders: never; tags: never }
   "identityProvider.localSignInOn": { plural: false; placeholders: never; tags: never }
   "identityProvider.localSignInOff": { plural: false; placeholders: never; tags: never }
+  "agentSignIn.title": { plural: false; placeholders: never; tags: never }
+  "agentSignIn.lockedOut": { plural: false; placeholders: never; tags: never }
   "portalSignIn.title": { plural: false; placeholders: never; tags: never }
   "portalSignIn.emailLink": { plural: false; placeholders: never; tags: never }
   "portalSignIn.emailLinkOn": { plural: false; placeholders: never; tags: never }
   "portalSignIn.emailLinkOff": { plural: false; placeholders: never; tags: never }
+  "portalSignIn.emailLinkCannotSend": { plural: false; placeholders: never; tags: never }
   "portalSignIn.provider": { plural: false; placeholders: never; tags: never }
   "portalSignIn.providerOff": { plural: false; placeholders: never; tags: never }
   "mailState.working": { plural: false; placeholders: never; tags: never }
   "mailState.failing": { plural: false; placeholders: never; tags: never }
   "mailState.idle": { plural: false; placeholders: never; tags: never }
+  "mailState.notConfigured": { plural: false; placeholders: never; tags: never }
+  "mailState.configured": { plural: false; placeholders: never; tags: never }
+  "mailState.on": { plural: false; placeholders: never; tags: never }
+  "mailState.off": { plural: false; placeholders: never; tags: never }
+  "mailState.cannotSendLinks": { plural: false; placeholders: never; tags: never }
+  "outboxState.empty": { plural: false; placeholders: never; tags: never }
+  "outboxState.waiting": { plural: false; placeholders: never; tags: never }
+  "outboxState.retrying": { plural: false; placeholders: never; tags: never }
+  "outboxState.gaveUp": { plural: false; placeholders: never; tags: never }
 }

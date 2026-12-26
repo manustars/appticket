@@ -825,7 +825,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .remote-access { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.5rem; }
 .remote-access .error { flex-basis: 100%; margin: 0; }
 .marker.unavailable { border-style: dashed; }
-tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
+tr.offboarded td, tr.retired td { color: var(--muted); }
 
 /* An asset's page. Before its name, its kind's icon. */
 .page-head h1 .kind-icon { margin-right: 0.4rem; vertical-align: -0.2em; color: var(--muted); }
@@ -904,9 +904,11 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
 .asset-state.state-warning::before { width: 12px; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .asset-state.state-problem::before { width: 9px; height: 9px; transform: rotate(45deg); }
 .asset-state.state-no_answer::before { border: 2px solid currentColor; border-radius: 50%; background: transparent; }
+/* Not a state of an asset: a part of the service that is off (ServiceStateMark in StateMark.tsx). */
+.asset-state.state-off::before { width: 9px; height: 9px; border: 2px solid currentColor; border-radius: 1px; background: transparent; }
 @media (forced-colors: active) {
   .asset-state::before { forced-color-adjust: none; background: CanvasText; }
-  .asset-state.state-no_answer::before { border-color: CanvasText; background: transparent; }
+  .asset-state:is(.state-no_answer, .state-off)::before { border-color: CanvasText; background: transparent; }
 }
 /* An add-on's panel: its name, Source or Linked, and its state, in a line. */
 .addon-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.6rem; }
@@ -1022,7 +1024,7 @@ tr.offboarded td, tr.retired td, tr.refused td { color: var(--muted); }
 .asset-list > :is(.filters, .empty, p) { margin: 0; }
 /* The loading line stays in the page while empty, so that its words are heard when they come: out
    of the flow then, taking no gap. */
-.asset-list > .loading-line:empty { position: absolute; }
+.loading-line:empty { position: absolute; }
 /* The four numbers on top, one per group, each a card to press: pressed, it shows its group alone,
    and has the accent's outline, twice as thick, and the raised surface. */
 .tally { display: flex; flex-wrap: wrap; gap: 0.6rem; }
@@ -1330,11 +1332,9 @@ span.priority.urgent { border-color: var(--warn); font-weight: 700; }
 /* The administration is wide enough for the agents' table, whichever the tab, so that the line of
    tabs stays the same from one to the next. */
 .page.admin { max-width: var(--page-wide); }
-/* Administration's forms in a row (adding an agent or an asset kind, an add-on's URL, the record of
-   remote sessions' filters): every field one height, since the browser draws a date a few pixels
-   taller than a select, and a date only as wide as it needs. */
+/* Administration's forms in a row (adding an agent or an asset kind, an add-on's URL): every field
+   one height. */
 .admin .inline-form :is(input, select) { height: 2.4rem; }
-.admin .inline-form input[type='date'] { width: auto; }
 /* The list of topics as the tree it is: each level under its parent, set in by a line that runs
    along the topics under it, as nested lists that screen readers announce with their levels. */
 .topic-tree { list-style: none; margin: 0; padding: 0; }
@@ -1460,16 +1460,43 @@ tr.addon-state td { padding-top: 0; white-space: normal; }
 .addon-order button.end { border-color: transparent; background: transparent; }
 .addon-order button[aria-disabled='true'] svg { opacity: 0.4; }
 
-/* Mail: reading and sending side by side, the outbox below. Each fact's label sits above its value,
-   which leaves a long server name or error the panel's whole width. */
-.mail-sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.9rem; }
-@media (max-width: 40rem) { .mail-sides { grid-template-columns: minmax(0, 1fr); } }
-.mail-facts { display: grid; gap: 0.5rem; margin: 0; }
-.mail-facts dt { color: var(--muted); font-size: 0.8667rem; }
-.mail-facts dd { margin: 0.1rem 0 0; overflow-wrap: anywhere; }
-/* A reply that failed: its subject and why keep a readable width, the table scrolling in its panel
+/* Mail and signing in: two cards beside each other, reading and sending, then agents' and
+   requesters' ways to sign in, with the outbox's across the page between them; one under the other
+   in a narrower window. */
+.mail-cards { display: grid; gap: 0.9rem; }
+@media (width >= 900px) {
+  .mail-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mail-cards > .outbox { grid-column: 1 / -1; }
+}
+/* A server's name or an issuer has no space to break at. */
+.mail-cards .label-values dd { overflow-wrap: anywhere; }
+/* In a narrow window each label stands over its value, which leaves a long error the card's width. */
+@media (width < 600px) {
+  .mail-cards .label-values { grid-template-columns: minmax(0, 1fr); row-gap: 0.1rem; }
+  .mail-cards .label-values > div:not(:last-child) dd { margin-bottom: 0.45rem; }
+}
+/* Each way to sign in: its name and its state in a line, then what there is to say of it. */
+.sign-in-way { display: grid; gap: 0.5rem; }
+.sign-in-way + .sign-in-way { padding-top: 0.7rem; border-top: 1px solid var(--line); }
+.sign-in-way-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.9rem; }
+.card .sign-in-way-head h3 { margin: 0; color: var(--text); font-size: 1rem; font-weight: 700; }
+.sign-in-way-head .asset-state { font-size: 0.8667rem; }
+/* A reply that failed: its subject and why keep a readable width, the table scrolling in its card
    on a narrow window rather than leaving them a word wide. */
-.outbox-failing td.wrap { min-width: 16rem; overflow-wrap: anywhere; }
+.outbox td.wrap { min-width: 16rem; overflow-wrap: anywhere; }
+
+/* The record of remote sessions: its filters in one row that wraps. An asset's customer and a view's
+   add-on stand under them; long names, how a session went and the add-on's identifier wrap rather
+   than widen the table. A refusal is in the danger colour, as on the asset's page, and its words
+   say it. */
+.remote-session-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.6rem; }
+.remote-session-record td { vertical-align: top; }
+.remote-session-record td > .muted { display: block; }
+.remote-session-record :is(.name, .asset) { min-width: 8rem; white-space: normal; overflow-wrap: anywhere; }
+.remote-session-record .asset { min-width: 12rem; }
+.remote-session-record .outcome { min-width: 13rem; white-space: normal; }
+.remote-session-record .outcome.refused { color: var(--danger); font-weight: 600; }
+.remote-session-record .identifier { min-width: 9rem; white-space: normal; overflow-wrap: anywhere; }
 
 /* Agents: long names, addresses and translated actions wrap instead of widening the card. */
 .data.agents td { white-space: normal; overflow-wrap: anywhere; }
