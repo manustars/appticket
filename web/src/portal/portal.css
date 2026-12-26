@@ -29,6 +29,16 @@
   .portal-bar .preferences { grid-area: 3 / 1 / auto / -1; margin: 0; }
 }
 
+/* The session's end and a refused sign-out, above the page and in sight wherever it is scrolled to:
+   a ticket under the list is far from the page's top. What is brought into view stops under them. */
+.portal-notices { position: sticky; top: 0.5rem; z-index: 10; display: grid; gap: 0.5rem; width: min(var(--page-wide), 100%); margin: 0 auto; padding: 0 1rem; }
+.portal-notices > :is(.warning, .error) { margin: 0.75rem 0 0; }
+.portal-notices > .error { padding: 0.6rem 0.8rem; border: 1px solid var(--danger-line); border-radius: var(--radius); background: var(--danger-bg); }
+@media (width >= 1100px) {
+  .portal-notices { top: 4rem; }
+}
+:root:has(.portal-notices > :is(.warning, .error)) { scroll-padding-top: 12rem; }
+
 /* The page: as wide as a form reads well for a new ticket's, wider for the tickets. */
 .portal-page {
   width: min(48rem, 100%);
@@ -41,15 +51,12 @@
 }
 .portal-page.wide { width: min(var(--page-wide), 100%); }
 .portal-page h1 { margin: 0; overflow-wrap: anywhere; }
-.portal-page .warning.session-ending { margin-bottom: 0; }
 
 /* The requester's tickets and the open one: side by side from 1100 px of window up, when the list
    stays under the bar and scrolls by itself, as the bench's queue does, so that a ticket far down
    it opens at its top without losing the place in the list; the ticket under the list below that. */
 .portal-desk { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; align-items: start; }
 .portal-list, .portal-tickets, .portal-open { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 0.9rem; min-width: 0; }
-/* The list takes the focus only to have it when the ticket left is not in it. */
-.portal-list:focus { outline: none; }
 @media (width >= 1100px) {
   .portal-desk { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); }
   /* It stays where the page puts it, under the bar and the page's padding, and ends a little above
@@ -69,6 +76,7 @@
    the choice of states; each pair on two lines where one has no room for it. */
 .portal-head, .portal-list-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem 1rem; }
 .portal-desk h1 { font-size: 1.7333rem; }
+.portal-tickets > .empty { margin: 0; }
 .portal-list-head h2 { margin: 0; color: var(--muted); font-size: 0.8667rem; font-weight: 500; overflow-wrap: anywhere; }
 
 /* A ticket of the list, a card: its number and title, its topic and whose it is, its state, its last
@@ -98,19 +106,15 @@
 .portal-ticket .changed { grid-area: 4 / 1; margin: 0 0.95rem 0.7rem; pointer-events: none; }
 .portal-ticket .changed button { position: relative; pointer-events: auto; }
 .portal-ticket .changed button::after { content: ''; position: absolute; inset: -0.3rem -0.4rem; }
-/* The open ticket's card, outlined in the accent with an edge on its left, as the bench's open row;
-   aria-current says it too. Forced colours drop the shadow: a thicker border on the left instead. */
-.portal-ticket:has(> a[aria-current]) { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent), var(--card-shadow); }
-@media (forced-colors: active) {
-  .portal-ticket:has(> a[aria-current]) { border-color: Highlight; border-inline-start-width: 4px; }
+/* The open ticket's card has the edge of the bench's open row (index.css, with its forced colours),
+   and is outlined in the accent; aria-current says it too. */
+@media (forced-colors: none) {
+  .portal-ticket:has(> a[aria-current]) { border-color: var(--accent); }
 }
 
 /* The open ticket's card: how it is called, where it stands, the conversation, the field to write. */
 .portal-page .back { color: var(--accent); }
 .portal-open h2 { overflow-wrap: anywhere; }
-.portal-open h2 .number { color: var(--muted); }
-/* Where the keyboard is brought as the ticket opens: its heading, which does nothing when pressed. */
-.portal-open h2 > span:focus { outline: none; }
 .portal-open > .card { gap: 0.9rem; padding: 1rem 1.1rem; }
 .portal-open h3 { margin: 0; }
 .portal-conversation, .portal-write { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.6rem; }

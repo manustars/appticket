@@ -80,8 +80,8 @@ export interface Messages {
   "portal.tickets.none": { plural: false; placeholders: never; tags: never }
   "portal.tickets.noneHere": { plural: false; placeholders: never; tags: never }
   "portal.tickets.ofCustomer": { plural: false; placeholders: "customer"; tags: never }
-  "portal.tickets.requester": { plural: false; placeholders: never; tags: never }
-  "portal.tickets.you": { plural: false; placeholders: never; tags: never }
+  "portal.tickets.requester": { plural: false; placeholders: "name"; tags: never }
+  "portal.tickets.yours": { plural: false; placeholders: never; tags: never }
   "portal.tickets.noRequester": { plural: false; placeholders: never; tags: never }
   "portal.tickets.unnamed": { plural: false; placeholders: never; tags: never }
   "portal.filter.label": { plural: false; placeholders: never; tags: never }
@@ -114,6 +114,8 @@ export interface Messages {
   "portal.write.empty": { plural: false; placeholders: never; tags: never }
   "portal.write.gone": { plural: false; placeholders: never; tags: never }
   "portal.write.goneOfCustomer": { plural: false; placeholders: "customer"; tags: never }
+  "portal.write.notSent": { plural: false; placeholders: "number"; tags: never }
+  "portal.write.openTicket": { plural: false; placeholders: never; tags: never }
   "portal.tickets.new": { plural: false; placeholders: never; tags: never }
   "portal.new.heading": { plural: false; placeholders: never; tags: never }
   "portal.new.intro": { plural: false; placeholders: "address"; tags: never }
