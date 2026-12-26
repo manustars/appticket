@@ -1,0 +1,214 @@
+// The open ticket's composer, at the bottom of its conversation (.composer in index.css): a reply or
+// an internal note, the drafts add-ons offer, the state the ticket goes to and what sends it.
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { addNote, reply, Unauthorized, type TicketDetail, type TicketState } from './api/client'
+import { composerMode, isSendKey, replyPossible, replyTo, whyNotSent, type Allowed, type Mode } from './writing'
+import type { SaveState } from './drafts'
+import { useI18n } from './i18n/context'
+import { ReplyDrafts } from './Proposals'
+import { Segmented } from './Segmented'
+
+const strong = (inner: ReactNode) => <strong>{inner}</strong>
+// Closed is left out on purpose: closing is final and goes through the state control and its
+// confirmation.
+const thenStates: TicketState[] = ['open', 'waiting', 'resolved']
+
+/** Asks the composer to put the caret at the end of its text; `seq` tells one request from the next. */
+export interface CaretRequest {
+  seq: number
+  focus: boolean
+}
+
+/** The tallest the composer grows before it scrolls, in px. */
+const composerMaxHeight = () => Math.min(window.innerHeight * 0.6, 520)
+
+export function Composer({ ticket, allowed, body, chosen: picked, draftFrom, caretAsked, saveState, onBody, onChoose, onLeave, onBeforeSend, onDone, onTakeDraft, onChanged, onSignedOut }: {
+  ticket: TicketDetail
+  /** What the agent's role lets them write; the composer is shown only when one of them is possible. */
+  allowed: Allowed
+  body: string
+  /** The mode the agent picked; null for the default. The poll never changes it. */
+  chosen: Mode | null
+  /** The add-on whose accepted draft reply is in the composer, not sent yet, as agents read it. */
+  draftFrom: string | null
+  /** A new request puts the caret after the text, and maybe brings the composer into view with the focus. */
+  caretAsked: CaretRequest | null
+  /** Whether the text is saved as the agent's draft. */
+  saveState: SaveState
+  onBody: (body: string) => void
+  onChoose: (mode: Mode) => void
+  /** The composer lost the focus: save the draft now. */
+  onLeave: () => void
+  /** Resolves once no save of the draft is on its way, which would land after the text is sent. */
+  onBeforeSend: () => Promise<void>
+  /** Sent; `mode` is what was sent. */
+  onDone: (mode: Mode) => void
+  /** An add-on's draft reply the agent uses, with the add-on's name as agents read it. */
+  onTakeDraft: (addon: string, body: string) => void
+  /** Called after an add-on's draft is used or discarded: reads the ticket again. */
+  onChanged: () => Promise<void>
+  onSignedOut: () => void
+}) {
+  const { t, rich, errorText } = useI18n()
+  const requester = ticket.requester
+  const [then, setThen] = useState<TicketState>('waiting')
+  // The address the agent picked, on a ticket the requester has not written on.
+  const [pickedTo, setPickedTo] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  // The same, known at once: a second press of the keys can come before the next render.
+  const sending = useRef(false)
+  const [error, setError] = useState<unknown>(null)
+  // Sending was asked for with nothing written: said until something is.
+  const [nothingToSend, setNothingToSend] = useState(false)
+  const id = useId()
+  // Without a requester there is nobody to reply to, and a closed ticket gets no more replies.
+  const closed = ticket.state === 'closed'
+  const canReply = replyPossible(ticket, allowed)
+  const mode: Mode = composerMode(ticket, picked, allowed)
+  const to = replyTo(requester, pickedTo)
+  // Without a requester, a reply goes to each key requester of the customer, at their contact address.
+  const keyContacts = requester ? [] : (ticket.key_requesters ?? []).map((k) => k.contact_address)
+  const addressed = requester ? to !== null : keyContacts.length > 0
+  // A reply goes to the key requesters: the composer says so instead of naming the requester.
+  const toKeys = !requester && keyContacts.length > 0
+  // The requester has not written on the ticket and has several addresses: the agent picks one.
+  const pickAddress = mode === 'reply' && !!requester && !requester.reply_to && requester.addresses.length > 1
+
+  const form = useRef<HTMLFormElement>(null)
+  const textarea = useRef<HTMLTextAreaElement>(null)
+
+  // The text area grows with what is in it, so that a long draft shows whole, up to a limit.
+  useLayoutEffect(() => {
+    const area = textarea.current
+    if (!area) return
+    area.style.height = 'auto'
+    const borders = area.offsetHeight - area.clientHeight
+    area.style.height = `${Math.min(area.scrollHeight + borders, composerMaxHeight())}px`
+  }, [body, mode])
+
+  useEffect(() => {
+    const area = textarea.current
+    if (!caretAsked || !area) return
+    if (caretAsked.focus) {
+      area.scrollIntoView({ block: 'center' })
+      area.focus()
+    }
+    // Typing goes on after the draft; the text stays scrolled to its start, greeting in view.
+    area.setSelectionRange(area.value.length, area.value.length)
+    area.scrollTop = 0
+  }, [caretAsked])
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    const why = whyNotSent({ sending: sending.current, body, mode, addressed })
+    if (why === 'empty') setNothingToSend(true)
+    if (why !== null) return
+    sending.current = true
+    setBusy(true)
+    setError(null)
+    try {
+      await onBeforeSend()
+      if (mode === 'reply') await reply(ticket.number, body, then, requester && !requester.reply_to ? to : null)
+      else await addNote(ticket.number, body)
+      onBody('')
+      setThen('waiting')
+      onDone(mode)
+    } catch (e) {
+      if (e instanceof Unauthorized) onSignedOut()
+      else setError(e)
+    } finally {
+      sending.current = false
+      setBusy(false)
+    }
+  }
+
+  function sendWithKeys(event: KeyboardEvent) {
+    // From the text and the fields around it; on a button the keys press the button.
+    const field = event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement
+    if (!field || !isSendKey(event.nativeEvent)) return
+    event.preventDefault()
+    // As the button does: an address still to choose is asked for by the browser, on its field.
+    form.current?.requestSubmit()
+  }
+
+  return (
+    <form className={`composer ${mode}`} onSubmit={submit} onKeyDown={sendWithKeys} ref={form}>
+      {/* Held while sending: a change of what is written would be saved as a draft again. */}
+      <Segmented label={t('composer.modes')} value={mode} onChange={onChoose} segments={[
+        { value: 'reply', label: t(toKeys ? 'composer.replyKeyRequesters' : 'composer.reply'), disabled: !canReply || busy },
+        { value: 'note', label: t('composer.note'), disabled: !allowed.note || busy },
+      ]} />
+      <p className="mode-hint" id={`${id}-hint`}>
+        {mode === 'reply' && requester
+          ? requester.reply_to
+            ? rich('composer.hintReplyWroteFrom', { email: requester.reply_to, strong })
+            : to
+              ? rich('composer.hintReply', { email: to, strong })
+              : t('composer.hintPickAddress')
+          : mode === 'reply'
+            ? rich('composer.hintReplyKeyRequesters', {
+              customer: ticket.customer.name, addresses: keyContacts.join(', '), strong,
+            })
+            : closed
+              ? t('composer.hintClosed')
+              : requester || keyContacts.length > 0
+                ? rich('composer.hintNote', { strong })
+                : t('composer.hintNoRequester')}
+      </p>
+      {pickAddress && requester && (
+        <label className="reply-to">
+          {t('composer.to')}{' '}
+          <select value={to ?? ''} required onChange={(e) => setPickedTo(e.target.value)}>
+            {!to && <option value="" disabled>{t('composer.chooseAddress')}</option>}
+            {requester.addresses.map((a) => <option key={a} value={a}>{a}</option>)}
+          </select>
+        </label>
+      )}
+      <ReplyDrafts ticket={ticket} usable={canReply} held={busy} draftInUse={body.trim() !== ''} onUse={onTakeDraft}
+        onDiscarded={() => textarea.current?.focus()} onChanged={onChanged} onSignedOut={onSignedOut} />
+      {draftFrom && mode === 'reply' && (
+        <p className="draft-notice" role="status">
+          {rich('proposals.draftReady', { addon: draftFrom, strong })}
+        </p>
+      )}
+      <label className="visually-hidden" htmlFor={`${id}-body`}>
+        {mode === 'reply' ? t(toKeys ? 'composer.replyKeyRequestersLabel' : 'composer.replyLabel') : t('composer.noteLabel')}
+      </label>
+      {/* Read-only while it is sent: what was typed meanwhile would go away with the text. */}
+      <textarea ref={textarea} id={`${id}-body`} rows={5} value={body} readOnly={busy} aria-describedby={`${id}-hint`}
+        placeholder={mode === 'reply' ? t(toKeys ? 'composer.replyKeyRequestersPlaceholder' : 'composer.replyPlaceholder') : t('composer.notePlaceholder')}
+        onChange={(e) => {
+          setNothingToSend(false)
+          onBody(e.target.value)
+        }} onBlur={onLeave} />
+      <div role="status">{nothingToSend && !body.trim() && <p className="nothing-to-send">{t('composer.nothingToSend')}</p>}</div>
+      {error !== null && <p className="error" role="alert">{errorText(error)}</p>}
+      <div className="composer-foot">
+        {saveState?.kind === 'failed' ? (
+          <span className="draft-status error" role="alert">
+            {t('composer.draftNotSaved', { error: errorText(saveState.error) })}
+          </span>
+        ) : (
+          <span className="draft-status">
+            {t(!saveState ? 'composer.draftsSaved' : saveState.kind === 'saving' ? 'composer.draftSaving' : 'composer.draftSaved')}
+          </span>
+        )}
+        {mode === 'reply' && (
+          <label>
+            {t('composer.then')}{' '}
+            <select value={then} onChange={(e) => setThen(e.target.value as TicketState)}>
+              {thenStates.map((s) => <option key={s} value={s}>{t(`state.${s}`)}</option>)}
+            </select>
+          </label>
+        )}
+        <button type="submit" disabled={busy || !body.trim() || (mode === 'reply' && !addressed)}
+          aria-keyshortcuts="Control+Enter">
+          {mode !== 'reply'
+            ? t('composer.addNote')
+            : requester ? t('composer.send') : t('composer.sendToKeyRequesters', { count: keyContacts.length })}
+          <kbd aria-hidden="true">{t('composer.sendKey')}</kbd>
+        </button>
+      </div>
+    </form>
+  )
+}

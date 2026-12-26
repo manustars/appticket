@@ -310,13 +310,18 @@ export interface Messages {
   "ticket.unlinked": { plural: true; placeholders: "count"; tags: never }
   "ticket.emptyTimeline": { plural: false; placeholders: never; tags: never }
   "ticket.closedNotice": { plural: false; placeholders: never; tags: never }
-  "entry.note": { plural: false; placeholders: never; tags: never }
-  "entry.byAddon": { plural: false; placeholders: "addon"; tags: never }
-  "entry.outgoing": { plural: false; placeholders: never; tags: never }
-  "entry.incoming": { plural: false; placeholders: never; tags: never }
+  "entry.reply": { plural: false; placeholders: "address"; tags: never }
+  "entry.noteForAgents": { plural: false; placeholders: never; tags: never }
+  "entry.role.agent": { plural: false; placeholders: never; tags: never }
+  "entry.role.addon": { plural: false; placeholders: never; tags: never }
+  "entry.role.requester": { plural: false; placeholders: never; tags: never }
+  "entry.role.sender": { plural: false; placeholders: never; tags: never }
+  "entry.stateChanged": { plural: false; placeholders: "state"; tags: never }
+  "entry.customerChanged": { plural: false; placeholders: "customer"; tags: never }
+  "entry.customerChangedOutsideAccess": { plural: false; placeholders: never; tags: never }
+  "entry.changesNotRead": { plural: false; placeholders: "error"; tags: never }
   "entry.writtenInPortal": { plural: false; placeholders: never; tags: never }
   "entry.automatic": { plural: false; placeholders: never; tags: never }
-  "entry.to": { plural: false; placeholders: "address"; tags: never }
   "entry.sent": { plural: false; placeholders: "time"; tags: never }
   "entry.notSent": { plural: false; placeholders: never; tags: never }
   "entry.queued": { plural: false; placeholders: never; tags: never }
@@ -349,10 +354,12 @@ export interface Messages {
   "composer.then": { plural: false; placeholders: never; tags: never }
   "composer.to": { plural: false; placeholders: never; tags: never }
   "composer.chooseAddress": { plural: false; placeholders: never; tags: never }
-  "composer.sendReply": { plural: false; placeholders: "email"; tags: never }
   "composer.sendToKeyRequesters": { plural: true; placeholders: "count"; tags: never }
   "composer.send": { plural: false; placeholders: never; tags: never }
   "composer.addNote": { plural: false; placeholders: never; tags: never }
+  "composer.sendKey": { plural: false; placeholders: never; tags: never }
+  "composer.nothingToSend": { plural: false; placeholders: never; tags: never }
+  "composer.draftsSaved": { plural: false; placeholders: never; tags: never }
   "composer.draftSaving": { plural: false; placeholders: never; tags: never }
   "composer.draftSaved": { plural: false; placeholders: never; tags: never }
   "composer.draftNotSaved": { plural: false; placeholders: "error"; tags: never }
@@ -1054,7 +1061,12 @@ export interface Messages {
   "proposals.topic": { plural: false; placeholders: "topic"; tags: never }
   "proposals.someTopic": { plural: false; placeholders: never; tags: never }
   "proposals.unknown": { plural: false; placeholders: never; tags: never }
-  "proposals.reply": { plural: false; placeholders: never; tags: never }
+  "proposals.draftOffered": { plural: false; placeholders: "addon"; tags: "strong" }
+  "proposals.useDraft": { plural: false; placeholders: never; tags: never }
+  "proposals.discardDraft": { plural: false; placeholders: never; tags: never }
+  "proposals.discardDraftNamed": { plural: false; placeholders: "addon"; tags: never }
+  "proposals.useDraftNamed": { plural: false; placeholders: "addon"; tags: never }
+  "proposals.readDraft": { plural: false; placeholders: never; tags: never }
   "proposals.replaceDraft": { plural: false; placeholders: "addon"; tags: never }
   "proposals.draftReady": { plural: false; placeholders: "addon"; tags: "strong" }
   "account.title": { plural: false; placeholders: never; tags: never }

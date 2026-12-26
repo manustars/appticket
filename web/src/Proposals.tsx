@@ -51,12 +51,8 @@ export function ProposalWhat({ proposal: p }: { proposal: Proposal }) {
       // In the agent's language, marked when it was retired since: such a proposal is refused.
       return <>{rich('proposals.topic', { topic: p.topic ? <TopicPath topic={p.topic} /> : t('proposals.someTopic') })}</>
     case 'reply':
-      return (
-        <>
-          {t('proposals.reply')}
-          <blockquote className="draft">{c.body}</blockquote>
-        </>
-      )
+      // The composer offers it (ReplyDrafts).
+      return null
   }
 }
 
@@ -108,29 +104,25 @@ function ProposalItem({ proposal, message, acceptable = true, busy, onAccept, on
 
 interface TicketProps {
   ticket: TicketDetail
-  /** Whether the composer holds text the agent typed; accepting a draft reply asks before replacing it. */
-  draftInUse: boolean
-  /** An accepted draft reply, for the composer, with the add-on that wrote it as agents read it. */
-  onReplyDraft: (addon: string, body: string) => void
   /** Called after a change: reloads the ticket and the lists. */
   onChanged: () => Promise<void>
   onSignedOut: () => void
 }
 
-/** The open proposals on a ticket, one panel per add-on. */
+/** The open proposals on a ticket, one panel per add-on, but for the draft replies: see ReplyDrafts. */
 export function TicketProposals({ ticket, ...rest }: TicketProps) {
-  const addons = [...new Set(ticket.proposals.map((p) => p.addon))]
+  const proposals = ticket.proposals.filter((p) => p.content?.kind !== 'reply')
+  const addons = [...new Set(proposals.map((p) => p.addon))]
   return (
     <>
       {addons.map((addon) => (
-        <AddonProposals key={addon} addon={addon} ticket={ticket}
-          proposals={ticket.proposals.filter((p) => p.addon === addon)} {...rest} />
+        <AddonProposals key={addon} addon={addon} proposals={proposals.filter((p) => p.addon === addon)} {...rest} />
       ))}
     </>
   )
 }
 
-function AddonProposals({ addon, proposals, draftInUse, onReplyDraft, onChanged, onSignedOut }: TicketProps & {
+function AddonProposals({ addon, proposals, onChanged, onSignedOut }: Omit<TicketProps, 'ticket'> & {
   addon: string
   proposals: Proposal[]
 }) {
@@ -139,19 +131,8 @@ function AddonProposals({ addon, proposals, draftInUse, onReplyDraft, onChanged,
   const id = useId()
   const name = addonName(addon, proposals[0]?.addon_display_name ?? null)
 
-  function accept(p: Proposal) {
-    if (p.content?.kind === 'reply' && draftInUse && !window.confirm(t('proposals.replaceDraft', { addon: name }))) return
-    let body: string | null = null
-    void action.run(async () => {
-      body = (await acceptProposal(p.id)).reply_body ?? null
-    }).then(async () => {
-      if (body !== null) onReplyDraft(name, body)
-      await onChanged()
-    })
-  }
-
-  function discard(p: Proposal) {
-    void action.run(() => discardProposal(p.id)).then(() => onChanged())
+  function decide(decision: () => Promise<unknown>) {
+    void action.run(async () => { await decision() }).then(() => onChanged())
   }
 
   return (
@@ -164,11 +145,84 @@ function AddonProposals({ addon, proposals, draftInUse, onReplyDraft, onChanged,
       <ul className="proposal-list">
         {proposals.map((p) => (
           <ProposalItem key={p.id} proposal={p} busy={action.busy}
-            onAccept={() => accept(p)} onDiscard={() => discard(p)} />
+            onAccept={() => decide(() => acceptProposal(p.id))} onDiscard={() => decide(() => discardProposal(p.id))} />
         ))}
       </ul>
       <Problem error={action.error} />
     </section>
+  )
+}
+
+interface DraftProps extends TicketProps {
+  /** Whether a reply can be written on the ticket: without one there is nowhere to put the draft. */
+  usable: boolean
+  /** While the composer's text is being sent: a draft put in its place would go away with it. */
+  held?: boolean
+  /** Whether the composer holds text; using a draft asks before replacing it. */
+  draftInUse: boolean
+  /** The draft the agent uses, for the composer, with the add-on that wrote it as agents read it. */
+  onUse?: (addon: string, body: string) => void
+  /** Called once a draft is discarded, as its buttons, and the keyboard's place on them, go away. */
+  onDiscarded?: () => void
+}
+
+/** The draft replies add-ons offer, each in a band over the composer's text: to use or to discard. */
+export function ReplyDrafts({ ticket, ...rest }: DraftProps) {
+  return ticket.proposals.map((p) => p.content?.kind === 'reply'
+    && <ReplyDraft key={p.id} proposal={p} draft={p.content.body} {...rest} />)
+}
+
+function ReplyDraft({ proposal: p, draft, usable, held = false, draftInUse, onUse, onDiscarded, onChanged, onSignedOut }: Omit<DraftProps, 'ticket'> & {
+  proposal: Proposal
+  /** What the add-on wrote. */
+  draft: string
+}) {
+  const { t, rich, locale } = useI18n()
+  const { can } = useSession()
+  const action = useAction(onSignedOut)
+  const name = addonName(p.addon, p.addon_display_name)
+  const rationale = inLanguage(p.rationale, locale)
+  const busy = action.busy || held
+
+  function use() {
+    if (draftInUse && !window.confirm(t('proposals.replaceDraft', { addon: name }))) return
+    let body: string | null = null
+    void action.run(async () => {
+      body = (await acceptProposal(p.id)).reply_body ?? null
+    }).then(async () => {
+      if (body !== null) onUse?.(name, body)
+      await onChanged()
+    })
+  }
+
+  function discard() {
+    void action.run(() => discardProposal(p.id)).then(async (ok) => {
+      if (ok) onDiscarded?.()
+      await onChanged()
+    })
+  }
+
+  return (
+    <div className="reply-draft">
+      <p>{rich('proposals.draftOffered', { addon: name, strong: (inner) => <strong>{inner}</strong> })}</p>
+      <div className="proposal-actions">
+        {usable && can(needs(p, false, true)) && (
+          <button type="button" aria-label={t('proposals.useDraftNamed', { addon: name })} disabled={busy} onClick={use}>
+            {t('proposals.useDraft')}
+          </button>
+        )}
+        {can(needs(p, false, false)) && (
+          <button type="button" className="quiet" aria-label={t('proposals.discardDraftNamed', { addon: name })}
+            disabled={busy} onClick={discard}>{t('proposals.discardDraft')}</button>
+        )}
+      </div>
+      <details>
+        <summary>{t('proposals.readDraft')}</summary>
+        {rationale && <p className="rationale">{rationale}</p>}
+        <blockquote className="draft">{draft}</blockquote>
+      </details>
+      <Problem error={action.error} />
+    </div>
   )
 }
 

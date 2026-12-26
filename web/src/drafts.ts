@@ -25,6 +25,11 @@ export interface DraftKeeper {
   changed: (value: DraftValue) => void
   /** Saves now what is waiting, e.g. when the composer loses the focus. */
   flush: () => void
+  /**
+   * Saves now what is waiting, and resolves once no save is on its way, whether they succeeded or
+   * not: one that landed after the text is sent would bring it back as a draft.
+   */
+  settled: () => Promise<void>
   /** The core already holds this: it was loaded, saved by accepting a proposal, or cleared by sending. */
   known: (value: DraftValue) => void
 }
@@ -67,6 +72,11 @@ export function useDraftKeeper(number: number, onSignedOut: () => void): DraftKe
 
   const flush = useCallback(() => save(false), [save])
 
+  const settled = useCallback(() => {
+    save(false)
+    return queue.current
+  }, [save])
+
   const known = useCallback((value: DraftValue) => {
     clearTimeout(timer.current)
     pending.current = null
@@ -85,5 +95,5 @@ export function useDraftKeeper(number: number, onSignedOut: () => void): DraftKe
     }
   }, [save])
 
-  return { saveState, changed, flush, known }
+  return { saveState, changed, flush, settled, known }
 }

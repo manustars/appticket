@@ -76,6 +76,7 @@ export type FiguresPerAgentRecordEntry = Schemas['FiguresPerAgentRecordEntry']
 export type StatisticsShare = Schemas['StatisticsShare']
 export type StatisticsShareFigure = Schemas['StatisticsShareFigure']
 export type StatisticsSla = Schemas['StatisticsSla']
+export type TicketChange = Schemas['TicketChange']
 export type TicketDetail = Schemas['AgentTicket']
 export type TicketOrigin = Schemas['TicketOrigin']
 export type TicketState = Schemas['TicketState']
@@ -376,6 +377,11 @@ const servicePath = (id: string) => `/api/services/${encodeURIComponent(id)}`
 /** Given up, as a failure, when no answer comes in 30 seconds: the ticket's controls wait for it. */
 export function getTicket(number: number, ownRefresh: OwnRefresh = false): Promise<TicketDetail> {
   return json('GET', ticketPath(number), undefined, { ownRefresh, timeoutMs: ticketTimeoutMs })
+}
+
+/** The changes of the ticket, newest first; given up as reading the ticket is, as they are read together. */
+export function getTicketHistory(number: number, ownRefresh: OwnRefresh = false): Promise<TicketChange[]> {
+  return json('GET', `${ticketPath(number)}/history`, undefined, { ownRefresh, timeoutMs: ticketTimeoutMs })
 }
 
 /** A note is internal: it is never sent to anyone. */
