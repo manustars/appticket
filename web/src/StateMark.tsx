@@ -4,7 +4,7 @@
 // A ticket's state shown as text is the mark here everywhere. An asset's is wherever the mark is
 // all there is to it; three places still write .asset-state by hand, for what they add to it: the
 // numbers above the asset list (a group's name, on a button), what one add-on says of an asset in
-// its row (.addon-says), and the shape beside a live detail (LiveDetails.tsx).
+// its row and on a ticket (.addon-says), and the shape beside a live detail (LiveDetails.tsx).
 import type { ReactNode } from 'react'
 import type { TicketState } from './api/client'
 import { useI18n } from './i18n/context'

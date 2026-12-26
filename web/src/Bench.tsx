@@ -60,7 +60,7 @@ export function Bench({ filters, number, listHref, tickets, onFilters, onChanged
   const queue = useQueue(filters, onSignedOut)
   const { readings, refresh, put } = queue
   // Every wait on the queue is counted from the same instant, a minute at a time.
-  const now = useNow(true)
+  const now = useNow()
   const groups = useMemo(() => groupRows(readings ?? {}, filters.states, now), [readings, filters.states, now])
   const narrow = useNarrow()
   const [opening, setOpening] = useState(false)

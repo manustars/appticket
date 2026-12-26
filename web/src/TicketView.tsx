@@ -27,14 +27,12 @@ import { Conversation } from './Conversation'
 import { useDraftKeeper } from './drafts'
 import { PageHead } from './PageHead'
 import { ReplyDrafts, TicketProposals } from './Proposals'
-import { DepartedMarker } from './DepartedMarker'
 import { FollowedTicket } from './FollowedTicket'
 import { originWords } from './origin'
-import { breakAfterAt, requesterLabel } from './people'
-import { requesterHref } from './route'
+import { RequesterCard } from './RequesterCard'
 import { useSession } from './session'
 import { TicketAbout, TicketControls, TurnBand } from './TicketHead'
-import { TicketAssets, TicketFamily, TicketServices } from './TicketLinks'
+import { TicketFamily, TicketServices } from './TicketLinks'
 import { RequesterMoveWarnings, UnlinkWarning } from './MoveWarnings'
 import { useMovePreview } from './movePreview'
 import { useLoad } from './useAction'
@@ -121,6 +119,7 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
   const pickedMode = useRef<DraftMode | null>(null)
   // What says that nothing can be written: the keyboard goes there when a draft's band goes away.
   const notice = useRef<HTMLParagraphElement>(null)
+  const context = useRef<HTMLElement>(null)
   const id = useId()
 
   const fail = useCallback((error: unknown, show: (error: unknown) => void) => {
@@ -233,6 +232,21 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
   }, [load, onChanged])
 
   /**
+   * After a change of the ticket's linked assets, or a decision on one of its proposals. A
+   * proposal decided on and an asset unlinked go away with the button that was pressed: the
+   * keyboard then goes on from `part`, the part of the context it was in, or from the whole context
+   * when that went too, rather than from the top of the page.
+   */
+  const contextChanged = useCallback(async (part?: HTMLElement | null) => {
+    await changed()
+    requestAnimationFrame(() => {
+      if (document.activeElement !== document.body) return
+      const next = part?.isConnected ? part : context.current
+      next?.focus({ preventScroll: true })
+    })
+  }, [changed])
+
+  /**
    * Runs a change, then reloads the ticket and the lists. Returns whether it succeeded; `show` shows
    * why it did not, where the change was asked for.
    */
@@ -308,7 +322,6 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
         <TicketControls ticket={ticket} now={now} agents={agents} busy={busy}
           onChange={(action) => change(action, setControlError)} onSignedOut={onSignedOut} />
         {controlError !== null && <p className="error" role="alert">{errorText(controlError)}</p>}
-        <AssetsOnTicket ticket={ticket} onChanged={changed} onSignedOut={onSignedOut} />
         {historyError !== null && (
           <p className="error" role="alert">{t('entry.changesNotRead', { error: errorText(historyError) })}</p>
         )}
@@ -351,8 +364,10 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
         )}
       </div>
 
-      <div className="ticket-side">
-        <TicketProposals ticket={ticket} onChanged={changed} onSignedOut={onSignedOut} />
+      <section className="ticket-side" aria-label={t('ticket.context')} ref={context} tabIndex={-1}>
+        {requester && <RequesterCard key={requester.id} ticket={ticket} requester={requester} onSignedOut={onSignedOut} />}
+        <AssetsOnTicket ticket={ticket} onChanged={contextChanged} onAttempted={changed} onSignedOut={onSignedOut} />
+        <TicketProposals ticket={ticket} onChanged={contextChanged} onSignedOut={onSignedOut} />
 
         <section className="panel" aria-labelledby={`${id}-details`}>
           <h2 id={`${id}-details`}>{t('ticket.details')}</h2>
@@ -370,23 +385,13 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
                 )}
               </dd>
             </div>
-            <div>
-              <dt>{t('ticket.requester')}</dt>
-              <dd>
-                {requester
-                  ? (
-                    <>
-                      <a href={requesterHref(requester.id)}>
-                        {requester.name && requester.email
-                          ? <>{requester.name} <span className="muted">&lt;{breakAfterAt(requester.email)}&gt;</span></>
-                          : requesterLabel(t, requester.name, requester.email)}
-                      </a>
-                      {requester.departed && <DepartedMarker />}
-                    </>
-                  )
-                  : <span className="muted">{t('ticket.noRequester')}</span>}
-              </dd>
-            </div>
+            {/* A requester has their card above. */}
+            {!requester && (
+              <div>
+                <dt>{t('ticket.requester')}</dt>
+                <dd><span className="muted">{t('ticket.noRequester')}</span></dd>
+              </div>
+            )}
             <div>
               <dt>{t('ticket.opened')}</dt>
               <dd className="when">
@@ -435,10 +440,9 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
           {actionError !== null && <p className="error" role="alert">{errorText(actionError)}</p>}
         </section>
 
-        <TicketAssets ticket={ticket} onChanged={changed} onSignedOut={onSignedOut} />
         <TicketServices ticket={ticket} onChanged={changed} onSignedOut={onSignedOut} />
         <TicketFamily ticket={ticket} onChanged={changed} onSignedOut={onSignedOut} />
-      </div>
+      </section>
     </div>
   )
 }

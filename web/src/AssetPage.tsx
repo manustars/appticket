@@ -218,7 +218,7 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
         )}
         <div className="asset-main">
           {asks && !notAsked && addons.map((addon) => (
-            <AddonPanel key={addon} asset={a} addon={addon} details={detailsOf(addon)} typed answeredAt={answeredAt}
+            <AddonPanel key={addon} asset={a} addon={addon} details={detailsOf(addon)} answeredAt={answeredAt}
               onAttempted={() => void reloadSessions()} onSignedOut={onSignedOut} />
           ))}
           <AssetTickets assetId={a.id} tickets={tickets} title={t('asset.tickets')} empty={t('asset.noTickets')} />

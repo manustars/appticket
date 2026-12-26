@@ -32,6 +32,6 @@ export function Instant({ at, children }: { at: string; children: string }) {
  */
 export function ShortInstant({ at }: { at: string }) {
   const { locale } = useI18n()
-  const now = useNow(true)
+  const now = useNow()
   return <Instant at={at}>{shortTime(at, now, locale)}</Instant>
 }
