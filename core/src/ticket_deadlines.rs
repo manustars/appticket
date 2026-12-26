@@ -1,7 +1,8 @@
-//! The deadlines of each ticket (docs/domain-rules.md, "SLAs"; ADR 0019): for now that of the
-//! solution, counted from the ticket's opening by the version of the SLA the ticket took. Its due
-//! instant is worked out once, as it starts; where a deadline stands is read from that instant
-//! whenever someone looks, so that no job has to run for one to show as at risk or missed.
+//! The deadlines of each ticket (docs/domain-rules.md, "SLAs"; ADR 0019): that of the first
+//! response, on a ticket from mail or from the portal, and that of the solution, both counted from
+//! the ticket's opening by the version of the SLA the ticket took. The due instant of each is worked
+//! out once, as it starts; where a deadline stands is read from that instant whenever someone looks,
+//! so that no job has to run for one to show as at risk or missed.
 //!
 //! Only agents are given them: neither add-ons nor requesters read a ticket's SLA or deadlines.
 
@@ -14,15 +15,17 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::error::Result;
-use crate::tickets::Priority;
+use crate::tickets::{Priority, TicketOrigin};
 use crate::working_time::{Calculator, Counting};
 
-/// What a deadline is for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema, sqlx::Type)]
+/// What a deadline is for, the first response before the solution.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, ToSchema, sqlx::Type)]
 #[serde(rename_all = "snake_case")]
 #[sqlx(type_name = "text", rename_all = "snake_case")]
 #[schema(as = TicketDeadlineKind)]
 pub enum Kind {
+    /// The ticket's first response: it ends with the first reply an agent writes on the ticket.
+    FirstResponse,
     /// The ticket's solution: it ends when the ticket is resolved.
     Solution,
 }
@@ -52,6 +55,10 @@ pub struct TicketDeadline {
     #[serde(with = "time::serde::rfc3339")]
     pub due_at: OffsetDateTime,
     pub state: State,
+    /// Whether it is the nearest of the ticket's deadlines: of those that have not ended, a missed
+    /// one included, the one due first; when both are due at the same instant, the first response's.
+    /// No deadline of a ticket is when all have ended, as on a closed ticket.
+    pub nearest: bool,
 }
 
 /// How a deadline ended.
@@ -62,17 +69,19 @@ enum Outcome {
     Missed,
 }
 
-/// Starts the solution deadline of the ticket numbered `number`, opened at `at` with `priority`,
-/// which took the version `version` of an SLA; none when the version gives the priority no solution
-/// time. When its due instant cannot be worked out, which a later change of the installation's
-/// settings can bring about, for a time that counts at all hours too (docs/domain-rules.md, "SLAs"),
-/// the ticket goes without the deadline and the log says so: what opens a ticket, a received message
-/// above all, never waits for the settings to be put right.
+/// Starts the deadlines of the ticket numbered `number`, opened at `at` from `origin` with
+/// `priority`, which took the version `version` of an SLA: the solution's and, on a ticket from mail
+/// or from the portal, whose requester awaits a reply, the first response's; none of a kind the
+/// version gives the priority no time for. When a due instant cannot be worked out, which a later
+/// change of the installation's settings can bring about, for a time that counts at all hours too
+/// (docs/domain-rules.md, "SLAs"), the ticket goes without that deadline and the log says so: what
+/// opens a ticket, a received message above all, never waits for the settings to be put right.
 pub(crate) async fn start(
     tx: &mut Transaction<'_, Postgres>,
     ticket: Uuid,
     number: i64,
     version: Uuid,
+    origin: TicketOrigin,
     priority: Priority,
     at: OffsetDateTime,
 ) -> sqlx::Result<()> {
@@ -81,49 +90,62 @@ pub(crate) async fn start(
         .remove(&version)
         .ok_or_else(|| sqlx::Error::Decode("a version of an SLA says nothing".into()))?;
     let times = content.times.of(priority);
-    let Some(solution) = times.solution else {
-        return Ok(());
+    let first_response = match origin {
+        TicketOrigin::Mail | TicketOrigin::Portal => times.first_response,
+        TicketOrigin::Agent | TicketOrigin::Addon => None,
     };
+    if first_response.is_none() && times.solution.is_none() {
+        return Ok(());
+    }
     let counting = times.counting();
-    let counted = crate::slas::stored_settings(&mut **tx)
+    let calculator = crate::slas::stored_settings(&mut **tx)
         .await?
         .and_then(|settings| content.calculator(&settings))
-        .map_err(|e| e.to_string())
-        .and_then(|calculator| {
-            let counted = solution.counted_from(&calculator, counting, at);
+        .map_err(|e| e.to_string());
+    for (kind, time) in [
+        (Kind::FirstResponse, first_response),
+        (Kind::Solution, times.solution),
+    ] {
+        let Some(time) = time else {
+            continue;
+        };
+        let counted = calculator.as_ref().map_err(String::clone);
+        let counted = counted.and_then(|calculator| {
+            let counted = time.counted_from(calculator, counting, at);
             counted.map_err(|e| e.to_string())
         });
-    let (working_time, due_at) = match counted {
-        Ok(counted) => counted,
-        Err(why) => {
-            tracing::warn!(ticket = number, sla_version = %version, why,
-                "the solution deadline of a ticket cannot be worked out: the ticket is opened \
-                 without it");
-            return Ok(());
-        }
-    };
-    sqlx::query(
-        "INSERT INTO ticket_deadlines (ticket_id, kind, started_at, working_seconds, at_all_hours,
-                                       due_at)
-         VALUES ($1, $2, $3, $4, $5, $6)",
-    )
-    .bind(ticket)
-    .bind(Kind::Solution)
-    .bind(at)
-    .bind(working_time.whole_seconds())
-    .bind(counting == Counting::AtAllHours)
-    .bind(due_at)
-    .execute(&mut **tx)
-    .await?;
+        let (working_time, due_at) = match counted {
+            Ok(counted) => counted,
+            Err(why) => {
+                tracing::warn!(ticket = number, deadline = ?kind, sla_version = %version, why,
+                    "a deadline of a ticket cannot be worked out: the ticket is opened without it");
+                continue;
+            }
+        };
+        sqlx::query(
+            "INSERT INTO ticket_deadlines (ticket_id, kind, started_at, working_seconds,
+                                           at_all_hours, due_at)
+             VALUES ($1, $2, $3, $4, $5, $6)",
+        )
+        .bind(ticket)
+        .bind(kind)
+        .bind(at)
+        .bind(working_time.whole_seconds())
+        .bind(counting == Counting::AtAllHours)
+        .bind(due_at)
+        .execute(&mut **tx)
+        .await?;
+    }
     Ok(())
 }
 
-/// Ends the solution deadline of a ticket resolved at `at`, if it has one that has not ended: met
-/// by its due instant, missed after it. One that ended before stays as it ended. The ticket is
-/// locked by the caller.
-pub(crate) async fn end_solution(
+/// Ends the deadline of `kind` of a ticket resolved, or first replied to, at `at`, if it has one
+/// that has not ended: met by its due instant, missed after it. One that ended before stays as it
+/// ended, so that only the first reply counts. The ticket is locked by the caller.
+pub(crate) async fn end(
     tx: &mut Transaction<'_, Postgres>,
     ticket: Uuid,
+    kind: Kind,
     at: OffsetDateTime,
 ) -> sqlx::Result<()> {
     sqlx::query(
@@ -132,7 +154,7 @@ pub(crate) async fn end_solution(
          WHERE ticket_id = $1 AND kind = $2 AND ended_at IS NULL",
     )
     .bind(ticket)
-    .bind(Kind::Solution)
+    .bind(kind)
     .bind(at)
     .execute(&mut **tx)
     .await?;
@@ -140,8 +162,9 @@ pub(crate) async fn end_solution(
 }
 
 /// The deadlines of each of `tickets` that has any, as they stand at `now`. A ticket closed without
-/// being resolved is judged as it was closed: a deadline past its due instant by then is missed, and
-/// one that was not counts as neither met nor missed, and is not given.
+/// being resolved, or without a reply, is judged as it was closed: a deadline that had not ended is
+/// missed when it was past its due instant by then, and else counts as neither met nor missed, and
+/// is not given.
 pub async fn of_tickets(
     db: &PgPool,
     tickets: &[Uuid],
@@ -187,8 +210,17 @@ pub async fn of_tickets(
     versions.sort_unstable();
     versions.dedup();
     let calculators = calculators(db, &versions).await?;
+    let mut nearest: HashMap<Uuid, usize> = HashMap::new();
+    for (i, row) in rows.iter().enumerate() {
+        if row.outcome.is_none() {
+            let first = nearest.entry(row.ticket_id).or_insert(i);
+            if (row.due_at, row.kind) < (rows[*first].due_at, rows[*first].kind) {
+                *first = i;
+            }
+        }
+    }
     let mut deadlines: HashMap<Uuid, Vec<TicketDeadline>> = HashMap::new();
-    for row in rows {
+    for (i, row) in rows.into_iter().enumerate() {
         let state = match row.outcome {
             Some(Outcome::Met) => State::Met,
             Some(Outcome::Missed) => State::Missed,
@@ -222,6 +254,7 @@ pub async fn of_tickets(
                 kind: row.kind,
                 due_at: row.due_at,
                 state,
+                nearest: nearest.get(&row.ticket_id) == Some(&i),
             });
     }
     Ok(deadlines)

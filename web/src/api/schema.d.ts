@@ -5782,13 +5782,19 @@ export interface components {
              */
             due_at: string;
             kind: components["schemas"]["TicketDeadlineKind"];
+            /**
+             * @description Whether it is the nearest of the ticket's deadlines: of those that have not ended, a missed
+             *     one included, the one due first; when both are due at the same instant, the first response's.
+             *     No deadline of a ticket is when all have ended, as on a closed ticket.
+             */
+            nearest: boolean;
             state: components["schemas"]["TicketDeadlineState"];
         };
         /**
-         * @description What a deadline is for.
+         * @description What a deadline is for, the first response before the solution.
          * @enum {string}
          */
-        TicketDeadlineKind: "solution";
+        TicketDeadlineKind: "first_response" | "solution";
         /**
          * @description Where a deadline stands.
          * @enum {string}
@@ -5931,8 +5937,9 @@ export interface components {
             created_at: string;
             customer_name: string;
             /**
-             * @description The ticket's deadlines, as they stand now: the solution's, when its SLA gives the priority
-             *     it was opened with a solution time. A ticket closed without being resolved keeps one only
+             * @description The ticket's deadlines, as they stand now: the first response's, on a ticket from mail or
+             *     from the portal, and the solution's, each when its SLA gives the priority the ticket was
+             *     opened with a time for it. One that had not ended when the ticket was closed is given only
              *     if it was missed by then.
              */
             deadlines: components["schemas"]["TicketDeadline"][];
