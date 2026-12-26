@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::slas::{answer, conflict, make, office_hours};
+use super::slas::{answer, code, conflict, make, office_hours};
 use super::{Client, agent_with, crossed};
 use crate::customer_access::CustomerAccess;
 use crate::roles::Permission;
@@ -263,13 +263,16 @@ async fn a_customer_has_values_of_its_own_or_the_standard_ones(db: PgPool) {
 
     let share = conflict("The share of deadlines to respect goes from 1 to 100 percent.");
     let threshold = conflict("The threshold for at risk goes from 0 to 100 percent.");
-    for (wrong, answer) in [
-        (values(Some(0), None), &share),
-        (values(Some(101), None), &share),
-        (values(None, Some(-1)), &threshold),
-        (values(None, Some(101)), &threshold),
+    let (no_share, no_threshold) = ("share_to_respect_out_of_range", "at_risk_out_of_range");
+    let uri = format!("/api/customers/{customer}/sla-values");
+    for (wrong, answer, coded) in [
+        (values(Some(0), None), &share, no_share),
+        (values(Some(101), None), &share, no_share),
+        (values(None, Some(-1)), &threshold, no_threshold),
+        (values(None, Some(101)), &threshold, no_threshold),
     ] {
-        assert_eq!(set_values(&admin, customer, wrong).await, *answer);
+        assert_eq!(set_values(&admin, customer, wrong.clone()).await, *answer);
+        assert_eq!(code(&admin, "PUT", &uri, Some(wrong)).await, coded);
     }
     let half = json!({"at_risk_below_percent": 10});
     assert_eq!(

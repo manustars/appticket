@@ -159,6 +159,8 @@ async fn choose_sla(
 /// the installation's standard values (`/api/sla-settings`), or gives it back to them: both
 /// together, null for the standard. A value equal to the standard is still the customer's own, and
 /// stays when the standard changes.
+/// A value out of its bounds is refused with the `code` `share_to_respect_out_of_range` or
+/// `at_risk_out_of_range`.
 #[utoipa::path(put, path = "/api/customers/{id}/sla-values", tag = "customers",
     params(("id" = Uuid, Path, description = "The customer")), request_body = CustomerSlaValues,
     responses((status = NO_CONTENT), (status = NOT_FOUND, body = Problem),

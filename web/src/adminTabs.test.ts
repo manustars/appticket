@@ -18,7 +18,7 @@ const ids = (session: ReturnType<typeof agent>) => allowedAdminTabs(session).map
 describe('the tabs an agent sees', () => {
   it('all of them, in order, with every permission', () => {
     expect(ids(agent(everything))).toEqual(
-      ['agents', 'roles', 'kinds', 'topics', 'addons', 'mail', 'remote-sessions'])
+      ['agents', 'roles', 'kinds', 'topics', 'addons', 'mail', 'remote-sessions', 'sla'])
   })
 
   it.each([
@@ -29,12 +29,12 @@ describe('the tabs an agent sees', () => {
     ['addons.manage', 'addons'],
     ['mail.view', 'mail'],
     ['slas.manage', 'mail'],
-  ] as const)('%s alone opens %s, beside the record of remote sessions', (permission, tab) => {
-    expect(ids(agent([permission]))).toEqual([tab, 'remote-sessions'])
+  ] as const)('%s alone opens %s, beside the record of remote sessions and the SLAs', (permission, tab) => {
+    expect(ids(agent([permission]))).toEqual([tab, 'remote-sessions', 'sla'])
   })
 
-  it('the record of remote sessions needs no permission', () => {
-    expect(ids(agent([]))).toEqual(['remote-sessions'])
+  it('the record of remote sessions and the SLAs need no permission', () => {
+    expect(ids(agent([]))).toEqual(['remote-sessions', 'sla'])
   })
 
   it('none for an agent with a list of customers, whatever the role allows', () => {

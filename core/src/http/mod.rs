@@ -24,6 +24,7 @@ use crate::auth::{self, Activity, SESSION_COOKIE, SessionLimits, SignedIn};
 use crate::mail_status::MailStatus;
 use crate::outbound::Sender;
 use crate::sign_in_limits::{Guarded, SignInLimits};
+use crate::slas::SlaRefused;
 use crate::waiting::WaitingRefused;
 use client_address::ClientAddress;
 
@@ -545,6 +546,8 @@ pub enum ApiError {
     /// A ticket is not put in Waiting without a reason, or an agreed intervention without its date
     /// or for a day that is past.
     Waiting(WaitingRefused),
+    /// An SLA, or a value of the settings that go with the SLAs, does not change as asked.
+    Sla(SlaRefused),
     /// A change with a session that the browser says another site started.
     NotFromOwnPages,
     /// Too many failed sign-ins: attempts are refused for `retry_after`.
@@ -594,6 +597,17 @@ impl IntoResponse for ApiError {
                     WaitingRefused::NoReason => ProblemCode::WaitingReasonMissing,
                     WaitingRefused::NoDate => ProblemCode::AgreedDateMissing,
                     WaitingRefused::PastDate => ProblemCode::AgreedDatePast,
+                });
+                (StatusCode::CONFLICT, why.to_string())
+            }
+            ApiError::Sla(why) => {
+                code = Some(match why {
+                    SlaRefused::RetiredAsDefault => ProblemCode::RetiredSlaAsDefault,
+                    SlaRefused::AlreadyRetired => ProblemCode::SlaAlreadyRetired,
+                    SlaRefused::DefaultRetired => ProblemCode::DefaultSlaRetired,
+                    SlaRefused::UnknownTimeZone => ProblemCode::UnknownTimeZone,
+                    SlaRefused::ShareOutOfRange => ProblemCode::ShareToRespectOutOfRange,
+                    SlaRefused::ThresholdOutOfRange => ProblemCode::AtRiskOutOfRange,
                 });
                 (StatusCode::CONFLICT, why.to_string())
             }
@@ -727,6 +741,19 @@ pub enum ProblemCode {
     /// A ticket waiting for an agreed intervention on a day before today, by the installation's
     /// time zone.
     AgreedDatePast,
+    /// A retired SLA made the default.
+    RetiredSlaAsDefault,
+    /// An SLA retired that is retired already.
+    SlaAlreadyRetired,
+    /// The default SLA retired before another is made the default.
+    DefaultSlaRetired,
+    /// A time zone for the installation that the core's time-zone database does not have by that
+    /// name.
+    UnknownTimeZone,
+    /// A share of deadlines to respect, the installation's or a customer's own, not from 1 to 100.
+    ShareToRespectOutOfRange,
+    /// A threshold for at risk, the installation's or a customer's own, not from 0 to 100.
+    AtRiskOutOfRange,
     /// A change with a session that, as the browser says, does not come from the installation's
     /// own pages; on any route.
     NotFromOwnPages,
@@ -1050,6 +1077,7 @@ impl From<crate::error::Error> for ApiError {
             crate::error::Error::Forbidden(why) => ApiError::Forbidden(why),
             crate::error::Error::AddressOutsideDomains => ApiError::AddressOutsideDomains,
             crate::error::Error::Waiting(why) => ApiError::Waiting(why),
+            crate::error::Error::Sla(why) => ApiError::Sla(why),
             crate::error::Error::SessionEnded => ApiError::Unauthorized,
             crate::error::Error::Internal(error) => ApiError::Internal(error),
         }

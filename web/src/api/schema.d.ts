@@ -1441,6 +1441,8 @@ export interface paths {
          *     the installation's standard values (`/api/sla-settings`), or gives it back to them: both
          *     together, null for the standard. A value equal to the standard is still the customer's own, and
          *     stays when the standard changes.
+         *     A value out of its bounds is refused with the `code` `share_to_respect_out_of_range` or
+         *     `at_risk_out_of_range`.
          */
         put: operations["set_sla_values"];
         post?: never;
@@ -2532,7 +2534,9 @@ export interface paths {
         get: operations["sla_settings"];
         /**
          * Changes the installation's country, time zone and standard values, all four together. A change
-         *     applies to what is worked out afterwards: nothing is counted again.
+         *     applies to what is worked out afterwards: nothing is counted again. What the product cannot work
+         *     with is refused with the `code` `unknown_time_zone`, `share_to_respect_out_of_range` or
+         *     `at_risk_out_of_range`.
          */
         put: operations["change_sla_settings"];
         post?: never;
@@ -2549,7 +2553,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Every SLA as it reads now, with its latest version: those not retired first, then by name. */
+        /**
+         * Every SLA as it reads now, with its latest version and how many of the agent's customers have
+         *     it: those not retired first, then by name.
+         */
         get: operations["list_slas"];
         put?: never;
         /**
@@ -2573,7 +2580,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Makes an SLA that is not retired the default, taking it from the one before. */
+        /**
+         * Makes an SLA that is not retired the default, taking it from the one before; a retired one is
+         *     refused with the `code` `retired_sla_as_default`.
+         */
         post: operations["make_sla_default"];
         delete?: never;
         options?: never;
@@ -2609,7 +2619,8 @@ export interface paths {
         put?: never;
         /**
          * Retires an SLA: nothing is deleted. The default is not retired until another SLA is made the
-         *     default.
+         *     default: until then it is refused with the `code` `default_sla_retired`. One retired already is
+         *     refused with `sla_already_retired`.
          */
         post: operations["retire_sla"];
         delete?: never;
@@ -5201,7 +5212,7 @@ export interface components {
          * @description A refusal that whoever asked, the UI or a script, can tell apart, whatever the wording of `error`.
          * @enum {string}
          */
-        ProblemCode: "address_outside_domains" | "waiting_reason_missing" | "agreed_date_missing" | "agreed_date_past" | "not_from_own_pages" | "local_sign_in_off" | "sign_in_links_unavailable" | "sign_in_links_off";
+        ProblemCode: "address_outside_domains" | "waiting_reason_missing" | "agreed_date_missing" | "agreed_date_past" | "retired_sla_as_default" | "sla_already_retired" | "default_sla_retired" | "unknown_time_zone" | "share_to_respect_out_of_range" | "at_risk_out_of_range" | "not_from_own_pages" | "local_sign_in_off" | "sign_in_links_unavailable" | "sign_in_links_off";
         /** @description The number of assets with a problem. */
         ProblemCount: {
             /** @description The active assets within the agent's customer access whose asset state is `problem`. */
@@ -5654,6 +5665,12 @@ export interface components {
         };
         /** @description An SLA as the list shows it, as it reads now. */
         Sla: {
+            /**
+             * Format: int64
+             * @description How many customers have it, by name or as the default, offboarded ones left out: for an
+             *     agent with a limited customer access, how many of their customers do.
+             */
+            customers: number;
             /** Format: uuid */
             id: string;
             /** @description Whether it is the default: while any SLA exists, exactly one that is not retired is. */

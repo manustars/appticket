@@ -716,7 +716,12 @@ mod tests {
                 );
             }
         }
-        assert_eq!(crate::slas::list(&db).await.unwrap(), []);
+        assert_eq!(
+            crate::slas::list(&db, &crate::customer_access::CustomerAccess::All)
+                .await
+                .unwrap(),
+            []
+        );
         assert_eq!(
             crate::slas::settings(&db).await.unwrap(),
             crate::slas::Settings {

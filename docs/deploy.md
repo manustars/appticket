@@ -230,9 +230,10 @@ holidays an SLA can count as closed days, and its time zone `Europe/Rome`, by wh
 hours of every SLA's coverage are read; the share of deadlines to respect is 90% and a ticket
 is at risk with less than 25% of a deadline's time left. The core carries its own time-zone
 database, so the host's time zone and its `TZ` change nothing. Agents who manage SLAs
-(`slas.manage`) and have access to all customers make, rename, edit and retire SLAs, choose the
-default and change these four values, through the API for now
-(`/api/slas`, `/api/sla-settings`); every agent reads them. Changing a value counts no due instant
+(`slas.manage`) and have access to all customers choose the default, retire SLAs and change these
+four values in the UI, under Administration, SLA, which every agent with access to all customers
+reads; they make, rename and edit SLAs through the API for now (`/api/slas`, and `/api/sla-settings`
+for the four values), which every agent reads. Changing a value counts no due instant
 again, while a new threshold for at risk holds at once for the tickets already open. Only the
 Administrator manages SLAs until a role is given the permission.
 

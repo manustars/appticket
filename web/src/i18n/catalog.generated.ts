@@ -12,6 +12,12 @@ export interface Messages {
   "error.unreachable": { plural: false; placeholders: never; tags: never }
   "error.addressOutsideDomains": { plural: false; placeholders: never; tags: never }
   "error.agreedDatePast": { plural: false; placeholders: never; tags: never }
+  "error.retiredSlaAsDefault": { plural: false; placeholders: never; tags: never }
+  "error.slaAlreadyRetired": { plural: false; placeholders: never; tags: never }
+  "error.defaultSlaRetired": { plural: false; placeholders: never; tags: never }
+  "error.unknownTimeZone": { plural: false; placeholders: never; tags: never }
+  "error.shareToRespectOutOfRange": { plural: false; placeholders: never; tags: never }
+  "error.atRiskOutOfRange": { plural: false; placeholders: never; tags: never }
   "error.notFromOwnPages": { plural: false; placeholders: never; tags: never }
   "error.loadFailed": { plural: false; placeholders: never; tags: never }
   "signIn.email": { plural: false; placeholders: never; tags: never }
@@ -634,6 +640,34 @@ export interface Messages {
   "customer.slaValueOwn": { plural: false; placeholders: "standard"; tags: never }
   "customer.slaValueBack": { plural: false; placeholders: never; tags: never }
   "customer.slaValuesSaved": { plural: false; placeholders: never; tags: never }
+  "slas.loading": { plural: false; placeholders: never; tags: never }
+  "slas.title": { plural: false; placeholders: never; tags: never }
+  "slas.line": { plural: false; placeholders: never; tags: never }
+  "slas.none": { plural: false; placeholders: never; tags: never }
+  "slas.whoChanges": { plural: false; placeholders: never; tags: never }
+  "slas.name": { plural: false; placeholders: never; tags: never }
+  "slas.customers": { plural: false; placeholders: never; tags: never }
+  "slas.default": { plural: false; placeholders: never; tags: never }
+  "slas.retiredOn": { plural: false; placeholders: "date"; tags: never }
+  "slas.closedDays": { plural: false; placeholders: "days"; tags: never }
+  "slas.makeDefault": { plural: false; placeholders: never; tags: never }
+  "slas.makeDefaultNamed": { plural: false; placeholders: "name"; tags: never }
+  "slas.madeDefault": { plural: false; placeholders: "name"; tags: never }
+  "slas.retire": { plural: false; placeholders: never; tags: never }
+  "slas.retireNamed": { plural: false; placeholders: "name"; tags: never }
+  "slas.confirmRetire": { plural: false; placeholders: "name"; tags: never }
+  "slas.confirmRetireInUse": { plural: true; placeholders: "count" | "name"; tags: never }
+  "slas.retired": { plural: false; placeholders: "name"; tags: never }
+  "slas.hint": { plural: false; placeholders: never; tags: never }
+  "slas.values": { plural: false; placeholders: never; tags: never }
+  "slas.valuesHint": { plural: false; placeholders: never; tags: never }
+  "slas.valuesSaved": { plural: false; placeholders: never; tags: never }
+  "slas.calendar": { plural: false; placeholders: never; tags: never }
+  "slas.country": { plural: false; placeholders: never; tags: never }
+  "slas.timeZone": { plural: false; placeholders: never; tags: never }
+  "slas.timeZoneHint": { plural: false; placeholders: never; tags: never }
+  "slas.calendarHint": { plural: false; placeholders: never; tags: never }
+  "slas.calendarSaved": { plural: false; placeholders: never; tags: never }
   "sla.everyDay": { plural: false; placeholders: never; tags: never }
   "sla.dayToDay": { plural: false; placeholders: "from" | "to"; tags: never }
   "sla.hours": { plural: false; placeholders: "closes" | "days" | "opens"; tags: never }
@@ -1165,6 +1199,7 @@ export interface Messages {
   "admin.addons": { plural: false; placeholders: never; tags: never }
   "admin.mail": { plural: false; placeholders: never; tags: never }
   "admin.remoteSessions": { plural: false; placeholders: never; tags: never }
+  "admin.sla": { plural: false; placeholders: never; tags: never }
   "admin.notAllowed": { plural: false; placeholders: never; tags: never }
   "admin.needsAllCustomers": { plural: false; placeholders: never; tags: never }
   "admin.refresh": { plural: false; placeholders: never; tags: never }

@@ -1083,7 +1083,10 @@ pub async fn sla(
     now: OffsetDateTime,
 ) -> Result<SlaFigures> {
     let span = Span::asked(db, asked, CountedFrom::AlwaysKept, now).await?;
-    let default_sla = slas::list(db).await?.into_iter().find(|sla| sla.is_default);
+    let default_sla = slas::list(db, access)
+        .await?
+        .into_iter()
+        .find(|sla| sla.is_default);
     let first_sla: Option<OffsetDateTime> =
         sqlx::query_scalar("SELECT min(created_at) FROM sla_versions")
             .fetch_one(db)

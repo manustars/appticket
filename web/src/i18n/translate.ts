@@ -14,8 +14,28 @@ export interface I18n {
   rich: <K extends Key>(key: K, vars: RichVars<K>) => ReactNode
   formatTime: (iso: string) => string
   formatNumber: (value: number) => string
-  /** What to tell the agent about a failed call: the core's own text when it refused, as it sent it. */
+  /**
+   * What to tell the agent about a failed call: the sentence of its code when the core refused with one
+   * the UI knows, else the core's own text, as it sent it.
+   */
   errorText: (error: unknown) => string
+}
+
+/** The refusals the core names with a code, each with its sentence in the agent's language. */
+const refusals: Partial<Record<NonNullable<Refused['code']>, Key>> = {
+  // A date can be past where the core is while it is not where the browser is, or while the page
+  // was left open overnight.
+  agreed_date_past: 'error.agreedDatePast',
+  // Any screen that registers an address can be refused so: the customer's and the requester's
+  // pages, a new ticket and the inbox.
+  address_outside_domains: 'error.addressOutsideDomains',
+  // The administration's SLA tab, and the last two a customer's page too.
+  retired_sla_as_default: 'error.retiredSlaAsDefault',
+  sla_already_retired: 'error.slaAlreadyRetired',
+  default_sla_retired: 'error.defaultSlaRetired',
+  unknown_time_zone: 'error.unknownTimeZone',
+  share_to_respect_out_of_range: 'error.shareToRespectOutOfRange',
+  at_risk_out_of_range: 'error.atRiskOutOfRange',
 }
 
 // A tag with what it wraps, or a placeholder.
@@ -77,12 +97,8 @@ export function createI18n({ locale, catalog }: Loaded, setLocale: (locale: Loca
       if (!(error instanceof Refused)) return catalog['error.unreachable']
       // Any change can be refused so.
       if (notFromOwnPages(error)) return catalog['error.notFromOwnPages']
-      // A date can be past where the core is while it is not where the browser is, or while the page
-      // was left open overnight.
-      if (error.code === 'agreed_date_past') return catalog['error.agreedDatePast']
-      // Any screen that registers an address can be refused so: the customer's and the
-      // requester's pages, a new ticket and the inbox.
-      return error.code === 'address_outside_domains' ? catalog['error.addressOutsideDomains'] : error.message
+      const sentence = error.code && refusals[error.code]
+      return sentence ? template(sentence, undefined) : error.message
     },
   }
 }
