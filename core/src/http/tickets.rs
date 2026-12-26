@@ -631,10 +631,11 @@ async fn get_ticket(
     ))
 }
 
-/// The ticket's history: every change of its state, of what it waits for, of its priority and of its
-/// customer, newest first, with who or what made it. A customer outside the agent's customer access that the ticket
-/// moved from or to is null. Changes made before the help desk ran the release that brought the
-/// history are there only where it had recorded them, which it did for those of state.
+/// The ticket's history: every change of its state, of what it waits for, of its priority and of
+/// its customer, newest first, with who or what made it. A customer outside the agent's customer
+/// access that the ticket moved from or to is null. Changes made before the help desk ran the
+/// release that brought the history are there only where it had recorded them, which it did for
+/// those of state.
 #[utoipa::path(get, path = "/api/tickets/{number}/history", tag = "tickets",
     params(("number" = i64, Path, description = "The ticket's number")),
     responses((status = OK, body = Vec<TicketChange>), (status = NOT_FOUND, body = Problem),

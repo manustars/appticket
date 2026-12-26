@@ -2780,10 +2780,11 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The ticket's history: every change of its state, of what it waits for, of its priority and of its
-         *     customer, newest first, with who or what made it. A customer outside the agent's customer access that the ticket
-         *     moved from or to is null. Changes made before the help desk ran the release that brought the
-         *     history are there only where it had recorded them, which it did for those of state.
+         * The ticket's history: every change of its state, of what it waits for, of its priority and of
+         *     its customer, newest first, with who or what made it. A customer outside the agent's customer
+         *     access that the ticket moved from or to is null. Changes made before the help desk ran the
+         *     release that brought the history are there only where it had recorded them, which it did for
+         *     those of state.
          */
         get: operations["get_history"];
         put?: never;
@@ -4994,7 +4995,7 @@ export interface components {
             error: string;
         };
         /**
-         * @description A refusal the UI recognises, whatever the wording of `error`.
+         * @description A refusal that whoever asked, the UI or a script, can tell apart, whatever the wording of `error`.
          * @enum {string}
          */
         ProblemCode: "address_outside_domains" | "waiting_reason_missing" | "agreed_date_missing" | "agreed_date_past" | "not_from_own_pages" | "local_sign_in_off" | "sign_in_links_unavailable" | "sign_in_links_off";

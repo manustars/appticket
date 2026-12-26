@@ -8639,7 +8639,7 @@
         "tags": [
           "tickets"
         ],
-        "summary": "The ticket's history: every change of its state, of what it waits for, of its priority and of its\ncustomer, newest first, with who or what made it. A customer outside the agent's customer access that the ticket\nmoved from or to is null. Changes made before the help desk ran the release that brought the\nhistory are there only where it had recorded them, which it did for those of state.",
+        "summary": "The ticket's history: every change of its state, of what it waits for, of its priority and of\nits customer, newest first, with who or what made it. A customer outside the agent's customer\naccess that the ticket moved from or to is null. Changes made before the help desk ran the\nrelease that brought the history are there only where it had recorded them, which it did for\nthose of state.",
         "operationId": "get_history",
         "parameters": [
           {
@@ -14440,7 +14440,7 @@
       },
       "ProblemCode": {
         "type": "string",
-        "description": "A refusal the UI recognises, whatever the wording of `error`.",
+        "description": "A refusal that whoever asked, the UI or a script, can tell apart, whatever the wording of `error`.",
         "enum": [
           "address_outside_domains",
           "waiting_reason_missing",

@@ -2,9 +2,10 @@
 -- reason, one of three, and no other ticket has one; an intervention agreed for a date has its
 -- date, and the other reasons none. Whether the date is past is for the core, which knows today's.
 --
--- An older core left running could put no ticket in Waiting from here on, but migration 0076
--- refuses its changes of state already, and the core is replaced on upgrade, not rolled. The
--- tickets are locked until this ends: it writes the waiting ones and reads the others once.
+-- An older core left running could move no ticket in or out of Waiting from here on, not even for a
+-- requester's message. One of before migration 0076 can change no state already, and the core is
+-- replaced on upgrade, not rolled. The tickets are locked until this ends: it writes the waiting
+-- ones and reads the others once.
 ALTER TABLE tickets
     ADD COLUMN waiting_reason text,
     ADD COLUMN agreed_date date;

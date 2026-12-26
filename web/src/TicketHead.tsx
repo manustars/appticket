@@ -2,6 +2,7 @@
 // the compact controls that change it (.turn-band and .ticket-controls in index.css).
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import {
+  getSlaSettings,
   setAssignee,
   setPriority,
   setState,
@@ -13,7 +14,7 @@ import {
   type WaitingReason,
 } from './api/client'
 import { CompactSelect } from './CompactSelect'
-import { dayAt } from './dates'
+import { dayIn } from './dates'
 import { useI18n } from './i18n/context'
 import { Instant } from './Instant'
 import { isLongWait, turnWords, whenWords } from './queue'
@@ -21,6 +22,7 @@ import { customerHref, ticketHref } from './route'
 import { useSession } from './session'
 import { TicketStateMark } from './StateMark'
 import { TopicPath, TopicPicker } from './TopicPicker'
+import { useLoad } from './useAction'
 
 const states: TicketState[] = ['open', 'waiting', 'resolved', 'closed']
 const priorities: Priority[] = ['low', 'normal', 'high', 'urgent']
@@ -114,13 +116,13 @@ export function TicketControls({ ticket, now, agents, busy, onChange, onSignedOu
   const assignable = agents.filter((a) => a.id === assigneeId || mayAssign(a.id))
   const canChangeAssignee = mayAssign(null) || agents.some((a) => a.id !== assigneeId && mayAssign(a.id))
 
-  // Whether what the ticket waits for is being asked: on a ticket that came to wait meanwhile, or was closed,
-  // there is nothing left to ask.
+  // Whether what the ticket waits for is being asked: on a ticket that came to wait meanwhile, or
+  // was closed, there is nothing left to ask.
   const [asking, setAsking] = useState(false)
   const controls = useRef<HTMLDivElement>(null)
   if (asking && (closed || ticket.state === 'waiting' || !canWork)) setAsking(false)
   /** Ends the question, and gives the keyboard back to the state it was opened from. */
-  const answered = () => {
+  const endQuestion = () => {
     setAsking(false)
     controls.current?.querySelector('select')?.focus()
   }
@@ -165,10 +167,10 @@ export function TicketControls({ ticket, now, agents, busy, onChange, onSignedOu
         )}
       </div>
       {asking && (
-        <WaitingQuestion today={dayAt(now)} busy={busy} onCancel={answered}
+        <WaitingQuestion now={now} busy={busy} onSignedOut={onSignedOut} onCancel={endQuestion}
           onAnswer={async (reason, date) => {
             const change = { state: 'waiting' as const, waiting_reason: reason, agreed_date: date }
-            if (await onChange(() => setState(number, change))) answered()
+            if (await onChange(() => setState(number, change))) endQuestion()
           }} />
       )}
     </>
@@ -179,16 +181,20 @@ export function TicketControls({ ticket, now, agents, busy, onChange, onSignedOu
  * Asks what the ticket is to wait for, and the date of an intervention agreed for one, before it is
  * put in Waiting. No reason is chosen beforehand: it is the agent who says it. A change refused
  * leaves the question as it was answered.
+ *
+ * The date field takes no day before today where the help desk is, by its time zone and not the
+ * browser's; while that is not known it takes any, and the core refuses a day that is past.
  */
-function WaitingQuestion({ today, busy, onAnswer, onCancel }: {
-  /** The first day an intervention can be agreed for, as a date field writes it. */
-  today: string
+function WaitingQuestion({ now, busy, onAnswer, onCancel, onSignedOut }: {
+  now: number
   busy: boolean
   /** `date` is null for a reason that has none. */
   onAnswer: (reason: WaitingReason, date: string | null) => void
   onCancel: () => void
+  onSignedOut: () => void
 }) {
   const { t } = useI18n()
+  const settings = useLoad(getSlaSettings, onSignedOut).data
   const id = useId()
   const [reason, setReason] = useState<WaitingReason | null>(null)
   const [date, setDate] = useState('')
@@ -218,7 +224,7 @@ function WaitingQuestion({ today, busy, onAnswer, onCancel }: {
       {reason === 'agreed_intervention' && (
         <label className="waiting-date">
           {t('ticket.waiting.date')}
-          <input type="date" required min={today} value={date} onChange={(e) => setDate(e.target.value)} />
+          <input type="date" required min={settings ? dayIn(settings.time_zone, now) : undefined} value={date} onChange={(e) => setDate(e.target.value)} />
         </label>
       )}
       {/* Held, not disabled, while the change is on its way, so that the keyboard keeps its place. */}
