@@ -64,10 +64,10 @@ export function ProposalWhat({ proposal: p }: { proposal: Proposal }) {
  * One proposal with its reason and the choices the agent's role allows; one this version does not
  * know can only be discarded.
  */
-function ProposalItem({ proposal, onMessage = false, acceptable = true, busy, onAccept, onDiscard, extra }: {
+function ProposalItem({ proposal, message, acceptable = true, busy, onAccept, onDiscard, extra }: {
   proposal: Proposal
-  /** Whether it is on an inbox message, and not on a ticket. */
-  onMessage?: boolean
+  /** The inbox message it is on, in words, which names its buttons; absent on a ticket. */
+  message?: string
   /** False when accepting it is not offered: it opens a ticket the agent cannot open from the message. */
   acceptable?: boolean
   busy: boolean
@@ -77,20 +77,28 @@ function ProposalItem({ proposal, onMessage = false, acceptable = true, busy, on
 }) {
   const { t, locale } = useI18n()
   const { can } = useSession()
+  const onMessage = message !== undefined
   const canAccept = acceptable && !!proposal.content && can(needs(proposal, onMessage, true))
   const canDiscard = can(needs(proposal, onMessage, false))
   // Follows the language the agent picks, as the add-on wrote it for that language.
   const rationale = inLanguage(proposal.rationale, locale)
   return (
     <li className="proposal">
-      <div className="proposal-what"><ProposalWhat proposal={proposal} /></div>
-      {rationale && <p className="rationale">{rationale}</p>}
-      {extra}
+      <div className="proposal-text">
+        <div className="proposal-what"><ProposalWhat proposal={proposal} /></div>
+        {rationale && <p className="rationale">{rationale}</p>}
+        {extra}
+      </div>
       {(canAccept || canDiscard) && (
         <div className="proposal-actions">
-          {canAccept && <button type="button" disabled={busy} onClick={onAccept}>{t('proposals.accept')}</button>}
+          {canAccept && (
+            <button type="button" aria-label={onMessage ? t('proposals.acceptNamed', { message }) : undefined}
+              disabled={busy} onClick={onAccept}>{t('proposals.accept')}</button>
+          )}
           {canDiscard && (
-            <button type="button" className="quiet" disabled={busy} onClick={onDiscard}>{t('proposals.discard')}</button>
+            <button type="button" className="quiet"
+              aria-label={onMessage ? t('proposals.discardNamed', { message }) : undefined}
+              disabled={busy} onClick={onDiscard}>{t('proposals.discard')}</button>
           )}
         </div>
       )}
@@ -171,10 +179,12 @@ export type TriageDone =
   | { kind: 'discarded' }
 
 /** The open proposal on an inbox message: triage, or one this version does not know. */
-export function InboxProposal({ proposal: p, canOpenTicket, sender, onDone, onDiscarded, onSignedOut }: {
+export function InboxProposal({ proposal: p, canOpenTicket, named, sender, onDone, onDiscarded, onSignedOut }: {
   proposal: Proposal
   /** False when only an agent with access to all customers can open a ticket from the message; the inbox says so. */
   canOpenTicket: boolean
+  /** The message in words, for its buttons' names. */
+  named: string
   /** The message's sender, for the confirmation before a discard. */
   sender: string
   onDone: (done: TriageDone) => void
@@ -208,7 +218,7 @@ export function InboxProposal({ proposal: p, canOpenTicket, sender, onDone, onDi
     <div className="inbox-proposal">
       <SuggestionTag by={p} />
       <ul className="proposal-list">
-        <ProposalItem proposal={p} onMessage busy={action.busy} onAccept={accept} onDiscard={discard}
+        <ProposalItem proposal={p} message={named} busy={action.busy} onAccept={accept} onDiscard={discard}
           acceptable={canOpenTicket || c?.kind !== 'triage' || c.action !== 'open_ticket'}
           extra={<Problem error={action.error} />} />
       </ul>

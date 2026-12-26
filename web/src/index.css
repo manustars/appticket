@@ -444,7 +444,7 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
 /* The inbox: a card for each message, as wide as the pages of tables. On it who wrote and when, the
    subject as the card's heading, the text, what an add-on suggests, and what the agent can do with
    it, whose forms open under a line. */
-.page.inbox-page { grid-template-columns: minmax(0, 1fr); max-width: 80rem; }
+.page.inbox-page { grid-template-columns: minmax(0, 1fr); max-width: var(--page-wide); }
 .inbox-page > .done { margin: 0; overflow-wrap: anywhere; }
 .inbox { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.9rem; }
 .inbox-message { grid-template-columns: minmax(0, 1fr); gap: 0.5rem; }
@@ -454,7 +454,6 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
 .inbox-message .who .name { color: var(--text); font-weight: 700; }
 .inbox-message .when { margin-left: auto; }
 .inbox-message :is(.when, .answers) { font-size: 0.8667rem; }
-.inbox-message p { margin: 0; }
 .inbox-message .answers { color: var(--muted); }
 .inbox-message .body { max-width: 86ch; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* A whole message can be long: it scrolls in place, so that what the agent can do with it stays near. */
@@ -741,8 +740,9 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .stacked > .row > label > input, .stacked > .row > label > select { margin-top: 0; color: var(--text); }
 
 /* Screens about customers and services, and the parts of a ticket that refer to them. */
-/* The measure of a page of panels, and of the forms that keep to it. */
-:root { --page-measure: 56rem; }
+/* The measure of a page of panels, and of the forms that keep to it; and that of a page of wide
+   tables, charts or messages. */
+:root { --page-measure: 56rem; --page-wide: 80rem; }
 .page { max-width: var(--page-measure); display: grid; gap: 0.9rem; }
 .title-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.4rem 0.75rem; }
 .description { margin: 0; color: var(--muted); }
@@ -1220,7 +1220,7 @@ span.priority.urgent { border-color: var(--warn); font-weight: 700; }
 .link-proposals .proposal + .proposal { padding-top: 0.4rem; border-top: 1px solid var(--suggest-line); }
 .proposals-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.4rem 0.6rem; }
 .proposal-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.6rem; }
-.proposal { display: grid; gap: 0.3rem; }
+.proposal, .proposal-text { display: grid; gap: 0.3rem; min-width: 0; }
 .panel.proposals .proposal + .proposal { padding-top: 0.6rem; border-top: 1px solid var(--suggest-line); }
 .rationale { margin: 0; color: var(--muted); font-size: 0.8667rem; font-style: italic; }
 .proposal-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
@@ -1250,11 +1250,7 @@ span.priority.urgent { border-color: var(--warn); font-weight: 700; }
 .inbox-proposal .proposal-list { justify-self: stretch; }
 .inbox-proposal .proposal-what { color: var(--suggest); font-weight: 700; overflow-wrap: anywhere; }
 @media (width >= 600px) {
-  .inbox-proposal .proposal { grid-template-columns: minmax(0, 1fr) auto; column-gap: 1rem; }
-  .inbox-proposal .proposal > * { grid-column: 1; }
-  .inbox-proposal .proposal > .proposal-actions { grid-column: 2; grid-row: 1; align-self: center; }
-  .inbox-proposal .proposal:has(> :is(.rationale, .error)) > .proposal-actions { grid-row-end: span 3; }
-  .inbox-proposal .proposal:not(:has(> :is(.rationale, .error))) > .proposal-what { align-self: center; }
+  .inbox-proposal .proposal { grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 1rem; }
 }
 .draft-notice {
   margin: 0;
@@ -1333,7 +1329,7 @@ span.priority.urgent { border-color: var(--warn); font-weight: 700; }
 .chips.domain-pills button:where(:hover:not(:disabled), :focus-visible) { border-color: var(--danger-line); color: var(--danger); }
 /* The administration is wide enough for the agents' table, whichever the tab, so that the line of
    tabs stays the same from one to the next. */
-.page.admin { max-width: 80rem; }
+.page.admin { max-width: var(--page-wide); }
 /* Administration's forms in a row (adding an agent or an asset kind, an add-on's URL, the record of
    remote sessions' filters): every field one height, since the browser draws a date a few pixels
    taller than a select, and a date only as wide as it needs. */
@@ -1743,7 +1739,7 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 }
 
 /* The statistics: the period and the filters in one row that wraps, then the tab's figures. */
-.page.statistics { grid-template-columns: minmax(0, 1fr); max-width: 80rem; }
+.page.statistics { grid-template-columns: minmax(0, 1fr); max-width: var(--page-wide); }
 .page.statistics > p { margin: 0; }
 .page.statistics > [role='status']:empty { position: absolute; }
 .statistics-figures { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.8rem; }

@@ -4,8 +4,13 @@
 import { useId, type ReactNode } from 'react'
 
 interface Props {
-  /** The card's heading, an h2 that names the card's section. Without it the card is a plain box. */
+  /** The card's heading, an h2 that names the card's section. Without it, or a label, the card is a plain box. */
   title?: ReactNode
+  /**
+   * Without a title, the name of the card's section for a screen reader, where the card starts with
+   * something else than its heading: an inbox message, which starts with its sender.
+   */
+  label?: string
   /** What the card says of its subject in a few words, under the heading; only with a title. */
   line?: ReactNode
   /** What can be done from the heading, at its other end; only with a title. */
@@ -15,10 +20,12 @@ interface Props {
   children: ReactNode
 }
 
-export function Card({ title, line, actions, className, children }: Props) {
+export function Card({ title, label, line, actions, className, children }: Props) {
   const id = useId()
   const classes = className ? `card ${className}` : 'card'
-  if (title === undefined) return <div className={classes}>{children}</div>
+  if (title === undefined) {
+    return label ? <section className={classes} aria-label={label}>{children}</section> : <div className={classes}>{children}</div>
+  }
   return (
     <section className={classes} aria-labelledby={id}>
       {actions
