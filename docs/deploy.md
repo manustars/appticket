@@ -244,17 +244,17 @@ respect and a threshold for at risk of its own in place of the installation's.
 A ticket takes its customer's SLA, as it reads then, when it is opened by e-mail, in the portal or
 by an agent, and with it its deadlines, counted from its opening: when its solution is due and, for
 one from mail or from the portal, when its first response is, which ends with the first reply an
-agent writes. Agents read them through the API for now, on the ticket and in the ticket list, with
-whether each is running, at risk, missed or met and which is the nearest; requesters and add-ons are
-given neither the SLA nor the deadlines. The tickets add-ons open have no SLA, and neither have those
-opened before their customer had one, those there at the upgrade included: giving the customer one
-changes nothing on them. If the SLA gives a time that
+agent writes. Agents read the SLA and the deadlines through the API for now, on the ticket and in
+the ticket list, with whether each deadline is running, at risk, missed or met and which is the
+nearest; requesters and add-ons are given neither the SLA nor the deadlines. The tickets add-ons
+open have no SLA, and neither have those opened before their customer had one, those there at the
+upgrade included: giving the customer one changes nothing on them. If the SLA gives a time that
 cannot be counted under the country and the time zone the installation has since, or the core does
 not know one of the two, which a time that counts at all hours needs as well, the ticket is opened
-without the deadline and the core's log says so with a warning that names it by its number:
-set the two again, or edit the SLA. A ticket opened meanwhile does not get that
-deadline afterwards. While the time left cannot be counted either, a deadline already running in the hours of a coverage reads as
-running until its due instant, never as at risk.
+without that deadline and the core's log says so with a warning for each, which names the ticket by
+its number and the deadline: set the two again, or edit the SLA. A ticket opened meanwhile does not
+get that deadline afterwards. While the time left cannot be counted either, a deadline already
+running in the hours of a coverage reads as running until its due instant, never as at risk.
 
 A ticket is put in Waiting only with a [waiting reason](../GLOSSARY.md#work): for the customer, for a
 supplier or another third party, or for an intervention agreed for a date, which must not be past by

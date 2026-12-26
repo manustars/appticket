@@ -18,12 +18,13 @@ use crate::error::Result;
 use crate::tickets::{Priority, TicketOrigin};
 use crate::working_time::{Calculator, Counting};
 
-/// What a deadline is for, the first response before the solution.
+/// What a deadline is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, ToSchema, sqlx::Type)]
 #[serde(rename_all = "snake_case")]
 #[sqlx(type_name = "text", rename_all = "snake_case")]
 #[schema(as = TicketDeadlineKind)]
 pub enum Kind {
+    // In this order: of two deadlines due at the same instant the nearest is the first response's.
     /// The ticket's first response: it ends with the first reply an agent writes on the ticket.
     FirstResponse,
     /// The ticket's solution: it ends when the ticket is resolved.
@@ -139,7 +140,7 @@ pub(crate) async fn start(
     Ok(())
 }
 
-/// Ends the deadline of `kind` of a ticket resolved, or first replied to, at `at`, if it has one
+/// Ends the deadline of `kind` of a ticket resolved, or replied to, at `at`, if it has one
 /// that has not ended: met by its due instant, missed after it. One that ended before stays as it
 /// ended, so that only the first reply counts. The ticket is locked by the caller.
 pub(crate) async fn end(
@@ -210,17 +211,15 @@ pub async fn of_tickets(
     versions.sort_unstable();
     versions.dedup();
     let calculators = calculators(db, &versions).await?;
-    let mut nearest: HashMap<Uuid, usize> = HashMap::new();
-    for (i, row) in rows.iter().enumerate() {
-        if row.outcome.is_none() {
-            let first = nearest.entry(row.ticket_id).or_insert(i);
-            if (row.due_at, row.kind) < (rows[*first].due_at, rows[*first].kind) {
-                *first = i;
-            }
-        }
+    // A ticket has at most one deadline of a kind that has not ended.
+    let mut nearest: HashMap<Uuid, (OffsetDateTime, Kind)> = HashMap::new();
+    for row in rows.iter().filter(|row| row.outcome.is_none()) {
+        let due = (row.due_at, row.kind);
+        let first = nearest.entry(row.ticket_id).or_insert(due);
+        *first = due.min(*first);
     }
     let mut deadlines: HashMap<Uuid, Vec<TicketDeadline>> = HashMap::new();
-    for (i, row) in rows.into_iter().enumerate() {
+    for row in rows {
         let state = match row.outcome {
             Some(Outcome::Met) => State::Met,
             Some(Outcome::Missed) => State::Missed,
@@ -254,7 +253,8 @@ pub async fn of_tickets(
                 kind: row.kind,
                 due_at: row.due_at,
                 state,
-                nearest: nearest.get(&row.ticket_id) == Some(&i),
+                nearest: row.outcome.is_none()
+                    && nearest.get(&row.ticket_id) == Some(&(row.due_at, row.kind)),
             });
     }
     Ok(deadlines)
