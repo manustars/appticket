@@ -1023,7 +1023,6 @@ export interface Messages {
   "roles.hint": { plural: false; placeholders: never; tags: never }
   "roles.default": { plural: false; placeholders: never; tags: never }
   "roles.agents": { plural: true; placeholders: "count"; tags: never }
-  "roles.everyPermission": { plural: false; placeholders: never; tags: never }
   "roles.administratorHint": { plural: false; placeholders: never; tags: never }
   "roles.notYours": { plural: false; placeholders: never; tags: never }
   "roles.name": { plural: false; placeholders: never; tags: never }

@@ -375,8 +375,8 @@ How much of a message it takes is bounded:
 A mail server that stops answering is given up: after 30 seconds to connect and 30 more to agree on
 TLS, and then once it has said nothing for 60 seconds. A step, such as logging in or listing the new
 messages, has 10 minutes in all, and fetching a message also the time its size takes at 8 KiB a
-second, so that a slow server that keeps sending gets it through. The core tries again at the next read, and Administration's Mail
-tab shows at which step it stopped.
+second, so that a slow server that keeps sending gets it through. The core tries again at the next read, and
+Administration, Mail and sign-in shows at which step it stopped.
 
 ### Sessions
 
@@ -530,8 +530,8 @@ sign-in takes a place, and one that starts again takes the place it had. The e-m
 the page, unless [switched off](#switching-the-e-mail-link-off), and still needs `HD_PUBLIC_URL`,
 `HD_MAIL_FROM` and `HD_SMTP_URL`: without them it says that the help desk cannot send links.
 
-Administration's Mail tab shows, under "Signing in to the portal", whether the e-mail link is on
-and which identity provider for requesters is configured.
+Administration, Mail and sign-in shows, under "Signing in to the portal", whether the e-mail link is
+on and which identity provider for requesters is configured.
 
 #### Switching the e-mail link off
 
