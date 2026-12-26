@@ -777,18 +777,19 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
    columns in a panel, wrap in every column, so that the title is not left a word wide. What a
    table places out of sight (.visually-hidden) stays in its panel too, rather than widening the
    page in a narrow window. The customer's assets, the asset list in a card, keep to its width
-   likewise, their table scrolling on its own. */
+   likewise, their table scrolling on its own; so does a card with more than its table to keep in
+   view, as the agents', whose table stands in .table-scroll. */
 :is(.card, .panel):has(> table) { position: relative; grid-template-columns: minmax(0, 1fr); overflow-x: auto; }
 /* A table in a card: its column headings at the smallest labels' size, bolder, since no border of
    its own sets them apart. */
-.card > table th { font-size: 0.8333rem; font-weight: 700; }
+.card > table th, .card > .table-scroll > table th { font-size: 0.8333rem; font-weight: 700; }
 /* In a narrow window the name that opens a row, in the first column, wraps, as the long text
    beside it does, so that a table of few columns shows them all inside the card's padding; one
    that still does not fit scrolls inside the card. */
 @media (width < 600px) {
   .card > table.opening td:first-child { white-space: normal; }
 }
-.card:has(> .asset-list) { grid-template-columns: minmax(0, 1fr); }
+.card:has(> :is(.asset-list, .table-scroll)) { grid-template-columns: minmax(0, 1fr); }
 .panel > table.tickets td { white-space: normal; }
 .hint { margin: 0; color: var(--muted); font-size: 0.8667rem; }
 /* What a page or a panel says of the state of what it shows (offboarded, retired, a preview): quiet,
@@ -1301,10 +1302,11 @@ span.priority.urgent { border-color: var(--warn); font-weight: 700; }
    one column where two would be narrower than a card reads well. */
 .customer-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); align-items: start; gap: 0.9rem; }
 .customer-details > div { display: grid; gap: 0.9rem; min-width: 0; }
-/* A customer's page, the SLA tab: the choice of the SLA with its Save beside it; the times one
+/* A choice with its Save beside it: a customer's SLA, the customer access new agents get. */
+.saved-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
+/* A customer's page, the SLA tab, under the choice of the SLA: the times one
    under the other, a line for each priority; and the two values, each a sentence with its field in
    it and under it whose value it is. */
-.sla-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
 .sla-times { display: grid; gap: 0.2rem; margin: 0; padding: 0; list-style: none; }
 .sla-values { display: grid; justify-items: start; gap: 0.9rem; }
 .sla-values > div { display: grid; gap: 0.3rem; }
@@ -1408,16 +1410,17 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; }
   .switch input::after, .switch input:checked::after { forced-color-adjust: none; background: CanvasText; }
 }
 td.figure.error { color: var(--danger); font-weight: 600; }
-/* Why the add-on's latest delivery failed, under its row in the danger's tint. */
-tr.addon-error td { padding-top: 0; white-space: normal; }
-tr.addon-error .error {
+/* What went wrong with a row, under it in the danger's tint: why an add-on's latest delivery failed,
+   or a change to an agent refused. */
+tr.row-error td { padding-top: 0; white-space: normal; }
+tr.row-error .error {
   padding: 0.4rem 0.7rem;
   border: 1px solid var(--danger-line);
   border-radius: var(--radius);
   background: var(--danger-bg);
   overflow-wrap: anywhere;
 }
-.data tr:has(+ tr.addon-error) td { border-bottom: 0; }
+.data tr:has(+ tr.row-error) td { border-bottom: 0; }
 /* An add-on's state: the names no external reference covers and the conflicts it reports. */
 tr.addon-state td { padding-top: 0; white-space: normal; }
 .data tr:has(+ tr.addon-state) td { border-bottom: 0; }
@@ -1460,7 +1463,7 @@ tr.addon-state td { padding-top: 0; white-space: normal; }
    on a narrow window rather than leaving them a word wide. */
 .outbox-failing td.wrap { min-width: 16rem; overflow-wrap: anywhere; }
 
-/* Agents: long names, addresses and translated actions wrap instead of widening the panel. */
+/* Agents: long names, addresses and translated actions wrap instead of widening the card. */
 .data.agents td { white-space: normal; overflow-wrap: anywhere; }
 .data.agents :is(.row-actions, .sign-in-actions) button { white-space: nowrap; }
 /* What can be done about how an agent signs in, under the words that say how. */
@@ -1469,11 +1472,13 @@ tr.addon-state td { padding-top: 0; white-space: normal; }
 .data.agents .address { display: block; color: var(--muted); font-size: 0.8667rem; overflow-wrap: break-word; }
 /* An agent's customer access, changed below their row: all customers, or a list of them. It is no
    wider than the window leaves the card, and stays in view when the table is scrolled sideways, as
-   it is to reach the button that opens it in a narrow window. */
-.customer-access {
+   it is to reach the button that opens it in a narrow window; so does the refusal of a change. */
+.customer-access, .data.agents tr.row-error div {
   position: sticky;
   left: 0;
   max-width: calc(100vw - 6rem);
+}
+.customer-access {
   display: grid;
   gap: 0.6rem;
   padding: 0.8rem 1rem;
@@ -1484,8 +1489,6 @@ tr.addon-state td { padding-top: 0; white-space: normal; }
 /* Whose customer access it is, then the choice between all customers and a list. */
 .access-choice { display: grid; justify-items: start; gap: 0.3rem; }
 .access-choice p { margin: 0; font-weight: 600; }
-/* The customer access new agents get, with its Save beside the choice. */
-.default-access { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
 
 /* Importing: the preview before the import, and the reason of each row left out. */
 /* The file fields' buttons (with every button, at the top) sit inside their field, a step in. */
