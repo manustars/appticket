@@ -928,7 +928,10 @@ export interface Messages {
   "service.chooseCustomerFirst": { plural: false; placeholders: never; tags: never }
   "service.noAssets": { plural: false; placeholders: never; tags: never }
   "service.linkAsset": { plural: false; placeholders: never; tags: never }
+  "inbox.count": { plural: true; placeholders: "count"; tags: never }
   "inbox.empty": { plural: false; placeholders: never; tags: never }
+  "inbox.emptyHint": { plural: false; placeholders: never; tags: never }
+  "inbox.emptyHintLimited": { plural: false; placeholders: never; tags: never }
   "inbox.readOnly": { plural: false; placeholders: never; tags: never }
   "inbox.noSubject": { plural: false; placeholders: never; tags: never }
   "inbox.automatic": { plural: false; placeholders: never; tags: never }

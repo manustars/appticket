@@ -441,29 +441,42 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
   span.state:is(.open, .resolved)::before { background: CanvasText; }
 }
 
-/* The inbox, as wide as the other pages: each message as the ticket view shows what came in, on
-   the surface, its sender in the text colour and its time muted; what the agent can do with it
-   below, the open and attach forms under a line. */
-.inbox-page > :is(.done, .empty) { margin: 0; }
-.inbox { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.75rem; }
-.inbox > li { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); box-shadow: var(--card-shadow); padding: 0.8rem 1rem; }
-.inbox .from {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0.3rem 1rem;
-  color: var(--muted);
-  font-size: 0.8667rem;
-}
-/* The sender as the ticket view's entries show it (.entry-head .who), long addresses wrapping. */
-.inbox .from .who { overflow-wrap: anywhere; }
-.inbox .subject { font-weight: 600; margin-top: 0.3rem; }
-.inbox .answers { margin: 0.3rem 0 0; font-size: 0.8667rem; overflow-wrap: anywhere; }
-.inbox .body { margin: 0.4rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* The inbox: a card for each message, as wide as the pages of tables. On it who wrote and when, the
+   subject as the card's heading, the text, what an add-on suggests, and what the agent can do with
+   it, whose forms open under a line. */
+.page.inbox-page { grid-template-columns: minmax(0, 1fr); max-width: 80rem; }
+.inbox-page > .done { margin: 0; overflow-wrap: anywhere; }
+.inbox { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.9rem; }
+.inbox-message { grid-template-columns: minmax(0, 1fr); gap: 0.5rem; }
+.inbox-message .from { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 1rem; color: var(--muted); }
+/* Long addresses and subjects wrap. */
+.inbox-message :is(.who, h2, .answers) { overflow-wrap: anywhere; }
+.inbox-message .who .name { color: var(--text); font-weight: 700; }
+.inbox-message .when { margin-left: auto; }
+.inbox-message :is(.when, .answers) { font-size: 0.8667rem; }
+.inbox-message p { margin: 0; }
+.inbox-message .answers { color: var(--muted); }
+.inbox-message .body { max-width: 86ch; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* A whole message can be long: it scrolls in place, so that what the agent can do with it stays near. */
-.inbox .body.whole { max-height: 60vh; overflow-y: auto; }
-.inbox .read-whole { display: flex; flex-wrap: wrap; gap: 0.3rem 0.8rem; margin: 0.4rem 0 0; color: var(--muted); font-size: 0.8667rem; }
+.inbox-message .body.whole {
+  max-height: 60vh;
+  padding: 0.6rem 0.8rem;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--sunk);
+  color: var(--text);
+}
+.inbox-message .read-whole { display: flex; flex-wrap: wrap; gap: 0.3rem 0.8rem; color: var(--muted); font-size: 0.8667rem; }
+.inbox-message .read-whole button { font-weight: 600; }
+.inbox-message .actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+/* The buttons of a card are small, so that a narrow window keeps them on one line. */
+.inbox-message :is(.actions, .proposal-actions) button { padding: 0.35rem 0.7rem; font-size: 0.8667rem; }
+.inbox-message .actions button.current { border-color: var(--accent); color: var(--accent); }
+.inbox-message .inline-form { padding-top: 0.75rem; border-top: 1px solid var(--line); }
+.inbox-message .inline-form label { min-width: 0; }
+.inbox-message .inline-form select { max-width: 100%; }
+.inbox-message .inline-form input { width: 8rem; }
 
 .tickets tbody tr { cursor: pointer; }
 .tickets tbody tr:hover { background: var(--bg); }
@@ -481,22 +494,6 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
 .tickets tr:is(.resolved, .closed) span.priority.urgent { border-color: var(--muted); }
 
 .done { margin: 0 0 0.6rem; }
-.inbox .hint { margin-top: 0.75rem; }
-.inbox .actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.75rem; }
-.inbox .actions button.current { border-color: var(--accent); color: var(--accent); }
-.inbox .action-form {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem 0.6rem;
-  margin-top: 0.75rem;
-  padding-top: 0.75rem;
-  border-top: 1px solid var(--line);
-}
-.inbox .action-form label { color: var(--muted); font-size: 0.8667rem; }
-.inbox .action-form select { max-width: 100%; color: var(--text); padding: 0.45rem 0.6rem; }
-.inbox .action-form input { width: 8rem; margin-top: 0; }
-.inbox .error { margin-top: 0.5rem; }
 
 /* The ticket view: the conversation on the left, under the ticket's assets; on the right the side, in
    this order: what add-ons suggest, the ticket's details, what it links to. From 1000 px of window
@@ -552,7 +549,7 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
 .entry:is(.announcement, .remote-session) { border-left-width: 4px; }
 .entry.announcement { border-left-color: var(--accent); }
 .entry-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.6rem; color: var(--muted); font-size: 0.8667rem; }
-:is(.entry-head, .inbox .from) .who { color: var(--text); font-size: 1rem; font-weight: 600; }
+.entry-head .who { color: var(--text); font-size: 1rem; font-weight: 600; }
 .entry-head .who .muted { font-size: 0.8667rem; font-weight: 400; }
 .entry.note .entry-head .who { color: var(--note-ink); }
 .entry-head .when { margin-left: auto; }
@@ -1239,17 +1236,26 @@ span.priority.urgent { border-color: var(--warn); font-weight: 700; }
   overflow-wrap: anywhere;
   color: var(--text);
 }
+/* On an inbox message: what is suggested and why, with the choices at the other end, under it in a
+   narrow window. */
 .inbox-proposal {
   display: grid;
   gap: 0.4rem;
   justify-items: start;
-  margin-top: 0.75rem;
   padding: 0.6rem 0.8rem;
   border: 1px solid var(--suggest-line);
   border-radius: var(--radius);
   background: var(--suggest-bg);
 }
 .inbox-proposal .proposal-list { justify-self: stretch; }
+.inbox-proposal .proposal-what { color: var(--suggest); font-weight: 700; overflow-wrap: anywhere; }
+@media (width >= 600px) {
+  .inbox-proposal .proposal { grid-template-columns: minmax(0, 1fr) auto; column-gap: 1rem; }
+  .inbox-proposal .proposal > * { grid-column: 1; }
+  .inbox-proposal .proposal > .proposal-actions { grid-column: 2; grid-row: 1; align-self: center; }
+  .inbox-proposal .proposal:has(> :is(.rationale, .error)) > .proposal-actions { grid-row-end: span 3; }
+  .inbox-proposal .proposal:not(:has(> :is(.rationale, .error))) > .proposal-what { align-self: center; }
+}
 .draft-notice {
   margin: 0;
   padding: 0.4rem 0.7rem;
