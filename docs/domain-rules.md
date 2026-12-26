@@ -85,9 +85,10 @@ Rules agreed with the maintainer that the ticket schema must respect. Terms are 
   control assets remotely, and see the figures of other agents (see Statistics). The help desk
   defines the roles.
 - Managing customers covers their sites, external references, requesters and key requesters, and
-  which SLA a customer has; managing the catalog covers asset kinds and every detail of an asset,
-  its holder included. Managing SLAs covers the SLAs, the installation's country and time zone,
-  the standard values that go with them and the inbox time limit (see SLAs).
+  which SLA a customer has with its own values in place of the standard ones; managing the catalog
+  covers asset kinds and every detail of an asset, its holder included. Managing SLAs covers the
+  SLAs, the installation's country and time zone, the standard values that go with them and the
+  inbox time limit (see SLAs).
 - Permissions apply to every customer of the agent's customer access.
 - The Administrator role exists exactly once and allows everything, including permissions later
   versions add; it is never changed or removed.
@@ -420,8 +421,8 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
   made for it. There is no contract in the product: an agent who manages customers chooses.
 - A retired SLA cannot be chosen for a customer. A customer that has an SLA by name when it is
   retired keeps it, shown as retired, until another choice is made for it: retiring an SLA neither
-  takes it from a customer nor waits for one to give it up, and until then the tickets opened for
-  the customer take it as it last read. An offboarded customer's SLA and values do not change.
+  takes it from a customer nor waits for one to give it up. An offboarded customer's SLA and
+  values do not change.
 - An SLA gives each priority a first response time and a solution time; either can be missing,
   and a ticket whose priority has no time has no deadline of that kind. A time is a whole number,
   at least 1, of minutes, hours or working days.
@@ -501,8 +502,8 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
 - Closing a ticket without resolving it stops its times. A deadline missed by then is missed; one
   not missed counts neither as met nor as missed.
 - Apart from a change of priority and a move, a ticket keeps the SLA it was opened with, as it
-  read then: editing an SLA, giving a customer another one or making another one the default
-  applies to the tickets opened afterwards, and retiring one changes no ticket.
+  read then: editing an SLA, retiring it, giving a customer another one or making another one the
+  default applies to the tickets opened afterwards.
 - The installation has two standard values: the share of deadlines to respect, which statistics
   show the share met against, and the threshold under which a ticket with a deadline not yet
   missed is at risk. Each is a whole number of hundredths, the share from 1 to 100 and the

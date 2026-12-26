@@ -196,7 +196,6 @@ pub async fn detail(db: &PgPool, id: Uuid) -> Result<CustomerDetail> {
 /// The SLA an agent chooses for a customer.
 #[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
 #[serde(tag = "choice", rename_all = "snake_case")]
-#[schema(as = ChosenSla)]
 pub enum ChosenSla {
     /// The default, whichever SLA that is at the time.
     Default,

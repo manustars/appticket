@@ -2,7 +2,7 @@
 // values with those of the customer's own (ADR 0019).
 import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
-  chooseCustomerSla, getSlaSettings, listSlas, Refused, setCustomerSlaValues,
+  chooseCustomerSla, getCustomer, getSlaSettings, listSlas, Refused, setCustomerSlaValues,
   type ChosenSla, type CustomerDetail, type CustomerSlaValues, type Sla, type SlaContent, type SlaSettings,
 } from './api/client'
 import { Card } from './Card'
@@ -67,7 +67,7 @@ function Choice({ customer: c, slas, readOnly, onChanged, onSignedOut, outOfDate
       label: theDefault ? t('customer.slaChoice.default', { name: theDefault.name }) : t('customer.slaChoice.defaultNoneYet'),
     },
     ...offered.map((s) => ({ value: s.id, label: s.retired_at ? t('customer.slaChoice.retired', { name: s.name }) : s.name })),
-    { value: 'none', label: t('customer.slaChoice.none') },
+    { value: 'none', label: t('customer.slaNone') },
   ]
   // One picked and retired since is no longer among them: the customer's own shows again.
   const choice = choices.some(({ value }) => value === picked) ? picked! : held
@@ -98,7 +98,9 @@ function Choice({ customer: c, slas, readOnly, onChanged, onSignedOut, outOfDate
 
   return (
     <Card title={t('customer.sla')}>
-      <p className="hint">{t('customer.slaHint')}</p>
+      {/* Not to a customer on a retired one: what its tickets take is not said here. It goes by the
+          SLA the customer has, not the one picked, so that picking moves nothing above the select. */}
+      {!slas.find((s) => s.id === held)?.retired_at && <p className="hint">{t('customer.slaHint')}</p>}
       {slas.length === 0 && <p className="notice">{t('customer.slaNoneExists')}</p>}
       {readOnly ? (
         <p>{choices.find(({ value }) => value === choice)?.label}</p>
@@ -159,25 +161,36 @@ function Values({ customer: c, settings, readOnly, onChanged, onSignedOut, outOf
   const { t, rich } = useI18n()
   const action = useAction(onSignedOut)
   const toast = useToast()
-  const [draft, setDraft] = useState<{ share: Edited; atRisk: Edited } | null>(null)
+  // Only what was edited: the other value follows the customer.
+  const [draft, setDraft] = useState<{ share?: Edited; atRisk?: Edited }>({})
   const saveButton = useRef<HTMLButtonElement>(null)
 
   const written = (own: number | null | undefined): Edited => (own == null ? null : String(own))
   const held = { share: written(c.deadlines_to_respect_percent), atRisk: written(c.at_risk_below_percent) }
-  const { share, atRisk } = draft ?? held
+  const { share, atRisk } = { ...held, ...draft }
   const changed = share !== held.share || atRisk !== held.atRisk
-  const edit = (change: Partial<typeof held>) => {
+  const edit = (change: typeof draft) => {
     action.clear()
-    setDraft({ share, atRisk, ...change })
+    const edited = { ...draft, ...change }
+    // One put back to what the customer has is no longer edited.
+    if (edited.share === held.share) delete edited.share
+    if (edited.atRisk === held.atRisk) delete edited.atRisk
+    setDraft(edited)
   }
 
   function save(event: FormEvent) {
     event.preventDefault()
     if (action.busy || !changed) return
     const number = (value: Edited) => (value === null ? null : Number(value))
-    const own: CustomerSlaValues = { deadlines_to_respect_percent: number(share), at_risk_below_percent: number(atRisk) }
     void action.run(async () => {
       try {
+        // The core takes both together: the one not edited goes as it is now, which another agent
+        // may have changed since the page was read.
+        const now = await getCustomer(c.id)
+        const own: CustomerSlaValues = {
+          deadlines_to_respect_percent: draft.share === undefined ? now.deadlines_to_respect_percent ?? null : number(draft.share),
+          at_risk_below_percent: draft.atRisk === undefined ? now.at_risk_below_percent ?? null : number(draft.atRisk),
+        }
         await setCustomerSlaValues(c.id, own)
       } catch (e) {
         if (e instanceof Refused) await outOfDate()
@@ -189,7 +202,7 @@ function Values({ customer: c, settings, readOnly, onChanged, onSignedOut, outOf
       if (document.activeElement === saveButton.current) saveButton.current?.form?.querySelector('input')?.focus()
       toast({ message: t('customer.slaValuesSaved') })
       await onChanged()
-      setDraft(null)
+      setDraft({})
     })
   }
 

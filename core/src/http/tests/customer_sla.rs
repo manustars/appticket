@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::slas::{conflict, make, office_hours, refused};
+use super::slas::{answer, conflict, make, office_hours};
 use super::{Client, agent_with, crossed};
 use crate::customer_access::CustomerAccess;
 use crate::roles::Permission;
@@ -33,13 +33,13 @@ fn values(to_respect: Option<i32>, at_risk: Option<i32>) -> Value {
 /// Gives the customer an SLA; the answer.
 async fn choose(api: &Client, customer: Uuid, choice: Value) -> (StatusCode, String) {
     let uri = format!("/api/customers/{customer}/sla");
-    refused(api, "PUT", &uri, Some(choice)).await
+    answer(api, "PUT", &uri, Some(choice)).await
 }
 
 /// Gives the customer its own standard values; the answer.
 async fn set_values(api: &Client, customer: Uuid, values: Value) -> (StatusCode, String) {
     let uri = format!("/api/customers/{customer}/sla-values");
-    refused(api, "PUT", &uri, Some(values)).await
+    answer(api, "PUT", &uri, Some(values)).await
 }
 
 fn done() -> (StatusCode, String) {

@@ -101,8 +101,8 @@ async fn read(api: &Client, id: &str) -> Value {
         .clone()
 }
 
-/// What a refused call answers: its status and its sentence.
-pub(super) async fn refused(
+/// What a call answers: its status and, when refused, its sentence.
+pub(super) async fn answer(
     api: &Client,
     method: &str,
     uri: &str,
@@ -230,12 +230,12 @@ async fn an_sla_is_retired_but_the_default_is_not(db: PgPool) {
     let default_stays =
         conflict("The default SLA cannot be retired: make another SLA the default first.");
     assert_eq!(
-        refused(&admin, "POST", &retire(&standard), None).await,
+        answer(&admin, "POST", &retire(&standard), None).await,
         default_stays
     );
     let premium = make(&admin, "Premium", office_hours()).await;
     assert_eq!(
-        refused(&admin, "POST", &retire(&standard), None).await,
+        answer(&admin, "POST", &retire(&standard), None).await,
         default_stays
     );
     assert_eq!(names(&admin).await, ["Premium", "Standard (default)"]);
@@ -253,11 +253,11 @@ async fn an_sla_is_retired_but_the_default_is_not(db: PgPool) {
     let version = read(&admin, &standard).await["version"].clone();
 
     assert_eq!(
-        refused(&admin, "POST", &retire(&standard), None).await,
+        answer(&admin, "POST", &retire(&standard), None).await,
         conflict("The SLA is already retired.")
     );
     assert_eq!(
-        refused(
+        answer(
             &admin,
             "PUT",
             &format!("/api/slas/{standard}/name"),
@@ -267,7 +267,7 @@ async fn an_sla_is_retired_but_the_default_is_not(db: PgPool) {
         conflict("A retired SLA is not renamed.")
     );
     assert_eq!(
-        refused(
+        answer(
             &admin,
             "POST",
             &format!("/api/slas/{standard}/versions"),
@@ -277,7 +277,7 @@ async fn an_sla_is_retired_but_the_default_is_not(db: PgPool) {
         conflict("A retired SLA is not edited.")
     );
     assert_eq!(
-        refused(
+        answer(
             &admin,
             "POST",
             &format!("/api/slas/{standard}/default"),
@@ -317,7 +317,7 @@ async fn an_sla_is_renamed_and_names_differ_among_those_not_retired(db: PgPool) 
     assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
 
     assert_eq!(
-        refused(
+        answer(
             &admin,
             "PUT",
             &name(&premium),
@@ -327,7 +327,7 @@ async fn an_sla_is_renamed_and_names_differ_among_those_not_retired(db: PgPool) 
         conflict("There is already an SLA called standard.")
     );
     assert_eq!(
-        refused(
+        answer(
             &admin,
             "POST",
             "/api/slas",
@@ -345,11 +345,11 @@ async fn an_sla_is_renamed_and_names_differ_among_those_not_retired(db: PgPool) 
         ),
     ] {
         assert_eq!(
-            refused(&admin, "PUT", &name(&premium), Some(json!({"name": wrong}))).await,
+            answer(&admin, "PUT", &name(&premium), Some(json!({"name": wrong}))).await,
             conflict(why)
         );
         assert_eq!(
-            refused(
+            answer(
                 &admin,
                 "POST",
                 "/api/slas",
@@ -601,7 +601,7 @@ async fn what_the_calculator_cannot_count_is_refused(db: PgPool) {
     ];
     for (content, why) in cases {
         assert_eq!(
-            refused(
+            answer(
                 &admin,
                 "POST",
                 "/api/slas",
@@ -612,7 +612,7 @@ async fn what_the_calculator_cannot_count_is_refused(db: PgPool) {
             "{content}"
         );
         assert_eq!(
-            refused(
+            answer(
                 &admin,
                 "POST",
                 &format!("/api/slas/{standard}/versions"),
@@ -640,7 +640,7 @@ async fn more_closed_days_than_a_version_lists_are_refused(db: PgPool) {
     let too_many = conflict("An SLA lists at most 1000 closed days.");
 
     assert_eq!(
-        refused(
+        answer(
             &admin,
             "POST",
             "/api/slas",
@@ -660,7 +660,7 @@ async fn more_closed_days_than_a_version_lists_are_refused(db: PgPool) {
     );
 
     assert_eq!(
-        refused(
+        answer(
             &admin,
             "POST",
             &format!("/api/slas/{standard}/versions"),
@@ -751,7 +751,7 @@ async fn an_sla_is_looked_for_before_its_new_content_is_read(db: PgPool) {
     let uncountable = with_one_time(json!([]), json!({"amount": 4, "unit": "hours"}), false);
 
     assert_eq!(
-        refused(
+        answer(
             &admin,
             "POST",
             &format!("/api/slas/{}/versions", Uuid::new_v4()),
@@ -761,7 +761,7 @@ async fn an_sla_is_looked_for_before_its_new_content_is_read(db: PgPool) {
         (StatusCode::NOT_FOUND, "SLA not found.".to_owned())
     );
     assert_eq!(
-        refused(
+        answer(
             &admin,
             "POST",
             &format!("/api/slas/{premium}/versions"),
@@ -772,7 +772,7 @@ async fn an_sla_is_looked_for_before_its_new_content_is_read(db: PgPool) {
     );
     // A name is read after the SLA is looked for, likewise.
     assert_eq!(
-        refused(
+        answer(
             &admin,
             "PUT",
             &format!("/api/slas/{}/name", Uuid::new_v4()),
@@ -782,7 +782,7 @@ async fn an_sla_is_looked_for_before_its_new_content_is_read(db: PgPool) {
         (StatusCode::NOT_FOUND, "SLA not found.".to_owned())
     );
     assert_eq!(
-        refused(
+        answer(
             &admin,
             "PUT",
             &format!("/api/slas/{premium}/name"),
@@ -806,7 +806,7 @@ async fn an_sla_that_does_not_exist_is_not_found(db: PgPool) {
         ("POST", "retire", None),
     ] {
         assert_eq!(
-            refused(
+            answer(
                 &admin,
                 method,
                 &format!("/api/slas/{nobody}/{action}"),
@@ -893,7 +893,7 @@ async fn settings_the_product_cannot_work_with_are_refused(db: PgPool) {
         ),
     ] {
         assert_eq!(
-            refused(&admin, "PUT", "/api/sla-settings", Some(settings.clone())).await,
+            answer(&admin, "PUT", "/api/sla-settings", Some(settings.clone())).await,
             conflict(why),
             "{settings}"
         );
@@ -962,7 +962,7 @@ async fn managing_slas_needs_its_permission(db: PgPool) {
 
     for (method, uri, body) in changes(&other) {
         assert_eq!(
-            refused(&ines, method, &uri, body).await,
+            answer(&ines, method, &uri, body).await,
             (
                 StatusCode::FORBIDDEN,
                 "Your role does not allow managing SLAs.".to_owned()
@@ -1044,7 +1044,7 @@ async fn a_limited_agent_reads_the_slas_and_the_settings_and_changes_neither(db:
     for id in [other, Uuid::new_v4().to_string()] {
         for (method, uri, body) in changes(&id) {
             assert_eq!(
-                refused(&lena, method, &uri, body).await,
+                answer(&lena, method, &uri, body).await,
                 (
                     StatusCode::FORBIDDEN,
                     "Only an agent with access to all customers can manage SLAs.".to_owned()
@@ -1184,7 +1184,7 @@ async fn changes_that_cross_on_a_name_or_an_sla_end_cleanly(db: PgPool) {
         let admin = &admin;
         async move {
             let body = json!({"name": name, "content": office_hours()});
-            (name, refused(admin, "POST", "/api/slas", Some(body)).await)
+            (name, answer(admin, "POST", "/api/slas", Some(body)).await)
         }
     }))
     .await;
@@ -1206,7 +1206,7 @@ async fn changes_that_cross_on_a_name_or_an_sla_end_cleanly(db: PgPool) {
     let answers = futures_util::future::join_all([&silver, &bronze].map(|id| {
         let uri = format!("/api/slas/{id}/name");
         let admin = &admin;
-        async move { refused(admin, "PUT", &uri, Some(json!({"name": "Gold"}))).await }
+        async move { answer(admin, "PUT", &uri, Some(json!({"name": "Gold"}))).await }
     }))
     .await;
     let mut statuses: Vec<StatusCode> = answers.iter().map(|answer| answer.0).collect();
