@@ -56,15 +56,17 @@ interface Props {
 }
 
 /**
- * Runs a change of what is above the composer; when the keyboard is in the composer, the page
- * scrolls by as much as the composer moved, so that what is being typed stays where it is.
+ * Runs a change of what is above the composer; when the keyboard is in the composer and that is in
+ * view, the page scrolls by as much as it moved, so that what is being typed stays where it is. Out
+ * of view, the agent is reading something else, which stays where it is by itself.
  */
 function keepingTyping(change: () => void) {
   const focused = document.activeElement
-  const typing = focused?.closest('.composer') ? focused : null
-  const before = typing?.getBoundingClientRect().top ?? 0
+  const before = focused?.closest('.composer') ? focused.getBoundingClientRect() : null
   flushSync(change)
-  if (typing) window.scrollBy(0, typing.getBoundingClientRect().top - before)
+  if (focused && before && before.bottom > 0 && before.top < window.innerHeight) {
+    window.scrollBy(0, focused.getBoundingClientRect().top - before.top)
+  }
 }
 
 export function TicketView({ number, backHref, now, row, onRead, onChanged, onSignedOut }: Props) {
@@ -78,8 +80,10 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
   // read leaves the ticket as it is: what was read before stays, and the conversation says so.
   const [history, setHistory] = useState<TicketChange[]>([])
   const [historyError, setHistoryError] = useState<unknown>(null)
-  // The latest load whose history is shown: one slower than the next never overwrites it.
-  const latestHistory = useRef(0)
+  // Whether the history is being read, and the reading asked for meanwhile, if any: a slow one is
+  // followed by one more, never joined by others.
+  const readingHistory = useRef(false)
+  const historyAgain = useRef<{ ownRefresh: OwnRefresh } | null>(null)
   // The agents the ticket can be assigned to: those with access to its customer.
   const [agents, setAgents] = useState<AgentEntry[]>([])
   // Customers that can get tickets, for moving the ticket to one of them.
@@ -127,19 +131,31 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
   // The latest load while it is under way.
   const loading = useRef<Promise<void> | null>(null)
 
+  /** Reads the ticket's history, beside the ticket, which does not wait for it, nor do its controls. */
+  const loadHistory = useCallback(async (ownRefresh: OwnRefresh) => {
+    historyAgain.current = { ownRefresh }
+    if (readingHistory.current) return
+    readingHistory.current = true
+    while (historyAgain.current) {
+      const asked: { ownRefresh: OwnRefresh } = historyAgain.current
+      historyAgain.current = null
+      try {
+        const changes = await getTicketHistory(number, asked.ownRefresh)
+        keepingTyping(() => {
+          setHistory(changes)
+          setHistoryError(null)
+        })
+      } catch (error) {
+        keepingTyping(() => fail(error, setHistoryError))
+      }
+    }
+    readingHistory.current = false
+  }, [number, fail])
+
   /** Reads the ticket; resolves once the latest load has ended, when another began meanwhile. */
   const load = useCallback((ownRefresh: OwnRefresh = false): Promise<void> => {
     const mine = ++latest.current
-    // Asked for beside the ticket, which does not wait for it, nor do the controls.
-    function showHistory(show: () => void) {
-      if (mine <= latestHistory.current) return
-      latestHistory.current = mine
-      keepingTyping(show)
-    }
-    getTicketHistory(number, ownRefresh).then((changes) => showHistory(() => {
-      setHistory(changes)
-      setHistoryError(null)
-    }), (error) => showHistory(() => fail(error, setHistoryError)))
+    void loadHistory(ownRefresh)
     async function read() {
       try {
         const detail = await getTicket(number, ownRefresh)
@@ -155,7 +171,7 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
       else if (loading.current) await loading.current
     }
     return (loading.current = read())
-  }, [number, fail, onRead])
+  }, [number, fail, onRead, loadHistory])
 
   useEffect(() => {
     // Opening the ticket is the agent's doing.

@@ -539,21 +539,6 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
 .topic-picker.compact { display: contents; }
 .topic-picker.compact > .error { flex-basis: 100%; margin: 0; }
 
-/* The portal's conversation. What came in sits on the surface; a reply sent is tinted in the reply
-   colours and set in, on the help desk's side. Each says what it is in its tag. */
-.timeline { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.75rem; }
-.entry {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  padding: 0.8rem 1rem;
-}
-.entry.message.outbound { margin-left: 3rem; background: var(--accent-soft); border-color: var(--accent-line); }
-@media (width < 600px) { .entry.message.outbound { margin-left: 1.5rem; } }
-.entry-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.6rem; color: var(--muted); font-size: 0.8667rem; }
-.entry-head .who { color: var(--text); font-size: 1rem; font-weight: 600; }
-.entry-head .when { margin-left: auto; }
-.entry .body { margin: 0.4rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* The open ticket's conversation (Conversation.tsx), on one card: beside each thing written, who
    wrote it, what they are and when, or above it where the card is narrow. What came in is plain; a
    reply and an announcement, which go out, have an edge in the accent; a note is in the note
@@ -561,7 +546,7 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
    edge. Each says in words what it is. A change of the ticket is one quiet line between them. */
 .card.conversation-card { container-type: inline-size; grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0.3rem 1.2rem; }
 .conversation-card ol { list-style: none; margin: 0; padding: 0; }
-.conversation-card .empty { margin: 0.8rem 0; }
+.card.conversation-card .empty { margin: 0.8rem 0; }
 .conversation-entry { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.5rem 0.8rem; padding: 0.9rem 0; }
 .conversation-entry + .conversation-entry { border-top: 1px solid var(--line); }
 .conversation-who { display: flex; flex-wrap: wrap; align-items: baseline; align-content: center; gap: 0 0.6rem; min-width: 0; color: var(--muted); font-size: 0.8667rem; overflow-wrap: anywhere; }
@@ -599,7 +584,6 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
   font-weight: 600;
   white-space: nowrap;
 }
-.entry.outbound .tag { border-color: var(--accent-line); color: var(--accent); }
 /* A tag's tones (Tag.tsx): each in its colour on its soft tint, inside its line. What has ended is
    quiet and outlined with dashes. The tag's words say what it is, never its tone alone. */
 .tag.warn { border-color: var(--warn-line); background: var(--warn-bg); color: var(--warn); }
