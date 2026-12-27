@@ -45,6 +45,7 @@ pub use client::{Client, Error, http_client};
 pub use conflicts::Conflict;
 pub use events::{
     Envelope, Event, MessageReceived, StateChangedBy, TicketOpened, TicketStateChanged,
+    WaitingReason,
 };
 pub use live_details::{DetailState, Field, Link, LiveDetails};
 pub use names::{SystemName, SystemNames};

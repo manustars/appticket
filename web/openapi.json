@@ -17474,6 +17474,21 @@
                 ]
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "The product itself: the ticket waited for an intervention agreed for a date, and returned to\n`open` by itself on that day.",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "product"
+                ]
+              }
+            }
           }
         ],
         "description": "Who or what changed a ticket's state. More kinds may come: read `kind` and skip the ones you\ndo not know."
@@ -19604,6 +19619,21 @@
                 ]
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "The product itself: the ticket waited for an intervention agreed for a date, and returned to\nOpen by itself on that day.",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "product"
+                ]
+              }
+            }
           }
         ],
         "description": "Who or what made a change of a ticket, by the name they have now."
@@ -19922,6 +19952,14 @@
           "changed_by"
         ],
         "properties": {
+          "agreed_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The day the intervention the ticket waits for is agreed for, as year, month and day, with\nthe reason `agreed_intervention`; left out with any other."
+          },
           "changed_by": {
             "$ref": "#/components/schemas/StateChangedBy"
           },
@@ -19943,6 +19981,17 @@
           "ticket_number": {
             "type": "integer",
             "format": "int64"
+          },
+          "waiting_reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WaitingReason",
+                "description": "Why the ticket waits, when `new_state` is `waiting`; left out with any other. More reasons\nmay come."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },

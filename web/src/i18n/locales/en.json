@@ -459,6 +459,7 @@
   "entry.stateChanged.requester": "A message from the requester changed the state from {old} to {new}",
   "entry.stateChanged.sender": "A message from {name} changed the state from {old} to {new}",
   "entry.stateChanged.message": "A received message changed the state from {old} to {new}",
+  "entry.stateChanged.product": "The ticket returned from {old} to {new} by itself, for the date agreed",
   "entry.priorityChanged": "The priority changed from {old} to {new}",
   "entry.priorityChanged.agent": "{name} changed the priority from {old} to {new}",
   "entry.customerChanged": "The ticket moved from {old} to {new}",

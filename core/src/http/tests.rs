@@ -20,6 +20,7 @@ mod addon_catalog;
 mod addon_display_names;
 mod addon_redirects;
 mod addon_state;
+mod agreed_dates;
 mod asset_kind_icons;
 mod asset_list;
 mod asset_states;
@@ -2967,7 +2968,7 @@ fn the_specification_describes_the_ticket_an_addon_opens() {
 }
 
 /// The specification describes `ticket.state_changed` as a webhook: the envelope the core posts,
-/// with the ticket, the two states and who changed it.
+/// with the ticket, the two states, who changed it and what it waits for.
 #[test]
 fn the_specification_describes_the_event_ticket_state_changed() {
     let spec = serde_json::to_value(super::openapi()).unwrap();
@@ -2986,11 +2987,13 @@ fn the_specification_describes_the_event_ticket_state_changed() {
     assert_eq!(
         fields,
         [
+            "agreed_date",
             "changed_by",
             "new_state",
             "old_state",
             "reference",
-            "ticket_number"
+            "ticket_number",
+            "waiting_reason"
         ]
     );
 }

@@ -1148,7 +1148,8 @@ Decided in [ADR 0017](adr/0017-requesters-sign-in-to-the-portal-with-an-e-mail-l
 - Add-ons registered for `ticket.state_changed` are told of every change of a ticket's state,
   once, with the state it left, the state it reached and who changed it: an agent, a received
   message that reopened it, the add-on that resolved a ticket it opened, or the product itself,
-  when a ticket waiting for an agreed date returns to Open. A move to the state the ticket is
+  when a ticket waiting for an agreed date returns to Open. With a change to Waiting they are told
+  the waiting reason and the date of an agreed intervention. A move to the state the ticket is
   already in is no change.
 - An alert opens a ticket of the customer of the asset it is about, only when the monitoring
   add-on's rules say so, and at most one ticket per problem of the monitoring system: the add-on

@@ -140,6 +140,8 @@ closed ticket never moves again.
 | `ticket_number` | The ticket. |
 | `old_state`, `new_state` | The state it left and the state it is in now; never the same. |
 | `changed_by` | Who or what changed it, by `kind`. |
+| `waiting_reason` | Why the ticket waits, when `new_state` is `waiting`: `customer`, `third_party` (a supplier or another third party) or `agreed_intervention`, one agreed for a date. Left out with any other state, by a core older than this field, and in the changes recorded before the core was upgraded. More reasons may come: skip one you do not know. |
+| `agreed_date` | With the reason `agreed_intervention`, the day it is agreed for, by the help desk's time zone, as year, month and day: `2027-06-29`. Left out otherwise. |
 | `reference` | Your ticket reference, when you opened the ticket with one (see [Tickets](#tickets)); left out otherwise, and never sent to other add-ons. |
 
 | `kind` | When | Other fields |
@@ -147,6 +149,10 @@ closed ticket never moves again.
 | `agent` | An agent moved the ticket by hand, with a reply (to the state they picked), by attaching an inbox message to it (which reopens a waiting or resolved ticket), or by resolving the children of a parent ticket (one event per child that changed). | `agent`: the agent's `id` and `name`. |
 | `message` | A received message joined the ticket and reopened it. Its sender is not always the ticket's requester: a key requester's answer, for one, joins the ticket too. | `message_id`: the message, which `message.received` announces too. |
 | `addon` | An add-on resolved a ticket it opened, with `POST /api/addon/tickets/{number}/resolve`; `new_state` is then `resolved`. | `addon`: the add-on's name, as in `opened_by_addon`. |
+| `product` | The core itself, with nobody asking: a ticket that waited for an intervention agreed for a date returned to Open on that day. `old_state` is then `waiting` and `new_state` is `open`. | None. |
+
+A waiting ticket whose reason or date alone changes sends nothing, as its state is the same: the
+reason you were told can be another by the time you act.
 
 More kinds may come: skip a `kind` you do not know. Receiving the event needs no scope; reading
 the ticket afterwards needs `tickets:read`. A ticket being opened is no change of state: it is

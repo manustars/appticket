@@ -459,6 +459,18 @@ pub struct TicketStateChanged {
     /// The state the ticket is in now; never the old one.
     pub new_state: TicketState,
     pub changed_by: StateChangedBy,
+    /// Why the ticket waits, when `new_state` is `waiting`; left out with any other. More reasons
+    /// may come.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub waiting_reason: Option<WaitingReason>,
+    /// The day the intervention the ticket waits for is agreed for, as year, month and day, with
+    /// the reason `agreed_intervention`; left out with any other.
+    #[serde(
+        serialize_with = "agreed_date_as_written",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schema(value_type = Option<String>, format = Date)]
+    pub agreed_date: Option<Date>,
     /// Your ticket reference, when you opened the ticket with one; never sent to other
     /// add-ons. The core adds it as it delivers the event and does not keep it in the event.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -478,6 +490,9 @@ pub enum StateChangedBy {
     Message { message_id: Uuid },
     /// An add-on, by name, that resolved a ticket it opened.
     Addon { addon: String },
+    /// The product itself: the ticket waited for an intervention agreed for a date, and returned to
+    /// `open` by itself on that day.
+    Product,
 }
 
 /// Moves the ticket to `to`, which counts as an update, with its waiting reason, which a ticket has
@@ -579,12 +594,15 @@ async fn move_state(
                 .fetch_one(&mut **tx)
                 .await?,
         },
+        Changer::Product => StateChangedBy::Product,
     };
     let data = TicketStateChanged {
         ticket_number: number,
         old_state: from,
         new_state: to,
         changed_by,
+        waiting_reason: new.waiting().map(Waiting::reason),
+        agreed_date: new.waiting().and_then(Waiting::agreed_date),
         reference: None,
     };
     crate::addons::emit(
@@ -1891,7 +1909,8 @@ mod tests {
             testing::state_changes(&db).await,
             [
                 serde_json::json!({"ticket_number": n, "old_state": "open",
-                    "new_state": "waiting", "changed_by": by(marco, "marco")}),
+                    "new_state": "waiting", "waiting_reason": "customer",
+                    "changed_by": by(marco, "marco")}),
                 serde_json::json!({"ticket_number": n, "old_state": "waiting",
                     "new_state": "resolved", "changed_by": by(lena, "lena")}),
                 serde_json::json!({"ticket_number": n, "old_state": "resolved",
@@ -1901,7 +1920,8 @@ mod tests {
     }
 
     /// The database keeps `ticket.state_changed` to real changes, also when the code is bypassed:
-    /// two different states, never from closed, and who changed it: an add-on only resolves.
+    /// two different states, never from closed, and who changed it: an add-on only resolves, and the
+    /// product only returns a waiting ticket to Open.
     #[sqlx::test]
     async fn the_database_records_only_real_changes_of_state(db: PgPool) {
         let insert = |data: serde_json::Value| {
@@ -1919,6 +1939,7 @@ mod tests {
         let agent = serde_json::json!({"kind": "agent",
             "agent": {"id": Uuid::new_v4(), "name": "marco"}});
         let addon = serde_json::json!({"kind": "addon", "addon": "watchtower"});
+        let product = serde_json::json!({"kind": "product"});
         let change = |old: &str, new: &str, by: &serde_json::Value| {
             serde_json::json!({"ticket_number": 7, "old_state": old, "new_state": new,
                 "changed_by": by})
@@ -1934,6 +1955,9 @@ mod tests {
             change("open", "waiting", &addon),
             change("resolved", "closed", &addon),
             change("open", "resolved", &serde_json::json!({"kind": "addon"})),
+            // The product only returns a waiting ticket to Open.
+            change("resolved", "open", &product),
+            change("waiting", "resolved", &product),
         ];
         for data in refused {
             assert!(insert(data.clone()).await.is_err(), "{data}");
@@ -1947,6 +1971,7 @@ mod tests {
         .await
         .unwrap();
         insert(change("waiting", "resolved", &addon)).await.unwrap();
+        insert(change("waiting", "open", &product)).await.unwrap();
     }
 
     /// The outbound messages on the ticket: to whom, oldest first.

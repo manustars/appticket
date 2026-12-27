@@ -23,6 +23,9 @@ pub enum Changer {
     Message(Uuid),
     /// An add-on, resolving a ticket it opened.
     Addon(Uuid),
+    /// The product itself, returning to Open a ticket that waited for an agreed date
+    /// (`agreed_dates`).
+    Product,
 }
 
 /// What a ticket changes to.
@@ -105,11 +108,12 @@ pub(crate) async fn record(
         Changer::Agent(id) => (Some(id), None, None),
         Changer::Message(id) => (None, Some(id), None),
         Changer::Addon(id) => (None, None, Some(id)),
+        Changer::Product => (None, None, None),
     };
     sqlx::query_as(concat!(
         "INSERT INTO ticket_history (ticket_id, changed_at, old_state, new_state,
                                      old_priority, new_priority, old_customer_id, new_customer_id,
-                                     agent_id, message_id, addon_id,
+                                     agent_id, message_id, addon_id, by_product,
                                      old_waiting_reason, old_agreed_date,
                                      new_waiting_reason, new_agreed_date)
          SELECT t.id,
@@ -119,7 +123,7 @@ pub(crate) async fn record(
                 CASE WHEN t.state <> $3 THEN t.state END, CASE WHEN t.state <> $3 THEN $3 END,
                 CASE WHEN $4::text IS NOT NULL THEN t.priority END, $4,
                 CASE WHEN $5::uuid IS NOT NULL THEN t.customer_id END, $5,
-                $6, $7, $8,
+                $6, $7, $8, $11,
                 -- What it waited for, when that alone changes.
                 CASE WHEN t.state = $3 THEN t.waiting_reason END,
                 CASE WHEN t.state = $3 THEN t.agreed_date END,
@@ -142,6 +146,7 @@ pub(crate) async fn record(
     .bind(addon)
     .bind(waiting.map(Waiting::reason))
     .bind(waiting.and_then(Waiting::agreed_date))
+    .bind(matches!(by, Changer::Product))
     .fetch_all(&mut **tx)
     .await
 }
@@ -222,6 +227,9 @@ pub enum TicketChangedBy {
         addon: String,
         display_name: Option<String>,
     },
+    /// The product itself: the ticket waited for an intervention agreed for a date, and returned to
+    /// Open by itself on that day.
+    Product,
 }
 
 /// The history of the ticket numbered `number`, newest first, as an agent with `access` reads it:
@@ -250,6 +258,7 @@ pub async fn of_ticket(
         agent_id: Option<Uuid>,
         agent_name: Option<String>,
         by_message: bool,
+        by_product: bool,
         message_id: Option<Uuid>,
         addon: Option<String>,
         addon_display_name: Option<String>,
@@ -270,6 +279,7 @@ pub async fn of_ticket(
                 o.id AS old_customer_id, o.name AS old_customer_name,
                 n.id AS new_customer_id, n.name AS new_customer_name,
                 h.agent_id, a.name AS agent_name, h.message_id IS NOT NULL AS by_message,
+                h.by_product,
                 CASE WHEN ",
         message_shown!("$2", "$3"),
         " THEN m.id END AS message_id,
@@ -323,17 +333,21 @@ pub async fn of_ticket(
                     new: customer(row.new_customer_id, row.new_customer_name),
                 },
             };
-            let made_by = match (row.agent_id.zip(row.agent_name), row.by_message) {
-                (Some((id, name)), _) => TicketChangedBy::Agent {
+            let made_by = if let Some((id, name)) = row.agent_id.zip(row.agent_name) {
+                TicketChangedBy::Agent {
                     agent: Party { id, name },
-                },
-                (None, true) => TicketChangedBy::Message {
+                }
+            } else if row.by_message {
+                TicketChangedBy::Message {
                     message_id: row.message_id,
-                },
-                (None, false) => TicketChangedBy::Addon {
+                }
+            } else if row.by_product {
+                TicketChangedBy::Product
+            } else {
+                TicketChangedBy::Addon {
                     addon: row.addon.unwrap_or_default(),
                     display_name: row.addon_display_name,
-                },
+                }
             };
             TicketChange {
                 at: row.changed_at,

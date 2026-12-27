@@ -1,6 +1,7 @@
 //! What a ticket waits for (docs/domain-rules.md, "Tickets"; ADR 0020): a ticket is put in Waiting
 //! only with a reason, and with the date when it needs one, which are read on the ticket, on its
-//! row of the ticket list and in its history, by agents only for now, and leave the ticket with Waiting.
+//! row of the ticket list and in its history, by agents, and in what add-ons are told of a change to
+//! Waiting, and leave the ticket with Waiting.
 //!
 //! The test clock starts on Monday 2 March 2026 at 10:00 in Rome, 09:00 in UTC.
 
@@ -398,10 +399,11 @@ async fn the_reason_is_for_agents_who_work_the_ticket(db: PgPool) {
     assert_eq!(desk.stands().await, waits("third_party", Value::Null));
 }
 
-/// What a ticket waits for is read by agents only, for now: neither add-ons, in what they read and
-/// are told, nor requesters in the portal are given it yet. An add-on resolves its ticket whatever it waits for.
+/// Add-ons are told what a ticket waits for with the change that puts it in Waiting, and with no
+/// other; they do not read it on the ticket, and requesters in the portal are not given it yet. An
+/// add-on resolves its ticket whatever it waits for.
 #[sqlx::test]
-async fn the_reason_is_for_agents_only(db: PgPool) {
+async fn add_ons_are_told_the_reason_and_requesters_are_not_given_it(db: PgPool) {
     let desk = Desk::new(db).await;
     let db = &desk.db;
     desk.waits_until("2026-12-14").await;
@@ -421,10 +423,6 @@ async fn the_reason_is_for_agents_only(db: PgPool) {
                 .get(&format!("/api/addon/tickets/{number}"))
                 .await,
         ),
-        (
-            "an add-on's events",
-            json!(testing::state_changes(db).await),
-        ),
         ("the portal's list", ada.get("/api/portal/tickets").await),
         (
             "the portal's ticket",
@@ -437,6 +435,27 @@ async fn the_reason_is_for_agents_only(db: PgPool) {
             assert!(!read.contains(withheld), "{who}, {withheld}: {read}");
         }
     }
+
+    desk.replies(json!("open")).await;
+    desk.waits_for("third_party").await;
+    let told: Vec<_> = testing::state_changes(db)
+        .await
+        .iter()
+        .map(|change| {
+            let of = |field: &str| change.get(field).cloned();
+            let new = change["new_state"].as_str().unwrap().to_owned();
+            (new, of("waiting_reason"), of("agreed_date"))
+        })
+        .collect();
+    let agreed = (Some(json!(AGREED)), Some(json!("2026-12-14")));
+    assert_eq!(
+        told,
+        [
+            ("waiting".to_owned(), agreed.0, agreed.1),
+            ("open".to_owned(), None, None),
+            ("waiting".to_owned(), Some(json!("third_party")), None),
+        ]
+    );
 
     let customer = desk.ticket().await["customer"]["id"].clone();
     let body = json!({"customer_id": customer, "title": "Disk full"});
@@ -453,10 +472,10 @@ async fn the_reason_is_for_agents_only(db: PgPool) {
 }
 
 /// The API description gives the reason and the date on the ticket as agents read it and on its
-/// row of the list, and on nothing add-ons or requesters read, the event of a change of state
-/// included; it lists the reasons and the codes of the refusals.
+/// row of the list, and in the event of a change of state, and on nothing else add-ons or requesters
+/// read; it lists the reasons and the codes of the refusals.
 #[test]
-fn the_specification_describes_the_waiting_reason_for_agents() {
+fn the_specification_describes_the_waiting_reason() {
     let spec = serde_json::to_value(crate::http::openapi()).unwrap();
     let schemas = spec["components"]["schemas"].as_object().unwrap();
     let reasons = json!(["customer", "third_party", "agreed_intervention"]);
@@ -472,15 +491,13 @@ fn the_specification_describes_the_waiting_reason_for_agents() {
     for schema in [
         &schemas["AgentTicket"]["allOf"][1],
         &schemas["TicketSummary"],
+        &schemas["TicketStateChanged"],
     ] {
         assert!(schema["properties"]["waiting_reason"].is_object());
         assert_eq!(schema["properties"]["agreed_date"]["format"], "date");
     }
     let withheld = |name: &str| {
-        name.starts_with("Portal")
-            || name.starts_with("Addon")
-            || name.starts_with("TicketStateChanged")
-            || name == "TicketDetail"
+        name.starts_with("Portal") || name.starts_with("Addon") || name == "TicketDetail"
     };
     for (name, schema) in schemas.iter().filter(|(name, _)| withheld(name)) {
         let schema = schema.to_string();

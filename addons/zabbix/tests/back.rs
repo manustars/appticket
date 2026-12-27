@@ -301,6 +301,8 @@ async fn resolved_by_ada(core: &Core, number: i64, event: &str) -> TicketStateCh
                 name: AGENT.into(),
             },
         },
+        waiting_reason: None,
+        agreed_date: None,
         reference: Some(event.to_owned()),
     }
 }

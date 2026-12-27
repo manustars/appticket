@@ -301,8 +301,21 @@ reasons makes every ticket then waiting wait for the customer. A script of yours
 Waiting through the API (`PUT /api/tickets/{number}/state`) has to give a `waiting_reason` from then
 on, or it is refused. Add-ons are not concerned: they never put a ticket in Waiting. For now the
 bench does not show the reason: it is read, and changed on a ticket that waits already, through the
-API, and a reply that leaves the ticket waiting changes it too. Nor does a ticket return to Open by
-itself for now on the date agreed: an agent moves it.
+API, and a reply that leaves the ticket waiting changes it too.
+
+A ticket waiting for an intervention agreed for a date returns to Open by itself on that day, so that
+it is among the tickets to act on when the day's work starts: as the coverage of its SLA starts, of
+the default SLA for a ticket without one, and as the day does, in the help desk's time zone, when
+there is no coverage that day or no SLA at all. The ticket's SLA counts as it read when the ticket took
+it, the default one as it reads that day, and a priority that counts at all hours returns with the
+coverage as the others do. The core looks for such tickets as it starts and every minute, with nothing
+to set, and the change is made once however many replicas run. Tickets whose date went by while the
+core was stopped, or before the upgrade that brings this, return as soon as it runs, and one put in
+Waiting for today once that day's coverage has started returns within a minute. The ticket's conversation and its history say
+that it returned by itself, and so does what add-ons registered for changes of state are told. A
+ticket that cannot return stays as it was, with a warning in the core's log that names it by its
+number, and is tried again every minute. While the core does not know the help desk's time zone none
+returns, with a warning too: set it again in Administration, SLA.
 
 The core keeps the [history](../GLOSSARY.md#work) of every ticket: each change of its state, of what
 it waits for, of its priority and of its customer, with when it was made and who or what made it.

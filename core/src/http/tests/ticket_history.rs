@@ -709,6 +709,16 @@ async fn the_database_keeps_the_history(db: PgPool) {
             "ticket_history_one_maker",
         ),
         (
+            "old_state, new_state, by_product, agent_id",
+            format!("'waiting', 'open', true, '{marco}'"),
+            "ticket_history_one_maker",
+        ),
+        (
+            "old_state, new_state, by_product",
+            "'waiting', 'resolved', true".to_owned(),
+            "ticket_history_product_only_returns",
+        ),
+        (
             "old_waiting_reason, new_waiting_reason, agent_id",
             format!("'customer', 'customer', '{marco}'"),
             "ticket_history_is_a_change",
