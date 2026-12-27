@@ -5,7 +5,9 @@ import type { Series } from './chart'
 import { ChartCard } from './ChartCard'
 import { useI18n } from './i18n/context'
 import { useOnPaper } from './paper'
-import { firstRows } from './useFirstRows'
+
+/** The bars that fit on a page of paper under the heading of their card, also with each name over its bar. */
+const barsOnPage = 10
 
 /**
  * `counted`: what the bars count. `none`: what is said in their place when there is nothing to count.
@@ -27,12 +29,11 @@ export function BarCard({ title, line, none, slotHeading, counted, rows, more }:
     name: counted, colour: 1, values: rows.map(({ value }) => value),
     words: rows.map(({ value, words }) => words ?? formatNumber(value)),
   }
-  const cut = useOnPaper() && rows.length > firstRows
+  const cut = useOnPaper() && rows.length > barsOnPage
+  const drawn = cut ? barsOnPage : rows.length
   return (
     <ChartCard title={title} line={line} none={none} slotHeading={slotHeading} slots={slots} series={[series]}
-      more={cut ? <p className="hint">{t('statistics.paper.barsCut', { drawn: formatNumber(firstRows), of: formatNumber(rows.length) })}</p> : more}
-      chart={cut
-        ? <BarChart name={title} slots={slots.slice(0, firstRows)} series={{ ...series, values: series.values.slice(0, firstRows) }} />
-        : <BarChart name={title} slots={slots} series={series} />} />
+      more={cut ? <p className="hint">{t('statistics.paper.barsCut', { drawn: formatNumber(drawn), of: formatNumber(rows.length) })}</p> : more}
+      chart={<BarChart name={title} slots={slots.slice(0, drawn)} series={{ ...series, values: series.values.slice(0, drawn) }} />} />
   )
 }

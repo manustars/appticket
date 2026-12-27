@@ -2227,7 +2227,7 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 .statistics-paper { display: none; }
 @page statistics {
   margin: 14mm 12mm 16mm;
-  @bottom-right { content: counter(page) ' / ' counter(pages); color: #5a5172; font: 9pt system-ui, sans-serif; }
+  @bottom-right { content: counter(page) ' / ' counter(pages); color: var(--muted); font: 9pt system-ui, sans-serif; }
 }
 @media print {
   :root:has(> body > .statistics-paper) { color-scheme: light; background: none; }

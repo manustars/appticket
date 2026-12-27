@@ -4,21 +4,22 @@
 import { useLayoutEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { countedHoursWords } from './durationWords'
+import type { PaperSection } from './everyTab'
 import { useI18n } from './i18n/context'
 import { OnPaper } from './paper'
 import { PerAgentOn } from './PerAgentNotice'
-import type { PaperSection } from './everyTab'
 import { dayWords } from './statisticsWords'
 
 /**
- * `fileTitle`: what the browser names the file after. `scope`: the period and the filters in words. `readAt`: when the figures were read, which those of the
- * moment are of. `note`: what else is to be known of the whole. `ofAgent`: whether they are filtered on an agent.
+ * `fileTitle`: what the browser names the file after. `scope`: the period and the filters in words.
+ * `readFrom`: when the reading of the figures began, as some are of that moment and each tab has a read of
+ * its own. `note`: what else is to be known of the whole. `ofAgent`: whether they are filtered on an agent.
  */
-export function StatisticsPaper({ title, fileTitle, scope, readAt, note, ofAgent, sections }: {
+export function StatisticsPaper({ title, fileTitle, scope, readFrom, note, ofAgent, sections }: {
   title: string
   fileTitle: string
   scope?: string
-  readAt?: number
+  readFrom?: number
   note?: string
   ofAgent: boolean
   sections: PaperSection[]
@@ -39,7 +40,7 @@ export function StatisticsPaper({ title, fileTitle, scope, readAt, note, ofAgent
         <header>
           <h1>{title}</h1>
           {scope && <p className="paper-scope">{scope}</p>}
-          {readAt !== undefined && <p>{t('statistics.paper.readAt', { at: formatTime(new Date(readAt).toISOString()) })}</p>}
+          {readFrom !== undefined && <p>{t('statistics.paper.readFrom', { at: formatTime(new Date(readFrom).toISOString()) })}</p>}
           {hours && <p>{countedHoursWords(hours, i18n)}</p>}
           {note && <p className="notice">{note}</p>}
           {since && <PerAgentOn since={since} ofAgent={ofAgent} />}

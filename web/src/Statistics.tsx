@@ -1,20 +1,18 @@
 // Statistics: one page with a tab for each group of figures (statisticsTabs.tsx), all read for the
 // period and the filters on top, which the address keeps. The core counts every figure; the page
 // draws what it is answered.
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
-import { flushSync } from 'react-dom'
+import { useCallback, useId, useState } from 'react'
 import { listAllCustomers, listTopics, Refused, statisticsAgents, statisticsExport, type CustomerSummary, type StatisticsAgent, type Topic } from './api/client'
 import { CompactDate } from './CompactDate'
 import { CompactSelect } from './CompactSelect'
 import { download } from './download'
-import { ChangedWhileRead, GivenUp, namesKnown, readEveryTab, TabNotRead, type PaperSection } from './everyTab'
+import { filterNames, type FilterLists } from './filterNames'
 import { AgentOptions, CustomerOptions, TopicOptions } from './FilterOptions'
 import { countedHoursWords } from './durationWords'
 import { useI18n } from './i18n/context'
-import { inLocale } from './i18n/locale'
-import type { I18n } from './i18n/translate'
 import { PageHead } from './PageHead'
 import { PerAgentAsItIs, PerAgentOn } from './PerAgentNotice'
+import { PrintedTabs } from './PrintedTabs'
 import { Problem } from './Problem'
 import {
   defaultStatisticsFilters,
@@ -29,12 +27,12 @@ import {
 } from './route'
 import { Segmented } from './Segmented'
 import { priorities } from './slaWords'
-import { StatisticsPaper } from './StatisticsPaper'
 import { shownStatisticsTab, statisticsTabs, type TabAnswer } from './statisticsTabs'
-import { beingTyped, dayWords, filterWords, periodProblem, periodWords, type FilterNames } from './statisticsWords'
+import { beingTyped, dayWords, filterWords, periodProblem, periodWords } from './statisticsWords'
 import { Tabs } from './Tabs'
-import { flatten } from './topicTree'
-import { useAction, useLoad, type Action } from './useAction'
+import { useLoad } from './useAction'
+import { useExport } from './useExport'
+import { usePrintedTabs } from './usePrintedTabs'
 import { WaitingButton } from './WaitingButton'
 
 const loadCustomers = () => listAllCustomers()
@@ -44,15 +42,8 @@ const loadTopics = () => listTopics()
 interface Answered extends TabAnswer {
   tab: string
   filters: StatisticsFilters
-  readAt: number
-}
-
-/** What is printed in place of the page: the figures of some tabs, all for the same filters. */
-interface Sheet {
-  sections: PaperSection[]
-  filters: StatisticsFilters
-  names: FilterNames
-  readAt: number
+  /** When its reading began. */
+  readFrom: number
 }
 
 /** `tab`: the word the address names the tab by; null when it names none. */
@@ -68,9 +59,10 @@ export function Statistics({ tab: named, filters, onSignedOut }: {
   const topics = useLoad<Topic[]>(loadTopics, onSignedOut)
   // Two days in the address that make no period are not asked: the fields say what is wrong.
   const cannotAsk = filters.period === 'dates' && periodProblem(filters) !== null
-  const load = useCallback(async (): Promise<Answered | null> => (
-    cannotAsk ? null : { ...await tab.load(statisticsQuery(filters)), tab: tab.id, filters, readAt: Date.now() }
-  ), [cannotAsk, filters, tab])
+  const load = useCallback(async (): Promise<Answered | null> => {
+    const readFrom = Date.now()
+    return cannotAsk ? null : { ...await tab.load(statisticsQuery(filters)), tab: tab.id, filters, readFrom }
+  }, [cannotAsk, filters, tab])
   const answer = useLoad(load, onSignedOut)
   // While other figures load the last ones stay, under the words that say what they are of, so
   // that the page does not jump; not when they fail to load.
@@ -91,12 +83,8 @@ export function Statistics({ tab: named, filters, onSignedOut }: {
   const shown = cannotAsk || answer.error !== null ? null : answer.data ?? last
   const loading = !cannotAsk && answer.data === null && answer.error === null
   const notFound = t('filters.notFound')
-  const namesOf = (of: StatisticsFilters | undefined, lists: Lists): FilterNames => ({
-    customer: lists.customers && (lists.customers.find((c) => c.id === of?.customer)?.name ?? notFound),
-    topic: lists.topics && topicName(lists.topics, of?.topic, (x) => inLocale(x.path, locale), notFound),
-    agent: lists.agents && (lists.agents.find((a) => a.id === of?.agent)?.name ?? notFound),
-  })
-  const names = namesOf(shown?.filters, { customers: customers.data, topics: topics.data, agents: agents.data })
+  const lists: FilterLists = { customers: customers.data, topics: topics.data, agents: agents.data }
+  const names = filterNames(shown?.filters ?? filters, lists, locale, notFound)
   const href = (change: Partial<StatisticsFilters>) => statisticsHref(tab.id, { ...filters, ...change })
   const figures = shown?.tab === tab.id ? shown.figures(href) : null
   const narrowed = Boolean(filters.customer || onlyOfTickets(filters))
@@ -105,59 +93,10 @@ export function Statistics({ tab: named, filters, onSignedOut }: {
   // Said by the figures shown, and kept with them: only a tab with times has hours to choose.
   const hours = shown?.tab === tab.id ? shown.hours : null
 
-  // Paper has every tab, all read for the same question before the browser is asked to print; what the
-  // page asks for when they have come is what it asked for at the start, or there is nothing to print.
-  const printing = useExport(asked, onSignedOut)
-  const askedNow = useRef<string | null>(asked)
-  useEffect(() => {
-    askedNow.current = asked
-    return () => { askedNow.current = null }
-  }, [asked])
-  const [sheet, setSheet] = useState<Sheet | null>(null)
-  const printAll = () => void printing.run(async () => {
-    const wanted = () => askedNow.current === asked
-    const sections = await readEveryTab(statisticsTabs, statisticsQuery(filters), wanted)
-    const readAt = Date.now()
-    // A name the page still waits for, or did not get, is asked for: paper says it or is not made.
-    const lists: Lists = {
-      customers: customers.data ?? (filters.customer ? await loadCustomers() : null),
-      topics: topics.data ?? (filters.topic ? await loadTopics() : null),
-      agents: agents.data ?? (filters.agent ? await statisticsAgents() : null),
-    }
-    if (!wanted()) throw new GivenUp()
-    flushSync(() => setSheet({ sections, filters, names: namesOf(filters, lists), readAt }))
-    window.print()
+  const printing = usePrintedTabs({
+    asked, filters, onSignedOut,
+    onPage: shown?.tab === tab.id ? { sections: [{ tab, answer: shown }], filters: shown.filters, lists, readFrom: shown.readFrom } : null,
   })
-  // The browser's own command prints the figures on the page, laid out the same.
-  useEffect(() => {
-    const before = () => {
-      if (sheet) return
-      const whole = figures && shown && namesKnown(shown.filters, names)
-      flushSync(() => setSheet({
-        sections: whole ? [{ tab, answer: shown }] : [], filters: shown?.filters ?? filters, names, readAt: shown?.readAt ?? 0,
-      }))
-    }
-    const after = () => setSheet(null)
-    window.addEventListener('beforeprint', before)
-    window.addEventListener('afterprint', after)
-    return () => {
-      window.removeEventListener('beforeprint', before)
-      window.removeEventListener('afterprint', after)
-    }
-  })
-  // A browser that opens no dialog, as where the page that embeds this one forbids it, may never say that
-  // printing ended: the paper goes at the latest when the agent is back on the page.
-  const printed = sheet !== null
-  useEffect(() => {
-    if (!printed) return
-    const back = () => setSheet(null)
-    window.addEventListener('pointerdown', back)
-    window.addEventListener('keydown', back)
-    return () => {
-      window.removeEventListener('pointerdown', back)
-      window.removeEventListener('keydown', back)
-    }
-  }, [printed])
 
   return (
     <div className="page statistics">
@@ -168,7 +107,7 @@ export function Statistics({ tab: named, filters, onSignedOut }: {
         actions={
           <>
             <WaitingButton busy={exporting.busy} disabled={cannotAsk} onClick={exportFile}>{t('statistics.exportCsv')}</WaitingButton>
-            <WaitingButton busy={printing.busy} disabled={cannotAsk} onClick={printAll}>{t('statistics.exportPdf')}</WaitingButton>
+            <WaitingButton busy={printing.busy} disabled={cannotAsk} onClick={printing.printAll}>{t('statistics.exportPdf')}</WaitingButton>
           </>
         } />
       <p className="visually-hidden" role="status">{exporting.busy ? t('statistics.exporting') : ''}</p>
@@ -177,7 +116,7 @@ export function Statistics({ tab: named, filters, onSignedOut }: {
       {exporting.error !== null && (
         <p className="error" role="alert">{t('statistics.exportFailed', { reason: errorText(exporting.error) })}</p>
       )}
-      {printing.error !== null && <p className="error" role="alert">{notPrintedWords(printing.error, i18n)}</p>}
+      {printing.failure && <p className="error" role="alert">{printing.failure}</p>}
       <Tabs label={t('statistics.title')} tabs={statisticsTabs.map(({ id, label }) => (
         { href: statisticsHref(id, filters), label: t(label), current: id === tab.id }))} />
       <div className="filter-row" role="group" aria-label={t('statistics.filters')}>
@@ -248,58 +187,9 @@ export function Statistics({ tab: named, filters, onSignedOut }: {
         <PerAgentOn since={shown.figuresPerAgent.since} ofAgent={Boolean(shown.filters.agent)} />
       )}
       {figures && <div className="statistics-figures" aria-busy={loading}>{figures}</div>}
-      {sheet && <Paper sheet={sheet} />}
+      {printing.sheet && <PrintedTabs printed={printing.sheet.printed} />}
     </div>
   )
-}
-
-/** What the names of the filters are found in, each null while it is not known. */
-interface Lists {
-  customers: CustomerSummary[] | null
-  topics: Topic[] | null
-  agents: StatisticsAgent[] | null
-}
-
-/**
- * Something made of what the page asks for, `asked`. A failure is told whatever the page shows when it
- * comes, and goes once the agent then asks for something else; another tab asks for the same.
- */
-function useExport(asked: string, onSignedOut: () => void): Pick<Action, 'busy' | 'error' | 'run'> {
-  const { busy, error, run } = useAction(onSignedOut)
-  const [failure, setFailure] = useState<{ error: unknown; asked: string } | null>(null)
-  if (error !== (failure?.error ?? null)) setFailure(error === null ? null : { error, asked })
-  return { busy, error: failure?.asked === asked ? failure.error : null, run }
-}
-
-/** What is printed, with what its head says; of a page without figures, that it had none. */
-function Paper({ sheet: { sections, filters, names, readAt } }: { sheet: Sheet }) {
-  const i18n = useI18n()
-  const { t, locale } = i18n
-  const title = t('statistics.title')
-  const ofAgent = Boolean(filters.agent)
-  if (sections.length === 0) {
-    return <StatisticsPaper title={title} fileTitle={title} note={t('statistics.paper.none')} ofAgent={ofAgent} sections={sections} />
-  }
-  const period = periodWords(sections[0].answer.period, locale)
-  return (
-    <StatisticsPaper title={title} fileTitle={`${title}, ${period}`} readAt={readAt} ofAgent={ofAgent} sections={sections}
-      scope={t('statistics.scope', { period, filters: filterWords(filters, names, i18n) })}
-      note={sections.length === 1 ? t('statistics.paper.oneTab', { tab: t(sections[0].tab.label) }) : undefined} />
-  )
-}
-
-/** Why nothing was printed. */
-function notPrintedWords(error: unknown, { t, errorText }: Pick<I18n, 't' | 'errorText'>): string {
-  if (error instanceof GivenUp) return t('statistics.printGivenUp')
-  if (error instanceof ChangedWhileRead) return t('statistics.printChanged')
-  if (error instanceof TabNotRead) return t('statistics.printTabFailed', { tab: t(error.tab.label), reason: errorText(error.reason) })
-  return t('statistics.printFailed', { reason: errorText(error) })
-}
-
-/** The topic's name, `unknown` when the list does not have it. */
-function topicName(topics: Topic[], id: string | undefined, name: (topic: Topic) => string, unknown: string): string {
-  const found = flatten(topics).find(({ topic }) => topic.id === id)
-  return found ? name(found.topic) : unknown
 }
 
 /** The first and the last day of a period: asked for once the two make one, and why they do not. */
