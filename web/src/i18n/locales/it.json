@@ -701,7 +701,7 @@
   "import.intro": "I clienti, le loro sedi, i loro richiedenti e i loro asset arrivano da file CSV in UTF-8, un file per tipo, separati da virgole o da punti e virgola, con nomi di colonna fissi nella prima riga. Un cliente è riconosciuto dal riferimento esterno, altrimenti dal nome; una sede dal nome all'interno del suo cliente; un richiedente da uno qualsiasi dei suoi indirizzi e-mail; un asset dal numero di serie all'interno del suo cliente, altrimenti dal nome. Una cella piena imposta un valore, una vuota lo lascia com'è. Un'importazione non elimina e non dismette mai nulla, non segna mai un richiedente come uscito e non modifica mai un asset che proviene da un add-on.",
   "import.step.files": "1. File",
   "import.step.preview": "2. Anteprima e importazione",
-  "import.previewHint": "Scelti i file, la loro anteprima dice qui sotto che cosa farebbe l'importazione di ogni riga.",
+  "import.previewHint": "Scegli i file e premi Anteprima: qui sotto trovi che cosa farebbe l'importazione con ogni riga, prima che cambi qualcosa.",
   "import.file.customers": "File dei clienti",
   "import.file.sites": "File delle sedi",
   "import.file.requesters": "File dei richiedenti",
@@ -740,7 +740,7 @@
     "other": "{count} righe escluse"
   },
   "import.downloadLeftOut": "Scarica le righe escluse",
-  "import.leftOutHint": "Hanno le stesse colonne e una colonna error con il motivo: correggile e importa di nuovo il file.",
+  "import.leftOutHint": "Il file delle righe escluse ha le stesse colonne e una colonna error con il motivo: correggi le righe e importalo di nuovo.",
   "import.line": "Riga",
   "import.row": "Cliente, sede, richiedente o asset",
   "import.outcome": "Esito",

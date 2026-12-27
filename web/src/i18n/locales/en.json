@@ -685,7 +685,7 @@
   "import.intro": "Customers, their sites, their requesters and their assets come from CSV files in UTF-8, one file per kind, separated by commas or semicolons, with fixed column names in the first row. A customer is recognised by its external reference, else by its name; a site by its name within its customer; a requester by any of their e-mail addresses; an asset by its serial number within its customer, else by its name. A filled cell sets a value, an empty one leaves it. An import never deletes, retires or offboards anything, never marks a requester departed, and never changes an asset an add-on is the source of.",
   "import.step.files": "1. Files",
   "import.step.preview": "2. Preview and import",
-  "import.previewHint": "Once the files are chosen, their preview says below what the import would do with each row.",
+  "import.previewHint": "Choose the files and press Preview: what the import would do with each row is listed below, before anything changes.",
   "import.file.customers": "Customers file",
   "import.file.sites": "Sites file",
   "import.file.requesters": "Requesters file",
@@ -724,7 +724,7 @@
     "other": "{count} rows left out"
   },
   "import.downloadLeftOut": "Download the rows left out",
-  "import.leftOutHint": "They have the same columns and an error column with the reason: correct them and import the file again.",
+  "import.leftOutHint": "The file of the rows left out has the same columns and an error column with the reason: correct the rows and import it again.",
   "import.line": "Line",
   "import.row": "Customer, site, requester or asset",
   "import.outcome": "Outcome",

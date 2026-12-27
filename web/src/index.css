@@ -851,7 +851,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .stacked .row { display: flex; gap: 0.5rem; align-items: center; }
 .stacked .row input { max-width: 20rem; margin: 0; }
 .stacked > label > select { margin-top: 0; max-width: 28rem; }
-:is(.card, .panel) > button.link, .stacked fieldset > button.link { justify-self: start; }
+:is(.card, .panel) > button.link, .stacked fieldset > button.link, .import-page .card > button { justify-self: start; }
 
 /* A customer's details: long values wrap; the tax identifier sits beside its country. */
 .customer-facts dd { overflow-wrap: anywhere; }
@@ -916,7 +916,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .card:has(> :is(.asset-list, .table-scroll)) { grid-template-columns: minmax(0, 1fr); }
 .card > table.tickets td { white-space: normal; }
 .hint { margin: 0; color: var(--muted); font-size: 0.8667rem; }
-/* What a page or a panel says of the state of what it shows (offboarded, retired, a preview): quiet,
+/* What a page or a panel says of the state of what it shows (offboarded, retired): quiet,
    with a dashed line and the fields' radius. */
 .notice {
   margin: 0;
@@ -1742,10 +1742,12 @@ input[type='file']::file-selector-button { margin-right: 0.75rem; padding: 0.3re
    the files stand two by two where there is room, in the order they are taken. */
 .page.import-page { max-width: var(--page-wide); }
 .import-page :is(.description, .hint) { max-width: var(--page-measure); }
-.import-files { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr)); gap: 0.8rem 1.5rem; }
+.import-files { grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr)); gap: 0.8rem 1.5rem; }
 .import-files > label { align-content: start; }
 .import-files .hint { overflow-wrap: anywhere; }
-.import-page .card > button { justify-self: start; }
+/* What was done is said here: the line stays in the page while empty, so that it is heard when it
+   comes, out of the flow then. */
+.import-status:empty { position: absolute; }
 .import-counts { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 1.2rem; }
 /* The same columns in every file's table. Labels and reasons wrap anywhere, long addresses included;
    the line and the outcome stay whole. */

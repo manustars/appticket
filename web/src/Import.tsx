@@ -33,7 +33,7 @@ const kinds: { kind: ImportKind; columns: string[] }[] = [
   },
 ]
 
-/** How each outcome's tag stands out; one that changes nothing is quiet. */
+/** How each outcome's tag stands out. An update and a row left as it is are quiet: their words tell them apart, and the latter's row is dimmed. */
 const outcomeTones: Partial<Record<ImportRow['outcome'], TagTone>> = { create: 'accent', left_out: 'danger' }
 
 /** A file the browser could not read as UTF-8. */
@@ -66,7 +66,9 @@ export function Import({ onSignedOut }: { onSignedOut: () => void }) {
   // Assets only for an agent who manages the catalog too.
   const importsAssets = can('catalog.manage')
   const offered = kinds.filter(({ kind }) => kind !== 'assets' || importsAssets)
-  const action = useAction(onSignedOut)
+  const previewing = useAction(onSignedOut)
+  const applying = useAction(onSignedOut)
+  const busy = previewing.busy || applying.busy
   const [chosen, setChosen] = useState<Partial<Record<ImportKind, File>>>({})
   // The files as previewed: applying sends exactly these, so that what was seen is what is imported.
   const [previewed, setPreviewed] = useState<ImportFile[] | null>(null)
@@ -77,17 +79,21 @@ export function Import({ onSignedOut }: { onSignedOut: () => void }) {
 
   function choose(kind: ImportKind, file: File | undefined) {
     setChosen((c) => ({ ...c, [kind]: file }))
+    forget()
+  }
+
+  /** What the last preview or import said, of files no longer the ones chosen or about to be read again. */
+  function forget() {
     setPreviewed(null)
     setReport(null)
     setUnreadable(null)
-    action.clear()
+    previewing.clear()
+    applying.clear()
   }
 
   function preview() {
-    setUnreadable(null)
-    setReport(null)
-    setPreviewed(null)
-    void action.run(async () => {
+    forget()
+    void previewing.run(async () => {
       const files: ImportFile[] = []
       for (const { kind } of offered) {
         const file = chosen[kind]
@@ -110,7 +116,7 @@ export function Import({ onSignedOut }: { onSignedOut: () => void }) {
   function apply() {
     if (!previewed) return
     const from = applyButton.current
-    void action.run(async () => {
+    void applying.run(async () => {
       setReport(await applyImport(previewed))
       setPreviewed(null)
     }).then((done) => {
@@ -120,8 +126,6 @@ export function Import({ onSignedOut }: { onSignedOut: () => void }) {
   }
 
   const nothingChosen = !offered.some(({ kind }) => chosen[kind])
-  // A request over the core's limit is refused before the core reads it, without its own words.
-  const tooLarge = action.error instanceof Refused && action.error.status === 413
   // Importing belongs to the whole installation: reached by its address, the page says so instead
   // of offering files the core would refuse.
   if (!allCustomers) {
@@ -132,13 +136,6 @@ export function Import({ onSignedOut }: { onSignedOut: () => void }) {
       </div>
     )
   }
-  // Beside the button that was pressed: a new preview takes the last one away, an import does not.
-  const problem = (
-    <>
-      {unreadable && <p className="error" role="alert">{t('import.notUtf8', { file: unreadable })}</p>}
-      {tooLarge ? <p className="error" role="alert">{t('import.tooLarge')}</p> : <Problem error={action.error} />}
-    </>
-  )
   return (
     <div className="page import-page">
       <PageHead back={{ href: customersHref, label: t('customer.back') }} title={t('import.title')} />
@@ -149,7 +146,7 @@ export function Import({ onSignedOut }: { onSignedOut: () => void }) {
             <label key={kind}>
               {t(`import.file.${kind}`)}
               {/* Not while the core reads the files: its answer is about those that were chosen. */}
-              <input type="file" accept=".csv,text/csv" aria-describedby={`${id}-${kind}`} disabled={action.busy}
+              <input type="file" accept=".csv,text/csv" aria-describedby={`${id}-${kind}`} disabled={busy}
                 onChange={(e) => choose(kind, e.target.files?.[0])} />
               <span className="hint" id={`${id}-${kind}`}>
                 {t('import.columns', { columns: columns.join(', ') })}
@@ -160,19 +157,21 @@ export function Import({ onSignedOut }: { onSignedOut: () => void }) {
         <p className="hint">
           {t(importsAssets ? 'import.filesHint' : 'import.filesHintWithoutAssets')}
         </p>
-        <WaitingButton busy={action.busy} disabled={nothingChosen} onClick={preview}>{t('import.preview')}</WaitingButton>
-        {!report && problem}
+        <WaitingButton busy={busy} disabled={nothingChosen} onClick={preview}>{t('import.preview')}</WaitingButton>
+        {unreadable && <p className="error" role="alert">{t('import.notUtf8', { file: unreadable })}</p>}
+        <NotImported error={previewing.error} />
       </Card>
       <Card title={t('import.step.preview')}>
-        <p id={`${id}-status`} className={report ? undefined : 'hint'} role="status" tabIndex={-1}>
-          {!report ? t('import.previewHint') : report.applied ? t('import.applied') : t('import.previewed')}
+        {!report && <p className="hint">{t('import.previewHint')}</p>}
+        <p id={`${id}-status`} className="import-status" role="status" tabIndex={-1}>
+          {report && t(report.applied ? 'import.applied' : 'import.previewed')}
         </p>
         {!report?.applied && (
-          <WaitingButton ref={applyButton} className="primary" busy={action.busy} disabled={!previewed} onClick={apply}>
+          <WaitingButton ref={applyButton} className="primary" busy={busy} disabled={!previewed} onClick={apply}>
             {t('import.apply')}
           </WaitingButton>
         )}
-        {report && problem}
+        <NotImported error={applying.error} />
       </Card>
       {report?.files.map((file) => (
         <FileResult key={file.kind} kind={file.kind} rows={file.rows} leftOut={file.left_out ?? null}
@@ -180,6 +179,15 @@ export function Import({ onSignedOut }: { onSignedOut: () => void }) {
       ))}
     </div>
   )
+}
+
+/** Why the core did not take the files: one over its limit is refused before it reads them, without its own words. */
+function NotImported({ error }: { error: unknown }) {
+  const { t } = useI18n()
+  if (error instanceof Refused && error.status === 413) {
+    return <p className="error" role="alert">{t('import.tooLarge')}</p>
+  }
+  return <Problem error={error} />
 }
 
 function FileResult({ kind, rows, leftOut, applied }: {
