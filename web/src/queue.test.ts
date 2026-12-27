@@ -5,8 +5,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TicketDetail, TicketState, TicketSummary } from './api/client'
 import {
-  changedGroup, chooseOpen, emptyWords, filtersInForce, groupRows, isLongWait, isOnSwitch, rowWhen, step, switchChoices, ticketsPut, turnWords, waitWords, whenWords,
-  withoutBarFilters, withPage, withTicket, type Group, type Readings,
+  changedGroup, chooseOpen, emptyWords, filtersInForce, groupRows, isLongWait, isOnSwitch, placeOf, rowWhen, step, switchChoices, ticketsPut, turnWords, waitWords, whenWords,
+  withoutBarFilters, withPage, withTicket, type Group, type Place, type Readings,
 } from './queue'
 import { parseRoute, ticketsHref, type TicketFilters } from './route'
 import type { Catalog } from './i18n/catalog'
@@ -554,54 +554,98 @@ describe('what an empty queue says', () => {
 })
 
 describe('the row the keys go to', () => {
-  const groups: Group[] = [
-    { name: 'open', rows: [row(1, 'open'), row(2, 'open')], more: null },
-    { name: 'waiting', rows: [], more: null },
-    { name: 'resolved', rows: [row(3, 'resolved'), row(4, 'resolved')], more: null },
+  const inGroups = (open: number[], waiting: number[], resolved: number[]): Group[] => [
+    { name: 'open', rows: open.map((number) => row(number, 'open')), more: null },
+    { name: 'waiting', rows: waiting.map((number) => row(number, 'waiting')), more: null },
+    { name: 'resolved', rows: resolved.map((number) => row(number, 'resolved')), more: null },
   ]
-  /** The ticket gone to from `from`, or what is read on first. */
-  const goes = (from: Parameters<typeof step>[1], by: 1 | -1, among = groups) => {
-    const to = step(among, from, by)
+  const groups = inGroups([1, 2], [], [3, 4])
+  /** The ticket gone to, or what is read on first, from `ticket`, whose row was seen in each of `seen` in turn. */
+  const goes = (ticket: number | null, by: 1 | -1, ...seen: Group[][]) => {
+    const place = seen.reduce<Place | null>((held, queue) => placeOf(queue, ticket, held), null)
+    const to = step(seen[seen.length - 1], ticket, place, by)
     return to && ('open' in to ? to.open.number : to.read)
   }
 
   it('is the one after or before the open ticket, across groups and over an empty one', () => {
-    expect(goes({ ticket: 1, place: 0 }, 1)).toBe(2)
-    expect(goes({ ticket: 2, place: 1 }, 1)).toBe(3)
-    expect(goes({ ticket: 3, place: 2 }, -1)).toBe(2)
+    expect(goes(1, 1, groups)).toBe(2)
+    expect(goes(2, 1, groups)).toBe(3)
+    expect(goes(3, -1, groups)).toBe(2)
   })
 
   it('is none past the ends', () => {
-    expect(goes({ ticket: 4, place: 3 }, 1)).toBeNull()
-    expect(goes({ ticket: 1, place: 0 }, -1)).toBeNull()
-    expect(goes({ ticket: null, place: null }, 1, [])).toBeNull()
+    expect(goes(4, 1, groups)).toBeNull()
+    expect(goes(1, -1, groups)).toBeNull()
+    expect(goes(null, 1, [])).toBeNull()
   })
 
   it('waits for the rest of a group that is not read whole, rather than going over it', () => {
-    const [first, ...others] = groups
-    const partly = [{ ...first, more: 'open' as const }, ...others]
-    expect(goes({ ticket: 1, place: 0 }, 1, partly)).toBe(2)
-    expect(goes({ ticket: 2, place: 1 }, 1, partly)).toBe('open')
-    expect(goes({ ticket: 3, place: 2 }, -1, partly)).toBe(2)
+    const partly = (queue: Group[]) => queue.map((group) => (group.name === 'open' ? { ...group, more: 'open' as const } : group))
+    expect(goes(1, 1, partly(groups))).toBe(2)
+    expect(goes(2, 1, partly(groups))).toBe('open')
+    expect(goes(3, -1, partly(groups))).toBe(2)
+    // The last one read, resolved since.
+    expect(goes(2, 1, partly(groups), partly(inGroups([1], [], [2, 3, 4])))).toBe('open')
   })
 
   it('is the first one down when the open ticket never had a row, and none up', () => {
-    expect(goes({ ticket: 9, place: null }, 1)).toBe(1)
-    expect(goes({ ticket: null, place: null }, 1)).toBe(1)
-    expect(goes({ ticket: 9, place: null }, -1)).toBeNull()
+    expect(goes(9, 1, groups)).toBe(1)
+    expect(goes(null, 1, groups)).toBe(1)
+    expect(goes(9, -1, groups)).toBeNull()
   })
 
-  it('is the one that took the place of the open ticket, or the one before it, when it left the queue', () => {
-    expect(goes({ ticket: 9, place: 1 }, 1)).toBe(2)
-    expect(goes({ ticket: 9, place: 1 }, -1)).toBe(1)
-    expect(goes({ ticket: 9, place: 0 }, -1)).toBeNull()
-    // It was the last: nothing is after it.
-    expect(goes({ ticket: 9, place: 4 }, 1)).toBeNull()
-    expect(goes({ ticket: 9, place: 4 }, -1)).toBe(4)
+  it('goes on from where the open ticket was, once it left the queue', () => {
+    const before = inGroups([1, 9, 2], [], [3, 4])
+    expect(goes(9, 1, before, groups)).toBe(2)
+    expect(goes(9, -1, before, groups)).toBe(1)
+    expect(goes(9, -1, inGroups([9, 1, 2], [], []), groups)).toBeNull()
+    // It was the last of all: nothing is after it.
+    expect(goes(9, 1, inGroups([1, 2], [], [3, 4, 9]), groups)).toBeNull()
+    expect(goes(9, -1, inGroups([1, 2], [], [3, 4, 9]), groups)).toBe(4)
   })
 
-  it('goes by the row the ticket has now, not by where it was', () => {
-    expect(goes({ ticket: 3, place: 0 }, 1)).toBe(4)
+  it('goes on from where the open ticket was, once it went to another group', () => {
+    const before = inGroups([1, 2, 5], [], [3, 4])
+    const resolved = inGroups([1, 5], [], [2, 3, 4])
+    expect(goes(2, 1, before, resolved)).toBe(5)
+    expect(goes(2, -1, before, resolved)).toBe(1)
+    // From the end of the group: the next group, never the ticket itself.
+    expect(goes(5, 1, before, inGroups([1, 2], [], [5, 3, 4]))).toBe(3)
+  })
+
+  it('goes on from there also when that was undone, wherever its new turn puts it or if it is not read', () => {
+    const before = inGroups([1, 2, 5, 6], [], [3])
+    const resolved = inGroups([1, 5, 6], [], [2, 3])
+    const undone = inGroups([1, 5, 6, 2], [], [3])
+    undone[0].rows[3] = { ...undone[0].rows[3], turn_since: ago(0) }
+    before[0].rows[1] = { ...before[0].rows[1], turn_since: ago(hour) }
+    for (const now of [undone, inGroups([1, 5, 6], [], [3])]) {
+      expect(goes(2, 1, before, resolved, now)).toBe(5)
+      expect(goes(2, -1, before, resolved, now)).toBe(1)
+    }
+  })
+
+  it('goes on between the same rows when others change the queue meanwhile', () => {
+    const before = inGroups([1, 2, 3, 5, 6], [], [])
+    const resolved = inGroups([1, 2, 5, 6], [], [3])
+    expect(goes(3, 1, before, resolved, inGroups([2, 5, 6], [], [1, 3]))).toBe(5)
+    expect(goes(3, -1, before, resolved, inGroups([1, 5, 6], [], [2, 3]))).toBe(1)
+    expect(goes(3, 1, before, resolved, inGroups([1, 2, 6], [], [5, 3]))).toBe(6)
+    // The next one was resolved and reopened: it is now the last.
+    const reopened = inGroups([1, 2, 6, 5], [], [3])
+    reopened[0].rows[3] = { ...reopened[0].rows[3], turn_since: ago(-minute) }
+    expect(goes(3, 1, before, resolved, reopened)).toBe(6)
+    // All those after it went, and others came.
+    expect(goes(3, 1, before, resolved, inGroups([1, 2, 8], [], [3]))).toBe(8)
+  })
+
+  it('follows the open ticket while only the others change', () => {
+    expect(goes(5, 1, inGroups([1, 2, 5, 6], [], []), inGroups([2, 5, 6], [], [1]))).toBe(6)
+  })
+
+  it('starts anew from another ticket', () => {
+    const place = placeOf(groups, 2, null)
+    expect(placeOf(groups, 9, place)).toBeNull()
   })
 })
 

@@ -297,17 +297,6 @@ export interface Messages {
   "bench.keys.reply": { plural: false; placeholders: never; tags: never }
   "bench.keys.note": { plural: false; placeholders: never; tags: never }
   "bench.keys.all": { plural: false; placeholders: never; tags: never }
-  "toast.withButton": { plural: false; placeholders: "action"; tags: never }
-  "undo.label": { plural: false; placeholders: never; tags: never }
-  "undo.state": { plural: false; placeholders: "number" | "state"; tags: never }
-  "undo.closed": { plural: false; placeholders: "number"; tags: never }
-  "undo.assigned": { plural: false; placeholders: "name" | "number"; tags: never }
-  "undo.unassigned": { plural: false; placeholders: "number"; tags: never }
-  "undo.stateBack": { plural: false; placeholders: "number" | "state"; tags: never }
-  "undo.assignedBack": { plural: false; placeholders: "name" | "number"; tags: never }
-  "undo.unassignedBack": { plural: false; placeholders: "number"; tags: never }
-  "undo.changedSince": { plural: false; placeholders: "number"; tags: never }
-  "undo.failed": { plural: false; placeholders: "error" | "number"; tags: never }
   "bench.loading": { plural: false; placeholders: never; tags: never }
   "bench.noTicket": { plural: false; placeholders: never; tags: never }
   "bench.row.for": { plural: false; placeholders: "wait"; tags: never }
@@ -330,6 +319,17 @@ export interface Messages {
   "bench.wait.days": { plural: true; placeholders: "count"; tags: never }
   "bench.when.today": { plural: false; placeholders: "time"; tags: never }
   "bench.when.yesterday": { plural: false; placeholders: never; tags: never }
+  "toast.withButton": { plural: false; placeholders: "action"; tags: never }
+  "undo.label": { plural: false; placeholders: never; tags: never }
+  "undo.state": { plural: false; placeholders: "number" | "state"; tags: never }
+  "undo.closed": { plural: false; placeholders: "number"; tags: never }
+  "undo.assigned": { plural: false; placeholders: "name" | "number"; tags: never }
+  "undo.unassigned": { plural: false; placeholders: "number"; tags: never }
+  "undo.stateBack": { plural: false; placeholders: "number" | "state"; tags: never }
+  "undo.assignedBack": { plural: false; placeholders: "name" | "number"; tags: never }
+  "undo.unassignedBack": { plural: false; placeholders: "number"; tags: never }
+  "undo.changedSince": { plural: false; placeholders: "number"; tags: never }
+  "undo.failed": { plural: false; placeholders: "error" | "number"; tags: never }
   "newTicket.customer": { plural: false; placeholders: never; tags: never }
   "newTicket.asset": { plural: false; placeholders: never; tags: never }
   "newTicket.title": { plural: false; placeholders: never; tags: never }

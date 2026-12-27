@@ -16,7 +16,7 @@ import { actionsFor, actionWords, firstSure, isFindKey, isMac, matches, moved, s
 import { useI18n } from './i18n/context'
 import { KindIcon } from './KindIcon'
 import { requesterLabel } from './people'
-import { assetHref, requesterHref, ticketHref } from './route'
+import { assetHref, requesterHref, ticketHref, ticketName } from './route'
 import type { allowedSections } from './sections'
 import { useSession } from './session'
 import { findKey, shortcuts } from './shortcuts'
@@ -231,7 +231,7 @@ function Panel({ sections, onAction, onOpen, onClose, onSignedOut }: {
         mark: '#',
         title: ticket.title,
         about: <>#{[ticket.number, ticket.who, ticket.customer].filter((part) => part !== null).join(', ')} <TicketStateMark state={ticket.state} /></>,
-        run: () => onOpen(ticketHref(ticket.number), `#${ticket.number}, ${ticket.title}`),
+        run: () => onOpen(ticketHref(ticket.number), ticketName(ticket.number, ticket.title)),
       })),
     },
     {
