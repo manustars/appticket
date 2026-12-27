@@ -171,6 +171,8 @@ input[type='file']:not(:disabled)::file-selector-button:hover { border-color: va
 button:is([type='submit'], .primary, .new-ticket) { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 button:is([type='submit'], .primary, .new-ticket):where(:hover:not(:disabled, [aria-disabled='true'])) { background: var(--accent-hover); border-color: var(--accent-hover); }
 button:disabled { opacity: 0.6; cursor: default; }
+/* One that waits for a change under way (WaitingButton.tsx) looks the same, and keeps the keyboard. */
+button.waits[aria-disabled='true'] { opacity: 0.6; cursor: progress; }
 /* A quiet button has neither border nor fill until the pointer is on it: then its words are in the
    text's colour on a separating line's. */
 button.quiet { border-color: transparent; background: transparent; color: var(--muted); }
@@ -590,8 +592,9 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
 .inbox-message :is(.actions, .proposal-actions) button { padding: 0.35rem 0.7rem; font-size: 0.8667rem; }
 .inbox-message .actions button.current { border-color: var(--accent); color: var(--accent); }
 .inbox-message .inline-form { padding-top: 0.75rem; border-top: 1px solid var(--line); }
-.inbox-message .inline-form label { min-width: 0; }
-.inbox-message .inline-form select { max-width: 100%; }
+/* What there is to choose from can be long, as a topic's whole path: the field is no wider than the card. */
+:is(.inbox-message, .topics) .inline-form label { min-width: 0; }
+:is(.inbox-message, .topics) .inline-form select { max-width: 100%; }
 .inbox-message .inline-form input { width: 8rem; }
 
 .tickets tbody tr { cursor: pointer; }
@@ -1506,10 +1509,8 @@ span.priority.urgent { border-color: var(--warn); font-weight: 700; }
    tabs stays the same from one to the next. */
 .page.admin { max-width: var(--page-wide); }
 /* Administration's forms in a row (adding an agent, an asset kind or a topic, an add-on's URL): every
-   field one height. The topics to choose from are whole paths: their field is no wider than the card. */
+   field one height. */
 .admin .inline-form :is(input, select) { height: 2.4rem; }
-.topics .inline-form label { min-width: 0; }
-.topics .inline-form select { max-width: 100%; }
 /* The list of topics as the tree it is: each level under its parent, set in (--indent), as nested
    lists that screen readers announce with their levels, while the lines between the topics keep to
    the card's width. What a topic opens or says under its row is set in with it. */
@@ -1560,8 +1561,14 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; }
 
 /* Asset kinds: the name being changed keeps a width to read it in, in a narrow window too. */
 .data.kinds td:first-child input { min-width: 11rem; }
-/* Add-ons: the address under the name wraps rather than widen the table; a switch per add-on. */
+/* Add-ons: the address under the name has the room the other columns leave, and breaks only where
+   that is not enough; a switch per add-on. */
 .data.addons td:first-child { min-width: 10.5rem; white-space: normal; overflow-wrap: anywhere; }
+.data.addons td.wrap { width: 0; }
+@media (width >= 1200px) {
+  .data.addons td.wrap { width: 9rem; }
+  .data.addons td.wrap + td.wrap { width: 12rem; }
+}
 .data.addons .inline-form { margin-top: 0.2rem; }
 .data.addons .inline-form input { width: 20rem; }
 .data.addons .inline-form p { margin: 0; }
@@ -1603,7 +1610,7 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; }
 }
 td.figure.error { color: var(--danger); font-weight: 600; }
 /* What went wrong with a row, under it in the danger's tint: why an add-on's latest delivery failed,
-   or a change to an agent or to an SLA refused. */
+   or the change to an agent, an SLA, an asset kind, or an add-on's switch or URL that was refused. */
 tr.row-error td { padding-top: 0; white-space: normal; }
 tr.row-error .error {
   padding: 0.4rem 0.7rem;

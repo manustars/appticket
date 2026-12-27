@@ -17,6 +17,7 @@ import { StandingTag } from './StandingTag'
 import { useToast } from './toastContext'
 import { useAction, useLoad } from './useAction'
 import { usePoll } from './usePoll'
+import { focusFirstInput } from './useKeyboardPlace'
 
 const standings = { in_time: 'running', near: 'near', past: 'past' } as const
 
@@ -110,12 +111,12 @@ export function InboxTimeLimitCard({ onChanged, onSignedOut }: { onChanged: () =
   function change(to: SlaTime | null) {
     // Not by disabling the buttons, which would lose the keyboard's place when the core refuses.
     if (action.busy) return
+    const from = document.activeElement
     void action.run(() => setInboxTimeLimit(to)).then(async (ok) => {
       if (!ok) return
       // The button that did it goes off, or goes: the keyboard, unless the agent has moved on, goes
       // back to the number.
-      const { activeElement } = document
-      if (activeElement === document.body || form.current?.contains(activeElement)) form.current?.querySelector('input')?.focus()
+      focusFirstInput(form.current, from)
       toast({ message: t(to ? 'inboxLimit.saved' : 'inboxLimit.removed') })
       onChanged()
       await reload()
