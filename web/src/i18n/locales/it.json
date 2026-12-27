@@ -1113,6 +1113,7 @@
   "topics.hideNamed": "Nascondi {name} ai richiedenti",
   "topics.show": "Mostra ai richiedenti",
   "topics.showNamed": "Mostra {name} ai richiedenti",
+  "topics.shown": "Visibile ai richiedenti",
   "topics.hidden": "Nascosto ai richiedenti",
   "topics.hiddenAbove": "Nascosto con l'argomento sopra",
   "topics.retire": "Dismetti",

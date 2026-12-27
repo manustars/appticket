@@ -1273,7 +1273,7 @@ tr.offboarded td, tr.retired td { color: var(--muted); }
 .hardware-uuid-heading { color: var(--muted); font-weight: normal; }
 /* An asset kind's icon, in lines of the colour around it, as tall as the text beside it. */
 .kind-icon { width: 1.25em; height: 1.25em; flex: none; vertical-align: -0.25em; }
-.icon-named { display: inline-flex; align-items: center; gap: 0.4rem; }
+.icon-named { display: inline-flex; align-items: center; gap: 0.4rem; vertical-align: middle; }
 :is(.icon-named, .icon-choice) > [aria-hidden] { display: inline-flex; }
 /* The icon a kind would get, beside the select it is chosen in. */
 .icon-choice { display: flex; align-items: center; gap: 0.5rem; }
@@ -1505,18 +1505,23 @@ span.priority.urgent { border-color: var(--warn); font-weight: 700; }
 /* The administration is wide enough for the agents' table, whichever the tab, so that the line of
    tabs stays the same from one to the next. */
 .page.admin { max-width: var(--page-wide); }
-/* Administration's forms in a row (adding an agent or an asset kind, an add-on's URL): every field
-   one height. */
+/* Administration's forms in a row (adding an agent, an asset kind or a topic, an add-on's URL): every
+   field one height. The topics to choose from are whole paths: their field is no wider than the card. */
 .admin .inline-form :is(input, select) { height: 2.4rem; }
-/* The list of topics as the tree it is: each level under its parent, set in by a line that runs
-   along the topics under it, as nested lists that screen readers announce with their levels. */
-.topic-tree { list-style: none; margin: 0; padding: 0; }
-.topic-tree .topic-tree { margin-left: 0.6rem; padding-left: 1rem; border-left: 1px solid var(--line); }
-.topic-tree li { padding: 0.15rem 0; }
-.topic-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.8rem; min-height: 1.9rem; }
-.topic-actions { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.8rem; }
-.topic-tree .inline-form { padding: 0.3rem 0; }
-.topic-tree .hint { padding-bottom: 0.35rem; }
+.topics .inline-form label { min-width: 0; }
+.topics .inline-form select { max-width: 100%; }
+/* The list of topics as the tree it is: each level under its parent, set in (--indent), as nested
+   lists that screen readers announce with their levels, while the lines between the topics keep to
+   the card's width. What a topic opens or says under its row is set in with it. */
+.topic-tree { --indent: 0rem; list-style: none; margin: 0; padding: 0; }
+.topic-tree .topic-tree { --indent: 1.3rem; }
+.topic-tree .topic-tree .topic-tree { --indent: 2.6rem; }
+.topic-tree li + li, .topic-tree .topic-tree li { border-top: 1px solid var(--line); }
+.topic-tree li > :not(.topic-tree) { margin: 0; padding: 0.4rem 0 0.4rem var(--indent); }
+.topic-tree li > .topic-row ~ :not(.topic-tree) { padding-top: 0; }
+.topic-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.2rem 1.2rem; }
+.topic-row > strong { min-width: 0; overflow-wrap: anywhere; }
+.topic-actions { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.8rem; }
 :is(.card, .panel) h3 { margin: 0.3rem 0 0; font-size: 0.8667rem; color: var(--muted); font-weight: 600; }
 .small { font-size: 0.8667rem; }
 :is(.card, .panel) > p { margin: 0; }
@@ -1553,7 +1558,13 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; }
 .stacked > label.role-name > input { max-width: 22rem; font-size: 1rem; }
 .role-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 
-/* Add-ons: a switch per add-on. */
+/* Asset kinds: the name being changed keeps a width to read it in, in a narrow window too. */
+.data.kinds td:first-child input { min-width: 11rem; }
+/* Add-ons: the address under the name wraps rather than widen the table; a switch per add-on. */
+.data.addons td:first-child { min-width: 10.5rem; white-space: normal; overflow-wrap: anywhere; }
+.data.addons .inline-form { margin-top: 0.2rem; }
+.data.addons .inline-form input { width: 20rem; }
+.data.addons .inline-form p { margin: 0; }
 .switch { display: inline-flex; align-items: center; gap: 0.4rem; cursor: pointer; }
 .switch input {
   appearance: none;
@@ -1584,7 +1595,7 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; }
 }
 .switch input:checked { background: var(--accent); border-color: var(--accent); }
 .switch input:checked::after { transform: translateX(0.95rem); background: var(--surface); }
-.switch input:disabled { opacity: 0.6; cursor: default; }
+.switch input[aria-disabled='true'] { opacity: 0.6; cursor: progress; }
 /* Forced colours drop backgrounds, the knob's too: it keeps one in the system's text colour, so that
    where it sits still says on or off beside the word. */
 @media (forced-colors: active) {
@@ -1604,20 +1615,24 @@ tr.row-error .error {
 .data tr:has(+ tr.row-error) td { border-bottom: 0; }
 /* An add-on's state: the names no external reference covers and the conflicts it reports. */
 tr.addon-state td { padding-top: 0; white-space: normal; }
+tr.addon-state p { margin: 0.2rem 0; }
 .data tr:has(+ tr.addon-state) td { border-bottom: 0; }
 .addon-state-list { margin: 0.2rem 0; }
 .addon-state-list summary { cursor: pointer; }
 .addon-state-list summary.has-conflicts { color: var(--danger); font-weight: 600; }
-.addon-state-list p { margin: 0.2rem 0; }
 .addon-state-list ul { margin: 0.2rem 0 0.4rem; padding-left: 1.2rem; max-height: 16rem; overflow-y: auto; }
 .uncovered-names { list-style: none; overflow-wrap: anywhere; }
+.uncovered-names li { padding-inline-start: calc(var(--depth, 0) * 1rem); }
 .conflicts li { overflow-wrap: anywhere; }
 /* The order of add-ons for live details: numbered, each with its two moves beside its name, drawn
    as buttons in the text's colour with a target of 32 px. While a move is saved every arrow
    fades; the first move up and the last move down, which can never be made, also lose their
    frame. Only the arrow fades, not the button, so that its focus ring stays whole when a move
    brings it to an end of the list. */
-.addon-order { margin: 0; padding-left: 1.6rem; display: grid; gap: 0.3rem; }
+.addon-order { margin: 0; padding: 0; list-style-position: inside; }
+.addon-order li { padding: 0.25rem 0; }
+.addon-order li + li { border-top: 1px solid var(--line); }
+.addon-order li::marker { font-weight: 600; }
 .addon-order-name { display: inline-block; min-width: 14rem; font-weight: 600; }
 .addon-order-name .muted { font-weight: 400; }
 .addon-order button {
@@ -1689,8 +1704,9 @@ tr.addon-state td { padding-top: 0; white-space: normal; }
 .data.agents .address { display: block; color: var(--muted); font-size: 0.8667rem; overflow-wrap: break-word; }
 /* An agent's customer access, changed below their row: all customers, or a list of them. It is no
    wider than the window leaves the card, and stays in view when the table is scrolled sideways, as
-   it is to reach the button that opens it in a narrow window; so does the refusal of a change. */
-.customer-access, .data:is(.agents, .slas) tr.row-error div {
+   it is to reach the button that opens it in a narrow window; so do the refusal of a change and
+   what an add-on says under its row. */
+.customer-access, .data:is(.agents, .slas, .kinds, .addons) tr.row-error div, tr.addon-state td > div {
   position: sticky;
   left: 0;
   max-width: calc(100vw - 6rem);

@@ -948,6 +948,7 @@ export interface Messages {
   "topics.hideNamed": { plural: false; placeholders: "name"; tags: never }
   "topics.show": { plural: false; placeholders: never; tags: never }
   "topics.showNamed": { plural: false; placeholders: "name"; tags: never }
+  "topics.shown": { plural: false; placeholders: never; tags: never }
   "topics.hidden": { plural: false; placeholders: never; tags: never }
   "topics.hiddenAbove": { plural: false; placeholders: never; tags: never }
   "topics.retire": { plural: false; placeholders: never; tags: never }
