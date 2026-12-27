@@ -8065,6 +8065,38 @@
         }
       }
     },
+    "/api/statistics/agents": {
+      "get": {
+        "tags": [
+          "statistics"
+        ],
+        "summary": "The agents the statistics can be filtered on, by name: none while figures per agent are off, else\nthe agent who asks and, with the permission to see the figures of other agents, every agent who is\nnot deactivated and the deactivated ones a ticket within the customer access is assigned to.",
+        "operationId": "statistics_agents",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StatisticsAgent"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/statistics/customers": {
       "get": {
         "tags": [
@@ -8158,6 +8190,15 @@
             }
           },
           {
+            "name": "agent",
+            "in": "query",
+            "description": "An agent's id: the tickets assigned to them now, and nothing that is on no ticket. Only while\nfigures per agent are on: one's own id and, with the permission to see the figures of other\nagents, anyone's.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "hours",
             "in": "query",
             "description": "The hours the tickets' times are counted in: `sla`, those of each ticket's SLA, when it is\nleft out. Only the reads that say how long tickets take go by it: a deadline is always\ncounted as its SLA says.",
@@ -8200,8 +8241,18 @@
               }
             }
           },
+          "403": {
+            "description": "A filter on another agent without the permission to see their figures",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "409": {
-            "description": "A period that ends before it starts, is longer than three years or is not within the years 2000 to 2999, or a time zone of the installation that the core does not know",
+            "description": "A period that ends before it starts, is longer than three years or is not within the years 2000 to 2999, a time zone of the installation that the core does not know, or a filter on an agent while figures per agent are off",
             "content": {
               "application/json": {
                 "schema": {
@@ -8306,6 +8357,15 @@
             }
           },
           {
+            "name": "agent",
+            "in": "query",
+            "description": "An agent's id: the tickets assigned to them now, and nothing that is on no ticket. Only while\nfigures per agent are on: one's own id and, with the permission to see the figures of other\nagents, anyone's.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "hours",
             "in": "query",
             "description": "The hours the tickets' times are counted in: `sla`, those of each ticket's SLA, when it is\nleft out. Only the reads that say how long tickets take go by it: a deadline is always\ncounted as its SLA says.",
@@ -8348,8 +8408,18 @@
               }
             }
           },
+          "403": {
+            "description": "A filter on another agent without the permission to see their figures",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "409": {
-            "description": "A period that ends before it starts, is longer than three years or is not within the years 2000 to 2999, or a time zone of the installation that the core does not know",
+            "description": "A period that ends before it starts, is longer than three years or is not within the years 2000 to 2999, a time zone of the installation that the core does not know, or a filter on an agent while figures per agent are off",
             "content": {
               "application/json": {
                 "schema": {
@@ -8454,6 +8524,15 @@
             }
           },
           {
+            "name": "agent",
+            "in": "query",
+            "description": "An agent's id: the tickets assigned to them now, and nothing that is on no ticket. Only while\nfigures per agent are on: one's own id and, with the permission to see the figures of other\nagents, anyone's.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "hours",
             "in": "query",
             "description": "The hours the tickets' times are counted in: `sla`, those of each ticket's SLA, when it is\nleft out. Only the reads that say how long tickets take go by it: a deadline is always\ncounted as its SLA says.",
@@ -8496,8 +8575,18 @@
               }
             }
           },
+          "403": {
+            "description": "A filter on another agent without the permission to see their figures",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "409": {
-            "description": "A period that ends before it starts, is longer than three years or is not within the years 2000 to 2999, or a time zone of the installation that the core does not know",
+            "description": "A period that ends before it starts, is longer than three years or is not within the years 2000 to 2999, a time zone of the installation that the core does not know, or a filter on an agent while figures per agent are off",
             "content": {
               "application/json": {
                 "schema": {
@@ -8514,7 +8603,7 @@
         "tags": [
           "statistics"
         ],
-        "summary": "The Team tab, how the help desk works as a whole: the tickets open now, the proposals accepted\nand the remote sessions opened in the period, each beside the period before and by its kinds. It\nnames no agent. Only what is of customers within the agent's customer access is counted: a\nfilter on another customer counts none, as one on a customer that does not exist. What is of no\nticket is not counted while a topic, a priority or an origin is filtered on.",
+        "summary": "The Team tab, how the help desk works as a whole: the tickets open now, the proposals accepted\nand the remote sessions opened in the period, each beside the period before and by its kinds. Only\nwhile figures per agent are on, also the tickets of each agent that the reading one may see: their\nown and, with the permission to see the figures of other agents, everyone's. Only\nwhat is of customers within the agent's customer access is counted: a filter on another customer\ncounts none, as one on a customer that does not exist. What is of no ticket is not counted while a\ntopic, a priority, an origin or an agent is filtered on.",
         "operationId": "statistics_team",
         "parameters": [
           {
@@ -8602,6 +8691,15 @@
             }
           },
           {
+            "name": "agent",
+            "in": "query",
+            "description": "An agent's id: the tickets assigned to them now, and nothing that is on no ticket. Only while\nfigures per agent are on: one's own id and, with the permission to see the figures of other\nagents, anyone's.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "hours",
             "in": "query",
             "description": "The hours the tickets' times are counted in: `sla`, those of each ticket's SLA, when it is\nleft out. Only the reads that say how long tickets take go by it: a deadline is always\ncounted as its SLA says.",
@@ -8644,8 +8742,18 @@
               }
             }
           },
+          "403": {
+            "description": "A filter on another agent without the permission to see their figures",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "409": {
-            "description": "A period that ends before it starts, is longer than three years or is not within the years 2000 to 2999, or a time zone of the installation that the core does not know",
+            "description": "A period that ends before it starts, is longer than three years or is not within the years 2000 to 2999, a time zone of the installation that the core does not know, or a filter on an agent while figures per agent are off",
             "content": {
               "application/json": {
                 "schema": {
@@ -8750,6 +8858,15 @@
             }
           },
           {
+            "name": "agent",
+            "in": "query",
+            "description": "An agent's id: the tickets assigned to them now, and nothing that is on no ticket. Only while\nfigures per agent are on: one's own id and, with the permission to see the figures of other\nagents, anyone's.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "hours",
             "in": "query",
             "description": "The hours the tickets' times are counted in: `sla`, those of each ticket's SLA, when it is\nleft out. Only the reads that say how long tickets take go by it: a deadline is always\ncounted as its SLA says.",
@@ -8792,8 +8909,18 @@
               }
             }
           },
+          "403": {
+            "description": "A filter on another agent without the permission to see their figures",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "409": {
-            "description": "A period that ends before it starts, is longer than three years or is not within the years 2000 to 2999, or a time zone of the installation that the core does not know",
+            "description": "A period that ends before it starts, is longer than three years or is not within the years 2000 to 2999, a time zone of the installation that the core does not know, or a filter on an agent while figures per agent are off",
             "content": {
               "application/json": {
                 "schema": {
@@ -17099,6 +17226,28 @@
         ],
         "description": "Who or what changed a ticket's state. More kinds may come: read `kind` and skip the ones you\ndo not know."
       },
+      "StatisticsAgent": {
+        "type": "object",
+        "description": "An agent the statistics can be filtered on.",
+        "required": [
+          "id",
+          "name",
+          "deactivated"
+        ],
+        "properties": {
+          "deactivated": {
+            "type": "boolean",
+            "description": "Whether they were deactivated: the closed tickets they had stay theirs."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "StatisticsArrivalsOnDay": {
         "type": "object",
         "description": "The tickets opened on a day of the week, over all those of the period.",
@@ -17211,7 +17360,8 @@
         "description": "What the figures of a tab are of, which the read of every tab says beside them.",
         "required": [
           "period",
-          "period_before"
+          "period_before",
+          "figures_per_agent"
         ],
         "properties": {
           "complete_from": {
@@ -17221,6 +17371,10 @@
             ],
             "format": "date",
             "description": "The day from which the figures are complete, when the period or the one before starts\nearlier: the first whole day on which the core kept every change of a ticket's state. A\nticket resolved before is counted as opened only. Null when nothing is missing, as when no\nticket counted here was opened before the core kept them, and always for the deadlines, the\nproposals and the remote sessions, of which there is none that the core did not keep: a figure\nbeside those that is not complete says so itself."
+          },
+          "figures_per_agent": {
+            "$ref": "#/components/schemas/FiguresPerAgent",
+            "description": "Whether the figures that single out an agent are on as these are read, and since when, which\nthe page says to every agent."
           },
           "period": {
             "$ref": "#/components/schemas/StatisticsPeriod"
@@ -17442,6 +17596,92 @@
             "description": "Of an SLA whose coverage has no hours, or none the core can count."
           }
         }
+      },
+      "StatisticsLoad": {
+        "type": "object",
+        "description": "How many tickets are assigned to an agent, or to nobody: numbers of tickets and no time.",
+        "required": [
+          "open_now",
+          "waiting_for_help_desk",
+          "waiting",
+          "resolved"
+        ],
+        "properties": {
+          "open_now": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Open or waiting when the figures are read, whatever the period."
+          },
+          "resolved": {
+            "type": "integer",
+            "format": "int64",
+            "description": "In the period, as the Overview counts them."
+          },
+          "waiting": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Those of them that are waiting, whatever the reason."
+          },
+          "waiting_for_help_desk": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Those of them that wait for the help desk, which are the open ones."
+          }
+        }
+      },
+      "StatisticsLoadByAgent": {
+        "type": "object",
+        "description": "The tickets by the agent they are assigned to now.",
+        "required": [
+          "agents"
+        ],
+        "properties": {
+          "agents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatisticsLoadOfAgent"
+            },
+            "description": "By name, never by a figure: the agent who reads alone or, with the permission to see the figures\nof other agents, every agent who is not deactivated, also with no ticket, and the deactivated ones\nwith a ticket counted here. Only the one the figures are filtered on, when they are."
+          },
+          "unassigned": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StatisticsLoad",
+                "description": "The tickets assigned to nobody. Null without that permission, and when the figures are filtered\non an agent."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "StatisticsLoadOfAgent": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/StatisticsLoad"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "name",
+              "deactivated"
+            ],
+            "properties": {
+              "deactivated": {
+                "type": "boolean"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          }
+        ]
       },
       "StatisticsMissedDeadline": {
         "type": "object",
@@ -18365,6 +18605,17 @@
               "remote_sessions_by_view"
             ],
             "properties": {
+              "by_agent": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/StatisticsLoadByAgent",
+                    "description": "The tickets by the agent they are assigned to now. Null while figures per agent are off,\nwhatever the role."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "open_now": {
                 "$ref": "#/components/schemas/StatisticsOpenNow"
               },
@@ -18393,7 +18644,7 @@
             }
           }
         ],
-        "description": "The last tab of the statistics: how the help desk works as a whole. It names no agent and has no\nfigure of one (ADR 0021)."
+        "description": "The last tab of the statistics: how the help desk works as a whole and, only while figures per agent\nare on, the tickets of each agent that the reading one may see (ADR 0021)."
       },
       "StatisticsTicketsInBand": {
         "type": "object",

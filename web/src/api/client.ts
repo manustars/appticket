@@ -80,6 +80,8 @@ export type StatisticsTime = Schemas['StatisticsTime']
 export type StatisticsTimeFigure = Schemas['StatisticsTimeFigure']
 export type StatisticsTicketsInBand = Schemas['StatisticsTicketsInBand']
 export type StatisticsPartOfTime = Schemas['StatisticsPartOfTime']
+export type StatisticsAgent = Schemas['StatisticsAgent']
+export type StatisticsLoad = Schemas['StatisticsLoad']
 export type StatisticsOpenNow = Schemas['StatisticsOpenNow']
 export type StatisticsOpenOfAge = Schemas['StatisticsOpenOfAge']
 export type FiguresPerAgentRecordEntry = Schemas['FiguresPerAgentRecordEntry']
@@ -354,6 +356,7 @@ export type StatisticsQuery = {
   topic?: string
   priority?: string
   origin?: string
+  agent?: string
   /** The hours the tickets' times are counted in: `sla` when left out, or `clock`. */
   hours?: string
 }
@@ -381,6 +384,11 @@ export function statisticsCustomers(query: StatisticsQuery): Promise<StatisticsC
 /** The Team tab of the statistics: the tickets open now, the proposals accepted and the remote sessions. */
 export function statisticsTeam(query: StatisticsQuery): Promise<StatisticsTeam> {
   return json('GET', withQuery('/api/statistics/team', query))
+}
+
+/** The agents the statistics can be filtered on: none while figures per agent are off. */
+export function statisticsAgents(): Promise<StatisticsAgent[]> {
+  return json('GET', '/api/statistics/agents')
 }
 
 export function listInbox(ownRefresh: OwnRefresh = false): Promise<InboxMessage[]> {

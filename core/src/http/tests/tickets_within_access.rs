@@ -8,6 +8,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::{Client, numbers, role_with};
+use crate::clock::Clock;
 use crate::customer_access::CustomerAccess;
 use crate::roles::Permission;
 use crate::testing::{self, Answer, addon_at, fake_addon, live_details_answer, supplied_asset};
@@ -124,6 +125,11 @@ async fn the_ticket_list_its_filters_and_its_search_cover_only_the_customers_wit
     .execute(&db)
     .await
     .unwrap();
+    // Each agent may read their own figures.
+    let turned_on_by = t.all_customers_agent.agent;
+    crate::figures_per_agent::switch(&db, &Clock::system(), turned_on_by, true, true)
+        .await
+        .unwrap();
     for agent in [&t.limited_agent, &t.all_customers_agent] {
         sqlx::query("UPDATE tickets SET assignee_id = $1")
             .bind(agent.agent)
@@ -158,6 +164,7 @@ async fn the_ticket_list_its_filters_and_its_search_cover_only_the_customers_wit
         for (filter, tickets) in [
             (String::new(), &found),
             (format!("customer={}", t.oakmont), &found_of_oakmont),
+            (format!("agent={}", agent.agent), &found),
         ] {
             let overview = agent
                 .get(&format!("/api/statistics/overview?{filter}"))
@@ -186,6 +193,8 @@ async fn the_ticket_list_its_filters_and_its_search_cover_only_the_customers_wit
             }
             let team = agent.get(&format!("/api/statistics/team?{filter}")).await;
             assert_eq!(team["open_now"]["tickets"], tickets.len(), "{filter}");
+            let own = &team["by_agent"]["agents"][0];
+            assert_eq!(own["open_now"], tickets.len(), "{filter}");
         }
         for filter in ["state=open", "assignee=me", "q=Printer"] {
             assert_eq!(

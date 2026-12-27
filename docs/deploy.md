@@ -356,8 +356,11 @@ inspectorate, and for workers to be informed. The UI says so before turning them
 product cannot check it: the help desk answers for its own obligations, to look into with its own
 labour consultant first. The help desk records who turned them on or off and when each time, which
 nobody changes or deletes and only those who can turn them on read; every agent can read
-(`GET /api/figures-per-agent`) whether they are on and since when. For now turning them on shows no
-more in the statistics, which have no figures that single out an agent yet.
+(`GET /api/figures-per-agent`) whether they are on and since when. While they are on, every tab of
+the statistics says so and since when to every agent; the Team tab shows each agent the tickets
+assigned to them, and the whole page can be filtered on them. With the permission the same goes for
+every agent, on the customers of one's customer access. Agents are in the order of their names, with
+no time per agent and no ranking.
 
 Controlling assets remotely (`assets.remote_control`) opens the desktop, terminal or files of an
 asset, beside its live details, through an add-on that offers remote access

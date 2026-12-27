@@ -12,19 +12,19 @@ use uuid::Uuid;
 
 use super::times::{Hours, HoursCounted, LeftOut, SolutionsByCustomer, Time};
 use super::{
-    Asked, CountedFrom, Covered, Ended, Figure, Filters, Share, Span, one_moment, topics_told,
-    whole_percent,
+    Asked, CountedFrom, Covered, Ended, Figure, Filters, Reader, Share, Span, begin_read,
+    topics_told, whole_percent,
 };
 use crate::customer_access::CustomerAccess;
 use crate::error::Result;
 // `ticket_counts!` expands to the last.
 use crate::topics::{self, TicketTopic, Topic, topic_or_under};
 
-/// The SQL condition that the ticket `t` was opened in the period, from `$6` to `$7`. Expands to a
+/// The SQL condition that the ticket `t` was opened in the period, from `$7` to `$8`. Expands to a
 /// literal, to put into `concat!`.
 macro_rules! opened_in_period {
     () => {
-        "t.created_at >= $6 AND t.created_at < $7"
+        "t.created_at >= $7 AND t.created_at < $8"
     };
 }
 
@@ -199,15 +199,15 @@ struct CustomerRow {
 
 pub async fn customers(
     db: &PgPool,
-    access: &CustomerAccess,
+    reader: Reader<'_>,
     asked: Asked,
     filters: Filters,
     hours: Hours,
     now: OffsetDateTime,
 ) -> Result<CustomersFigures> {
+    let access = reader.access;
     let from = CountedFrom::ChangesOfState(access, filters);
-    let span = Span::asked(db, asked, from, now).await?;
-    let mut tx = one_moment(db).await?;
+    let (mut tx, span) = begin_read(db, reader, asked, filters, from, now).await?;
     let [opened, before] = opened_in(&mut tx, access, filters, &span).await?;
     let rows = by_customer(&mut tx, access, filters, &span, now).await?;
     let solutions = SolutionsByCustomer::read(&mut tx, access, filters, &span, hours).await?;
@@ -262,14 +262,14 @@ async fn opened_in(
     span: &Span,
 ) -> Result<[OpenedRow; 2]> {
     let query = sqlx::query_as(concat!(
-        "SELECT t.created_at >= $7 AS in_period, count(DISTINCT t.customer_id) AS customers,
+        "SELECT t.created_at >= $8 AS in_period, count(DISTINCT t.customer_id) AS customers,
                 count(*) AS tickets,
                 count(*) FILTER (WHERE EXISTS (SELECT 1 FROM ticket_assets l
                                                WHERE l.ticket_id = t.id)) AS with_asset,
                 count(*) FILTER (WHERE t.origin = 'portal') AS from_portal,
                 count(*) FILTER (WHERE t.origin = 'addon') AS from_addons
          FROM tickets t
-         WHERE t.created_at >= $6 AND t.created_at < $8 AND ",
+         WHERE t.created_at >= $7 AND t.created_at < $9 AND ",
         ticket_counts!(),
         " GROUP BY 1"
     ));
@@ -312,7 +312,7 @@ async fn by_customer(
              UNION ALL
              SELECT t.customer_id, 0, count(*), 0, 0, 0
              FROM ticket_history h JOIN tickets t ON t.id = h.ticket_id
-             WHERE h.changed_at >= $6 AND h.changed_at < $7 AND ",
+             WHERE h.changed_at >= $7 AND h.changed_at < $8 AND ",
         solution_stands!(),
         " AND ",
         ticket_counts!(),
@@ -322,7 +322,7 @@ async fn by_customer(
                     count(*) FILTER (WHERE d.outcome IS DISTINCT FROM 'met')
              FROM ticket_deadlines d JOIN tickets t ON t.id = d.ticket_id
              WHERE ",
-        deadline_counts!("$6", "$7", "$8"),
+        deadline_counts!("$7", "$8", "$9"),
         " AND ",
         ticket_counts!(),
         " GROUP BY t.customer_id
@@ -414,7 +414,7 @@ async fn most_requesters(
          LEFT JOIN LATERAL (
              SELECT ra.address FROM requester_addresses ra WHERE ra.requester_id = r.id
              ORDER BY ra.created_at, ra.address LIMIT 1) a ON true
-         ORDER BY n.tickets DESC, lower(coalesce(r.name, a.address)), r.id LIMIT $8"
+         ORDER BY n.tickets DESC, lower(coalesce(r.name, a.address)), r.id LIMIT $9"
     ));
     let requesters: Vec<RequesterWithTickets> = counting!(query, access, filters)
         .bind(span.starts[0])
@@ -447,7 +447,7 @@ async fn most_assets(
         " GROUP BY l.asset_id
          ) n JOIN assets a ON a.id = n.asset_id JOIN asset_kinds k ON k.id = a.kind_id
          JOIN customers c ON c.id = a.customer_id
-         ORDER BY n.tickets DESC, lower(a.name), a.id LIMIT $8"
+         ORDER BY n.tickets DESC, lower(a.name), a.id LIMIT $9"
     ));
     let assets: Vec<AssetWithTickets> = counting!(query, access, filters)
         .bind(span.starts[0])

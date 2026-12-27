@@ -13,7 +13,8 @@ use super::{ApiError, AppState, Problem, optional_id};
 use crate::auth::SignedIn;
 use crate::slas::year_month_day;
 use crate::statistics::{
-    self, Asked, CustomersFigures, Filters, Hours, Overview, SlaFigures, TeamFigures, TimesFigures,
+    self, AgentToFilterOn, Asked, CustomersFigures, Filters, Hours, Overview, Reader, SlaFigures,
+    TeamFigures, TimesFigures,
 };
 use crate::tickets::{Priority, TicketOrigin};
 
@@ -24,6 +25,15 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(statistics_times))
         .routes(routes!(statistics_customers))
         .routes(routes!(statistics_team))
+        .routes(routes!(statistics_agents))
+}
+
+fn reader(agent: &SignedIn) -> Reader<'_> {
+    Reader {
+        agent: agent.id,
+        grant: &agent.grant,
+        access: &agent.customer_access,
+    }
 }
 
 /// The ready-made periods, which end today in the installation's time zone.
@@ -68,6 +78,10 @@ pub struct StatisticsFilter {
     priority: Option<String>,
     #[param(inline, value_type = Option<TicketOrigin>)]
     origin: Option<String>,
+    /// An agent's id: the tickets assigned to them now, and nothing that is on no ticket. Only while
+    /// figures per agent are on: one's own id and, with the permission to see the figures of other
+    /// agents, anyone's.
+    agent: Option<String>,
     /// The hours the tickets' times are counted in: `sla`, those of each ticket's SLA, when it is
     /// left out. Only the reads that say how long tickets take go by it: a deadline is always
     /// counted as its SLA says.
@@ -129,6 +143,7 @@ impl StatisticsFilter {
                     ));
                 }
             },
+            agent: optional_id(self.agent.as_deref(), "agent")?,
         })
     }
 
@@ -160,8 +175,11 @@ fn given(value: &Option<String>) -> Option<&str> {
     responses((status = OK, body = Overview), (status = BAD_REQUEST, body = Problem),
         (status = CONFLICT, body = Problem,
             description = "A period that ends before it starts, is longer than three years or is \
-                           not within the years 2000 to 2999, or a time zone of the \
-                           installation that the core does not know"),
+                           not within the years 2000 to 2999, a time zone of the installation \
+                           that the core does not know, or a filter on an agent while figures \
+                           per agent are off"),
+        (status = FORBIDDEN, body = Problem,
+            description = "A filter on another agent without the permission to see their figures"),
         (status = UNAUTHORIZED, body = Problem)))]
 async fn statistics_overview(
     State(state): State<AppState>,
@@ -171,7 +189,7 @@ async fn statistics_overview(
     Ok(Json(
         statistics::overview(
             &state.db,
-            &agent.customer_access,
+            reader(&agent),
             filter.asked()?,
             filter.filters()?,
             filter.hours()?,
@@ -193,8 +211,11 @@ async fn statistics_overview(
     responses((status = OK, body = SlaFigures), (status = BAD_REQUEST, body = Problem),
         (status = CONFLICT, body = Problem,
             description = "A period that ends before it starts, is longer than three years or is \
-                           not within the years 2000 to 2999, or a time zone of the \
-                           installation that the core does not know"),
+                           not within the years 2000 to 2999, a time zone of the installation \
+                           that the core does not know, or a filter on an agent while figures \
+                           per agent are off"),
+        (status = FORBIDDEN, body = Problem,
+            description = "A filter on another agent without the permission to see their figures"),
         (status = UNAUTHORIZED, body = Problem)))]
 async fn statistics_sla(
     State(state): State<AppState>,
@@ -206,7 +227,7 @@ async fn statistics_sla(
     Ok(Json(
         statistics::sla(
             &state.db,
-            &agent.customer_access,
+            reader(&agent),
             filter.asked()?,
             filter.filters()?,
             state.clock.now(),
@@ -225,8 +246,11 @@ async fn statistics_sla(
     responses((status = OK, body = TimesFigures), (status = BAD_REQUEST, body = Problem),
         (status = CONFLICT, body = Problem,
             description = "A period that ends before it starts, is longer than three years or is \
-                           not within the years 2000 to 2999, or a time zone of the \
-                           installation that the core does not know"),
+                           not within the years 2000 to 2999, a time zone of the installation \
+                           that the core does not know, or a filter on an agent while figures \
+                           per agent are off"),
+        (status = FORBIDDEN, body = Problem,
+            description = "A filter on another agent without the permission to see their figures"),
         (status = UNAUTHORIZED, body = Problem)))]
 async fn statistics_times(
     State(state): State<AppState>,
@@ -236,7 +260,7 @@ async fn statistics_times(
     Ok(Json(
         statistics::times(
             &state.db,
-            &agent.customer_access,
+            reader(&agent),
             filter.asked()?,
             filter.filters()?,
             filter.hours()?,
@@ -257,8 +281,11 @@ async fn statistics_times(
     responses((status = OK, body = CustomersFigures), (status = BAD_REQUEST, body = Problem),
         (status = CONFLICT, body = Problem,
             description = "A period that ends before it starts, is longer than three years or is \
-                           not within the years 2000 to 2999, or a time zone of the \
-                           installation that the core does not know"),
+                           not within the years 2000 to 2999, a time zone of the installation \
+                           that the core does not know, or a filter on an agent while figures \
+                           per agent are off"),
+        (status = FORBIDDEN, body = Problem,
+            description = "A filter on another agent without the permission to see their figures"),
         (status = UNAUTHORIZED, body = Problem)))]
 async fn statistics_customers(
     State(state): State<AppState>,
@@ -268,7 +295,7 @@ async fn statistics_customers(
     Ok(Json(
         statistics::customers(
             &state.db,
-            &agent.customer_access,
+            reader(&agent),
             filter.asked()?,
             filter.filters()?,
             filter.hours()?,
@@ -279,17 +306,22 @@ async fn statistics_customers(
 }
 
 /// The Team tab, how the help desk works as a whole: the tickets open now, the proposals accepted
-/// and the remote sessions opened in the period, each beside the period before and by its kinds. It
-/// names no agent. Only what is of customers within the agent's customer access is counted: a
-/// filter on another customer counts none, as one on a customer that does not exist. What is of no
-/// ticket is not counted while a topic, a priority or an origin is filtered on.
+/// and the remote sessions opened in the period, each beside the period before and by its kinds. Only
+/// while figures per agent are on, also the tickets of each agent that the reading one may see: their
+/// own and, with the permission to see the figures of other agents, everyone's. Only
+/// what is of customers within the agent's customer access is counted: a filter on another customer
+/// counts none, as one on a customer that does not exist. What is of no ticket is not counted while a
+/// topic, a priority, an origin or an agent is filtered on.
 #[utoipa::path(get, path = "/api/statistics/team", tag = "statistics",
     params(StatisticsFilter),
     responses((status = OK, body = TeamFigures), (status = BAD_REQUEST, body = Problem),
         (status = CONFLICT, body = Problem,
             description = "A period that ends before it starts, is longer than three years or is \
-                           not within the years 2000 to 2999, or a time zone of the \
-                           installation that the core does not know"),
+                           not within the years 2000 to 2999, a time zone of the installation \
+                           that the core does not know, or a filter on an agent while figures \
+                           per agent are off"),
+        (status = FORBIDDEN, body = Problem,
+            description = "A filter on another agent without the permission to see their figures"),
         (status = UNAUTHORIZED, body = Problem)))]
 async fn statistics_team(
     State(state): State<AppState>,
@@ -301,11 +333,25 @@ async fn statistics_team(
     Ok(Json(
         statistics::team(
             &state.db,
-            &agent.customer_access,
+            reader(&agent),
             filter.asked()?,
             filter.filters()?,
             state.clock.now(),
         )
         .await?,
+    ))
+}
+
+/// The agents the statistics can be filtered on, by name: none while figures per agent are off, else
+/// the agent who asks and, with the permission to see the figures of other agents, every agent who is
+/// not deactivated and the deactivated ones a ticket within the customer access is assigned to.
+#[utoipa::path(get, path = "/api/statistics/agents", tag = "statistics",
+    responses((status = OK, body = Vec<AgentToFilterOn>), (status = UNAUTHORIZED, body = Problem)))]
+async fn statistics_agents(
+    State(state): State<AppState>,
+    agent: SignedIn,
+) -> Result<Json<Vec<AgentToFilterOn>>, ApiError> {
+    Ok(Json(
+        statistics::agents_to_filter_on(&state.db, reader(&agent)).await?,
     ))
 }

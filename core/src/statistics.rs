@@ -17,10 +17,12 @@ use uuid::Uuid;
 
 use crate::customer_access::CustomerAccess;
 use crate::error::{Result, rule};
+use crate::figures_per_agent::{self, FiguresPerAgent};
 use crate::migrations;
 use crate::parents::ticket_is_parent;
 use crate::proposals::{self, proposal_names_only_within};
 use crate::remote_access::View;
+use crate::roles::Grant;
 use crate::slas::{self, Day, Times, written_day};
 use crate::ticket_deadlines::{self, Kind};
 use crate::tickets::{Priority, TicketOrigin, message_shown};
@@ -197,6 +199,16 @@ pub struct Filters {
     pub topic: Option<Uuid>,
     pub priority: Option<Priority>,
     pub origin: Option<TicketOrigin>,
+    /// The agent it is assigned to: [`begin_read`] refuses one whose figures the reader may not see.
+    pub agent: Option<Uuid>,
+}
+
+/// Who reads the statistics: what they may see of them.
+#[derive(Debug, Clone, Copy)]
+pub struct Reader<'a> {
+    pub agent: Uuid,
+    pub grant: &'a Grant,
+    pub access: &'a CustomerAccess,
 }
 
 /// The SQL condition that what is of the customer `$customer` is counted: `$1` is the customer access
@@ -214,8 +226,8 @@ macro_rules! customer_counts {
     };
 }
 
-/// The SQL condition that the ticket `t` has the priority, the origin and the topic of the
-/// [`Filters`], bound by [`counting`] as `$3`, `$4` and `$5`: with none of the three it holds also
+/// The SQL condition that the ticket `t` has the priority, the origin, the topic and the assignee of
+/// the [`Filters`], bound by [`counting`] as `$3` to `$6`: with none of the four it holds also
 /// where there is no ticket, and with one it does not. Expands to a literal, to put into `concat!`.
 macro_rules! ticket_is_filtered {
     () => {
@@ -223,7 +235,8 @@ macro_rules! ticket_is_filtered {
             "($3::text IS NULL OR t.priority = $3)
              AND ($4::text IS NULL OR t.origin = $4)
              AND ",
-            topic_or_under!("t.topic_id", "$5")
+            topic_or_under!("t.topic_id", "$5"),
+            " AND ($6::uuid IS NULL OR t.assignee_id = $6)"
         )
     };
 }
@@ -240,13 +253,13 @@ macro_rules! ticket_counts {
     };
 }
 
-/// The SQL of how many of the instants bound as `$7`, in order, are not after the one given. Of where
+/// The SQL of how many of the instants bound as `$8`, in order, are not after the one given. Of where
 /// the buckets of a [`Span`] start, that is the bucket the instant is in, from 1, and 0 for the
 /// period before; of where they end, the last bucket that was over by then. Expands to a literal, to
 /// put into `concat!`.
 macro_rules! bucket_of {
     ($instant:literal) => {
-        concat!("width_bucket(", $instant, ", $7::timestamptz[])")
+        concat!("width_bucket(", $instant, ", $8::timestamptz[])")
     };
 }
 
@@ -258,7 +271,7 @@ macro_rules! still_open {
     };
 }
 
-/// A query with the parameters of `ticket_counts!` bound; its own start at `$6`.
+/// A query with the parameters of `ticket_counts!` bound; its own start at `$7`.
 ///
 /// It is planned each time it runs, not kept prepared on its connection: after a few runs the
 /// database would take one plan for any parameters, which for these conditions, each of which may
@@ -272,6 +285,7 @@ macro_rules! counting {
             .bind($filters.priority)
             .bind($filters.origin)
             .bind($filters.topic)
+            .bind($filters.agent)
             .persistent(false)
     };
 }
@@ -315,12 +329,15 @@ macro_rules! deadline_counts {
 }
 
 // After the macros above, which they use too.
+mod agents;
 mod changed_tickets;
 mod customers;
 mod deadlines;
 mod sorted_messages;
 mod times;
 
+use agents::LoadByAgent;
+pub use agents::{AgentToFilterOn, agents_to_filter_on};
 pub use changed_tickets::ChangedTickets;
 pub use customers::{CustomersFigures, customers};
 pub use deadlines::{DeadlinesNow, MissedDeadline};
@@ -372,6 +389,9 @@ pub struct Covered {
     /// beside those that is not complete says so itself.
     #[schema(format = Date)]
     complete_from: Option<String>,
+    /// Whether the figures that single out an agent are on as these are read, and since when, which
+    /// the page says to every agent.
+    figures_per_agent: FiguresPerAgent,
 }
 
 /// A period to count in and the one before it: as the instants that a query binds, and as the
@@ -409,12 +429,13 @@ enum CountedFrom<'a> {
 impl Span {
     /// The span of the period `asked` for at `now`, for figures counted from `from`.
     async fn asked(
-        db: &PgPool,
+        db: &mut PgConnection,
         asked: Asked,
         from: CountedFrom<'_>,
+        figures_per_agent: FiguresPerAgent,
         now: OffsetDateTime,
     ) -> Result<Span> {
-        let zone = slas::installation_time_zone(db).await?;
+        let zone = slas::installation_time_zone(&mut *db).await?;
         let days = Days::asked(asked, zone.day_at(now)?)?;
         let Some(before) = days.before() else {
             return rule("a period has a period of the same length before it");
@@ -424,7 +445,7 @@ impl Span {
         };
         let complete_from = match from {
             CountedFrom::ChangesOfState(access, filters) => {
-                let since = migrations::state_changes_kept_since(db).await?;
+                let since = migrations::state_changes_kept_since(&mut *db).await?;
                 complete_from(db, &zone, before.from, access, filters, since).await?
             }
             CountedFrom::AlwaysKept => None,
@@ -451,9 +472,29 @@ impl Span {
                 period: days.period(),
                 period_before: before.period(),
                 complete_from: complete_from.map(written_day),
+                figures_per_agent,
             },
         })
     }
+}
+
+/// What every read of a tab starts with: the transaction of [`one_moment`] that its figures are read
+/// in, and the span of the period `asked` for. Whether figures per agent are on is read in it too, so
+/// that no figure of one is told once they are off, and a filter by agent that `reader` may not use is
+/// refused here for every tab.
+async fn begin_read(
+    db: &PgPool,
+    reader: Reader<'_>,
+    asked: Asked,
+    filters: Filters,
+    from: CountedFrom<'_>,
+    now: OffsetDateTime,
+) -> Result<(Transaction<'static, Postgres>, Span)> {
+    let mut tx = one_moment(db).await?;
+    let figures_per_agent = figures_per_agent::state(&mut *tx).await?;
+    agents::may_filter_on(reader, filters.agent, figures_per_agent)?;
+    let span = Span::asked(&mut tx, asked, from, figures_per_agent, now).await?;
+    Ok((tx, span))
 }
 
 /// The first tab of the statistics: how many tickets come in and how many are solved, how many are
@@ -583,14 +624,17 @@ const ORIGINS: [TicketOrigin; 4] = [
 
 pub async fn overview(
     db: &PgPool,
-    access: &CustomerAccess,
+    reader: Reader<'_>,
     asked: Asked,
     filters: Filters,
     hours: Hours,
     now: OffsetDateTime,
 ) -> Result<Overview> {
+    let access = reader.access;
     let from = CountedFrom::ChangesOfState(access, filters);
-    let span = Span::asked(db, asked, from, now).await?;
+    // All of one moment, so that no figure counts a ticket that another does not know yet; but for
+    // the deadlines at risk, read right after, which may differ by what changed in between.
+    let (mut tx, span) = begin_read(db, reader, asked, filters, from, now).await?;
     let today = span.zone.day_at(now)?;
     // From when the tickets of each band were opened, the oldest first; the last band has no such day.
     let ages_from = AGES
@@ -602,16 +646,13 @@ pub async fn overview(
             Ok(span.zone.start_of(day)?)
         })
         .collect::<Result<Vec<_>>>()?;
-    // All of one moment, so that no figure counts a ticket that another does not know yet; but for
-    // the deadlines at risk, read right after, which may differ by what changed in between.
-    let mut tx = one_moment(db).await?;
     let query = sqlx::query_as(concat!(
         "WITH opened AS (
              SELECT ",
         bucket_of!("t.created_at"),
         " AS bucket, count(*) AS tickets
              FROM tickets t
-             WHERE t.created_at >= $6 AND t.created_at < $8 AND ",
+             WHERE t.created_at >= $7 AND t.created_at < $9 AND ",
         ticket_counts!(),
         " GROUP BY bucket
          ), resolved AS (
@@ -619,7 +660,7 @@ pub async fn overview(
         bucket_of!("h.changed_at"),
         " AS bucket, count(*) AS tickets
              FROM ticket_history h JOIN tickets t ON t.id = h.ticket_id
-             WHERE h.changed_at >= $6 AND h.changed_at < $8 AND ",
+             WHERE h.changed_at >= $7 AND h.changed_at < $9 AND ",
         solution_stands!(),
         " AND ",
         ticket_counts!(),
@@ -739,7 +780,7 @@ async fn open_now(
     from: &[OffsetDateTime],
 ) -> Result<OpenTickets> {
     let query = sqlx::query_as(concat!(
-        "SELECT width_bucket(t.created_at, $6::timestamptz[]), count(*),
+        "SELECT width_bucket(t.created_at, $7::timestamptz[]), count(*),
                 count(*) FILTER (WHERE t.state = 'open'),
                 count(*) FILTER (WHERE t.assignee_id IS NULL)
          FROM tickets t
@@ -791,7 +832,7 @@ async fn open_at_ends(
         bucket_of!("t.created_at"),
         " AS bucket, count(*) AS more
              FROM tickets t
-             WHERE t.created_at >= $6 AND ",
+             WHERE t.created_at >= $7 AND ",
         ticket_counts!(),
         " GROUP BY 1
              UNION ALL
@@ -801,7 +842,7 @@ async fn open_at_ends(
         still_open!("h.new_state"),
         " THEN 1 ELSE -1 END)
              FROM ticket_history h JOIN tickets t ON t.id = h.ticket_id
-             WHERE h.changed_at >= $6 AND (",
+             WHERE h.changed_at >= $7 AND (",
         still_open!("h.new_state"),
         ") <> (",
         still_open!("h.old_state"),
@@ -898,9 +939,9 @@ impl Arrived {
             "WITH opened AS (
                  SELECT t.origin, t.priority,
                         t.created_at AT TIME ZONE 'UTC' + interval '1 second'
-                        * ($9::int[])[width_bucket(t.created_at, $8::timestamptz[])] AS clock
+                        * ($10::int[])[width_bucket(t.created_at, $9::timestamptz[])] AS clock
                  FROM tickets t
-                 WHERE t.created_at >= $6 AND t.created_at < $7 AND ",
+                 WHERE t.created_at >= $7 AND t.created_at < $8 AND ",
             ticket_counts!(),
             "), told AS (
                  SELECT origin, priority, extract(isodow FROM clock)::int AS day,
@@ -943,7 +984,7 @@ impl Arrived {
 /// it comes after `first`, the first day counted; none when no ticket counted here is older than that,
 /// so that nothing of theirs is missing.
 async fn complete_from(
-    db: &PgPool,
+    db: &mut PgConnection,
     zone: &TimeZone,
     first: Date,
     access: &CustomerAccess,
@@ -962,7 +1003,7 @@ async fn complete_from(
         return Ok(None);
     }
     let query = sqlx::query_scalar(concat!(
-        "SELECT EXISTS (SELECT 1 FROM tickets t WHERE t.created_at < $6 AND ",
+        "SELECT EXISTS (SELECT 1 FROM tickets t WHERE t.created_at < $7 AND ",
         ticket_counts!(),
         ")"
     ));
@@ -1205,16 +1246,17 @@ fn ended(rows: &[EndedRow], of: impl Fn(&EndedRow) -> bool) -> EndedOfBoth {
 
 pub async fn sla(
     db: &PgPool,
-    access: &CustomerAccess,
+    reader: Reader<'_>,
     asked: Asked,
     filters: Filters,
     now: OffsetDateTime,
 ) -> Result<SlaFigures> {
-    let span = Span::asked(db, asked, CountedFrom::AlwaysKept, now).await?;
-    let known_from = changed_tickets::changes_known_from(db, access, filters, &span).await?;
+    let access = reader.access;
     // All of one moment, so that the deadlines missed are listed as they are counted; but for where the
     // deadlines of the open tickets stand, read right after.
-    let mut tx = one_moment(db).await?;
+    let (mut tx, span) =
+        begin_read(db, reader, asked, filters, CountedFrom::AlwaysKept, now).await?;
+    let known_from = changed_tickets::changes_known_from(&mut tx, access, filters, &span).await?;
     let default_sla = slas::default_now(&mut tx).await?;
     let first_sla: Option<OffsetDateTime> =
         sqlx::query_scalar("SELECT min(created_at) FROM sla_versions")
@@ -1234,12 +1276,12 @@ pub async fn sla(
     let query = sqlx::query_as(concat!(
         "WITH deadlines AS (
              SELECT ",
-        bucket_of!("coalesce(d.ended_at, $9)"),
+        bucket_of!("coalesce(d.ended_at, $10)"),
         " AS bucket, t.priority, t.customer_id, d.kind,
                     coalesce(d.outcome, 'missed') = 'met' AS met
              FROM ticket_deadlines d JOIN tickets t ON t.id = d.ticket_id
              WHERE ",
-        deadline_counts!("$6", "$8", "$9"),
+        deadline_counts!("$7", "$9", "$10"),
         " AND ",
         ticket_counts!(),
         ")
@@ -1375,14 +1417,17 @@ async fn shares_of_customers(
     Ok(shares)
 }
 
-/// The last tab of the statistics: how the help desk works as a whole. It names no agent and has no
-/// figure of one (ADR 0021).
+/// The last tab of the statistics: how the help desk works as a whole and, only while figures per agent
+/// are on, the tickets of each agent that the reading one may see (ADR 0021).
 #[derive(Debug, Serialize, ToSchema)]
 #[schema(as = StatisticsTeam)]
 pub struct TeamFigures {
     #[serde(flatten)]
     covered: Covered,
     open_now: OpenNow,
+    /// The tickets by the agent they are assigned to now. Null while figures per agent are off,
+    /// whatever the role.
+    by_agent: Option<LoadByAgent>,
     /// The add-ons' proposals on inbox messages and on tickets that an agent accepted or discarded
     /// in the period, by when they did. One replaced by a newer one, or closed as the ticket was
     /// given a topic by hand, was decided by nobody and is not counted, nor is one still open.
@@ -1464,13 +1509,17 @@ pub struct RemoteSessionsOfView {
 
 pub async fn team(
     db: &PgPool,
-    access: &CustomerAccess,
+    reader: Reader<'_>,
     asked: Asked,
     filters: Filters,
     now: OffsetDateTime,
 ) -> Result<TeamFigures> {
-    let span = Span::asked(db, asked, CountedFrom::AlwaysKept, now).await?;
-    let open_now = open_now(db, access, filters, &[]).await?.total;
+    let access = reader.access;
+    // All of one moment, so that the tickets by agent are those that are open in all.
+    let (mut tx, span) =
+        begin_read(db, reader, asked, filters, CountedFrom::AlwaysKept, now).await?;
+    let open_now = open_now(&mut *tx, access, filters, &[]).await?.total;
+    let by_agent = agents::load_by_agent(&mut tx, reader, filters, &span).await?;
 
     // One on an inbox message counts with the ticket the message is on now; while it is on none,
     // with the customer it is attributed to, which is whom agents see it by in the inbox. On a
@@ -1492,12 +1541,12 @@ pub async fn team(
         " AS on_parent
          ) counted
          WHERE p.state IN ('accepted', 'discarded')
-           AND p.decided_at >= $6 AND p.decided_at < $8
+           AND p.decided_at >= $7 AND p.decided_at < $9
            AND ",
         customer_counts!("counted.customer_id"),
         " AND ",
         ticket_is_filtered!(),
-        " AND p.kind = ANY ($9)
+        " AND p.kind = ANY ($10)
            AND ($1::uuid[] IS NULL OR ",
         proposal_names_only_within!("$1"),
         " AND (m.id IS NULL OR t.id IS NULL OR ",
@@ -1510,7 +1559,7 @@ pub async fn team(
         .bind(&span.starts)
         .bind(span.end)
         .bind(proposals::Kind::ALL.map(proposals::Kind::as_str))
-        .fetch_all(db)
+        .fetch_all(&mut *tx)
         .await?;
     let decided = |kind: proposals::Kind, in_period: bool| {
         proposals
@@ -1537,7 +1586,7 @@ pub async fn team(
          LEFT JOIN tickets t ON t.id = r.ticket_id
                             AND ($1::uuid[] IS NULL OR t.customer_id = ANY($1))
          WHERE r.link_ends_at IS NOT NULL
-           AND r.started_at >= $6 AND r.started_at < $8
+           AND r.started_at >= $7 AND r.started_at < $9
            AND ",
         customer_counts!("r.customer_id"),
         " AND ",
@@ -1548,8 +1597,9 @@ pub async fn team(
         .bind(span.before_from)
         .bind(&span.starts)
         .bind(span.end)
-        .fetch_all(db)
+        .fetch_all(&mut *tx)
         .await?;
+    tx.commit().await?;
     let opened = |of: Option<View>, in_period: bool| {
         sessions
             .iter()
@@ -1560,6 +1610,7 @@ pub async fn team(
     Ok(TeamFigures {
         covered: span.covered,
         open_now,
+        by_agent,
         proposals: ProposalsFigure {
             decided: of_every_kind(true),
             before: of_every_kind(false),

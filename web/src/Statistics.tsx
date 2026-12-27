@@ -2,10 +2,10 @@
 // period and the filters on top, which the address keeps. The core counts every figure; the page
 // draws what it is answered.
 import { useCallback, useId, useState } from 'react'
-import { listAllCustomers, listTopics, type CustomerSummary, type Topic } from './api/client'
+import { listAllCustomers, listTopics, statisticsAgents, type CustomerSummary, type StatisticsAgent, type Topic } from './api/client'
 import { CompactDate } from './CompactDate'
 import { CompactSelect } from './CompactSelect'
-import { CustomerOptions, TopicOptions } from './FilterOptions'
+import { AgentOptions, CustomerOptions, TopicOptions } from './FilterOptions'
 import { countedHoursWords } from './durationWords'
 import { useI18n } from './i18n/context'
 import { inLocale } from './i18n/locale'
@@ -45,7 +45,7 @@ export function Statistics({ tab: named, filters, onSignedOut }: {
   onSignedOut: () => void
 }) {
   const i18n = useI18n()
-  const { t, locale } = i18n
+  const { t, locale, formatTime } = i18n
   const tab = shownStatisticsTab(named)
   const customers = useLoad<CustomerSummary[]>(loadCustomers, onSignedOut)
   const topics = useLoad<Topic[]>(loadTopics, onSignedOut)
@@ -59,16 +59,21 @@ export function Statistics({ tab: named, filters, onSignedOut }: {
   // that the page does not jump; not when they fail to load.
   const [last, setLast] = useState<Answered | null>(null)
   if (answer.data && answer.data !== last) setLast(answer.data)
+  // Taken to be on until an answer says so: the core has no agent to choose while they are not.
+  const perAgent = (answer.data ?? last)?.figuresPerAgent.on ?? true
+  const loadAgents = useCallback(() => (perAgent ? statisticsAgents() : Promise.resolve([])), [perAgent])
+  const agents = useLoad<StatisticsAgent[]>(loadAgents, onSignedOut)
   const shown = cannotAsk || answer.error !== null ? null : answer.data ?? last
   const loading = !cannotAsk && answer.data === null && answer.error === null
   const notFound = t('filters.notFound')
   const names = {
     customer: customers.data && (customers.data.find((c) => c.id === shown?.filters.customer)?.name ?? notFound),
     topic: topics.data && topicName(topics.data, shown?.filters.topic, (x) => inLocale(x.path, locale), notFound),
+    agent: agents.data && (agents.data.find((a) => a.id === shown?.filters.agent)?.name ?? notFound),
   }
   const href = (change: Partial<StatisticsFilters>) => statisticsHref(tab.id, { ...filters, ...change })
-  const figures = shown?.tab === tab.id ? shown.figures((customer) => href({ customer })) : null
-  const narrowed = Boolean(filters.customer || filters.topic || filters.priority || filters.origin)
+  const figures = shown?.tab === tab.id ? shown.figures(href) : null
+  const narrowed = Boolean(filters.customer || filters.topic || filters.priority || filters.origin || filters.agent)
   // The days the choice of two days starts from: those of the figures shown.
   const days = shown?.period ?? last?.period
   // Said by the figures shown, and kept with them: only a tab with times has hours to choose.
@@ -112,6 +117,13 @@ export function Statistics({ tab: named, filters, onSignedOut }: {
           <option value="">{t('statistics.any')}</option>
           {origins.map((o) => <option key={o} value={o}>{t(`statistics.origin.${o}`)}</option>)}
         </CompactSelect>
+        {/* One of an address that no longer counts can still be taken off. */}
+        {(filters.agent || Boolean(agents.data?.length)) && (
+          <CompactSelect label={t('statistics.agent')} value={filters.agent} onChange={(agent) => go(href({ agent }))}>
+            <option value="">{t('statistics.all')}</option>
+            <AgentOptions list={agents.data} chosen={filters.agent} unknown={notFound} />
+          </CompactSelect>
+        )}
         {narrowed && (
           <button type="button" className="quiet" onClick={() => {
             const { period, from, to, hours } = filters
@@ -130,13 +142,19 @@ export function Statistics({ tab: named, filters, onSignedOut }: {
           <p>{countedHoursWords(hours, i18n)}</p>
         </div>
       )}
-      <Problem error={customers.error ?? topics.error} />
+      <Problem error={customers.error ?? topics.error ?? agents.error} />
       <Problem error={answer.error} />
       {/* Always in the page, so that screen readers hear its words when they come; seen only while
           there are no figures to look at. */}
       <p className={figures ? 'visually-hidden' : 'muted'} role="status">{loading ? t('statistics.loading') : ''}</p>
       {figures && shown?.completeFrom && (
         <p className="notice">{t('statistics.completeFrom', { day: dayWords(shown.completeFrom, locale) })}</p>
+      )}
+      {figures && shown?.figuresPerAgent.since && (
+        <p className="notice">
+          {t('statistics.agentsOn', { date: formatTime(shown.figuresPerAgent.since) })}
+          {shown.filters.agent && <><br />{t('statistics.agentChosen')}</>}
+        </p>
       )}
       {figures && <div className="statistics-figures" aria-busy={loading}>{figures}</div>}
     </div>

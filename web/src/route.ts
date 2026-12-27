@@ -67,12 +67,14 @@ export interface StatisticsFilters {
   topic: string
   priority: Priority | ''
   origin: TicketOrigin | ''
+  /** An agent's id: the tickets assigned to them, while figures per agent are on. */
+  agent: string
   /** The hours the tickets' times are counted in: those of their SLAs, or the clock's. It narrows nothing. */
   hours: 'sla' | 'clock'
 }
 
 export const defaultStatisticsFilters: StatisticsFilters = {
-  period: '30d', from: '', to: '', customer: '', topic: '', priority: '', origin: '', hours: 'sla',
+  period: '30d', from: '', to: '', customer: '', topic: '', priority: '', origin: '', agent: '', hours: 'sla',
 }
 
 /** In the order the filter offers them. */
@@ -192,19 +194,21 @@ export function statisticsHref(tab?: string, filters: StatisticsFilters = defaul
   if (filters.topic) params.set('topic', filters.topic)
   if (filters.priority) params.set('priority', filters.priority)
   if (filters.origin) params.set('origin', filters.origin)
+  if (filters.agent) params.set('agent', filters.agent)
   if (filters.hours !== defaultStatisticsFilters.hours) params.set('hours', filters.hours)
   const query = params.toString()
   return `#/statistics${tab ? `/${tab}` : ''}${query ? `?${query}` : ''}`
 }
 
 /** What the core is asked for. */
-export function statisticsQuery({ period, from, to, customer, topic, priority, origin, hours }: StatisticsFilters): StatisticsQuery {
+export function statisticsQuery({ period, from, to, customer, topic, priority, origin, agent, hours }: StatisticsFilters): StatisticsQuery {
   return {
     ...(period === 'dates' ? { from, to } : { period }),
     customer: customer || undefined,
     topic: topic || undefined,
     priority: priority || undefined,
     origin: origin || undefined,
+    agent: agent || undefined,
     hours,
   }
 }
@@ -234,6 +238,7 @@ function parseStatisticsFilters(search: string): StatisticsFilters {
     topic: isId(given('topic')) ? given('topic') : '',
     priority: priorities.find((p) => p === given('priority')) ?? '',
     origin: origins.find((o) => o === given('origin')) ?? '',
+    agent: isId(given('agent')) ? given('agent') : '',
     hours: given('hours') === 'clock' ? 'clock' : defaultStatisticsFilters.hours,
   }
 }

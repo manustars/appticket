@@ -76,7 +76,7 @@ function Customers({ answer, filtered, filteredOn }: {
   const { shown, more } = useFirstRows(customers, 'statistics.sla.allCustomers')
   const title = t('statistics.customers.byCustomer')
   if (customers.length === 0) return <Card title={title}><p className="empty">{t('statistics.customers.noCustomer')}</p></Card>
-  const href = (id: string) => filteredOn(id === filtered ? '' : id)
+  const href = (id: string) => filteredOn({ customer: id === filtered ? '' : id })
   const most = Math.max(...customers.map(({ opened }) => opened))
   return (
     <Card title={title}

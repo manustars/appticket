@@ -8,6 +8,7 @@ import {
   type StatisticsQuery,
 } from './api/client'
 import type { PlainKey } from './i18n/catalog'
+import type { StatisticsFilters } from './route'
 import { StatisticsCustomersTab } from './StatisticsCustomersTab'
 import { StatisticsOverviewTab } from './StatisticsOverviewTab'
 import { StatisticsSlaTab } from './StatisticsSlaTab'
@@ -15,13 +16,13 @@ import { StatisticsTeamTab } from './StatisticsTeamTab'
 import { StatisticsTimesTab } from './StatisticsTimesTab'
 
 /** What the read of every tab says beside its figures. */
-interface Common extends Pick<StatisticsOverview, 'period' | 'complete_from'> {
+interface Common extends Pick<StatisticsOverview, 'period' | 'complete_from' | 'figures_per_agent'> {
   /** The hours its times are counted in, of a tab that tells how long tickets take. */
   hours?: StatisticsHours
 }
 
-/** The address of the page filtered on a customer, or on none for '', with all else as it is chosen now. */
-export type FilteredOn = (customer: string) => string
+/** The address of the page filtered on a customer or an agent, or on none for '', with all else as it is chosen now. */
+export type FilteredOn = (row: Partial<Pick<StatisticsFilters, 'customer' | 'agent'>>) => string
 
 interface Entry<Answer extends Common> {
   /** Its word in the address, `#/statistics/<id>`: links to it are written down, so it does not change. */
@@ -30,7 +31,7 @@ interface Entry<Answer extends Common> {
   read: (query: StatisticsQuery) => Promise<Answer>
   /**
    * With what it was asked, for a tab that says what the filters leave out, and the addresses of the
-   * page on another customer, for one whose rows filter it.
+   * page on another customer or agent, for one whose rows filter it.
    */
   draw: (answer: Answer, query: StatisticsQuery, filteredOn: FilteredOn) => ReactNode
 }
@@ -39,6 +40,7 @@ interface Entry<Answer extends Common> {
 export interface TabAnswer {
   period: Common['period']
   completeFrom: string | null
+  figuresPerAgent: Common['figures_per_agent']
   /** Null for a tab without times, which goes by no choice of hours. */
   hours: StatisticsHours | null
   figures: (filteredOn: FilteredOn) => ReactNode
@@ -59,6 +61,7 @@ const tab = <Answer extends Common>({ id, label, read, draw }: Entry<Answer>): S
     return {
       period: answer.period,
       completeFrom: answer.complete_from ?? null,
+      figuresPerAgent: answer.figures_per_agent,
       hours: answer.hours ?? null,
       figures: (filteredOn) => draw(answer, query, filteredOn),
     }
@@ -95,7 +98,7 @@ export const statisticsTabs: readonly StatisticsTab[] = [
     id: 'team',
     label: 'statistics.team',
     read: statisticsTeam,
-    draw: (answer, query) => <StatisticsTeamTab answer={answer} query={query} />,
+    draw: (answer, query, filteredOn) => <StatisticsTeamTab answer={answer} query={query} filteredOn={filteredOn} />,
   }),
 ]
 
