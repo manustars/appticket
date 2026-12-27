@@ -459,7 +459,8 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
 - An installation has one country, of the list the product knows (only Italy for now), and one
   time zone, one of the IANA time-zone database by its name there. The product computes the
   national holidays of the country; nobody enters them. A change of either, or of a standard
-  value, applies to what is worked out afterwards.
+  value, applies to what is worked out afterwards. A time zone the core no longer knows, as after
+  its database changed, can stay while the other settings change; a new one is always one it knows.
 - The hours of a coverage are hours of the installation's time zone, and a day is closed, or a
   national holiday, by its date there: a time counts while the clock of that zone reads a time
   within the day's hours, on a day that is not closed. A day's hours are one interval, which

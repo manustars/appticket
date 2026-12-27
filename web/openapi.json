@@ -7613,7 +7613,7 @@
         "tags": [
           "slas"
         ],
-        "summary": "Changes the installation's country, time zone and standard values, all four together. A change\napplies to what is worked out afterwards: nothing is counted again. What the product cannot work\nwith is refused with the `code` `unknown_time_zone`, `share_to_respect_out_of_range` or\n`at_risk_out_of_range`.",
+        "summary": "Changes the installation's country, time zone and standard values, all four together. A change\napplies to what is worked out afterwards: nothing is counted again. What the product cannot work\nwith is refused with the `code` `unknown_time_zone`, `share_to_respect_out_of_range` or\n`at_risk_out_of_range`; the time zone there is passes unchanged also when the core no longer\nknows it.",
         "operationId": "change_sla_settings",
         "requestBody": {
           "content": {
