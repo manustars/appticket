@@ -359,8 +359,10 @@ nobody changes or deletes and only those who can turn them on read; every agent 
 (`GET /api/figures-per-agent`) whether they are on and since when. While they are on, every tab of
 the statistics says so and since when to every agent; the Team tab shows each agent the tickets
 assigned to them, and the whole page can be filtered on them. With the permission the same goes for
-every agent, on the customers of one's customer access. Agents are in the order of their names, with
-no time per agent and no ranking.
+every agent, on the customers of one's customer access. The table of the Team tab counts tickets
+and tells no time, in the order of the agents' names, never ranked. The page filtered on an agent
+gives instead every figure of the tickets assigned to them, on every tab: also how long their first
+responses and their solutions took, and the deadlines met and missed.
 
 Controlling assets remotely (`assets.remote_control`) opens the desktop, terminal or files of an
 asset, beside its live details, through an add-on that offers remote access

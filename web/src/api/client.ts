@@ -335,6 +335,11 @@ function withQuery(path: string, query: Readonly<Record<string, string | undefin
   return search ? `${path}?${search}` : path
 }
 
+/** Whether figures per agent are on, and since when, which every agent may read. */
+export function figuresPerAgent(): Promise<Schemas['FiguresPerAgent']> {
+  return json('GET', '/api/figures-per-agent')
+}
+
 /** Every time figures per agent were turned on or off, the latest first; for who manages roles. */
 export function figuresPerAgentRecord(): Promise<FiguresPerAgentRecordEntry[]> {
   return json('GET', '/api/figures-per-agent/record')

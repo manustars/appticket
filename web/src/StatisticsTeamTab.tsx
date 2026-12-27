@@ -3,7 +3,6 @@
 // agent, only while figures per agent are on and of those the core answers.
 import { useId } from 'react'
 import type { StatisticsLoad, StatisticsProposals, StatisticsQuery, StatisticsTeam } from './api/client'
-import { allowedAdminTabs } from './adminTabs'
 import { BarCard } from './BarCard'
 import { Card } from './Card'
 import { CountBox } from './CountBox'
@@ -12,10 +11,11 @@ import { useI18n } from './i18n/context'
 import { MeasureBar } from './MeasureBar'
 import { OpenNowBox } from './OpenNowBox'
 import { PartBox } from './PartBox'
-import { adminHref, go } from './route'
+import { PerAgentOff } from './PerAgentNotice'
+import { go, onlyOfTickets } from './route'
 import { useSession } from './session'
 import type { FilteredOn } from './statisticsTabs'
-import { feminineChangeWords, metWords, percentWords } from './statisticsWords'
+import { dayWords, feminineChangeWords, metWords, percentWords } from './statisticsWords'
 import { Tag } from './Tag'
 import { useFirstRows } from './useFirstRows'
 
@@ -30,7 +30,7 @@ export function StatisticsTeamTab({ answer, query, filteredOn }: {
   const { t, formatNumber } = useI18n()
   const { open_now: openNow } = answer
   // What is of no ticket has none of these, so it is not counted while one is chosen.
-  const byTicket = Boolean(query.topic || query.priority || query.origin || query.agent)
+  const byTicket = onlyOfTickets(query)
   return (
     <>
       <div className="count-boxes">
@@ -53,29 +53,17 @@ export function StatisticsTeamTab({ answer, query, filteredOn }: {
   )
 }
 
-/** That there are no figures per agent, and where they are turned on: a link for who can go there. */
-function PerAgentOff() {
-  const { t } = useI18n()
-  const roles = allowedAdminTabs(useSession()).some(({ id }) => id === 'roles')
-  return (
-    <p className="notice">
-      {t('statistics.team.agentsOff')}
-      {roles && <>{' '}<a href={adminHref('roles')}>{t('statistics.team.openRoles')}</a></>}
-    </p>
-  )
-}
-
 /**
  * How many tickets each agent has, in the order of their names: numbers alone, with nothing drawn to
  * compare one agent with another. Each row, by the link of its name, leads to the page filtered on that
  * agent, or back to every one from the agent it is `filtered` on.
  */
-function ByAgent({ byAgent: { agents, unassigned }, filtered, filteredOn }: {
+function ByAgent({ byAgent: { agents, unassigned, resolved_complete_from: completeFrom }, filtered, filteredOn }: {
   byAgent: NonNullable<StatisticsTeam['by_agent']>
   filtered: string | undefined
   filteredOn: FilteredOn
 }) {
-  const { t, formatNumber } = useI18n()
+  const { t, formatNumber, locale } = useI18n()
   const { can } = useSession()
   const choice = useId()
   const { shown, more } = useFirstRows(agents, 'statistics.team.allAgents')
@@ -99,6 +87,9 @@ function ByAgent({ byAgent: { agents, unassigned }, filtered, filteredOn }: {
           <br /><span id={choice}>{t(filtered ? 'statistics.team.agentRowChosen' : 'statistics.team.chooseAgentRow')}</span>
         </>
       )}>
+      {completeFrom && (
+        <p className="notice">{t('statistics.team.resolvedCompleteFrom', { day: dayWords(completeFrom, locale) })}</p>
+      )}
       <div className="table-scroll">
         <table className="share-table opening">
           <thead>

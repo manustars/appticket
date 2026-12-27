@@ -2,7 +2,7 @@
 // period and the filters on top, which the address keeps. The core counts every figure; the page
 // draws what it is answered.
 import { useCallback, useId, useState } from 'react'
-import { listAllCustomers, listTopics, statisticsAgents, type CustomerSummary, type StatisticsAgent, type Topic } from './api/client'
+import { listAllCustomers, listTopics, Refused, statisticsAgents, type CustomerSummary, type StatisticsAgent, type Topic } from './api/client'
 import { CompactDate } from './CompactDate'
 import { CompactSelect } from './CompactSelect'
 import { AgentOptions, CustomerOptions, TopicOptions } from './FilterOptions'
@@ -10,10 +10,12 @@ import { countedHoursWords } from './durationWords'
 import { useI18n } from './i18n/context'
 import { inLocale } from './i18n/locale'
 import { PageHead } from './PageHead'
+import { PerAgentAsItIs, PerAgentOn } from './PerAgentNotice'
 import { Problem } from './Problem'
 import {
   defaultStatisticsFilters,
   go,
+  onlyOfTickets,
   origins,
   replace,
   statisticsHref,
@@ -45,7 +47,7 @@ export function Statistics({ tab: named, filters, onSignedOut }: {
   onSignedOut: () => void
 }) {
   const i18n = useI18n()
-  const { t, locale, formatTime } = i18n
+  const { t, locale } = i18n
   const tab = shownStatisticsTab(named)
   const customers = useLoad<CustomerSummary[]>(loadCustomers, onSignedOut)
   const topics = useLoad<Topic[]>(loadTopics, onSignedOut)
@@ -59,7 +61,8 @@ export function Statistics({ tab: named, filters, onSignedOut }: {
   // that the page does not jump; not when they fail to load.
   const [last, setLast] = useState<Answered | null>(null)
   if (answer.data && answer.data !== last) setLast(answer.data)
-  // Taken to be on until an answer says so: the core has no agent to choose while they are not.
+  // The agents to choose are asked for again when figures per agent turn out to be on, or off, since. Until
+  // an answer says otherwise they are taken to be on: while they are off the core answers with no agent.
   const perAgent = (answer.data ?? last)?.figuresPerAgent.on ?? true
   const loadAgents = useCallback(() => (perAgent ? statisticsAgents() : Promise.resolve([])), [perAgent])
   const agents = useLoad<StatisticsAgent[]>(loadAgents, onSignedOut)
@@ -73,7 +76,7 @@ export function Statistics({ tab: named, filters, onSignedOut }: {
   }
   const href = (change: Partial<StatisticsFilters>) => statisticsHref(tab.id, { ...filters, ...change })
   const figures = shown?.tab === tab.id ? shown.figures(href) : null
-  const narrowed = Boolean(filters.customer || filters.topic || filters.priority || filters.origin || filters.agent)
+  const narrowed = Boolean(filters.customer || onlyOfTickets(filters))
   // The days the choice of two days starts from: those of the figures shown.
   const days = shown?.period ?? last?.period
   // Said by the figures shown, and kept with them: only a tab with times has hours to choose.
@@ -150,11 +153,9 @@ export function Statistics({ tab: named, filters, onSignedOut }: {
       {figures && shown?.completeFrom && (
         <p className="notice">{t('statistics.completeFrom', { day: dayWords(shown.completeFrom, locale) })}</p>
       )}
+      {answer.error instanceof Refused && filters.agent && <PerAgentAsItIs onSignedOut={onSignedOut} />}
       {figures && shown?.figuresPerAgent.since && (
-        <p className="notice">
-          {t('statistics.agentsOn', { date: formatTime(shown.figuresPerAgent.since) })}
-          {shown.filters.agent && <><br />{t('statistics.agentChosen')}</>}
-        </p>
+        <PerAgentOn since={shown.figuresPerAgent.since} ofAgent={Boolean(shown.filters.agent)} />
       )}
       {figures && <div className="statistics-figures" aria-busy={loading}>{figures}</div>}
     </div>

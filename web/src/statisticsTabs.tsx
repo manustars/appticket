@@ -1,7 +1,7 @@
 // The tabs of the statistics, one entry each: its address, its name, the read of the core that
 // answers it and how the answer is drawn. A new tab is one entry here; the page (Statistics.tsx)
 // owns what all of them share: the period, the filters and the hours, the words that say them, the
-// wait for the answer and the day from which the figures are complete.
+// wait for the answer, the day from which the figures are complete and whether figures per agent are on.
 import type { ReactNode } from 'react'
 import {
   statisticsCustomers, statisticsOverview, statisticsSla, statisticsTeam, statisticsTimes, type StatisticsHours, type StatisticsOverview,

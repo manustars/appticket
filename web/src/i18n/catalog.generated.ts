@@ -1260,6 +1260,7 @@ export interface Messages {
   "statistics.team.nobody": { plural: false; placeholders: never; tags: never }
   "statistics.team.waitingForHelpDesk": { plural: false; placeholders: never; tags: never }
   "statistics.team.waiting": { plural: false; placeholders: never; tags: never }
+  "statistics.team.resolvedCompleteFrom": { plural: false; placeholders: "day"; tags: never }
   "statistics.team.resolved": { plural: false; placeholders: never; tags: never }
   "statistics.team.proposalsAccepted": { plural: false; placeholders: never; tags: never }
   "statistics.team.ofDecided": { plural: false; placeholders: "accepted" | "of"; tags: never }

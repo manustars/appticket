@@ -337,7 +337,7 @@ mod sorted_messages;
 mod times;
 
 use agents::LoadByAgent;
-pub use agents::{AgentToFilterOn, agents_to_filter_on};
+pub use agents::{Agent, agents_to_filter_on};
 pub use changed_tickets::ChangedTickets;
 pub use customers::{CustomersFigures, customers};
 pub use deadlines::{DeadlinesNow, MissedDeadline};
@@ -421,8 +421,8 @@ enum CountedFrom<'a> {
     /// The changes of state, of the tickets that the customer access and the filters leave.
     ChangesOfState(&'a CustomerAccess, Filters),
     /// What the core kept each of since the first there was: the deadlines, or the proposals and the
-    /// remote sessions. The figures beside the deadlines that count changes in the tickets' history
-    /// say for themselves from which day they are complete.
+    /// remote sessions. The figures beside those that count changes in the tickets' history say for
+    /// themselves from which day they are complete.
     AlwaysKept,
 }
 

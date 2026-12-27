@@ -200,6 +200,10 @@ export function statisticsHref(tab?: string, filters: StatisticsFilters = defaul
   return `#/statistics${tab ? `/${tab}` : ''}${query ? `?${query}` : ''}`
 }
 
+/** Whether a filter is on what only a ticket has, unlike a customer: what is on no ticket is then not counted. */
+export const onlyOfTickets = ({ topic, priority, origin, agent }: Pick<StatisticsQuery, 'topic' | 'priority' | 'origin' | 'agent'>) =>
+  Boolean(topic || priority || origin || agent)
+
 /** What the core is asked for. */
 export function statisticsQuery({ period, from, to, customer, topic, priority, origin, agent, hours }: StatisticsFilters): StatisticsQuery {
   return {

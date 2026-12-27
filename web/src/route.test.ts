@@ -3,7 +3,7 @@
 // address keeps. Which tabs the last two have is in adminTabs.test.ts and statisticsTabs.test.ts.
 import { describe, expect, it } from 'vitest'
 import {
-  adminHref, customerHref, customerTabs, defaultStatisticsFilters, parseRoute, statisticsHref, statisticsQuery,
+  adminHref, customerHref, customerTabs, defaultStatisticsFilters, onlyOfTickets, parseRoute, statisticsHref, statisticsQuery,
   type StatisticsFilters,
 } from './route'
 
@@ -129,5 +129,14 @@ describe('the statistics\' address', () => {
     expect(statisticsQuery({ ...defaultStatisticsFilters, customer })).toEqual({ period: '30d', customer, hours: 'sla' })
     expect(statisticsQuery({ ...defaultStatisticsFilters, period: 'dates', from: '2026-11-27', to: '2026-12-26' }))
       .toEqual({ from: '2026-11-27', to: '2026-12-26', hours: 'sla' })
+  })
+})
+
+describe('the filters that only a ticket answers to', () => {
+  it.each<[Partial<StatisticsFilters>, boolean]>([
+    [{}, false], [{ customer: 'c1', period: '7d', hours: 'clock' }, false],
+    [{ topic: 't1' }, true], [{ priority: 'low' }, true], [{ origin: 'mail' }, true], [{ agent: 'a1' }, true],
+  ])('%o: %s', (change, only) => {
+    expect(onlyOfTickets({ ...defaultStatisticsFilters, ...change })).toBe(only)
   })
 })
