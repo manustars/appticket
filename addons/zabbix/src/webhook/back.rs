@@ -57,7 +57,7 @@ pub struct AgentChange {
 impl AgentChange {
     /// The change that goes back to Zabbix: an agent resolving or closing a ticket whose
     /// reference is a problem's event id. None for anything else: a change by the add-on itself
-    /// or by a received message, another state, a ticket without a reference or one whose
+    /// or by a received message, a ticket the core returned to Open, another state, a ticket without a reference or one whose
     /// reference is not an event id, such as a ticket of the add-on's own about itself. `id` is
     /// the id of the core's event that told it.
     pub fn of(changed: &TicketStateChanged, id: Uuid) -> Option<AgentChange> {
@@ -284,6 +284,8 @@ mod tests {
             old_state: TicketState::Open,
             new_state,
             changed_by: by,
+            waiting_reason: None,
+            agreed_date: None,
             reference: reference.map(str::to_owned),
         }
     }
@@ -336,6 +338,7 @@ mod tests {
                 },
                 Some("4213"),
             ),
+            (TicketState::Open, StateChangedBy::Product, Some("4213")),
             (TicketState::Open, marco(), Some("4213")),
             (TicketState::Waiting, marco(), Some("4213")),
             (TicketState::Resolved, StateChangedBy::Other, Some("4213")),

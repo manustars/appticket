@@ -439,6 +439,7 @@ export interface Messages {
   "entry.stateChanged.requester": { plural: false; placeholders: "new" | "old"; tags: never }
   "entry.stateChanged.sender": { plural: false; placeholders: "name" | "new" | "old"; tags: never }
   "entry.stateChanged.message": { plural: false; placeholders: "new" | "old"; tags: never }
+  "entry.stateChanged.product": { plural: false; placeholders: "new" | "old"; tags: never }
   "entry.priorityChanged": { plural: false; placeholders: "new" | "old"; tags: never }
   "entry.priorityChanged.agent": { plural: false; placeholders: "name" | "new" | "old"; tags: never }
   "entry.customerChanged": { plural: false; placeholders: "new" | "old"; tags: never }

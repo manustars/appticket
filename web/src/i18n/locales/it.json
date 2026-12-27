@@ -465,6 +465,7 @@
   "entry.stateChanged.requester": "Un messaggio del richiedente ha portato il ticket dallo stato {old} allo stato {new}",
   "entry.stateChanged.sender": "Un messaggio di {name} ha portato il ticket dallo stato {old} allo stato {new}",
   "entry.stateChanged.message": "Un messaggio ricevuto ha portato il ticket dallo stato {old} allo stato {new}",
+  "entry.stateChanged.product": "Il ticket è tornato da solo dallo stato {old} allo stato {new}, per la data concordata",
   "entry.priorityChanged": "Il ticket è passato dalla priorità {old} alla priorità {new}",
   "entry.priorityChanged.agent": "{name} ha portato il ticket dalla priorità {old} alla priorità {new}",
   "entry.customerChanged": "Il ticket è stato spostato dal cliente {old} al cliente {new}",

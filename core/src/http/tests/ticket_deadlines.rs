@@ -39,15 +39,15 @@ const REPLY_DUE: &str = "2026-03-02T13:00:00Z";
 const REPLY_LATE: &str = "2026-03-02T13:00:01Z";
 
 /// A core on the test clock, with an Administrator signed in to it.
-struct Desk {
-    db: PgPool,
-    state: AppState,
-    admin: Client,
-    brightfield: Uuid,
+pub(super) struct Desk {
+    pub(super) db: PgPool,
+    pub(super) state: AppState,
+    pub(super) admin: Client,
+    pub(super) brightfield: Uuid,
 }
 
 impl Desk {
-    async fn new(db: PgPool) -> Desk {
+    pub(super) async fn new(db: PgPool) -> Desk {
         let state = AppState {
             clock: Clock::test(),
             ..AppState::for_tests(&db)
@@ -61,41 +61,41 @@ impl Desk {
     }
 
     /// The clock moves on to `instant`.
-    fn at(&self, instant: &str) {
+    pub(super) fn at(&self, instant: &str) {
         let instant = OffsetDateTime::parse(instant, &Rfc3339).unwrap();
         let on = instant - self.state.clock.now();
         self.state.clock.advance(on.try_into().unwrap());
     }
 
     /// The number of a ticket the Administrator opens by hand for `customer`.
-    async fn opens(&self, customer: Uuid) -> i64 {
+    pub(super) async fn opens(&self, customer: Uuid) -> i64 {
         let body = json!({"customer_id": customer, "title": "VPN down"});
         opened(&self.admin, "/api/tickets", body).await
     }
 
     /// The number of the ticket an e-mail of Ada's opens.
-    async fn ada_writes(&self) -> i64 {
+    pub(super) async fn ada_writes(&self) -> i64 {
         let clock = &self.state.clock;
         e_mail_by(clock, &self.db, ADA, "Ada Fenwright", "Printer jams", None).await
     }
 
-    async fn puts(&self, uri: &str, body: Value) {
+    pub(super) async fn puts(&self, uri: &str, body: Value) {
         self.admin.does("PUT", uri, body, DONE).await;
     }
 
     /// Gives Brightfield another SLA.
-    async fn chooses(&self, choice: Value) {
+    pub(super) async fn chooses(&self, choice: Value) {
         let uri = format!("/api/customers/{}/sla", self.brightfield);
         self.puts(&uri, choice).await;
     }
 
-    async fn threshold(&self, percent: i16) {
+    pub(super) async fn threshold(&self, percent: i16) {
         let settings = json!({"country": "IT", "time_zone": "Europe/Rome",
                               "deadlines_to_respect_percent": 90, "at_risk_below_percent": percent});
         self.puts("/api/sla-settings", settings).await;
     }
 
-    async fn stands(&self, number: i64) -> String {
+    pub(super) async fn stands(&self, number: i64) -> String {
         stands(&self.admin, number).await
     }
 
@@ -113,7 +113,7 @@ impl Desk {
     }
 
     /// The Administrator replies on ticket `number`, which goes to the state `then`.
-    async fn replies(&self, number: i64, then: &str) {
+    pub(super) async fn replies(&self, number: i64, then: &str) {
         let uri = format!("/api/tickets/{number}/replies");
         let reply = json!({"body": "Restart it.", "then": then});
         self.admin
@@ -122,21 +122,21 @@ impl Desk {
     }
 
     /// The Administrator gives ticket `number` the priority `priority`.
-    async fn gives(&self, number: i64, priority: &str) {
+    pub(super) async fn gives(&self, number: i64, priority: &str) {
         let uri = format!("/api/tickets/{number}/priority");
         self.puts(&uri, json!({"priority": priority})).await;
     }
 
     /// The Administrator moves ticket `number` to `customer`, its requester moving along (`move`) or
     /// staying (`remove`).
-    async fn moves_to(&self, number: i64, customer: Uuid, requester: &str) {
+    pub(super) async fn moves_to(&self, number: i64, customer: Uuid, requester: &str) {
         let uri = format!("/api/tickets/{number}/customer");
         let to = json!({"customer_id": customer, "requester": requester});
         self.admin.does("PUT", &uri, to, StatusCode::OK).await;
     }
 
     /// The Administrator edits the SLA `sla`, which says `content` from then on.
-    async fn edits(&self, sla: &str, content: Value) {
+    pub(super) async fn edits(&self, sla: &str, content: Value) {
         let uri = format!("/api/slas/{sla}/versions");
         self.admin
             .does("POST", &uri, content, StatusCode::CREATED)
@@ -158,7 +158,7 @@ impl Desk {
     }
 
     /// The Administrator puts ticket `number` in Waiting for `reason`, on a date when it is agreed.
-    async fn waits_for(&self, number: i64, reason: &str, date: Option<&str>) {
+    pub(super) async fn waits_for(&self, number: i64, reason: &str, date: Option<&str>) {
         let body = json!({"state": "waiting", "waiting_reason": reason, "agreed_date": date});
         self.puts(&format!("/api/tickets/{number}/state"), body)
             .await;

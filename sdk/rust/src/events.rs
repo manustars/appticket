@@ -100,6 +100,14 @@ pub struct TicketStateChanged {
     /// The state the ticket is in now; never the old one.
     pub new_state: TicketState,
     pub changed_by: StateChangedBy,
+    /// Why the ticket waits, when the new state is [`TicketState::Waiting`]; `None` with any other,
+    /// and from a core older than this field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting_reason: Option<WaitingReason>,
+    /// The day the intervention the ticket waits for is agreed for, as year, month and day
+    /// (`2027-06-29`), when the reason is [`WaitingReason::AgreedIntervention`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agreed_date: Option<String>,
     /// The add-on's ticket reference, when it opened it with one: what maps the
     /// change back to the problem the add-on opened the ticket for. Never another add-on's.
     #[serde(default)]
@@ -118,7 +126,25 @@ pub enum StateChangedBy {
     Message { message_id: Uuid },
     /// An add-on, by name, that resolved a ticket it opened.
     Addon { addon: String },
+    /// The core itself, with no one asking: the ticket waited for an intervention agreed for a date,
+    /// and returned to Open on that day.
+    Product,
     /// A kind this version of the SDK does not know; newer cores may send more kinds.
+    #[serde(other)]
+    Other,
+}
+
+/// Why a ticket is waiting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WaitingReason {
+    /// For the customer.
+    Customer,
+    /// For a supplier or another third party.
+    ThirdParty,
+    /// For an intervention agreed for a date.
+    AgreedIntervention,
+    /// A reason this version of the SDK does not know; newer cores may have more.
     #[serde(other)]
     Other,
 }
@@ -191,6 +217,8 @@ mod tests {
                 old_state: TicketState::Waiting,
                 new_state: TicketState::Open,
                 changed_by,
+                waiting_reason: None,
+                agreed_date: None,
                 reference: None,
             })
         };
@@ -224,10 +252,53 @@ mod tests {
             })
         );
         assert_eq!(
+            changed(serde_json::json!({"kind": "product"}))
+                .event()
+                .unwrap(),
+            event(StateChangedBy::Product)
+        );
+        assert_eq!(
             changed(serde_json::json!({"kind": "schedule", "every": "night"}))
                 .event()
                 .unwrap(),
             event(StateChangedBy::Other)
+        );
+    }
+
+    /// A change to Waiting says what the ticket waits for; a core older than that does not say, and
+    /// a reason this version does not know still reads.
+    #[test]
+    fn a_change_to_waiting_says_why() {
+        let changed = |fields: Value| {
+            let mut data = serde_json::json!({"ticket_number": 42, "old_state": "open",
+                "new_state": "waiting", "changed_by": {"kind": "message", "message_id": Uuid::nil()}});
+            let fields = fields.as_object().unwrap().clone();
+            data.as_object_mut().unwrap().extend(fields);
+            let envelope = Envelope {
+                id: Uuid::nil(),
+                kind: TICKET_STATE_CHANGED.into(),
+                created_at: OffsetDateTime::UNIX_EPOCH,
+                data,
+            };
+            match envelope.event().unwrap() {
+                Event::TicketStateChanged(changed) => (changed.waiting_reason, changed.agreed_date),
+                other => panic!("{other:?}"),
+            }
+        };
+        use WaitingReason::*;
+        assert_eq!(changed(serde_json::json!({})), (None, None));
+        for (written, reason) in [
+            ("customer", Customer),
+            ("third_party", ThirdParty),
+            ("spare_part", Other),
+        ] {
+            let read = changed(serde_json::json!({"waiting_reason": written}));
+            assert_eq!(read, (Some(reason), None));
+        }
+        assert_eq!(
+            changed(serde_json::json!({"waiting_reason": "agreed_intervention",
+                "agreed_date": "2027-06-29"})),
+            (Some(AgreedIntervention), Some("2027-06-29".to_owned()))
         );
     }
 

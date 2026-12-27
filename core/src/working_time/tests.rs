@@ -977,3 +977,59 @@ fn the_end_is_told_in_the_offset_of_the_start() {
         }
     }
 }
+
+/// A day's coverage starts at the hour it opens, by the clock of the time zone; on a day that is
+/// closed, or that has no hours, it has no start.
+#[test]
+fn the_coverage_of_a_day_starts_as_it_opens() {
+    let office = rome(office_hours());
+    let with_holidays = closed_on(office.clone(), &[date(2026, 6, 29)]);
+    let without_holidays = Calculator {
+        national_holidays_closed: false,
+        ..office.clone()
+    };
+    let late_on_friday = rome(
+        Coverage::new([
+            (Weekday::Thursday, hours((8, 30), (18, 0))),
+            (Weekday::Friday, hours((10, 0), (13, 0))),
+        ])
+        .unwrap(),
+    );
+    let all_day = rome(coverage(EVERY_DAY, (0, 0), (0, 0)));
+    // On 29 March the clock goes from 02:00 to 03:00; on 25 October it reads 02:00 to 03:00 twice.
+    let by_night = rome(coverage(EVERY_DAY, (2, 30), (4, 0)));
+    let skipped = rome(coverage(EVERY_DAY, (2, 0), (3, 0)));
+    let cases = [
+        (&office, date(2026, 3, 2), Some("2026-03-02T07:30:00Z")),
+        (&office, date(2026, 3, 30), Some("2026-03-30T06:30:00Z")),
+        (&office, date(2026, 10, 26), Some("2026-10-26T07:30:00Z")),
+        (&office, date(2026, 3, 7), None),
+        (
+            &without_holidays,
+            date(2026, 4, 6),
+            Some("2026-04-06T06:30:00Z"),
+        ),
+        (&with_holidays, date(2026, 4, 6), None),
+        (&with_holidays, date(2026, 6, 29), None),
+        (
+            &with_holidays,
+            date(2026, 6, 30),
+            Some("2026-06-30T06:30:00Z"),
+        ),
+        (
+            &late_on_friday,
+            date(2026, 3, 6),
+            Some("2026-03-06T09:00:00Z"),
+        ),
+        (&all_day, date(2026, 3, 29), Some("2026-03-28T23:00:00Z")),
+        (&by_night, date(2026, 3, 29), Some("2026-03-29T01:00:00Z")),
+        (&by_night, date(2026, 10, 25), Some("2026-10-25T00:30:00Z")),
+        (&skipped, date(2026, 3, 29), None),
+        (&skipped, date(2026, 3, 30), Some("2026-03-30T00:00:00Z")),
+        (&rome(Coverage::default()), date(2026, 3, 2), None),
+    ];
+    for (calculator, day, starts) in cases {
+        assert_eq!(calculator.coverage_starts(day), Ok(starts.map(at)), "{day}");
+    }
+    assert_eq!(office.coverage_starts(Date::MAX), Err(NoAnswer::TooFar));
+}

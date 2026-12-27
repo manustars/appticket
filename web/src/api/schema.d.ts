@@ -5971,6 +5971,9 @@ export interface components {
             addon: string;
             /** @enum {string} */
             kind: "addon";
+        } | {
+            /** @enum {string} */
+            kind: "product";
         };
         /** @description An agent, as the figures that single one out name them. */
         StatisticsAgent: {
@@ -6910,6 +6913,9 @@ export interface components {
             display_name?: string | null;
             /** @enum {string} */
             kind: "addon";
+        } | {
+            /** @enum {string} */
+            kind: "product";
         };
         TicketCustomer: {
             /** Format: uuid */
@@ -7048,6 +7054,12 @@ export interface components {
         TicketState: "open" | "waiting" | "resolved" | "closed";
         /** @description The data of `ticket.state_changed`. */
         TicketStateChanged: {
+            /**
+             * Format: date
+             * @description The day the intervention the ticket waits for is agreed for, as year, month and day, with
+             *     the reason `agreed_intervention`; left out with any other.
+             */
+            agreed_date?: string | null;
             changed_by: components["schemas"]["StateChangedBy"];
             /** @description The state the ticket is in now; never the old one. */
             new_state: components["schemas"]["TicketState"];
@@ -7060,6 +7072,7 @@ export interface components {
             reference?: string | null;
             /** Format: int64 */
             ticket_number: number;
+            waiting_reason?: components["schemas"]["WaitingReason"] | null;
         };
         /** @description The body of a `ticket.state_changed` delivery to an add-on. */
         TicketStateChangedEvent: {
