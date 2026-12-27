@@ -64,6 +64,8 @@ export const pairs = [
   ['good', surfaces, TEXT],
   // An asset's warning on the chosen line of the panel that finds things, in the accent's tint.
   ['warn', ['accent-soft'], TEXT],
+  // The shape of an add-on's warning on the band of an asset with a problem.
+  ['warn', ['danger-bg'], GRAPHIC],
   // An avatar's initials on its fill, in each of its five tints.
   ['avatar-0-ink', ['avatar-0-bg'], TEXT],
   ['avatar-1-ink', ['avatar-1-bg'], TEXT],

@@ -14,6 +14,7 @@ import {
 } from './api/client'
 import { addonName } from './addon'
 import { CustomerAssetList, type AssetListHandle } from './AssetList'
+import { Card } from './Card'
 import { useI18n } from './i18n/context'
 import type { I18n } from './i18n/translate'
 import { Problem } from './Problem'
@@ -137,9 +138,10 @@ const sameAs: Record<
  * asset. A proposal whose hardware UUIDs differ by now, as either changed since it was recorded,
  * says so and is only discarded: those are two machines.
  */
-function LinkProposals({ proposals, readOnly, busy, onAccept, onDiscard }: {
+function LinkProposals({ proposals, readOnly, asCard, busy, onAccept, onDiscard }: {
   proposals: AssetLinkProposal[]
   readOnly: boolean
+  asCard: boolean
   busy: boolean
   onAccept: (p: AssetLinkProposal) => void
   onDiscard: (p: AssetLinkProposal) => void
@@ -147,9 +149,8 @@ function LinkProposals({ proposals, readOnly, busy, onAccept, onDiscard }: {
   const { t, rich } = useI18n()
   const id = useId()
   if (proposals.length === 0) return null
-  return (
-    <section className="link-proposals" aria-labelledby={`${id}-title`}>
-      <h3 id={`${id}-title`}>{t('assets.linkProposals')}</h3>
+  const content = (
+    <>
       <p className="hint">{t('assets.linkProposalsHint')}</p>
       <ul className="proposal-list">
         {proposals.map((p) => {
@@ -207,18 +208,27 @@ function LinkProposals({ proposals, readOnly, busy, onAccept, onDiscard }: {
           )
         })}
       </ul>
+    </>
+  )
+  if (asCard) return <Card title={t('assets.linkProposals')} className="link-proposals">{content}</Card>
+  return (
+    <section className="link-proposals" aria-labelledby={`${id}-title`}>
+      <h3 id={`${id}-title`}>{t('assets.linkProposals')}</h3>
+      {content}
     </section>
   )
 }
 
 /**
- * Link proposals with what accepting and discarding them does: each asks for confirmation, then
- * the core; its refusal shows under them. `onAccepted` reads again what accepting changed (the
- * proposals and the asset now linked), `onDiscarded` the proposals.
+ * Link proposals with what accepting and discarding them does: a card of the asset's page (`asCard`)
+ * or a part of the customer's assets. Each asks for confirmation, then the core; its refusal shows
+ * under them. `onAccepted` reads again what accepting changed (the proposals and the asset now
+ * linked), `onDiscarded` the proposals.
  */
-export function DecidedLinkProposals({ proposals, readOnly, onAccepted, onDiscarded, onSignedOut }: {
+export function DecidedLinkProposals({ proposals, readOnly, asCard = false, onAccepted, onDiscarded, onSignedOut }: {
   proposals: AssetLinkProposal[]
   readOnly: boolean
+  asCard?: boolean
   onAccepted: () => Promise<unknown>
   onDiscarded: () => Promise<unknown>
   onSignedOut: () => void
@@ -238,7 +248,7 @@ export function DecidedLinkProposals({ proposals, readOnly, onAccepted, onDiscar
 
   return (
     <>
-      <LinkProposals proposals={proposals} readOnly={readOnly} busy={action.busy} onAccept={accept} onDiscard={discard} />
+      <LinkProposals proposals={proposals} readOnly={readOnly} asCard={asCard} busy={action.busy} onAccept={accept} onDiscard={discard} />
       <Problem error={action.error} />
     </>
   )

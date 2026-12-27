@@ -63,7 +63,7 @@ export function LiveProblems(props: { details: LiveDetails } & ({ brief?: false;
         {shown.map((p, i) => {
           const severity = !props.brief && p.severity ? inLanguage(p.severity, locale) : null
           return (
-            <li key={i}>
+            <li key={i} className={`state-${p.state}`}>
               <StateShape state={p.state} />
               {/* The rest wraps beside the shape, so that the shape stays beside the name. */}
               <span className="problem-line">
@@ -72,7 +72,7 @@ export function LiveProblems(props: { details: LiveDetails } & ({ brief?: false;
                 </span>
                 {severity && <span className="muted">{severity}</span>}
                 {!props.brief && p.since && (
-                  <span className="muted">{rich('liveDetails.started', { when: <When at={p.since} now={props.now} /> })}</span>
+                  <span className="muted since">{rich('liveDetails.started', { when: <When at={p.since} now={props.now} /> })}</span>
                 )}
               </span>
             </li>

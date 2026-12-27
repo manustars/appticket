@@ -492,6 +492,7 @@ export interface Messages {
   "asset.noAddons": { plural: false; placeholders: never; tags: never }
   "asset.retiredOn": { plural: false; placeholders: "date"; tags: never }
   "asset.retiredHint": { plural: false; placeholders: never; tags: never }
+  "asset.retireHint": { plural: false; placeholders: never; tags: never }
   "asset.source": { plural: false; placeholders: never; tags: never }
   "asset.linked": { plural: false; placeholders: never; tags: never }
   "asset.unavailable": { plural: false; placeholders: never; tags: never }

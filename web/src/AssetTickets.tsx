@@ -3,6 +3,7 @@
 // asset for all of them.
 import { useId } from 'react'
 import type { TicketSummary } from './api/client'
+import { Card } from './Card'
 import { useI18n } from './i18n/context'
 import { ShortInstant } from './Instant'
 import { Problem } from './Problem'
@@ -11,25 +12,23 @@ import { allStates, defaultFilters, ticketHref, ticketsHref } from './route'
 import type { Loaded } from './useAction'
 
 /**
- * The panel of the asset's tickets, each a link to it and, beside the link, when it was updated in
- * short, its exact time when pressed; then "All tickets of this asset". Under the caller's title and
- * with its words for none: on a ticket they are the asset's other tickets.
+ * The asset's tickets, each a link to it and, beside the link, when it was updated in short, its
+ * exact time when pressed; then "All tickets of this asset". Under the caller's title and with its
+ * words for none: a card of the asset's page or, `onTicket`, a part of the asset's card on a ticket,
+ * under the asset's own heading there, with its other tickets.
  */
-export function AssetTickets({ assetId, tickets, title, empty, level = 2 }: {
+export function AssetTickets({ assetId, tickets, title, empty, onTicket = false }: {
   assetId: string
   tickets: Loaded<TicketSummary[]>
   title: string
   empty: string
-  /** Its title's heading level: 4 under the asset's own heading on a ticket. */
-  level?: 2 | 4
+  onTicket?: boolean
 }) {
   const { t } = useI18n()
   const id = useId()
   const list = tickets.data
-  const Heading = level === 4 ? 'h4' : 'h2'
-  return (
-    <section className="panel" aria-labelledby={`${id}-title`}>
-      <Heading id={`${id}-title`}>{title}</Heading>
+  const content = (
+    <>
       <Problem error={tickets.error} />
       {list?.length === 0 && <p className="empty">{empty}</p>}
       {list && list.length > 0 && (
@@ -52,6 +51,13 @@ export function AssetTickets({ assetId, tickets, title, empty, level = 2 }: {
           <a href={ticketsHref({ ...defaultFilters, states: allStates, asset: assetId })}>{t('asset.allTickets')}</a>
         </>
       )}
+    </>
+  )
+  if (!onTicket) return <Card title={title}>{content}</Card>
+  return (
+    <section aria-labelledby={`${id}-title`}>
+      <h4 id={`${id}-title`}>{title}</h4>
+      {content}
     </section>
   )
 }

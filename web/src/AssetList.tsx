@@ -25,7 +25,7 @@ import {
 import { addonName, displayNameOn } from './addon'
 import { assetGroups, groupAssets, groupsShown, type AssetGroup, type GroupedAssets } from './assetGroups'
 import { WhereItIs } from './Assets'
-import { AddonSaying, AssetStateWord } from './AssetStateWord'
+import { AddonEntry, AssetStateWord } from './AssetStateWord'
 import { Card } from './Card'
 import { CompactSelect } from './CompactSelect'
 import { CountBox } from './CountBox'
@@ -53,7 +53,6 @@ import {
   type AssetFilters,
 } from './route'
 import { useSession } from './session'
-import { AssetStateMark } from './StateMark'
 import { useLoad, type Loaded } from './useAction'
 import { usePoll } from './usePoll'
 import { useRemoteAccess, type RemoteAccessOpener } from './useRemoteAccess'
@@ -512,10 +511,8 @@ function AddonLines({ asset: a, addons, offboarded, live }: {
             <strong>{addonName(addon, displayNameOn(a, addon))}</strong>{' '}
             {!entry ? (
               <span className="muted">{t('assetList.addonNoState')}</span>
-            ) : entry.state === 'no_answer' ? (
-              <AssetStateMark state="no_answer">{t('assetList.addonNoAnswer')}</AssetStateMark>
             ) : (
-              <AddonSaying state={entry.state} summary={entry.summary} />
+              <AddonEntry entry={entry} />
             )}
             {details && <LiveProblems details={details} brief />}
           </li>
