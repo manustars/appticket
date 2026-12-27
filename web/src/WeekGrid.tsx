@@ -8,7 +8,6 @@ import { ChartTooltip } from './ChartTooltip'
 import { useI18n } from './i18n/context'
 import { useChartSlots, useWidth } from './useChartSlots'
 
-const HOURS = 24
 const ROW = 26
 /** Room over the rows for the hours, and before them for the names of the days. */
 const HEAD = 20
@@ -30,14 +29,15 @@ export function WeekGrid({ name, days, hours, counted }: { name: string; days: D
   const { t, formatNumber } = useI18n()
   const [box, width] = useWidth()
   const keys = useId()
+  const across = hours.length
   const values = days.flatMap(({ byHour }) => byHour)
   const { shown, leave, slot: slotProps } =
-    useChartSlots(values.length, { back: 'ArrowLeft', on: 'ArrowRight', first: 0, across: HOURS })
+    useChartSlots(values.length, { back: 'ArrowLeft', on: 'ArrowRight', first: 0, across })
   const most = Math.max(...values)
-  const cell = Math.max(0, width - LEFT) / HOURS
+  const cell = Math.max(0, width - LEFT) / across
   const every = hoursEvery(cell)
   const height = HEAD + ROW * days.length
-  const placeOf = (i: number) => ({ day: Math.floor(i / HOURS), hour: i % HOURS })
+  const placeOf = (i: number) => ({ day: Math.floor(i / across), hour: i % across })
   const nameOf = (i: number) => `${days[placeOf(i).day].name}, ${hours[placeOf(i).hour]}`
   const series: Series = { name: counted, colour: 1, values }
 
@@ -47,7 +47,7 @@ export function WeekGrid({ name, days, hours, counted }: { name: string; days: D
     const x = LEFT + cell * hour
     return {
       ...(day < days.length / 2 ? { top: HEAD + ROW * (day + 1) + BESIDE } : { top: 'auto', bottom: height - HEAD - ROW * day + BESIDE }),
-      ...(hour < HOURS / 2 ? { left: x, maxWidth: width - x } : { right: width - x - cell, maxWidth: x + cell }),
+      ...(hour < across / 2 ? { left: x, maxWidth: width - x } : { right: width - x - cell, maxWidth: x + cell }),
     }
   }
 
@@ -64,11 +64,14 @@ export function WeekGrid({ name, days, hours, counted }: { name: string; days: D
             </g>
             {values.map((value, i) => {
               const { day, hour } = placeOf(i)
+              const place = {
+                x: LEFT + cell * hour + GAP, y: HEAD + ROW * day + GAP,
+                width: Math.max(0, cell - 2 * GAP), height: ROW - 2 * GAP, rx: 2,
+              }
               return (
                 <g key={nameOf(i)} {...slotProps(i)} aria-label={`${nameOf(i)}. ${counted}: ${formatNumber(value)}`}>
-                  <rect className="chart-gap" x={LEFT + cell * hour} y={HEAD + ROW * day} width={cell} height={ROW} />
-                  <rect className={`heat heat-${shadeOf(value, most)}`} x={LEFT + cell * hour + GAP} y={HEAD + ROW * day + GAP}
-                    width={Math.max(0, cell - 2 * GAP)} height={ROW - 2 * GAP} rx="2" />
+                  <rect className={`heat heat-${shadeOf(value, most)}`} {...place} />
+                  <rect className="heat-ring" {...place} />
                 </g>
               )
             })}

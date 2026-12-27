@@ -267,7 +267,8 @@ _Avoid_: Business day, man-day
 
 **At risk**:
 Said of a ticket with a deadline that is near and not yet missed: less of its working time is left
-than the share of it set as the threshold.
+than the share of it set as the threshold. As a figure, the tickets at risk now are also those with
+a deadline missed and not ended yet.
 _Avoid_: Expiring, warning, due soon
 
 **Statistics**:

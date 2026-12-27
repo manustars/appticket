@@ -1859,13 +1859,16 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 .chart-slot.shown .chart-band { fill: var(--sunk); }
 .chart-slot:focus-visible .chart-band { stroke: var(--accent); stroke-width: 2px; }
 /* The cells of a grid, in one hue, the darker the more they count (WeekGrid.tsx), and their scale. */
-.chart-gap { fill: transparent; }
 .heat-0 { fill: var(--heat-0); }
 .heat-1 { fill: var(--heat-1); }
 .heat-2 { fill: var(--heat-2); }
 .heat-3 { fill: var(--heat-3); }
 .heat-4 { fill: var(--heat-4); }
-.chart-slot:is(.shown, :focus-visible) .heat { stroke: var(--text); stroke-width: 2px; }
+/* The ring of the cell shown, with the card's surface on both its sides, so that it shows on any shade;
+   while it is not drawn it fills the gap between two cells for the pointer. */
+.heat-ring { fill: transparent; stroke: transparent; stroke-width: 2px; }
+.chart-slot:is(.shown, :focus-visible) .heat { stroke: var(--surface); stroke-width: 4px; }
+.chart-slot:is(.shown, :focus-visible) .heat-ring { stroke: var(--text); }
 .heat-scale { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.5rem; margin: 0; color: var(--muted); font-size: 0.8667rem; }
 .chart-tooltip { position: absolute; top: 0; z-index: 1; width: max-content; padding: 0.45rem 0.65rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); box-shadow: var(--card-shadow); font-size: 0.8667rem; pointer-events: none; }
 .chart-tooltip p { display: flex; align-items: center; gap: 0.4rem; margin: 0; }
@@ -1905,7 +1908,8 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
     --heat-4: CanvasText;
   }
   .heat-0 { stroke: GrayText; }
-  .chart-slot:is(.shown, :focus-visible) .heat { stroke: Highlight; }
+  .chart-slot:is(.shown, :focus-visible) .heat { stroke: Canvas; }
+  .chart-slot:is(.shown, :focus-visible) .heat-ring { stroke: Highlight; }
   .chart .chart-against-words { stroke: Canvas; }
   .chart-against { stroke: CanvasText; }
   .share > .measure-bar > span { background: CanvasText; }

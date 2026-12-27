@@ -8,7 +8,7 @@ import { createI18n } from './i18n/translate'
 import { defaultStatisticsFilters, type StatisticsFilters } from './route'
 import {
   ageSlot, beingTyped, bucketSlot, changeWords, dayWords, deadlinesChangeWords, filterWords, noneOverTime, overTimeWords, percentWords, periodProblem,
-  feminineChangeWords, hourWords, noneStillOpen, periodWords, shareChangeWords, shareWords, stillOpenSlot,
+  feminineChangeWords, hourWords, noneOpened, noneStillOpen, periodWords, shareChangeWords, shareWords, stillOpenSlot,
 } from './statisticsWords'
 
 const english = createI18n({ locale: 'en', catalog: en as Catalog }, () => {})
@@ -270,6 +270,12 @@ describe('the tickets still open', () => {
     expect(none([null, null], '2026-03-05')).toMatch(/^How many tickets were open in this period is not known/)
     expect(none([null, null], null)).toBe('This period is still to come.')
   })
+})
+
+it('that no ticket was opened is said only of a period without one', () => {
+  const opened = (value: number) => noneOpened({ opened: { value, before: 0, change_percent: null } }, english)
+  expect(opened(0)).toBe('No ticket was opened in this period.')
+  expect(opened(1)).toBeUndefined()
 })
 
 describe('how old a ticket is', () => {

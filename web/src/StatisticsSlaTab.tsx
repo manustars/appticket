@@ -12,7 +12,7 @@ import { LineChart } from './LineChart'
 import { MeasureBar } from './MeasureBar'
 import { timeWords } from './slaWords'
 import {
-  bucketSlot, deadlinesChangeWords, metWords, overTimeWords, percentWords, shareChangeWords, shareWords,
+  bucketSlot, deadlinesChangeWords, metWords, overTimeWords, percentWords, periodKey, shareChangeWords, shareWords,
 } from './statisticsWords'
 import { Tag } from './Tag'
 
@@ -50,7 +50,7 @@ export function StatisticsSlaTab({ answer }: { answer: StatisticsSla }) {
       <ChartCard title={title} line={<>{toRespect}<br />{overTimeWords(answer.over_time, i18n)}</>}
         none={none ? t('statistics.sla.none') : undefined}
         slotHeading={t(`statistics.bucket.${size}`)} slots={slots} series={series}
-        chart={<LineChart key={`${answer.period.from} ${answer.period.to}`} name={title} series={series} slots={slots}
+        chart={<LineChart key={periodKey(answer.period)} name={title} series={series} slots={slots}
           against={{ percent: answer.to_respect_percent, words: toRespect }} />} />
       {!none && (
         <div className="share-cards">

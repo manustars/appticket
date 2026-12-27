@@ -15,8 +15,9 @@ The theme's colours are custom properties at the top of `src/index.css`, each wr
 `light-dark(<light>, <dark>)`, with the radii and the card's shadow beside them and the sizes of the
 text in the comment there. `npm run contrast` (also run by `npm run dev` and `npm run build`) checks
 the pairs listed in `scripts/contrast-check.mjs` against WCAG AA in both themes, but for the lines
-of a chart that guide the eye and carry nothing to read, which have a lower minimum of their own; a
-new colour that text or a control sits on belongs in that list, and
+of a chart that guide the eye and carry nothing to read, and the shades of a week's grid, whose
+numbers are in its tooltips and its table, which have each a lower minimum of their own; a new
+colour that text or a control sits on belongs in that list, and
 `scripts/contrast-check.test.mjs` (run by `npm test`) shows that a pair below its minimum fails it.
 The fonts (Atkinson Hyperlegible Next for everything read, Quicksand for the wordmark) come from npm
 packages and are bundled into the build, so the core serves them; the build also writes each font's

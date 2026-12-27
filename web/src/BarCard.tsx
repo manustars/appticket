@@ -1,0 +1,21 @@
+// A count told by one thing it is made of, as horizontal bars in a card with their table.
+import { BarChart } from './BarChart'
+import type { Series } from './chart'
+import { ChartCard } from './ChartCard'
+
+/** `counted`: what the bars count. `none`: what is said in their place when there is nothing to count. */
+export function BarCard({ title, line, none, slotHeading, counted, rows }: {
+  title: string
+  line: string
+  none: string | undefined
+  slotHeading: string
+  counted: string
+  rows: { name: string; value: number }[]
+}) {
+  const slots = rows.map(({ name }) => ({ label: name, name }))
+  const series: Series<number> = { name: counted, colour: 1, values: rows.map(({ value }) => value) }
+  return (
+    <ChartCard title={title} line={line} none={none} slotHeading={slotHeading} slots={slots} series={[series]}
+      chart={<BarChart name={title} slots={slots} series={series} />} />
+  )
+}

@@ -79,7 +79,7 @@ impl Desk {
         self.admin().await.does("PUT", uri, body, DONE).await;
     }
 
-    async fn gives(&self, number: i64, priority: &str, instant: &str) {
+    pub(super) async fn gives(&self, number: i64, priority: &str, instant: &str) {
         self.at(instant);
         let uri = format!("/api/tickets/{number}/priority");
         self.puts(&uri, json!({"priority": priority})).await;

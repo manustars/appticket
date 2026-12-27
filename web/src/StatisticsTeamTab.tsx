@@ -1,10 +1,8 @@
 // The Team tab of the statistics: how the help desk works as a whole. The tickets open now, the
 // add-ons' proposals accepted, by kind, and the remote sessions opened, by view. No agent is named.
 import type { StatisticsProposals, StatisticsQuery, StatisticsTeam } from './api/client'
-import { BarChart } from './BarChart'
+import { BarCard } from './BarCard'
 import { Card } from './Card'
-import type { Series } from './chart'
-import { ChartCard } from './ChartCard'
 import { CountBox } from './CountBox'
 import { Change, FigureBox } from './FigureBox'
 import { useI18n } from './i18n/context'
@@ -109,17 +107,12 @@ function Proposals({ answer, query, byTicket }: { answer: StatisticsTeam; query:
 /** The remote sessions opened, by what of the asset they opened. */
 function RemoteSessions({ answer, byTicket }: { answer: StatisticsTeam; byTicket: boolean }) {
   const { t } = useI18n()
-  const title = t('statistics.team.byView')
-  const views = answer.remote_sessions_by_view
-  const slots = views.map(({ view }) => ({ label: t(`remoteAccess.${view}`), name: t(`remoteAccess.${view}`) }))
-  const series: Series<number> = {
-    name: t('statistics.team.remoteSessions'), colour: 1, values: views.map(({ opened }) => opened),
-  }
   return (
-    <ChartCard title={title} line={t(byTicket ? 'statistics.team.byViewOfTickets' : 'statistics.team.byViewLine')}
+    <BarCard title={t('statistics.team.byView')}
+      line={t(byTicket ? 'statistics.team.byViewOfTickets' : 'statistics.team.byViewLine')}
       none={answer.remote_sessions.value > 0 ? undefined
         : t(byTicket ? 'statistics.team.noRemoteSessionsOfTickets' : 'statistics.team.noRemoteSessions')}
-      slotHeading={t('statistics.team.view')} slots={slots} series={[series]}
-      chart={<BarChart name={title} slots={slots} series={series} />} />
+      slotHeading={t('statistics.team.view')} counted={t('statistics.team.remoteSessions')}
+      rows={answer.remote_sessions_by_view.map(({ view, opened }) => ({ name: t(`remoteAccess.${view}`), value: opened }))} />
   )
 }
