@@ -1,7 +1,7 @@
 // The check that the theme's colours are readable: every pair below, in the light and the dark
 // theme, must reach WCAG AA contrast, 4.5:1 for text and 3:1 for graphics (field borders, focus
 // rings, marks). The lines of a chart, which guide the eye and carry nothing to read, have only to
-// be seen. contrast.mjs runs it before every build; contrast-check.test.mjs holds it to that:
+// be seen, and the shades of a week's grid to be told from the one before. contrast.mjs runs it before every build; contrast-check.test.mjs holds it to that:
 // a pair below its minimum fails it.
 //
 // The colours are taken from the custom properties of the first `:root` rule of src/index.css,
@@ -21,7 +21,9 @@ export const TEXT = 4.5
 export const GRAPHIC = 3
 /** A line that guides the eye: quiet, but not the same as what it is drawn on. */
 export const GUIDE = 1.1
-const kinds = new Map([[TEXT, 'text'], [GRAPHIC, 'graphics'], [GUIDE, 'guiding lines']])
+/** A shade of a scale in one hue: told apart from the one before it, with its number elsewhere. */
+export const SHADE = 1.3
+const kinds = new Map([[TEXT, 'text'], [GRAPHIC, 'graphics'], [GUIDE, 'guiding lines'], [SHADE, 'shades of a scale']])
 
 // The page's ground, at rest and at the strongest point of each of its two glows, and what stands
 // on it: the surface, what is raised above it and what is sunk into it.
@@ -104,11 +106,12 @@ export const pairs = [
   ['chart-axis', ['surface', 'sunk'], GUIDE],
   // The shades of a week's grid, each apart from the one before it, from an empty cell's on: they
   // show where the most is, and how many each cell counts is in its tooltip and in the table. The
-  // darkest is the first series, which shows on the card and on an empty cell as that does.
-  ['heat-1', ['heat-0', 'surface'], GUIDE],
-  ['heat-2', ['heat-1'], GUIDE],
-  ['heat-3', ['heat-2'], GUIDE],
-  ['heat-4', ['heat-3'], GUIDE],
+  // darkest is the first series, which shows on the card and on an empty cell as that does. The ring
+  // of the cell shown is in the text's colour between two bands of the surface: text on it, above.
+  ['heat-1', ['heat-0', 'surface'], SHADE],
+  ['heat-2', ['heat-1'], SHADE],
+  ['heat-3', ['heat-2'], SHADE],
+  ['heat-4', ['heat-3'], SHADE],
 ]
 
 export const themes = ['light', 'dark']

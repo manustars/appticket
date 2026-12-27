@@ -147,6 +147,13 @@ export function noneOverTime(
   return t(completeFrom && period.from < completeFrom ? 'statistics.overTime.noneRecorded' : 'statistics.overTime.none')
 }
 
+/** What the cards of the tickets opened in the period say when there is none, undefined when there is one. */
+export const noneOpened = ({ opened }: Pick<StatisticsOverview, 'opened'>, { t }: Pick<I18n, 't'>): string | undefined =>
+  opened.value > 0 ? undefined : t('statistics.noneOpened')
+
+/** A period as the key of a chart over it, which starts anew with another. */
+export const periodKey = ({ from, to }: { from: string; to: string }) => `${from} ${to}`
+
 /**
  * A day, a week or a month as a chart names it: "Sun 29 Nov 2026", "23 – 29 Nov 2026", "November
  * 2026", and one that is cut by its days in the period. Its note says that it is, and that what was

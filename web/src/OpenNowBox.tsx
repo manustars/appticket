@@ -7,7 +7,7 @@ import { useI18n } from './i18n/context'
 export function OpenNowBox({ openNow }: { openNow: StatisticsOpenNow }) {
   const { t, formatNumber } = useI18n()
   return (
-    <CountBox label={t('statistics.team.openNow')} value={formatNumber(openNow.tickets)} empty={openNow.tickets === 0}
-      line={t('statistics.team.waitingForHelpDesk', { count: openNow.waiting_for_help_desk })} />
+    <CountBox label={t('statistics.openNow')} value={formatNumber(openNow.tickets)} empty={openNow.tickets === 0}
+      line={t('statistics.waitingForHelpDesk', { count: openNow.waiting_for_help_desk })} />
   )
 }

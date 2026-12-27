@@ -240,9 +240,10 @@ macro_rules! ticket_counts {
     };
 }
 
-/// The SQL of the bucket of a [`Span`] that an instant from `$6` on is in, with the span's instants
-/// bound as `$6`, `$7` and `$8`: 0 for the period before, then 1 for the first bucket and so on.
-/// Expands to a literal, to put into `concat!`.
+/// The SQL of how many of the instants bound as `$7`, in order, are not after the one given. Of where
+/// the buckets of a [`Span`] start, that is the bucket the instant is in, from 1, and 0 for the
+/// period before; of where they end, the last bucket that was over by then. Expands to a literal, to
+/// put into `concat!`.
 macro_rules! bucket_of {
     ($instant:literal) => {
         concat!("width_bucket(", $instant, ", $7::timestamptz[])")
@@ -496,7 +497,13 @@ pub struct TicketsInBucket {
 
 /// The bands the tickets open now are told in, by how many days ago they were opened: the fewest and
 /// the most of each. The last has no end.
-const AGES: [(i64, i64); 5] = [(0, 0), (1, 3), (4, 7), (8, 30), (31, i64::MAX)];
+const AGES: [(i64, Option<i64>); 5] = [
+    (0, Some(0)),
+    (1, Some(3)),
+    (4, Some(7)),
+    (8, Some(30)),
+    (31, None),
+];
 
 /// The priorities as the figures by priority tell them, the most urgent first.
 const PRIORITIES: [Priority; 4] = [
@@ -524,16 +531,18 @@ pub async fn overview(
     let from = CountedFrom::ChangesOfState(access, filters);
     let span = Span::asked(db, asked, from, now).await?;
     let today = span.zone.day_at(now)?;
-    // From when the tickets of each band were opened, but for the oldest, whose band has no first day.
-    let ages_from = AGES[..AGES.len() - 1]
+    // From when the tickets of each band were opened, the oldest first; the last band has no such day.
+    let ages_from = AGES
         .iter()
         .rev()
-        .map(|(_, to_days)| {
-            let day = today.saturating_sub(time::Duration::days(*to_days));
+        .filter_map(|(_, to_days)| *to_days)
+        .map(|days| {
+            let day = today.saturating_sub(time::Duration::days(days));
             Ok(span.zone.start_of(day)?)
         })
         .collect::<Result<Vec<_>>>()?;
-    // All of one moment, so that no figure counts a ticket that another does not know yet.
+    // All of one moment, so that no figure counts a ticket that another does not know yet; but for
+    // the tickets at risk, read right after, which may differ by what changed in between.
     let mut tx = db.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *tx)
@@ -609,11 +618,11 @@ pub async fn overview(
         at_risk_now: at_risk_now(db, access, filters, now).await?,
         open_by_age: AGES
             .into_iter()
-            .enumerate()
-            .map(|(at, (from_days, to_days))| OpenOfAge {
+            .zip(open.by_opening.into_iter().rev())
+            .map(|((from_days, to_days), tickets)| OpenOfAge {
                 from_days,
-                to_days: Some(to_days).filter(|days| *days < i64::MAX),
-                tickets: open.by_opening[AGES.len() - 1 - at],
+                to_days,
+                tickets,
             })
             .collect(),
         open_now: open.total,

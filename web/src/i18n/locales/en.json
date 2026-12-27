@@ -1059,8 +1059,13 @@
   "statistics.bucket.monthCut": "Not the whole month",
   "statistics.bucket.incomplete": "Tickets resolved not all recorded",
   "statistics.nowLine": "Open now and at risk now count the tickets at this moment, whatever the period.",
+  "statistics.openNow": "Open now",
+  "statistics.waitingForHelpDesk": {
+    "one": "{count} waits for the help desk",
+    "other": "{count} wait for the help desk"
+  },
   "statistics.atRiskNow": "At risk now",
-  "statistics.atRiskNow.line": "Of those open now, with a deadline at risk or missed",
+  "statistics.atRiskNow.line": "Of those open now, with a deadline at risk, or missed and not ended yet",
   "statistics.atRiskNow.noSla": "The help desk has no SLA yet, so no ticket has a deadline",
   "statistics.stillOpen": "Still open",
   "statistics.stillOpen.open": "Still open",
@@ -1074,7 +1079,6 @@
   "statistics.stillOpen.toCome": "Still to come",
   "statistics.age": "How old the open tickets are",
   "statistics.age.line": "The tickets open now by the days since they were opened, whatever the period",
-  "statistics.age.open": "Open now",
   "statistics.age.opened": "Opened",
   "statistics.age.none": "No ticket is open now.",
   "statistics.age.today": "Today",
@@ -1129,11 +1133,6 @@
   "statistics.sla.allCustomers": "Show all {count} customers",
   "statistics.sla.firstCustomers": "Show only the first {count}",
   "statistics.team": "Team",
-  "statistics.team.openNow": "Open now",
-  "statistics.team.waitingForHelpDesk": {
-    "one": "{count} waits for the help desk",
-    "other": "{count} wait for the help desk"
-  },
   "statistics.team.unassigned": "Unassigned now",
   "statistics.team.unassignedLine": "Of the tickets open now",
   "statistics.team.nowLine": "The first two count the tickets open or waiting at this moment, whatever the period.",

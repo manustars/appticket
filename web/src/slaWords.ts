@@ -10,7 +10,8 @@ const timesOf = ({ times }: SlaContent, priority: Priority) => times?.[priority]
 
 type Words = Pick<I18n, 't' | 'locale'>
 
-const week = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] as const
+/** The days of the week as the core names them, from Monday. */
+export const week = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] as const
 /** The most urgent first, as it is the one asked about first. */
 export const priorities: readonly Priority[] = ['urgent', 'high', 'normal', 'low']
 

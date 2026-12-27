@@ -1090,8 +1090,14 @@
   "statistics.bucket.monthCut": "Mese non intero",
   "statistics.bucket.incomplete": "Ticket risolti non tutti registrati",
   "statistics.nowLine": "Aperti adesso e a rischio adesso contano i ticket in questo momento, qualunque sia il periodo.",
+  "statistics.openNow": "Aperti adesso",
+  "statistics.waitingForHelpDesk": {
+    "one": "{count} aspetta l'help desk",
+    "many": "{count} aspettano l'help desk",
+    "other": "{count} aspettano l'help desk"
+  },
   "statistics.atRiskNow": "A rischio adesso",
-  "statistics.atRiskNow.line": "Di quelli aperti adesso, con una scadenza a rischio o mancata",
+  "statistics.atRiskNow.line": "Di quelli aperti adesso, con una scadenza a rischio, o mancata e non ancora conclusa",
   "statistics.atRiskNow.noSla": "L'help desk non ha ancora uno SLA, quindi nessun ticket ha scadenze",
   "statistics.stillOpen": "Ancora aperti",
   "statistics.stillOpen.open": "Ancora aperti",
@@ -1105,7 +1111,6 @@
   "statistics.stillOpen.toCome": "Deve ancora venire",
   "statistics.age": "Da quanto sono aperti",
   "statistics.age.line": "I ticket aperti adesso per giorni passati dall'apertura, qualunque sia il periodo",
-  "statistics.age.open": "Aperti adesso",
   "statistics.age.opened": "Apertura",
   "statistics.age.none": "Nessun ticket è aperto adesso.",
   "statistics.age.today": "Oggi",
@@ -1160,12 +1165,6 @@
   "statistics.sla.allCustomers": "Mostra tutti i {count} clienti",
   "statistics.sla.firstCustomers": "Mostra solo i primi {count}",
   "statistics.team": "Squadra",
-  "statistics.team.openNow": "Aperti adesso",
-  "statistics.team.waitingForHelpDesk": {
-    "one": "{count} aspetta l'help desk",
-    "many": "{count} aspettano l'help desk",
-    "other": "{count} aspettano l'help desk"
-  },
   "statistics.team.unassigned": "Non assegnati adesso",
   "statistics.team.unassignedLine": "Dei ticket aperti adesso",
   "statistics.team.nowLine": "I primi due contano i ticket aperti o in attesa in questo momento, qualunque sia il periodo.",

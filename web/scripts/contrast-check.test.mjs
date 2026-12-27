@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { GRAPHIC, GUIDE, TEXT, check, pairs, stylesheet } from './contrast-check.mjs'
+import { GRAPHIC, GUIDE, SHADE, TEXT, check, pairs, stylesheet } from './contrast-check.mjs'
 
 // Two greys on white that WCAG's own examples sit between: #767676 is the lightest grey that
 // reaches 4.5:1 on white, #777777 the first that does not.
@@ -35,6 +35,14 @@ describe('check', () => {
     expect(check(sheet, [['paper', ['paper'], GUIDE]]).errors).toEqual([
       'light: --paper on --paper is 1.00:1, below 1.1:1 for guiding lines',
       'dark: --paper on --paper is 1.00:1, below 1.1:1 for guiding lines',
+    ])
+  })
+
+  it('asks a shade to be told from the one before it', () => {
+    expect(check(sheet, [['halfway', ['paper'], SHADE]]).errors).toEqual([])
+    expect(check(sheet, [['ink', ['words'], SHADE]]).errors).toEqual([
+      'light: --ink on --words is 1.00:1, below 1.3:1 for shades of a scale',
+      'dark: --ink on --words is 1.00:1, below 1.3:1 for shades of a scale',
     ])
   })
 
@@ -76,7 +84,7 @@ describe("the theme's stylesheet", () => {
 
   // Every pair listed is measured, in both themes, and the list holds each kind: text on the
   // ground, on the surface and on a soft tint, the words on a filled button, the border of
-  // fields and buttons as a graphic on their fill, and a chart's series and lines.
+  // fields and buttons as a graphic on their fill, and a chart's series, lines and shades.
   it('passes with the pairs the build checks', () => {
     const { errors, checked } = check(theme, pairs)
     expect(errors).toEqual([])
@@ -92,6 +100,7 @@ describe("the theme's stylesheet", () => {
     expect(listed('series-2', 'surface', GRAPHIC)).toBe(true)
     expect(listed('chart-grid', 'surface', GUIDE)).toBe(true)
     expect(listed('chart-axis', 'surface', GUIDE)).toBe(true)
+    expect(listed('heat-4', 'heat-3', SHADE)).toBe(true)
   })
 
   // With one more pair, a separating line as text on the surface, the same check fails, and says

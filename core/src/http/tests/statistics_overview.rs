@@ -12,6 +12,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::statistics::Desk;
+use super::ticket_origin::opened;
 use super::{ADA, agent_with, statistics_sla};
 use crate::customer_access::CustomerAccess;
 use crate::testing;
@@ -218,6 +219,47 @@ async fn a_ticket_is_at_risk_now_by_its_deadlines_not_ended(db: PgPool) {
     desk.moves(unanswered, &[("resolved", "2026-03-03T06:00:00Z")])
         .await;
     assert_eq!(at_risk().await, 2);
+}
+
+/// The tickets at risk now are narrowed to those that have now the topic, the priority and the origin
+/// asked for.
+#[sqlx::test]
+async fn the_tickets_at_risk_now_are_filtered_by_topic_priority_and_origin(db: PgPool) {
+    let desk = Desk::new(db).await;
+    statistics_sla::gets_its_sla(&desk).await;
+    let admin = desk.admin().await;
+    let body = json!({"names": {"en": "Badges", "it": "Badge"}});
+    let topic = admin
+        .does("POST", "/api/topics", body, StatusCode::CREATED)
+        .await;
+    let badges = topic["id"].as_str().unwrap();
+    // By mail; by hand on the topic; by hand and urgent; each with a deadline missed or at risk. And
+    // one on the topic with all its time left.
+    desk.writes(ADA, "2026-03-03T06:00:00Z").await;
+    let on_badges =
+        |title: &str| json!({"customer_id": desk.brightfield, "title": title, "topic_id": badges});
+    desk.at("2026-03-02T10:00:00Z");
+    opened(&desk.admin().await, "/api/tickets", on_badges("Badge")).await;
+    let urgent = desk.opens(desk.brightfield, "2026-03-02T11:00:00Z").await;
+    desk.gives(urgent, "urgent", "2026-03-02T11:00:00Z").await;
+    desk.at("2026-03-03T11:00:00Z");
+    opened(&desk.admin().await, "/api/tickets", on_badges("New badge")).await;
+    for (filter, open, at_risk) in [
+        (String::new(), 4, 3),
+        (format!("topic={badges}"), 2, 1),
+        ("priority=urgent".to_owned(), 1, 1),
+        ("priority=normal".to_owned(), 3, 2),
+        ("priority=low".to_owned(), 0, 0),
+        ("origin=mail".to_owned(), 1, 1),
+        ("origin=agent".to_owned(), 3, 2),
+        (format!("origin=agent&priority=normal&topic={badges}"), 2, 1),
+        (format!("origin=mail&topic={badges}"), 0, 0),
+    ] {
+        desk.at("2026-03-03T12:00:00Z");
+        let overview = desk.overview(&filter).await;
+        let told = (&overview["open_now"]["tickets"], &overview["at_risk_now"]);
+        assert_eq!(told, (&json!(open), &json!(at_risk)), "{filter}");
+    }
 }
 
 /// Of each hour of the week with a ticket: the day, the hour and how many.

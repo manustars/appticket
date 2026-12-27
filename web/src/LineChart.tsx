@@ -20,12 +20,17 @@ export function LineChart({ name, series, slots, against }: {
 }) {
   const { formatNumber } = useI18n()
   const known = series.flatMap(({ values }) => values).filter((value) => value !== null)
+  const axis = against
+    ? {
+        name: `${name}. ${against.words}`,
+        ticks: shareTicks(Math.min(against.percent, ...known)),
+        tickWords: (value: number) => `${formatNumber(value)}%`,
+      }
+    : { name, ticks: countTicks(Math.max(0, ...known)), tickWords: formatNumber }
   // The first series is drawn last: its points show inside the second's where the two are the same.
   const drawn = [...series].reverse()
   return (
-    <SlotChart name={against ? `${name}. ${against.words}` : name} series={series} slots={slots}
-      ticks={against ? shareTicks(Math.min(against.percent, ...known)) : countTicks(Math.max(0, ...known))}
-      tickWords={(value) => (against ? `${formatNumber(value)}%` : formatNumber(value))}
+    <SlotChart {...axis} series={series} slots={slots}
       extent={(band) => ({ start: band / 2 - HALF_POINT, end: band / 2 + HALF_POINT })}
       over={({ left, right, band, start, y }) => {
         const x = (i: number) => start(i) + band / 2

@@ -925,6 +925,8 @@ export interface Messages {
   "statistics.bucket.monthCut": { plural: false; placeholders: never; tags: never }
   "statistics.bucket.incomplete": { plural: false; placeholders: never; tags: never }
   "statistics.nowLine": { plural: false; placeholders: never; tags: never }
+  "statistics.openNow": { plural: false; placeholders: never; tags: never }
+  "statistics.waitingForHelpDesk": { plural: true; placeholders: "count"; tags: never }
   "statistics.atRiskNow": { plural: false; placeholders: never; tags: never }
   "statistics.atRiskNow.line": { plural: false; placeholders: never; tags: never }
   "statistics.atRiskNow.noSla": { plural: false; placeholders: never; tags: never }
@@ -940,7 +942,6 @@ export interface Messages {
   "statistics.stillOpen.toCome": { plural: false; placeholders: never; tags: never }
   "statistics.age": { plural: false; placeholders: never; tags: never }
   "statistics.age.line": { plural: false; placeholders: never; tags: never }
-  "statistics.age.open": { plural: false; placeholders: never; tags: never }
   "statistics.age.opened": { plural: false; placeholders: never; tags: never }
   "statistics.age.none": { plural: false; placeholders: never; tags: never }
   "statistics.age.today": { plural: false; placeholders: never; tags: never }
@@ -995,8 +996,6 @@ export interface Messages {
   "statistics.sla.allCustomers": { plural: false; placeholders: "count"; tags: never }
   "statistics.sla.firstCustomers": { plural: false; placeholders: "count"; tags: never }
   "statistics.team": { plural: false; placeholders: never; tags: never }
-  "statistics.team.openNow": { plural: false; placeholders: never; tags: never }
-  "statistics.team.waitingForHelpDesk": { plural: true; placeholders: "count"; tags: never }
   "statistics.team.unassigned": { plural: false; placeholders: never; tags: never }
   "statistics.team.unassignedLine": { plural: false; placeholders: never; tags: never }
   "statistics.team.nowLine": { plural: false; placeholders: never; tags: never }
