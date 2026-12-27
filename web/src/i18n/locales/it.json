@@ -1259,6 +1259,8 @@
   "services.addHint": "L'organizzazione dell'help desk usa un nuovo servizio fin dall'inizio.",
   "services.addSubmit": "Aggiungi il servizio",
   "statistics.title": "Statistiche",
+  "statistics.exportCsv": "Esporta CSV",
+  "statistics.exporting": "Preparazione del file CSV…",
   "statistics.scope": "{period}, {filters}",
   "statistics.noFilters": "senza filtri",
   "statistics.withCustomer": "cliente {name}",

@@ -9,6 +9,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::statistics::Desk;
+use super::statistics_export::File;
 use super::{ADA, Client, agent_with};
 use crate::customer_access::CustomerAccess;
 use crate::roles::Permission;
@@ -325,6 +326,55 @@ async fn every_tab_is_filtered_on_an_agent(db: PgPool) {
         let team = of("team").await;
         assert_eq!(rows(&team), [("nina", [3, 2, 1, 1])]);
         assert_eq!(team["open_now"], overview["open_now"]);
+    }
+}
+
+/// The file of the tickets says who each is assigned to only while figures per agent are on, and only to
+/// who may see those of others, on the customers of their customer access: else it has no such column,
+/// also for an agent who filters on themself, and names nobody. It takes the filter on an agent as every
+/// tab does, and refuses it in the same words.
+#[sqlx::test]
+async fn the_file_names_the_assignees_only_to_who_may_see_them(db: PgPool) {
+    let team = Team::new(db).await;
+    let agents = [
+        ("marco", team.marco().await, true),
+        ("dora", team.dora, true),
+        ("lena", team.lena, true),
+        ("nina", team.nina, false),
+    ];
+    for on in [false, true, false] {
+        team.turned(on).await;
+        for (name, own, permitted) in agents {
+            let agent = team.agent(name).await;
+            let file = File::of(&agent, DAY).await;
+            if on && permitted {
+                let mut assignees = file.column("assignee");
+                assignees.sort();
+                let all = ["", "", "dora", "nina", "nina", "nina", "nina", "omar"];
+                let within = ["", "dora", "nina", "nina", "nina"];
+                let expected = if name == "lena" { &within[..] } else { &all };
+                assert_eq!(assignees, expected, "{name}");
+                assert!(file.columns().ends_with(";assignee"));
+            } else {
+                assert!(!file.columns().contains("assignee"), "{name}");
+                for other in ["dora", "lena", "marco", "nina", "omar"] {
+                    assert!(!file.text.contains(other), "{other} for {name}");
+                }
+            }
+            for of in [own, team.nina, team.omar, Uuid::new_v4()] {
+                let (status, words) = filtered(&agent, "overview", of).await;
+                let answer = filtered(&agent, "export", of).await;
+                assert_eq!(answer.0, status, "{name}");
+                if status != OK {
+                    assert_eq!(answer.1, words, "{name}");
+                    continue;
+                }
+                let file = File::of(&agent, &format!("{DAY}&agent={of}")).await;
+                let tickets = file.column("number").len();
+                assert_eq!(words["opened"]["value"], tickets, "{name}");
+                assert_eq!(file.columns().contains("assignee"), permitted, "{name}");
+            }
+        }
     }
 }
 

@@ -13,6 +13,7 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use uuid::Uuid;
 
+use super::statistics_export::EXPORT;
 use super::ticket_origin::opened;
 use super::{ADA, Client, addon, agent_with};
 use crate::addons::{TICKETS_READ, TICKETS_WRITE};
@@ -836,6 +837,8 @@ async fn what_cannot_be_asked_is_refused_with_a_sentence(db: PgPool) {
             .call("GET", &format!("{OVERVIEW}?{query}"), None)
             .await;
         assert_eq!(answer, (status, json!({"error": why})), "{query}");
+        let file = admin.call("GET", &format!("{EXPORT}?{query}"), None).await;
+        assert_eq!(file, answer, "{query}");
     }
     // The longest period, the two ends of the years, and empty parameters, which ask for nothing.
     for query in [
@@ -943,7 +946,7 @@ async fn only_agents_read_statistics(db: PgPool) {
     let watchtower = addon(&db, &api, "watchtower", &[TICKETS_READ]).await;
     let nobody = Client::anonymous(AppState::for_tests(&db));
     for client in [&ada, &watchtower, &nobody] {
-        for tab in [OVERVIEW, SLA, CUSTOMERS, TEAM] {
+        for tab in [OVERVIEW, SLA, CUSTOMERS, TEAM, EXPORT] {
             let (status, _) = client.call("GET", tab, None).await;
             assert_eq!(status, StatusCode::UNAUTHORIZED, "{tab}");
         }

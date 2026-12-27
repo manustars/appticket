@@ -2717,6 +2717,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/statistics/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The tickets opened in the period as a CSV file to go on with in a spreadsheet, one row for each by
+         *     number: separated by semicolons, in UTF-8 with a byte order mark, its columns named in the first row.
+         *     A ticket's times are in hours and counted as on the Times tab, in the hours asked for; those of its
+         *     deadlines are of the last of each kind that did not end as neither met nor missed. Only while figures
+         *     per agent are on, and for an agent who may see those of others, a last column, `assignee`, names who
+         *     each ticket is assigned to. A cell of text that a spreadsheet would take for a formula starts with an
+         *     apostrophe. Only tickets of customers within the agent's customer access are in it: a filter on another
+         *     customer finds none, as one on a customer that does not exist.
+         */
+        get: operations["statistics_export"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/statistics/overview": {
         parameters: {
             query?: never;
@@ -13954,6 +13980,96 @@ export interface operations {
                 };
             };
             /** @description A period that ends before it starts, is longer than three years or is not within the years 2000 to 2999, a time zone of the installation that the core does not know, or a filter on an agent while figures per agent are off */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    statistics_export: {
+        parameters: {
+            query?: {
+                /**
+                 * @description A ready-made period, which ends today: `7d`, `30d`, `90d` or `12m`; `30d` when no period is
+                 *     asked for. Not together with `from` and `to`.
+                 */
+                period?: "7d" | "30d" | "90d" | "12m";
+                /**
+                 * @description The first day of the period, `2026-11-27`, in the installation's time zone; together with
+                 *     `to`. A period is of at most three years, within the years 2000 to 2999.
+                 */
+                from?: string;
+                /** @description The last day of the period, included. */
+                to?: string;
+                /** @description A customer's id. */
+                customer?: string;
+                /** @description A topic's id, retired ones included: the tickets that have that topic or any topic under it. */
+                topic?: string;
+                priority?: "low" | "normal" | "high" | "urgent";
+                origin?: "mail" | "portal" | "addon" | "agent";
+                /**
+                 * @description An agent's id: the tickets assigned to them now, and nothing that is on no ticket. Only while
+                 *     figures per agent are on: one's own id and, with the permission to see the figures of other
+                 *     agents, anyone's.
+                 */
+                agent?: string;
+                /**
+                 * @description The hours the tickets' times are counted in: `sla`, those of each ticket's SLA, when it is
+                 *     left out. Only the reads that say how long tickets take go by it: a deadline is always
+                 *     counted as its SLA says.
+                 */
+                hours?: "sla" | "clock";
+                /**
+                 * @description The language of the agent who asks: that of the topics' names, and of the separator of decimals.
+                 *     `en` when it is left out.
+                 */
+                language?: "en" | "it";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file, whose name in `content-disposition` says the period */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A filter on another agent without the permission to see their figures */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A period that ends before it starts, is longer than three years or is not within the years 2000 to 2999, a time zone of the installation that the core does not know, a filter on an agent while figures per agent are off, or a file larger than the core makes */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -2,9 +2,10 @@
 // period and the filters on top, which the address keeps. The core counts every figure; the page
 // draws what it is answered.
 import { useCallback, useId, useState } from 'react'
-import { listAllCustomers, listTopics, Refused, statisticsAgents, type CustomerSummary, type StatisticsAgent, type Topic } from './api/client'
+import { listAllCustomers, listTopics, Refused, statisticsAgents, statisticsExport, type CustomerSummary, type StatisticsAgent, type Topic } from './api/client'
 import { CompactDate } from './CompactDate'
 import { CompactSelect } from './CompactSelect'
+import { download } from './download'
 import { AgentOptions, CustomerOptions, TopicOptions } from './FilterOptions'
 import { countedHoursWords } from './durationWords'
 import { useI18n } from './i18n/context'
@@ -29,7 +30,8 @@ import { shownStatisticsTab, statisticsTabs, type TabAnswer } from './statistics
 import { beingTyped, dayWords, filterWords, periodProblem, periodWords } from './statisticsWords'
 import { Tabs } from './Tabs'
 import { flatten } from './topicTree'
-import { useLoad } from './useAction'
+import { useAction, useLoad } from './useAction'
+import { WaitingButton } from './WaitingButton'
 
 const loadCustomers = () => listAllCustomers()
 const loadTopics = () => listTopics()
@@ -47,7 +49,7 @@ export function Statistics({ tab: named, filters, onSignedOut }: {
   onSignedOut: () => void
 }) {
   const i18n = useI18n()
-  const { t, locale } = i18n
+  const { t, locale, errorText } = i18n
   const tab = shownStatisticsTab(named)
   const customers = useLoad<CustomerSummary[]>(loadCustomers, onSignedOut)
   const topics = useLoad<Topic[]>(loadTopics, onSignedOut)
@@ -66,6 +68,18 @@ export function Statistics({ tab: named, filters, onSignedOut }: {
   const perAgent = (answer.data ?? last)?.figuresPerAgent.on ?? true
   const loadAgents = useCallback(() => (perAgent ? statisticsAgents() : Promise.resolve([])), [perAgent])
   const agents = useLoad<StatisticsAgent[]>(loadAgents, onSignedOut)
+  // The file is of the period and the filters of the address, as the figures will be once they are read.
+  const exporting = useAction(onSignedOut)
+  const [exported, setExported] = useState(filters)
+  const exportFile = () => {
+    setExported(filters)
+    void exporting.run(async () => {
+      const file = await statisticsExport(statisticsQuery(filters), locale)
+      download(file.name, file.content)
+    })
+  }
+  // Where the figures fail for the same reason, the page says it under the filters.
+  const alreadySaid = answer.error !== null && errorText(answer.error) === errorText(exporting.error)
   const shown = cannotAsk || answer.error !== null ? null : answer.data ?? last
   const loading = !cannotAsk && answer.data === null && answer.error === null
   const notFound = t('filters.notFound')
@@ -87,7 +101,13 @@ export function Statistics({ tab: named, filters, onSignedOut }: {
       <PageHead title={t('statistics.title')}
         line={shown && t('statistics.scope', {
           period: periodWords(shown.period, locale), filters: filterWords(shown.filters, names, { t }),
-        })} />
+        })}
+        actions={
+          <WaitingButton busy={exporting.busy} disabled={cannotAsk} onClick={exportFile}>{t('statistics.exportCsv')}</WaitingButton>
+        } />
+      <p className="visually-hidden" role="status">{exporting.busy ? t('statistics.exporting') : ''}</p>
+      {/* A refusal is of what was asked for, and goes once that changes. */}
+      {exported === filters && !alreadySaid && <Problem error={exporting.error} />}
       <Tabs label={t('statistics.title')} tabs={statisticsTabs.map(({ id, label }) => (
         { href: statisticsHref(id, filters), label: t(label), current: id === tab.id }))} />
       <div className="filter-row" role="group" aria-label={t('statistics.filters')}>

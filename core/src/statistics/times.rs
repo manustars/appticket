@@ -47,7 +47,7 @@ pub enum Hours {
 #[schema(as = StatisticsHours)]
 pub struct HoursCounted {
     /// The hours asked for; while the help desk has no SLA, the clock's.
-    counted: Hours,
+    pub(super) counted: Hours,
     /// The default SLA as it reads now, also when the times are counted by the clock; null while the
     /// help desk has no SLA.
     default_sla: Option<DefaultHours>,
@@ -398,17 +398,24 @@ pub(super) struct Taken {
 
 /// What a ticket's times are counted by.
 #[derive(sqlx::FromRow)]
-struct TicketRow {
-    id: Uuid,
-    in_period: bool,
-    before_history: bool,
-    customer_id: Uuid,
-    priority: Priority,
-    topic_id: Option<Uuid>,
-    version: Option<Uuid>,
-    created_at: OffsetDateTime,
+pub(super) struct TicketRow {
+    pub(super) id: Uuid,
+    pub(super) in_period: bool,
+    pub(super) before_history: bool,
+    pub(super) customer_id: Uuid,
+    pub(super) priority: Priority,
+    pub(super) topic_id: Option<Uuid>,
+    pub(super) version: Option<Uuid>,
+    pub(super) created_at: OffsetDateTime,
     /// The instant of its first response, or of its solution.
-    at: OffsetDateTime,
+    pub(super) at: OffsetDateTime,
+}
+
+/// A change of a ticket's state or waiting reason: when, and what it leads to.
+pub(super) struct Change {
+    pub(super) changed_at: OffsetDateTime,
+    pub(super) new_state: Option<TicketState>,
+    pub(super) new_waiting_reason: Option<WaitingReason>,
 }
 
 /// A ticket resolved, with one of the changes of its state or waiting reason before the solution, if
@@ -462,10 +469,7 @@ impl Taken {
             // Rows that are there already do not make the task wait: it lets others run every so many.
             consume_budget().await;
             let ticket: TicketRow = ticket;
-            let wait = counters
-                .left(&ticket, ticket.created_at)
-                .zip(counters.left(&ticket, ticket.at))
-                .map(|(opened, replied)| (opened - replied).max(Duration::ZERO));
+            let wait = counters.wait(&ticket);
             first_responses.add(&ticket, wait, &counters);
         }
         drop(rows);
@@ -616,6 +620,32 @@ async fn each_solution(
     Ok(())
 }
 
+/// The time to the solution of `ticket`, from where it went.
+pub(super) struct ToSolution {
+    pub(super) whole: Duration,
+    /// Without what it waited, whatever for.
+    pub(super) worked_on: Duration,
+}
+
+/// How long the solution of `ticket` took, counted as [`each_solution`] does, by the `changes` before
+/// it in their order; none when that cannot be counted.
+pub(super) fn to_solution(
+    ticket: TicketRow,
+    changes: &[Change],
+    counters: &mut Counters,
+) -> Option<ToSolution> {
+    let mut solving = Solving::opened(ticket, counters);
+    for change in changes {
+        let next = Spent::since(change.new_state, change.new_waiting_reason);
+        solving.changes(change.changed_at, next, counters);
+    }
+    let (_, parts) = solving.solved(counters);
+    Some(ToSolution {
+        whole: whole(parts)?,
+        worked_on: parts?[Spent::WorkedOn as usize],
+    })
+}
+
 /// The time to a solution, from where it went.
 fn whole(parts: Option<[Duration; 4]>) -> Option<Duration> {
     parts.map(|parts| parts.into_iter().sum())
@@ -743,7 +773,7 @@ async fn single_replies(
     }))
 }
 
-/// What the times of the tickets are counted by, until the end of the period.
+/// What the times of the tickets are counted by, until an instant that none of theirs is after.
 pub(super) struct Counters {
     end: OffsetDateTime,
     /// None by the clock.
@@ -782,6 +812,14 @@ impl Counters {
             return Some(self.end - at);
         }
         self.coverage_of(ticket.version)?.left(at)
+    }
+
+    /// The time of `ticket` from its opening to its instant: the wait for its first response, when that
+    /// is the instant. None when it cannot be counted.
+    pub(super) fn wait(&mut self, ticket: &TicketRow) -> Option<Duration> {
+        let opened = self.left(ticket, ticket.created_at)?;
+        let ended = self.left(ticket, ticket.at)?;
+        Some((opened - ended).max(Duration::ZERO))
     }
 
     /// The coverage of the version of an SLA that a ticket took, of the default SLA for one without;

@@ -1086,6 +1086,8 @@ export interface Messages {
   "services.addHint": { plural: false; placeholders: never; tags: never }
   "services.addSubmit": { plural: false; placeholders: never; tags: never }
   "statistics.title": { plural: false; placeholders: never; tags: never }
+  "statistics.exportCsv": { plural: false; placeholders: never; tags: never }
+  "statistics.exporting": { plural: false; placeholders: never; tags: never }
   "statistics.scope": { plural: false; placeholders: "filters" | "period"; tags: never }
   "statistics.noFilters": { plural: false; placeholders: never; tags: never }
   "statistics.withCustomer": { plural: false; placeholders: "name"; tags: never }

@@ -1,0 +1,477 @@
+//! The tickets opened in the period as a CSV file (docs/domain-rules.md, "Statistics"; ADR 0021): one
+//! row for each, under the same rules as the page it comes from. Each time and each outcome is what the
+//! page counts of the ticket.
+
+use std::collections::HashMap;
+
+use futures_util::TryStreamExt;
+use serde::Serialize;
+use sqlx::PgPool;
+use time::format_description::well_known::Rfc3339;
+use time::{Duration, OffsetDateTime};
+use tokio::task::coop::consume_budget;
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use super::times::{Change, Counters, Hours, TicketRow, counting_in, to_solution};
+use super::{Asked, CountedFrom, Filters, Reader, begin_read};
+use crate::error::{Result, rule};
+use crate::migrations;
+use crate::tickets::{Priority, TicketState, is_a_reply};
+// `ticket_counts!` expands to the last.
+use crate::topics::{self, TicketTopic, topic_or_under};
+use crate::waiting::WaitingReason;
+use crate::working_time::TimeZone;
+
+/// The largest file, in bytes: over a hundred thousand tickets. It is made in memory, so that the
+/// connection to the database goes back before the agent's browser reads any of it, however slowly.
+const MAX_BYTES: usize = 32 * 1024 * 1024;
+
+/// What Excel tells a file in UTF-8 by.
+const BYTE_ORDER_MARK: &[u8] = b"\xEF\xBB\xBF";
+
+/// The columns, the assignee's apart. They are named, as the values with a name of their own are, with
+/// the words of the API whatever the agent's language, as the columns of an import are, so that what is
+/// made out of one file in a spreadsheet holds for the next.
+const COLUMNS: [&str; 22] = [
+    "number",
+    "title",
+    "opened_at",
+    "customer",
+    "topic",
+    "priority",
+    "origin",
+    "asset",
+    "state",
+    "first_response_at",
+    "first_response_hours",
+    "first_response_sla_hours",
+    "first_response_outcome",
+    "solution_at",
+    "solution_hours",
+    "solution_hours_without_waiting",
+    "solution_sla_hours",
+    "solution_due_at",
+    "solution_outcome",
+    "replies",
+    "reopened",
+    "priority_changed",
+];
+
+/// The last column, where there is one: elsewhere it is left out rather than empty, which would read as
+/// no ticket being assigned.
+const ASSIGNEE: &str = "assignee";
+
+/// A language of the agents' UI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+#[schema(as = StatisticsLanguage)]
+pub enum Language {
+    En,
+    It,
+}
+
+impl Language {
+    pub fn named(tag: &str) -> Option<Language> {
+        match tag {
+            "en" => Some(Language::En),
+            "it" => Some(Language::It),
+            _ => None,
+        }
+    }
+
+    fn tag(self) -> &'static str {
+        match self {
+            Language::En => "en",
+            Language::It => "it",
+        }
+    }
+
+    fn decimal_separator(self) -> char {
+        match self {
+            Language::En => '.',
+            Language::It => ',',
+        }
+    }
+}
+
+/// A file to save.
+pub struct TicketsFile {
+    /// Of letters, digits and `-_.` alone.
+    pub name: String,
+    pub content: Vec<u8>,
+}
+
+/// A ticket of the file.
+#[derive(sqlx::FromRow)]
+struct Row {
+    id: Uuid,
+    number: i64,
+    title: String,
+    created_at: OffsetDateTime,
+    customer_id: Uuid,
+    customer: String,
+    topic_id: Option<Uuid>,
+    priority: Priority,
+    priority_word: String,
+    origin: String,
+    asset: Option<String>,
+    state: String,
+    version: Option<Uuid>,
+    /// None on a ticket whose requester awaits no first response.
+    replied_at: Option<OffsetDateTime>,
+    first_response_given: Option<i64>,
+    first_response_outcome: Option<String>,
+    solved_at: Option<OffsetDateTime>,
+    solution_given: Option<i64>,
+    solution_due_at: Option<OffsetDateTime>,
+    solution_outcome: Option<String>,
+    replies: i64,
+    reopened: bool,
+    priority_changed: bool,
+    /// None also when the file is not to say it.
+    assignee: Option<String>,
+}
+
+/// A ticket with one of the changes of its state or waiting reason before its solution, if any.
+#[derive(sqlx::FromRow)]
+struct ChangeRow {
+    #[sqlx(flatten)]
+    ticket: Row,
+    changed_at: Option<OffsetDateTime>,
+    new_state: Option<TicketState>,
+    new_waiting_reason: Option<WaitingReason>,
+}
+
+/// The SQL of the last deadline of `$kind` of the ticket `t` that did not end as neither met nor missed,
+/// `$9` being now: the time it was given, its due instant and how it ended, one past due and not ended
+/// counting as missed. Expands to a literal, to put into `concat!`.
+macro_rules! last_deadline {
+    ($kind:literal) => {
+        concat!(
+            "SELECT d.working_seconds, d.due_at,
+                    coalesce(d.outcome, CASE WHEN d.due_at < $9 THEN 'missed' END) AS outcome
+             FROM ticket_deadlines d
+             WHERE d.ticket_id = t.id AND d.kind = '",
+            $kind,
+            "' AND d.outcome IS DISTINCT FROM 'neither'
+             ORDER BY d.id DESC LIMIT 1"
+        )
+    };
+}
+
+/// The file of the tickets opened in the period that the customer access and the filters leave, their
+/// times counted in `hours`, for a reader of `language`.
+pub async fn tickets_file(
+    db: &PgPool,
+    reader: Reader<'_>,
+    asked: Asked,
+    filters: Filters,
+    hours: Hours,
+    language: Language,
+    now: OffsetDateTime,
+) -> Result<TicketsFile> {
+    let (mut tx, span) =
+        begin_read(db, reader, asked, filters, CountedFrom::AlwaysKept, now).await?;
+    let with_assignee = span.covered.figures_per_agent.on && reader.sees_others();
+    // A ticket of the period can be replied to and resolved after it.
+    let (hours, counters) = counting_in(&mut tx, hours, span.end.max(now)).await?;
+    let mut file = File {
+        topics: topics::by_id(&mut *tx).await?,
+        states_since: migrations::state_changes_kept_since(&mut *tx).await?,
+        priorities_since: migrations::priority_changes_kept_since(&mut *tx).await?,
+        zone: span.zone,
+        language,
+        counters,
+        with_assignee,
+        csv: csv::WriterBuilder::new()
+            .delimiter(b';')
+            .terminator(csv::Terminator::CRLF)
+            .from_writer(BYTE_ORDER_MARK.to_vec()),
+    };
+    let assignee = with_assignee.then_some(ASSIGNEE);
+    file.csv.write_record(COLUMNS.into_iter().chain(assignee))?;
+    let query = sqlx::query_as(concat!(
+        "SELECT s.*, e.changed_at, e.new_state, e.new_waiting_reason
+         FROM (
+             SELECT t.id, t.number, t.title, t.created_at, t.customer_id, c.name AS customer,
+                    t.topic_id, t.priority, t.priority AS priority_word, t.origin, t.state,
+                    t.sla_version_id AS version,
+                    -- The first as the ticket lists them.
+                    (SELECT a.name FROM ticket_assets l JOIN assets a ON a.id = l.asset_id
+                     JOIN asset_kinds k ON k.id = a.kind_id
+                     WHERE l.ticket_id = t.id ORDER BY lower(k.name), a.name, a.id LIMIT 1) AS asset,
+                    CASE WHEN t.origin IN ('mail', 'portal') THEN
+                        (SELECT min(m.created_at) FROM messages m WHERE m.ticket_id = t.id AND ",
+        is_a_reply!("m"),
+        ") END AS replied_at,
+                    first.working_seconds AS first_response_given,
+                    first.outcome AS first_response_outcome,
+                    solved.id AS solution, solved.changed_at AS solved_at,
+                    due.working_seconds AS solution_given, due.due_at AS solution_due_at,
+                    due.outcome AS solution_outcome,
+                    -- A reply to several key requesters is one, in a message each of the same instant.
+                    (SELECT count(DISTINCT m.created_at) FROM messages m
+                     WHERE m.ticket_id = t.id
+                       AND (solved.id IS NULL OR m.created_at <= solved.changed_at) AND ",
+        is_a_reply!("m"),
+        ") AS replies,
+                    EXISTS (SELECT 1 FROM ticket_history h
+                            WHERE h.ticket_id = t.id AND h.old_state = 'resolved' AND ",
+        still_open!("h.new_state"),
+        ") AS reopened,
+                    EXISTS (SELECT 1 FROM ticket_history h
+                            WHERE h.ticket_id = t.id AND h.new_priority IS NOT NULL) AS priority_changed,
+                    g.name AS assignee
+             FROM tickets t JOIN customers c ON c.id = t.customer_id
+             LEFT JOIN agents g ON $10 AND g.id = t.assignee_id
+             LEFT JOIN LATERAL (",
+        last_deadline!("first_response"),
+        ") first ON true
+             LEFT JOIN LATERAL (",
+        last_deadline!("solution"),
+        ") due ON true
+             LEFT JOIN LATERAL (SELECT h.id, h.changed_at FROM ticket_history h
+                                WHERE h.ticket_id = t.id AND ",
+        solution_stands!(),
+        ") solved ON true
+             WHERE t.created_at >= $7 AND t.created_at < $8 AND ",
+        ticket_counts!(),
+        ") s LEFT JOIN ticket_history e
+             ON e.ticket_id = s.id AND e.id < s.solution
+                AND (e.new_state IS NOT NULL OR e.new_waiting_reason IS NOT NULL)
+         ORDER BY s.number, e.id"
+    ));
+    let mut rows = counting!(query, reader.access, filters)
+        .bind(span.starts[0])
+        .bind(span.end)
+        .bind(now)
+        .bind(with_assignee)
+        .fetch(&mut *tx);
+    let mut ticket: Option<(Row, Vec<Change>)> = None;
+    while let Some(row) = rows.try_next().await? {
+        // Rows that are there already do not make the task wait: it lets others run every so many.
+        consume_budget().await;
+        let row: ChangeRow = row;
+        let change = row.changed_at.map(|changed_at| Change {
+            changed_at,
+            new_state: row.new_state,
+            new_waiting_reason: row.new_waiting_reason,
+        });
+        match &mut ticket {
+            Some((ticket, changes)) if ticket.id == row.ticket.id => changes.extend(change),
+            _ => {
+                let next = (row.ticket, change.into_iter().collect());
+                if let Some((before, changes)) = ticket.replace(next) {
+                    file.write(before, &changes)?;
+                }
+            }
+        }
+    }
+    drop(rows);
+    if let Some((last, changes)) = ticket {
+        file.write(last, &changes)?;
+    }
+    tx.commit().await?;
+    let days = span.covered.period;
+    // Two files of one period differ by the hours their times are counted in.
+    let by_the_clock = match hours.counted {
+        Hours::Sla => "",
+        Hours::Clock => "_clock-hours",
+    };
+    Ok(TicketsFile {
+        name: format!("tickets_{}_{}{by_the_clock}.csv", days.from, days.to),
+        content: file.content()?,
+    })
+}
+
+/// The file as it is written.
+struct File {
+    topics: HashMap<Uuid, TicketTopic>,
+    /// Since when the core keeps every change of a ticket's state, and of its priority.
+    states_since: Option<OffsetDateTime>,
+    priorities_since: Option<OffsetDateTime>,
+    zone: TimeZone,
+    language: Language,
+    counters: Counters,
+    with_assignee: bool,
+    csv: csv::Writer<Vec<u8>>,
+}
+
+impl File {
+    /// Writes the row of `ticket`, whose state and waiting reason went through `changes` before its
+    /// solution.
+    fn write(&mut self, ticket: Row, changes: &[Change]) -> Result<()> {
+        let older_than =
+            |since: Option<OffsetDateTime>| since.is_some_and(|since| ticket.created_at < since);
+        // Its times are in no figure, though its instants are told where there are any.
+        let before_history = older_than(self.states_since);
+        let counted = |at: Option<OffsetDateTime>| {
+            at.filter(|_| !before_history).map(|at| TicketRow {
+                id: ticket.id,
+                in_period: true,
+                before_history,
+                customer_id: ticket.customer_id,
+                priority: ticket.priority,
+                topic_id: ticket.topic_id,
+                version: ticket.version,
+                created_at: ticket.created_at,
+                at,
+            })
+        };
+        let wait = counted(ticket.replied_at).and_then(|ticket| self.counters.wait(&ticket));
+        let solution = counted(ticket.solved_at)
+            .and_then(|ticket| to_solution(ticket, changes, &mut self.counters));
+        let instant = |at: Option<OffsetDateTime>| self.instant(at);
+        let time = |time: Option<Duration>| self.hours(time.map(Duration::whole_seconds));
+        let topic = ticket.topic_id.and_then(|id| self.topics.get(&id));
+        let topic = topic.and_then(|topic| topic.path.get(self.language.tag()));
+        let mut cells = vec![
+            ticket.number.to_string(),
+            as_text(&ticket.title),
+            instant(Some(ticket.created_at))?,
+            as_text(&ticket.customer),
+            as_text(topic.map_or("", String::as_str)),
+            ticket.priority_word,
+            ticket.origin,
+            as_text(ticket.asset.as_deref().unwrap_or("")),
+            ticket.state,
+            instant(ticket.replied_at)?,
+            time(wait),
+            self.hours(ticket.first_response_given),
+            ticket.first_response_outcome.unwrap_or_default(),
+            instant(ticket.solved_at)?,
+            time(solution.as_ref().map(|solution| solution.whole)),
+            time(solution.as_ref().map(|solution| solution.worked_on)),
+            self.hours(ticket.solution_given),
+            instant(ticket.solution_due_at)?,
+            ticket.solution_outcome.unwrap_or_default(),
+            ticket.replies.to_string(),
+            happened(ticket.reopened, before_history),
+            happened(ticket.priority_changed, older_than(self.priorities_since)),
+        ];
+        if self.with_assignee {
+            cells.push(as_text(ticket.assignee.as_deref().unwrap_or("")));
+        }
+        self.csv.write_record(&cells)?;
+        if self.csv.get_ref().len() > MAX_BYTES {
+            return rule(format!(
+                "the file would be larger than {} MB, the most the help desk makes: choose a shorter \
+                 period, or filter the tickets",
+                MAX_BYTES / (1024 * 1024)
+            ));
+        }
+        Ok(())
+    }
+
+    /// An instant by the installation's clock, with what that is ahead of UTC by, to the second.
+    fn instant(&self, at: Option<OffsetDateTime>) -> Result<String> {
+        let Some(at) = at else {
+            return Ok(String::new());
+        };
+        Ok(self
+            .zone
+            .local(at)?
+            .replace_nanosecond(0)?
+            .format(&Rfc3339)?)
+    }
+
+    /// Seconds in hours, with the decimals that tell each second from the next.
+    fn hours(&self, seconds: Option<i64>) -> String {
+        let Some(seconds) = seconds else {
+            return String::new();
+        };
+        let ten_thousandths = (seconds * 10_000 + 1_800) / 3_600;
+        format!(
+            "{}{}{:04}",
+            ten_thousandths / 10_000,
+            self.language.decimal_separator(),
+            ten_thousandths % 10_000
+        )
+    }
+
+    fn content(self) -> Result<Vec<u8>> {
+        Ok(self
+            .csv
+            .into_inner()
+            .map_err(csv::IntoInnerError::into_error)?)
+    }
+}
+
+/// `yes`, or `no`, or nothing where a ticket is older than the record of such changes and has none in it:
+/// it may have had one.
+fn happened(recorded: bool, older_than_the_record: bool) -> String {
+    match (recorded, older_than_the_record) {
+        (true, _) => "yes",
+        (false, false) => "no",
+        (false, true) => "",
+    }
+    .into()
+}
+
+/// A text that comes from outside as the cell that holds it. A spreadsheet runs one that starts as a
+/// formula does, after white space too, or takes it for a number: an apostrophe before it makes it a
+/// text. The wide forms of the signs, which some spreadsheets take for the signs, count as them.
+fn as_text(text: &str) -> String {
+    let starts_unseen = text.starts_with(char::is_control);
+    let unseen = |c: char| {
+        c.is_whitespace()
+            || c.is_control()
+            || matches!(c, '\u{200B}'..='\u{200F}' | '\u{2060}' | '\u{FEFF}')
+    };
+    let formula = text.trim_start_matches(unseen).starts_with([
+        '=', '+', '-', '@', '\u{FF1D}', '\u{FF0B}', '\u{FF0D}', '\u{FF20}',
+    ]);
+    if formula || starts_unseen {
+        format!("'{text}")
+    } else {
+        text.to_owned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::proposals::UI_LANGUAGES;
+
+    /// A language the UI speaks is one the file can be asked for in, so that a new one gets its separator
+    /// of decimals.
+    #[test]
+    fn every_language_of_the_ui_is_known() {
+        for tag in UI_LANGUAGES {
+            assert_eq!(Language::named(tag).unwrap().tag(), *tag);
+        }
+        assert_eq!(Language::named("xx"), None);
+    }
+
+    #[test]
+    fn what_a_spreadsheet_would_take_for_a_formula_is_written_as_text() {
+        for formula in [
+            "=1+1",
+            "+1",
+            "-1",
+            "@SUM(A1)",
+            "\t=1",
+            "\rtext",
+            "\ntext",
+            " =1",
+            "\u{A0}+1",
+            "\u{FEFF}=1",
+            "\u{200B}=1",
+            "\u{FF1D}1",
+        ] {
+            assert_eq!(as_text(formula), format!("'{formula}"));
+        }
+        for text in [
+            "",
+            "Printer",
+            "a=1",
+            "'quoted'",
+            " led by a space",
+            "1-2",
+            "\"=1",
+        ] {
+            assert_eq!(as_text(text), text);
+        }
+    }
+}

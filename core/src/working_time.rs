@@ -164,6 +164,14 @@ impl TimeZone {
             .ok_or(NoAnswer::TooFar)
     }
 
+    /// `instant` as the zone's clock reads it, with what that is ahead of UTC by.
+    pub fn local(&self, instant: OffsetDateTime) -> Result<OffsetDateTime, NoAnswer> {
+        let ahead = i32::try_from(self.offset_at(instant.unix_timestamp_nanos())? / SECOND)
+            .map_err(|_| NoAnswer::TooFar)?;
+        let ahead = UtcOffset::from_whole_seconds(ahead).map_err(|_| NoAnswer::TooFar)?;
+        instant.checked_to_offset(ahead).ok_or(NoAnswer::TooFar)
+    }
+
     /// The first instant of a day in the zone: its midnight, or, where the clock skips midnight,
     /// the instant it goes on from. So the days follow one another with nothing between them,
     /// whatever the clock does.

@@ -20,7 +20,7 @@ use crate::topics::topic_or_under;
 
 impl Reader<'_> {
     /// Whether they see the figures of the other agents too, while figures per agent are on.
-    fn sees_others(self) -> bool {
+    pub(super) fn sees_others(self) -> bool {
         self.grant.has(Permission::ViewFiguresOfOtherAgents)
     }
 }

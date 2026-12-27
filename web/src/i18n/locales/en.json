@@ -1226,6 +1226,8 @@
   "services.addHint": "The help desk's own organization uses a new service from the start.",
   "services.addSubmit": "Add service",
   "statistics.title": "Statistics",
+  "statistics.exportCsv": "Export CSV",
+  "statistics.exporting": "Preparing the CSV file…",
   "statistics.scope": "{period}, {filters}",
   "statistics.noFilters": "no filters",
   "statistics.withCustomer": "customer {name}",

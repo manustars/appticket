@@ -333,6 +333,7 @@ mod agents;
 mod changed_tickets;
 mod customers;
 mod deadlines;
+mod export;
 mod sorted_messages;
 mod times;
 
@@ -341,6 +342,7 @@ pub use agents::{Agent, agents_to_filter_on};
 pub use changed_tickets::ChangedTickets;
 pub use customers::{CustomersFigures, customers};
 pub use deadlines::{DeadlinesNow, MissedDeadline};
+pub use export::{Language, tickets_file};
 pub use sorted_messages::SortedFigure;
 pub use times::{Hours, TimesFigures, times};
 use times::{HoursCounted, Taken, TimeFigure};

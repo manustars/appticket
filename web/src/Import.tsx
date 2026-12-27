@@ -3,6 +3,7 @@
 import { useId, useRef, useState } from 'react'
 import { applyImport, previewImport, Refused, type ImportFile, type ImportKind, type ImportReport, type ImportRow } from './api/client'
 import { Card } from './Card'
+import { download } from './download'
 import { useI18n } from './i18n/context'
 import { PageHead } from './PageHead'
 import { Problem } from './Problem'
@@ -46,17 +47,6 @@ async function readText(file: File): Promise<string> {
   } catch {
     throw new NotUtf8(file.name)
   }
-}
-
-/** Offers `text` as a file named `name` to save. */
-function download(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }))
-  const link = document.createElement('a')
-  link.href = url
-  link.download = name
-  link.click()
-  // The browser reads the file after the click has been handled, not during it.
-  setTimeout(() => URL.revokeObjectURL(url), 10_000)
 }
 
 export function Import({ onSignedOut }: { onSignedOut: () => void }) {
@@ -200,7 +190,7 @@ function FileResult({ kind, rows, leftOut, applied }: {
   const count = (outcome: ImportRow['outcome']) => rows.filter((r) => r.outcome === outcome).length
   return (
     <Card title={t(`import.file.${kind}`)} actions={leftOut && (
-      <button type="button" onClick={() => download(`${kind}-left-out.csv`, leftOut)}>
+      <button type="button" onClick={() => download(`${kind}-left-out.csv`, new Blob([leftOut], { type: 'text/csv;charset=utf-8' }))}>
         {t('import.downloadLeftOut')}
       </button>
     )}>

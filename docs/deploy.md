@@ -369,7 +369,9 @@ assigned to them, and the whole page can be filtered on them. With the permissio
 every agent, on the customers of one's customer access. The table of the Team tab counts tickets
 and tells no time, in the order of the agents' names, never ranked. The page filtered on an agent
 gives instead every figure of the tickets assigned to them, on every tab: also how long their first
-responses and their solutions took, and the deadlines met and missed.
+responses and their solutions took, and the deadlines met and missed. The CSV file of the tickets that
+the statistics export names who each is assigned to only while they are on, and only to who has the
+permission; for anyone else it has no such column.
 
 Controlling assets remotely (`assets.remote_control`) opens the desktop, terminal or files of an
 asset, beside its live details, through an add-on that offers remote access
