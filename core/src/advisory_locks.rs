@@ -14,14 +14,15 @@
 //!    [`LINK_REQUESTS_FROM_ADDRESS`]), then the failures they count, and
 //!    [`PROVIDER_SIGN_INS_FROM_ADDRESS`], each in a transaction that takes nothing else; an add-on's
 //!    ticket reference as it opens a ticket; [`ADDON_NAMES`], then the add-ons and their undelivered
-//!    events; an add-on's list of names or of conflicts, taken with nothing else;
-//!    [`SEVERAL_CUSTOMERS`].
+//!    events; an add-on's list of names or of conflicts, taken with nothing else.
 //! 2. The settings of the installation (`installation_settings`): whoever changes them takes after
 //!    them only the sessions and portal links that end with the change, so that a session being
 //!    opened reads them when it is written, after whose it is.
 //! 3. The message of the inbox an agent sorts.
-//! 4. Customers, by id, or in its files' order for an import, under [`SEVERAL_CUSTOMERS`]; then their
-//!    external references and mail domains, a domain read for a new address after that address.
+//! 4. Customers, the one the message is attributed to included: one, or several after
+//!    [`SEVERAL_CUSTOMERS`], by id, or in its files' order for an import, which takes that turn before
+//!    anything else and sorts no message; then their external references and mail domains, a domain
+//!    read for a new address after that address.
 //! 5. Requesters with their addresses, after [`PORTAL_LINKS_TO_ONE`] when a portal link is sent to
 //!    them; then their portal links, after [`PORTAL_LINKS_TO_DOMAIN`], and portal sessions; then key
 //!    requesters.

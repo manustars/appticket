@@ -1,21 +1,20 @@
 // The deadlines of tickets in words for agents: when one is due, and by how much one was late.
 import type { StatisticsMissedDeadline } from './api/client'
+import { dayOf, shortTime, timeOfDay } from './dates'
 import { hoursWords } from './durationWords'
-import { formattingLocale } from './i18n/locale'
 import type { I18n } from './i18n/translate'
 
 /**
- * When a deadline is due, or was, by the calendar of the reader's browser: "today, 14:05", and on
- * another day always with its time too, "28 Dec, 09:00", and its year when it is not this one.
+ * When a deadline is due, or was, by the calendar of the reader's browser, always with its time:
+ * "today, 14:05", "yesterday, 17:30", and on another day "28 Dec, 09:00", with the year when it is not
+ * this one.
  */
 export function dueWords(at: string, now: number, { t, locale }: Pick<I18n, 't' | 'locale'>): string {
-  const [due, today] = [new Date(at), new Date(now)]
-  const written = (options: Intl.DateTimeFormatOptions) =>
-    new Intl.DateTimeFormat(formattingLocale(locale), options).format(due)
-  const time = written({ timeStyle: 'short' })
-  if (due.toDateString() === today.toDateString()) return t('bench.when.today', { time })
-  const year = due.getFullYear() === today.getFullYear() ? {} : { year: 'numeric' as const }
-  return `${written({ day: 'numeric', month: 'short', ...year })}, ${time}`
+  const time = timeOfDay(at, locale)
+  const on = dayOf(at, now)
+  if (on === 'today') return t('bench.when.today', { time })
+  if (on === 'yesterday') return t('deadline.when.yesterday', { time })
+  return t('deadline.when.another', { day: shortTime(at, now, locale), time })
 }
 
 /**

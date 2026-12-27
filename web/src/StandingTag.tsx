@@ -1,5 +1,7 @@
-// Where something with a time to respect stands, as an icon beside the words that say it: a deadline of
-// a ticket, or an inbox message by the inbox time limit.
+// Where something with a time to respect stands, as a tag with an icon beside the words that say it: a
+// deadline of a ticket, or an inbox message by the inbox time limit.
+import type { ReactNode } from 'react'
+import { Tag } from './Tag'
 
 const paths = {
   /** A clock: there is time. */
@@ -14,7 +16,19 @@ const paths = {
   met: 'M5.3 8.3 7.2 10.2 10.8 6',
 } as const
 
-export function StandingIcon({ standing }: { standing: keyof typeof paths }) {
+export type Standing = keyof typeof paths
+
+const tones = { running: undefined, near: 'warn', past: 'danger', stopped: undefined, met: undefined } as const
+
+export function StandingTag({ standing, children }: { standing: Standing; children: ReactNode }) {
+  return (
+    <Tag tone={tones[standing]}>
+      <span className="standing"><StandingIcon standing={standing} />{children}</span>
+    </Tag>
+  )
+}
+
+function StandingIcon({ standing }: { standing: Standing }) {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false" fill="none"
       stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">

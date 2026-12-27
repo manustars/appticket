@@ -172,8 +172,9 @@ pub(crate) async fn start(
         let stopped = kind == Kind::Solution && row.state == TicketState::Waiting;
         sqlx::query(
             "INSERT INTO ticket_deadlines (ticket_id, kind, started_at, working_seconds,
-                                           at_all_hours, due_at, used_microseconds)
-             VALUES ($1, $2, $3, $4, $5, $6, $7)",
+                                           at_all_hours, due_at, used_microseconds,
+                                           sla_version_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
         )
         .bind(ticket)
         .bind(kind)
@@ -182,6 +183,7 @@ pub(crate) async fn start(
         .bind(counting == Counting::AtAllHours)
         .bind((!stopped).then_some(due_at))
         .bind(stopped.then_some(0_i64))
+        .bind(version)
         .execute(&mut **tx)
         .await?;
     }

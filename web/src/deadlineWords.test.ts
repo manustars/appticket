@@ -27,10 +27,14 @@ describe('when a deadline is due', () => {
   })
   it('says the day and the time of another day, before or after', () => {
     expect(dueWords(local(2026, 11, 28, 9, 0), now, en)).toBe('28 Dec, 09:00')
-    expect(dueWords(local(2026, 11, 26, 9, 0), now, itWords)).toBe('26 dic, 09:00')
+    expect(dueWords(local(2026, 11, 25, 9, 0), now, itWords)).toBe('25 dic, 09:00')
+  })
+  it('says yesterday with its time, as the bench calls it', () => {
+    expect(dueWords(local(2026, 11, 26, 9, 0), now, en)).toBe('yesterday, 09:00')
+    expect(dueWords(local(2026, 11, 26, 9, 0), now, itWords)).toBe('ieri, 09:00')
   })
   it('says the year when it is not this one', () => {
-    expect(dueWords(local(2027, 0, 4, 9, 0), now, en)).toBe('4 Jan 2027, 09:00')
+    expect(dueWords(local(2027, 0, 4, 9, 0), now, en)).toBe('04/01/2027, 09:00')
   })
 })
 

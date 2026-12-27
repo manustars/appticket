@@ -1,6 +1,5 @@
-//! What the SLA tab tells beside the shares of deadlines met (docs/domain-rules.md, "Statistics"): the
-//! open tickets with their nearest deadline, the deadlines missed one by one, and what the shares are
-//! read with, the tickets whose priority changed, those reopened and the inbox messages sorted in time.
+//! The deadlines the SLA tab lists beside the shares of those met (docs/domain-rules.md, "Statistics"):
+//! the open tickets with their nearest deadline, and the deadlines missed one by one.
 
 use std::cmp::Reverse;
 use std::collections::HashMap;
@@ -8,17 +7,15 @@ use std::collections::HashMap;
 use futures_util::TryStreamExt;
 use serde::Serialize;
 use sqlx::{PgConnection, PgPool};
-use time::OffsetDateTime;
+use time::{Duration, OffsetDateTime};
 use tokio::task::coop::consume_budget;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
 use super::times::{Hours, counting_in};
-use super::{Figure, Filters, Span, complete_from, whole_percent};
+use super::{Filters, Span};
 use crate::customer_access::CustomerAccess;
 use crate::error::Result;
-use crate::migrations;
-use crate::slas::written_day;
 use crate::ticket_deadlines::{self, Kind, State, TicketDeadline};
 use crate::tickets::Priority;
 // `ticket_counts!` expands to it.
@@ -139,14 +136,16 @@ pub struct MissedDeadline {
     kind: Kind,
     #[serde(with = "time::serde::rfc3339")]
     due_at: OffsetDateTime,
-    /// When it ended; null while it has not, and is later by the minute.
+    /// When it ended; null while it has not, and how late it is still grows.
     #[serde(with = "time::serde::rfc3339::option")]
     ended_at: Option<OffsetDateTime>,
-    /// By how much it was late when it ended, or is now, in seconds: by the clock for one that counted
-    /// at all hours, else in the hours of the SLA the ticket has now, or of the default SLA when it has
-    /// none, and then 0 when none of them went by since it was due. Null when it cannot be counted in
-    /// them, as when they are no hours on any day.
+    /// By how much it was late when it ended, or is now, in seconds, a part of one counting whole: by
+    /// the clock for one that counted at all hours, else in the hours of the SLA it was given by, as
+    /// that read then, whatever SLA the ticket has now. 0 only when none of those hours went by since
+    /// it was due; null when it cannot be counted in them, as when they are no hours on any day.
     late_seconds: Option<i64>,
+    /// Whether that is by the clock.
+    at_all_hours: bool,
 }
 
 /// A deadline missed as it is gone through: what it is listed by, and which it is.
@@ -157,15 +156,21 @@ struct Late {
     id: i64,
 }
 
-/// Keeps the first [`LISTED`]: the latest first, then the one due first, and last those whose lateness
+/// Keeps the first [`LISTED`]: the most late first, then the one due first, and last those whose lateness
 /// cannot be counted.
-fn keep_the_latest(late: &mut Vec<Late>) {
+fn keep_the_most_late(late: &mut Vec<Late>) {
     late.sort_unstable_by_key(|late| (Reverse(late.seconds), late.due_at, late.id));
     late.truncate(LISTED);
 }
 
-/// The deadlines that the figure of those missed in the period counts, the latest first: the first 100
-/// of them. In the caller's transaction.
+/// The seconds of `time`, a part of one counting as a whole one: a deadline late by less than a second is
+/// late.
+fn seconds_begun(time: Duration) -> i64 {
+    time.whole_seconds() + i64::from(time.subsec_nanoseconds() > 0)
+}
+
+/// The deadlines that the figure of those missed in the period counts, the most late first: the first
+/// 100 of them. In the caller's transaction.
 pub(super) async fn missed_in_period(
     db: &mut PgConnection,
     access: &CustomerAccess,
@@ -184,7 +189,7 @@ pub(super) async fn missed_in_period(
     let (_, mut counters) = counting_in(db, Hours::Sla, span.end).await?;
     let query = sqlx::query_as(concat!(
         "SELECT d.id, d.due_at, coalesce(d.ended_at, $8) AS late_until, d.at_all_hours,
-                t.sla_version_id AS version
+                d.sla_version_id AS version
          FROM ticket_deadlines d JOIN tickets t ON t.id = d.ticket_id
          WHERE ",
         deadline_counts!("$6", "$7", "$8"),
@@ -209,16 +214,16 @@ pub(super) async fn missed_in_period(
             counters.between(row.version, row.due_at, row.late_until)
         };
         late.push(Late {
-            seconds: time.map(|time| time.whole_seconds()),
+            seconds: time.map(seconds_begun),
             due_at: row.due_at,
             id: row.id,
         });
         if late.len() == 2 * LISTED {
-            keep_the_latest(&mut late);
+            keep_the_most_late(&mut late);
         }
     }
     drop(rows);
-    keep_the_latest(&mut late);
+    keep_the_most_late(&mut late);
 
     type Told = (
         i64,
@@ -228,10 +233,12 @@ pub(super) async fn missed_in_period(
         Priority,
         Kind,
         Option<OffsetDateTime>,
+        bool,
     );
     let ids: Vec<i64> = late.iter().map(|late| late.id).collect();
     let told: Vec<Told> = sqlx::query_as(
-        "SELECT d.id, t.number, t.title, c.name, t.priority, d.kind, d.ended_at
+        "SELECT d.id, t.number, t.title, c.name, t.priority, d.kind, d.ended_at,
+                d.at_all_hours
          FROM ticket_deadlines d JOIN tickets t ON t.id = d.ticket_id
          JOIN customers c ON c.id = t.customer_id
          WHERE d.id = ANY($1)",
@@ -243,7 +250,7 @@ pub(super) async fn missed_in_period(
     Ok(late
         .into_iter()
         .filter_map(|late| {
-            let (_, ticket_number, title, customer_name, priority, kind, ended_at) =
+            let (_, ticket_number, title, customer_name, priority, kind, ended_at, at_all_hours) =
                 told.remove(&late.id)?;
             Some(MissedDeadline {
                 ticket_number,
@@ -254,148 +261,8 @@ pub(super) async fn missed_in_period(
                 due_at: late.due_at,
                 ended_at,
                 late_seconds: late.seconds,
+                at_all_hours,
             })
         })
         .collect())
-}
-
-/// Tickets counted from one kind of change in their history.
-#[derive(Debug, Serialize, ToSchema)]
-#[schema(as = StatisticsChangedTickets)]
-pub struct ChangedTickets {
-    #[serde(flatten)]
-    figure: Figure,
-    /// The day from which such changes are all known, when the period or the one before starts earlier
-    /// and a ticket counted here is older: those before count for nothing. Null when nothing is missing.
-    #[schema(format = Date)]
-    complete_from: Option<String>,
-}
-
-/// The tickets whose priority changed in the period, and those reopened in it after being resolved, each
-/// counted once however many times it was. `known_from` says, for each, from which day that is known.
-pub(super) async fn changed_tickets(
-    db: &mut PgConnection,
-    access: &CustomerAccess,
-    filters: Filters,
-    span: &Span,
-    known_from: [Option<time::Date>; 2],
-) -> Result<[ChangedTickets; 2]> {
-    let query = sqlx::query_as(concat!(
-        "SELECT count(DISTINCT ticket_id) FILTER (WHERE of_priority AND in_period),
-                count(DISTINCT ticket_id) FILTER (WHERE of_priority AND NOT in_period),
-                count(DISTINCT ticket_id) FILTER (WHERE NOT of_priority AND in_period),
-                count(DISTINCT ticket_id) FILTER (WHERE NOT of_priority AND NOT in_period)
-         FROM (
-             SELECT h.ticket_id, h.changed_at >= $7 AS in_period,
-                    h.new_priority IS NOT NULL AS of_priority
-             FROM ticket_history h JOIN tickets t ON t.id = h.ticket_id
-             WHERE h.changed_at >= $6 AND h.changed_at < $8
-               AND (h.new_priority IS NOT NULL
-                    OR h.old_state = 'resolved' AND ",
-        still_open!("h.new_state"),
-        ") AND ",
-        ticket_counts!(),
-        ") changes"
-    ));
-    let (priority, priority_before, reopened, reopened_before): (i64, i64, i64, i64) =
-        counting!(query, access, filters)
-            .bind(span.before_from)
-            .bind(span.starts[0])
-            .bind(span.end)
-            .fetch_one(db)
-            .await?;
-    let [priority_from, reopened_from] = known_from;
-    let changed = |value: i64, before: i64, from: Option<time::Date>| ChangedTickets {
-        figure: Figure::new(value, from.is_none().then_some(before)),
-        complete_from: from.map(written_day),
-    };
-    Ok([
-        changed(priority, priority_before, priority_from),
-        changed(reopened, reopened_before, reopened_from),
-    ])
-}
-
-/// From which day [`changed_tickets`] knows each of the two, when it is not all along.
-pub(super) async fn changes_known_from(
-    db: &PgPool,
-    access: &CustomerAccess,
-    filters: Filters,
-    span: &Span,
-) -> Result<[Option<time::Date>; 2]> {
-    let first = span.zone.day_at(span.before_from)?;
-    let priority = migrations::priority_changes_kept_since(db).await?;
-    let state = migrations::state_changes_kept_since(db).await?;
-    Ok([
-        complete_from(db, &span.zone, first, access, filters, priority).await?,
-        complete_from(db, &span.zone, first, access, filters, state).await?,
-    ])
-}
-
-/// How many of the inbox messages sorted that had a limit were sorted within it.
-#[derive(Debug, Serialize, ToSchema)]
-#[schema(as = StatisticsSortedMessages)]
-pub struct Sorted {
-    within: i64,
-    /// The messages sorted while an inbox time limit was set and could be counted. One still waiting is
-    /// not among them, also when it is past the limit.
-    of: i64,
-    /// The share within the limit in whole hundredths, rounded down. Null when there is no such message.
-    percent: Option<i64>,
-}
-
-impl Sorted {
-    fn new((within, of): (i64, i64)) -> Sorted {
-        Sorted {
-            within,
-            of,
-            percent: whole_percent(within, of),
-        }
-    }
-}
-
-/// The inbox messages sorted in the period, beside those sorted in the period before.
-#[derive(Debug, Serialize, ToSchema)]
-#[schema(as = StatisticsSortedMessagesFigure)]
-pub struct SortedFigure {
-    #[serde(flatten)]
-    sorted: Sorted,
-    before: Sorted,
-}
-
-/// Counts, for an agent with `access`, the messages the inbox showed them: for a limited one, those that
-/// were attributed to one of their customers. The filters go by the ticket the message is on now, while
-/// the agent may read it, else by the customer it was attributed to, with no topic, priority or origin.
-pub(super) async fn sorted_messages(
-    db: &mut PgConnection,
-    access: &CustomerAccess,
-    filters: Filters,
-    span: &Span,
-) -> Result<SortedFigure> {
-    let query = sqlx::query_as(concat!(
-        "SELECT count(*) FILTER (WHERE in_period AND within), count(*) FILTER (WHERE in_period),
-                count(*) FILTER (WHERE NOT in_period AND within),
-                count(*) FILTER (WHERE NOT in_period)
-         FROM (
-             SELECT m.sorted_at >= $7 AS in_period, m.sorted_at <= m.to_be_sorted_by AS within
-             FROM messages m
-             LEFT JOIN tickets t ON t.id = m.ticket_id
-                                AND ($1::uuid[] IS NULL OR t.customer_id = ANY($1))
-             WHERE m.to_be_sorted_by IS NOT NULL AND m.sorted_at >= $6 AND m.sorted_at < $8
-               AND ($1::uuid[] IS NULL OR m.sorted_for_customer_id = ANY($1))
-               AND ($2::uuid IS NULL OR coalesce(t.customer_id, m.sorted_for_customer_id) = $2)
-               AND ",
-        ticket_is_filtered!(),
-        ") sorted"
-    ));
-    let (within, of, within_before, of_before): (i64, i64, i64, i64) =
-        counting!(query, access, filters)
-            .bind(span.before_from)
-            .bind(span.starts[0])
-            .bind(span.end)
-            .fetch_one(db)
-            .await?;
-    Ok(SortedFigure {
-        sorted: Sorted::new((within, of)),
-        before: Sorted::new((within_before, of_before)),
-    })
 }

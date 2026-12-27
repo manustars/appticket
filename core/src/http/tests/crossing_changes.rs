@@ -14,6 +14,7 @@ use crate::testing;
 
 const HOLD_TICKET: &str = "SELECT 1 FROM tickets WHERE id = $1 FOR UPDATE";
 const HOLD_CUSTOMER: &str = "SELECT 1 FROM customers WHERE id = $1 FOR UPDATE";
+const HOLD_REQUESTER: &str = "SELECT 1 FROM requesters WHERE id = $1 FOR UPDATE";
 const HOLD_AGENT: &str = "SELECT 1 FROM agents WHERE id = $1 FOR UPDATE";
 const HOLD_ROLE: &str = "SELECT 1 FROM roles WHERE id = $1 FOR UPDATE";
 
@@ -461,6 +462,103 @@ async fn a_ticket_moved_alone_and_its_requester_moved_wait_in_turn(db: PgPool) {
         assert_eq!(alone.0, expected, "{}", alone.1);
         let ticket = admin.get(&format!("/api/tickets/{}", tickets.child)).await;
         assert_eq!(ticket["customer"]["id"], json!(tickets.elsewhere));
+    }
+}
+
+/// Two customers by the order of their ids: at the first Ada, who has departed, and Ivo, with a ticket;
+/// and a message of Ada's waiting in the inbox, which is attributed to that customer.
+struct Departed {
+    from: Uuid,
+    to: Uuid,
+    ada: Uuid,
+    ivo: Uuid,
+    ivo_s: i64,
+    message: Uuid,
+}
+
+impl Departed {
+    async fn new(db: &PgPool, n: usize) -> Departed {
+        let ([from, to], _) = two_customers(db, n).await;
+        let address = format!("ada@office{n}.test");
+        let ada = testing::requester(db, from, &address).await;
+        crate::requesters::depart(db, ada).await.unwrap();
+        let ivo = testing::requester(db, from, &format!("ivo@office{n}.test")).await;
+        Departed {
+            from,
+            to,
+            ada,
+            ivo,
+            ivo_s: testing::ticket(db, from, Some(ivo), &format!("<one@office{n}.test>")).await,
+            message: testing::inbox_message(db, &address).await,
+        }
+    }
+
+    /// Ivo moves to the other customer.
+    async fn ivo_moves(&self, api: &Client) -> (StatusCode, Value) {
+        let to = json!({"customer_id": self.to});
+        let uri = format!("/api/requesters/{}/move", self.ivo);
+        api.call("POST", &uri, Some(to)).await
+    }
+
+    /// The message is on the ticket `number`, sorted for the customer it was attributed to.
+    async fn is_sorted(&self, db: &PgPool, number: i64) {
+        let sorted: (Option<Uuid>, Option<Uuid>) =
+            sqlx::query_as("SELECT ticket_id, sorted_for_customer_id FROM messages WHERE id = $1")
+                .bind(self.message)
+                .fetch_one(db)
+                .await
+                .unwrap();
+        let ticket = ticket_id(db, number).await;
+        assert_eq!(sorted, (Some(ticket), Some(self.from)));
+    }
+}
+
+/// A message attributed to a customer is attached to a ticket as the ticket's requester moves away from
+/// that customer: both are done.
+#[sqlx::test]
+async fn attaching_a_message_and_a_move_from_its_customer_are_both_done(db: PgPool) {
+    let api = Client::new(&db).await;
+    for (n, attached_first) in [true, false].into_iter().enumerate() {
+        let desk = Departed::new(&db, n).await;
+        let uri = format!("/api/inbox/{}/attach", desk.message);
+        let onto = json!({"ticket_number": desk.ivo_s});
+        let (attached, moved) = crossed(
+            &db,
+            (HOLD_TICKET, ticket_id(&db, desk.ivo_s).await),
+            attached_first,
+            api.call("POST", &uri, Some(onto)),
+            desk.ivo_moves(&api),
+        )
+        .await;
+        assert!(attached.0.is_success(), "{attached_first}: {}", attached.1);
+        assert!(moved.0.is_success(), "{attached_first}: {}", moved.1);
+        desk.is_sorted(&db, desk.ivo_s).await;
+    }
+}
+
+/// A ticket of one customer is opened from a message attributed to another one, as a requester moves
+/// between the two: both are done.
+#[sqlx::test]
+async fn opening_a_ticket_from_a_message_and_a_move_from_its_customer_are_both_done(db: PgPool) {
+    let api = Client::new(&db).await;
+    for (n, opened_first) in [true, false].into_iter().enumerate() {
+        let desk = Departed::new(&db, n).await;
+        let uri = format!("/api/inbox/{}/ticket", desk.message);
+        let of = json!({"customer_id": desk.to});
+        // Each has taken what it takes of the customers when it waits for the requester.
+        let held = if opened_first { desk.ada } else { desk.ivo };
+        let (opened, moved) = crossed(
+            &db,
+            (HOLD_REQUESTER, held),
+            opened_first,
+            api.call("POST", &uri, Some(of)),
+            desk.ivo_moves(&api),
+        )
+        .await;
+        assert!(opened.0.is_success(), "{opened_first}: {}", opened.1);
+        assert!(moved.0.is_success(), "{opened_first}: {}", moved.1);
+        desk.is_sorted(&db, opened.1["number"].as_i64().unwrap())
+            .await;
     }
 }
 

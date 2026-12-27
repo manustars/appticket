@@ -16947,7 +16947,7 @@
               "null"
             ],
             "format": "date",
-            "description": "The day from which the figures are complete, when the period or the one before starts\nearlier: the first whole day on which the core kept every change of a ticket's state. A\nticket resolved before is counted as opened only. Null when nothing is missing, as when no\nticket counted here was opened before the core kept them, and always for the deadlines, the\nproposals and the remote sessions, of which there is none that the core did not keep."
+            "description": "The day from which the figures are complete, when the period or the one before starts\nearlier: the first whole day on which the core kept every change of a ticket's state. A\nticket resolved before is counted as opened only. Null when nothing is missing, as when no\nticket counted here was opened before the core kept them, and always for the deadlines, the\nproposals and the remote sessions, of which there is none that the core did not keep: a figure\nbeside those that is not complete says so itself."
           },
           "period": {
             "$ref": "#/components/schemas/StatisticsPeriod"
@@ -17110,9 +17110,14 @@
           "customer_name",
           "priority",
           "kind",
-          "due_at"
+          "due_at",
+          "at_all_hours"
         ],
         "properties": {
+          "at_all_hours": {
+            "type": "boolean",
+            "description": "Whether that is by the clock."
+          },
           "customer_name": {
             "type": "string",
             "description": "The customer and the priority the ticket has now."
@@ -17127,7 +17132,7 @@
               "null"
             ],
             "format": "date-time",
-            "description": "When it ended; null while it has not, and is later by the minute."
+            "description": "When it ended; null while it has not, and how late it is still grows."
           },
           "kind": {
             "$ref": "#/components/schemas/TicketDeadlineKind"
@@ -17138,7 +17143,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "By how much it was late when it ended, or is now, in seconds: by the clock for one that counted\nat all hours, else in the hours of the SLA the ticket has now, or of the default SLA when it has\nnone, and then 0 when none of them went by since it was due. Null when it cannot be counted in\nthem, as when they are no hours on any day."
+            "description": "By how much it was late when it ended, or is now, in seconds, a part of one counting whole: by\nthe clock for one that counted at all hours, else in the hours of the SLA it was given by, as\nthat read then, whatever SLA the ticket has now. 0 only when none of those hours went by since\nit was due; null when it cannot be counted in them, as when they are no hours on any day."
           },
           "priority": {
             "$ref": "#/components/schemas/Priority"
@@ -17763,7 +17768,7 @@
                 "items": {
                   "$ref": "#/components/schemas/StatisticsMissedDeadline"
                 },
-                "description": "The deadlines that `missed` counts, one by one, the latest first: the first 100 of them."
+                "description": "The deadlines that `missed` counts, one by one, the most late first: the first 100 of\nthem."
               },
               "now": {
                 "$ref": "#/components/schemas/StatisticsDeadlinesNow",

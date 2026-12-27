@@ -4,6 +4,7 @@
 import type { ReactNode } from 'react'
 import type {
   SlaPriorityTimes, StatisticsChangedTickets, StatisticsQuery, StatisticsShare, StatisticsShareFigure, StatisticsSla,
+  StatisticsSortedMessages,
 } from './api/client'
 import { Card } from './Card'
 import type { LineSeries, Series } from './chart'
@@ -13,6 +14,7 @@ import { Change, FigureBox } from './FigureBox'
 import { useI18n } from './i18n/context'
 import { LineChart } from './LineChart'
 import { MeasureBar } from './MeasureBar'
+import { PartBox } from './PartBox'
 import { MissedDeadlines, OpenByDeadline } from './SlaDeadlines'
 import { timeWords } from './slaWords'
 import {
@@ -30,8 +32,8 @@ export function StatisticsSlaTab({ answer, query }: { answer: StatisticsSla; que
   // What counts with no SLA too.
   const besideShares = (
     <>
-      <ChangedBox label={t('statistics.sla.priorityChanged')} figure={answer.priority_changed} from={answer.period.from} />
-      <ChangedBox label={t('statistics.sla.reopened')} figure={answer.reopened} from={answer.period.from} />
+      <ChangedBox label={t('statistics.sla.priorityChanged')} figure={answer.priority_changed} />
+      <ChangedBox label={t('statistics.sla.reopened')} figure={answer.reopened} />
       <InboxBox figure={answer.inbox_sorted} byTicket={Boolean(query.topic || query.priority || query.origin)} />
     </>
   )
@@ -102,37 +104,35 @@ function ShareBox({ label, figure, toRespect }: { label: string; figure: Statist
   )
 }
 
-/** Tickets counted by a change in their history, and from which day those are known when not since `from`. */
-function ChangedBox({ label, figure, from }: { label: string; figure: StatisticsChangedTickets; from: string }) {
+/** Tickets counted by a change in their history, and from which day those are known when not all are. */
+function ChangedBox({ label, figure }: { label: string; figure: StatisticsChangedTickets }) {
   const i18n = useI18n()
   const { complete_from: known } = figure
   return (
     <CountBox label={label} value={i18n.formatNumber(figure.value)} empty={figure.value === 0} line={(
       <>
-        {known && known > from && <>{i18n.t('statistics.sla.countedFrom', { day: dayWords(known, i18n.locale) })}<br /></>}
+        {known && <>{i18n.t('statistics.sla.countedFrom', { day: dayWords(known, i18n.locale) })}<br /></>}
         <Change {...changeWords(figure, i18n)} />
       </>
     )} />
   )
 }
 
+/** The inbox messages sorted, as a share says them: those within the limit are the ones met. */
+const asShare = ({ within, of, percent }: StatisticsSortedMessages) => ({ met: within, of, percent })
+
 /** The share of the inbox messages sorted within the inbox time limit: how many of how many, and its change. */
 function InboxBox({ figure, byTicket }: { figure: StatisticsSla['inbox_sorted']; byTicket: boolean }) {
-  const i18n = useI18n()
-  const { t, formatNumber } = i18n
-  const asShare = ({ within, of, percent }: Omit<typeof figure, 'before'>) => ({ met: within, of, percent })
-  const share = asShare(figure)
-  const change = shareChangeWords({ ...share, before: asShare(figure.before) }, i18n, 'statistics.sla.inbox.noneBefore')
+  const { t, formatNumber } = useI18n()
   return (
-    <CountBox label={t('statistics.sla.inbox')} value={percentWords(share, i18n)} empty={figure.of === 0} line={(
-      <>
-        {figure.of === 0 ? t('statistics.sla.inbox.none')
-          : t('statistics.sla.inbox.of', { within: formatNumber(figure.within), of: formatNumber(figure.of) })}
-        {byTicket && <><br />{t('statistics.sla.inbox.ofTickets')}</>}
-        <br />
-        <Change {...change} />
-      </>
-    )} />
+    <PartBox label={t('statistics.sla.inbox')} part={asShare(figure)} before={asShare(figure.before)}
+      noneBefore="statistics.sla.inbox.noneBefore" how={(
+        <>
+          {figure.of === 0 ? t('statistics.sla.inbox.none')
+            : t('statistics.sla.inbox.of', { within: formatNumber(figure.within), of: formatNumber(figure.of) })}
+          {byTicket && <><br />{t('statistics.sla.inbox.ofTickets')}</>}
+        </>
+      )} />
   )
 }
 

@@ -429,6 +429,26 @@ pub(crate) async fn share_for_ticket(tx: &mut Transaction<'_, Postgres>, id: Uui
     }
 }
 
+/// [`share_for_ticket`] of `id`, for a ticket opened from a message attributed to `attributed`, which the
+/// message sorted refers to: the two are taken by id, as by every change that takes several customers.
+pub(crate) async fn share_for_ticket_from_message(
+    tx: &mut Transaction<'_, Postgres>,
+    id: Uuid,
+    attributed: Option<Uuid>,
+) -> Result<()> {
+    let Some(other) = attributed.filter(|attributed| *attributed != id) else {
+        return share_for_ticket(tx, id).await;
+    };
+    before_several(tx, &[id, other]).await?;
+    if other < id {
+        lock_to_refer_to(tx, &[other]).await?;
+        share_for_ticket(tx, id).await
+    } else {
+        share_for_ticket(tx, id).await?;
+        lock_to_refer_to(tx, &[other]).await
+    }
+}
+
 /// Adds a customer with the mail domains of its requesters. The help desk's own organization is
 /// created once, at setup, from the command line.
 pub async fn create(db: &PgPool, name: &str, domains: &[String]) -> Result<Uuid> {

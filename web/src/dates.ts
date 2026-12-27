@@ -35,3 +35,19 @@ export function shortTime(iso: string, now: number, locale: Locale): string {
       : { dateStyle: 'short' }
   return new Intl.DateTimeFormat(formattingLocale(locale), options).format(at)
 }
+
+/** Where the day of `at` falls by the calendar of the reader's browser, seen from `now`. */
+export function dayOf(at: string, now: number): 'today' | 'yesterday' | 'another' {
+  const then = new Date(at)
+  const today = new Date(now)
+  const sameDay = (a: Date, b: Date) =>
+    a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
+  if (sameDay(then, today)) return 'today'
+  // The day before by the calendar, whatever the length of the day the clocks change on.
+  const dayBefore = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1)
+  return sameDay(then, dayBefore) ? 'yesterday' : 'another'
+}
+
+/** The time of an instant in short, in the reader's language: "14:05". */
+export const timeOfDay = (at: string, locale: Locale) =>
+  new Intl.DateTimeFormat(formattingLocale(locale), { timeStyle: 'short' }).format(new Date(at))

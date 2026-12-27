@@ -315,10 +315,14 @@ macro_rules! deadline_counts {
 }
 
 // After the macros above, which they use too.
+mod changed_tickets;
 mod deadlines;
+mod sorted_messages;
 mod times;
 
-pub use deadlines::{ChangedTickets, DeadlinesNow, MissedDeadline, SortedFigure};
+pub use changed_tickets::ChangedTickets;
+pub use deadlines::{DeadlinesNow, MissedDeadline};
+pub use sorted_messages::SortedFigure;
 pub use times::{Hours, TimesFigures, times};
 use times::{HoursCounted, Taken, TimeFigure};
 
@@ -362,7 +366,8 @@ pub struct Covered {
     /// earlier: the first whole day on which the core kept every change of a ticket's state. A
     /// ticket resolved before is counted as opened only. Null when nothing is missing, as when no
     /// ticket counted here was opened before the core kept them, and always for the deadlines, the
-    /// proposals and the remote sessions, of which there is none that the core did not keep.
+    /// proposals and the remote sessions, of which there is none that the core did not keep: a figure
+    /// beside those that is not complete says so itself.
     #[schema(format = Date)]
     complete_from: Option<String>,
 }
@@ -394,7 +399,8 @@ enum CountedFrom<'a> {
     /// The changes of state, of the tickets that the customer access and the filters leave.
     ChangesOfState(&'a CustomerAccess, Filters),
     /// What the core kept each of since the first there was: the deadlines, or the proposals and the
-    /// remote sessions.
+    /// remote sessions. The figures beside the deadlines that count changes in the tickets' history
+    /// say for themselves from which day they are complete.
     AlwaysKept,
 }
 
@@ -1000,7 +1006,8 @@ pub struct SlaFigures {
     by_customer: Vec<SharesOfCustomer>,
     /// The tickets open now by their nearest deadline.
     now: DeadlinesNow,
-    /// The deadlines that `missed` counts, one by one, the latest first: the first 100 of them.
+    /// The deadlines that `missed` counts, one by one, the most late first: the first 100 of
+    /// them.
     missed_deadlines: Vec<MissedDeadline>,
     /// The tickets whose priority changed in the period, whether or not they have a deadline: their
     /// times started again.
@@ -1169,7 +1176,7 @@ pub async fn sla(
     now: OffsetDateTime,
 ) -> Result<SlaFigures> {
     let span = Span::asked(db, asked, CountedFrom::AlwaysKept, now).await?;
-    let known_from = deadlines::changes_known_from(db, access, filters, &span).await?;
+    let known_from = changed_tickets::changes_known_from(db, access, filters, &span).await?;
     // All of one moment, so that the deadlines missed are listed as they are counted; but for where the
     // deadlines of the open tickets stand, read right after.
     let mut tx = one_moment(db).await?;
@@ -1225,8 +1232,8 @@ pub async fn sla(
         deadlines::missed_in_period(&mut tx, access, filters, &span, now).await?;
     let open = deadlines::open_with_deadlines_first(&mut tx, access, filters).await?;
     let [priority_changed, reopened] =
-        deadlines::changed_tickets(&mut tx, access, filters, &span, known_from).await?;
-    let inbox_sorted = deadlines::sorted_messages(&mut tx, access, filters, &span).await?;
+        changed_tickets::changed_tickets(&mut tx, access, filters, &span, known_from).await?;
+    let inbox_sorted = sorted_messages::sorted_messages(&mut tx, access, filters, &span).await?;
     tx.commit().await?;
 
     let in_period = ended(&rows, |row| row.bucket.is_some_and(|bucket| bucket > 0));

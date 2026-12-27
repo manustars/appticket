@@ -5895,7 +5895,8 @@ export interface components {
              *     earlier: the first whole day on which the core kept every change of a ticket's state. A
              *     ticket resolved before is counted as opened only. Null when nothing is missing, as when no
              *     ticket counted here was opened before the core kept them, and always for the deadlines, the
-             *     proposals and the remote sessions, of which there is none that the core did not keep.
+             *     proposals and the remote sessions, of which there is none that the core did not keep: a figure
+             *     beside those that is not complete says so itself.
              */
             complete_from?: string | null;
             period: components["schemas"]["StatisticsPeriod"];
@@ -5978,22 +5979,24 @@ export interface components {
         };
         /** @description A deadline missed in the period. */
         StatisticsMissedDeadline: {
+            /** @description Whether that is by the clock. */
+            at_all_hours: boolean;
             /** @description The customer and the priority the ticket has now. */
             customer_name: string;
             /** Format: date-time */
             due_at: string;
             /**
              * Format: date-time
-             * @description When it ended; null while it has not, and is later by the minute.
+             * @description When it ended; null while it has not, and how late it is still grows.
              */
             ended_at?: string | null;
             kind: components["schemas"]["TicketDeadlineKind"];
             /**
              * Format: int64
-             * @description By how much it was late when it ended, or is now, in seconds: by the clock for one that counted
-             *     at all hours, else in the hours of the SLA the ticket has now, or of the default SLA when it has
-             *     none, and then 0 when none of them went by since it was due. Null when it cannot be counted in
-             *     them, as when they are no hours on any day.
+             * @description By how much it was late when it ended, or is now, in seconds, a part of one counting whole: by
+             *     the clock for one that counted at all hours, else in the hours of the SLA it was given by, as
+             *     that read then, whatever SLA the ticket has now. 0 only when none of those hours went by since
+             *     it was due; null when it cannot be counted in them, as when they are no hours on any day.
              */
             late_seconds?: number | null;
             priority: components["schemas"]["Priority"];
@@ -6270,7 +6273,10 @@ export interface components {
             met: components["schemas"]["StatisticsFigure"];
             /** @description The deadlines of both kinds missed in the period. */
             missed: components["schemas"]["StatisticsFigure"];
-            /** @description The deadlines that `missed` counts, one by one, the latest first: the first 100 of them. */
+            /**
+             * @description The deadlines that `missed` counts, one by one, the most late first: the first 100 of
+             *     them.
+             */
             missed_deadlines: components["schemas"]["StatisticsMissedDeadline"][];
             /** @description The tickets open now by their nearest deadline. */
             now: components["schemas"]["StatisticsDeadlinesNow"];

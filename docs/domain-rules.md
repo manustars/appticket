@@ -692,9 +692,13 @@ Decided in [ADR 0021](adr/0021-figures-per-agent-are-off-until-the-help-desk-tur
 - How many deadlines were met or missed is compared only with a period that starts after the help
   desk's first SLA was made, as no ticket could have a deadline before.
 - The deadlines missed are also listed one by one, the most late first: how late is counted until the
-  deadline ended, or until now for one that has not, by the clock for a time that counts at all hours
-  and else in the coverage of the SLA the ticket has now, or of the default SLA for a ticket without
-  one. None of that coverage may have gone by, and where it has no hours how late is not told.
+  deadline ended, or until now for one that has not, in the hours the deadline was given in: by the
+  clock for a time that counts at all hours, which the list says, and else in the coverage of the SLA it
+  was given by, as that read then. The core keeps that SLA with the deadline, so that neither a move, a
+  change of priority or of the SLA nor another default changes how late one already missed was; the
+  installation's country and time zone are those of now. A deadline from before the core kept it is
+  counted by the SLA its ticket had at the upgrade, or by the default SLA. None of that coverage may
+  have gone by, and where it has no hours how late is not told.
 - The tickets whose priority changed in the period and those reopened in it are counted apart, each
   ticket once however many times it was, with or without a deadline. A ticket counts as reopened when
   it goes from Resolved to Open or to Waiting. Changes of priority are kept from a later release than
@@ -706,7 +710,7 @@ Decided in [ADR 0021](adr/0021-figures-per-agent-are-off-until-the-help-desk-tur
 - An inbox message counts on the day it was sorted, as sorted in time up to the instant it should have
   been sorted by, that instant included. Only the messages sorted while there was a limit that could be
   counted are told: not one sorted before the upgrade that brings this, nor one that still waits, also
-  past the limit.
+  past the limit. So the share does not say that messages wait too long now: the inbox does.
 - A limited agent's figures count, of those messages, the ones the inbox showed them: those attributed to
   one of their customers as they were sorted. Under a customer, a topic, a priority or an origin a
   message counts by the ticket it is on now, where the agent may read it, else under the customer it
