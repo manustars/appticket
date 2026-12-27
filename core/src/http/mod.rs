@@ -24,8 +24,10 @@ use crate::auth::{self, Activity, SESSION_COOKIE, SessionLimits, SignedIn};
 use crate::mail_status::MailStatus;
 use crate::outbound::Sender;
 use crate::sign_in_limits::{Guarded, SignInLimits};
-use crate::slas::SlaRefused;
+use crate::slas::{Day, PriorityTime, SlaRefused};
+use crate::ticket_deadlines::Kind;
 use crate::waiting::WaitingRefused;
+use crate::working_time::NoAnswer;
 use client_address::ClientAddress;
 
 mod addon;
@@ -580,6 +582,7 @@ impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let mut retry_after = None;
         let mut code = None;
+        let mut field = None;
         let (status, error) = match self {
             ApiError::Unauthorized => (StatusCode::UNAUTHORIZED, "not signed in".to_owned()),
             ApiError::BadRequest(why) => (StatusCode::BAD_REQUEST, why),
@@ -602,14 +605,9 @@ impl IntoResponse for ApiError {
                 (StatusCode::CONFLICT, why.to_string())
             }
             ApiError::Sla(why) => {
-                code = Some(match why {
-                    SlaRefused::RetiredAsDefault => ProblemCode::RetiredSlaAsDefault,
-                    SlaRefused::AlreadyRetired => ProblemCode::SlaAlreadyRetired,
-                    SlaRefused::RetiringDefault => ProblemCode::RetiringDefaultSla,
-                    SlaRefused::UnknownTimeZone => ProblemCode::UnknownTimeZone,
-                    SlaRefused::ShareOutOfRange => ProblemCode::ShareToRespectOutOfRange,
-                    SlaRefused::ThresholdOutOfRange => ProblemCode::AtRiskOutOfRange,
-                });
+                let (what, about) = sla_refusal(&why);
+                code = Some(what);
+                field = about;
                 (StatusCode::CONFLICT, why.to_string())
             }
             ApiError::NotFromOwnPages => {
@@ -673,6 +671,7 @@ impl IntoResponse for ApiError {
             Json(Problem {
                 error: sentence(&error),
                 code,
+                field,
             }),
         )
             .into_response();
@@ -682,6 +681,49 @@ impl IntoResponse for ApiError {
                 .insert(header::RETRY_AFTER, HeaderValue::from(seconds));
         }
         response
+    }
+}
+
+/// The code of a refusal about the SLAs, and the part of what was sent it is about, if one: see
+/// [`Problem::field`].
+fn sla_refusal(why: &SlaRefused) -> (ProblemCode, Option<String>) {
+    let name = || Some("name".to_owned());
+    let closed_days = || Some("closed_days".to_owned());
+    let hours = |day: &Day| Some(format!("coverage.{}", day.name()));
+    let time = |time: &PriorityTime| {
+        let kind = match time.kind {
+            Kind::FirstResponse => "first_response",
+            Kind::Solution => "solution",
+        };
+        Some(format!("times.{}.{kind}", time.priority))
+    };
+    match why {
+        SlaRefused::NameMissing => (ProblemCode::SlaNameMissing, name()),
+        SlaRefused::NameTooLong => (ProblemCode::SlaNameTooLong, name()),
+        SlaRefused::NameNotOnOneLine => (ProblemCode::SlaNameNotOnOneLine, name()),
+        SlaRefused::NameTaken(_) => (ProblemCode::SlaNameTaken, name()),
+        SlaRefused::RetiredRenamed | SlaRefused::RetiredEdited => {
+            (ProblemCode::RetiredSlaChanged, None)
+        }
+        SlaRefused::HoursNotWritten(day) => (ProblemCode::DayHoursNotWritten, hours(day)),
+        SlaRefused::ClosesBeforeItOpens(day) => (ProblemCode::DayClosesBeforeItOpens, hours(day)),
+        SlaRefused::TwoIntervals(day) => (ProblemCode::DayWithTwoIntervals, hours(day)),
+        SlaRefused::NoClosedDay => (ProblemCode::ClosedDayNotADay, closed_days()),
+        SlaRefused::TooManyClosedDays => (ProblemCode::TooManyClosedDays, closed_days()),
+        SlaRefused::TimeUnderOne(which) => (ProblemCode::SlaTimeUnderOne, time(which)),
+        SlaRefused::TimeNotCounted(which, NoAnswer::NoCoverage) => {
+            (ProblemCode::SlaTimeWithoutCoverage, time(which))
+        }
+        SlaRefused::TimeNotCounted(which, NoAnswer::TooFar) => {
+            (ProblemCode::SlaTimeTooFar, time(which))
+        }
+        SlaRefused::InstallationTimeZone(_) => (ProblemCode::InstallationTimeZoneUnknown, None),
+        SlaRefused::RetiredAsDefault => (ProblemCode::RetiredSlaAsDefault, None),
+        SlaRefused::AlreadyRetired => (ProblemCode::SlaAlreadyRetired, None),
+        SlaRefused::RetiringDefault => (ProblemCode::RetiringDefaultSla, None),
+        SlaRefused::UnknownTimeZone => (ProblemCode::UnknownTimeZone, None),
+        SlaRefused::ShareOutOfRange => (ProblemCode::ShareToRespectOutOfRange, None),
+        SlaRefused::ThresholdOutOfRange => (ProblemCode::AtRiskOutOfRange, None),
     }
 }
 
@@ -726,6 +768,10 @@ pub struct Problem {
     /// on the answers that need it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub code: Option<ProblemCode>,
+    /// Which part of an SLA it is about, for the UI to say it there: `name`, `coverage.friday`,
+    /// `closed_days`, `times.urgent.first_response`; only on the refusals about one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub field: Option<String>,
 }
 
 /// A refusal that whoever asked, the UI or a script, can tell apart, whatever the wording of `error`.
@@ -742,6 +788,34 @@ pub enum ProblemCode {
     /// A ticket waiting for an agreed intervention on a day before today, by the installation's
     /// time zone.
     AgreedDatePast,
+    /// An SLA with no name.
+    SlaNameMissing,
+    /// A name of an SLA over 100 characters.
+    SlaNameTooLong,
+    /// A name of an SLA on more than one line.
+    SlaNameNotOnOneLine,
+    /// A name that another SLA has, among those not retired.
+    SlaNameTaken,
+    /// A retired SLA renamed or edited.
+    RetiredSlaChanged,
+    /// The hours of a day of a coverage not written as hours and minutes.
+    DayHoursNotWritten,
+    /// Hours of a day of a coverage that do not close after they open.
+    DayClosesBeforeItOpens,
+    /// A day given twice in a coverage.
+    DayWithTwoIntervals,
+    /// A closed day not written as year, month and day, or that is no day of the calendar.
+    ClosedDayNotADay,
+    /// More closed days than an SLA lists.
+    TooManyClosedDays,
+    /// A time of an SLA of less than 1.
+    SlaTimeUnderOne,
+    /// A time of an SLA counted in a coverage with no hours on any day.
+    SlaTimeWithoutCoverage,
+    /// A time of an SLA that ends further ahead than the product counts.
+    SlaTimeTooFar,
+    /// What needs the installation's time zone, while the core does not know the one there is.
+    InstallationTimeZoneUnknown,
     /// A retired SLA made the default.
     RetiredSlaAsDefault,
     /// An SLA retired that is retired already.

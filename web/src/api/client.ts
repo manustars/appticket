@@ -113,18 +113,23 @@ export class Unauthorized extends Error {}
 /**
  * A request the core refused; `message` is the core's own explanation when it gave one, `code`
  * what went wrong when the core names it, `retryAfter` the seconds to wait before trying again when
- * it says so.
+ * it says so, `field` the part of an SLA it is about when the core says one.
  */
 export class Refused extends Error {
   readonly status: number
   readonly code: Schemas['ProblemCode'] | null
   readonly retryAfter: number | null
+  readonly field: string | null
 
-  constructor(status: number, message: string, code: Schemas['ProblemCode'] | null = null, retryAfter: number | null = null) {
+  constructor(
+    status: number, message: string, code: Schemas['ProblemCode'] | null = null, retryAfter: number | null = null,
+    field: string | null = null,
+  ) {
     super(message)
     this.status = status
     this.code = code
     this.retryAfter = retryAfter
+    this.field = field
   }
 }
 
@@ -174,29 +179,33 @@ async function call(method: string, path: string, body?: unknown, { keepalive = 
   })
   if (response.status === 401) throw new Unauthorized()
   if (!response.ok) {
-    const { message, code } = await problem(response, method, path)
+    const { message, code, field } = await problem(response, method, path)
     // The core gives seconds; absent, or a date from something in between, it is no number.
     const retryAfter = Number.parseInt(response.headers.get('retry-after') ?? '', 10)
-    throw new Refused(response.status, message, code, Number.isNaN(retryAfter) ? null : retryAfter)
+    throw new Refused(response.status, message, code, Number.isNaN(retryAfter) ? null : retryAfter, field)
   }
   return response
 }
 
 /**
  * The `{error}` text of a failed response, or a generic sentence when the body has none, with its
- * `code` if any.
+ * `code` and `field` if any.
  */
-async function problem(response: Response, method: string, path: string): Promise<{ message: string, code: Schemas['ProblemCode'] | null }> {
+async function problem(
+  response: Response, method: string, path: string,
+): Promise<{ message: string, code: Schemas['ProblemCode'] | null, field: string | null }> {
   let message = `${method} ${path} failed with ${response.status}`
   let code: Schemas['ProblemCode'] | null = null
+  let field: string | null = null
   try {
     const body = (await response.json()) as Partial<Schemas['Problem']>
     if (typeof body.error === 'string' && body.error) message = body.error
     if (typeof body.code === 'string') code = body.code
+    if (typeof body.field === 'string') field = body.field
   } catch {
     // Not JSON: fall through.
   }
-  return { message, code }
+  return { message, code, field }
 }
 
 async function json<T>(method: string, path: string, body?: unknown, options?: CallOptions): Promise<T> {
@@ -627,6 +636,22 @@ export async function changeSlaSettings(settings: SlaSettings): Promise<void> {
 }
 
 const slaPath = (id: string) => `/api/slas/${encodeURIComponent(id)}`
+
+/** Makes an SLA, the default if it is the first; returns its id. */
+export async function createSla(name: string, content: SlaContent): Promise<string> {
+  const request: Schemas['NewSla'] = { name, content }
+  return (await json<Schemas['Created']>('POST', '/api/slas', request)).id
+}
+
+export async function renameSla(id: string, name: string): Promise<void> {
+  const request: Schemas['SlaName'] = { name }
+  await call('PUT', `${slaPath(id)}/name`, request)
+}
+
+/** Gives the SLA a new version, which says `content`: the tickets that have one before keep it. */
+export async function editSla(id: string, content: SlaContent): Promise<void> {
+  await call('POST', `${slaPath(id)}/versions`, content)
+}
 
 /** Makes the SLA the default, in place of the one that is. */
 export async function makeSlaDefault(id: string): Promise<void> {

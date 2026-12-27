@@ -852,7 +852,10 @@ async fn what_cannot_be_asked_is_refused_with_a_sentence(db: PgPool) {
                tell what day it is: someone who manages SLAs has to set it again.";
     assert_eq!(
         admin.call("GET", OVERVIEW, None).await,
-        (refused, json!({"error": why}))
+        (
+            refused,
+            json!({"error": why, "code": "installation_time_zone_unknown"})
+        )
     );
 }
 

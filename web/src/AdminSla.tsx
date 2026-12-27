@@ -1,6 +1,6 @@
 // The help desk's SLAs and what the installation says for all of them (ADR 0019): the list of the
-// SLAs, where the default is chosen and an SLA is retired, the two standard values, and the country
-// and the time zone. Every agent who opens the administration reads it; who manages SLAs changes it.
+// SLAs, where the default is chosen, an SLA is retired and each opens on its own (SlaEditor.tsx), the
+// two standard values, and the country and the time zone. Every agent who opens the administration reads it; who manages SLAs changes it.
 import { Fragment, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
   changeSlaSettings, getSlaSettings, listSlas, makeSlaDefault, Refused, retireSla,
@@ -11,6 +11,7 @@ import { countryName } from './countries'
 import { useI18n } from './i18n/context'
 import { Problem } from './Problem'
 import { RowProblem } from './RowProblem'
+import { go, newSlaHref, slaHref } from './route'
 import { canInstallationWide, useSession } from './session'
 import { SlaClosedDays, SlaTimes } from './SlaParts'
 import { coverageWords } from './slaWords'
@@ -107,8 +108,20 @@ function Slas({ slas, manages, reload, onChanged, onSignedOut }: PartProps & { s
   }
 
   return (
-    <Card title={t('slas.title')} line={t('slas.line')}>
-      {slas.length === 0 ? <p className="notice">{t('slas.none')}</p> : (
+    <Card title={t('slas.title')} line={t('slas.line')} actions={manages && slas.length > 0 && (
+      <button type="button" className="primary" onClick={() => go(newSlaHref)}>{t('slas.new')}</button>
+    )}>
+      {slas.length === 0 ? (
+        <>
+          <p className="notice">{t('slas.none')}</p>
+          {manages && (
+            <div className="saved-choice">
+              <button type="button" className="primary" onClick={() => go(newSlaHref)}>{t('slas.first')}</button>
+              <span className="hint">{t('slas.firstHint')}</span>
+            </div>
+          )}
+        </>
+      ) : (
         <>
           <div className="table-scroll">
             <table ref={table} className="data slas">
@@ -151,7 +164,7 @@ function SlaRow({ sla, manages, busy, onMakeDefault, onRetire }: {
   return (
     <tr data-sla={sla.id} className={sla.retired_at ? 'retired' : ''}>
       <td>
-        <strong className="sla-name" tabIndex={-1}>{name}</strong>
+        <a className="sla-name" href={slaHref(sla.id)}>{name}</a>
         {sla.is_default && <> <Tag tone="accent">{t('slas.default')}</Tag></>}
         {sla.retired_at && <> <Tag tone="ended">{t('slas.retiredOn', { date: formatTime(sla.retired_at) })}</Tag></>}
         {/* Under the name, so that a narrow window shows them without scrolling the table. The

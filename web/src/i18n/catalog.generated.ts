@@ -12,6 +12,20 @@ export interface Messages {
   "error.unreachable": { plural: false; placeholders: never; tags: never }
   "error.addressOutsideDomains": { plural: false; placeholders: never; tags: never }
   "error.agreedDatePast": { plural: false; placeholders: never; tags: never }
+  "error.slaNameMissing": { plural: false; placeholders: never; tags: never }
+  "error.slaNameTooLong": { plural: false; placeholders: never; tags: never }
+  "error.slaNameNotOnOneLine": { plural: false; placeholders: never; tags: never }
+  "error.slaNameTaken": { plural: false; placeholders: never; tags: never }
+  "error.retiredSlaChanged": { plural: false; placeholders: never; tags: never }
+  "error.dayHoursNotWritten": { plural: false; placeholders: never; tags: never }
+  "error.dayClosesBeforeItOpens": { plural: false; placeholders: never; tags: never }
+  "error.dayWithTwoIntervals": { plural: false; placeholders: never; tags: never }
+  "error.closedDayNotADay": { plural: false; placeholders: never; tags: never }
+  "error.tooManyClosedDays": { plural: false; placeholders: never; tags: never }
+  "error.slaTimeUnderOne": { plural: false; placeholders: never; tags: never }
+  "error.slaTimeWithoutCoverage": { plural: false; placeholders: never; tags: never }
+  "error.slaTimeTooFar": { plural: false; placeholders: never; tags: never }
+  "error.installationTimeZoneUnknown": { plural: false; placeholders: never; tags: never }
   "error.retiredSlaAsDefault": { plural: false; placeholders: never; tags: never }
   "error.slaAlreadyRetired": { plural: false; placeholders: never; tags: never }
   "error.retiringDefaultSla": { plural: false; placeholders: never; tags: never }
@@ -768,6 +782,70 @@ export interface Messages {
   "slas.timeZoneHint": { plural: false; placeholders: never; tags: never }
   "slas.countryAndTimeZoneHint": { plural: false; placeholders: never; tags: never }
   "slas.countryAndTimeZoneSaved": { plural: false; placeholders: never; tags: never }
+  "slas.new": { plural: false; placeholders: never; tags: never }
+  "slas.first": { plural: false; placeholders: never; tags: never }
+  "slas.firstHint": { plural: false; placeholders: never; tags: never }
+  "slaEditor.back": { plural: false; placeholders: never; tags: never }
+  "slaEditor.title": { plural: false; placeholders: "name"; tags: never }
+  "slaEditor.newTitle": { plural: false; placeholders: never; tags: never }
+  "slaEditor.firstTitle": { plural: false; placeholders: never; tags: never }
+  "slaEditor.firstName": { plural: false; placeholders: never; tags: never }
+  "slaEditor.line": { plural: false; placeholders: never; tags: never }
+  "slaEditor.newLine": { plural: false; placeholders: never; tags: never }
+  "slaEditor.firstLine": { plural: false; placeholders: never; tags: never }
+  "slaEditor.notFound": { plural: false; placeholders: never; tags: never }
+  "slaEditor.retired": { plural: false; placeholders: never; tags: never }
+  "slaEditor.discard": { plural: false; placeholders: never; tags: never }
+  "slaEditor.confirmLeave": { plural: false; placeholders: never; tags: never }
+  "slaEditor.confirmLeaveNew": { plural: false; placeholders: never; tags: never }
+  "slaEditor.overtaken": { plural: false; placeholders: never; tags: never }
+  "slaEditor.saved": { plural: false; placeholders: "name"; tags: never }
+  "slaEditor.renamed": { plural: false; placeholders: "name"; tags: never }
+  "slaEditor.renamedOnly": { plural: false; placeholders: "name"; tags: never }
+  "slaEditor.made": { plural: false; placeholders: "name"; tags: never }
+  "slaEditor.name": { plural: false; placeholders: never; tags: never }
+  "slaEditor.nameHint": { plural: false; placeholders: never; tags: never }
+  "slaEditor.coverage": { plural: false; placeholders: never; tags: never }
+  "slaEditor.coverageLine": { plural: false; placeholders: never; tags: never }
+  "slaEditor.days": { plural: false; placeholders: never; tags: never }
+  "slaEditor.hours": { plural: false; placeholders: never; tags: never }
+  "slaEditor.from": { plural: false; placeholders: never; tags: never }
+  "slaEditor.to": { plural: false; placeholders: never; tags: never }
+  "slaEditor.midnightHint": { plural: false; placeholders: never; tags: never }
+  "slaEditor.ownDays": { plural: false; placeholders: never; tags: never }
+  "slaEditor.ownDaysHint": { plural: false; placeholders: never; tags: never }
+  "slaEditor.hoursMissing": { plural: false; placeholders: never; tags: never }
+  "slaEditor.worth": { plural: false; placeholders: "day" | "week"; tags: never }
+  "slaEditor.worthNone": { plural: false; placeholders: never; tags: never }
+  "slaEditor.closedDays": { plural: false; placeholders: never; tags: never }
+  "slaEditor.holidays": { plural: false; placeholders: "country"; tags: never }
+  "slaEditor.holidaysHint": { plural: false; placeholders: never; tags: never }
+  "slaEditor.otherDays": { plural: false; placeholders: never; tags: never }
+  "slaEditor.removeDay": { plural: false; placeholders: "day"; tags: never }
+  "slaEditor.newDay": { plural: false; placeholders: never; tags: never }
+  "slaEditor.dayMissing": { plural: false; placeholders: never; tags: never }
+  "slaEditor.dayTwice": { plural: false; placeholders: "day"; tags: never }
+  "slaEditor.dayNotAdded": { plural: false; placeholders: never; tags: never }
+  "slaEditor.times": { plural: false; placeholders: never; tags: never }
+  "slaEditor.timesLine": { plural: false; placeholders: never; tags: never }
+  "slaEditor.timesLineRead": { plural: false; placeholders: never; tags: never }
+  "slaEditor.priority": { plural: false; placeholders: never; tags: never }
+  "slaEditor.firstResponse": { plural: false; placeholders: never; tags: never }
+  "slaEditor.solution": { plural: false; placeholders: never; tags: never }
+  "slaEditor.atAllHours": { plural: false; placeholders: never; tags: never }
+  "slaEditor.fieldOf": { plural: false; placeholders: "field" | "priority"; tags: never }
+  "slaEditor.unitOf": { plural: false; placeholders: "field" | "priority"; tags: never }
+  "slaEditor.unit.minutes": { plural: false; placeholders: never; tags: never }
+  "slaEditor.unit.hours": { plural: false; placeholders: never; tags: never }
+  "slaEditor.unit.working_days": { plural: false; placeholders: never; tags: never }
+  "slaEditor.timesHint": { plural: false; placeholders: never; tags: never }
+  "slaEditor.whoHasThem": { plural: false; placeholders: never; tags: never }
+  "slaEditor.stops": { plural: false; placeholders: never; tags: never }
+  "slaEditor.stopsWaiting": { plural: false; placeholders: never; tags: never }
+  "slaEditor.stopsAgain": { plural: false; placeholders: never; tags: never }
+  "slaEditor.stopsResolved": { plural: false; placeholders: never; tags: never }
+  "slaEditor.stopsPriority": { plural: false; placeholders: never; tags: never }
+  "slaEditor.stopsFirst": { plural: false; placeholders: never; tags: never }
   "sla.everyDay": { plural: false; placeholders: never; tags: never }
   "sla.dayToDay": { plural: false; placeholders: "from" | "to"; tags: never }
   "sla.hours": { plural: false; placeholders: "closes" | "days" | "opens"; tags: never }

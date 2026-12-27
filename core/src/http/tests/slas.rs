@@ -663,6 +663,121 @@ async fn what_the_calculator_cannot_count_is_refused(db: PgPool) {
     assert_eq!(admin.get("/api/slas").await, before);
 }
 
+/// Every refusal of a name or of a content has a code, for the UI to say it in the agent's
+/// language, and says which part of the SLA it is about, for the UI to say it there: the same as an
+/// SLA is made and as it is renamed or edited. A retired SLA is refused as a whole.
+#[sqlx::test]
+async fn a_refusal_says_which_part_of_the_sla_it_is_about(db: PgPool) {
+    let admin = Client::new(&db).await;
+    make(&admin, "Standard", office_hours()).await;
+    let premium = make(&admin, "Premium", office_hours()).await;
+    let [rename, versions] = ["name", "versions"].map(|what| format!("/api/slas/{premium}/{what}"));
+    let about = async |method: &str, uri: &str, body: &Value| {
+        let (status, json) = admin.call(method, uri, Some(body.clone())).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        json!([json["code"], json["field"]])
+    };
+
+    for (name, code) in [
+        (" ".to_owned(), "sla_name_missing"),
+        ("x".repeat(101), "sla_name_too_long"),
+        ("Gold\nSilver".to_owned(), "sla_name_not_on_one_line"),
+        ("standard".to_owned(), "sla_name_taken"),
+    ] {
+        let expected = json!([code, "name"]);
+        let made = json!({"name": name, "content": office_hours()});
+        assert_eq!(about("POST", "/api/slas", &made).await, expected);
+        assert_eq!(
+            about("PUT", &rename, &json!({"name": name})).await,
+            expected
+        );
+    }
+
+    let day = |day: &str, opens: &str, closes: &str| json!({"day": day, "opens": opens, "closes": closes});
+    let monday = || day("monday", "09:00", "10:00");
+    let hours = |amount: i64| json!({"amount": amount, "unit": "hours"});
+    let closed_days = |days: Vec<String>| json!({"coverage": [], "national_holidays_closed": false, "closed_days": days});
+    let too_many = (0..1001).map(|n| format!("{}-01-{:02}", 2027 + n / 28, 1 + n % 28));
+    for (content, code, field) in [
+        (
+            with_one_time(
+                json!([monday(), day("friday", "9", "13:00")]),
+                hours(4),
+                false,
+            ),
+            "day_hours_not_written",
+            "coverage.friday",
+        ),
+        (
+            with_one_time(
+                json!([monday(), day("friday", "13:00", "09:00")]),
+                hours(4),
+                false,
+            ),
+            "day_closes_before_it_opens",
+            "coverage.friday",
+        ),
+        (
+            with_one_time(
+                json!([day("tuesday", "09:00", "10:00"), monday(), monday()]),
+                hours(4),
+                false,
+            ),
+            "day_with_two_intervals",
+            "coverage.monday",
+        ),
+        (
+            closed_days(vec!["2027-02-30".to_owned()]),
+            "closed_day_not_a_day",
+            "closed_days",
+        ),
+        (
+            closed_days(too_many.collect()),
+            "too_many_closed_days",
+            "closed_days",
+        ),
+        (
+            with_one_time(json!([monday()]), hours(0), false),
+            "sla_time_under_one",
+            "times.normal.solution",
+        ),
+        (
+            json!({
+                "coverage": [],
+                "national_holidays_closed": false,
+                "times": {"urgent": {"first_response": {"amount": 30, "unit": "minutes"}}},
+            }),
+            "sla_time_without_coverage",
+            "times.urgent.first_response",
+        ),
+        (
+            with_one_time(
+                json!([monday()]),
+                json!({"amount": 6000, "unit": "working_days"}),
+                false,
+            ),
+            "sla_time_too_far",
+            "times.normal.solution",
+        ),
+    ] {
+        let expected = json!([code, field]);
+        let made = json!({"name": "Gold", "content": content});
+        assert_eq!(about("POST", "/api/slas", &made).await, expected);
+        assert_eq!(about("POST", &versions, &content).await, expected);
+    }
+
+    let (status, json) = admin
+        .call("POST", &format!("/api/slas/{premium}/retire"), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    let retired = json!(["retired_sla_changed", null]);
+    assert_eq!(
+        about("PUT", &rename, &json!({"name": "Gold"})).await,
+        retired
+    );
+    assert_eq!(about("POST", &versions, &office_hours()).await, retired);
+}
+
 /// A version lists a thousand closed days at most, a day written twice counting once: more are
 /// refused, as an SLA is made and as it is edited, and nothing is kept.
 #[sqlx::test]
@@ -988,6 +1103,12 @@ async fn a_time_zone_no_longer_known_does_not_keep_the_other_settings(db: PgPool
         "unknown_time_zone"
     );
     assert_eq!(admin.get("/api/sla-settings").await, settings);
+    // Until it is set again no SLA can be counted: which of the two is wrong has a code of its own.
+    let made = json!({"name": "Standard", "content": office_hours()});
+    assert_eq!(
+        code(&admin, "POST", "/api/slas", put(&made)).await,
+        "installation_time_zone_unknown"
+    );
     settings["time_zone"] = json!("Europe/Rome");
     let (status, json) = admin.call("PUT", "/api/sla-settings", put(&settings)).await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{json}");

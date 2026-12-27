@@ -3,7 +3,7 @@
 // address keeps. Which tabs the last two have is in adminTabs.test.ts and statisticsTabs.test.ts.
 import { describe, expect, it } from 'vitest'
 import {
-  adminHref, customerHref, customerTabs, defaultStatisticsFilters, newTicketHref, onlyOfTickets, parseRoute, statisticsHref, statisticsQuery,
+  adminHref, customerHref, customerTabs, defaultStatisticsFilters, newSlaHref, newTicketHref, onlyOfTickets, parseRoute, slaHref, statisticsHref, statisticsQuery,
   type StatisticsFilters,
 } from './route'
 
@@ -93,6 +93,15 @@ describe('the tab of the administration an address names', () => {
 
   it('a slash after the tab changes nothing', () => {
     expect(parseRoute('#/admin/roles/')).toEqual({ view: 'admin', tab: 'roles' })
+  })
+
+  it('an SLA, or a new one, is open in its tab', () => {
+    const id = '0c5a7f1e-3a52-4c0e-9f43-5a2f6f1f0b11'
+    expect(slaHref(id)).toBe(`#/admin/sla/${id}`)
+    expect(parseRoute(slaHref(id))).toEqual({ view: 'admin', tab: 'sla', item: id })
+    expect(parseRoute(`${slaHref(id)}/`)).toEqual({ view: 'admin', tab: 'sla', item: id })
+    expect(parseRoute(newSlaHref)).toEqual({ view: 'admin', tab: 'sla', item: 'new' })
+    expect(parseRoute('#/admin/sla')).toEqual({ view: 'admin', tab: 'sla' })
   })
 
   it.each(['Roles', 'tab2', 'contracts', '%E0'])('%s, not a tab, still opens the administration', (word) => {

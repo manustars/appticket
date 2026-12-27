@@ -2583,7 +2583,8 @@ export interface paths {
         /**
          * Makes an SLA. The first one made becomes the default. What the calculator of working time
          *     cannot count is refused with a sentence: hours that do not close after they open, a day given
-         *     twice, a time in a coverage with no hours on any day, a time that reaches too far.
+         *     twice, a time in a coverage with no hours on any day, a time that reaches too far. Every refusal
+         *     of a name or a content has a `code`, and `field` says which part of the SLA it is about.
          */
         post: operations["create_sla"];
         delete?: never;
@@ -5344,12 +5345,17 @@ export interface components {
         Problem: {
             code?: components["schemas"]["ProblemCode"] | null;
             error: string;
+            /**
+             * @description Which part of an SLA it is about, for the UI to say it there: `name`, `coverage.friday`,
+             *     `closed_days`, `times.urgent.first_response`; only on the refusals about one.
+             */
+            field?: string | null;
         };
         /**
          * @description A refusal that whoever asked, the UI or a script, can tell apart, whatever the wording of `error`.
          * @enum {string}
          */
-        ProblemCode: "address_outside_domains" | "waiting_reason_missing" | "agreed_date_missing" | "agreed_date_past" | "retired_sla_as_default" | "sla_already_retired" | "retiring_default_sla" | "unknown_time_zone" | "share_to_respect_out_of_range" | "at_risk_out_of_range" | "not_from_own_pages" | "local_sign_in_off" | "sign_in_links_unavailable" | "sign_in_links_off";
+        ProblemCode: "address_outside_domains" | "waiting_reason_missing" | "agreed_date_missing" | "agreed_date_past" | "sla_name_missing" | "sla_name_too_long" | "sla_name_not_on_one_line" | "sla_name_taken" | "retired_sla_changed" | "day_hours_not_written" | "day_closes_before_it_opens" | "day_with_two_intervals" | "closed_day_not_a_day" | "too_many_closed_days" | "sla_time_under_one" | "sla_time_without_coverage" | "sla_time_too_far" | "installation_time_zone_unknown" | "retired_sla_as_default" | "sla_already_retired" | "retiring_default_sla" | "unknown_time_zone" | "share_to_respect_out_of_range" | "at_risk_out_of_range" | "not_from_own_pages" | "local_sign_in_off" | "sign_in_links_unavailable" | "sign_in_links_off";
         /** @description The number of assets with a problem. */
         ProblemCount: {
             /** @description The active assets within the agent's customer access whose asset state is `problem`. */

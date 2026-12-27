@@ -7744,7 +7744,7 @@
         "tags": [
           "slas"
         ],
-        "summary": "Makes an SLA. The first one made becomes the default. What the calculator of working time\ncannot count is refused with a sentence: hours that do not close after they open, a day given\ntwice, a time in a coverage with no hours on any day, a time that reaches too far.",
+        "summary": "Makes an SLA. The first one made becomes the default. What the calculator of working time\ncannot count is refused with a sentence: hours that do not close after they open, a day given\ntwice, a time in a coverage with no hours on any day, a time that reaches too far. Every refusal\nof a name or a content has a `code`, and `field` says which part of the SLA it is about.",
         "operationId": "create_sla",
         "requestBody": {
           "content": {
@@ -15773,6 +15773,13 @@
           },
           "error": {
             "type": "string"
+          },
+          "field": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Which part of an SLA it is about, for the UI to say it there: `name`, `coverage.friday`,\n`closed_days`, `times.urgent.first_response`; only on the refusals about one."
           }
         }
       },
@@ -15784,6 +15791,20 @@
           "waiting_reason_missing",
           "agreed_date_missing",
           "agreed_date_past",
+          "sla_name_missing",
+          "sla_name_too_long",
+          "sla_name_not_on_one_line",
+          "sla_name_taken",
+          "retired_sla_changed",
+          "day_hours_not_written",
+          "day_closes_before_it_opens",
+          "day_with_two_intervals",
+          "closed_day_not_a_day",
+          "too_many_closed_days",
+          "sla_time_under_one",
+          "sla_time_without_coverage",
+          "sla_time_too_far",
+          "installation_time_zone_unknown",
           "retired_sla_as_default",
           "sla_already_retired",
           "retiring_default_sla",

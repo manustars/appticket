@@ -12,6 +12,7 @@ import { AdminTopics } from './AdminTopics'
 import type { Permission } from './api/client'
 import type { Key } from './i18n/catalog'
 import type { Session } from './session'
+import { SlaEditor } from './SlaEditor'
 
 interface Entry {
   /** Its word in the address, `#/admin/<id>`: links to it are written down, so it does not change. */
@@ -24,6 +25,8 @@ interface Entry {
   permission: Permission | readonly Permission[] | null
   /** `onChanged`: after a change to what the inbox says, so that it is read again. */
   Screen: ComponentType<{ onChanged: () => void; onSignedOut: () => void }>
+  /** What shows one of the things the tab lists, at an address under the tab's; it draws its own page head. */
+  Item?: ComponentType<{ item: string; onChanged: () => void; onSignedOut: () => void }>
 }
 
 /** The tabs, in the order they are shown. */
@@ -36,7 +39,7 @@ export const adminTabs = [
   { id: 'mail', label: 'admin.mail', permission: ['mail.view', 'slas.manage'], Screen: AdminMail },
   { id: 'remote-sessions', label: 'admin.remoteSessions', permission: null, Screen: AdminRemoteSessions },
   // Read by all of them; its screen lets who manages SLAs change it.
-  { id: 'sla', label: 'admin.sla', permission: null, Screen: AdminSla },
+  { id: 'sla', label: 'admin.sla', permission: null, Screen: AdminSla, Item: SlaEditor },
 ] as const satisfies readonly Entry[]
 
 type Tab = (typeof adminTabs)[number]
