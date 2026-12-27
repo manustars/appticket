@@ -1,7 +1,7 @@
-// The two changes of a ticket that can be undone, its state and its assignee, in their parts that
-// ask the core nothing: who may make them, what undoing one puts back, and whether the ticket is
-// still as the change left it (useUndo.ts runs them).
-import type { StateChange, TicketDetail } from './api/client'
+// The two changes of a ticket that can be undone, its state and its assignee: who may make them,
+// what undoing one puts back, whether the ticket is still as the change left it, and how the core is
+// asked for one, by the ticket's page (TicketView.tsx) and by Undo (useUndo.ts) alike.
+import { setAssignee, setState, type StateChange, type TicketDetail } from './api/client'
 import type { Session } from './session'
 
 /** Whose a ticket is, by id and name; null for nobody. */
@@ -9,6 +9,10 @@ export type Assignee = { id: string; name: string } | null
 
 /** A change of state, as the core is asked for it, or of assignee. */
 export type Change = { state: StateChange } | { assignee: Assignee }
+
+/** Asks the core for `change` on the ticket. */
+export const send = (number: number, change: Change): Promise<void> =>
+  ('state' in change ? setState(number, change.state) : setAssignee(number, change.assignee?.id ?? null))
 
 /** What a ticket has of what these changes change. */
 export type Standing = Pick<TicketDetail, 'state' | 'waiting_reason' | 'agreed_date' | 'turn_since' | 'assignee'>

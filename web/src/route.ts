@@ -102,6 +102,9 @@ export const customerTabs = ['details', 'sites-and-requesters', 'assets', 'servi
 export type CustomerTab = (typeof customerTabs)[number]
 
 export const ticketHref = (number: number) => `#/tickets/${number}`
+
+/** What a ticket is called where the page says where it goes. */
+export const ticketName = (number: number, title: string) => `#${number}, ${title}`
 export const inboxHref = '#/inbox'
 export const customersHref = '#/customers'
 export const importHref = '#/customers/import'

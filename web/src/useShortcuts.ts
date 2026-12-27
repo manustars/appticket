@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { shortcutOf, type KeyAlone } from './shortcuts'
+import { openMenu } from './useMenu'
 
 /** What takes the keys for itself: fields, lists to choose from, menus. */
 const fields = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), '
   + '[role="textbox"], [role="combobox"], [role="listbox"], [role="menu"]'
 /** What is open over the page: a dialog, or what a button of the page opens (useMenu.ts). */
-const overPage = 'dialog[open], .view-menu-list, .agent-menu-panel'
+const overPage = `dialog[open], [${openMenu}]`
 
 /** Whether a key pressed alone is a shortcut now, and not of a field or of what is open. */
 export const keysAreFree = (): boolean =>

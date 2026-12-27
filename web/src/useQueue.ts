@@ -18,8 +18,8 @@ export interface Queue {
    * Reads a page more of `state`, after the rows held. `byItself` says that nobody pressed for it:
    * the end of a group came into view, which a refresh can cause with nobody at the desk, so the
    * request is one of the UI's own and no activity of the agent's (ADR 0013). That is how nearly
-   * every page is asked; a press asks for one, as the agent's activity, only where the page the end
-   * in view asked for failed.
+   * every page is asked. The agent asks for one, as their activity, with the key for the next ticket
+   * at the end of what is read, and by a press where the page the end in view asked for failed.
    */
   more: (state: TicketState, byItself?: boolean) => void
   /** Reads again what is held, after a change the agent made. */

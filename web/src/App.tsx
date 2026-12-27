@@ -49,6 +49,7 @@ import { SessionWarnings } from './SessionWarnings'
 import { Statistics } from './Statistics'
 import { chooseTheme, otherTheme } from './theme'
 import { ThemeSwitcher } from './ThemeSwitcher'
+import { Toasts } from './Toast'
 import { RequesterPage } from './Requester'
 import { usePoll } from './usePoll'
 import { useSignOut } from './useSignOut'
@@ -92,7 +93,13 @@ function App() {
   }
   if (agent === undefined) return null
   if (agent === null) return <SignIn ended={ended} onSignedIn={signedIn} />
-  return <Desk agent={agent} onAgent={setAgent} onSignedOut={signedOut} onLeft={left} onDeadlines={noteDeadlines} />
+  // The toasts go with the desk: none about a ticket is left on, or comes to, the
+  // sign-in page, and whoever signs in next is not offered to undo what another did.
+  return (
+    <Toasts>
+      <Desk agent={agent} onAgent={setAgent} onSignedOut={signedOut} onLeft={left} onDeadlines={noteDeadlines} />
+    </Toasts>
+  )
 }
 
 /**
@@ -299,8 +306,9 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
   if (newTicket > 0 && !onList && route.view !== 'ticket') setNewTicket(0)
   const askNewTicket = useCallback((open: boolean) => setNewTicket((asked) => (open ? asked + 1 : 0)), [])
   const [find, setFind] = useState<FindOpen>(null)
-  // Where the panel that finds things leads, and the key for the next ticket where the queue is not shown: the page's start says its name and takes the keyboard,
-  // as the control that had it may be gone with the page before.
+  // Where the panel that finds things leads, and J and K where the queue is not shown: the page's
+  // start says its name and takes the keyboard, as the control that had it may be gone with the page
+  // before.
   const [ledTo, setLedTo] = useState('')
   const pageStart = useRef<HTMLParagraphElement>(null)
   const open = (href: string, name: string) => {
@@ -426,7 +434,7 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
                 // keeps the queue as it is read and the ticket as it is open.
                 <Bench filters={filters} number={route.view === 'ticket' ? route.number : null} listHref={listHref}
                   inbox={inbox?.length ?? null} newTicket={newTicket} onNewTicket={askNewTicket} onFilters={changeFilters}
-                  onOpen={open} onShortcuts={() => setFind('shortcuts')} undoing={undo.undoing} onUndoable={undo.changed}
+                  onOpen={open} onShortcuts={() => setFind('shortcuts')} undoings={undo.undoings} onUndoable={undo.changed}
                   onChanged={changed} onSignedOut={onSignedOut} />
               )}
             </div>

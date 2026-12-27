@@ -1,6 +1,7 @@
 // The keyboard shortcuts, as "Show the keyboard shortcuts" lists them (Find.tsx), and which key
-// pressed alone is one. A new shortcut is one entry here; what it does is with the part of the
-// screen it acts on, which hears a key pressed alone through useShortcuts.ts.
+// pressed alone is one. A new shortcut is an entry in the list below; one that is a key pressed alone
+// has its key in `keysAlone` first, by which the list names it and useShortcuts.ts hears it. What it
+// does is with the part of the screen it acts on.
 import { isMac } from './findRules'
 import type { Key } from './i18n/catalog'
 
@@ -10,6 +11,12 @@ interface Shortcut {
   does: Key
 }
 
+/** The shortcuts that are a key pressed alone, by what is typed, with their names in the list. */
+export const keysAlone = {
+  j: 'key.j', k: 'key.k', r: 'key.r', n: 'key.n', '?': 'key.question',
+} as const satisfies Record<string, Key>
+export type KeyAlone = keyof typeof keysAlone
+
 /** The key that opens the panel, as this computer has it. */
 export const findKey = () => (isMac() ? 'find.key.mac' : 'find.key')
 
@@ -17,15 +24,15 @@ export const findKey = () => (isMac() ? 'find.key.mac' : 'find.key')
 export const shortcuts = () => [
   {
     where: 'shortcuts.everywhere',
-    list: [{ keys: [findKey()], does: 'find.label' }, { keys: ['key.question'], does: 'find.shortcuts' }],
+    list: [{ keys: [findKey()], does: 'find.label' }, { keys: [keysAlone['?']], does: 'find.shortcuts' }],
   },
   {
     where: 'shortcuts.onBench',
     list: [
-      { keys: ['key.j'], does: 'shortcuts.next' },
-      { keys: ['key.k'], does: 'shortcuts.previous' },
-      { keys: ['key.r'], does: 'shortcuts.reply' },
-      { keys: ['key.n'], does: 'shortcuts.note' },
+      { keys: [keysAlone.j], does: 'shortcuts.next' },
+      { keys: [keysAlone.k], does: 'shortcuts.previous' },
+      { keys: [keysAlone.r], does: 'shortcuts.reply' },
+      { keys: [keysAlone.n], does: 'shortcuts.note' },
     ],
   },
   {
@@ -39,10 +46,6 @@ export const shortcuts = () => [
   { where: 'shortcuts.inComposer', list: [{ keys: ['composer.sendKey'], does: 'shortcuts.send' }] },
 ] as const satisfies readonly { where: Key; list: readonly Shortcut[] }[]
 
-/** The shortcuts that are a key pressed alone. */
-const alone = ['j', 'k', 'r', 'n', '?'] as const
-export type KeyAlone = (typeof alone)[number]
-
 /**
  * The shortcut a key pressed alone is, or null. With Ctrl, Alt or Command it is the browser's or the
  * system's, and so is a letter with Shift; "?" is by what is typed, as many keyboards have it with
@@ -54,5 +57,5 @@ export function shortcutOf(event: Pick<KeyboardEvent,
   if (event.ctrlKey || event.metaKey || event.altKey || event.repeat || event.isComposing || event.defaultPrevented) return null
   const key = event.key.toLowerCase()
   if (event.shiftKey && key !== '?') return null
-  return alone.find((one) => one === key) ?? null
+  return Object.hasOwn(keysAlone, key) ? (key as KeyAlone) : null
 }

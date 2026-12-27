@@ -7,15 +7,15 @@ import { addonName } from './addon'
 import { Avatar } from './Avatar'
 import { CountBox } from './CountBox'
 import {
-  chooseOpen, emptyWords, filtersInForce, groupRows, isLongWait, rowWhen, step, switchChoices,
-  type FilterInForce, type FilterName, type Group, type OpenTicket,
+  chooseOpen, emptyWords, filtersInForce, groupRows, isLongWait, placeOf, rowWhen, step, switchChoices,
+  type FilterInForce, type FilterName, type Group, type OpenTicket, type Place,
 } from './queue'
 import { DepartedMarker } from './DepartedMarker'
 import { useI18n } from './i18n/context'
 import { useNarrow } from './narrow'
 import { NewTicket } from './NewTicket'
 import { PageHeadSlot } from './pageHeadSlot'
-import { go, inboxHref, ticketHref, type TicketFilters } from './route'
+import { go, inboxHref, ticketHref, ticketName, type TicketFilters } from './route'
 import { Segmented } from './Segmented'
 import { useSession } from './session'
 import { Tag } from './Tag'
@@ -28,7 +28,7 @@ import { useNow } from './useNow'
 import { usePoll } from './usePoll'
 import { useQueue } from './useQueue'
 import { keysAreFree, useShortcuts } from './useShortcuts'
-import type { Made, Undoing } from './useUndo'
+import { lastEnded, type Made, type Undoing } from './useUndo'
 
 interface Props {
   /** What the queue is narrowed to. */
@@ -47,8 +47,8 @@ interface Props {
   onOpen: (href: string, name: string) => void
   /** Shows the list of the keyboard shortcuts. */
   onShortcuts: () => void
-  /** The undoing under way, or the last one. */
-  undoing: Undoing | null
+  /** The undoings under way, and the last one of each ticket. */
+  undoings: readonly Undoing[]
   /** The state or the assignee of a ticket was changed, which can be undone. */
   onUndoable: (made: Made) => void
   /** A ticket changed: what else shows tickets reads them again. */
@@ -56,7 +56,7 @@ interface Props {
   onSignedOut: () => void
 }
 
-export function Bench({ filters, number, listHref, inbox, newTicket, onNewTicket, onFilters, onOpen, onShortcuts, undoing, onUndoable, onChanged, onSignedOut }: Props) {
+export function Bench({ filters, number, listHref, inbox, newTicket, onNewTicket, onFilters, onOpen, onShortcuts, undoings, onUndoable, onChanged, onSignedOut }: Props) {
   const { t } = useI18n()
   // Opening tickets by hand is a permission of its own; reading the queue is not.
   const canOpen = useSession().can('tickets.open')
@@ -101,10 +101,10 @@ export function Bench({ filters, number, listHref, inbox, newTicket, onNewTicket
     onChanged()
   }, [refresh, recount, onChanged])
   // An undoing changed a ticket, which need not be the open one.
-  const undone = undoing?.over ? undoing.id : null
+  const undone = lastEnded(undoings)
   const readFor = useRef(undone)
   useEffect(() => {
-    if (undone === null || readFor.current === undone) return
+    if (undone === 0 || readFor.current === undone) return
     readFor.current = undone
     refresh()
     void recount()
@@ -115,19 +115,17 @@ export function Bench({ filters, number, listHref, inbox, newTicket, onNewTicket
   const queueBox = useRef<HTMLElement>(null)
   const { drawn, ...rowFocus } = useMovingRows(groups, queueBox)
 
-  // J and K: the next row and the one before. The place of the open ticket's row is kept for when it
-  // leaves the queue.
-  const lastPlace = useRef<{ ticket: number; place: number } | null>(null)
+  // J and K: the next row and the one before, from the place the open ticket has in this list.
+  const place = useRef<{ listHref: string; is: Place | null }>({ listHref, is: null })
   useLayoutEffect(() => {
-    const place = groups.flatMap((group) => group.rows).findIndex((row) => row.number === open)
-    if (open !== null && place >= 0) lastPlace.current = { ticket: open, place }
-  }, [groups, open])
+    const held = place.current.listHref === listHref ? place.current.is : null
+    place.current = { listHref, is: placeOf(groups, open, held) }
+  }, [groups, open, listHref])
   // The ticket that J was pressed on at the end of what is read of its group: the next one opens
   // once it is read, unless something else happens first.
   const goesOn = useRef<{ from: number | null; error: unknown } | null>(null)
   const move = (by: 1 | -1) => {
-    const place = lastPlace.current?.ticket === open ? lastPlace.current?.place ?? null : null
-    const to = step(groups, { ticket: open, place }, by)
+    const to = step(groups, open, place.current.is, by)
     goesOn.current = null
     if (to === null) return
     if ('read' in to) {
@@ -137,7 +135,7 @@ export function Bench({ filters, number, listHref, inbox, newTicket, onNewTicket
     }
     const { number: next, title } = to.open
     // Where the queue does not show there is no row to give the keyboard to.
-    if (narrow) return onOpen(ticketHref(next), `#${next}, ${title}`)
+    if (narrow) return onOpen(ticketHref(next), ticketName(next, title))
     const row = queueBox.current?.querySelector<HTMLElement>(`[data-ticket="${next}"]`)
     row?.focus({ preventScroll: true })
     row?.scrollIntoView({ block: 'nearest' })
@@ -152,7 +150,7 @@ export function Bench({ filters, number, listHref, inbox, newTicket, onNewTicket
     const waiting = goesOn.current
     if (!waiting) return
     const failed = queue.error !== null && queue.error !== waiting.error
-    const to = step(groups, { ticket: open, place: null }, 1)
+    const to = step(groups, open, place.current.is, 1)
     if (waiting.from === open && !failed && to && 'read' in to) return
     goesOn.current = null
     // Not from under somebody who writes by now.
@@ -234,7 +232,7 @@ export function Bench({ filters, number, listHref, inbox, newTicket, onNewTicket
         <PageHeadSlot value={headSlot}>
           {open !== null ? (
             <TicketView key={open} number={open} backHref={listHref} now={now} row={openRow} onRead={put}
-              undoing={undoing} onUndoable={onUndoable} onChanged={changed} onSignedOut={onSignedOut} />
+              undoings={undoings} onUndoable={onUndoable} onChanged={changed} onSignedOut={onSignedOut} />
           ) : empty && (
             <p className="empty">{t('bench.noTicket')}</p>
           )}

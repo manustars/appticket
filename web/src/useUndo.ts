@@ -2,18 +2,17 @@
 // Undoing sends the change that puts back what there was, as any change is sent, so the core
 // judges it anew; it acts on the ticket the toast names, whatever is open by then. Held by the desk
 // (App.tsx), as the toast outlives the ticket's page and the bench's.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { getTicket, setAssignee, setState, Unauthorized } from './api/client'
+import { useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { getTicket, Unauthorized } from './api/client'
 import { useI18n } from './i18n/context'
 import type { Session } from './session'
-import { leftBy, stillAsLeft, undoOf, type Change, type Standing } from './ticketChanges'
+import { leftBy, send, stillAsLeft, undoOf, type Change, type Left, type Standing } from './ticketChanges'
 import { useToast } from './toastContext'
 
-/** Asks the core for `change` on the ticket. */
-export const send = (number: number, change: Change): Promise<void> =>
-  ('state' in change ? setState(number, change.state) : setAssignee(number, change.assignee?.id ?? null))
-
-/** A change made: what the ticket had before it, and as read after it, or null when that failed. */
+/**
+ * A change made: what the ticket had `before` it, and `after` as its page last read it, which is not
+ * after the change where that reading failed (leftBy tells).
+ */
 export interface Made {
   number: number
   change: Change
@@ -21,36 +20,36 @@ export interface Made {
   after: Standing | null
 }
 
-/** An undoing: under way, or `over`, whatever came of it, when the ticket is to be read again. */
+/** An undoing of a change of ticket `number`. */
 export interface Undoing {
   id: number
   number: number
-  over: boolean
+  /**
+   * Null while under way. Once ended, whatever came of it, 1 for the first of all to end, 2 for the
+   * second and so on: a greater one than before says that the ticket is to be read again.
+   */
+  endedAs: number | null
 }
+
+/** The `endedAs` of the last of `undoings` to end; 0 when none did. */
+export const lastEnded = (undoings: readonly Undoing[]) => Math.max(0, ...undoings.map(({ endedAs }) => endedAs ?? 0))
 
 export function useUndo(session: Session, onChanged: () => void, onSignedOut: () => void) {
   const { t, errorText } = useI18n()
   const toast = useToast()
-  const [undoing, setUndoing] = useState<Undoing | null>(null)
+  const [undoings, setUndoings] = useState<readonly Undoing[]>([])
   const lastId = useRef(0)
-  // The toasts go with the desk, and none comes after it: whoever signs in next is not offered to
-  // undo what another did. Null once the desk is gone; else what takes each off the page.
-  const toasts = useRef<(() => void)[] | null>(null)
-  useEffect(() => {
-    toasts.current = []
-    return () => {
-      toasts.current?.forEach((withdraw) => withdraw())
-      toasts.current = null
-    }
-  }, [])
+  const ended = useRef(0)
 
-  async function undo(number: number, back: Change, left: ReturnType<typeof leftBy>) {
+  async function undo(number: number, back: Change, left: Left) {
     const id = ++lastId.current
-    setUndoing({ id, number, over: false })
+    setUndoings((all) => [...all.filter((one) => one.endedAs === null || one.number !== number), { id, number, endedAs: null }])
     let message: string
+    let undone = false
     try {
       if (stillAsLeft(left, await getTicket(number))) {
         await send(number, back)
+        undone = true
         message = 'state' in back ? t('undo.stateBack', { number, state: t(`state.${back.state.state}`) })
           : back.assignee ? t('undo.assignedBack', { number, name: back.assignee.name })
             : t('undo.unassignedBack', { number })
@@ -64,9 +63,9 @@ export function useUndo(session: Session, onChanged: () => void, onSignedOut: ()
       }
       message = t('undo.failed', { number, error: errorText(error) })
     }
-    if (!toasts.current) return
-    toast({ message })
-    setUndoing({ id, number, over: true })
+    toast({ message, rank: undone ? 'yields' : 'refusal' })
+    const endedAs = ++ended.current
+    setUndoings((all) => all.map((one) => (one.id === id ? { ...one, endedAs } : one)))
     onChanged()
   }
 
@@ -77,18 +76,17 @@ export function useUndo(session: Session, onChanged: () => void, onSignedOut: ()
 
   /** Names a change made, and offers to undo it where it can be. */
   const changed = useCallback(({ number, change, before, after }: Made) => {
-    if (!toasts.current) return
     const back = undoOf(change, before, session)
     const left = leftBy(change, after)
     const message = 'assignee' in change
       ? change.assignee ? t('undo.assigned', { number, name: change.assignee.name }) : t('undo.unassigned', { number })
       : change.state.state === 'closed' ? t('undo.closed', { number })
         : t('undo.state', { number, state: t(`state.${change.state.state}`) })
-    toasts.current.push(toast({
+    toast({
       message,
       action: back ? { label: t('undo.label'), run: () => void latestUndo.current(number, back, left) } : undefined,
-    }))
+    })
   }, [session, t, toast])
 
-  return { undoing, changed }
+  return { undoings, changed }
 }

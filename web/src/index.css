@@ -140,6 +140,12 @@ h1 { font-size: 2rem; font-weight: 800; line-height: 1.2; margin: 0 0 1rem; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+/* A view transition draws only what is given a name for it, such as a row that goes to another group
+   of the queue (useMovingRows.ts), and never the whole page, which stays live under it: to read, type
+   in and press. The code starts none for whoever asked for less motion. */
+:root { view-transition-name: none; }
+::view-transition { pointer-events: none; }
+::view-transition-group(*) { animation-duration: 0.35s; animation-timing-function: ease-in-out; }
 
 /* A button has the fields' border on a fill of its own, so that its edge shows on any ground, the
    glows included. A file field's own button is drawn as the other buttons, not in the browser's
@@ -1927,12 +1933,16 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 .bench-keys { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.9rem; margin: 0; padding-inline: 0.2rem; color: var(--muted); font-size: 0.8667rem; }
 .bench-keys kbd { margin: 0; padding: 0 0.35rem; border: 1px solid var(--field-line); border-radius: 5px; font: inherit; font-size: 0.8333rem; }
 .bench-keys button { padding: 0.2rem 0.3rem; font-size: inherit; }
-@media (hover: none) and (pointer: coarse) { .bench-keys { display: none; } }
-/* A row that goes to another group is seen to go there (useMovingRows.ts): it alone is drawn by the
-   browser meanwhile, and the page under it stays live, to read, type in and press. */
-:root { view-transition-name: none; }
-::view-transition { pointer-events: none; }
-::view-transition-group(*) { animation-duration: 0.35s; animation-timing-function: ease-in-out; }
+/* Where the queue scrolls by itself they stay at its foot, over the rows, on two lines in some
+   languages, and a row the keys go to stops above them. */
+@media (width >= 900px) {
+  .bench-keys { position: sticky; bottom: -0.4rem; margin-inline: -0.4rem; padding: 0.5rem 0.6rem; background: var(--bg); }
+  .bench-queue { scroll-padding-block-end: 5rem; }
+}
+@media (hover: none) and (pointer: coarse) {
+  .bench-keys { display: none; }
+  .bench-queue { scroll-padding-block-end: 0; }
+}
 
 /* The statistics: the period and the filters in one row that wraps, then the tab's figures. */
 .page.statistics { grid-template-columns: minmax(0, 1fr); max-width: var(--page-wide); }

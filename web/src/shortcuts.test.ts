@@ -1,6 +1,6 @@
 // The keys pressed alone: which letter a press is, if any.
 import { describe, expect, it } from 'vitest'
-import { shortcutOf } from './shortcuts'
+import { keysAlone, shortcutOf, shortcuts } from './shortcuts'
 
 const press = (key: string, more: Partial<Parameters<typeof shortcutOf>[0]> = {}) => ({
   key, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, repeat: false, isComposing: false,
@@ -37,4 +37,9 @@ describe('a key pressed alone', () => {
     expect(shortcutOf(press('n', { isComposing: true }))).toBeNull()
     expect(shortcutOf(press('r', { defaultPrevented: true }))).toBeNull()
   })
+})
+
+it('every key pressed alone is in the list of the shortcuts', () => {
+  const listed = shortcuts().flatMap(({ list }) => list.flatMap(({ keys }) => [...keys]))
+  for (const name of Object.values(keysAlone)) expect(listed).toContain(name)
 })

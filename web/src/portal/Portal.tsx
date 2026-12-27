@@ -158,7 +158,7 @@ export function Portal() {
     }
     return <AskLink ended={ended} providerError={providerError} />
   }
-  // Toasts of their own, which go with the page: none about a ticket is left on, or comes to, the
+  // The toasts go with the page: none about a ticket is left on, or comes to, the
   // sign-in page once the requester is signed out.
   return (
     <Toasts>

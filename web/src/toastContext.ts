@@ -9,13 +9,15 @@ export interface ToastContent {
    * does must also be possible from the page, for whoever does not reach it in time.
    */
   action?: { label: string; run: () => void }
+  /**
+   * A refusal keeps its whole time once shown; what yields is shown only once the others had theirs
+   * (toastLine.ts).
+   */
+  rank?: 'refusal' | 'yields'
 }
 
-/**
- * Shows a toast in place of the one shown, if any, or after it while that one's action is under the
- * pointer or has the keyboard. Gives what takes it away before its time, when it no longer holds.
- */
-export type ShowToast = (toast: ToastContent) => () => void
+/** Shows a toast, at once or after the one shown (toastLine.ts). */
+export type ShowToast = (toast: ToastContent) => void
 
 export const ToastContext = createContext<ShowToast | null>(null)
 

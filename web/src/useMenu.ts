@@ -1,5 +1,8 @@
 import { useEffect, useId, useRef, useState, type FocusEvent } from 'react'
 
+/** The attribute of a menu's `wrapper` while it is open, for who asks whether any is (useShortcuts.ts). */
+export const openMenu = 'data-menu-open'
+
 /**
  * What a button opens over the page under it: a view's add-ons, the agent's own menu. It opens and
  * closes with its button; it closes on Escape, the focus going back to the button, on a click
@@ -14,6 +17,8 @@ export function useMenu() {
 
   useEffect(() => {
     if (!open) return
+    const holder = wrapper.current
+    holder?.setAttribute(openMenu, '')
     const outside = (e: MouseEvent) => {
       if (!wrapper.current?.contains(e.target as Node)) setOpen(false)
     }
@@ -25,6 +30,7 @@ export function useMenu() {
     document.addEventListener('mousedown', outside)
     document.addEventListener('keydown', escape)
     return () => {
+      holder?.removeAttribute(openMenu)
       document.removeEventListener('mousedown', outside)
       document.removeEventListener('keydown', escape)
     }

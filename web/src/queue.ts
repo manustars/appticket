@@ -121,31 +121,73 @@ export function chooseOpen(
   return next.ticket === held.ticket && next.chosenFor === held.chosenFor ? held : next
 }
 
-/** The open ticket, and the place its row has, or had when it was last there, counting all the groups. */
-export interface From {
-  ticket: number | null
-  place: number | null
+/** Where the open ticket counts as being in the queue, for the keys that go on from it. */
+export interface Place {
+  ticket: number
+  group: GroupName
+  /** Its row there, and those of the group before and after it, in order, each by `asItWas`. */
+  row: string
+  before: readonly string[]
+  after: readonly string[]
+}
+
+/** A row by its ticket and the turn that ticket is on, which says its place in the group. */
+const asItWas = (row: TicketSummary) => `${row.number} ${row.state} ${row.turn_since}`
+
+/**
+ * The place of `ticket` in the queue, given the one `held` until now. It follows the ticket's row
+ * while the ticket is on the turn it had there. Once its turn is another, as when it is resolved, or
+ * its row left the queue, as when it is given to another agent, the place stays where the agent was
+ * working, between the rows that were around it, also when that is undone: the row may be back at
+ * the other end of its group, or past the rows read. Null for a ticket that never had a row.
+ */
+export function placeOf(groups: readonly Group[], ticket: number | null, held: Place | null): Place | null {
+  const known = held?.ticket === ticket ? held : null
+  for (const { name, rows } of groups) {
+    const at = rows.findIndex((row) => row.number === ticket)
+    if (at < 0) continue
+    const row = asItWas(rows[at])
+    if (known && known.row !== row) return known
+    return {
+      ticket: rows[at].number, group: name, row,
+      before: rows.slice(0, at).map(asItWas), after: rows.slice(at + 1).map(asItWas),
+    }
+  }
+  return known
 }
 
 /**
- * Where the key for the next row (`by` 1) or the previous one (-1) goes from the open ticket: to the
- * row to open, across the groups, or, at the end of a group with more rows than are read, first to
- * the state to read on, so that no ticket is gone over unseen. Null past the ends. From a ticket
- * that left the queue, as one given to another agent, it goes to the row that took its place, or to
- * the one before that; from one that never had a row, down to the first.
+ * How many of `rows` are before `place`: up to the nearest row that was after it and is still where
+ * it was, or, with none left, past the nearest that was before it.
  */
-export function step(groups: readonly Group[], { ticket, place }: From, by: 1 | -1): { open: TicketSummary } | { read: TicketState } | null {
-  const rows = groups.flatMap((group) => group.rows)
-  const at = rows.findIndex((row) => row.number === ticket)
-  if (at < 0) {
-    const to = by === -1 ? (place ?? 0) - 1 : place ?? 0
-    return rows[to] ? { open: rows[to] } : null
+function rowsBefore(rows: readonly TicketSummary[], { before, after }: Place): number {
+  const now = rows.map(asItWas)
+  const next = after.find((row) => now.includes(row))
+  return next !== undefined ? now.indexOf(next) : now.findLastIndex((row) => before.includes(row)) + 1
+}
+
+/**
+ * Where the key for the next row (`by` 1) or the previous one (-1) goes from the open ticket, at its
+ * `place` (placeOf): to the row to open, across the groups, or, at the end of a group with more rows
+ * than are read, first to the state to read on, so that no ticket is gone over unseen. Null past the
+ * ends. From a ticket that never had a row, down to the first.
+ */
+export function step(
+  groups: readonly Group[], ticket: number | null, place: Place | null, by: 1 | -1,
+): { open: TicketSummary } | { read: TicketState } | null {
+  const others = groups.map(({ rows }) => rows.filter((row) => row.number !== ticket))
+  const here = place ? groups.findIndex(({ name }) => name === place.group) : -1
+  if (!place || here < 0) {
+    const first = others.flat()[0]
+    return by === 1 && first ? { open: first } : null
   }
-  if (by === 1) {
-    const ending = groups.find((group) => group.rows.at(-1)?.number === ticket)
-    if (ending?.more) return { read: ending.more }
-  }
-  return rows[at + by] ? { open: rows[at + by] } : null
+  const at = rowsBefore(others[here], place)
+  const before = [...others.slice(0, here).flat(), ...others[here].slice(0, at)]
+  const after = others[here].slice(at)
+  const { more } = groups[here]
+  if (by === 1 && after.length === 0 && more) return { read: more }
+  const to = by === 1 ? [...after, ...others.slice(here + 1).flat()][0] : before.at(-1)
+  return to ? { open: to } : null
 }
 
 /** The tickets, by number, that `after` has in another group than `before`. */
