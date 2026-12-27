@@ -13,7 +13,7 @@ interface Props {
   label?: string
   /** What the card says of its subject in a few words, under the heading; only with a title. */
   line?: ReactNode
-  /** What can be done from the heading, at its other end; only with a title. */
+  /** What can be done from the heading, or is said beside it, at its other end; only with a title. */
   actions?: ReactNode
   /** A class of the screen's own, beside the card's. */
   className?: string

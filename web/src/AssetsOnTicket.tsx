@@ -34,6 +34,7 @@ import { Problem } from './Problem'
 import { addonsOf, offersByView } from './remoteViews'
 import { assetHref } from './route'
 import { useSession } from './session'
+import { Tag } from './Tag'
 import { ticketsOfAsset } from './ticketsOfAsset'
 import { useAction, useLoad } from './useAction'
 import { useNow } from './useNow'
@@ -316,7 +317,7 @@ function AddonLine({ asset: a, addon, details, now }: {
       <strong>{name}</strong>{' '}
       {says.state && <AddonSaying state={says.state} summary={says.summary} />}
       {says.answer === 'asked' && <> <span className="muted">{t('liveDetails.asking', { addon: name })}</span></>}
-      {says.answer === 'none' && <> <span className="marker unavailable">{t('asset.unavailable')}</span></>}
+      {says.answer === 'none' && <> <Tag tone="ended">{t('asset.unavailable')}</Tag></>}
       {details && <LiveProblems details={details} brief />}
       {details && <LiveValues details={details} part="measures" now={now} />}
     </li>

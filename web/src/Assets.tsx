@@ -1,7 +1,7 @@
 // A customer's assets, with their serial number, hardware UUID, site and holder, and where each is:
 // an asset whose kind moves with its holder is at its holder's site while it has a holder; any
 // other asset is at its own site.
-import { useCallback, useId, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type Ref } from 'react'
 import {
   acceptAssetLinkProposal,
   createAsset,
@@ -138,10 +138,11 @@ const sameAs: Record<
  * asset. A proposal whose hardware UUIDs differ by now, as either changed since it was recorded,
  * says so and is only discarded: those are two machines.
  */
-function LinkProposals({ proposals, readOnly, asCard, busy, onAccept, onDiscard }: {
+function LinkProposals({ proposals, readOnly, inCard, list, busy, onAccept, onDiscard }: {
   proposals: AssetLinkProposal[]
   readOnly: boolean
-  asCard: boolean
+  inCard: boolean
+  list: Ref<HTMLUListElement>
   busy: boolean
   onAccept: (p: AssetLinkProposal) => void
   onDiscard: (p: AssetLinkProposal) => void
@@ -152,7 +153,7 @@ function LinkProposals({ proposals, readOnly, asCard, busy, onAccept, onDiscard 
   const content = (
     <>
       <p className="hint">{t('assets.linkProposalsHint')}</p>
-      <ul className="proposal-list">
+      <ul className="proposal-list" ref={list}>
         {proposals.map((p) => {
           // Two hardware UUIDs that both exist and differ are two machines: the core refuses to
           // accept such a proposal, which can only be discarded.
@@ -210,7 +211,7 @@ function LinkProposals({ proposals, readOnly, asCard, busy, onAccept, onDiscard 
       </ul>
     </>
   )
-  if (asCard) return <Card title={t('assets.linkProposals')} className="link-proposals">{content}</Card>
+  if (!inCard) return <Card title={t('assets.linkProposals')} className="link-proposals">{content}</Card>
   return (
     <section className="link-proposals" aria-labelledby={`${id}-title`}>
       <h3 id={`${id}-title`}>{t('assets.linkProposals')}</h3>
@@ -220,35 +221,56 @@ function LinkProposals({ proposals, readOnly, asCard, busy, onAccept, onDiscard 
 }
 
 /**
- * Link proposals with what accepting and discarding them does: a card of the asset's page (`asCard`)
- * or a part of the customer's assets. Each asks for confirmation, then the core; its refusal shows
- * under them. `onAccepted` reads again what accepting changed (the proposals and the asset now
- * linked), `onDiscarded` the proposals.
+ * Link proposals with what accepting and discarding them does: a card of the asset's page or,
+ * `inCard`, a part of the card of the customer's assets. Each asks for confirmation, then the
+ * core; its refusal shows under them. `onAccepted` reads again what accepting changed (the
+ * proposals and the asset now linked), `onDiscarded` the proposals. Once the one decided is gone
+ * the keyboard, if it was left nowhere, goes to the next one, or where `onNoneLeft` sends it.
  */
-export function DecidedLinkProposals({ proposals, readOnly, asCard = false, onAccepted, onDiscarded, onSignedOut }: {
+export function DecidedLinkProposals({ proposals, readOnly, inCard = false, onAccepted, onDiscarded, onNoneLeft, onSignedOut }: {
   proposals: AssetLinkProposal[]
   readOnly: boolean
-  asCard?: boolean
+  inCard?: boolean
   onAccepted: () => Promise<unknown>
   onDiscarded: () => Promise<unknown>
+  onNoneLeft?: () => void
   onSignedOut: () => void
 }) {
   const { t } = useI18n()
   const action = useAction(onSignedOut)
+  const list = useRef<HTMLUListElement>(null)
+  /** The proposal decided here and its place, until it is gone. */
+  const decided = useRef<{ id: string; at: number } | null>(null)
+  useEffect(() => {
+    const gone = decided.current
+    if (!gone || proposals.some((p) => p.id === gone.id)) return
+    decided.current = null
+    if (document.activeElement !== document.body) return
+    if (proposals.length === 0) onNoneLeft?.()
+    else list.current?.children[Math.min(gone.at, proposals.length - 1)]?.querySelector('button')?.focus()
+  })
+
+  function decide(p: AssetLinkProposal, change: () => Promise<void>, onDecided: () => Promise<unknown>) {
+    void action.run(change).then(async (ok) => {
+      if (!ok) return
+      decided.current = { id: p.id, at: proposals.findIndex((one) => one.id === p.id) }
+      await onDecided()
+    })
+  }
 
   function accept(p: AssetLinkProposal) {
     if (!window.confirm(t('assets.confirmAcceptLink', { addon: addonName(p.addon, p.addon_display_name), asset: p.asset_name, reference: p.reference }))) return
-    void action.run(() => acceptAssetLinkProposal(p.id)).then(async (ok) => { if (ok) await onAccepted() })
+    decide(p, () => acceptAssetLinkProposal(p.id), onAccepted)
   }
 
   function discard(p: AssetLinkProposal) {
     if (!window.confirm(t('assets.confirmDiscardLink', { addon: addonName(p.addon, p.addon_display_name), name: p.name, asset: p.asset_name }))) return
-    void action.run(() => discardAssetLinkProposal(p.id)).then(async (ok) => { if (ok) await onDiscarded() })
+    decide(p, () => discardAssetLinkProposal(p.id), onDiscarded)
   }
 
   return (
     <>
-      <LinkProposals proposals={proposals} readOnly={readOnly} asCard={asCard} busy={action.busy} onAccept={accept} onDiscard={discard} />
+      <LinkProposals proposals={proposals} readOnly={readOnly} inCard={inCard} list={list} busy={action.busy} onAccept={accept} onDiscard={discard} />
       <Problem error={action.error} />
     </>
   )
@@ -265,6 +287,7 @@ export function CustomerAssets({ customer: c, readOnly, onSignedOut }: Props) {
   const addsKinds = canInstallationWide(useSession(), 'catalog.manage')
   // Asked again after an asset is added or linked here.
   const list = useRef<AssetListHandle>(null)
+  const title = useRef<HTMLHeadingElement>(null)
   const loadProposals = useCallback(() => listAssetLinkProposals(c.id), [c])
   const proposals = useLoad(loadProposals, onSignedOut)
   const kinds = useLoad(loadKinds, onSignedOut)
@@ -306,7 +329,7 @@ export function CustomerAssets({ customer: c, readOnly, onSignedOut }: Props) {
       <CustomerAssetList ref={list} customer={c} onSignedOut={onSignedOut} above={(assets) => (
         <>
           <div className="title-row">
-            <h2 id={`${id}-title`}>{t('assets.title')}</h2>
+            <h2 id={`${id}-title`} ref={title} tabIndex={-1}>{t('assets.title')}</h2>
             {assets && <span className="muted">{t('assetList.assetCount', { count: assets.length })}</span>}
           </div>
           <p className="hint">{t('assets.hint')}</p>
@@ -314,9 +337,9 @@ export function CustomerAssets({ customer: c, readOnly, onSignedOut }: Props) {
           <Problem error={kinds.error} />
           {proposals.data && (
             // Accepting links an add-on to one of the assets listed: what it says shows in the list.
-            <DecidedLinkProposals proposals={proposals.data} readOnly={readOnly}
+            <DecidedLinkProposals proposals={proposals.data} readOnly={readOnly} inCard
               onAccepted={() => Promise.all([proposals.reload(), list.current?.reload()])}
-              onDiscarded={proposals.reload} onSignedOut={onSignedOut} />
+              onDiscarded={proposals.reload} onNoneLeft={() => title.current?.focus()} onSignedOut={onSignedOut} />
           )}
         </>
       )} />
