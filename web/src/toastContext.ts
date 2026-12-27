@@ -11,8 +11,11 @@ export interface ToastContent {
   action?: { label: string; run: () => void }
 }
 
-/** Shows a toast in place of the one shown, if any. */
-export type ShowToast = (toast: ToastContent) => void
+/**
+ * Shows a toast in place of the one shown, if any, or after it while that one's action is under the
+ * pointer or has the keyboard. Gives what takes it away before its time, when it no longer holds.
+ */
+export type ShowToast = (toast: ToastContent) => () => void
 
 export const ToastContext = createContext<ShowToast | null>(null)
 

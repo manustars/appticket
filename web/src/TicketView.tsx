@@ -26,7 +26,9 @@ import { useSession } from './session'
 import { TicketDetails } from './TicketDetails'
 import { TicketAbout, TicketControls, TurnBand } from './TicketHead'
 import { TicketFamily, TicketFollows, TicketServices } from './TicketLinks'
+import type { Change, Standing } from './ticketChanges'
 import { usePoll } from './usePoll'
+import { send, type Made, type Undoing } from './useUndo'
 
 interface Props {
   number: number
@@ -38,6 +40,10 @@ interface Props {
   row: TicketSummary | null
   /** Called with the ticket each time it is read, so that its row shows what the ticket does. */
   onRead: (ticket: TicketDetail) => void
+  /** The undoing under way, or the last one, of this ticket or of another. */
+  undoing: Undoing | null
+  /** Called once the state or the assignee was changed here, to say so and offer to undo it. */
+  onUndoable: (made: Made) => void
   /** Called after a change, so the lists follow it. */
   onChanged: () => void
   onSignedOut: () => void
@@ -57,7 +63,7 @@ function keepingTyping(change: () => void) {
   }
 }
 
-export function TicketView({ number, backHref, now, row, onRead, onChanged, onSignedOut }: Props) {
+export function TicketView({ number, backHref, now, row, onRead, undoing, onUndoable, onChanged, onSignedOut }: Props) {
   const { t, errorText } = useI18n()
   const { can, allCustomers } = useSession()
   const canWork = can('tickets.work')
@@ -78,9 +84,14 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
   // under them. A failed read of the agent's draft: shown by the composer.
   const [controlError, setControlError] = useState<unknown>(null)
   const [draftError, setDraftError] = useState<unknown>(null)
-  const [busy, setBusy] = useState(false)
+  const [changing, setBusy] = useState(false)
+  // The undoing after which the ticket was read: until then its controls wait, as for a change.
+  const [undoneRead, setUndoneRead] = useState(undoing?.over ? undoing.id : null)
+  const undoingHere = undoing?.number === number && undoing.id !== undoneRead ? undoing : null
+  const busy = changing || undoingHere !== null
   // Only the latest load may update the view: a slow poll must not overwrite a newer answer.
   const latest = useRef(0)
+  const lastRead = useRef<TicketDetail | null>(null)
   // The composer's text and mode live here, so that an accepted draft reply can be put into it.
   const [draft, setDraft] = useState('')
   // null until the agent picks: reply when there is a requester, else note.
@@ -141,6 +152,7 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
       try {
         const detail = await getTicket(number, ownRefresh)
         if (mine === latest.current) {
+          lastRead.current = detail
           setTicket(detail)
           setLoadError(null)
           onRead(detail)
@@ -162,6 +174,17 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
   // Polled like the lists, so that a queued reply shows when it leaves; left out while a load is
   // under way, which would otherwise never end where each takes longer than the time between two.
   usePoll((ownRefresh) => { if (!loading.current) void load(ownRefresh) })
+
+  const undone = undoingHere?.over ? undoingHere.id : null
+  useEffect(() => {
+    if (undone === null) return
+    let gone = false
+    const again = setTimeout(() => void load().then(() => { if (!gone) setUndoneRead(undone) }), 0)
+    return () => {
+      gone = true
+      clearTimeout(again)
+    }
+  }, [undone, load])
 
   // The queue is read on its own, and may know of a change before the ticket does: the ticket is
   // then read at once, so that its band and its row do not say two things.
@@ -252,6 +275,22 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
     }
   }
 
+  /**
+   * Changes the state or the assignee of the ticket, and has it said with the way to undo it. The
+   * ticket is read before too: the page's may be some seconds old, and what is put back is what
+   * there was. One that cannot be read then is taken as the page has it.
+   */
+  async function changeUndoably(to: Change): Promise<boolean> {
+    if (!ticket) return false
+    let before: Standing = ticket
+    const done = await change(async () => {
+      before = await getTicket(number).catch(() => before)
+      await send(number, to)
+    }, setControlError)
+    if (done) onUndoable({ number, change: to, before, after: lastRead.current })
+    return done
+  }
+
   /** Puts an accepted draft reply into the composer, in reply mode; it is not sent. */
   function takeDraft(addon: string, body: string) {
     setDraft(body)
@@ -305,7 +344,7 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
             askCaret(true)
           }} />
         <TicketControls ticket={ticket} now={now} agents={agents} busy={busy}
-          onChange={(action) => change(action, setControlError)} onSignedOut={onSignedOut} />
+          onChange={(action) => change(action, setControlError)} onUndoableChange={changeUndoably} onSignedOut={onSignedOut} />
         {controlError !== null && <p className="error" role="alert">{errorText(controlError)}</p>}
         {historyError !== null && (
           <p className="error" role="alert">{t('entry.changesNotRead', { error: errorText(historyError) })}</p>

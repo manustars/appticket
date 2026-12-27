@@ -1922,6 +1922,18 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
   :is(.bench-row[aria-current], .portal-ticket:has(> a[aria-current])) { border-color: Highlight; border-inline-start-width: 4px; }
 }
 
+/* The keys of the bench, at the end of the queue, with the way to the list of them all. Not where
+   there is only a finger, where the panel that finds things leads to it. */
+.bench-keys { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.9rem; margin: 0; padding-inline: 0.2rem; color: var(--muted); font-size: 0.8667rem; }
+.bench-keys kbd { margin: 0; padding: 0 0.35rem; border: 1px solid var(--field-line); border-radius: 5px; font: inherit; font-size: 0.8333rem; }
+.bench-keys button { padding: 0.2rem 0.3rem; font-size: inherit; }
+@media (hover: none) and (pointer: coarse) { .bench-keys { display: none; } }
+/* A row that goes to another group is seen to go there (useMovingRows.ts): it alone is drawn by the
+   browser meanwhile, and the page under it stays live, to read, type in and press. */
+:root { view-transition-name: none; }
+::view-transition { pointer-events: none; }
+::view-transition-group(*) { animation-duration: 0.35s; animation-timing-function: ease-in-out; }
+
 /* The statistics: the period and the filters in one row that wraps, then the tab's figures. */
 .page.statistics { grid-template-columns: minmax(0, 1fr); max-width: var(--page-wide); }
 .page.statistics > p { margin: 0; }

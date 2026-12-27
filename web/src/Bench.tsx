@@ -7,7 +7,7 @@ import { addonName } from './addon'
 import { Avatar } from './Avatar'
 import { CountBox } from './CountBox'
 import {
-  chooseOpen, emptyWords, filtersInForce, groupRows, isLongWait, rowWhen, switchChoices,
+  chooseOpen, emptyWords, filtersInForce, groupRows, isLongWait, rowWhen, step, switchChoices,
   type FilterInForce, type FilterName, type Group, type OpenTicket,
 } from './queue'
 import { DepartedMarker } from './DepartedMarker'
@@ -15,7 +15,7 @@ import { useI18n } from './i18n/context'
 import { useNarrow } from './narrow'
 import { NewTicket } from './NewTicket'
 import { PageHeadSlot } from './pageHeadSlot'
-import { inboxHref, ticketHref, type TicketFilters } from './route'
+import { go, inboxHref, ticketHref, type TicketFilters } from './route'
 import { Segmented } from './Segmented'
 import { useSession } from './session'
 import { Tag } from './Tag'
@@ -23,9 +23,12 @@ import { TicketFilterBar } from './Tickets'
 import { TicketView } from './TicketView'
 import { useLoad } from './useAction'
 import { useFilterChoices, type FilterChoices } from './useFilterChoices'
+import { useMovingRows } from './useMovingRows'
 import { useNow } from './useNow'
 import { usePoll } from './usePoll'
 import { useQueue } from './useQueue'
+import { keysAreFree, useShortcuts } from './useShortcuts'
+import type { Made, Undoing } from './useUndo'
 
 interface Props {
   /** What the queue is narrowed to. */
@@ -40,12 +43,20 @@ interface Props {
   newTicket: number
   onNewTicket: (open: boolean) => void
   onFilters: (filters: TicketFilters) => void
+  /** Goes to the ticket at `href`, called `name`, with the keyboard at the start of the page. */
+  onOpen: (href: string, name: string) => void
+  /** Shows the list of the keyboard shortcuts. */
+  onShortcuts: () => void
+  /** The undoing under way, or the last one. */
+  undoing: Undoing | null
+  /** The state or the assignee of a ticket was changed, which can be undone. */
+  onUndoable: (made: Made) => void
   /** A ticket changed: what else shows tickets reads them again. */
   onChanged: () => void
   onSignedOut: () => void
 }
 
-export function Bench({ filters, number, listHref, inbox, newTicket, onNewTicket, onFilters, onChanged, onSignedOut }: Props) {
+export function Bench({ filters, number, listHref, inbox, newTicket, onNewTicket, onFilters, onOpen, onShortcuts, undoing, onUndoable, onChanged, onSignedOut }: Props) {
   const { t } = useI18n()
   // Opening tickets by hand is a permission of its own; reading the queue is not.
   const canOpen = useSession().can('tickets.open')
@@ -89,9 +100,64 @@ export function Bench({ filters, number, listHref, inbox, newTicket, onNewTicket
     void recount()
     onChanged()
   }, [refresh, recount, onChanged])
+  // An undoing changed a ticket, which need not be the open one.
+  const undone = undoing?.over ? undoing.id : null
+  const readFor = useRef(undone)
+  useEffect(() => {
+    if (undone === null || readFor.current === undone) return
+    readFor.current = undone
+    refresh()
+    void recount()
+  }, [undone, refresh, recount])
   // Held in state, not a ref: the ticket draws its head once the element is on the page.
   const [headSlot, setHeadSlot] = useState<HTMLElement | null>(null)
   const openRow = groups.flatMap((group) => group.rows).find((row) => row.number === open) ?? null
+  const queueBox = useRef<HTMLElement>(null)
+  const { drawn, ...rowFocus } = useMovingRows(groups, queueBox)
+
+  // J and K: the next row and the one before. The place of the open ticket's row is kept for when it
+  // leaves the queue.
+  const lastPlace = useRef<{ ticket: number; place: number } | null>(null)
+  useLayoutEffect(() => {
+    const place = groups.flatMap((group) => group.rows).findIndex((row) => row.number === open)
+    if (open !== null && place >= 0) lastPlace.current = { ticket: open, place }
+  }, [groups, open])
+  // The ticket that J was pressed on at the end of what is read of its group: the next one opens
+  // once it is read, unless something else happens first.
+  const goesOn = useRef<{ from: number | null; error: unknown } | null>(null)
+  const move = (by: 1 | -1) => {
+    const place = lastPlace.current?.ticket === open ? lastPlace.current?.place ?? null : null
+    const to = step(groups, { ticket: open, place }, by)
+    goesOn.current = null
+    if (to === null) return
+    if ('read' in to) {
+      goesOn.current = { from: open, error: queue.error }
+      queue.more(to.read)
+      return
+    }
+    const { number: next, title } = to.open
+    // Where the queue does not show there is no row to give the keyboard to.
+    if (narrow) return onOpen(ticketHref(next), `#${next}, ${title}`)
+    const row = queueBox.current?.querySelector<HTMLElement>(`[data-ticket="${next}"]`)
+    row?.focus({ preventScroll: true })
+    row?.scrollIntoView({ block: 'nearest' })
+    go(ticketHref(next))
+  }
+  useShortcuts({ j: () => move(1), k: () => move(-1) })
+  const latestMove = useRef(move)
+  useLayoutEffect(() => {
+    latestMove.current = move
+  })
+  useEffect(() => {
+    const waiting = goesOn.current
+    if (!waiting) return
+    const failed = queue.error !== null && queue.error !== waiting.error
+    const to = step(groups, { ticket: open, place: null }, 1)
+    if (waiting.from === open && !failed && to && 'read' in to) return
+    goesOn.current = null
+    // Not from under somebody who writes by now.
+    if (waiting.from === open && !failed && keysAreFree()) latestMove.current(1)
+  }, [groups, open, queue.error])
   const empty = readings !== null && groups.every((group) => group.rows.length === 0)
 
   // How many rows the queue answered with for these filters, told to screen readers once for each
@@ -107,7 +173,7 @@ export function Bench({ filters, number, listHref, inbox, newTicket, onNewTicket
 
   return (
     <div className={`bench ${number === null ? 'on-queue' : 'on-ticket'}`}>
-      <section className="bench-queue" aria-label={t('bench.queue')}>
+      <section className="bench-queue" aria-label={t('bench.queue')} ref={queueBox} {...rowFocus}>
         {/* The ticket's title is the page's heading; without a ticket, the section's name is. */}
         {open === null && <h1 className="visually-hidden">{t('desk.tickets')}</h1>}
         <BenchTop mine={mine.error === null ? mine.data : null} inbox={inbox} />
@@ -148,11 +214,19 @@ export function Bench({ filters, number, listHref, inbox, newTicket, onNewTicket
         <p className="visually-hidden" role="status">
           {told && t(told.more ? 'bench.shownOrMore' : 'bench.shown', { count: told.count })}
         </p>
-        {readings !== null && !empty && groups.map((group) => (
+        {readings !== null && !empty && drawn.map((group) => (
           // The agent's own tickets need not say whose they are on every row.
           <QueueGroup key={group.name} group={group} open={open} withAssignee={filters.assignee !== 'me'}
             now={now} readingOn={queue.readingOn} onMore={queue.more} />
         ))}
+        <p className="bench-keys">
+          <span><kbd>{t('key.j')}</kbd> <kbd>{t('key.k')}</kbd> {t('bench.keys.move')}</span>
+          <span><kbd>{t('key.r')}</kbd> {t('bench.keys.reply')}</span>
+          <span><kbd>{t('key.n')}</kbd> {t('bench.keys.note')}</span>
+          <button type="button" className="quiet" aria-haspopup="dialog" aria-keyshortcuts="?" onClick={onShortcuts}>
+            <kbd aria-hidden="true">{t('key.question')}</kbd> {t('bench.keys.all')}
+          </button>
+        </p>
       </section>
       <div className="bench-ticket">
         {/* What the ticket declares with <PageHead> is drawn here, above its conversation. */}
@@ -160,7 +234,7 @@ export function Bench({ filters, number, listHref, inbox, newTicket, onNewTicket
         <PageHeadSlot value={headSlot}>
           {open !== null ? (
             <TicketView key={open} number={open} backHref={listHref} now={now} row={openRow} onRead={put}
-              onChanged={changed} onSignedOut={onSignedOut} />
+              undoing={undoing} onUndoable={onUndoable} onChanged={changed} onSignedOut={onSignedOut} />
           ) : empty && (
             <p className="empty">{t('bench.noTicket')}</p>
           )}
@@ -305,7 +379,7 @@ function QueueRow({ row, open, withAssignee, now }: {
   // Open or waiting: there is work left on the ticket.
   const waits = row.state === 'open' || row.state === 'waiting'
   return (
-    <a className="bench-row" href={ticketHref(row.number)} aria-current={open ? 'true' : undefined}>
+    <a className="bench-row" href={ticketHref(row.number)} data-ticket={row.number} aria-current={open ? 'true' : undefined}>
       <Avatar name={who ?? ''} />
       <span className="bench-row-who">
         {who ?? t('bench.row.noRequester')}

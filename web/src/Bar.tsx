@@ -1,10 +1,10 @@
 // The bar at the top of every page of the agents' UI (.bar in index.css): the wordmark, the
 // sections with their counts, the field that finds things and runs commands, the theme switch and
 // the agent's own menu.
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { countAssetProblems } from './api/client'
 import { Avatar } from './Avatar'
-import { Find } from './Find'
+import { Find, type FindOpen } from './Find'
 import type { Action } from './findRules'
 import { useI18n } from './i18n/context'
 import { LanguageSwitcher } from './i18n/LanguageSwitcher'
@@ -27,6 +27,9 @@ interface Props {
   tickets: number | null
   /** How many messages wait in the inbox; null while not known. */
   inbox: number | null
+  /** Whether the panel that finds things, or the list of the shortcuts, is open. */
+  find: FindOpen
+  onFind: Dispatch<SetStateAction<FindOpen>>
   /** Runs an action picked in the panel that finds things. */
   onAction: (action: Exclude<Action, 'shortcuts'>) => void
   /** Goes to a section or to what was found there, called `name`. */
@@ -37,7 +40,7 @@ interface Props {
   onSignedOut: () => void
 }
 
-export function Bar({ section, accountCurrent, listHref, tickets, inbox, onAction, onOpen, onLeave, onSignedOut }: Props) {
+export function Bar({ section, accountCurrent, listHref, tickets, inbox, find, onFind, onAction, onOpen, onLeave, onSignedOut }: Props) {
   const { t, formatNumber } = useI18n()
   const sections = allowedSections(useSession(), listHref)
   const current = (s: Section) => (section === s ? 'page' : undefined)
@@ -62,7 +65,7 @@ export function Bar({ section, accountCurrent, listHref, tickets, inbox, onActio
           </a>
         )))}
       </nav>
-      <Find sections={sections} onAction={onAction} onOpen={onOpen} onSignedOut={onSignedOut} />
+      <Find open={find} setOpen={onFind} sections={sections} onAction={onAction} onOpen={onOpen} onSignedOut={onSignedOut} />
       <ThemeSwitcher />
       <AgentMenu accountCurrent={accountCurrent} onLeave={onLeave} />
     </header>

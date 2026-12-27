@@ -2,7 +2,7 @@
 // panel both open over the page (.find in index.css). The panel has the commands first, then the
 // tickets, the assets and the requesters with what is typed, from the reads the core has, each
 // narrowed there to the agent's customer access.
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type Dispatch, type KeyboardEvent, type ReactNode, type SetStateAction } from 'react'
 import { flushSync } from 'react-dom'
 import {
   findRequesters, getTicket, isNotFound, listAssets, listTickets,
@@ -23,8 +23,15 @@ import { findKey, shortcuts } from './shortcuts'
 import { AssetStateMark, TicketStateMark } from './StateMark'
 import { otherTheme } from './theme'
 import { useLoad } from './useAction'
+import { useShortcuts } from './useShortcuts'
+
+/** What is open over the page: the panel, the list of the shortcuts, or null for neither. */
+export type FindOpen = 'panel' | 'shortcuts' | null
 
 interface Props {
+  open: FindOpen
+  /** Opens and closes them; the bench opens the list of the shortcuts too. */
+  setOpen: Dispatch<SetStateAction<FindOpen>>
   /** The sections the agent sees, as the bar has them. */
   sections: ReturnType<typeof allowedSections>
   /** Runs an action other than the list of the shortcuts, which is shown here. */
@@ -34,11 +41,11 @@ interface Props {
   onSignedOut: () => void
 }
 
-export function Find({ sections, onAction, onOpen, onSignedOut }: Props) {
+export function Find({ open, setOpen, sections, onAction, onOpen, onSignedOut }: Props) {
   const { t } = useI18n()
   const button = useRef<HTMLButtonElement>(null)
-  const [open, setOpen] = useState<'panel' | 'shortcuts' | null>(null)
-  const close = useCallback(() => setOpen(null), [])
+  const close = useCallback(() => setOpen(null), [setOpen])
+  useShortcuts({ '?': () => setOpen('shortcuts') })
 
   // Wherever the keyboard is, also in the composer, which keeps its text and its caret: the panel
   // opens over the page, in place of the list of the shortcuts; pressed again, it closes.
@@ -51,7 +58,7 @@ export function Find({ sections, onAction, onOpen, onSignedOut }: Props) {
     }
     document.addEventListener('keydown', pressed)
     return () => document.removeEventListener('keydown', pressed)
-  }, [])
+  }, [setOpen])
 
   // The panel closes first and gives the focus back, so that what is run can then move it.
   const run = (what: () => void) => {

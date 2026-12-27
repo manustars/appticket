@@ -121,6 +121,40 @@ export function chooseOpen(
   return next.ticket === held.ticket && next.chosenFor === held.chosenFor ? held : next
 }
 
+/** The open ticket, and the place its row has, or had when it was last there, counting all the groups. */
+export interface From {
+  ticket: number | null
+  place: number | null
+}
+
+/**
+ * Where the key for the next row (`by` 1) or the previous one (-1) goes from the open ticket: to the
+ * row to open, across the groups, or, at the end of a group with more rows than are read, first to
+ * the state to read on, so that no ticket is gone over unseen. Null past the ends. From a ticket
+ * that left the queue, as one given to another agent, it goes to the row that took its place, or to
+ * the one before that; from one that never had a row, down to the first.
+ */
+export function step(groups: readonly Group[], { ticket, place }: From, by: 1 | -1): { open: TicketSummary } | { read: TicketState } | null {
+  const rows = groups.flatMap((group) => group.rows)
+  const at = rows.findIndex((row) => row.number === ticket)
+  if (at < 0) {
+    const to = by === -1 ? (place ?? 0) - 1 : place ?? 0
+    return rows[to] ? { open: rows[to] } : null
+  }
+  if (by === 1) {
+    const ending = groups.find((group) => group.rows.at(-1)?.number === ticket)
+    if (ending?.more) return { read: ending.more }
+  }
+  return rows[at + by] ? { open: rows[at + by] } : null
+}
+
+/** The tickets, by number, that `after` has in another group than `before`. */
+export function changedGroup(before: readonly Group[], after: readonly Group[]): number[] {
+  const was = new Map(before.flatMap(({ name, rows }) => rows.map((row) => [row.number, name] as const)))
+  return after.flatMap(({ name, rows }) => rows.map((row) => row.number)
+    .filter((number) => (was.get(number) ?? name) !== name))
+}
+
 /** Whose tickets the bench's switch picks, in its order: the agent's, nobody's, anyone's. */
 export const switchChoices = ['me', 'none', ''] as const
 
