@@ -297,6 +297,43 @@ async fn the_time_to_the_solution_is_split_by_where_it_went(db: PgPool) {
     assert_eq!(april["time_spent"]["parts"][0]["percent"], Value::Null);
 }
 
+/// Each ticket's time goes where its own changes say, also when others change in between; and where the
+/// time goes is told of the tickets resolved in the period, without one resolved in the period before
+/// or opened before the history.
+#[sqlx::test]
+async fn where_the_time_went_is_of_each_ticket_of_the_period(db: PgPool) {
+    let desk = desk(db).await;
+    let old = desk.opens(desk.brightfield, "2026-03-09T06:00:00Z").await;
+    let before = desk.opens(desk.brightfield, "2026-03-09T08:00:00Z").await;
+    desk.waits(before, "customer", "2026-03-09T09:00:00Z").await;
+    desk.moves(before, &[("resolved", "2026-03-09T12:00:00Z")])
+        .await;
+    let one = desk.opens(desk.brightfield, "2026-03-10T08:00:00Z").await;
+    let other = desk.opens(desk.brightfield, "2026-03-10T08:30:00Z").await;
+    desk.waits(one, "customer", "2026-03-10T09:00:00Z").await;
+    desk.waits(other, "third_party", "2026-03-10T10:00:00Z")
+        .await;
+    desk.moves(one, &[("open", "2026-03-10T11:00:00Z")]).await;
+    desk.moves(
+        other,
+        &[
+            ("open", "2026-03-10T12:00:00Z"),
+            ("resolved", "2026-03-10T12:30:00Z"),
+        ],
+    )
+    .await;
+    desk.moves(one, &[("resolved", "2026-03-10T13:00:00Z")])
+        .await;
+    desk.moves(old, &[("resolved", "2026-03-10T14:00:00Z")])
+        .await;
+    desk.keeps_changes_of_state_since("2026-03-09T07:00:00Z")
+        .await;
+    let times = desk.times("from=2026-03-10&to=2026-03-10").await;
+    assert_eq!(times["solution"]["tickets"], 2);
+    assert_eq!(left_out(&times["solution"]), (1, 0));
+    assert_eq!(spent(&times), [5 * HOUR, 2 * HOUR, 2 * HOUR, 0]);
+}
+
 /// A wait of before the core asked for its reason was for the customer.
 #[sqlx::test]
 async fn a_wait_without_a_reason_was_for_the_customer(db: PgPool) {
@@ -361,6 +398,13 @@ async fn the_first_response_is_the_first_reply_of_an_agent(db: PgPool) {
         let query = format!("from=2026-03-0{day}&to=2026-03-0{day}");
         let times = desk.times(&query).await;
         assert_eq!(time(&times["first_response"]), expected, "{day} March");
+    }
+    // Nor is a later one where the first is older than the period and the one before it.
+    desk.replies(number, "open", "2026-03-07T08:00:00Z").await;
+    for day in ["2026-03-07", "2026-03-08"] {
+        let times = desk.times(&format!("from={day}&to={day}")).await;
+        let first = &times["first_response"];
+        assert_eq!([time(first), time(&first["before"])], [NONE, NONE], "{day}");
     }
 }
 

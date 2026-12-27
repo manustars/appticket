@@ -11,6 +11,7 @@ use futures_util::TryStreamExt;
 use serde::Serialize;
 use sqlx::{PgConnection, PgPool};
 use time::{Duration, OffsetDateTime};
+use tokio::task::coop::consume_budget;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -453,6 +454,8 @@ impl Taken {
             .fetch(&mut *db);
         let mut first_responses = Ended::default();
         while let Some(ticket) = rows.try_next().await? {
+            // Rows that are there already do not make the task wait: it lets others run every so many.
+            consume_budget().await;
             let ticket: TicketRow = ticket;
             let wait = counters
                 .left(&ticket, ticket.created_at)
@@ -495,6 +498,7 @@ impl Taken {
         };
         let mut ticket: Option<Solving> = None;
         while let Some(row) = rows.try_next().await? {
+            consume_budget().await;
             let row: ChangeRow = row;
             if ticket.as_ref().is_none_or(|t| t.ticket.id != row.ticket.id) {
                 let next = Solving::opened(row.ticket, &mut counters);
